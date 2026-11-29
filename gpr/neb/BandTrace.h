@@ -22,19 +22,29 @@ struct OieBandTraceRecord {
     std::vector<double> measured;
     double magn_sigma2 = 0.0;
     double sigma2_noise = 0.0;
+    /// Oracle calls made by the end of this outer iteration.
+    int oracle_calls = -1;
     std::vector<double> length_scales;
     std::vector<std::vector<double>> positions;
     /// Per-image Cartesian gradients, same layout as positions. Empty when
     /// the trace did not record geometry.
     std::vector<std::vector<double>> gradients;
+    /// Global posterior at the band images. Empty unless the snapshot was
+    /// requested: it is the one part of the record the loop does not
+    /// already hold.
     Observation global_posterior_mean;
     Observation global_posterior_variance;
 };
 
-/// Query the fitted global model without updating the band or refitting.
+/// Record what the outer iteration already holds (band energies, the
+/// measured mask, NEB force norms, the acquisition variance,
+/// hyperparameters, the oracle-call count). With \p global_snapshot the
+/// fitted global model is also queried at every image, without updating
+/// the band or refitting.
 [[nodiscard]] OieBandTraceRecord captureOieBandTrace(
     const NEBPath& path, GaussianProcessRegression& gp, int outer,
-    const std::vector<double>& acquisition_variance, bool con_geometry);
+    const std::vector<double>& acquisition_variance, bool con_geometry,
+    bool global_snapshot = true, int oracle_calls = -1);
 
 }  // namespace neb
 }  // namespace gpr

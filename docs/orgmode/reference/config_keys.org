@@ -197,13 +197,13 @@ An unknown field is an error, and at most one union arm may be set.
 |-----+------+-----------+---------+---------|
 | ~reactant~ | string | ~--reactant~ | required | Reactant endpoint geometry (required). Required in the file or on the command line. |
 | ~product~ | string | ~--product~ | required | Product endpoint geometry (required). Required in the file or on the command line. |
-| ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. Written only with ~--trace-band-history~ true (the GP trace, schema gprn-gp-trace/1) or ~--full-h5~ true (the whole band); the band itself is in ~--write-con~ and its corpus. |
+| ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. Holds the per-outer GP trace (schema gprn-gp-trace/2) unless ~--gp-trace~ false, or the whole band with ~--full-h5~ true; with neither no file is written. The band itself is in ~--write-con~ and its corpus. |
 | ~gp_init~ | string | ~--gp-init~ | unset | Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls. |
 | ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. The first frame also carries the run summary under neb_summary (barriers, oracle calls, convergence). |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
-| ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the spec-v3 trace file. |
+| ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Add to the GP trace a global posterior snapshot per outer iteration (mean, gradient and joint variance of the global GP at every image, /trace/~<outer>~/global_gp), and with ~--trace-con~ the spec-v3 trace file. Costs one posterior evaluation of the band per outer iteration. |
 | ~trace_con_output~ | string | ~--trace-con~ | unset | Trace output path when ~--trace-band-history~ is set. |
 | ~use_prune~ | bool | ~--use-prune~ | ~false~ | Deprecated and ignored; use ~--gp-adaptive-prune~ for a bounded active set. Emits a warning. |
 

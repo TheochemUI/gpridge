@@ -136,9 +136,12 @@ The files are:
 
 - =band.con=: the final band, nine frames, each with its energy in the
   frame header and the forces in a second block.
-- =neb.h5= is not written by this run. =--trace-band-history true= writes
-  the GP trace there (schema =gprn-gp-trace/1=), and =--full-h5 true= the
-  band, the run summary and the training set as well.
+- =neb.h5=: the per-outer GP trace (schema =gprn-gp-trace/2=): band
+  energies, measured mask, NEB force norms, acquisition variance,
+  hyperparameters and oracle calls. =--trace-band-history true= adds a
+  global posterior snapshot per outer iteration, =--full-h5 true= the band,
+  the run summary and the training set, and =--gp-trace false= leaves the
+  file out.
 - =obs-archive/=: every energy and gradient the oracle returned, which is
   the GP training set, and the certificate record.
 
