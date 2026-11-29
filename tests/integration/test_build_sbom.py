@@ -694,7 +694,7 @@ def test_build_has_only_available_static_component_metadata(
     document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     components = {item["name"]: item for item in document["components"]}
     expected = {
-        "rgsaddle-headers",
+        "librgsaddle",
         "gpulite",
         "eindir-core",
         "rgsaddle",

@@ -190,7 +190,7 @@ stopped. The Python function =gpr_optim.check_abi()= raises =ABIError=, a
 | =libgpr_optim result layout mismatch=             | =gprn= or =gprd= was built against another =GPNEBResult= or =OCINEBResult= than the loaded =libgpr_optim= | Rebuild the drivers and the library together                              |
 | =gpr_optim C ABI mismatch: caller compiled against= | =gpr_abi_check= returned =GPR_ERR_ABI=: the major differs, or the caller's minor is above the library's | Rebuild the caller against the installed header, or load a newer library  |
 | =<library>: engine C ABI version N does not match the host's M= | A plugin reports another =rgpot_engine_abi_version()=                 | Rebuild the plugin with the same tree                                     |
-| =rgsaddle requires ABI major 1 and minor 15 or later= | The library found through =RGSADDLE_LIBRARY= or the given path is older | Use a newer rgsaddle library                                              |
+| =rgsaddle requires ABI major 1 and minor 71 or later= | The linked rgsaddle stamp is older than minor 71                         | Rebuild against the pinned rgsaddle wrap                                  |
 
 The first, second and fourth messages come from =gpr/ml/RgminAbi.h=,
 =gpr/OptimAbi.h= and =gpr/potentials/EnginePotential.cpp=. The third comes from
