@@ -101,12 +101,9 @@
 #include <mpi.h>
 #endif
 
-#ifdef USE_READCON
+#include "gpr/cli/PotentialOptions.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
-
-#include "gpr/cli/PotentialOptions.h"
 #include "thirdparty/magic_enum.hpp"
 
 namespace gpr {
@@ -3088,7 +3085,6 @@ struct LoadedFrame {
     bool forces_follow_positions = true;
 };
 
-#ifdef USE_READCON
 LoadedFrame loadCon(const char* path)
 {
     ::gpr::readcon_abi::requireCompatibleLibrary();
@@ -3171,7 +3167,6 @@ LoadedFrame loadCon(const char* path)
     readcon::free_rkr_frame(frame);
     return out;
 }
-#endif
 
 // Total wall-clock seconds spent inside the true-potential oracle
 // (pot.force), summed across every GP-NEB outer pick and CI-dimer burst.
@@ -3180,9 +3175,7 @@ LoadedFrame loadCon(const char* path)
 // assumed. Printed at the end of a writer-rank-0 run.
 // Only the gprn driver reads this, and that driver is compiled only with
 // readcon; without the guard the definition is dead in every other build.
-#ifdef USE_READCON
 double g_oracle_seconds = 0.0;
-#endif
 
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {
@@ -3280,7 +3273,6 @@ gpr::GPModelProfile parseModelProfile(const std::string& s)
 // (parameters, atoms_config) -- the same pair gprd builds via
 // loadAtomsConfigurationFromFrame + the canonical GP-default block.
 // Defaults mirror main.cpp lines 487-549.
-#ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 makeGpSetup(
     const char* reactant_path, const char* environment_types_path,
@@ -3413,7 +3405,6 @@ makeGpSetup(
         if (configure_parameters) configure_parameters(params);
     };
 }
-#endif
 
 // ---- Run summary and HDF5 writers ---------------------------------------
 
@@ -3725,7 +3716,6 @@ void writeFullBandH5(const std::string& path,
 }
 #endif
 
-#ifdef USE_READCON
 // IUPAC symbols indexed by atomic number (Z = 1..103); index 0 unused.
 constexpr const char* kElementSymbols[] = {
     "X",  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na",
@@ -4120,14 +4110,12 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
     readcon::free_c_frame(tmpl);
     readcon::free_rkr_frame(tmpl_frame);
 }
-#endif
 
 }  // namespace
 
 // ---- main -----------------------------------------------------------
 
 // Called only from the readcon branch of main, so it shares that guard.
-#ifdef USE_READCON
 // Copy the parsed command line onto the NEB configuration. This is the bulk
 // of main(): 127 lines of field-for-field assignment, sentinel-guarded
 // overrides and the moving-atom union of the two endpoints.
@@ -4472,7 +4460,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         cli.gp_initial_log_move_session;
     config.rgmin_warm_start = cli.gp_map_warm_start;
 }
-#endif
 
 namespace {
 
@@ -4633,10 +4620,6 @@ static int runGprn(int argc, char** argv)
                 std::cout << line << "\n";
     }
 
-#ifndef USE_READCON
-    std::cerr << "gprn requires -Duse_readcon=true at build time.\n";
-    return 1;
-#else
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);
     if (cli.gp_nonperiodic) {
@@ -6778,7 +6761,6 @@ static int runGprn(int argc, char** argv)
         (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
     if (gp_state_write_failed && status == 0) return 1;
     return status;
-#endif  // USE_READCON
 }
 
 int main(int argc, char** argv)

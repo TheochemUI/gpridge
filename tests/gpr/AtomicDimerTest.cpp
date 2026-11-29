@@ -43,10 +43,7 @@
 #include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 #include "gpr/optimization/StencilIndex.h"
-
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif

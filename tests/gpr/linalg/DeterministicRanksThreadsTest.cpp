@@ -25,11 +25,8 @@
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
-#include "structures/Structures.h"
-
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
+#include "structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -254,7 +251,6 @@ std::string serializeBandCon(const CellEndpoints& cell,
                              const std::vector<double>& energies,
                              const std::vector<Eigen::VectorXd>& gradients)
 {
-#ifdef USE_READCON
     std::vector<readcon::RKRConFrame*> frames;
     frames.reserve(images.size());
     const double lengths[3] = {30.0, 30.0, 30.0};
@@ -289,18 +285,6 @@ std::string serializeBandCon(const CellEndpoints& cell,
     for (auto* f: frames)
         readcon::free_rkr_frame(f);
     return result;
-#else
-    std::ostringstream out;
-    out.setf(std::ios::fixed, std::ios::floatfield);
-    out.precision(17);
-    for (std::size_t img = 0; img < images.size(); ++img) {
-        out << "image " << img << " E=" << energies[img] << "\n";
-        for (int k = 0; k < 3 * cell.n_atoms; ++k) {
-            out << images[img](k) << " " << -gradients[img](k) << "\n";
-        }
-    }
-    return out.str();
-#endif
 }
 
 void expectBitIdenticalBytes(const double* actual, const double* expected,

@@ -69,7 +69,6 @@ private:
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size)
 {
-#ifdef USE_READCON
     TemporaryInput input(data, size, ".con");
     if (!input.complete()) return 0;
 
@@ -98,9 +97,5 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     }
     readcon::free_c_frame(parsed);
     readcon::free_rkr_frame(frame);
-#else
-    (void)data;
-    (void)size;
-#endif
     return 0;
 }

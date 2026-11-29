@@ -1429,96 +1429,51 @@ if get_option('use_mkl')
     )
 endif
 
+# readcon-core is the structure reader and writer. It reads the non-CON
+# formats through rkr_read_chemfiles_first when it is built with its
+# chemfiles cargo feature (-Dreadcon-core:cargo_features=chemfiles).
 if get_option('use_chemfiles')
-    gpr_optim_args += ['-DUSE_CHEMFILES=TRUE']
-
-    # Try finding system-installed chemfiles first
-    chemfiles_dep = dependency('chemfiles', method: 'cmake', required: false)
-
-    if not chemfiles_dep.found()
-        # Fallback: build chemfiles from subproject source using cmake directly
-        # (meson's cmake module can't handle per-file compile flags in molfile plugins)
-        chemfiles_src = meson.project_source_root() / 'subprojects' / 'chemfiles'
-        chemfiles_build = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_build'
-        chemfiles_prefix = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_install'
-
-        run_command(
-            'cmake',
-            '-S',
-            chemfiles_src,
-            '-B',
-            chemfiles_build,
-            '-DCMAKE_BUILD_TYPE=Release',
-            '-DBUILD_SHARED_LIBS=OFF',
-            '-DCHFL_BUILD_TESTS=OFF',
-            '-DCHFL_BUILD_DOCUMENTATION=OFF',
-            '-DCMAKE_INSTALL_PREFIX=' + chemfiles_prefix,
-            '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
-            check: true,
-        )
-
-        run_command(
-            'cmake',
-            '--build',
-            chemfiles_build,
-            '--parallel',
-            check: true,
-        )
-
-        run_command('cmake', '--install', chemfiles_build, check: true)
-
-        # Find the installed library and headers
-        chemfiles_lib = meson.get_compiler('cpp').find_library(
-            'chemfiles',
-            dirs: [chemfiles_prefix / 'lib'],
-        )
-        chemfiles_dep = declare_dependency(
-            dependencies: chemfiles_lib,
-            compile_args: ['-isystem', chemfiles_prefix / 'include'],
-        )
-    endif
-endif
-
-if get_option('use_readcon')
-    gpr_optim_args += ['-DUSE_READCON']
-    readcon_proj = subproject(
-        'readcon-core',
-        default_options: [
-            'with_tests=false',
-            'with_examples=false',
-        ],
+    error(
+        'use_chemfiles was removed: readcon-core reads the non-CON formats; build it with -Dreadcon-core:cargo_features=chemfiles',
     )
-    readcon_dep = readcon_proj.get_variable('readcon_dep')
-    gpr_optim_deps += readcon_dep
 endif
+if not get_option('use_readcon')
+    error(
+        'readcon-core is a required dependency of gpridge for structure I/O; -Duse_readcon=false is not a supported build',
+    )
+endif
+gpr_optim_args += ['-DUSE_READCON']
+readcon_proj = subproject(
+    'readcon-core',
+    default_options: [
+        'with_tests=false',
+        'with_examples=false',
+    ],
+)
+readcon_dep = readcon_proj.get_variable('readcon_dep')
+gpr_optim_deps += readcon_dep
 
 readcon_db_opt = get_option('use_readcon_db')
 use_readcon_db = false
 readcon_db_built_here = false
 if not readcon_db_opt.disabled()
-    if not get_option('use_readcon')
-        if readcon_db_opt.enabled()
-            error('use_readcon_db=enabled requires use_readcon=true')
+    # auto resolves through the wrap as the option says: a dependency
+    # that is not required does not fall back to a subproject unless
+    # asked to, and a build without the archive leaves gprn refusing its
+    # default --gp-observation-archive.
+    readcon_db_dep = dependency(
+        'readcon-db',
+        version: '>=0.1.8',
+        required: readcon_db_opt.enabled(),
+        allow_fallback: true,
+    )
+    if readcon_db_dep.found()
+        gpr_optim_args += ['-DUSE_READCON_DB']
+        gpr_optim_deps += readcon_db_dep
+        if readcon_db_dep.type_name() == 'internal'
+            readcon_db_built_here = true
         endif
-    else
-        # auto resolves through the wrap as the option says: a dependency
-        # that is not required does not fall back to a subproject unless
-        # asked to, and a use_readcon build without the archive leaves gprn
-        # refusing its default --gp-observation-archive.
-        readcon_db_dep = dependency(
-            'readcon-db',
-            version: '>=0.1.8',
-            required: readcon_db_opt.enabled(),
-            allow_fallback: true,
-        )
-        if readcon_db_dep.found()
-            gpr_optim_args += ['-DUSE_READCON_DB']
-            gpr_optim_deps += readcon_db_dep
-            if readcon_db_dep.type_name() == 'internal'
-                readcon_db_built_here = true
-            endif
-            use_readcon_db = true
-        endif
+        use_readcon_db = true
     endif
 endif
 
@@ -2117,9 +2072,6 @@ build_lammps_engine = false
 if use_lammps_opt.enabled() and not get_option('use_capnp')
     error('use_lammps=enabled requires -Duse_capnp=true')
 endif
-if use_lammps_opt.enabled() and not get_option('use_readcon')
-    error('use_lammps=enabled requires -Duse_readcon=true')
-endif
 if use_lammps_opt.enabled() and not get_option('with_tests')
     error('use_lammps=enabled requires -Dwith_tests=true')
 endif
@@ -2448,7 +2400,7 @@ if sbom_enabled
         sbom_library_targets += _linkcell_lib
         sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
-    if get_option('use_readcon') and is_variable('readcon_proj')
+    if is_variable('readcon_proj')
         _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
         _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
         sbom_library_targets += _readcon_lib
@@ -2765,26 +2717,6 @@ endif
 
 if get_option('with_python')
     subdir('python')
-endif
-
-if get_option('use_chemfiles')
-    # Use partial_dependency to get only compile args/includes from chemfiles,
-    # avoiding cmake OBJECT library objects leaking into this static library.
-    # The actual chemfiles link objects are provided by executables via chemfiles_dep.
-    chemfiles_compile_dep = chemfiles_dep.partial_dependency(
-        compile_args: true,
-        includes: true,
-    )
-    # static_library, not library: the target deliberately carries no chemfiles
-    # link objects, and only a static archive may leave those symbols
-    # unresolved. Built shared, it fails at link on chemfiles::Trajectory.
-    chemfiles_io = static_library(
-        'chemfiles_io',
-        'managers/io/ChemfilesManager.cpp',
-        dependencies: [gpr_optim_deps, chemfiles_compile_dep, gpr_optim_dep],
-        cpp_args: gpr_optim_args,
-        install: get_option('do_install'),
-    )
 endif
 
 if get_option('use_capnp')
@@ -3119,9 +3051,7 @@ if build_drivers
         gprd_extra_deps += [capnp_rpc_dep]
         gprd_link_with += [capnp_fileloader]
     endif
-    if get_option('use_readcon')
-        gprd_extra_deps += [readcon_dep]
-    endif
+    gprd_extra_deps += [readcon_dep]
     gprd = executable(
         'gprd',
         'main.cpp',
@@ -3554,30 +3484,27 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
-    # The searches hand gprn .con endpoints, which it reads through readcon;
-    # a build without readcon has a gprn that refuses every search.
-    if get_option('use_readcon')
-        gprn_lj_env = test_env
-        gprn_lj_env.set('GPRN_BIN', gprn.full_path())
-        gprn_lj_args = []
-        test(
+    # The searches hand gprn .con endpoints, which it reads through readcon.
+    gprn_lj_env = test_env
+    gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+    gprn_lj_args = []
+    test(
+        'test_gprn_lennard_jones',
+        executable(
             'test_gprn_lennard_jones',
-            executable(
-                'test_gprn_lennard_jones',
-                files('tests/gpr/GprnLennardJonesTest.cpp'),
-                cpp_args: gpr_optim_args,
-                dependencies: [test_deps],
-                override_options: ['cpp_std=c++20'],
-                link_language: 'cpp',
-            ),
-            args: gprn_lj_args,
-            workdir: meson.project_source_root(),
-            env: gprn_lj_env,
-            depends: [gprn],
-            timeout: 1800,
-        )
-    endif
-    if get_option('use_readcon') and host_machine.system() == 'linux'
+            files('tests/gpr/GprnLennardJonesTest.cpp'),
+            cpp_args: gpr_optim_args,
+            dependencies: [test_deps],
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+        ),
+        args: gprn_lj_args,
+        workdir: meson.project_source_root(),
+        env: gprn_lj_env,
+        depends: [gprn],
+        timeout: 1800,
+    )
+    if host_machine.system() == 'linux'
         shutdown_probe = shared_library(
             'native_shutdown_probe',
             'tests/gpr/NativeShutdownProbe.cpp',

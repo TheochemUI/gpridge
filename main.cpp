@@ -82,12 +82,9 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
 
-#ifdef USE_READCON
+#include "gpr/cli/PotentialOptions.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
-
-#include "gpr/cli/PotentialOptions.h"
 
 namespace {
 
@@ -250,7 +247,6 @@ struct DimerSeedReport {
 DimerSeedReport dimer_seed;
 bool gp_state_write_failed = false;
 
-#ifdef USE_READCON
 void setUpProblemFromCon(
     const char* con_file, const char* config_file, const char* orient_file,
     atmd::AtomicDimer& atomic_dimer, gpr::InputParameters& parameters,
@@ -520,7 +516,6 @@ void setUpProblemFromCon(
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
 }
-#endif  // USE_READCON
 
 // ---------------------------------------------------------------------------
 // CLI parsing
@@ -3814,7 +3809,6 @@ static int runGprd(int argc, char** argv)
     }
 
     if (!cli.pos_file.empty()) {
-#ifdef USE_READCON
         gpr::InputParameters parameters;
         gpr::CanonicalDimerDefaultOptions dimer_defaults =
             gpr::gprdUnflaggedDimerOptions();
@@ -4034,10 +4028,6 @@ static int runGprd(int argc, char** argv)
             executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
                                oracle_stencil_ok);
         }
-#else
-        std::cerr << "Error: --pos requires building with -Duse_readcon=true\n";
-        return 1;
-#endif
     } else {
         if (cli.potential_set) {
             std::cerr << "Error: --potential requires --pos\n";

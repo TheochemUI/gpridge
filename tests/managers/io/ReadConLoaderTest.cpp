@@ -13,9 +13,8 @@
 #include <set>
 #include <unordered_map>
 #include <vector>
-#ifdef USE_READCON
+
 #include "readcon-core.hpp"
-#endif
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif
@@ -25,11 +24,8 @@
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
-
-#ifdef USE_READCON
 #include "../../../managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
 
 namespace {
 
@@ -420,7 +416,6 @@ TEST(ReadConLoaderTest, ElementAtomTypesNumberElementsInOrderOfFirstAppearance)
     EXPECT_TRUE(gpr::io::elementAtomTypes<int>(atomic_nrs, 0).empty());
 }
 
-#ifdef USE_READCON
 TEST(ReadConLoaderTest, TypesAFrameByElementInOrderOfFirstAppearance)
 {
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
@@ -493,7 +488,6 @@ TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
         EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
     }
 }
-#endif
 
 }  // namespace
 
@@ -628,7 +622,6 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
     EXPECT_EQ(config.type.sum(), 0u);
 }
 
-#ifdef USE_READCON
 TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
 {
     const auto header = gpr::readcon_abi::headerStamp();
@@ -769,7 +762,6 @@ TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
     }
     std::filesystem::remove_all(dir);
 }
-#endif
 #endif
 
 }  // namespace

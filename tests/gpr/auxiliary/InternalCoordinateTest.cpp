@@ -16,10 +16,8 @@
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/dimer/Dimer.h"
-#ifdef USE_READCON
 #include "../../../managers/io/ReadConLoader.h"
 #include "readcon-core.h"
-#endif
 
 namespace {
 
@@ -754,7 +752,6 @@ TEST(InternalCoordinateTest, VacuumBoxIsNotAMicLattice)
     EXPECT_FALSE(gpr::geometry::cellIsMicLattice(std::array<double, 9>{}));
 }
 
-#ifdef USE_READCON
 TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
 {
     using gpr::geometry::InternalCoordinateSet;
@@ -803,7 +800,6 @@ TEST(InternalCoordinateTest, BakerConLoadStaysCartesian)
         EXPECT_EQ(q(bond), (rb - ra).norm()) << "bond " << a << "-" << b;
     }
 }
-#endif
 
 TEST(InternalCoordinateTest, LinearBendJacobianMatchesCentralDifference)
 {
