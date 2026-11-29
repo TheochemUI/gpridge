@@ -858,8 +858,9 @@ SECRET_OPTION_NAME = re.compile(r"token|key|passw(?:or)?d|secret|credential", re
 _SECRET_ASSIGNMENT = re.compile(
     r"(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)=(?P<value>[^\s,]*)"
 )
-# The options declared in meson_options.txt. A new option is published only
-# once it is added here.
+# Every option declared in meson_options.txt is listed here and published.
+# scalar_eigen changes numerical results, so the build provenance records
+# it with simd_baseline.
 PROJECT_OPTIONS = (
     "use_mkl",
     "allocator",
@@ -904,6 +905,7 @@ PROJECT_OPTIONS = (
     "deterministic_reductions",
     "gp_predict_via_pcg",
     "simd_baseline",
+    "scalar_eigen",
     "use_featomic",
     "mkl_libdir",
     "onednn_library",
