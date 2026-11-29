@@ -70,7 +70,7 @@ and =GPR_HSSVD_BACKEND_CHOLESKY= (2) selects Cholesky.
   the GP-NEB regime". It stays as =--gp-hssvd-dual-randomized-sketch N=
   (default 0). A cachegrind row gives 218509283 instructions for the
   randomized dual against 60287128 for the baseline at \(n=25\)
-  (=bench/elja/benchmark_history.org=).
+  (benchmark ledger).
 
 ** Theta-skip and basis append
 
@@ -85,7 +85,7 @@ later: rank 40 of 215 at 99.9 % of the energy (=ffdc32831=).
 
 ** The d016 cut-and-revert series
 
-The file =bench/elja/benchmark_history.org= marks a series of d016 arms as
+The benchmark ledger marks a series of d016 arms as
 screened, which means rejected. Examples: =hssvd_image_hvp_secant= failed the
 parity envelope with 13 outer iterations in all trials;
 =prepared_full_hssvd_hvp= rose to 24 evaluations and 5.86897 s;

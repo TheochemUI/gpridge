@@ -132,8 +132,8 @@ The repository ships three endpoint sets for the Baker systems:
   with UMA-S-1.1 (=omol=) to a force of 0.0514221 eV/Angstrom
   (=manifest.json= in that directory).
 - =bench_data/baker/endpoints-irc/= holds the endpoints derived from UMA
-  IRC walks (=bench_data/baker/dest_irc_uma.json=). The published runs and
-  the UMA job scripts in =bench/elja/baker24-uma/= start from this set,
+  IRC walks (=bench_data/baker/dest_irc_uma.json=). The published runs
+  start from this set,
   and it is the one used here.
 
 The files of =endpoints-irc/01_hcn= are byte-identical to the inputs of
@@ -210,7 +210,7 @@ of the =01_hcn.pt2= package.
   force, in eV/Angstrom. It is 0.001 hartree/bohr, the tolerance of the
   published runs.
 - =--gp-model-profile gprd_zbl --gp-zbl-prior-mean true= are the GP
-  settings of the UMA job scripts in =bench/elja/baker24-uma/=.
+  settings of the published UMA runs.
 - =--output band.h5= and =--write-con band.con= name the result files.
   =--gp-observation-archive= defaults to =auto=, so the archive of every
   oracle evaluation goes to =obs-archive= next to =band.h5=.

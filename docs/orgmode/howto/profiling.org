@@ -95,10 +95,9 @@ GP profile split summary:
  Gradient objective: alpha_solve=<s>s inverse_cache=<s>s const_cf=<s>s sexpat_cf=<s>s gradient_calls=<n>
 #+end_example
 
-The timers add work to every evaluation. In the PET-MAD d016 fixture of
-=bench/elja/examples/d016_hssvd_maplbfgs/config.yaml=, the arm that adds both
+The timers add work to every evaluation. In the PET-MAD d016 benchmark fixture, the arm that adds both
 flags needed 5.677 s of wall time against 4.916 s for the arm without them
-(=bench/elja/results/d016_hssvd_maplbfgs/summary.md=). Use the split to find
+([[file:../explanation/performance.org][Performance]]). Use the split to find
 which part dominates and switch it off before comparing wall times.
 
 * Time a =gprd= search by phase

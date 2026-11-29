@@ -16,23 +16,22 @@ or rank counts. To measure your own run, see
 
 * One measured split
 
-The fixture =map_lbfgs_hssvd_rrr_preemd= in
-=bench/elja/examples/d016_hssvd_maplbfgs/config.yaml= runs =gprd= on the
-system =d016=. The input =bench_data/petmad/d016_pos.con= holds 5 carbon and 9
-hydrogen atoms, and the oracle is the PET-MAD-S 1.5.0 potential named in
-=bench/elja/config/config.yaml=. The run uses one MPI rank, the MAP
+The benchmark fixture =map_lbfgs_hssvd_rrr_preemd= of the d016 campaign runs
+=gprd= on the system =d016=. The campaign records are kept with the project's
+benchmark archive, not in this source tree. The input =bench_data/petmad/d016_pos.con= holds 5 carbon and 9
+hydrogen atoms, and the oracle is the PET-MAD-S 1.5.0 potential named in the
+campaign configuration. The run uses one MPI rank, the MAP
 uncertainty mode, the =map_lbfgs= hyperparameter mode and these flags:
 =--gp-hssvd true --gp-no-output-norm true --gp-hssvd-dual-lapack-rrr true
 --dimer-imspe-history-size 0 --dimer-pre-oracle-emd-near-skip true
---profile-dimer-times true=. The three trials ran on the host =cosmopc5=. All
+--profile-dimer-times true=. The three trials ran on one workstation. All
 three reached the endpoint -7.18349 eV after 12 outer iterations.
 
 The table gives the mean of the three trials. The values are the columns
 =accurate_wall_s=, =gp_optimize_wall_s=, =gp_predict_wall_s=,
-=other_control_wall_s= and =wall_internal_s= of
-=bench/elja/results/d016_hssvd_maplbfgs/summary.csv=. The same means appear in
-the ledger row of =bench/elja/benchmark_history.csv= for suite
-=examples:d016_hssvd_maplbfgs=. Shares are fractions of the internal wall time
+=other_control_wall_s= and =wall_internal_s= of the
+campaign's =summary.csv=. The same means appear in the benchmark ledger row
+for suite =examples:d016_hssvd_maplbfgs=. Shares are fractions of the internal wall time
 and are rounded to 0.1 %.
 
 | Component                       | Calls | Mean wall (s) | Share  |
@@ -68,7 +67,7 @@ The arm =map_lbfgs_hssvd_rrr_preemd_profile= of the same fixture adds
 =--profile-energy-split true --profile-gradient-split true=. Its internal wall
 time is 5.677 s (standard deviation 0.059 s) against 4.916 s, and its GP
 optimisation takes 2.922 s against 2.183 s
-(=bench/elja/results/d016_hssvd_maplbfgs/summary.md=). The fine-grained
+(the campaign's =summary.md=). The fine-grained
 timers add work to every objective evaluation. They serve attribution, not
 wall-time comparison.
 

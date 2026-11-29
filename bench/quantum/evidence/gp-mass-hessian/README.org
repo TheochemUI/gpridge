@@ -1,6 +1,6 @@
 #+title: Mass-coordinate posterior curvature controls
 
-Terra 27190 exits zero. The C++ programs satisfy 59 posterior-Hessian,
+Slurm job 27190 exits zero. The C++ programs satisfy 59 posterior-Hessian,
 six GP LI-NEB, twelve periodic-observation and twenty-four membership
 checks. The Hessian test compares all six columns to independent
 posterior-gradient differences for two moving atoms of masses 2 and 5.

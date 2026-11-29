@@ -48,7 +48,7 @@ get their own added variance: the =grad_noise_var= argument of
 variable \(k\). Either way, expressing a variable in another unit rescales
 its gradient noise with it and leaves the predictions unchanged.
 
-* Data from rgflux, d-SEAMS and amsel
+* Data from rgflux, d-SEAMS and other tools
 
 The surrogate reads arrays, not the files of any tool, so each export is
 mapped onto the roles above:
