@@ -3719,8 +3719,9 @@ struct GPNEBResult {
     int outer_iterations = 0;
     int max_energy_image = 0;
     /// Oracle force, in the stopping norm, at the geometry in
-    /// `max_energy_image`. Quiet NaN until that geometry has a row.
-    double returned_true_force = std::numeric_limits<double>::quiet_NaN();
+    /// `max_energy_image`, on every exit. Infinity while that geometry
+    /// has no oracle row.
+    double returned_true_force = std::numeric_limits<double>::infinity();
     // Forward barrier: E_saddle - E_reactant (image[0]).
     double barrier_energy = 0.0;
     // Reverse barrier: E_saddle - E_product (image[N-1]). For

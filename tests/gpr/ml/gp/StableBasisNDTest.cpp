@@ -2536,16 +2536,29 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     Eigen::MatrixXd posterior;
     REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
         basis, cross, cross, prior, sigma2, posterior));
-    const double ulp =
-        std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-    // The query is a retained basis column, so the exact posterior diagonal
-    // is zero. The computed one is about the prior times 1 - |psi_0|^4, and
-    // the squared norm of a computed column of n entries rounds to within
-    // about n eps / 2 of one, so the diagonal stays within n ulps of the
-    // prior. Here the norm rounds above one: preserve the negative
-    // floating-point result instead of snapping it.
+    // StableBasis.h bounds this self-covariance residue by
+    // 2 * eps * local_scale. local_scale is the absolute prior diagonal
+    // plus the absolute projected and complement terms. The raw column
+    // norm can miss by about n*eps/2; the subtraction returns that bound.
+    const Eigen::MatrixXd coeff = psi.transpose() * cross;
+    Eigen::MatrixXd term_residual = cross - psi * coeff;
+    term_residual.noalias() -= psi * (psi.transpose() * term_residual);
+    const Eigen::ArrayXd inv_projected =
+        (basis.singularValues().array().square() + noise).inverse();
+    const double projected_term =
+        (coeff.transpose() * inv_projected.matrix().asDiagonal() * coeff)(0, 0);
+    const double complement_weight = basis.covarianceComplementWeight(noise);
+    const double complement_term =
+        complement_weight > 0.0
+            ? complement_weight *
+                  (term_residual.transpose() * term_residual)(0, 0)
+            : 0.0;
+    const double local_scale = std::abs(prior(0, 0)) +
+                               std::abs(projected_term) +
+                               std::abs(complement_term);
     CHECK(posterior(0, 0) < 0.0);
-    CHECK(posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp);
+    CHECK(posterior(0, 0) >=
+          -2.0 * std::numeric_limits<double>::epsilon() * local_scale);
 }
 
 TEST_CASE("Bordered variance enclosure uses an extended working type",

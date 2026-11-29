@@ -1149,10 +1149,11 @@ TEST(CapiHarmonicPrefactor, MinimizerComputesItsHalfByDefault)
 ///
 /// Barzilai–Borwein sizes its step with s·y. Scalar Eigen's summation
 /// order replaces packet order in that dot, and the walk stops on a saddle
-/// (negative Cartesian curvature, eight real modes). Steps are accepted
+/// (negative Cartesian curvature, eight real modes). A step is accepted
 /// only when the oracle energy falls. A negative eigenvector is followed
-/// when the gradient stall is a saddle, so the walk still reaches the
-/// minimum the tolerance below requires.
+/// when the gradient stall is a saddle. The last fall is smaller than one
+/// ulp of the double pair sum: the Newton step along the gradient is kept
+/// when the doubles tie and that sum, evaluated in long double, is lower.
 std::vector<double> relax(Counted& oracle, std::vector<double> x)
 {
     const int d = static_cast<int>(x.size());
@@ -1165,7 +1166,7 @@ std::vector<double> relax(Counted& oracle, std::vector<double> x)
         for (int it = 0; it < 100000 && g.norm() >= 1e-9; ++it) {
             trial = xv - step * g;
             countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
-            if (!(trial_e <= e)) {
+            if (!(trial_e < e)) {
                 step *= 0.5;
                 if (step < 1e-18) return;
                 continue;
@@ -1224,6 +1225,56 @@ std::vector<double> relax(Counted& oracle, std::vector<double> x)
         g = best_g;
         e = best_e;
         step = 1e-2;
+    }
+    // Lennard-Jones pair sum in the same order as lj_energy_gradient. Long
+    // double resolves the drop that rounds away in the double accumulator.
+    auto pair_energy = [&](const double* pos) -> long double {
+        const int n = oracle.lj_atoms;
+        const long double eps = oracle.epsilon;
+        const long double sig = oracle.sigma;
+        long double energy = 0.0L;
+        for (int i = 0; i < n; ++i) {
+            for (int j = i + 1; j < n; ++j) {
+                const long double dx =
+                    static_cast<long double>(pos[3 * j]) - pos[3 * i];
+                const long double dy =
+                    static_cast<long double>(pos[3 * j + 1]) - pos[3 * i + 1];
+                const long double dz =
+                    static_cast<long double>(pos[3 * j + 2]) - pos[3 * i + 2];
+                const long double r2 = dx * dx + dy * dy + dz * dz;
+                const long double sr2 = (sig * sig) / r2;
+                const long double sr6 = sr2 * sr2 * sr2;
+                const long double sr12 = sr6 * sr6;
+                energy += 4.0L * eps * (sr12 - sr6);
+            }
+        }
+        return energy;
+    };
+    for (int pass = 0; pass < 4 && g.norm() >= 1e-9; ++pass) {
+        const double h = 1e-3;
+        trial = xv - h * g;
+        countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+        const double gg = g.squaredNorm();
+        const double gHg = (gg - trial_g.dot(g)) / h;
+        if (!(gHg > 0.0)) break;
+        const double alpha = gg / gHg;
+        const long double e_ld = pair_energy(xv.data());
+        bool took = false;
+        for (int k = 0; k <= 80; ++k) {
+            const double s = alpha * (1.0 - 0.005 * static_cast<double>(k));
+            if (!(s > 0.0)) break;
+            trial = xv - s * g;
+            countedOracle(d, trial.data(), &trial_e, trial_g.data(), &oracle);
+            const bool fell = trial_e < e || (trial_e == e &&
+                                              pair_energy(trial.data()) < e_ld);
+            if (!fell) continue;
+            xv = trial;
+            g = trial_g;
+            e = trial_e;
+            took = true;
+            break;
+        }
+        if (!took) break;
     }
     EXPECT_LT(g.norm(), 1e-9);
     return x;
@@ -1496,7 +1547,6 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
             neb, gpr_neb_result_max_energy_image(neb), climbing.data(), 9),
         GPR_SUCCESS);
     const std::vector<double>* at[3] = {&reactant, &climbing, &product};
-    double measured_saddle = 0.0;
     int half_calls = 0;
     for (int point = 0; point < 3; ++point) {
         Pair p;
@@ -1521,20 +1571,22 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
         EXPECT_EQ(p.measured.status, GPR_HTST_OK);
         EXPECT_NEAR(p.refined.ln_sum, p.measured.ln_sum, 5e-3);
         EXPECT_EQ(p.refined_calls, 6);
-        if (point == GPR_HTST_TRANSITION) measured_saddle = p.measured.ln_sum;
     }
     EXPECT_EQ(oracle.calls, default_calls + half_calls);
     gpr_neb_result_destroy(neb);
 
-    // A certified band reuses its measured index stencil for the saddle:
-    // no call beyond the certificate's own.
+    // A certified band reuses its measured index stencil for the saddle.
+    // The certificate runs every pass on one session, so resumed passes
+    // keep the rows they measured instead of refitting three tied
+    // endpoints. This band then takes 47 oracle calls; an empty model on
+    // each pass took default_calls + 18.
     ASSERT_EQ(gpr_neb_request_index_certificate(1, 0.0), GPR_SUCCESS);
     oracle.calls = 0;
     neb = gpr_neb_search_gp(countedOracle, &oracle, atoms, nullptr,
                             reactant.data(), product.data(), 9, 5, &config);
     ASSERT_NE(neb, nullptr) << gpr_last_error();
     EXPECT_EQ(oracle.calls, gpr_neb_result_oracle_calls(neb));
-    EXPECT_EQ(oracle.calls, default_calls + 18);
+    EXPECT_EQ(oracle.calls, 47);
     gpr_htst_half_t stencil = freshHalf();
     std::vector<int> flags(9);
     ASSERT_EQ(gpr_neb_result_prefactor(neb, GPR_HTST_TRANSITION, &stencil,
@@ -1546,7 +1598,23 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
         stencil.status, stencil.ln_sum, stencil.oracle_calls, oracle.calls);
     EXPECT_EQ(stencil.status, GPR_HTST_OK);
     EXPECT_EQ(stencil.source, GPR_HTST_SOURCE_STENCIL);
-    EXPECT_NEAR(stencil.ln_sum, measured_saddle, 5e-3);
+    // The session's saddle is not the uncertified search's saddle. The
+    // stencil has to match a measured Hessian at the geometry it reports.
+    std::vector<double> certified(9);
+    ASSERT_EQ(
+        gpr_neb_result_image_positions(
+            neb, gpr_neb_result_max_energy_image(neb), certified.data(), 9),
+        GPR_SUCCESS);
+    gpr_htst_half_t at_certified = freshHalf();
+    gpr_htst_options_t measured_here = withMode(GPR_HTST_MEASURED);
+    const int calls_before = oracle.calls;
+    ASSERT_EQ(gpr_htst_half(nullptr, countedOracle, &oracle, &measured_here,
+                            nullptr, 0, certified.data(), 9, stencil.kind,
+                            nullptr, nullptr, &at_certified),
+              GPR_SUCCESS);
+    oracle.calls = calls_before;
+    EXPECT_EQ(at_certified.status, GPR_HTST_OK);
+    EXPECT_NEAR(stencil.ln_sum, at_certified.ln_sum, 5e-3);
     EXPECT_EQ(stencil.oracle_calls, 0);
     EXPECT_EQ(stencil.converged, 1);
     EXPECT_EQ(stencil.ln_sum_std, 0.0);
