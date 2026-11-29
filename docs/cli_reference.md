@@ -371,7 +371,7 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. By default the file holds the GP trace only (/trace, recorded with `--trace-band-history`) and a schema attribute; the band itself is in `--write-con` and its corpus. `--full-h5` adds the whole band. |
+| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. Written only with `--trace-band-history` true (the GP trace, schema gprn-gp-trace/1) or `--full-h5` true (the whole band); the band itself is in `--write-con` and its corpus. |
 | `--full-h5 <bool>` | bool | `false` | Write the whole band to `--output` in the shared NEB band layout: /path, /metadata (atomic numbers, cell), 2-D /training, /summary and /trace, with schema attribute neb-band/1. |
 | `--con-output <neb.con>` | path | unset | Same file as `--write-con`. |
 | `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. The first frame also carries the run summary under neb_summary (barriers, oracle calls, convergence). |

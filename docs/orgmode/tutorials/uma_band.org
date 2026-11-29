@@ -225,7 +225,7 @@ gprn --reactant reactant.con --product product.con \
      --gp-model-profile gprd_zbl --gp-zbl-prior-mean true \
      --output band.h5 --write-con band.con > gprn.log 2>&1
 grep -E '^(Oracle calls:|Barrier energy|Reverse barrier|Converged:|Certified:|IRC certificate record)' gprn.log
-test -s band.h5 -a -s band.con
+test -s band.con
 #+end_src
 
 =gprn= exits with status 0 when the run converged and 2 otherwise, so the
@@ -249,10 +249,9 @@ A run writes four things:
   the oracle did not evaluate carries the surrogate's prediction instead
   of an oracle energy. [[file:gprn_lj_pentamer.org][The pentamer tutorial]] checks
   this on a Lennard-Jones band.
-- =band.h5=, the GP trace in HDF5 (schema =gprn-gp-trace/1=; the per-outer
-  posterior with =--trace-band-history true=). With =--full-h5 true= it
-  also holds the band, the run summary and the training set (schema
-  =neb-band/1=).
+- =band.h5= is written only with =--trace-band-history true= (the GP
+  trace, schema =gprn-gp-trace/1=) or =--full-h5 true= (also the band, the
+  run summary and the training set, schema =neb-band/1=).
 - =obs-archive/=, every energy and gradient the oracle returned, the
   training set of the surrogate. With the IRC certificate on, which is
   the default, it also holds =irc_certificate.txt=. The log line

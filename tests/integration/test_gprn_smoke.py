@@ -191,7 +191,12 @@ def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
     )
     assert "Elapsed time" in proc.stdout
     assert "Barrier energy" in proc.stdout
-    if "(WITH_HDF5 not set; no .h5 output)" in proc.stdout:
+    # The HDF5 file holds the GP trace or the whole band; a run that asks
+    # for neither writes none (the band is readcon output).
+    if (
+        "(WITH_HDF5 not set; no .h5 output)" in proc.stdout
+        or "No HDF5 output:" in proc.stdout
+    ):
         assert not out_h5.exists()
     else:
         assert out_h5.exists() and out_h5.stat().st_size > 0

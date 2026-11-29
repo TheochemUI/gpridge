@@ -1684,10 +1684,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "is mult, not scf-type uhf; mult>1 adds odft to the dft block."},
     // -- Output / report --------------------------------------------
     {"Output / report", "--output <path.h5>",
-     "HDF5 output path. Default gpr_neb_out.h5. By default the file holds "
-     "the GP trace only (/trace, recorded with --trace-band-history) and a "
-     "schema attribute; the band itself is in --write-con and its corpus. "
-     "--full-h5 adds the whole band."},
+     "HDF5 output path. Default gpr_neb_out.h5. Written only with "
+     "--trace-band-history true (the GP trace, schema gprn-gp-trace/1) or "
+     "--full-h5 true (the whole band); the band itself is in --write-con and "
+     "its corpus."},
     {"Output / report", "--full-h5 <bool>",
      "Write the whole band to --output in the shared NEB band layout: "
      "/path, /metadata (atomic numbers, cell), 2-D /training, /summary and "
@@ -3608,18 +3608,14 @@ void bandPathCoordinates(const Eigen::MatrixXd& images,
     }
 }
 
-// Default band.h5: the GP state that is not a set of frames. The band, its
-// summary and the observations are in the readcon files.
+// band.h5 with --trace-band-history: the GP state that is not a set of
+// frames. The band, its summary and the observations are in the readcon
+// files.
 void writeGpTraceH5(const std::string& path,
                     const gpr::neb::GPNEBResult& result)
 {
     gpr::io::H5Dumper dump(path, gpr::io::H5Dumper::Mode::Overwrite);
     dump.rootAttribute("schema", "gprn-gp-trace/1");
-    if (result.band_trace.empty()) {
-        const double none = 0.0;
-        dump.dump("/trace/n_records", &none, 1);
-        return;
-    }
     dumpBandTrace(dump, result);
 }
 
@@ -6724,10 +6720,15 @@ static int runGprn(int argc, char** argv)
                 session_owner ? &session_owner->training_obs : nullptr, layout);
             std::cout << "Band written to: " << cli.output
                       << " (full, neb-band/1)\n";
-        } else {
+        } else if (!result.band_trace.empty()) {
             writeGpTraceH5(cli.output, result);
             std::cout << "GP trace written to: " << cli.output << " ("
                       << result.band_trace.size() << " outer records)\n";
+        } else {
+            // Nothing to write: the band is in the readcon output.
+            std::cout << "No HDF5 output: --trace-band-history true writes the "
+                         "GP trace to "
+                      << cli.output << ", --full-h5 true the whole band\n";
         }
     }
 #else
