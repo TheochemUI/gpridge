@@ -1,15 +1,25 @@
 name: Comment benchmark results
 
+# Runs with a write token after "Benchmark PR" finishes. Everything the
+# artifact holds was produced by pull-request code, so this job treats it as
+# untrusted data: it never checks out or runs code from the pull request,
+# reads only the plain-text comparison, and takes the commit to comment on
+# from the workflow_run event, not from the artifact. Pull requests from
+# forks are skipped.
+
 on:
   workflow_run:
     workflows: ["Benchmark PR"]
     types: [completed]
 
+permissions: {}
+
 jobs:
   comment:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -18,19 +28,51 @@ jobs:
 
     steps:
       - name: Download benchmark results
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: benchmark-results
-          path: results/
+          path: ${{ runner.temp }}/benchmark-results
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check the comparison file
+        id: data
+        env:
+          RESULTS: ${{ runner.temp }}/benchmark-results
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          comparison="$RESULTS/comparison.txt"
+          if [[ -L "$comparison" || ! -f "$comparison" ]]; then
+            echo "comparison.txt is missing or not a regular file" >&2
+            exit 1
+          fi
+          size=$(stat -c %s "$comparison")
+          if (( size > 262144 )); then
+            echo "comparison.txt is $size bytes, over the 256 KiB limit" >&2
+            exit 1
+          fi
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "unexpected head SHA" >&2
+            exit 1
+          fi
+          # The base commit is only a label. Take it from the artifact only
+          # when it is a full hexadecimal SHA.
+          base=""
+          if [[ -f "$RESULTS/metadata.txt" && ! -L "$RESULTS/metadata.txt" ]]; then
+            base=$(sed -n 's/^main_sha=\([0-9a-f]\{40\}\)$/\1/p' \
+              "$RESULTS/metadata.txt" | head -n 1)
+          fi
+          echo "comparison=$comparison" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
       - name: Post benchmark comment
-        uses: HaoZeke/asv-perch@v1
+        uses: HaoZeke/asv-perch@3910616093eb463672fec90a2011ff71bfdff071 # v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          comparison-text-file: results/comparison.txt
-          metadata-file: results/metadata.txt
+          comparison-text-file: ${{ steps.data.outputs.comparison }}
+          base-sha: ${{ steps.data.outputs.base }}
+          pr-sha: ${{ github.event.workflow_run.head_sha }}
           regression-threshold: '10'
           auto-draft-on-regression: 'true'
           label-before: main

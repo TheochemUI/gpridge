@@ -1,0 +1,1 @@
+The benchmark commenter workflow skips pull requests from forks, never runs pull-request code, takes the commit to comment on from the `workflow_run` event instead of the artifact, checks the size of the comparison it posts, and pins its actions by commit.
