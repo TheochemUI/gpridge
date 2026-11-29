@@ -239,6 +239,46 @@ gpr_optim_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 # Cargo.toml lives in the wrap checkout. Listing it as an input is a
 # sandbox violation, so the command receives the checkout as a path.
 # cargo itself decides when the cdylib is stale.
+# Project link arguments must precede every build target, and the
+# rgsaddle cdylib below is one when its checkout is present, so the
+# run paths are set here. The condition is gpr_wheel_libs, which is
+# defined further down.
+# Every target that links the cdylib has to find it. DT_RUNPATH does not
+# inherit from the executable to a dependency, so the directory is on the
+# link line of each target, not only on libgpr_optim. Meson drops a
+# build_rpath at install and leaves a raw -Wl,-rpath in the installed
+# DT_RUNPATH, so the build directory must not be one of these entries.
+# With libdir lib/x86_64-linux-gnu, $ORIGIN/../lib is not that directory:
+# gprn then exits 127 (libreadcon_core.so) and, if the libdir is appended
+# later, loads librgsaddle.so from the leftover build tree. Installed
+# libraries in libdir resolve siblings through $ORIGIN (@loader_path on
+# macOS). Installed executables in bindir resolve libdir through the
+# relative path between those two options. $ORIGIN/.. is the build root
+# for a target in tests/, benchmarks/ or python/ and is not an absolute
+# build path, so a prefix install does not search the build tree. A wheel
+# packs the build-tree binary and keeps the previous link line, including
+# the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
+_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+if get_option('with_python') and not get_option('do_install')
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _origin / '../lib',
+        '-Wl,-rpath,' + meson.current_build_dir(),
+        language: ['c', 'cpp'],
+    )
+else
+    _from_bin = fs.relative_to(
+        get_option('prefix') / get_option('libdir'),
+        get_option('prefix') / get_option('bindir'),
+    )
+    _lib_from_bin = _from_bin == '.' ? _origin : _origin / _from_bin
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _lib_from_bin,
+        '-Wl,-rpath,' + _origin / '..',
+        language: ['c', 'cpp'],
+    )
+endif
 rgsaddle_checkout = meson.current_source_dir() / 'subprojects' / 'rgsaddle-headers'
 if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
     # Same host suffix a linked cargo cdylib uses: dylib on macOS, so
@@ -2297,42 +2337,6 @@ gpr_optim_deps += declare_dependency(
     link_args: [rgsaddle_cargo[0].full_path()],
 )
 openblas_uma_link_depends += rgsaddle_cargo
-# Every target that links the cdylib has to find it. DT_RUNPATH does not
-# inherit from the executable to a dependency, so the directory is on the
-# link line of each target, not only on libgpr_optim. Meson drops a
-# build_rpath at install and leaves a raw -Wl,-rpath in the installed
-# DT_RUNPATH, so the build directory must not be one of these entries.
-# With libdir lib/x86_64-linux-gnu, $ORIGIN/../lib is not that directory:
-# gprn then exits 127 (libreadcon_core.so) and, if the libdir is appended
-# later, loads librgsaddle.so from the leftover build tree. Installed
-# libraries in libdir resolve siblings through $ORIGIN (@loader_path on
-# macOS). Installed executables in bindir resolve libdir through the
-# relative path between those two options. $ORIGIN/.. is the build root
-# for a target in tests/, benchmarks/ or python/ and is not an absolute
-# build path, so a prefix install does not search the build tree. A wheel
-# packs the build-tree binary and keeps the previous link line, including
-# the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
-_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
-if gpr_wheel_libs
-    add_project_link_arguments(
-        '-Wl,-rpath,' + _origin,
-        '-Wl,-rpath,' + _origin / '../lib',
-        '-Wl,-rpath,' + meson.current_build_dir(),
-        language: ['c', 'cpp'],
-    )
-else
-    _from_bin = fs.relative_to(
-        get_option('prefix') / get_option('libdir'),
-        get_option('prefix') / get_option('bindir'),
-    )
-    _lib_from_bin = _from_bin == '.' ? _origin : _origin / _from_bin
-    add_project_link_arguments(
-        '-Wl,-rpath,' + _origin,
-        '-Wl,-rpath,' + _lib_from_bin,
-        '-Wl,-rpath,' + _origin / '..',
-        language: ['c', 'cpp'],
-    )
-endif
 
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
