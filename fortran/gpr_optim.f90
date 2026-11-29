@@ -4961,7 +4961,10 @@ contains
     integer(c_int), intent(in) :: rc
     type(DerivativeReport), intent(inout), optional :: report
     integer, intent(out), optional :: ierr
-    if (present(report)) report = local
+    ! The C call writes the report only on success and out-of-support.
+    if (present(report)) then
+      if (rc == GPR_SUCCESS .or. rc == GPR_ERR_OUT_OF_SUPPORT) report = local
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
