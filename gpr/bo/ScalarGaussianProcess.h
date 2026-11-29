@@ -9,6 +9,11 @@
  * This is not the joint energy-force model. Observations are pairs
  * (parameter vector, scalar loss). The kernel owns the distance and the
  * radial shape. The covariance is factorized with gpr::linalg.
+ *
+ * The prior mean is zero unless a basis is set. With basis functions
+ * phi(x) the mean is m(x) = phi(x)^T beta, and beta is fitted by
+ * generalized least squares together with the GP: Rasmussen and Williams
+ * (2006), section 2.7, in the limit of a vague prior on beta.
  */
 
 #ifndef GPR_BO_SCALAR_GAUSSIAN_PROCESS_H_
@@ -17,6 +22,7 @@
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -25,6 +31,11 @@
 
 namespace gpr {
 namespace bo {
+
+/// @brief Basis functions phi(x) of the parametric mean. The returned vector
+/// has the same length at every x.
+using MeanBasis =
+    std::function<Eigen::VectorXd(const Eigen::Ref<const Eigen::VectorXd>&)>;
 
 /// Kernel::covariance(left, right) is the prior covariance of two rows.
 template <typename Kernel>
@@ -60,11 +71,38 @@ public:
 
     /// Off by default, so the prior mean is zero. When on, fit() profiles a
     /// constant mean by generalized least squares and predict() adds its
-    /// uncertainty to the variance.
+    /// uncertainty to the variance. It is setMeanBasis() with phi(x) = 1.
     void setUsePriorMean(bool enabled)
     {
-        use_prior_mean_ = enabled;
+        if (enabled) {
+            setMeanBasis(
+                [](const Eigen::Ref<const Eigen::VectorXd>&)
+                    -> Eigen::VectorXd { return Eigen::VectorXd::Ones(1); });
+        } else {
+            setMeanBasis(MeanBasis{});
+        }
+    }
+
+    /**
+     * @brief Set the basis of the mean m(x) = phi(x)^T beta.
+     *
+     * fit() estimates beta by generalized least squares,
+     * beta = (H^T K^-1 H)^-1 H^T K^-1 y with row i of H equal to
+     * phi(x_i)^T, and conditions the GP on y - H beta. predict() adds
+     * the term R^T (H^T K^-1 H)^-1 R, R = phi(x*) - H^T K^-1 k*, that
+     * carries the uncertainty of beta into the variance. An empty
+     * function restores the zero mean.
+     */
+    void setMeanBasis(MeanBasis basis)
+    {
+        mean_basis_ = std::move(basis);
         fitted_ = false;
+    }
+
+    /// @brief True when a mean basis is set.
+    [[nodiscard]] bool hasMeanBasis() const noexcept
+    {
+        return static_cast<bool>(mean_basis_);
     }
 
     void setConditionNumberLimit(double limit)
@@ -146,24 +184,47 @@ public:
                                      std::numeric_limits<double>::min());
         if (!gpr::linalg::cholesky(kernel, factor_)) return false;
 
-        if (use_prior_mean_) {
-            const Eigen::VectorXd ones = Eigen::VectorXd::Ones(n);
-            precision_ones_ = gpr::linalg::back_solve(
-                factor_, gpr::linalg::forward_solve(factor_, ones));
-            mean_precision_ = ones.dot(precision_ones_);
-            if (!(mean_precision_ > 0.0) || !std::isfinite(mean_precision_)) {
-                return false;
+        Eigen::VectorXd residual = y_;
+        if (mean_basis_) {
+            basis_ = basisRows(x_);
+            const Eigen::Index count = basis_.cols();
+            precision_basis_.resize(n, count);
+            for (Eigen::Index j = 0; j < count; ++j) {
+                const Eigen::VectorXd column = basis_.col(j);
+                precision_basis_.col(j) = gpr::linalg::back_solve(
+                    factor_, gpr::linalg::forward_solve(factor_, column));
             }
-            prior_mean_ = precision_ones_.dot(y_) / mean_precision_;
+            Eigen::MatrixXd information(count, count);
+            Eigen::VectorXd moment(count);
+            for (Eigen::Index j = 0; j < count; ++j) {
+                for (Eigen::Index k = 0; k <= j; ++k) {
+                    const double value =
+                        basis_.col(j).dot(precision_basis_.col(k));
+                    information(j, k) = value;
+                    information(k, j) = value;
+                }
+                moment[j] = precision_basis_.col(j).dot(y_);
+            }
+            const Eigen::LLT<Eigen::MatrixXd> information_factor(information);
+            if (information_factor.info() != Eigen::Success) return false;
+            mean_covariance_ = information_factor.solve(
+                Eigen::MatrixXd::Identity(count, count));
+            if (!mean_covariance_.allFinite()) return false;
+            if (count == 1) {
+                mean_coefficients_ = moment / information(0, 0);
+            } else {
+                mean_coefficients_ = information_factor.solve(moment);
+            }
+            if (!mean_coefficients_.allFinite()) return false;
+            residual -= basis_ * mean_coefficients_;
         } else {
-            precision_ones_.resize(0);
-            mean_precision_ = 0.0;
-            prior_mean_ = 0.0;
+            basis_.resize(n, 0);
+            precision_basis_.resize(n, 0);
+            mean_covariance_.resize(0, 0);
+            mean_coefficients_.resize(0);
         }
         alpha_ = gpr::linalg::back_solve(
-            factor_,
-            gpr::linalg::forward_solve(
-                factor_, y_ - Eigen::VectorXd::Constant(n, prior_mean_)));
+            factor_, gpr::linalg::forward_solve(factor_, residual));
         fitted_ = true;
         return true;
     }
@@ -196,9 +257,24 @@ public:
         return fit();
     }
 
+    /// @brief Fitted constant of a one-function basis; zero otherwise.
     [[nodiscard]] double priorMean() const noexcept
     {
-        return prior_mean_;
+        return mean_coefficients_.size() == 1 ? mean_coefficients_[0] : 0.0;
+    }
+
+    /// @brief Generalized least squares estimate of beta. Empty without a
+    /// basis.
+    [[nodiscard]] const Eigen::VectorXd& meanCoefficients() const noexcept
+    {
+        return mean_coefficients_;
+    }
+
+    /// @brief Covariance (H^T K^-1 H)^-1 of the estimate of beta.
+    [[nodiscard]] const Eigen::MatrixXd& meanCoefficientCovariance()
+        const noexcept
+    {
+        return mean_covariance_;
     }
 
     [[nodiscard]] double conditionNumber() const noexcept
@@ -284,18 +360,26 @@ public:
                 cross(i, j) = covariance(x_.row(i), queries.row(j));
             }
         }
-        mean = Eigen::VectorXd::Constant(m, prior_mean_) +
-               cross.transpose() * alpha_;
+        mean = cross.transpose() * alpha_;
+        EigenMatrix query_basis;
+        if (mean_basis_) {
+            query_basis = basisRows(queries);
+            if (query_basis.cols() != mean_coefficients_.size()) {
+                throw std::invalid_argument("mean basis length differs");
+            }
+            mean += query_basis * mean_coefficients_;
+        }
         const Eigen::VectorXd explained =
             gpr::linalg::forward_solve_mat_colwise_squared_norm(factor_, cross);
         standard_deviation.resize(m);
         for (Eigen::Index j = 0; j < m; ++j) {
             const double prior = covariance(queries.row(j), queries.row(j));
             double variance = prior - explained[j];
-            if (use_prior_mean_) {
-                const double mean_residual =
-                    1.0 - precision_ones_.dot(cross.col(j));
-                variance += mean_residual * mean_residual / mean_precision_;
+            if (mean_basis_) {
+                const Eigen::VectorXd mean_residual =
+                    query_basis.row(j).transpose() -
+                    precision_basis_.transpose() * cross.col(j);
+                variance += mean_residual.dot(mean_covariance_ * mean_residual);
             }
             standard_deviation[j] = std::sqrt(std::max(0.0, variance));
         }
@@ -306,6 +390,30 @@ private:
     double covariance(const Left& left, const Right& right) const
     {
         return kernel_.covariance(left, right);
+    }
+
+    /// Row i holds phi(points.row(i))^T.
+    template <typename Points>
+    EigenMatrix basisRows(const Points& points) const
+    {
+        EigenMatrix rows;
+        for (Eigen::Index i = 0; i < points.rows(); ++i) {
+            const Eigen::VectorXd point = points.row(i).transpose();
+            const Eigen::VectorXd values = mean_basis_(point);
+            if (i == 0) {
+                if (values.size() == 0) {
+                    throw std::invalid_argument("mean basis is empty");
+                }
+                rows.resize(points.rows(), values.size());
+            } else if (values.size() != rows.cols()) {
+                throw std::invalid_argument("mean basis length differs");
+            }
+            if (!values.allFinite()) {
+                throw std::invalid_argument("mean basis is not finite");
+            }
+            rows.row(i) = values.transpose();
+        }
+        return rows;
     }
 
     void fillKernel(EigenMatrix& kernel) const
@@ -330,13 +438,17 @@ private:
     Eigen::VectorXd y_;
     EigenMatrix factor_;
     Eigen::VectorXd alpha_;
-    Eigen::VectorXd precision_ones_;
-    double mean_precision_ = 0.0;
-    double prior_mean_ = 0.0;
+    MeanBasis mean_basis_;
+    /// H, with row i equal to phi(x_i)^T.
+    EigenMatrix basis_;
+    /// K^-1 H.
+    EigenMatrix precision_basis_;
+    /// (H^T K^-1 H)^-1.
+    Eigen::MatrixXd mean_covariance_;
+    Eigen::VectorXd mean_coefficients_;
     double condition_number_limit_ = 0.0;
     double condition_number_ = 0.0;
     double effective_nugget_ = 0.0;
-    bool use_prior_mean_ = false;
     bool fitted_ = false;
 };
 

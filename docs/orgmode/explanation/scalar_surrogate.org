@@ -36,3 +36,32 @@ the spread of a new run at \(x_*\).
 When the factorization needs it, =fit= adds the smallest nugget that brings
 the condition number of \(K_y\) under its limit. =effectiveNugget()= reports
 that value, which is zero for a well-conditioned design.
+
+* A parametric mean fitted with the process
+
+The prior mean is zero by default. =setMeanBasis= takes basis functions
+\(\phi(x)\) and models \(f(x) = \phi(x)^\top \beta + g(x)\) with \(g\) a
+zero-mean GP. Let \(H\) hold \(\phi(x_i)^\top\) in row \(i\). In the limit
+of a vague prior on \(\beta\), =fit= estimates the coefficients by
+generalized least squares,
+
+\[ \hat\beta = A^{-1} H^\top K_y^{-1} y, \qquad A = H^\top K_y^{-1} H, \]
+
+and conditions the GP on the residual \(y - H \hat\beta\). The prediction is
+
+\[ \mu(x_*) = \phi(x_*)^\top \hat\beta + k_*^\top K_y^{-1} (y - H \hat\beta), \]
+
+\[ \sigma_f^2(x_*) = k(x_*, x_*) - k_*^\top K_y^{-1} k_* + R^\top A^{-1} R,
+   \qquad R = \phi(x_*) - H^\top K_y^{-1} k_*. \]
+
+The last term carries the uncertainty of \(\hat\beta\) into the variance.
+It grows away from the design, where the trend is an extrapolation. These
+are the universal kriging formulas: Rasmussen and Williams (2006), section
+2.7, equations (2.41) and (2.42) with the prior precision of \(\beta\) set
+to zero. =meanCoefficients()= returns \(\hat\beta\) and
+=meanCoefficientCovariance()= returns \(A^{-1}\). =setUsePriorMean(true)= is
+the basis \(\phi(x) = 1\), a fitted constant.
+
+=fit= returns false when \(A\) is not positive definite, for example with
+more basis functions than rows or with two functions that agree on every
+row.
