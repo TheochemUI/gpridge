@@ -800,7 +800,8 @@ inline constexpr int forceStopAdaptiveStepReductions() noexcept { return 4; }
 template <typename Gradients>
 StencilIndexCertificate certifyAdaptiveStencilIndex(
     const StencilIndex& index, const Eigen::VectorXd& positions,
-    const Eigen::VectorXd& masses, double step, const Gradients& gradients)
+    const Eigen::VectorXd& masses, double step, const Gradients& gradients,
+    double noise_multiplier = 0.0)
 {
     Eigen::MatrixXd retained_points(positions.size(), 0);
     Eigen::MatrixXd retained_gradients(0, positions.size());
@@ -854,7 +855,8 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
         cert.refinement_points = retained_points;
         cert.refinement_gradients = retained_gradients;
     };
-    auto out = certifyStencilIndex(index, positions, masses, step, measure);
+    auto out = certifyStencilIndex(index, positions, masses, step, measure, 0,
+                            noise_multiplier);
     stamp(out);
     int step_reductions = 0;
     while (!out.first_order && !out.higher_order && out.negative_upper < 0.0 &&
@@ -873,7 +875,8 @@ StencilIndexCertificate certifyAdaptiveStencilIndex(
             ++weak;
         }
         auto refined =
-            certifyStencilIndex(index, positions, masses, step, measure, weak);
+            certifyStencilIndex(index, positions, masses, step, measure, weak,
+                            noise_multiplier);
         stamp(refined);
         if (refined.first_order || refined.higher_order) return refined;
         if (smaller_step && !(refined.weak_block_error < out.weak_block_error))
