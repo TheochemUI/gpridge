@@ -234,8 +234,7 @@ void requireRgsaddle(gpr::neb::RgsaddleClient& client)
         throw std::runtime_error(
             "IRCDriver: rgsaddle is required and is not available (" +
             client.lastMessage() +
-            "). Set RGSADDLE_LIBRARY to librgsaddle.so. "
-            "IRC does not fall back to a local stepper.");
+            "). IRC does not fall back to a local stepper.");
     }
     if (!client.hasIrc()) {
         throw std::runtime_error(
