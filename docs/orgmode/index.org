@@ -209,6 +209,7 @@ priors, and where the time goes.
 
    explanation/method
    explanation/surrogate_loop
+   explanation/scalar_surrogate
    explanation/irc_certificate
    explanation/theory/index
    explanation/gp_local_band

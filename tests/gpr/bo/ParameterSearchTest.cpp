@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "gpr/bo/ExpectedImprovement.h"
@@ -231,6 +232,119 @@ TEST(ScalarGaussianProcess, AddsNoNuggetWhenConditioningDoesNotRequireIt)
     process.setObservations(inputs, outputs);
     ASSERT_TRUE(process.fit());
     EXPECT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
+}
+
+TEST(ScalarGaussianProcess, AddsEachRowNoiseToItsDiagonalEntry)
+{
+    Eigen::MatrixXd inputs(4, 1);
+    inputs << 0.0, 0.3, 0.6, 1.0;
+    Eigen::VectorXd outputs(4);
+    outputs << 0.2, -0.4, 0.9, 0.1;
+    Eigen::VectorXd noise(4);
+    noise << 1e-4, 0.5, 0.02, 0.0;
+    const double length = 0.4;
+    const double signal = 1.3;
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, length)),
+        gpr::bo::SquaredExponential(signal)));
+    ASSERT_TRUE(process.fit(inputs, outputs, noise));
+    ASSERT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
+    EXPECT_EQ(process.observationNoiseVariances().size(), 4);
+    EXPECT_DOUBLE_EQ(process.noiseVariance(), 0.0);
+
+    auto covariance = [&](double left, double right) {
+        const double scaled = (left - right) / length;
+        return signal * std::exp(-0.5 * scaled * scaled);
+    };
+    Eigen::MatrixXd dense(4, 4);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            dense(i, j) = covariance(inputs(i, 0), inputs(j, 0));
+        }
+        dense(i, i) += noise[i];
+    }
+    const Eigen::LDLT<Eigen::MatrixXd> solver(dense);
+    Eigen::MatrixXd queries(3, 1);
+    queries << 0.3, 0.45, 1.0;
+    Eigen::VectorXd means;
+    Eigen::VectorXd latent;
+    process.predict(queries, means, latent);
+    for (int q = 0; q < 3; ++q) {
+        Eigen::VectorXd cross(4);
+        for (int i = 0; i < 4; ++i) {
+            cross[i] = covariance(inputs(i, 0), queries(q, 0));
+        }
+        const double mean = cross.dot(solver.solve(outputs));
+        const double variance = signal - cross.dot(solver.solve(cross));
+        EXPECT_NEAR(means[q], mean, 1e-10) << "query " << q;
+        EXPECT_NEAR(latent[q] * latent[q], variance, 1e-10) << "query " << q;
+    }
+    // The row observed without noise is interpolated; the row with
+    // variance 0.5 keeps most of its prior uncertainty.
+    EXPECT_NEAR(means[2], outputs[3], 1e-8);
+    EXPECT_LT(latent[2], 1e-4);
+    EXPECT_GT(latent[0], 0.1);
+
+    Eigen::VectorXd observed_means;
+    Eigen::VectorXd observed;
+    process.predictObservation(queries, Eigen::VectorXd::Constant(1, 0.25),
+                               observed_means, observed);
+    Eigen::VectorXd per_query(3);
+    per_query << 0.0, 0.25, 1.0;
+    Eigen::VectorXd per_query_deviation;
+    Eigen::VectorXd per_query_means;
+    process.predictObservation(queries, per_query, per_query_means,
+                               per_query_deviation);
+    for (int q = 0; q < 3; ++q) {
+        EXPECT_DOUBLE_EQ(observed_means[q], means[q]);
+        EXPECT_NEAR(observed[q] * observed[q], latent[q] * latent[q] + 0.25,
+                    1e-12);
+        EXPECT_NEAR(per_query_deviation[q] * per_query_deviation[q],
+                    latent[q] * latent[q] + per_query[q], 1e-12);
+    }
+    EXPECT_THROW(
+        process.predictObservation(queries, Eigen::VectorXd::Constant(2, 0.1),
+                                   observed_means, observed),
+        std::invalid_argument);
+    EXPECT_THROW(
+        process.predictObservation(queries, Eigen::VectorXd::Constant(1, -0.1),
+                                   observed_means, observed),
+        std::invalid_argument);
+    EXPECT_THROW(process.fit(inputs, outputs, Eigen::VectorXd::Zero(3)),
+                 std::invalid_argument);
+}
+
+TEST(ScalarGaussianProcess, KeepsTheSharedNoiseVarianceForm)
+{
+    Eigen::MatrixXd inputs(3, 1);
+    inputs << 0.0, 0.5, 1.0;
+    Eigen::VectorXd outputs(3);
+    outputs << -1.0, 0.5, 2.0;
+    const auto kernel = gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.3)),
+        gpr::bo::Matern52(1.0));
+    gpr::bo::ScalarGaussianProcess shared(kernel);
+    ASSERT_TRUE(shared.fit(inputs, outputs, 0.04));
+    EXPECT_DOUBLE_EQ(shared.noiseVariance(), 0.04);
+    EXPECT_EQ(shared.observationNoiseVariances().size(), 0);
+    gpr::bo::ScalarGaussianProcess rows(kernel);
+    ASSERT_TRUE(rows.fit(inputs, outputs, Eigen::VectorXd::Constant(3, 0.04)));
+
+    Eigen::MatrixXd queries(2, 1);
+    queries << 0.2, 0.5;
+    Eigen::VectorXd shared_mean;
+    Eigen::VectorXd shared_deviation;
+    Eigen::VectorXd rows_mean;
+    Eigen::VectorXd rows_deviation;
+    shared.predict(queries, shared_mean, shared_deviation);
+    rows.predict(queries, rows_mean, rows_deviation);
+    for (int q = 0; q < 2; ++q) {
+        EXPECT_NEAR(shared_mean[q], rows_mean[q], 1e-13);
+        EXPECT_NEAR(shared_deviation[q], rows_deviation[q], 1e-13);
+    }
+    // A noisy row leaves latent uncertainty at its own location.
+    EXPECT_GT(shared_deviation[1], 0.05);
+    EXPECT_LT(shared_deviation[1], 0.2);
 }
 
 struct DoubledSquareDistance {
