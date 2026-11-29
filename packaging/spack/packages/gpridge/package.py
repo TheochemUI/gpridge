@@ -344,7 +344,8 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     depends_on("llvm+clang", type="build")
 
     # linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
-    # rgsaddle-headers are pinned Meson wraps. rgpot and readcon-core are
+    # rgsaddle are pinned Meson wraps. rgsaddle is required and linked.
+    # rgpot and readcon-core are
     # unconditional subproject() calls, and several wraps carry local patches.
     # Companion recipes live next to this file. This package builds the pins
     # (wrap_mode=default overrides MesonPackage's nodownload) instead of

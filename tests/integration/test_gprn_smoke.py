@@ -218,8 +218,6 @@ def test_gprn_lj_chain_smoke_standard(tmp_path: Path) -> None:
     _assert_clean_exit(proc, out_h5)
 
 
-# A real librgsaddle with the path seeds (C ABI minor 71 or later).
-RGSADDLE_SEED_LIBRARY = os.environ.get("GPR_TEST_RGSADDLE_SEED_LIBRARY")
 SEED_FLAGS = [
     ["--idpp", "true", "--sidpp", "false"],
     ["--idpp", "true", "--sidpp", "true"],
@@ -229,27 +227,10 @@ SEED_FLAGS = [
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
 @pytest.mark.parametrize("seed", SEED_FLAGS)
-def test_gprn_seed_engine_is_internal_without_a_runtime(
+def test_gprn_takes_the_seed_from_linked_rgsaddle(
     tmp_path: Path, seed: list[str]
 ) -> None:
     proc, out_h5 = _run_gprn(tmp_path, ["--nebmode", "standard", *seed])
-    _assert_clean_exit(proc, out_h5)
-    assert "[startup] path_seed engine=internal" in proc.stdout
-
-
-@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
-@pytest.mark.skipif(
-    not RGSADDLE_SEED_LIBRARY,
-    reason="GPR_TEST_RGSADDLE_SEED_LIBRARY names no librgsaddle",
-)
-@pytest.mark.parametrize("seed", SEED_FLAGS)
-def test_gprn_takes_the_seed_from_a_loaded_rgsaddle(
-    tmp_path: Path, seed: list[str]
-) -> None:
-    proc, out_h5 = _run_gprn(
-        tmp_path,
-        ["--nebmode", "standard", "--rgsaddle-library", RGSADDLE_SEED_LIBRARY, *seed],
-    )
     _assert_clean_exit(proc, out_h5)
     assert "[startup] path_seed engine=rgsaddle" in proc.stdout
 

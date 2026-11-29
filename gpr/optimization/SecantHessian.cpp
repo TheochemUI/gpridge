@@ -95,8 +95,7 @@ bool SecantHessian::updateBofill(Eigen::MatrixXd& matrix,
         gradient_change.data());
     if (through < 0)
         throw std::runtime_error(
-            "rgsaddle is required (set RGSADDLE_LIBRARY). The local "
-            "Bofill update was removed.");
+            "rgsaddle is required. The local Bofill update was removed.");
     if (through == 0) return false;
     return finiteRowMajor(matrix, packed);
 }

@@ -4361,8 +4361,7 @@ void AtomicDimer::setKappaDimer(double beta)
         auto client = std::make_unique<gpr::neb::RgsaddleClient>();
         if (!client->load() || !client->hasKappaDimer())
             throw std::runtime_error(
-                "kappa dimer requires RGSADDLE_LIBRARY with the kappa force "
-                "ABI: " +
+                "kappa dimer requires the linked rgsaddle kappa force ABI: " +
                 client->lastMessage());
         kappa_dimer_client_ = std::move(client);
     }
@@ -4458,7 +4457,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             return -1;
         }
     };
-    // The loaded client accepts ABI minor 15 or later. Pass its minor.
+    // The linked client is ABI minor 71 or later. Pass its minor.
     const std::uint32_t kappa_abi_minor =
         std::max(kappa_dimer_client_->abiMinor(),
                  gpr::neb::RgsaddleClient::kMinimumAbiMinor);

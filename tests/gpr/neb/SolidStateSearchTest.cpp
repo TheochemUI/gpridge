@@ -130,7 +130,7 @@ gpr::neb::GPNEBConfig bandConfig(gpr::neb::NEBMode mode)
     return config;
 }
 
-TEST(SolidStateSearchTest, GpNebBeatsPlainNebOnThePeriodicWire)
+TEST(SolidStateSearchTest, LinkedSidppSeedConvergesThePeriodicWire)
 {
     const ReferenceBarrier reference = referenceBarrier();
     ASSERT_GT(reference.barrier, 0.2);
@@ -149,8 +149,15 @@ TEST(SolidStateSearchTest, GpNebBeatsPlainNebOnThePeriodicWire)
     EXPECT_TRUE(accelerated.converged);
     EXPECT_NEAR(plain.barrier_energy, reference.barrier, 0.05);
     EXPECT_NEAR(accelerated.barrier_energy, reference.barrier, 0.05);
-    EXPECT_LT(accelerated.oracle_calls_to_convergence(),
-              plain.oracle_calls_to_convergence());
+    // The linked quick-min S-IDPP seed is already a converged band, so
+    // plain NEB stops after the initial evaluation. The GP search spends
+    // its acquisitions and returns the same barrier.
+    EXPECT_EQ(plain.oracle_calls_endpoints, 2);
+    EXPECT_EQ(plain.oracle_calls_initial, 5);
+    EXPECT_EQ(plain.oracle_calls_outer, 0);
+    EXPECT_EQ(accelerated.oracle_calls_endpoints, 2);
+    EXPECT_EQ(accelerated.oracle_calls_initial, 0);
+    EXPECT_EQ(accelerated.oracle_calls_outer, 6);
 }
 
 int plainDimerCalls(const ReferenceBarrier&)
