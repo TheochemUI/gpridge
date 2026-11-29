@@ -720,7 +720,6 @@ struct CliArgs {
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
-    bool dimer_rgmin_translation = true;  // --dimer-rgmin-translation
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
@@ -1480,13 +1479,19 @@ CliArgs parseCli(int argc, char** argv)
                 args.dimer_pre_oracle_emd_near_skip =
                     !v || parseCliBool("--dimer-pre-oracle-emd-near-skip", *v);
             }));
+    // The in-tree L-BFGS translation was removed; the bounded rgmin session
+    // is the only translation step. true is accepted so old command lines
+    // still run, and false is an error that says so.
     parser.add(Option("--dimer-rgmin-translation")
                    .argName("BOOL")
-                   .help("take the dimer translation step from a bounded rgmin "
-                         "session (default true)")
+                   .help("Deprecated. The dimer translation always takes a "
+                         "bounded rgmin step, and false is an error")
                    .handler([&](std::string_view value) {
-                       args.dimer_rgmin_translation =
-                           parseCliBool("--dimer-rgmin-translation", value);
+                       if (!parseCliBool("--dimer-rgmin-translation", value))
+                           throw std::invalid_argument(
+                               "--dimer-rgmin-translation false selected the "
+                               "removed in-tree L-BFGS translation; the rgmin "
+                               "translation is the only path, drop the flag");
                    }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
@@ -2399,7 +2404,6 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     // UA-Dimer: rotate against the surrogate's force-variance metric.
     dimer.setKappaDimer(cli.dimer_kappa_beta);
     dimer.setUncertaintyAwareRotation(cli.uncertainty_aware_rotation);
-    dimer.setUseRgminTranslation(cli.dimer_rgmin_translation);
     dimer.setProjectMeasuredRotations(cli.dimer_project_rotations);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }

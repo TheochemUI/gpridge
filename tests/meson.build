@@ -1553,7 +1553,6 @@ test_array = [  #
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
-    ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_prior_free_inverse', files('gpr/ml/gp/PriorFreeInverseTest.cpp')],
     ['test_team_kernel_threads', files('gpr/linalg/TeamKernelThreadsTest.cpp')],
@@ -2258,16 +2257,6 @@ if linalg_backend in ['scalapack', 'slate']
         )
     endif
 endif
-
-executable(
-    'rg_dimer_bench',
-    files('gpr/dimer/rg_dimer_bench.cpp'),
-    dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
-    cpp_args: test_args,
-    link_language: 'cpp',
-)
 
 mpfr_dep = dependency('mpfr', required: false)
 predict_residual_cpp_args = test_args

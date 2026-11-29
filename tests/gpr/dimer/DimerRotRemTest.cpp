@@ -199,14 +199,14 @@ TEST_F(DimerProjectionTest, FirstTranslationDoesNotUseTheModeAsForceCurvature)
         EXPECT_LT((output - positions).norm(), 0.04);
     };
 
-    dimer::Dimer native(1e-3, true);
-    native.setUseRgminTranslation(false);
-    check(native);
+    // Unbound, the step is rgmin's empty-memory step; a bound session
+    // with no pairs yet must take the same first step.
+    dimer::Dimer unbound(1e-3, true);
+    check(unbound);
     gpr::optim::RgminStep session;
-    dimer::Dimer external(1e-3, true);
-    external.setUseRgminTranslation(true);
-    external.bindRgminTranslation(&session);
-    check(external);
+    dimer::Dimer bound(1e-3, true);
+    bound.bindRgminTranslation(&session);
+    check(bound);
 }
 
 }  // namespace tests

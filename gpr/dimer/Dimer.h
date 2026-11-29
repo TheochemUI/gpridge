@@ -84,8 +84,9 @@ public:
     /**
      * @brief Translate dimer.
      *
-     * The dimer is translated one step towards saddle point according to the
-     * L-BFGS method.
+     * The dimer is translated one step towards saddle point by the bound rgmin
+     * L-BFGS session (bindRgminTranslation), or by rgmin's empty-memory step
+     * when no session is bound.
      *
      * @param R Coordinates of the middle point  of the dimer.
      * @param orient Unit vector along the direction of the dimer.
@@ -93,8 +94,7 @@ public:
      * @param curv Curvature of energy along the direction of the dimer.
      * @param param_trans Predefined step length for convex regions, maximum
      * step length.
-     * @param transinfo Structure with information on previous external
-     * iterations.
+     * @param transinfo Unused; the curvature pairs live in the rgmin session.
      * @param R_new Coordinates of the new middle point  of the dimer.
      */
     void translate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -102,8 +102,8 @@ public:
                    const gpr::TransitionParameters& param_trans,
                    gpr::LBFGSInfo& transinfo, gpr::Coord& R_new);
 
-    /// Apply a caller-assembled dimer force through the same L-BFGS
-    /// translation.
+    /// Apply a caller-assembled dimer force through the same rgmin
+    /// translation step.
     void translateWithForce(const gpr::Coord& R, const gpr::Coord& force,
                             const gpr::TransitionParameters& parameters,
                             gpr::LBFGSInfo& history, gpr::Coord& output);
@@ -111,17 +111,16 @@ public:
     /**
      * @brief Rotate dimer.
      *
-     * The dimer is rotated one step towards its minimum energy orientation
-     * according to the modified Newton method on a rotation plane chosen based
-     * on the L-BFGS method. The rotation angle is then optimized according to
-     * the modified Newton method based on a finite difference estimation of the
-     * scalar rotational force along the direction of the rotation.
+     * The dimer is rotated one step towards its minimum energy orientation.
+     * The first call seeds the mode with rgmin's measured Rayleigh-Ritz plane
+     * solve; later calls with the same rotinfo continue a persistent sphere
+     * L-BFGS refinement of the curvature.
      *
      * @param R Coordinates of the middle point  of the dimer.
      * @param orient Unit vector along the direction of the dimer.
      * @param G01 Gradient at the middle point and image 1 of the dimer.
      * @param potential Potential and gradient function.
-     * @param T_anglerot Convergence threshold for the rotation angle.
+     * @param T_anglerot Unused; the caller owns rotation convergence.
      * @param estim_Curv If \e true, an estimate for the curvature along the
      * direction of the dimer after the rotation is calculated.
      * @param all_obs Object of all observed points.
@@ -243,13 +242,8 @@ public:
         rotation_observation_ = endpoint;
     }
 
-    /// Use rgmin for translation when linked. The owner supplies a session
-    /// that outlives each Dimer call so accepted L-BFGS pairs persist.
-    void setUseRgminTranslation(bool on) noexcept
-    {
-        use_rgmin_translation_ = on;
-    }
-
+    /// The owner supplies a session that outlives each Dimer call so
+    /// accepted L-BFGS pairs persist across outer iterations.
     void bindRgminTranslation(gpr::optim::RgminStep* session) noexcept
     {
         rgmin_trans_ = session;
@@ -258,26 +252,7 @@ public:
     friend gpr::PublicLayoutBytes gpr::libraryPublicLayout();
     friend gpr::PublicLayoutBytes gpr::consumerPublicLayout();
 
-    [[nodiscard]] bool usesRgminTranslation() const noexcept
-    {
-        return use_rgmin_translation_;
-    }
-
-    /// Use rgmin's measured Rayleigh-Ritz initialization and persistent
-    /// sphere L-BFGS refinement. False selects the in-tree Fourier angle.
-    void setUseRgminRotation(bool on) noexcept
-    {
-        use_rgmin_rotation_ = on;
-    }
-
-    [[nodiscard]] bool usesRgminRotation() const noexcept
-    {
-        return use_rgmin_rotation_;
-    }
-
 private:
-    bool use_rgmin_translation_ = true;
-    bool use_rgmin_rotation_ = true;
     Eigen::MatrixXd rotation_basis_;
     const gpr::Observation* rotation_observation_ = nullptr;
     // Always present. Null unless the owner bound a session.
@@ -313,35 +288,6 @@ private:
                                   const gpr::TransitionParameters& param_trans,
                                   gpr::LBFGSInfo& transinfo, gpr::Coord& R);
 
-    /**
-     * @brief Update \e LBFGSInfo structure for rotational force.
-     *
-     * @param observation Observation of the new observed location.
-     * @param orient Previous unit vector along the direction of the dimer.
-     * @param orient_new New unit vector along the direction of the dimer.
-     * @param F_rot Rotational force acting on image 1 of the dimer.
-     * @param rotinfo Updated structure with information on previous external
-     * iterations.
-     */
-    void updateLBFGSInfoStructRot(const gpr::Observation& observation,
-                                  const gpr::Coord& orient,
-                                  const gpr::Coord& orient_new,
-                                  gpr::Coord& F_rot, gpr::LBFGSInfo& rotinfo);
-
-    /**
-     * @brief Update \e LBFGSInfo structure for translational force.
-     *
-     * @param param_trans Predefined step length for convex regions, maximum
-     * step length.
-     * @param F_trans Translational force acting on image 1 of the dimer.
-     * @param r New unit vector along the direction of the dimer.
-     * @param transinfo Updated structure with information on previous external
-     * iterations.
-     */
-    void updateLBFGSInfoStructTrans(
-        const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
-        Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo);
-
 public:
     /**
      * @brief Calculate curvature of the energy along the dimer.
@@ -356,38 +302,6 @@ public:
     double calculateCurvature(const gpr::Coord& G01, const gpr::Coord& orient);
 
     /**
-     * @brief Optimize rotation angle with modified Newton method.
-     *
-     * The rotation angle is optimized according to the modified Newton method
-     * based on a finite difference estimation of the scalar rotational force
-     * along the direction of the rotation.
-     *
-     * @param R Coordinates of the middle point of the dimer.
-     * @param orient Unit vector along the direction of the dimer (before
-     * rotation).
-     * @param G01 Gradient at the middle point and image 1 of the dimer (before
-     * rotation). Each point occupies one row in the field.
-     * @param T_anglerot Convergence threshold for the rotation angle.
-     * @param estim_Curv If \e true, an estimate for the curvature along the
-     * direction of the dimer after the rotation is calculated
-     * @param r New unit vector along the direction of the dimer.
-     * @param F_rot Rotational force acting on image 1 of the dimer.
-     * @param image1_evaluator Energy/gradient evaluator for the trial image.
-     * @param orient_new Unit vector along the direction of the dimer after
-     * optimal rotation.
-     * @param Curv Estimate for the curvature along the direction of the dimer
-     * after the rotation (0 if estim_Curv is false)
-     * @param image1 Observation of image 1 of the dimer after a small test
-     * rotation
-     */
-    RotationStepResult optimizeRotationAngle(
-        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-        const double T_anglerot, const bool estim_Curv,
-        const Eigen::VectorXd& r, const gpr::Coord& F_rot,
-        const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
-        double& Curv, gpr::Observation& image1);
-
-    /**
      * @brief Calculate potential.
      *
      * @param potential Potential type.
@@ -398,55 +312,6 @@ public:
     void calculatePotential(const uint8_t potential,
                             gpr::GaussianProcessRegression* gpr_model,
                             gpr::Observation& image1);
-
-    void calculateOrientedRotationalForce(const gpr::Coord& orient,
-                                          const Eigen::VectorXd& r,
-                                          const gpr::Coord& F_rot,
-                                          const gpr::Coord& G01,
-                                          gpr::Coord& F_rot_oriented);
-
-    /**
-     * @brief Calculate optimal Rotation angle.
-     *
-     * @param F_rot_omega_est Rotational force measured at the estimated angle.
-     * @param orient_rot_omega_est Dimer direction at the estimated angle.
-     * @param F_rot_oriented Oriented rotational force acting on image 1 of the
-     * dimer.
-     * @param omega_est Estimated optimal Rotation angle.
-     * @param a1 Output coefficient of the fitted angle equation.
-     * @param b1 Output coefficient of the fitted angle equation.
-     * @return Optimal Rotation angle.
-     */
-    double calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
-                                  const gpr::Coord& orient_rot_omega_est,
-                                  const gpr::Coord& F_rot_oriented,
-                                  const double omega_est, double& a1,
-                                  double& b1);
-
-    /**
-     * @brief Calculate orientation vector of the dimer after the rotation.
-     *
-     * @param orient Old orientation vector.
-     * @param orient_rot Old rotation direction.
-     * @param omega Rotation angle.
-     * @param orient_new New orientation.
-     */
-    void calculateOrientationVector(const gpr::Coord& orient,
-                                    const gpr::Coord orient_rot,
-                                    const double omega, gpr::Coord& orient_new);
-
-    /**
-     * @brief Calculate the rotation direction in the end of the rotation.
-     *
-     * @param orient Old orientation vector.
-     * @param orient_rot Old rotation direction.
-     * @param omega Rotation angle.
-     * @param orient_rot_new New rotation direction.
-     */
-    void calculateRotationDirection(const gpr::Coord& orient,
-                                    const gpr::Coord orient_rot,
-                                    const double omega,
-                                    gpr::Coord& orient_rot_new);
 
 private:
     /**

@@ -7106,9 +7106,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    // Shared Nocedal two-loop recursion -- one kernel, one DRY home.
-    // The dimer rotation + translation call into the same
-    // gpr::optim::twoLoopRecursion via LBFGS::execute.
+    // Shared Nocedal two-loop recursion (gpr::optim::twoLoopRecursion).
     //
     // Sketched L-BFGS (Gower-Richtarik 2015 sketch-and-project view):
     // when sketch_history > 0 and < |s_history_|, uniformly sub-sample
