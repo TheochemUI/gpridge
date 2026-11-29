@@ -30,8 +30,9 @@ import sys
 import time
 from pathlib import Path
 
-# Charge and spin per Baker label, matching the parity-validated table in
-# bench/elja/workflow/materialize_systems.py. A wrong multiplicity is not
+# Charge and spin per Baker label, matching the parity-validated table of
+# the campaign materializer (bench/determinism/uma_baker_birkholz.json
+# carries the same values). A wrong multiplicity is not
 # a slow relaxation, it is a different surface.
 BAKER_CHARGE_SPIN = {
     "04_ch3o": (0, 2),

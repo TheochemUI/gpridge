@@ -1,9 +1,0 @@
-# Single-system d016 (PET-MAD) bench. Overrides the systems block of
-# config/config.yaml; the rest (configs, ranks, trials, paths) inherits.
-systems:
-  d016:
-    pos: bench_data/petmad/d016_pos.con
-    orient: bench_data/petmad/d016_direction.dat
-    config_bin: bench_data/petmad/d016_params.bin
-    potential: metatomic
-    model: bench_data/petmad/pet-mad-s-v1.5.0.pt

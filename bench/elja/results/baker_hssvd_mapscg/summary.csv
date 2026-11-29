@@ -1,2 +1,0 @@
-system,config,ranks,trial,wall_external_s,wall_internal_s,evals,accurate_calls,accurate_wall_s,gp_optimize_wall_s,gp_optimize_calls,gp_fixed_theta_refresh_wall_s,gp_fixed_theta_refresh_calls,gp_predict_wall_s,gp_predict_calls,gp_mean_wall_s,gp_mean_calls,gp_variance_wall_s,gp_variance_calls,other_control_wall_s,endpoint_eV,converged,outer_iters,rc,hostname,slurm_jobid,parity_reason,failure_reason
-baker_02_hcch,map_scg_hssvd_nonorm,1,1,18.189,15.4181,89,,,,,,,,,,,,,,-0.0557602,yes,57,0,cosmopc5,NA,,

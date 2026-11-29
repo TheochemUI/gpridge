@@ -1,6 +1,0 @@
-# Generated geometry / run artifacts (regenerate via make_geometry.py).
-inputs/*.con
-inputs/orient.dat
-reference/
-results/
-!inputs/manifest.json

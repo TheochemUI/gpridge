@@ -77,17 +77,3 @@ def test_engine_parity_read_con_keeps_symbols(tmp_path):
     atomic_numbers, coordinates = module.read_con(path)
     assert atomic_numbers == [6, 1, 1]
     assert coordinates[:3] == pytest.approx([0.2, 0.0, 0.0])
-
-
-def test_cuh2_read_con_counts_symbols(tmp_path):
-    path = tmp_path / "cuh2.con"
-    _two_component(path)
-    module = _load(
-        "cuh2_potential",
-        ROOT / "bench" / "elja" / "examples" / "cuh2_step" / "cuh2_potential.py",
-    )
-    positions, n_cu, n_h, box = module._read_con(path)
-    assert (n_cu, n_h) == (3, 2)
-    assert positions.shape == (5, 3)
-    assert positions[0, 0] == pytest.approx(1.5)
-    assert list(box) == pytest.approx([20.0, 21.0, 22.0])

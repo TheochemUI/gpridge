@@ -1,4 +1,0 @@
-.snakemake/
-.pixi/
-results/
-*.lock

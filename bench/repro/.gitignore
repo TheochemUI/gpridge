@@ -1,6 +1,0 @@
-.snakemake/
-.pixi/
-archives/
-benchmark_history.csv
-benchmark_history.org
-results/

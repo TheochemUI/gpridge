@@ -1,7 +1,0 @@
-system,config,ranks,trial,wall_external_s,wall_internal_s,evals,accurate_calls,accurate_wall_s,gp_optimize_wall_s,gp_optimize_calls,gp_fixed_theta_refresh_wall_s,gp_fixed_theta_refresh_calls,gp_predict_wall_s,gp_predict_calls,gp_mean_wall_s,gp_mean_calls,gp_variance_wall_s,gp_variance_calls,other_control_wall_s,endpoint_eV,outer_iters,rc,hostname,slurm_jobid,parity_reason,failure_reason
-d016,map_lbfgs_hssvd_rrr_preemd,1,1,7.118,5.01627,23,26,2.64347,2.33022,13,0.0,0,0.00671558,341,0.00671558,341,0.0,0,0.0358661,-7.18349,12,0,cosmopc5,NA,,
-d016,map_lbfgs_hssvd_rrr_preemd,1,2,7.121,5.0329,23,26,2.64906,2.3384,13,0.0,0,0.007313,341,0.007313,341,0.0,0,0.038124,-7.18349,12,0,cosmopc5,NA,,
-d016,map_lbfgs_hssvd_rrr_preemd,1,3,7.116,4.99973,23,26,2.63219,2.3218,13,0.0,0,0.00724618,341,0.00724618,341,0.0,0,0.0384929,-7.18349,12,0,cosmopc5,NA,,
-d016,map_lbfgs_hssvd_rrr_preemd_loo,1,1,13.223,13.223,,,,,,,,,,,,,,,,13,125,cosmopc5,NA,outer_iters=13 exceeds max_outer_iters=12,
-d016,map_lbfgs_hssvd_rrr_preemd_loo,1,2,13.226,13.226,,,,,,,,,,,,,,,,13,125,cosmopc5,NA,outer_iters=13 exceeds max_outer_iters=12,
-d016,map_lbfgs_hssvd_rrr_preemd_loo,1,3,13.228,13.228,,,,,,,,,,,,,,,,13,125,cosmopc5,NA,outer_iters=13 exceeds max_outer_iters=12,

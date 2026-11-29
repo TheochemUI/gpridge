@@ -1,3 +1,0 @@
-host_id,revision,system,calls_a,calls_a2,delta_a2_minus_a,certified_a,certified_a2,wall_a_s,wall_a2_s,calls_identical,band_hashes_identical
-b59dd7e3db2f64dd6112afebed5e3d961aee6e60bd188679b8a76b8b4233fd62,635207f4b1a5ddc7db83604c66f8f87e1d7a10bb,01_hcn,44,44,0,1,1,1.25348,1.28695,yes,yes
-b59dd7e3db2f64dd6112afebed5e3d961aee6e60bd188679b8a76b8b4233fd62,635207f4b1a5ddc7db83604c66f8f87e1d7a10bb,03_h2co,90,90,0,1,1,4.89214,4.64116,yes,yes

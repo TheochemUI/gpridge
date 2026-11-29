@@ -51,28 +51,10 @@ def test_campaign_meson_setups_enable_rgmin():
     repo = Path(__file__).resolve().parents[2]
     needle = "-Duse_rgmin=enabled"
     scripts = [
-        repo / "bench/fireworks/scripts/terra_build_gpu_gprn.sh",
-        repo / "bench/fireworks/scripts/terra_setup.sh",
         repo / "scripts/bench_scalapack_real_scaling.sh",
         repo / "scripts/bench_scalapack_real_omp.sh",
         repo / "scripts/bench_scalapack_real_mim.sh",
-        repo / "scripts/elja_build_scalapack_real.sbatch",
-        repo / "bench/terra/build_gate_53b5.sbatch",
-        repo / "bench/terra/build_tip.sbatch",
     ]
     for path in scripts:
         text = path.read_text()
         assert needle in text, path
-    setup = (repo / "bench/fireworks/scripts/terra_setup.sh").read_text()
-    assert 'opts.get("use_rgmin") == "enabled"' in setup
-    assert "|| true" not in setup.split("use_rgmin=enabled", 1)[1][:80]
-    gpu = (repo / "bench/fireworks/scripts/terra_build_gpu_gprn.sh").read_text()
-    assert 'opts.get("use_rgmin") == "enabled"' in gpu
-
-
-def test_flux_launcher_merges_multiple_configfiles():
-    repo = Path(__file__).resolve().parents[2]
-    text = (repo / "bench/elja/scripts/sbatch_flux_in_slurm.sh").read_text()
-    assert "merged-snakemake-config.yaml" in text
-    assert "Snakemake 9.25" in text
-    assert "deep_merge" in text

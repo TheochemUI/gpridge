@@ -1,2 +1,0 @@
-system	converged	rc	wall_s	outers	evals	max_force_last	recipe	notes
-hermes_doublet_000	yes	0	127	16	19	~0.01	dft/b3lyp/mult2	post RTLD_LOCAL|DEEPBIND fix; ScaLAPACK build; exit 0 (no MPI rc=14)

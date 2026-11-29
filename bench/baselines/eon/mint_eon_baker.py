@@ -15,7 +15,7 @@ libuma_engine.so):
 Run (inside an env with ase):
   python mint_eon_baker.py --endpoints-dir bench_data/baker/endpoints-irc \
       --out-root results_eon_uma --model-template \
-      '/abs/bench_data/uma/uma-s-1p1-omol-<label>.elja.pt2' \
+      '/abs/bench_data/uma/uma-s-1p1-omol-<label>.pt2' \
       --engine-path /abs/build-uma-tip/subprojects/rgpot/CppCore/rgpot/UmaPot/libuma_engine.so
 """
 

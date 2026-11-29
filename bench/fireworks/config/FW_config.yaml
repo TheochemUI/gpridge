@@ -1,7 +1,0 @@
-# Defaults so lpad/rlaunch find configs without -l/-w every time.
-# Set FW_CONFIG_FILE to this path, or copy into ~/.fireworks/
-LAUNCHPAD_LOC: /path/to/gpr_optim/bench/fireworks/config/my_launchpad.yaml
-FWORKER_LOC: /path/to/gpr_optim/bench/fireworks/config/my_fworker.yaml
-CONFIG_FILE_DIR: /path/to/gpr_optim/bench/fireworks/config
-SORT_FWS: FIFO
-PRINT_FW_JSON: false

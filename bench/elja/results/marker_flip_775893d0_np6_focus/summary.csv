@@ -1,5 +1,0 @@
-system,config,ranks,trial,wall_external_s,wall_internal_s,evals,accurate_calls,accurate_wall_s,gp_optimize_wall_s,gp_optimize_calls,gp_fixed_theta_refresh_wall_s,gp_fixed_theta_refresh_calls,gp_predict_wall_s,gp_predict_calls,gp_mean_wall_s,gp_mean_calls,gp_variance_wall_s,gp_variance_calls,other_control_wall_s,endpoint_eV,converged,outer_iters,rc,hostname,slurm_jobid,parity_reason,failure_reason
-baker_gp_oie_03_h2co_np6_local,map_scg_hssvd_nonorm,6,1,26.701,24.1933,27,,,,,,,,,,,,,,3.06779,yes,25,0,rgx1gen11,NA,,
-baker_gp_oci_oie_03_h2co_np6_local,map_scg_hssvd_nonorm,6,1,32.0,29.0766,34,,,,,,,,,,,,,,3.0677,yes,21,0,rgx1gen11,NA,,
-baker_gp_oie_05_cyclopropyl_np6_local,map_scg_hssvd_nonorm,6,1,91.723,91.723,,,,,,,,,,,,,,,,,13,125,rgx1gen11,NA,wall_external_s=90.702 exceeds max_internal_wall_s=90.0,
-baker_gp_oci_oie_05_cyclopropyl_np6_local,map_scg_hssvd_nonorm,6,1,91.86,91.86,,,,,,,,,,,,,,,,,13,125,rgx1gen11,NA,wall_external_s=90.836 exceeds max_internal_wall_s=90.0,
