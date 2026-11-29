@@ -40,6 +40,7 @@ def _require_chemfiles():
     except Exception:
         return
 
+
 import con_io  # noqa: E402
 from ase import Atoms  # noqa: E402
 from ase.calculators.emt import EMT  # noqa: E402
@@ -78,10 +79,30 @@ def _assert_round_trip(frame, atoms):
 def test_write_con_read_con_round_trips_a_known_force(tmp_path):
     force = np.array([[0.25, -0.5, 0.125], [-0.25, 0.5, -0.125]])
     atoms = [
-        readcon.Atom("Cu", 0.0, 0.0, 0.0, atom_id=0, fx=force[0, 0], fy=force[0, 1], fz=force[0, 2]),
-        readcon.Atom("H", 1.1, 0.0, 0.0, atom_id=1, fx=force[1, 0], fy=force[1, 1], fz=force[1, 2]),
+        readcon.Atom(
+            "Cu",
+            0.0,
+            0.0,
+            0.0,
+            atom_id=0,
+            fx=force[0, 0],
+            fy=force[0, 1],
+            fz=force[0, 2],
+        ),
+        readcon.Atom(
+            "H",
+            1.1,
+            0.0,
+            0.0,
+            atom_id=1,
+            fx=force[1, 0],
+            fy=force[1, 1],
+            fz=force[1, 2],
+        ),
     ]
-    frame = readcon.ConFrame(cell=[10.0, 10.0, 10.0], angles=[90.0, 90.0, 90.0], atoms=atoms)
+    frame = readcon.ConFrame(
+        cell=[10.0, 10.0, 10.0], angles=[90.0, 90.0, 90.0], atoms=atoms
+    )
     frame.set_energy(-1.5)
     path = tmp_path / "known.con"
     readcon.write_con(str(path), [frame])
@@ -95,7 +116,9 @@ def test_write_atoms_keeps_energy_and_forces(tmp_path):
     path = tmp_path / "frame.con"
     con_io.write_atoms(path, atoms)
     restored = con_io.read_atoms(path)
-    assert restored.get_potential_energy() == pytest.approx(atoms.get_potential_energy())
+    assert restored.get_potential_energy() == pytest.approx(
+        atoms.get_potential_energy()
+    )
     np.testing.assert_allclose(restored.get_forces(), atoms.get_forces())
     streamed = list(con_io.iter_frames(path))
     assert len(streamed) == 1
@@ -110,7 +133,9 @@ def test_a_second_frame_appends_and_iter_con_reads_it(tmp_path):
     con_io.write_atoms(path, second, append=True)
     frames = con_io.read_atoms(path, index=":")
     assert len(frames) == 2
-    assert frames[1].get_potential_energy() == pytest.approx(second.get_potential_energy())
+    assert frames[1].get_potential_energy() == pytest.approx(
+        second.get_potential_energy()
+    )
     nth = con_io.read_frame_atoms(path, 1)
     assert nth.get_potential_energy() == pytest.approx(second.get_potential_energy())
     np.testing.assert_allclose(nth.get_forces(), second.get_forces())
@@ -273,7 +298,9 @@ def test_h2h_endpoints_round_trip_baker_and_birkholz(tmp_path):
     }
     got_r, got_p, path_r, path_p = h2h._endpoints(cell, tmp_path / "scratch")
     assert path_r == cell["reactant"]
-    assert got_r.get_potential_energy() == pytest.approx(reactant.get_potential_energy())
+    assert got_r.get_potential_energy() == pytest.approx(
+        reactant.get_potential_energy()
+    )
     np.testing.assert_allclose(got_p.get_forces(), product.get_forces())
     xyz = tmp_path / "initial.xyz"
     xyz.write_text(

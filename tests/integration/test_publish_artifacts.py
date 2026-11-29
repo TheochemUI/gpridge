@@ -32,7 +32,9 @@ class PublishArtifactsTest(unittest.TestCase):
     def source(self, version="2.3.4"):
         path = self.root / f"gpridge-{version}.tar.gz"
         with tarfile.open(path, "w:gz") as archive:
-            payload = f"Metadata-Version: 2.1\nName: gpridge\nVersion: {version}\n".encode()
+            payload = (
+                f"Metadata-Version: 2.1\nName: gpridge\nVersion: {version}\n".encode()
+            )
             member = tarfile.TarInfo(f"gpridge-{version}/PKG-INFO")
             member.size = len(payload)
             archive.addfile(member, io.BytesIO(payload))
@@ -55,7 +57,9 @@ class PublishArtifactsTest(unittest.TestCase):
 
     def test_mixed_versions_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "disagree with tag"):
-            CHECKER.check_artifacts("refs/tags/v2.3.4", [self.wheel(), self.source("2.3.5")])
+            CHECKER.check_artifacts(
+                "refs/tags/v2.3.4", [self.wheel(), self.source("2.3.5")]
+            )
 
     def test_candidate_metadata_cannot_pass_as_a_stable_distribution(self):
         with self.assertRaisesRegex(ValueError, "disagree with tag"):
@@ -63,7 +67,9 @@ class PublishArtifactsTest(unittest.TestCase):
 
     def test_other_projects_cannot_enter_the_upload(self):
         with self.assertRaisesRegex(ValueError, "gpridge distribution"):
-            CHECKER.check_artifacts("refs/tags/v2.3.4", [self.wheel(name="other-project")])
+            CHECKER.check_artifacts(
+                "refs/tags/v2.3.4", [self.wheel(name="other-project")]
+            )
 
     def test_empty_upload_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "no distributions"):

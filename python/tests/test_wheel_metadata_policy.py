@@ -116,9 +116,7 @@ def _synthetic_wheel(path, extra_members=(), requires_dist=None):
 
 
 def test_the_metadata_check_accepts_a_single_matching_record(tmp_path):
-    wheel = _synthetic_wheel(
-        tmp_path / f"gpridge-{project_version()}-py3-none-any.whl"
-    )
+    wheel = _synthetic_wheel(tmp_path / f"gpridge-{project_version()}-py3-none-any.whl")
     wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
 
 

@@ -86,7 +86,8 @@ def render(
         lines.append(f"Requires: {requires}")
     lines += [
         f"Libs: {libs}",
-        "Cflags: " + " ".join(part for part in ("-I${includedir}", extra_cflags.strip()) if part),
+        "Cflags: "
+        + " ".join(part for part in ("-I${includedir}", extra_cflags.strip()) if part),
     ]
     return "\n".join(lines) + "\n"
 

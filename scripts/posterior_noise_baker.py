@@ -117,13 +117,9 @@ def main() -> int:
     summary = out_root / "summary.tsv"
     out_root.mkdir(parents=True, exist_ok=True)
     if not summary.exists():
-        summary.write_text(
-            "cell\tseed\tsearch\tvalidation\tindex\tconverged\trc\n"
-        )
+        summary.write_text("cell\tseed\tsearch\tvalidation\tindex\tconverged\trc\n")
     for cell in CELLS:
-        raw = json.loads(
-            (argv_root / cell / "band" / "gprn.argv.json").read_text()
-        )
+        raw = json.loads((argv_root / cell / "band" / "gprn.argv.json").read_text())
         bin_at = next(
             i
             for i, item in enumerate(raw)
