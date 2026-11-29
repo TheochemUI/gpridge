@@ -155,9 +155,11 @@ corpus.
 The band itself is readcon output: =gprn --write-con= frames with energies
 and forces, the run summary on the first frame under =neb_summary=, the same
 frames in the =.corpus= beside it, and the training set in the observation
-archive. =gprn --output= holds the GP trace by default (root attribute
-=schema= = =gprn-gp-trace/1=, =/trace/= per outer iteration when
-=--trace-band-history= is on). =--full-h5 true= writes the whole band in the
+archive. =gprn --output= holds the per-outer GP trace by default (root
+attribute =schema= = =gprn-gp-trace/2=, =/trace/<outer>/= with band energies,
+measured mask, NEB force norms, acquisition variance, hyperparameters and
+oracle calls; =global_gp/= only with =--trace-band-history true=), no file
+with =--gp-trace false=, and =--full-h5 true= writes the whole band in the
 shared NEB band layout instead (=schema= = =neb-band/1=): =/path/{images,
 gradients}= as =(n_images, 3N)=, =/path/{energies,f_para,rxn_coord}=,
 =/metadata/{atomic_numbers,cell,converged,oracle_calls,max_energy_image}=,

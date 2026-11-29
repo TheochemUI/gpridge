@@ -7562,6 +7562,36 @@ TEST_F(AtomicDimerTest, WriteTraceFrameWithCorpusDoesNotCreateHdf5)
     EXPECT_EQ(uniqueResultKeys(corpus).size(), 1u);
 }
 
+// The trace frame carries forces: minus the gradient the observation holds,
+// as the observation archive and every CON reader expect.
+TEST_F(AtomicDimerTest, WriteTraceFrameStoresForcesNotGradients)
+{
+    initializeDimerForTraceTest(dimer);
+    const std::string corpus_dir = uniqueTraceDir("forces");
+    dimer.setTraceCorpus(corpus_dir);
+
+    gpr::Observation obs = makeTraceObservation(2.2, -1.25);
+    for (Eigen::Index i = 0; i < obs.G.cols(); ++i)
+        obs.G(0, i) = 0.1 * static_cast<double>(i + 1) * (i % 2 ? -1.0 : 1.0);
+    dimer.writeTraceFrame(obs, "outer_loop", 0);
+
+    ASSERT_NE(dimer.traceCorpus(), nullptr);
+    readcon_db::Corpus& corpus = *dimer.traceCorpus();
+    const uint32_t natoms_cap = static_cast<uint32_t>(obs.R.cols() / 3);
+    std::vector<double> forces(static_cast<size_t>(obs.G.cols()), 0.0);
+    uint32_t natoms = 0;
+    uint8_t has_forces = 0;
+    ASSERT_EQ(rkrdb_get_forces(corpus.id(), 1, 0, forces.data(), natoms_cap,
+                               &natoms, &has_forces),
+              RKRDB_OK);
+    ASSERT_EQ(natoms, natoms_cap);
+    ASSERT_EQ(has_forces, 1);
+    for (Eigen::Index i = 0; i < obs.G.cols(); ++i) {
+        EXPECT_NEAR(forces[static_cast<size_t>(i)], -obs.G(0, i), 1.0e-12)
+            << "component " << i;
+    }
+}
+
 TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
 {
     initializeDimerForTraceTest(dimer);

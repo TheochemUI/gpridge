@@ -524,9 +524,10 @@ readcon::RKRConFrame* buildDimerTraceFrame(
         double force_buf[3];
         const double* force = nullptr;
         if (have_forces) {
-            force_buf[0] = obs.G(0, 3 * a);
-            force_buf[1] = obs.G(0, 3 * a + 1);
-            force_buf[2] = obs.G(0, 3 * a + 2);
+            // obs.G is the energy gradient; the CON section holds forces.
+            force_buf[0] = -obs.G(0, 3 * a);
+            force_buf[1] = -obs.G(0, 3 * a + 1);
+            force_buf[2] = -obs.G(0, 3 * a + 2);
             force = force_buf;
         }
         if (gpr::io::addAtomWithOptionalForce(

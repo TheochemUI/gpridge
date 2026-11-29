@@ -157,7 +157,8 @@ EOF
             --nebmode oie \
             --max-iterations 1 \
             --converged-force 100.0 \
-            --output "$tmp_dir/gprn-smoke.h5"
-        test -s "$tmp_dir/gprn-smoke.h5"
+            --output "$tmp_dir/gprn-smoke.h5" \
+            --write-con "$tmp_dir/gprn-smoke.con"
+        test -s "$tmp_dir/gprn-smoke.con"
         ;;
 esac
