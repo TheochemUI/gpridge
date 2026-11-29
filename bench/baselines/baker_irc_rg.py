@@ -19,6 +19,8 @@ Usage (pixi scalapack: torch + vesin + ase; AOTI .pt2, no fairchem)::
 
   pixi run -e scalapack python bench/baselines/baker_irc_rg.py \\
       --lib /path/to/librgsaddle.so --self-test
+
+``--lib`` defaults to ``default_rgsaddle_library()``.
 """
 
 from __future__ import annotations
@@ -144,6 +146,33 @@ class Report(ctypes.Structure):
 
 
 SurfaceFn = CFUNCTYPE(c_int32, c_void_p, POINTER(SurfaceRequest))
+
+
+def default_rgsaddle_library() -> str:
+    """Path of the librgsaddle this driver opens.
+
+    ``RGSADDLE_LIBRARY`` names an explicit file. A wheel copy sits beside
+    the ``gpr_optim`` package, the same directory as ``libgpr_engine``.
+    Otherwise the loader answers the soname ``librgsaddle.so``
+    (``librgsaddle.dylib`` on Darwin).
+    """
+    explicit = os.environ.get("RGSADDLE_LIBRARY")
+    if explicit:
+        return explicit
+    soname = "librgsaddle.dylib" if sys.platform == "darwin" else "librgsaddle.so"
+    try:
+        import gpr_optim
+    except ImportError:
+        gpr_optim = None
+    package_file = getattr(gpr_optim, "__file__", None)
+    if package_file:
+        packaged = Path(package_file).resolve().parent / soname
+        if packaged.is_file():
+            return str(packaged)
+    from ctypes.util import find_library
+
+    found = find_library("rgsaddle")
+    return found or soname
 
 
 def load_lib(path: Path):
@@ -790,7 +819,8 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--lib",
         type=Path,
-        default=os.environ.get("RGSADDLE_LIBRARY", "librgsaddle.so"),
+        default=None,
+        help="librgsaddle to open (default: default_rgsaddle_library())",
     )
     ap.add_argument("--labels", nargs="+", default=["01_hcn", "03_h2co"])
     ap.add_argument(
@@ -836,7 +866,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
 
-    lib = load_lib(args.lib)
+    lib = load_lib(
+        args.lib if args.lib is not None else Path(default_rgsaddle_library())
+    )
     if args.self_test:
         return self_test(lib)
 
