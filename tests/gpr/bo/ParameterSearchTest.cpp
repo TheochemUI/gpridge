@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "gpr/bo/ExpectedImprovement.h"
@@ -669,4 +671,195 @@ TEST(ParameterSearch, NelderMeadKeepsTheStartWhenEvaluationGrowsItsStorage)
             << "vertex " << dim << " is "
             << points[static_cast<std::size_t>(dim) + 1].transpose();
     }
+}
+
+TEST(ScaledEuclideanDistance, ComparesCategoricalCoordinatesForEquality)
+{
+    Eigen::VectorXd scales(2);
+    scales << 0.5, 2.0;
+    const gpr::bo::ScaledEuclideanDistance distance(scales, {false, true});
+    Eigen::VectorXd left(2);
+    Eigen::VectorXd right(2);
+    left << 0.0, 0.25;
+    right << 1.0, 0.75;
+    // (1 / 0.5)^2 on the ordered axis and (1 / 2)^2 for unequal labels.
+    EXPECT_DOUBLE_EQ(distance.squared(left, right), 4.0 + 0.25);
+    right[1] = 0.25;
+    EXPECT_DOUBLE_EQ(distance.squared(left, right), 4.0);
+    EXPECT_EQ(distance.categorical().size(), 2U);
+    EXPECT_EQ(distance.lengthScales().size(), 2);
+    EXPECT_TRUE(gpr::bo::ScaledEuclideanDistance(scales).categorical().empty());
+    EXPECT_THROW(gpr::bo::ScaledEuclideanDistance(scales, {true}),
+                 std::invalid_argument);
+}
+
+TEST(ParameterBound, MapsIntegerAndAllowedValueAxes)
+{
+    gpr::bo::ParameterBound integer{2.5, 9.5, false, true};
+    EXPECT_TRUE(gpr::bo::isDiscrete(integer));
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.0, integer), 3.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(1.0, integer), 9.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.5, integer), 6.0);
+    for (double value = 3.0; value <= 9.0; value += 1.0) {
+        const double unit = gpr::bo::parameterToUnit(value, integer);
+        EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(unit, integer), value);
+        EXPECT_DOUBLE_EQ(gpr::bo::snapUnit(unit, integer), unit);
+    }
+    EXPECT_DOUBLE_EQ(gpr::bo::snapUnit(0.52, integer),
+                     gpr::bo::parameterToUnit(6.0, integer));
+
+    gpr::bo::ParameterBound logarithmic{1.0, 1024.0, true, true};
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.5, logarithmic), 32.0);
+    EXPECT_DOUBLE_EQ(
+        gpr::bo::unitToParameter(gpr::bo::parameterToUnit(100.0, logarithmic),
+                                 logarithmic),
+        100.0);
+
+    gpr::bo::ParameterBound divisors;
+    divisors.allowed_values = {1.0, 2.0, 4.0, 8.0, 16.0, 32.0};
+    EXPECT_TRUE(gpr::bo::isDiscrete(divisors));
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.0, divisors), 1.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(1.0, divisors), 32.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.49, divisors), 4.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.51, divisors), 8.0);
+    for (std::size_t i = 0; i < divisors.allowed_values.size(); ++i) {
+        const double unit =
+            gpr::bo::parameterToUnit(divisors.allowed_values[i], divisors);
+        EXPECT_DOUBLE_EQ(unit, static_cast<double>(i) / 5.0);
+        EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(unit, divisors),
+                         divisors.allowed_values[i]);
+    }
+    // A value off the list takes the coordinate of the nearest entry.
+    EXPECT_DOUBLE_EQ(gpr::bo::parameterToUnit(7.0, divisors), 3.0 / 5.0);
+    gpr::bo::ParameterBound single;
+    single.allowed_values = {12.0};
+    EXPECT_DOUBLE_EQ(gpr::bo::parameterToUnit(12.0, single), 0.5);
+    EXPECT_DOUBLE_EQ(gpr::bo::unitToParameter(0.9, single), 12.0);
+
+    const gpr::bo::ParameterBound continuous{0.0, 2.0, false};
+    EXPECT_FALSE(gpr::bo::isDiscrete(continuous));
+    EXPECT_DOUBLE_EQ(gpr::bo::snapUnit(1.5, continuous), 1.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::snapUnit(0.3, continuous), 0.3);
+    EXPECT_DOUBLE_EQ(gpr::bo::parameterToUnit(-1.0, continuous), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::parameterToUnit(5.0, continuous), 1.0);
+
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.3, continuous).size(), 0U);
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.0, divisors).size(), 1U);
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.4, divisors).size(), 2U);
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.0, integer).size(), 1U);
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.5, integer).size(), 2U);
+    gpr::bo::ParameterBound labels = divisors;
+    labels.categorical = true;
+    EXPECT_EQ(gpr::bo::detail::latticeNeighbours(0.0, labels).size(), 5U);
+}
+
+TEST(ParameterBound, RejectsMalformedAxes)
+{
+    gpr::bo::ParameterBound bound;
+    bound.allowed_values = {1.0, 2.0, 1.0};
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+    bound.allowed_values = {1.0, std::numeric_limits<double>::infinity()};
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+    bound.allowed_values = {};
+    bound.categorical = true;
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+    bound.categorical = false;
+    bound.lower = 2.2;
+    bound.upper = 2.8;
+    bound.integer = true;
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+    bound.integer = false;
+    EXPECT_NO_THROW(gpr::bo::validateBound(bound));
+    bound.logarithmic = true;
+    bound.lower = 0.0;
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+    bound.logarithmic = false;
+    bound.upper = -1.0;
+    EXPECT_THROW(gpr::bo::validateBound(bound), std::invalid_argument);
+}
+
+TEST(ParameterSearch, MinimizesOnAnIntegerAndADivisorAxisWithoutRepeats)
+{
+    gpr::bo::ParameterBound walkers{1.0, 20.0, false, true};
+    gpr::bo::ParameterBound cores;
+    cores.allowed_values = {1.0, 2.0, 4.0, 8.0, 16.0, 32.0};
+    std::vector<std::pair<double, double>> visited;
+    auto loss = [&](const Eigen::VectorXd& theta) {
+        visited.emplace_back(theta[0], theta[1]);
+        const double dn = theta[0] - 7.0;
+        const double dc = std::log2(theta[1]) - 3.0;
+        return 0.05 * dn * dn + dc * dc;
+    };
+    gpr::bo::ParameterSearchConfig config;
+    config.initial_evaluations = 8;
+    config.acquisition_evaluations = 60;
+    config.candidate_count = 128;
+    config.length_scale = 0.3;
+    config.stop_loss = 1e-12;
+    const gpr::bo::ParameterSearchResult result =
+        gpr::bo::minimize(loss, {walkers, cores}, config);
+    EXPECT_DOUBLE_EQ(result.parameters[0], 7.0);
+    EXPECT_DOUBLE_EQ(result.parameters[1], 8.0);
+    EXPECT_DOUBLE_EQ(result.loss, 0.0);
+    EXPECT_EQ(result.evaluations, static_cast<int>(visited.size()));
+    EXPECT_LE(result.evaluations, 68);
+    for (std::size_t i = 0; i < visited.size(); ++i) {
+        EXPECT_DOUBLE_EQ(visited[i].first, std::round(visited[i].first));
+        EXPECT_GE(visited[i].first, 1.0);
+        EXPECT_LE(visited[i].first, 20.0);
+        const double exponent = std::log2(visited[i].second);
+        EXPECT_DOUBLE_EQ(exponent, std::round(exponent));
+        for (std::size_t j = 0; j < i; ++j) {
+            EXPECT_FALSE(visited[i] == visited[j])
+                << "rows " << j << " and " << i << " repeat ("
+                << visited[i].first << ", " << visited[i].second << ")";
+        }
+    }
+}
+
+TEST(ParameterSearch, StopsWhenASmallLatticeIsExhausted)
+{
+    gpr::bo::ParameterBound axis{1.0, 5.0, false, true};
+    std::vector<double> visited;
+    auto loss = [&](const Eigen::VectorXd& theta) {
+        visited.push_back(theta[0]);
+        return (theta[0] - 4.0) * (theta[0] - 4.0) + 1.0;
+    };
+    gpr::bo::ParameterSearchConfig config;
+    config.initial_evaluations = 3;
+    config.acquisition_evaluations = 20;
+    config.acquisition = gpr::bo::ParameterAcquisition::LowerConfidenceBound;
+    const gpr::bo::ParameterSearchResult result =
+        gpr::bo::minimize(loss, {axis}, config);
+    EXPECT_EQ(visited.size(), 5U);
+    EXPECT_EQ(result.evaluations, 5);
+    EXPECT_DOUBLE_EQ(result.parameters[0], 4.0);
+    EXPECT_DOUBLE_EQ(result.loss, 1.0);
+    std::sort(visited.begin(), visited.end());
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_DOUBLE_EQ(visited[static_cast<std::size_t>(i)], i + 1.0);
+    }
+}
+
+TEST(ParameterSearch, FindsTheBestLabelOfACategoricalAxis)
+{
+    gpr::bo::ParameterBound label;
+    label.allowed_values = {0.0, 1.0, 2.0, 3.0};
+    label.categorical = true;
+    const gpr::bo::ParameterBound mix{0.0, 1.0, false};
+    const double offsets[] = {3.0, 0.5, 2.0, 1.0};
+    auto loss = [&](const Eigen::VectorXd& theta) {
+        const double dx = theta[1] - 0.3;
+        return offsets[static_cast<int>(theta[0])] + dx * dx;
+    };
+    gpr::bo::ParameterSearchConfig config;
+    config.initial_evaluations = 8;
+    config.acquisition_evaluations = 30;
+    config.candidate_count = 128;
+    config.length_scale = 0.3;
+    const gpr::bo::ParameterSearchResult result =
+        gpr::bo::minimize(loss, {label, mix}, config);
+    EXPECT_DOUBLE_EQ(result.parameters[0], 1.0);
+    EXPECT_NEAR(result.parameters[1], 0.3, 0.05);
+    EXPECT_LT(result.loss, 0.5 + 2.5e-3);
 }

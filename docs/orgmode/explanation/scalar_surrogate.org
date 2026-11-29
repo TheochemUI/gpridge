@@ -120,3 +120,34 @@ explain the same rows. The starts reduce that risk and do not remove it.
 The tests draw 240 rows from the prior and recover each length scale
 within a factor 1.4, the signal variance within a factor 2 and the noise
 variance within a factor 1.6.
+
+* Integer, listed and categorical axes
+
+=ParameterSearch.h= searches a box whose axes are mapped to the unit cube.
+A =ParameterBound= is continuous by default, linear or logarithmic. Three
+members make it discrete:
+
+- =integer= keeps the whole numbers between the bounds.
+- =allowed_values= replaces the interval by a list, for example the
+  divisors of a core count. The surrogate sees the position in the list,
+  so neighbours in the list count as similar.
+- =categorical=, with =allowed_values=, marks the list as unordered labels.
+  The default kernel then replaces the difference on that axis by the
+  indicator of unequal labels: the term of \(r^2\) is
+  \([x_d \neq x'_d] / \ell_d^2\). That is the squared Euclidean distance of
+  a one-hot encoding up to a constant factor in \(\ell_d^2\), so the kernel
+  stays positive definite. The marginal likelihood gradient uses the same
+  term.
+
+Rounding happens inside the acquisition. Every candidate is moved to its
+lattice point before the surrogate scores it, so the score belongs to the
+point that would be evaluated, and a candidate that rounds to an evaluated
+point is dropped. The neighbours of the best point on each discrete axis
+join the candidates: the two adjacent values of an ordered axis and every
+other label of a categorical one. A lattice with fewer points than the
+budget ends the search once every point has been evaluated. The Nelder-Mead
+polish of =minimize= is skipped when an axis is discrete.
+
+The rank coordinate of an ordered list is a modelling choice. For divisors
+1, 2, 4, 8 it equals a logarithmic axis. For an irregular list it treats
+each step as the same distance.

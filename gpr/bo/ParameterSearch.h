@@ -7,7 +7,10 @@
  * @brief Minimize a black-box loss over a parameter box with a scalar GP.
  *
  * Coordinates live in the unit cube. A logarithmic bound is uniform in
- * log(parameter). Expected improvement is the minimizer form. The lower
+ * log(parameter). An integer axis and an axis with a list of allowed
+ * values are rounded to their lattice before the loss is called and
+ * inside the acquisition, and a lattice point is evaluated once.
+ * Expected improvement is the minimizer form. The lower
  * confidence bound is mu - kappa * sigma on the standardized loss.
  * When the initial losses cover more than two and a half decades, a
  * Nelder-Mead simplex polishes the best point: one length scale cannot
@@ -32,10 +35,24 @@
 namespace gpr {
 namespace bo {
 
+/**
+ * @brief One axis of the search box.
+ *
+ * The first three members describe a continuous axis. integer restricts
+ * it to the whole numbers in [ceil(lower), floor(upper)]. A non-empty
+ * allowed_values replaces the interval by exactly those values, such as
+ * the divisors of a core count, in the order given; the surrogate then
+ * sees the position in the list, so neighbours in the list are similar.
+ * categorical marks the allowed values as unordered labels: the default
+ * kernel compares them only for equality.
+ */
 struct ParameterBound {
     double lower = 0.0;
     double upper = 1.0;
     bool logarithmic = false;
+    bool integer = false;
+    std::vector<double> allowed_values = {};
+    bool categorical = false;
 };
 
 enum class ParameterAcquisition {
@@ -65,15 +82,115 @@ struct ParameterSearchResult {
     int evaluations = 0;
 };
 
+/// @brief True for an integer axis or an axis with allowed values.
+inline bool isDiscrete(const ParameterBound& bound)
+{
+    return bound.integer || !bound.allowed_values.empty();
+}
+
+/// @brief Throw std::invalid_argument unless the axis is well formed.
+inline void validateBound(const ParameterBound& bound)
+{
+    if (!bound.allowed_values.empty()) {
+        for (std::size_t i = 0; i < bound.allowed_values.size(); ++i) {
+            if (!std::isfinite(bound.allowed_values[i])) {
+                throw std::invalid_argument("allowed value is not finite");
+            }
+            for (std::size_t j = 0; j < i; ++j) {
+                if (bound.allowed_values[i] == bound.allowed_values[j]) {
+                    throw std::invalid_argument("allowed value is repeated");
+                }
+            }
+        }
+        return;
+    }
+    if (bound.categorical) {
+        throw std::invalid_argument("categorical axis needs allowed values");
+    }
+    if (!(bound.upper > bound.lower) || !std::isfinite(bound.lower) ||
+        !std::isfinite(bound.upper)) {
+        throw std::invalid_argument("parameter bound is empty");
+    }
+    if (bound.logarithmic && !(bound.lower > 0.0)) {
+        throw std::invalid_argument("logarithmic bound must be positive");
+    }
+    if (bound.integer && !(std::floor(bound.upper) >= std::ceil(bound.lower))) {
+        throw std::invalid_argument("integer bound holds no whole number");
+    }
+}
+
+/**
+ * @brief Map a unit-cube coordinate to the parameter of its axis.
+ *
+ * An axis with k allowed values splits [0, 1] into k equal cells. An
+ * integer axis maps as the continuous one does and rounds to the nearest
+ * whole number in the interval.
+ */
 inline double unitToParameter(double unit, const ParameterBound& bound)
 {
     const double clamped = std::min(1.0, std::max(0.0, unit));
-    if (bound.logarithmic) {
-        return std::exp(std::log(bound.lower) +
-                        clamped *
-                            (std::log(bound.upper) - std::log(bound.lower)));
+    if (!bound.allowed_values.empty()) {
+        const std::size_t count = bound.allowed_values.size();
+        const std::size_t index = std::min(
+            count - 1, static_cast<std::size_t>(
+                           std::floor(clamped * static_cast<double>(count))));
+        return bound.allowed_values[index];
     }
-    return bound.lower + clamped * (bound.upper - bound.lower);
+    double value = 0.0;
+    if (bound.logarithmic) {
+        value =
+            std::exp(std::log(bound.lower) +
+                     clamped * (std::log(bound.upper) - std::log(bound.lower)));
+    } else {
+        value = bound.lower + clamped * (bound.upper - bound.lower);
+    }
+    if (bound.integer) {
+        value = std::min(std::floor(bound.upper),
+                         std::max(std::ceil(bound.lower), std::round(value)));
+    }
+    return value;
+}
+
+/**
+ * @brief Unit-cube coordinate of a parameter, the inverse of
+ * unitToParameter().
+ *
+ * Allowed value i of k sits at i / (k - 1), and at 0.5 when k is one. A
+ * parameter that is not an allowed value takes the coordinate of the
+ * nearest one. Other axes are clamped to [0, 1].
+ */
+inline double parameterToUnit(double parameter, const ParameterBound& bound)
+{
+    if (!bound.allowed_values.empty()) {
+        const std::size_t count = bound.allowed_values.size();
+        std::size_t nearest = 0;
+        for (std::size_t i = 1; i < count; ++i) {
+            if (std::abs(bound.allowed_values[i] - parameter) <
+                std::abs(bound.allowed_values[nearest] - parameter)) {
+                nearest = i;
+            }
+        }
+        return count == 1 ? 0.5
+                          : static_cast<double>(nearest) /
+                                static_cast<double>(count - 1);
+    }
+    double unit = 0.0;
+    if (bound.logarithmic) {
+        unit = (std::log(parameter) - std::log(bound.lower)) /
+               (std::log(bound.upper) - std::log(bound.lower));
+    } else {
+        unit = (parameter - bound.lower) / (bound.upper - bound.lower);
+    }
+    if (!(unit >= 0.0)) return 0.0;
+    return std::min(1.0, unit);
+}
+
+/// @brief The unit-cube coordinate of the lattice point a coordinate
+/// rounds to. A continuous axis returns the clamped coordinate.
+inline double snapUnit(double unit, const ParameterBound& bound)
+{
+    if (!isDiscrete(bound)) return std::min(1.0, std::max(0.0, unit));
+    return parameterToUnit(unitToParameter(unit, bound), bound);
 }
 
 namespace detail {
@@ -142,6 +259,67 @@ inline void appendLocalCandidates(const Eigen::VectorXd& center,
                     std::min(1.0, std::max(0.0, center[dim] + sign * step));
                 candidates->push_back(std::move(shifted));
             }
+        }
+    }
+}
+
+/// Every coordinate rounded to the lattice of its axis.
+inline Eigen::VectorXd snapToLattice(const Eigen::VectorXd& unit,
+                                     const std::vector<ParameterBound>& bounds)
+{
+    Eigen::VectorXd snapped(unit.size());
+    for (Eigen::Index dim = 0; dim < unit.size(); ++dim) {
+        snapped[dim] =
+            snapUnit(unit[dim], bounds[static_cast<std::size_t>(dim)]);
+    }
+    return snapped;
+}
+
+/// Unit coordinates of the lattice values next to the one unit rounds to:
+/// the two neighbours of an ordered axis, every other label of a
+/// categorical one. Empty for a continuous axis.
+inline std::vector<double> latticeNeighbours(double unit,
+                                             const ParameterBound& bound)
+{
+    std::vector<double> neighbours;
+    if (!bound.allowed_values.empty()) {
+        const std::size_t count = bound.allowed_values.size();
+        const double here = snapUnit(unit, bound);
+        for (std::size_t i = 0; i < count; ++i) {
+            const double there =
+                parameterToUnit(bound.allowed_values[i], bound);
+            if (there == here) continue;
+            const bool adjacent =
+                std::abs(there - here) <=
+                1.5 / static_cast<double>(std::max<std::size_t>(count - 1, 1));
+            if (bound.categorical || adjacent) neighbours.push_back(there);
+        }
+    } else if (bound.integer) {
+        const double value = unitToParameter(unit, bound);
+        for (double step: {-1.0, 1.0}) {
+            const double moved = value + step;
+            if (moved >= std::ceil(bound.lower) &&
+                moved <= std::floor(bound.upper)) {
+                neighbours.push_back(parameterToUnit(moved, bound));
+            }
+        }
+    }
+    return neighbours;
+}
+
+/// The continuous steps of appendLocalCandidates plus, on a discrete axis,
+/// the lattice neighbours of the center.
+inline void appendLocalCandidates(const Eigen::VectorXd& center,
+                                  const std::vector<ParameterBound>& bounds,
+                                  std::vector<Eigen::VectorXd>* candidates)
+{
+    appendLocalCandidates(center, candidates);
+    for (Eigen::Index dim = 0; dim < center.size(); ++dim) {
+        for (double neighbour: latticeNeighbours(
+                 center[dim], bounds[static_cast<std::size_t>(dim)])) {
+            Eigen::VectorXd shifted = center;
+            shifted[dim] = neighbour;
+            candidates->push_back(std::move(shifted));
         }
     }
 }
@@ -304,14 +482,10 @@ ParameterSearchResult minimize(Objective&& objective,
     if (config.candidate_count <= 0 || config.acquisition_evaluations < 0) {
         throw std::invalid_argument("parameter search config is invalid");
     }
+    bool discrete = false;
     for (const ParameterBound& bound: bounds) {
-        if (!(bound.upper > bound.lower) || !std::isfinite(bound.lower) ||
-            !std::isfinite(bound.upper)) {
-            throw std::invalid_argument("parameter bound is empty");
-        }
-        if (bound.logarithmic && !(bound.lower > 0.0)) {
-            throw std::invalid_argument("logarithmic bound must be positive");
-        }
+        validateBound(bound);
+        discrete = discrete || isDiscrete(bound);
     }
 
     const std::vector<int> primes = detail::firstPrimes(dimension);
@@ -325,7 +499,10 @@ ParameterSearchResult minimize(Objective&& objective,
         static_cast<std::size_t>(initial + config.acquisition_evaluations));
     losses.reserve(units.capacity());
 
-    auto evaluate = [&](const Eigen::VectorXd& unit) {
+    // The stored coordinate is the lattice point the loss was called at,
+    // so the surrogate and the duplicate test see what was evaluated.
+    auto evaluate = [&](const Eigen::VectorXd& requested) {
+        const Eigen::VectorXd unit = detail::snapToLattice(requested, bounds);
         Eigen::VectorXd theta(dimension);
         for (int dim = 0; dim < dimension; ++dim) {
             theta[dim] = unitToParameter(unit[dim], bounds[dim]);
@@ -339,8 +516,18 @@ ParameterSearchResult minimize(Objective&& objective,
         return loss;
     };
 
-    for (int index = 1; index <= initial; ++index) {
-        evaluate(detail::haltonPoint(index, dimension, primes));
+    // A discrete box can hold fewer points than the initial design asks
+    // for: Halton points that round to a visited lattice point are skipped
+    // and the scan gives up after 64 points per requested evaluation.
+    int halton_used = 0;
+    for (int index = 1;
+         static_cast<int>(losses.size()) < initial && index <= 64 * initial;
+         ++index) {
+        halton_used = index;
+        const Eigen::VectorXd point = detail::snapToLattice(
+            detail::haltonPoint(index, dimension, primes), bounds);
+        if (discrete && detail::nearObserved(point, units, 1e-6)) continue;
+        evaluate(point);
     }
     int best = detail::bestLossIndex(losses);
     double initial_lo = losses.front();
@@ -350,8 +537,10 @@ ParameterSearchResult minimize(Objective&& objective,
         initial_hi = std::max(initial_hi, loss);
     }
     // 10^2.5 separates an exponential pair residual from a unit-square bowl.
+    // The simplex moves by fractions of an axis, which a lattice rounds
+    // away, so a box with a discrete axis is not polished.
     const bool polish_valley =
-        initial_lo >= 0.0 &&
+        !discrete && initial_lo >= 0.0 &&
         initial_hi > std::pow(10.0, 2.5) * std::max(initial_lo, 1e-12);
 
     ScalarGaussianProcess<Kernel> gp(kernel);
@@ -392,13 +581,20 @@ ParameterSearchResult minimize(Objective&& objective,
         std::vector<Eigen::VectorXd> candidates;
         candidates.reserve(static_cast<std::size_t>(config.candidate_count) +
                            16);
-        const int halton_start = initial + 1 + step * config.candidate_count;
+        const int halton_start =
+            halton_used + 1 + step * config.candidate_count;
         for (int k = 0; k < config.candidate_count; ++k) {
             candidates.push_back(
                 detail::haltonPoint(halton_start + k, dimension, primes));
         }
         detail::appendLocalCandidates(units[static_cast<std::size_t>(best)],
-                                      &candidates);
+                                      bounds, &candidates);
+        // Rounding happens here, inside the acquisition: the surrogate
+        // scores the lattice point that would be evaluated, and the
+        // observed-point test below drops one that already was.
+        for (Eigen::VectorXd& candidate: candidates) {
+            candidate = detail::snapToLattice(candidate, bounds);
+        }
 
         double best_score = -std::numeric_limits<double>::infinity();
         int chosen = -1;
@@ -469,7 +665,7 @@ ParameterSearchResult minimize(Objective&& objective,
 }
 
 /// Default kernel: one length scale on every unit-cube axis, squared
-/// exponential.
+/// exponential. A categorical axis is compared for equality.
 template <typename Objective>
 ParameterSearchResult minimize(Objective&& objective,
                                const std::vector<ParameterBound>& bounds,
@@ -481,9 +677,15 @@ ParameterSearchResult minimize(Objective&& objective,
     if (!(config.length_scale > 0.0) || !std::isfinite(config.length_scale)) {
         throw std::invalid_argument("parameter search config is invalid");
     }
+    std::vector<bool> categorical;
+    for (const ParameterBound& bound: bounds) {
+        categorical.push_back(bound.categorical);
+    }
     const auto kernel = stationaryKernel(
-        ScaledEuclideanDistance(Eigen::VectorXd::Constant(
-            static_cast<Eigen::Index>(bounds.size()), config.length_scale)),
+        ScaledEuclideanDistance(
+            Eigen::VectorXd::Constant(static_cast<Eigen::Index>(bounds.size()),
+                                      config.length_scale),
+            categorical),
         SquaredExponential(1.0));
     return minimize(std::forward<Objective>(objective), bounds, config, kernel);
 }

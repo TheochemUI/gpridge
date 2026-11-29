@@ -21,6 +21,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "gpr/bo/ScalarGaussianProcess.h"
 #include "gpr/bo/ScalarHyperparameterFit.h"
@@ -74,6 +75,24 @@ public:
         (void)RadialShape(radial);
         radial_ = radial;
         process_.reset();
+    }
+
+    /// @brief Mark axes of unordered labels, one flag per axis; empty marks
+    /// none. See ScaledEuclideanDistance.
+    void setCategorical(std::vector<bool> categorical)
+    {
+        if (!categorical.empty() &&
+            static_cast<Eigen::Index>(categorical.size()) != dimension_) {
+            throw std::invalid_argument(
+                "categorical flags do not match the length scales");
+        }
+        categorical_ = std::move(categorical);
+        process_.reset();
+    }
+
+    [[nodiscard]] const std::vector<bool>& categorical() const noexcept
+    {
+        return categorical_;
     }
 
     /// @brief Select a built-in mean basis. The zero mean is the default.
@@ -219,7 +238,8 @@ public:
         process_.reset();
         if (x_.rows() == 0) return false;
         ScalarGaussianProcess<Kernel> process(stationaryKernel(
-            ScaledEuclideanDistance(hyperparameters_.length_scales),
+            ScaledEuclideanDistance(hyperparameters_.length_scales,
+                                    categorical_),
             RadialShape(radial_, hyperparameters_.signal_variance)));
         process.setMeanBasis(mean_basis_);
         process.setObservations(x_, y_);
@@ -271,6 +291,7 @@ public:
         data.y = y_;
         data.noise_variances = noise_variances_;
         data.radial = radial_;
+        data.categorical = categorical_;
         if (mean_basis_) {
             for (Eigen::Index i = 0; i < x_.rows(); ++i) {
                 const Eigen::VectorXd point = x_.row(i).transpose();
@@ -331,6 +352,7 @@ private:
     RadialKind radial_;
     ScalarHyperparameters hyperparameters_;
     MeanBasis mean_basis_;
+    std::vector<bool> categorical_;
     Eigen::MatrixXd x_;
     Eigen::VectorXd y_;
     Eigen::VectorXd noise_variances_;
