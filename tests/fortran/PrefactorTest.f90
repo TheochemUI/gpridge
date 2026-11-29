@@ -53,8 +53,8 @@ program prefactor_test
   real(c_double) :: frequencies(n_coords), r_final(n_coords), e_final
   real(c_double) :: E_new(1), G_new(n_coords), E_q(1), G_q(n_coords)
   real(c_double) :: H_exact(n_coords * n_coords), H_asym(n_coords * n_coords)
-  real(c_double) :: r_min, k, analytic, ln_nu, dot
-  integer(c_int) :: flags(n_coords)
+  real(c_double) :: r_min, k, analytic, ln_nu, dot, saved_std
+  integer(c_int) :: flags(n_coords), saved_points
   logical :: converged
   integer :: i, j, ierr, stat, calls, n_before
 
@@ -92,8 +92,16 @@ program prefactor_test
   if (maxval(residuals(1:3)) > 1.0d-9 * maxval(abs(H))) &
       error stop 'translation residual'
 
-  call model%mean_hessian_batch(x0, 1, n_coords, short, ierr=ierr)
+  ! A short buffer is refused before the library writes. The report from
+  ! the successful call above must survive that refusal.
+  saved_points = report%n_points
+  saved_std = report%max_energy_std
+  call model%mean_hessian_batch(x0, 1, n_coords, short, report=report, &
+      ierr=ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short H_out status'
+  if (report%n_points /= saved_points .or. &
+      report%max_energy_std /= saved_std) &
+      error stop 'a refused Hessian wiped the derivative report'
 
   v = [0.1d0, -0.2d0, 0.3d0, 0.7d0, -0.4d0, 0.2d0]
   call model%mean_hessian_action_batch(x0, 1, n_coords, v, 1, Hv, ierr=ierr)
@@ -128,6 +136,10 @@ program prefactor_test
       report=report, ierr=ierr)
   if (ierr /= GPR_ERR_OUT_OF_SUPPORT) error stop 'out-of-support status'
   if (report%max_energy_std <= 1.0d-12) error stop 'max_energy_std not reported'
+  ! The same out-of-support call with ierr omitted must return here.
+  call model%mean_hessian_batch(far, 1, n_coords, H, options=strict)
+  if (ierr /= GPR_ERR_OUT_OF_SUPPORT) &
+      error stop 'omitted ierr cleared the status'
   call model%mean_hessian_batch(x0, 1, n_coords, H, ierr=ierr)
   if (ierr /= GPR_SUCCESS) error stop 'second mean_hessian_batch failed'
 
