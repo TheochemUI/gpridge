@@ -148,31 +148,127 @@ class Report(ctypes.Structure):
 SurfaceFn = CFUNCTYPE(c_int32, c_void_p, POINTER(SurfaceRequest))
 
 
+def _shared_object_name(stem: str) -> str:
+    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    return stem + suffix
+
+
+def _mapped_object_paths() -> list[str]:
+    """Absolute paths of shared objects the process has already mapped."""
+    if sys.platform.startswith("linux"):
+        return _mapped_object_paths_linux()
+    if sys.platform == "darwin":
+        return _mapped_object_paths_darwin()
+    return []
+
+
+def _mapped_object_paths_linux() -> list[str]:
+    try:
+        text = Path("/proc/self/maps").read_text(errors="replace")
+    except OSError:
+        return []
+    paths: list[str] = []
+    seen: set[str] = set()
+    for line in text.splitlines():
+        parts = line.split(maxsplit=5)
+        if len(parts) < 6:
+            continue
+        raw = parts[5]
+        if raw.startswith("["):
+            continue
+        deleted = " (deleted)"
+        if raw.endswith(deleted):
+            raw = raw[: -len(deleted)]
+        if raw in seen:
+            continue
+        seen.add(raw)
+        paths.append(raw)
+    return paths
+
+
+def _mapped_object_paths_darwin() -> list[str]:
+    try:
+        dyld = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    except OSError:
+        return []
+    count = dyld._dyld_image_count
+    count.restype = ctypes.c_uint32
+    count.argtypes = []
+    image = dyld._dyld_get_image_name
+    image.restype = ctypes.c_char_p
+    image.argtypes = [ctypes.c_uint32]
+    paths: list[str] = []
+    seen: set[str] = set()
+    for index in range(int(count())):
+        raw = image(index)
+        if not raw:
+            continue
+        path = os.fsdecode(raw)
+        if path in seen:
+            continue
+        seen.add(path)
+        paths.append(path)
+    return paths
+
+
+def _mapped_file(basename: str) -> Path | None:
+    for raw in _mapped_object_paths():
+        path = Path(raw)
+        name = path.name
+        if name != basename and not name.startswith(basename + "."):
+            continue
+        if path.is_file():
+            return path.resolve()
+    return None
+
+
+def _import_gpr_optim():
+    """Import ``gpr_optim`` and its compiled extension.
+
+    The extension links librgsaddle (DT_NEEDED, ``$ORIGIN`` RUNPATH).
+    Importing it maps that library before this driver asks for the soname.
+    """
+    try:
+        import gpr_optim
+    except (ImportError, OSError):
+        return None
+    try:
+        import gpr_optim._core  # noqa: F401
+    except (ImportError, OSError):
+        pass
+    return gpr_optim
+
+
 def default_rgsaddle_library() -> str:
     """Path of the librgsaddle this driver opens.
 
-    ``RGSADDLE_LIBRARY`` names an explicit file. A wheel copy sits beside
-    the ``gpr_optim`` package, the same directory as ``libgpr_engine``.
-    Otherwise the loader answers the soname ``librgsaddle.so``
-    (``librgsaddle.dylib`` on Darwin).
+    ``RGSADDLE_LIBRARY`` names an explicit file. Otherwise the driver
+    imports ``gpr_optim`` and returns the librgsaddle that import mapped.
+    A wheel copy beside the package is the next candidate, then a sibling
+    of the loaded ``libgpr_optim`` or ``libgpr_engine``. The bare soname
+    is the last resort.
     """
     explicit = os.environ.get("RGSADDLE_LIBRARY")
     if explicit:
         return explicit
-    soname = "librgsaddle.dylib" if sys.platform == "darwin" else "librgsaddle.so"
-    try:
-        import gpr_optim
-    except ImportError:
-        gpr_optim = None
+    soname = _shared_object_name("librgsaddle")
+    gpr_optim = _import_gpr_optim()
+    mapped = _mapped_file(soname)
+    if mapped is not None:
+        return str(mapped)
     package_file = getattr(gpr_optim, "__file__", None)
     if package_file:
         packaged = Path(package_file).resolve().parent / soname
         if packaged.is_file():
             return str(packaged)
-    from ctypes.util import find_library
-
-    found = find_library("rgsaddle")
-    return found or soname
+    for stem in ("libgpr_optim", "libgpr_engine"):
+        loaded = _mapped_file(_shared_object_name(stem))
+        if loaded is None:
+            continue
+        sibling = loaded.parent / soname
+        if sibling.is_file():
+            return str(sibling)
+    return soname
 
 
 def load_lib(path: Path):
