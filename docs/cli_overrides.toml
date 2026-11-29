@@ -295,6 +295,7 @@ flags = [
   "--gp-dimer-trace",
   "--oracle-stencil",
   "--oracle-stencil-step",
+  "--oracle-stencil-noise",
 ]
 
 [[gprd.group]]

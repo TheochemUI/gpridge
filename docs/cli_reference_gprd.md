@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 147 options.
+The page lists 148 options.
 
 ## Build and invoke
 
@@ -46,6 +46,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-dimer-trace <MODE>` | string | `off` | off\|auto\|`<dir>`: readcon-db dimer trajectory corpus (auto = `<pos dir>`/dimer-trace). |
 | `--oracle-stencil <PATH>` | path | unset | Measure an independent Cartesian saddle stencil across MPI ranks and write raw energies and gradients. |
 | `--oracle-stencil-step <ANGSTROM>` | float | `0.01` | Finite positive Cartesian validation displacement. |
+| `--oracle-stencil-noise <MULTIPLIER>` | float | `0.0` | Noise floor of the validation certificate's refined curvatures, in multiples of the coarse-minus-fine spread (3.6 is three standard deviations for a noisy oracle); 0 trusts the oracle as exact. |
 
 ## Seeding and fit-only mode
 
