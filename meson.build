@@ -1362,7 +1362,7 @@ if get_option('use_hdf5')
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
     # in that feedstock -- defeating EESSI-module HDF5 at link time.
     # Prefer $CONDA_PREFIX/lib over pkg-config. A system hdf5.pc (HDF5 2.x
-    # on terra) otherwise wins, meson RPATHs /usr/lib, and libmpi.so.40
+    # on a rolling distribution) otherwise wins, meson RPATHs /usr/lib, and libmpi.so.40
     # resolves to the distro Open MPI. The generic detector probes h5cc
     # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
