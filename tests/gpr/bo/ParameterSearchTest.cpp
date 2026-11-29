@@ -347,6 +347,186 @@ TEST(ScalarGaussianProcess, KeepsTheSharedNoiseVarianceForm)
     EXPECT_LT(shared_deviation[1], 0.2);
 }
 
+Eigen::VectorXd affineBasis(const Eigen::Ref<const Eigen::VectorXd>& point)
+{
+    Eigen::VectorXd values(2);
+    values << 1.0, point[0];
+    return values;
+}
+
+TEST(ScalarGaussianProcess, RecoversALinearTrendWithAnAffineBasis)
+{
+    Eigen::MatrixXd inputs(5, 1);
+    inputs << 0.0, 0.2, 0.45, 0.7, 1.0;
+    Eigen::VectorXd outputs(5);
+    for (int i = 0; i < 5; ++i) {
+        outputs[i] = 2.0 - 3.0 * inputs(i, 0);
+    }
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.3)),
+        gpr::bo::SquaredExponential(1.0)));
+    EXPECT_FALSE(process.hasMeanBasis());
+    process.setMeanBasis(affineBasis);
+    EXPECT_TRUE(process.hasMeanBasis());
+    ASSERT_TRUE(
+        process.fit(inputs, outputs, Eigen::VectorXd::Constant(5, 1e-6)));
+    ASSERT_EQ(process.meanCoefficients().size(), 2);
+    EXPECT_NEAR(process.meanCoefficients()[0], 2.0, 1e-8);
+    EXPECT_NEAR(process.meanCoefficients()[1], -3.0, 1e-8);
+    EXPECT_EQ(process.meanCoefficientCovariance().rows(), 2);
+    EXPECT_DOUBLE_EQ(process.priorMean(), 0.0);
+
+    // Far from the data the zero-mean GP returns to zero; the trend
+    // extrapolates the line and its uncertainty grows with the distance.
+    Eigen::MatrixXd queries(2, 1);
+    queries << 5.0, 9.0;
+    Eigen::VectorXd means;
+    Eigen::VectorXd deviations;
+    process.predict(queries, means, deviations);
+    EXPECT_NEAR(means[0], 2.0 - 3.0 * 5.0, 1e-6);
+    EXPECT_NEAR(means[1], 2.0 - 3.0 * 9.0, 1e-6);
+    EXPECT_GT(deviations[0], 1.0);
+    EXPECT_GT(deviations[1], deviations[0]);
+}
+
+TEST(ScalarGaussianProcess, MatchesTheGeneralizedLeastSquaresFormulas)
+{
+    Eigen::MatrixXd inputs(6, 1);
+    inputs << 0.0, 0.15, 0.4, 0.55, 0.8, 1.0;
+    Eigen::VectorXd outputs(6);
+    outputs << 0.9, 0.2, -0.3, 0.4, 1.1, 0.7;
+    Eigen::VectorXd noise(6);
+    noise << 0.05, 0.02, 0.08, 0.05, 0.03, 0.06;
+    const double length = 0.25;
+    const double signal = 0.8;
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, length)),
+        gpr::bo::SquaredExponential(signal)));
+    process.setMeanBasis(affineBasis);
+    ASSERT_TRUE(process.fit(inputs, outputs, noise));
+    ASSERT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
+
+    auto covariance = [&](double left, double right) {
+        const double scaled = (left - right) / length;
+        return signal * std::exp(-0.5 * scaled * scaled);
+    };
+    Eigen::MatrixXd dense(6, 6);
+    Eigen::MatrixXd basis(6, 2);
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 6; ++j) {
+            dense(i, j) = covariance(inputs(i, 0), inputs(j, 0));
+        }
+        dense(i, i) += noise[i];
+        basis(i, 0) = 1.0;
+        basis(i, 1) = inputs(i, 0);
+    }
+    const Eigen::LDLT<Eigen::MatrixXd> solver(dense);
+    const Eigen::MatrixXd information = basis.transpose() * solver.solve(basis);
+    const Eigen::VectorXd beta =
+        information.ldlt().solve(basis.transpose() * solver.solve(outputs));
+    EXPECT_NEAR(process.meanCoefficients()[0], beta[0], 1e-10);
+    EXPECT_NEAR(process.meanCoefficients()[1], beta[1], 1e-10);
+    EXPECT_TRUE(process.meanCoefficientCovariance().isApprox(
+        information.inverse(), 1e-9));
+
+    Eigen::MatrixXd queries(3, 1);
+    queries << 0.3, 1.4, -0.5;
+    Eigen::VectorXd means;
+    Eigen::VectorXd deviations;
+    process.predict(queries, means, deviations);
+    for (int q = 0; q < 3; ++q) {
+        Eigen::VectorXd cross(6);
+        for (int i = 0; i < 6; ++i) {
+            cross[i] = covariance(inputs(i, 0), queries(q, 0));
+        }
+        Eigen::VectorXd query_basis(2);
+        query_basis << 1.0, queries(q, 0);
+        const double mean = query_basis.dot(beta) +
+                            cross.dot(solver.solve(outputs - basis * beta));
+        const Eigen::VectorXd mismatch =
+            query_basis - basis.transpose() * solver.solve(cross);
+        const double variance =
+            signal - cross.dot(solver.solve(cross)) +
+            mismatch.dot(information.ldlt().solve(mismatch));
+        EXPECT_NEAR(means[q], mean, 1e-10) << "query " << q;
+        EXPECT_NEAR(deviations[q] * deviations[q], variance, 1e-10)
+            << "query " << q;
+    }
+}
+
+struct AffinePriorKernel {
+    double length;
+    double signal;
+    double prior_variance;
+
+    template <typename Left, typename Right>
+    double covariance(const Left& left, const Right& right) const
+    {
+        const double scaled = (left.coeff(0) - right.coeff(0)) / length;
+        return signal * std::exp(-0.5 * scaled * scaled) +
+               prior_variance * (1.0 + left.coeff(0) * right.coeff(0));
+    }
+};
+
+TEST(ScalarGaussianProcess, IsTheVaguePriorLimitOfAGaussianPriorOnBeta)
+{
+    // Rasmussen and Williams (2006), section 2.7: a prior beta ~ N(0, b I)
+    // adds b phi(x)^T phi(x') to the kernel, and b -> infinity gives the
+    // generalized least squares form.
+    Eigen::MatrixXd inputs(6, 1);
+    inputs << 0.0, 0.15, 0.4, 0.55, 0.8, 1.0;
+    Eigen::VectorXd outputs(6);
+    outputs << 0.9, 0.2, -0.3, 0.4, 1.1, 0.7;
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(6, 0.05);
+    gpr::bo::ScalarGaussianProcess profiled(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.25)),
+        gpr::bo::SquaredExponential(0.8)));
+    profiled.setMeanBasis(affineBasis);
+    ASSERT_TRUE(profiled.fit(inputs, outputs, noise));
+    gpr::bo::ScalarGaussianProcess<AffinePriorKernel> vague(
+        AffinePriorKernel{0.25, 0.8, 1e4});
+    ASSERT_TRUE(vague.fit(inputs, outputs, noise));
+    ASSERT_DOUBLE_EQ(vague.effectiveNugget(), 0.0);
+
+    Eigen::MatrixXd queries(3, 1);
+    queries << 0.3, 1.4, -0.5;
+    Eigen::VectorXd profiled_mean;
+    Eigen::VectorXd profiled_deviation;
+    Eigen::VectorXd vague_mean;
+    Eigen::VectorXd vague_deviation;
+    profiled.predict(queries, profiled_mean, profiled_deviation);
+    vague.predict(queries, vague_mean, vague_deviation);
+    for (int q = 0; q < 3; ++q) {
+        EXPECT_NEAR(profiled_mean[q], vague_mean[q], 1e-2) << "query " << q;
+        EXPECT_NEAR(profiled_deviation[q], vague_deviation[q], 1e-2)
+            << "query " << q;
+    }
+}
+
+TEST(ScalarGaussianProcess, RejectsABasisWhoseLengthChanges)
+{
+    Eigen::MatrixXd inputs(3, 1);
+    inputs << 0.0, 0.5, 1.0;
+    Eigen::VectorXd outputs(3);
+    outputs << 1.0, 2.0, 3.0;
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.3)),
+        gpr::bo::SquaredExponential(1.0)));
+    process.setMeanBasis(
+        [](const Eigen::Ref<const Eigen::VectorXd>& point) -> Eigen::VectorXd {
+            return Eigen::VectorXd::Ones(point[0] > 0.75 ? 2 : 1);
+        });
+    EXPECT_THROW(process.fit(inputs, outputs, 1e-6), std::invalid_argument);
+    process.setMeanBasis(
+        [](const Eigen::Ref<const Eigen::VectorXd>&) -> Eigen::VectorXd {
+            return Eigen::VectorXd();
+        });
+    EXPECT_THROW(process.fit(inputs, outputs, 1e-6), std::invalid_argument);
+    process.setMeanBasis(gpr::bo::MeanBasis{});
+    EXPECT_TRUE(process.fit(inputs, outputs, 1e-6));
+    EXPECT_EQ(process.meanCoefficients().size(), 0);
+}
+
 struct DoubledSquareDistance {
     double squared(const Eigen::VectorXd& left,
                    const Eigen::VectorXd& right) const
