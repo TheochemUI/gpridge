@@ -1763,8 +1763,22 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     // Sigma = K_ii - K_iJ (K_JJ)^-1 K_Ji + total_sigma2 I (the "+ noise"
     // term matches predicting y, not the latent f, the same convention the
     // global LOO path uses for its C = K + sigma2 I).
-    const Eigen::VectorXd alpha_J = llt.solve(y_J);
-    const EigenMatrix W = llt.solve(K_iJ.transpose());
+    // One refinement step. On this neighbourhood the unrefined solve
+    // misses Richardson by 2.64e-9 on component 1 and the retired
+    // cbrt(eps) difference by 1.15e-6, past the 1e-6 check. The extra
+    // triangular correction brings those errors to 1.95e-9 and 6.63e-7.
+    auto refine_vector = [&](const Eigen::VectorXd& rhs) {
+        Eigen::VectorXd solved = llt.solve(rhs);
+        solved += llt.solve(rhs - K_JJ * solved);
+        return solved;
+    };
+    auto refine_matrix = [&](const EigenMatrix& rhs) {
+        EigenMatrix solved = llt.solve(rhs);
+        solved += llt.solve(rhs - K_JJ * solved);
+        return solved;
+    };
+    const Eigen::VectorXd alpha_J = refine_vector(y_J);
+    const EigenMatrix W = refine_matrix(K_iJ.transpose());
     const Eigen::VectorXd mu_i = K_iJ * alpha_J;
     EigenMatrix Sigma_i = K_ii - K_iJ * W;
     Sigma_i.diagonal().array() += total_sigma2;
@@ -1823,8 +1837,8 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
         }
         dK_ii = 0.5 * (dK_ii + dK_ii.transpose().eval());
 
-        const Eigen::VectorXd d_alpha = -llt.solve(dK_JJ * alpha_J);
-        const EigenMatrix dW = llt.solve(dK_iJ.transpose() - dK_JJ * W);
+        const Eigen::VectorXd d_alpha = refine_vector(-(dK_JJ * alpha_J));
+        const EigenMatrix dW = refine_matrix(dK_iJ.transpose() - dK_JJ * W);
         const Eigen::VectorXd d_mu = dK_iJ * alpha_J + K_iJ * d_alpha;
         const EigenMatrix d_sigma = dK_ii - dK_iJ * W - K_iJ * dW;
         if (!d_mu.allFinite() || !d_sigma.allFinite()) {

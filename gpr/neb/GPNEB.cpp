@@ -8988,18 +8988,30 @@ std::vector<Eigen::VectorXd> proposeReparametrizedBand(
 /// Without a climbing image, the image must also be the energy maximum of
 /// the band, so a low-force image that is not the saddle candidate does not
 /// end the search.
-bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
-                                           double tolerance,
-                                           bool require_energy_bracket)
+/// The stopping-norm force of an interior image that carries an oracle
+/// row, infinity for any other image.
+double evaluatedTrueForce(const NEBPath& path, int index)
 {
-    if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
-    if (index <= 0 || index >= path.numImages() - 1) return false;
+    const double none = std::numeric_limits<double>::infinity();
+    if (index <= 0 || index >= path.numImages() - 1) return none;
     const Image& image = path.image(index);
     if (!image.evaluated || image.gradient.size() == 0 ||
         image.gradient.size() != image.positions.size() ||
         !image.gradient.allFinite() || !image.positions.allFinite() ||
         !std::isfinite(image.energy))
-        return false;
+        return none;
+    const double force = path.saddleForce(index);
+    return std::isfinite(force) ? force : none;
+}
+
+bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
+                                           double tolerance,
+                                           bool require_energy_bracket)
+{
+    if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
+    const double force = evaluatedTrueForce(path, index);
+    if (!std::isfinite(force)) return false;
+    const Image& image = path.image(index);
     if (require_energy_bracket) {
         const double left = path.image(0).energy;
         const double right = path.image(path.numImages() - 1).energy;
@@ -9007,8 +9019,7 @@ bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
               image.energy > left && image.energy > right))
             return false;
     }
-    const double force = path.saddleForce(index);
-    return std::isfinite(force) && force < tolerance;
+    return force < tolerance;
 }
 
 bool adoptMeasuredOracleRow(NEBPath& path, int index,
@@ -18416,6 +18427,13 @@ GPNEBResult runGpOieNeb(
             result.max_energy_image = path.highestEnergyImageIndex();
         }
     }
+    if (!result.converged) {
+        double force = std::numeric_limits<double>::infinity();
+        if (!detail::adoptMeasuredOracleRow(path, result.max_energy_image,
+                                            training_obs, &force))
+            force = std::numeric_limits<double>::infinity();
+        result.returned_true_force = force;
+    }
     // Forward barrier: E_saddle - E_reactant. The earlier
     // min(reactant, product) variant gave the reverse barrier for
     // exothermic reactions; on Baker24 it printed gpr_bar = 2.25
@@ -20092,6 +20110,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
     }
+    result.returned_true_force =
+        detail::evaluatedTrueForce(path, result.max_energy_image);
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy =
@@ -21328,6 +21348,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     } else {
         result.max_energy_image = path.highestEnergyImageIndex();
     }
+    result.returned_true_force =
+        detail::evaluatedTrueForce(path, result.max_energy_image);
     result.barrier_energy =
         detail::forwardBarrierEnergy(path, result.max_energy_image);
     result.reverse_barrier_energy =
@@ -21352,6 +21374,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         const bool measured_saddle = result.max_energy_image > 0;
         if (result.max_energy_image <= 0)
             result.max_energy_image = path.highestEnergyImageIndex();
+        result.returned_true_force =
+            detail::evaluatedTrueForce(path, result.max_energy_image);
         if (measured_saddle && path.image(0).evaluated &&
             path.image(path.numImages() - 1).evaluated) {
             result.barrier_energy =
@@ -21394,6 +21418,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    // A band the force-stop certificate resumes continues the search that
+    // measured it. Without a session each pass builds an empty model: the
+    // resumed band re-measures its endpoints and fits three rows, the tied
+    // endpoint minima and the stepped image, so the prior alone sets its
+    // hyperparameters. One session carries every row across the passes.
+    std::optional<ActiveLearningSession> resumable;
+    if (session == nullptr && config.force_stop_certificate &&
+        isGpOieMode(config.mode) && config.gp_setup) {
+        resumable.emplace();
+        resumable->gp_setup = config.gp_setup;
+        session = &*resumable;
+    }
     if (n_images > 1 && cfg.secant_hessian.quadratic_prior_mean) {
         // Band observations and MMF leases cross image histories. A single
         // quadratic extrapolated through those displacements is not a local
