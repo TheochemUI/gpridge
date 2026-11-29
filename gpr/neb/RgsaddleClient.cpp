@@ -386,6 +386,10 @@ std::string& bofillLibraryOverride()
     return path;
 }
 
+// rgsaddle_hessian_bofill shipped when the header's ABI minor became 3.
+// The pinned rgsaddle.h still declares that signature.
+constexpr std::uint32_t kHessianBofillAbiMinor = 3;
+
 }  // namespace
 
 void optim::setBofillRgsaddleLibrary(const char* path)
@@ -401,11 +405,11 @@ int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
         gradient_change == nullptr)
         return 0;
     // The recorded path is the index-test choice. The Hessian update is
-    // the linked symbol.
+    // the linked symbol, present from ABI minor 3.
     (void)bofillLibraryOverride();
     rgsaddle_version_t ver{};
     if (rgsaddle_abi_stamp(&ver) != RGSADDLE_OK ||
-        ver.major != RGSADDLE_ABI_MAJOR)
+        ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kHessianBofillAbiMinor)
         return -1;
     const int status =
         rgsaddle_hessian_bofill(n, step, gradient_change, hessian);
