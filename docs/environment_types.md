@@ -58,8 +58,8 @@ python scripts/gp_environment_types.py reactant.con product.con \
 
 `decaf` uses the DECAF classification of local environments in anneal (`anneal.decaf_atom_classes`).
 Its descriptor is coarser than the default's: the species-resolved SOAP power spectrum and four-body scalars at 3 radial and 3 angular channels within 3.5 A, unnormalized.
-An anneal built with its `featomic` feature takes the spherical expansion from featomic (a Dirac density and anneal's radial functions as a tabulated basis) and contracts it to these rows; other builds compute the same expansion themselves.
-The rows of the two agree to about 1e-11, and the counts below are the same with either; the report names the one used under `decaf.expansion`.
+anneal computes these rows with its own expansion in every build; its tests check them against featomic's spherical expansion (rows to 1e-12 relative, identical classes).
+The report records the descriptor under `decaf.expansion`, which reads `anneal`.
 anneal pools these rows over both endpoints and leader-clusters them, with a radius of half the median distance between distinct rows; `--decaf-radius` sets the radius instead.
 An atom's type is its element, its reaction role, and its class in each endpoint.
 At that radius the hydrogens of each methyl share a class and the classes follow the bonding: on BODIPY they are the partition of `bonds` at one hop, as they are on 41 of the 44 benchmark systems.

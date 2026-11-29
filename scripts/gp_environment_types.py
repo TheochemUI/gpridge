@@ -265,8 +265,8 @@ def _decaf_features(frames, cutoff, radius):
     info = {
         "radius": float(result["radius"]),
         "leaders": int(result["leaders"]),
-        # "featomic" when anneal takes the expansion from featomic, "anneal"
-        # for its own; both give the same rows to rounding.
+        # anneal classifies with its own expansion; featomic only verifies
+        # it in anneal's tests.
         "expansion": str(result.get("descriptor", "anneal")),
     }
     return values, info
