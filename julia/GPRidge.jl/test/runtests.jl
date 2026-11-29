@@ -1144,3 +1144,33 @@ end
     @test err isa GPRidgeError && err.status == GPR_ERR_UNSUPPORTED
     request_prefactor()
 end
+
+@testset "scalar surrogate and parameter search" begin
+    x = reshape(collect(range(0.0, 1.0; length=12)), 12, 1)
+    y = sin.(6.0 .* x[:, 1])
+    sgp = ScalarSurrogate(1; kernel=GPR_BQ_KERNEL_MATERN52_ISOTROPIC)
+    @test sgp_n_observations(sgp) == 0
+    sgp_set_hyperparameters!(sgp, 0.3, 1.0, 0.5)
+    sgp_observe!(sgp, x, y; noise_var=fill(1e-6, 12))
+    @test sgp_n_observations(sgp) == 12
+    @test isfinite(sgp_fit!(sgp))
+    latent = sgp_predict(sgp, x[3:3, :])
+    @test abs(latent.mean[1] - y[3]) < 1e-3
+    noisy = sgp_predict(sgp, x[3:3, :]; query_noise_var=0.04)
+    @test isapprox(noisy.std[1]^2, latent.std[1]^2 + 0.04; atol=1e-10)
+    sgp_set_kernel!(sgp, GPR_BQ_KERNEL_SE)
+    sgp_set_mean_basis!(sgp, GPR_BQ_BASIS_CONSTANT)
+    @test isfinite(sgp_fit!(sgp; optimize=true, n_starts=2))
+    @test length(sgp_hyperparameters(sgp).length_scales) == 1
+
+    search = ParameterSearch([0.0, 1.0], [1.0, 9.0];
+                             axis_kind=[GPR_PSEARCH_AXIS_LINEAR, GPR_PSEARCH_AXIS_INTEGER])
+    psearch_set_allowed_values!(search, 2, [1.0, 3.0, 9.0])
+    batch = psearch_propose(search, 3)
+    @test size(batch) == (3, 2)
+    @test all(in([1.0, 3.0, 9.0]), batch[:, 2])
+    losses = batch[:, 1] .+ batch[:, 2]
+    psearch_observe!(search, batch, losses)
+    @test psearch_best(search).loss == minimum(losses)
+    @test size(psearch_propose(search, 2)) == (2, 2)
+end
