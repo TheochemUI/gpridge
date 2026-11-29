@@ -16,6 +16,9 @@
  * (r_ij, r_ik), and zeta carries the chain rule between them, so a force
  * costs a fixed multiple of one energy evaluation.
  *
+ * Test support only; it is not part of the library or its installed
+ * headers. rgpot's Tersoff is the Si-C parameterization, not this Si-O one.
+ *
  * Parameter values follow S. Munetoh, T. Motooka, K. Moriguchi, and
  * A. Shintani, Comput. Mater. Sci. 39, 334 (2007).
  */
