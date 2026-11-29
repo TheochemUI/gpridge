@@ -192,3 +192,34 @@ and the search runs in the unit cube. =fit_hyperparameters= in
 proposal once there are \(\max(2D + 2, 6)\) rows. Its box is 0.05 to 5 for a
 length scale, 0.05 to 20 for the signal variance and \(10^{-8}\) to 1 for
 the noise variance, in those standardized units.
+
+* Constraints through a feasibility model
+
+An observation may carry a constraint value \(c(x)\), feasible when
+\(c(x) \le 0\): a margin such as an error bar minus its target, or a wall
+time minus its limit. A second scalar GP models \(c\), independent of the
+loss model, and the acquisition is expected improvement times the
+probability of feasibility,
+
+\[ \alpha(x) = \mathrm{EI}(x) \, \Phi\!\left( \frac{-\mu_c(x)}{\sigma_c(x)} \right), \]
+
+Gardner et al. (2014) and Gelbart, Snoek and Adams (2014). The incumbent is
+the best loss among the feasible evaluated points. Until one exists the
+acquisition is the probability of feasibility alone, as Gelbart, Snoek and
+Adams propose. The constraint values are divided by their root mean square
+and not shifted, because the threshold is zero.
+
+A run that produced no loss, such as a crash, is recorded with a non-finite
+loss and a positive constraint. It enters the feasibility model only. A
+caller that knows the outcome and no margin passes \(-1\) for a feasible
+run and \(+1\) for an infeasible one.
+
+Limitation: the feasibility model is a GP regression on the constraint
+value. With a real margin \(\Phi(-\mu_c / \sigma_c)\) is the probability of
+\(c(x) \le 0\) under that model. With the labels \(\pm 1\) it is a score
+that orders candidates and is not a calibrated probability. A calibrated
+one needs a classification likelihood (probit with a Laplace or
+expectation-propagation approximation, Rasmussen and Williams (2006),
+chapter 3), which this version does not implement. During a batch the
+feasibility model is not conditioned on the pending points. The lower
+confidence bound acquisition does not accept constraints.
