@@ -30,7 +30,7 @@ def _meson_version() -> str:
 def _installed_version() -> str:
     """Version meson-python records from the project table."""
     try:
-        return metadata.version("gpr_optim")
+        return metadata.version("gpridge")
     except metadata.PackageNotFoundError as exc:
         imported = Path(getattr(gpr_optim, "__file__", "")).resolve()
         source = (ROOT / "python" / "gpr_optim" / "__init__.py").resolve()
@@ -41,7 +41,7 @@ def _installed_version() -> str:
                 "imported the checkout instead of an installed package."
             )
         pytest.fail(
-            f"importlib.metadata found no gpr_optim distribution ({exc}). {where}"
+            f"importlib.metadata found no gpridge distribution ({exc}). {where}"
         )
 
 
@@ -61,9 +61,9 @@ def test_version_matches_meson_and_the_installed_metadata():
 
 def test_without_core_the_metadata_version_is_used(monkeypatch):
     try:
-        installed = metadata.version("gpr_optim")
+        installed = metadata.version("gpridge")
     except metadata.PackageNotFoundError:
-        pytest.skip("gpr_optim is not installed")
+        pytest.skip("the gpridge distribution is not installed")
 
     def no_core(name):
         raise ImportError(name)

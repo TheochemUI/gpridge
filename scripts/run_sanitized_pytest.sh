@@ -109,9 +109,9 @@ ln -s "${extensions[0]}" "$package_dir/gpr_optim/$(basename "${extensions[0]}")"
 # minimum of one, with the version meson stamps into the build.
 version="$(meson introspect "$build_dir" --projectinfo |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')"
-dist_info="$package_dir/gpr_optim-$version.dist-info"
+dist_info="$package_dir/gpridge-$version.dist-info"
 mkdir "$dist_info"
-printf 'Metadata-Version: 2.1\nName: gpr_optim\nVersion: %s\n' "$version" \
+printf 'Metadata-Version: 2.1\nName: gpridge\nVersion: %s\n' "$version" \
   >"$dist_info/METADATA"
 
 # The engine bridge and the engine tests locate the library through this
