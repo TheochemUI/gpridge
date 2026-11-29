@@ -177,16 +177,32 @@ struct RefinedWeakModes {
     Eigen::VectorXd inverse_mass;
     Eigen::MatrixXd even;
     double step = 0.0;
+    /// Bound on the oracle noise in each refined curvature entry,
+    /// eV/(A^2 amu), added to every error the block reports. Zero unless
+    /// the caller passes a noise multiplier.
+    double noise_floor = 0.0;
 };
 
 /// `weak` holds mass-weighted mode columns. `gradients` takes Cartesian
 /// positions as columns and returns their gradients as rows, so the host
 /// can evaluate the whole batch at once.
+///
+/// The difference of the two stencils estimates truncation only when the
+/// oracle is exact. With gradient noise of standard deviation s in each
+/// coarse curvature, the half step doubles it, the difference has
+/// standard deviation sqrt(5) s and the Richardson value sqrt(65)/3 s,
+/// so |coarse - fine| / 3 understates the error of the Richardson value
+/// by about 3.6. A positive `noise_multiplier` m adds m times the root
+/// mean square of the coarse-minus-fine curvatures, pooled over the
+/// refined modes, to every entry of the error envelope. m = 3.6 is three
+/// standard deviations of the Richardson value when the differences are
+/// noise.
 template <typename Gradients>
 RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
                                  const Eigen::VectorXd& masses,
                                  const Eigen::MatrixXd& weak, double step,
-                                 const Gradients& gradients)
+                                 const Gradients& gradients,
+                                 double noise_multiplier = 0.0)
 {
     RefinedWeakModes out;
     const Eigen::Index dof = positions.size();
@@ -226,10 +242,18 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     const Eigen::MatrixXd projected = weak.transpose() * action;
     const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
     const Eigen::MatrixXd projected_error = weak.transpose() * truncation;
-    const Eigen::MatrixXd envelope =
+    if (noise_multiplier > 0.0 && std::isfinite(noise_multiplier)) {
+        // projected_error holds (coarse - fine) / 3 on the refined modes.
+        const double spread =
+            3.0 * std::sqrt(projected_error.diagonal().squaredNorm() /
+                            static_cast<double>(k));
+        out.noise_floor = noise_multiplier * spread;
+    }
+    Eigen::MatrixXd envelope =
         0.5 * (projected_error.cwiseAbs() +
                projected_error.transpose().cwiseAbs()) +
         (0.5 * (projected - projected.transpose())).cwiseAbs();
+    envelope.array() += out.noise_floor;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
     if (spectrum.info() != Eigen::Success) return out;
     out.curvatures = spectrum.eigenvalues();
@@ -258,13 +282,13 @@ template <typename Gradients>
 SoftModeRefusal refuseSecondNegativeMode(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
     const Eigen::MatrixXd& mass_weighted_modes, double step,
-    const Gradients& gradients)
+    const Gradients& gradients, double noise_multiplier = 0.0)
 {
     SoftModeRefusal out;
     if (mass_weighted_modes.cols() < 2 || !(step > 0.0)) return out;
     const Eigen::MatrixXd modes = mass_weighted_modes.leftCols(2);
-    const auto refined =
-        refineWeakModes(positions, masses, modes, step, gradients);
+    const auto refined = refineWeakModes(positions, masses, modes, step,
+                                         gradients, noise_multiplier);
     if (!refined.valid || refined.curvatures.size() < 2) return out;
     out.second = refined.curvatures(1);
     out.error = refined.error;
@@ -370,7 +394,8 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
                                             const Eigen::VectorXd& masses,
                                             double step,
                                             const Gradients& gradients,
-                                            Eigen::Index minimum_weak = 0)
+                                            Eigen::Index minimum_weak = 0,
+                                            double noise_multiplier = 0.0)
 {
     StencilIndexCertificate out;
     const Eigen::Index dimension = index.curvatures.size();
@@ -405,9 +430,21 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     const Eigen::Index begin = refine_lowest ? 0 : 1;
     const Eigen::Index count = weak + (refine_lowest ? 1 : 0);
     const Eigen::MatrixXd basis = index.modes.middleCols(begin, count);
-    const auto refined =
-        refineWeakModes(positions, masses, basis, step, gradients);
+    const auto refined = refineWeakModes(positions, masses, basis, step,
+                                         gradients, noise_multiplier);
     if (!refined.valid) return out;
+    // The pooled refinement spread rests on one difference per refined
+    // mode and can come out small by chance when few modes are refined.
+    // The antisymmetric part of the full stencil pools every entry: its
+    // spectral norm is about sqrt(n) times the noise s of one coarse
+    // curvature. A coarse-minus-fine difference has standard deviation
+    // sqrt(5) s, so the same multiplier on sqrt(5) s is the floor's lower
+    // limit.
+    double noise = refined.noise_floor;
+    if (noise_multiplier > 0.0 && std::isfinite(noise_multiplier))
+        noise = std::max(noise, noise_multiplier * std::sqrt(5.0) *
+                                    index.resolution /
+                                    std::sqrt(static_cast<double>(dimension)));
 
     const Eigen::MatrixXd projected = index.modes.transpose() * refined.action;
     Eigen::MatrixXd nominal = index.curvatures.asDiagonal();
@@ -432,9 +469,10 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
     const Eigen::MatrixXd block = positive_modes.transpose() * action;
     const Eigen::MatrixXd symmetric = 0.5 * (block + block.transpose());
     const Eigen::MatrixXd block_error = positive_modes.transpose() * truncation;
-    const Eigen::MatrixXd errors =
+    Eigen::MatrixXd errors =
         0.5 * (block_error.cwiseAbs() + block_error.transpose().cwiseAbs()) +
         (0.5 * (block - block.transpose())).cwiseAbs();
+    errors.array() += noise;
     Eigen::MatrixXd comparison =
         Eigen::MatrixXd::Zero(dimension - 1, dimension - 1);
     comparison.topLeftCorner(weak, weak) = -symmetric.cwiseAbs() - errors;
@@ -445,6 +483,7 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         const auto tail_modes = index.modes.rightCols(tail);
         coupling = (tail_modes.transpose() * action).cwiseAbs() +
                    (tail_modes.transpose() * truncation).cwiseAbs();
+        coupling.array() += noise;
         comparison.bottomLeftCorner(tail, weak) = -coupling;
         comparison.topRightCorner(weak, tail) = -coupling.transpose();
         comparison.diagonal().tail(tail) =
@@ -475,7 +514,7 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         out.negative_upper =
             index.modes.col(0).dot(refined.action.col(0)) +
             std::abs(index.modes.col(0).dot(refined.truncation.col(0))) +
-            allowance;
+            noise + allowance;
     out.first_order = out.negative_upper < 0.0 && out.positive_lower > 0.0;
 
     if (weak > 0 && out.negative_upper < 0.0) {
@@ -506,8 +545,9 @@ StencilIndexCertificate certifyStencilIndex(const StencilIndex& index,
         // primary negative mode remains in the two-dimensional restriction.
         const double upper = spectrum.eigenvalues()(0) +
                              magnitude.dot(errors * magnitude) + allowance;
-        const Eigen::RowVectorXd cross_error =
+        Eigen::RowVectorXd cross_error =
             (index.modes.col(0).transpose() * truncation).cwiseAbs();
+        cross_error.array() += noise;
         const double coupling =
             std::abs(index.modes.col(0).dot(action * mode)) +
             (cross_error * magnitude)(0) + allowance;
