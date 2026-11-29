@@ -156,10 +156,10 @@ html_title = f"GPRidge {release}"
 _analytics = os.environ.get("GPRIDGE_DOCS_ANALYTICS", "")
 html_js_files = [(_analytics, {"defer": "defer"})] if _analytics else []
 
-# Project Pages URL. The custom domain gpridge.rgoswami.me has no DNS
-# record yet; once a CNAME record points at theochemui.github.io, add a
-# CNAME file to _extra and move this to that host.
-html_baseurl = "https://theochemui.github.io/gpridge/"
+# Project Pages URL on the custom domain. _extra/CNAME names the same host
+# so the Pages deploy keeps it; its DNS CNAME record points at
+# theochemui.github.io.
+html_baseurl = "https://gpridge.rgoswami.me/"
 
 _ROBOTS_TXT = _SOURCE_DIR / "_extra" / "robots.txt"
 _EXPECTED_SITEMAP = f"Sitemap: {html_baseurl.rstrip('/')}/sitemap.xml"
@@ -283,7 +283,6 @@ linkcheck_ignore = [
     r"^http://host:port/?$",
     r"^https?://libit\.sourceforge\.net/",
     r"^https://doi\.org/",
-    r"^https://theochemui\.github\.io/gpridge",
     r"^https://gpridge\.rgoswami\.me",
     r"^https://github\.com/[Tt]heochemUI/gpridge",
     r"^https://github\.com/[Tt]heochemui/gpr_optim/(issues|pull|tree)/",

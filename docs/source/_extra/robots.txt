@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://theochemui.github.io/gpridge/sitemap.xml
+Sitemap: https://gpridge.rgoswami.me/sitemap.xml

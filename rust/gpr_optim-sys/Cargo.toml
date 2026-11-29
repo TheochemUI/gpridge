@@ -9,8 +9,8 @@ authors = [
 ]
 license = "MIT"
 description = "FFI bindings to libgpr_optim (GPRidge) for Gaussian-process NEB and dimer saddle-point searches"
-homepage = "https://theochemui.github.io/gpridge/"
-documentation = "https://theochemui.github.io/gpridge/reference/bindings/rust.html"
+homepage = "https://gpridge.rgoswami.me/"
+documentation = "https://gpridge.rgoswami.me/reference/bindings/rust.html"
 repository = "https://github.com/TheochemUI/gpridge"
 links = "gpr_optim"
 build = "build.rs"

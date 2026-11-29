@@ -1,0 +1,1 @@
+The documentation is served from https://gpridge.rgoswami.me/. The sitemap, `robots.txt`, package metadata and in-tree links point there, and the published tree carries a `CNAME` file for the custom domain.

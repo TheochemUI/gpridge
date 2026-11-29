@@ -5,7 +5,7 @@ This tree is the C++ headers under <code>backend/</code>, <code>gpr/</code>,
 
 The user documentation (installation, tutorials, theory, the command-line
 and TOML references, the Python and Fortran APIs) is at
-<a href="https://theochemui.github.io/gpridge/">theochemui.github.io/gpridge</a>.
+<a href="https://gpridge.rgoswami.me/">gpridge.rgoswami.me</a>.
 <code>pixi run -e docs docbld</code> writes that site and this tree to
 <code>docs/build/</code> and <code>docs/build/api-cpp/</code>.
 

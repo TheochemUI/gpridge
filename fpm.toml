@@ -23,7 +23,7 @@ keywords = [
     "saddle-point",
     "dimer-method",
 ]
-homepage = "https://theochemui.github.io/gpridge/"
+homepage = "https://gpridge.rgoswami.me/"
 
 [build]
 auto-executables = false

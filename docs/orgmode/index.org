@@ -247,7 +247,7 @@ Every command-line flag, TOML key, binding and API symbol.
 The C++ pages are the Doxygen XML tree folded into this site via
 doxyrest. A standalone doxyYoda HTML tree (inline source, treeview)
 is published beside this site as
-[[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]].
+[[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]].
 
 * Project
 

@@ -13,7 +13,7 @@ Suggested values for the `TheochemUI/gpridge` repository settings on GitHub when
 - **Website**:
 
   ```text
-  https://theochemui.github.io/gpridge/
+  https://gpridge.rgoswami.me/
   ```
 
 - **Include in the home page**: enable **Releases** and **Packages** only once artefacts are published; leave **Deployments** enabled for `github-pages`.
@@ -45,4 +45,4 @@ Upload `docs/source/_static/og-image.png` (`1200x630` PNG generated from `assets
 
 ## Pages and deployment variable
 
-Once the repository is public and GitHub Pages is configured to deploy from **GitHub Actions**, set the repository variable `DOCS_DEPLOY=true` so `.github/workflows/docbuilder.yml` publishes `docs/build` from `main` to `https://theochemui.github.io/gpridge/`.
+Once the repository is public and GitHub Pages is configured to deploy from **GitHub Actions**, set the repository variable `DOCS_DEPLOY=true` so `.github/workflows/docbuilder.yml` publishes `docs/build` from `main` to `https://gpridge.rgoswami.me/`.

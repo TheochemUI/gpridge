@@ -33,8 +33,6 @@ exclude = [
   "0.0.0.0",
   "example.com",
   # Pages of the site itself resolve only after the first Pages deploy.
-  "theochemui.github.io/gpridge",
-  # Custom domain without a DNS record yet.
   "gpridge.rgoswami.me",
   # Publisher landing pages refuse automated HEAD requests.
   "doi.org",

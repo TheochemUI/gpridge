@@ -1,8 +1,8 @@
 {
     "version": 1,
     "project": "gpr_optim",
-    "project_url": "https://github.com/TheochemUI/gpr_optim",
-    "show_commit_url": "https://github.com/TheochemUI/gpr_optim/commit/",
+    "project_url": "https://github.com/TheochemUI/gpridge",
+    "show_commit_url": "https://github.com/TheochemUI/gpridge/commit/",
     "repo": ".",
     "branches": ["main", "feat/laplace-approximation"],
     "environment_type": "existing",
