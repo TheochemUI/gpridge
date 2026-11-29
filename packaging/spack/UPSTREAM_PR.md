@@ -80,7 +80,7 @@ Stand-alone install tests (`spack test run gpridge`):
 
 These projects are not in `spack-packages` yet. This commit adds recipes for the exact revisions pinned by `subprojects/*.wrap` (plus `ira`), each verified with `spack install` and `spack audit packages`:
 
-- `anneal@0.12.0` (`071a501b62988256b8960722010c15ae96886f08`)
+- `anneal@0.12.0` (`ace7218b814953965e311371d32afe4011691aa9`; the archive sha256 is checked, `spack install` has not been re-run since the bump from `071a501b6`)
 - `ira@2.2.0` (`4bfee92d9cb3e5fced982549646cd2d2a04dac97`, `Apache-2.0 OR GPL-3.0-or-later`)
 - `linkcell@0.4.3` (`f345776edab1259a6cd6401da4ed1ca5d75ccb03`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
 - `minimage@0.2.0` (`78246fa3e9bdd1c392560674125189de790eaa1a`)
