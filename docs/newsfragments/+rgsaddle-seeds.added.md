@@ -1,1 +1,1 @@
-`gprn` takes the per-image IDPP, S-IDPP and inverse-distance S-IDPP seeds from the rgsaddle runtime when `--rgsaddle-library` (or `RGSADDLE_LIBRARY`) names one that has them (C ABI minor 71), and prints `[startup] path_seed engine=rgsaddle`. Without a runtime the routines of `gpr/neb/IDPP.h` build the band as before and the line reads `engine=internal`.
+`gprn` takes the per-image IDPP, S-IDPP and inverse-distance S-IDPP seeds from the linked rgsaddle library (C ABI minor 71) and prints `[startup] path_seed engine=rgsaddle`.

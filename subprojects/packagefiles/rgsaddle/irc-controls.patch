@@ -1,0 +1,1020 @@
+diff --git a/bind/ext.cpp b/bind/ext.cpp
+index b0d5e225..a5bc05cb 100644
+--- a/bind/ext.cpp
++++ b/bind/ext.cpp
+@@ -2333,6 +2333,7 @@ NB_MODULE(_core, m) {
+   m.attr("RGSADDLE_FORCE_L2") = static_cast<int>(RGSADDLE_FORCE_L2);
+   m.attr("RGSADDLE_FORCE_LINF") = static_cast<int>(RGSADDLE_FORCE_LINF);
+   m.attr("RGSADDLE_FORCE_MAX_ATOM") = static_cast<int>(RGSADDLE_FORCE_MAX_ATOM);
++  m.attr("RGSADDLE_FORCE_MW_L2") = static_cast<int>(RGSADDLE_FORCE_MW_L2);
+   m.attr("RGSADDLE_MINMODE_DIMER") = static_cast<int>(RGSADDLE_MINMODE_DIMER);
+   m.attr("RGSADDLE_MINMODE_LANCZOS") = static_cast<int>(RGSADDLE_MINMODE_LANCZOS);
+   m.attr("RGSADDLE_IRC_GS2") = static_cast<int>(RGSADDLE_IRC_GS2);
+diff --git a/docs/orgmode/howto/c-abi.org b/docs/orgmode/howto/c-abi.org
+index 632b8ef4..e150599b 100644
+--- a/docs/orgmode/howto/c-abi.org
++++ b/docs/orgmode/howto/c-abi.org
+@@ -1,7 +1,7 @@
+ #+TITLE: Use the C and C++ interfaces
+ #+OPTIONS: toc:nil num:nil
+ 
+-~include/rgsaddle.h~ declares the C application binary interface (ABI), major 1, minor 71. It preserves the main band, minimum-mode and index-1 layouts and adds intrinsic reaction coordinate (IRC), Sella, constraint and geometry controls. Include this header rather than duplicating its structures. Check ~rgsaddle_abi_stamp~ before constructing a session. A meson project takes the headers from the top-level ~meson.build~; see @@rst::doc:`the meson how-to <meson>`@@.
++~include/rgsaddle.h~ declares the C application binary interface (ABI), major 1, minor 72. It preserves the main band, minimum-mode and index-1 layouts and adds intrinsic reaction coordinate (IRC), Sella, constraint and geometry controls. Include this header rather than duplicating its structures. Check ~rgsaddle_abi_stamp~ before constructing a session. A meson project takes the headers from the top-level ~meson.build~; see @@rst::doc:`the meson how-to <meson>`@@.
+ 
+ A surface callback returns ~rgsaddle_status_t~ and receives one ~rgsaddle_surface_request_t~. Positions and gradients are image-major Cartesian triples. The host supplies the energy and gradient arrays for every requested image; the library performs no Message Passing Interface (MPI) communication.
+ From ABI minor 42, ~RGSADDLE_NOT_EQUILIBRATED~ and ~RGSADDLE_INSUFFICIENT_EFFECTIVE_SAMPLES~ report constrained-ensemble tails that fail the drift or effective-sample guards.
+@@ -89,6 +89,8 @@ Minor 34 is the curvature probe and leaves IRC kinds unchanged.
+ From minor 35, create returns NULL on a kind other than 0, 1 and 2.
+ The C++ helper ~irc_config~ selects ~RGSADDLE_IRC_SELLA_SPHERE~.
+ 
++From ABI minor 72, ~rgsaddle_irc_config_t~ grows after ~direction~. A caller that stamps an older minor keeps the prefix and the library does not read the new fields. ~kick~ is the launch length (~<= 0~ means ~dx~). ~RGSADDLE_IRC_ADAPTIVE~ grows the next Morokuma length by 1.2 only when the model ratio is above 0.75 and halves it only when the ratio is below 0.25. A ratio from 0.25 through 0.75 leaves the length unchanged, and the updated length stays between ~min_step~ and ~max_step~. ~rgsaddle_irc_set_lengths~ sets the same controls on a live session and rebuilds the kick while the session is still on its first step. ~RGSADDLE_FORCE_MW_L2~ is ~||M^{-1/2} g||_2~ for an IRC session. ~dr~, ~krylov_dim~ and ~eigen_kind~ are the Lanczos controls of ~rgsaddle_irc_create_from_surface~ (~dr <= 0~ keeps 1e-3, ~krylov_dim <= 0~ keeps 12, ~eigen_kind~ 0 is Lanczos). An unknown ~eigen_kind~ makes create return NULL. The launch mode is still the lowest mode.
++
+ ~include/rgsaddle/session.hpp~ provides the C++ owning wrappers. ~Band~, ~MinMode~ and ~Irc~ release their opaque handles automatically and translate failing statuses into exceptions. ~tests/c/main_abi_contract.h~ checks the retained main layouts and signatures; the C and C++ smoke executables exercise the official header and library together.
+ 
+ ~rgsaddle_minmode_set_rotation_stop_length~ (ABI minor 38) takes a length in the host's unit.
+diff --git a/include/rgsaddle.h b/include/rgsaddle.h
+index bbfc1b97..fae80e46 100644
+--- a/include/rgsaddle.h
++++ b/include/rgsaddle.h
+@@ -28,7 +28,7 @@ extern "C" {
+ #endif
+ 
+ #define RGSADDLE_ABI_MAJOR 1u
+-#define RGSADDLE_ABI_MINOR 71u
++#define RGSADDLE_ABI_MINOR 72u
+ 
+ /**
+  * Band config flags bit 0. When set, each evaluation calls the surface
+@@ -894,7 +894,9 @@ void rgsaddle_index1_free(RgsaddleIndex1 *session);
+ typedef enum {
+   RGSADDLE_FORCE_L2 = 0,
+   RGSADDLE_FORCE_LINF = 1,
+-  RGSADDLE_FORCE_MAX_ATOM = 2
++  RGSADDLE_FORCE_MAX_ATOM = 2,
++  /** ||M^{-1/2} g||_2. IRC sessions apply the mass metric. value() without one is the Cartesian L2. */
++  RGSADDLE_FORCE_MW_L2 = 3
+ } rgsaddle_force_gate_t;
+ const char *rgsaddle_force_gate_name(rgsaddle_force_gate_t gate);
+ /** Defaults remain LINF. These setters change the norm without changing config layouts. */
+@@ -970,6 +972,9 @@ typedef enum {
+   RGSADDLE_IRC_REVERSE = 1
+ } rgsaddle_irc_dir_t;
+ 
++/** IRC flags bit 0, ABI minor 72. Morokuma grows dx by 1.2 only above ratio 0.75 and halves it only below 0.25. */
++#define RGSADDLE_IRC_ADAPTIVE (1ull << 0)
++
+ typedef struct RgsaddleIrc RgsaddleIrc;
+ 
+ typedef struct {
+@@ -982,6 +987,21 @@ typedef struct {
+   int64_t max_inner;
+   int32_t kind;      /**< rgsaddle_irc_kind_t */
+   int32_t direction; /**< rgsaddle_irc_dir_t */
++  /**
++   * Read only when version.minor >= 72. A caller that stamps an older
++   * minor keeps this prefix and the library does not read past direction.
++   * kick <= 0 means dx. max_step and min_step <= 0 mean dx. dr <= 0 keeps
++   * 1e-3 and krylov_dim <= 0 keeps 12, both for create_from_surface.
++   * eigen_kind is an EigensolverKind ordinal (0 is Lanczos); an unknown
++   * ordinal makes create return NULL. RGSADDLE_IRC_ADAPTIVE selects the
++   * adaptive Morokuma length.
++   */
++  double kick;
++  double max_step;
++  double min_step;
++  double dr;
++  int64_t krylov_dim;
++  int32_t eigen_kind;
+ } rgsaddle_irc_config_t;
+ 
+ /**
+@@ -1004,6 +1024,14 @@ rgsaddle_status_t rgsaddle_irc_step(RgsaddleIrc *session, rgsaddle_surface_fn su
+                       void *user, rgsaddle_report_t *out);
+ rgsaddle_status_t rgsaddle_irc_position(const RgsaddleIrc *session, double *out);
+ rgsaddle_status_t rgsaddle_irc_set_direction(RgsaddleIrc *session, int32_t direction);
++/**
++ * Set the kick and the adaptive Morokuma bounds. Does not move the geometry.
++ * A non-positive length means the requested dx. On the first step the kick
++ * is rebuilt. adaptive is nonzero for the 1.2 / 0.5 length update.
++ */
++rgsaddle_status_t rgsaddle_irc_set_lengths(RgsaddleIrc *session, double kick,
++                                           double max_step, double min_step,
++                                           int32_t adaptive);
+ rgsaddle_status_t rgsaddle_irc_reset(RgsaddleIrc *session);
+ void rgsaddle_irc_free(RgsaddleIrc *session);
+ 
+diff --git a/python/rgsaddle/__init__.py b/python/rgsaddle/__init__.py
+index 83c3eba5..dc493b2b 100644
+--- a/python/rgsaddle/__init__.py
++++ b/python/rgsaddle/__init__.py
+@@ -49,6 +49,7 @@ class ForceGate(IntEnum):
+     L2_NORM = 0
+     LINF_NORM = 1
+     MAX_FORCE_ON_ATOM = 2
++    MASS_WEIGHTED_L2 = 3
+ 
+ 
+ class HessUpdate(IntEnum):
+diff --git a/python/rgsaddle/_core.pyi b/python/rgsaddle/_core.pyi
+index 8a169b45..9035cd85 100644
+--- a/python/rgsaddle/_core.pyi
++++ b/python/rgsaddle/_core.pyi
+@@ -17,6 +17,8 @@ RGSADDLE_FORCE_LINF: int = 1
+ 
+ RGSADDLE_FORCE_MAX_ATOM: int = 2
+ 
++RGSADDLE_FORCE_MW_L2: int = 3
++
+ RGSADDLE_MINMODE_DIMER: int = 0
+ 
+ RGSADDLE_MINMODE_LANCZOS: int = 1
+diff --git a/src/capi.rs b/src/capi.rs
+index 1cbae1a3..e88b8a02 100644
+--- a/src/capi.rs
++++ b/src/capi.rs
+@@ -36,12 +36,18 @@ use crate::tangent::TangentKind;
+ /// The RGSADDLE ABI MAJOR.
+ pub const RGSADDLE_ABI_MAJOR: u32 = 1;
+ /// The RGSADDLE ABI MINOR.
+-pub const RGSADDLE_ABI_MINOR: u32 = 71;
++pub const RGSADDLE_ABI_MINOR: u32 = 72;
+ 
+ /// A band, min-mode or OCI-NEB config of this minor or newer certifies
+ /// the saddle index at convergence by default.
+ pub(crate) const SADDLE_INDEX_MINOR: u32 = 40;
+ 
++/// IRC config bit 0, ABI minor 72. After a Morokuma corrector the next
++/// length grows by 1.2 only when the model ratio is above 0.75 and halves
++/// only when the ratio is below 0.25. A ratio in between leaves the length
++/// unchanged. The kick length is a separate field.
++pub const RGSADDLE_IRC_ADAPTIVE: u64 = 1;
++
+ /// Band config bit 0. The C step calls the surface once per image
+ /// carried by the evaluation: every image on the first evaluation
+ /// after create or set_positions, the interior images afterwards.
+diff --git a/src/capi/sessions.rs b/src/capi/sessions.rs
+index a58720d2..4f2fbace 100644
+--- a/src/capi/sessions.rs
++++ b/src/capi/sessions.rs
+@@ -70,6 +70,56 @@ pub struct RgsaddleIrcConfig {
+     pub kind: i32,
+     /// The direction.
+     pub direction: i32,
++    /// Mass-weighted kick length. Read when `version.minor >= 72`. `<= 0` means `dx`.
++    pub kick: f64,
++    /// Adaptive Morokuma upper bound. Read when `version.minor >= 72`. `<= 0` means `dx`.
++    pub max_step: f64,
++    /// Adaptive Morokuma lower bound. Read when `version.minor >= 72`. `<= 0` means `dx`.
++    pub min_step: f64,
++    /// Lanczos finite-difference step for `rgsaddle_irc_create_from_surface`.
++    /// Read when `version.minor >= 72`. `<= 0` keeps the default `1e-3`.
++    pub dr: f64,
++    /// Lanczos Krylov dimension for `rgsaddle_irc_create_from_surface`.
++    /// Read when `version.minor >= 72`. `<= 0` keeps the default 12.
++    pub krylov_dim: i64,
++    /// `EigensolverKind` ordinal for `rgsaddle_irc_create_from_surface`.
++    /// Read when `version.minor >= 72`. `0` is Lanczos. An unknown ordinal
++    /// makes create return NULL.
++    pub eigen_kind: i32,
++}
++
++/// IRC lengths, the mass-weighted gate and the Lanczos controls arrived
++/// together. A caller that stamps an older minor keeps the prefix layout.
++const IRC_CONTROLS_MINOR: u32 = 72;
++
++fn irc_config_from(
++    cfg: &RgsaddleIrcConfig,
++    force_gate: crate::ForceGate,
++    kind: IrcKind,
++) -> Option<IrcConfig> {
++    let mut irc = IrcConfig::default()
++        .with_dx(cfg.dx)
++        .with_force_tol(cfg.force_tol)
++        .with_force_gate(force_gate)
++        .with_max_inner(cfg.max_inner.max(1) as usize)
++        .with_kind(kind);
++    if cfg.version.minor < IRC_CONTROLS_MINOR {
++        return Some(irc);
++    }
++    irc = irc
++        .with_kick(cfg.kick)
++        .with_max_step(cfg.max_step)
++        .with_min_step(cfg.min_step)
++        .with_adaptive(cfg.flags & super::RGSADDLE_IRC_ADAPTIVE != 0);
++    if cfg.dr > 0.0 {
++        irc = irc.with_dr(cfg.dr);
++    }
++    if cfg.krylov_dim > 0 {
++        irc = irc.with_krylov_dim(usize::try_from(cfg.krylov_dim).ok()?);
++    }
++    let ordinal = u8::try_from(cfg.eigen_kind).ok()?;
++    let eigen = rgmin::EigensolverKind::from_ordinal(ordinal)?;
++    Some(irc.with_eigen_kind(eigen))
+ }
+ 
+ #[repr(C)]
+@@ -184,6 +234,7 @@ pub extern "C" fn rgsaddle_force_gate_name(gate: i32) -> *const c_char {
+             crate::ForceGate::L2Norm => c"L2".as_ptr(),
+             crate::ForceGate::LinfNorm => c"LINF".as_ptr(),
+             crate::ForceGate::MaxForceOnAtom => c"MAX_ATOM".as_ptr(),
++            crate::ForceGate::MassWeightedL2 => c"MW_L2".as_ptr(),
+         },
+         None => std::ptr::null(),
+     }
+@@ -275,12 +326,9 @@ pub unsafe extern "C" fn rgsaddle_irc_create(
+     let Some(kind) = irc_kind_of(cfg) else {
+         return std::ptr::null_mut();
+     };
+-    let irc_cfg = IrcConfig::default()
+-        .with_dx(cfg.dx)
+-        .with_force_tol(cfg.force_tol)
+-        .with_force_gate(force_gate)
+-        .with_max_inner(cfg.max_inner.max(1) as usize)
+-        .with_kind(kind);
++    let Some(irc_cfg) = irc_config_from(cfg, force_gate, kind) else {
++        return std::ptr::null_mut();
++    };
+     let dir = if cfg.direction == 1 {
+         IrcDirection::Reverse
+     } else {
+@@ -329,12 +377,9 @@ pub unsafe extern "C" fn rgsaddle_irc_create_from_surface(
+     let Some(kind) = irc_kind_of(cfg) else {
+         return std::ptr::null_mut();
+     };
+-    let irc_cfg = IrcConfig::default()
+-        .with_dx(cfg.dx)
+-        .with_force_tol(cfg.force_tol)
+-        .with_force_gate(force_gate)
+-        .with_max_inner(cfg.max_inner.max(1) as usize)
+-        .with_kind(kind);
++    let Some(irc_cfg) = irc_config_from(cfg, force_gate, kind) else {
++        return std::ptr::null_mut();
++    };
+     let dir = if cfg.direction == 1 {
+         IrcDirection::Reverse
+     } else {
+@@ -440,6 +485,28 @@ pub unsafe extern "C" fn rgsaddle_irc_set_direction(
+     RGSADDLE_OK
+ }
+ 
++/// # Safety
++/// Live session or NULL. Does not move the geometry. A non-positive length
++/// means the requested `dx`. On the first step the kick is rebuilt.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rgsaddle_irc_set_lengths(
++    session: *mut RgsaddleIrc,
++    kick: f64,
++    max_step: f64,
++    min_step: f64,
++    adaptive: i32,
++) -> i32 {
++    if session.is_null() {
++        return RGSADDLE_NULL_SESSION;
++    }
++    unsafe {
++        (*session)
++            .session
++            .set_lengths(kick, max_step, min_step, adaptive != 0)
++    };
++    RGSADDLE_OK
++}
++
+ /// # Safety
+ /// Live session or NULL.
+ #[unsafe(no_mangle)]
+@@ -513,6 +580,12 @@ mod irc_abi_tests {
+             max_inner: 10,
+             kind: 1,
+             direction: 0,
++            kick: 0.0,
++            max_step: 0.0,
++            min_step: 0.0,
++            dr: 0.0,
++            krylov_dim: 0,
++            eigen_kind: 0,
+         };
+         let sess = unsafe {
+             rgsaddle_irc_create(
+@@ -565,6 +638,12 @@ mod irc_abi_tests {
+             max_inner: 10,
+             kind: 0,
+             direction: 0,
++            kick: 0.0,
++            max_step: 0.0,
++            min_step: 0.0,
++            dr: 0.0,
++            krylov_dim: 0,
++            eigen_kind: 0,
+         };
+         let sess = unsafe {
+             rgsaddle_irc_create(&cfg, 2, saddle.as_ptr(), masses.as_ptr(), mode.as_ptr())
+@@ -623,6 +702,12 @@ mod irc_abi_tests {
+             max_inner: 10,
+             kind,
+             direction: 0,
++            kick: 0.0,
++            max_step: 0.0,
++            min_step: 0.0,
++            dr: 0.0,
++            krylov_dim: 0,
++            eigen_kind: 0,
+         };
+         let saddle = [0.0; 6];
+         let sess = unsafe {
+@@ -722,6 +807,12 @@ mod irc_abi_tests {
+                 max_inner: 10,
+                 kind: 7,
+                 direction: 0,
++                kick: 0.0,
++                max_step: 0.0,
++                min_step: 0.0,
++                dr: 0.0,
++                krylov_dim: 0,
++                eigen_kind: 0,
+             };
+             let saddle = [0.0; 6];
+             unsafe {
+diff --git a/src/force.rs b/src/force.rs
+index c776b5ad..5f8cfdb8 100644
+--- a/src/force.rs
++++ b/src/force.rs
+@@ -1,7 +1,10 @@
+-//! Closed force-gate enum. Same three norms as eOn / gpr_optim
++//! Closed force-gate enum. The first three norms match eOn / gpr_optim
+ //! `ConvergenceForceNorm` (`l2Norm`, `linfNorm`, `maxForceOnAtom`).
++//! [`ForceGate::MassWeightedL2`] is `||M^{-1/2} g||_2` for a session that
++//! carries a mass metric. [`ForceGate::value`] has no metric, so that gate
++//! falls back to the Cartesian L2 there; IRC uses
++//! [`ForceGate::value_with_sqrt_masses`].
+ //!
+-//! The host picks one. Sessions do not invent a fourth scalar.
+ //! The Python package exposes these discriminants as `ForceGate`.
+ //!
+ //! The gate compares against a force tolerance in the energy-over-length
+@@ -20,7 +23,8 @@ use rgmin::vecops::{nrm2, nrminf};
+ ///
+ /// Discriminant matches `gprd_params.capnp` `ConvergenceForceNorm`
+ /// and `rgsaddle_force_gate_t` on the C wire. Python names match
+-/// eOn / gpr (`L2_NORM`, `LINF_NORM`, `MAX_FORCE_ON_ATOM`).
++/// eOn / gpr (`L2_NORM`, `LINF_NORM`, `MAX_FORCE_ON_ATOM`), plus
++/// `MASS_WEIGHTED_L2` for the mass-metric norm.
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+ #[repr(C)]
+ pub enum ForceGate {
+@@ -33,17 +37,23 @@ pub enum ForceGate {
+     /// Baker production gate (`max_force_on_atom`). It is the default.
+     #[default]
+     MaxForceOnAtom = 2,
++    /// `||M^{-1/2} g||_2`. [`Self::value`] has no masses and returns the
++    /// Cartesian L2. A session with per-coordinate `sqrt(m)` uses
++    /// [`Self::value_with_sqrt_masses`].
++    MassWeightedL2 = 3,
+ }
+ 
+ impl ForceGate {
+     /// Closed C / Cap'n Proto ordinal: `0` is [`ForceGate::L2Norm`], `1` is
+-    /// [`ForceGate::LinfNorm`] and `2` is [`ForceGate::MaxForceOnAtom`].
++    /// [`ForceGate::LinfNorm`], `2` is [`ForceGate::MaxForceOnAtom`] and
++    /// `3` is [`ForceGate::MassWeightedL2`].
+     /// Any other value, negative ones included, returns `None`.
+     pub fn try_from_abi(v: i32) -> Option<Self> {
+         match v {
+             0 => Some(Self::L2Norm),
+             1 => Some(Self::LinfNorm),
+             2 => Some(Self::MaxForceOnAtom),
++            3 => Some(Self::MassWeightedL2),
+             _ => None,
+         }
+     }
+@@ -54,12 +64,13 @@ impl ForceGate {
+     }
+ 
+     /// Static C name, for bindings and `rgsaddle_force_gate_name`:
+-    /// `"L2"`, `"LINF"` or `"MAX_ATOM"`.
++    /// `"L2"`, `"LINF"`, `"MAX_ATOM"` or `"MW_L2"`.
+     pub const fn name(self) -> &'static str {
+         match self {
+             Self::L2Norm => "L2",
+             Self::LinfNorm => "LINF",
+             Self::MaxForceOnAtom => "MAX_ATOM",
++            Self::MassWeightedL2 => "MW_L2",
+         }
+     }
+ 
+@@ -89,11 +100,32 @@ impl ForceGate {
+     /// ```
+     pub fn value(self, g: ArrayView1<f64>) -> f64 {
+         match self {
+-            Self::L2Norm => nrm2(g),
++            Self::L2Norm | Self::MassWeightedL2 => nrm2(g),
+             Self::LinfNorm => nrminf(g),
+             Self::MaxForceOnAtom => max_force_on_atom(g),
+         }
+     }
++
++    /// [`Self::MassWeightedL2`] is `||g_i / sqrt_masses_i||_2`. Every other
++    /// gate ignores `sqrt_masses` and returns [`Self::value`]. A length
++    /// mismatch or a non-positive mass entry is NaN.
++    pub fn value_with_sqrt_masses(self, g: ArrayView1<f64>, sqrt_masses: ArrayView1<f64>) -> f64 {
++        if self != Self::MassWeightedL2 {
++            return self.value(g);
++        }
++        if g.len() != sqrt_masses.len() {
++            return f64::NAN;
++        }
++        let mut acc = 0.0;
++        for (component, sqrt_mass) in g.iter().zip(sqrt_masses.iter()) {
++            if !(sqrt_mass.is_finite() && *sqrt_mass > 0.0) || !component.is_finite() {
++                return f64::NAN;
++            }
++            let weighted = component / sqrt_mass;
++            acc += weighted * weighted;
++        }
++        acc.sqrt()
++    }
+ }
+ 
+ fn max_force_on_atom(g: ArrayView1<f64>) -> f64 {
+@@ -135,8 +167,22 @@ mod tests {
+         assert!(linf < 1e-3);
+         assert!((l2 - atom).abs() < 1e-14);
+         assert_eq!(ForceGate::try_from_abi(2), Some(ForceGate::MaxForceOnAtom));
++        assert_eq!(ForceGate::try_from_abi(3), Some(ForceGate::MassWeightedL2));
++        assert_eq!(ForceGate::MassWeightedL2.to_abi(), 3);
++        assert_eq!(ForceGate::MassWeightedL2.name(), "MW_L2");
+         assert_eq!(ForceGate::LinfNorm.to_abi(), 1);
+         assert_eq!(ForceGate::try_from_abi(99), None);
++        let sqrt_m = array![2.0, 2.0, 2.0];
++        let heavy = array![2.0, 0.0, 0.0];
++        assert!(
++            (ForceGate::MassWeightedL2.value_with_sqrt_masses(heavy.view(), sqrt_m.view()) - 1.0)
++                .abs()
++                < 1e-15
++        );
++        assert!(
++            (ForceGate::L2Norm.value_with_sqrt_masses(heavy.view(), sqrt_m.view()) - 2.0).abs()
++                < 1e-15
++        );
+     }
+ 
+     #[test]
+diff --git a/src/irc.rs b/src/irc.rs
+index 2d8ffe2d..d58d60a9 100644
+--- a/src/irc.rs
++++ b/src/irc.rs
+@@ -127,6 +127,19 @@ pub struct IrcConfig {
+     pub eigen_kind: EigensolverKind,
+     /// How an outer increment is formed; [`IrcKind::SellaSphere`] is the default.
+     pub kind: IrcKind,
++    /// Mass-weighted kick length. `<= 0` means [`Self::dx`]. The corrector
++    /// length stays [`Self::dx`], so the launch step and `h` can differ.
++    pub kick: f64,
++    /// Upper bound for an adaptive Morokuma length. `<= 0` means [`Self::dx`].
++    pub max_step: f64,
++    /// Lower bound for an adaptive Morokuma length. `<= 0` means [`Self::dx`].
++    pub min_step: f64,
++    /// After a Morokuma corrector, grow `dx` by 1.2 when the quadratic model
++    /// overestimates the drop by less than a quarter (`ratio > 0.75`), and
++    /// halve it when the model is worse than `ratio < 0.25`. The next
++    /// corrector uses the updated length. The kick and [`Self::dx`]'s
++    /// requested value (`dx_target`) stay put.
++    pub adaptive: bool,
+ }
+ 
+ with_setters!(IrcConfig {
+@@ -138,6 +151,10 @@ with_setters!(IrcConfig {
+     with_krylov_dim => krylov_dim: val usize,
+     with_eigen_kind => eigen_kind: val EigensolverKind,
+     with_kind => kind: val IrcKind,
++    with_kick => kick: val f64,
++    with_max_step => max_step: val f64,
++    with_min_step => min_step: val f64,
++    with_adaptive => adaptive: val bool,
+ });
+ 
+ impl Default for IrcConfig {
+@@ -151,6 +168,10 @@ impl Default for IrcConfig {
+             krylov_dim: 12,
+             eigen_kind: EigensolverKind::Lanczos,
+             kind: IrcKind::SellaSphere,
++            kick: 0.0,
++            max_step: 0.0,
++            min_step: 0.0,
++            adaptive: false,
+         }
+     }
+ }
+@@ -251,6 +272,12 @@ pub struct IrcSession {
+     /// `config.dx`; each later outer step without one doubles it back
+     /// up to this value.
+     dx_target: f64,
++    /// Kick length in the session metric. Independent of [`IrcConfig::dx`].
++    kick: f64,
++    max_step: f64,
++    min_step: f64,
++    adaptive: bool,
++    direction: IrcDirection,
+     first: bool,
+     arc: f64,
+     last_step: Option<Array1<f64>>,
+@@ -340,6 +367,22 @@ impl IrcSession {
+             ));
+         }
+         let sqrtm = metric.sqrt_vector();
++        let kick = if config.kick > 0.0 {
++            config.kick
++        } else {
++            config.dx
++        };
++        let max_step = if config.max_step > 0.0 {
++            config.max_step
++        } else {
++            config.dx
++        };
++        let min_step = if config.min_step > 0.0 {
++            config.min_step
++        } else {
++            config.dx
++        };
++        let adaptive = config.adaptive;
+         let mut session = Self {
+             dx_target: config.dx,
+             config,
+@@ -351,6 +394,11 @@ impl IrcSession {
+             mode,
+             hess: BfgsModel::identity(dimension),
+             hess_pairs: 0,
++            kick,
++            max_step,
++            min_step,
++            adaptive,
++            direction,
+             first: true,
+             arc: 0.0,
+             last_step: None,
+@@ -434,6 +482,7 @@ impl IrcSession {
+     /// Restore the saddle, the requested `dx` and an empty model, and set the kick for
+     /// `direction`. The arc length restarts at zero.
+     pub fn set_direction(&mut self, direction: IrcDirection) {
++        self.direction = direction;
+         self.config.dx = self.dx_target;
+         self.x = self.x_saddle.clone();
+         self.d1 = self
+@@ -455,7 +504,7 @@ impl IrcSession {
+         if n <= 1e-16 {
+             return Ok(Array1::zeros(self.mode.len()));
+         }
+-        let scaled = mw.mapv(|component| self.config.dx * (component / n));
++        let scaled = mw.mapv(|component| self.kick * (component / n));
+         let mut v0ts = self.metric.divide_sqrt(scaled.view())?;
+         // Sella: first nonzero of v0ts is positive, then reverse is -v0ts.
+         if let Some(&v) = v0ts.iter().find(|v| v.abs() > 1e-16)
+@@ -469,6 +518,58 @@ impl IrcSession {
+         })
+     }
+ 
++    /// The gate scalar. [`ForceGate::MassWeightedL2`] uses this session's
++    /// square-root masses; the other gates do not.
++    fn force_scalar(&self, g: ArrayView1<f64>) -> f64 {
++        self.config
++            .force_gate
++            .value_with_sqrt_masses(g, self.sqrtm.view())
++    }
++
++    /// Grow or shrink the next Morokuma length. `h` is the length this
++    /// corrector already used. `pred_reduction = |g_mw| * h` and
++    /// `actual = e_k - e_pred` are the gpr_optim Extended ratio.
++    fn adapt_morokuma_length(&mut self, h: f64, g_norm: f64, e_k: f64, e_pred: f64) {
++        if !self.adaptive {
++            return;
++        }
++        let pred_reduction = g_norm * h;
++        if !(pred_reduction > 0.0) {
++            return;
++        }
++        let ratio = (e_k - e_pred) / pred_reduction;
++        if ratio > 0.75 {
++            self.config.dx = (1.2 * h).min(self.max_step);
++        } else if ratio < 0.25 {
++            self.config.dx = (0.5 * h).max(self.min_step);
++        }
++    }
++
++    /// Set the kick and the adaptive Morokuma bounds without moving the geometry.
++    ///
++    /// A non-positive length means the requested `dx`. On the first step the
++    /// kick vector is rebuilt, so a caller can correct the launch length
++    /// before any surface evaluation.
++    pub fn set_lengths(&mut self, kick: f64, max_step: f64, min_step: f64, adaptive: bool) {
++        self.kick = if kick > 0.0 { kick } else { self.dx_target };
++        self.max_step = if max_step > 0.0 {
++            max_step
++        } else {
++            self.dx_target
++        };
++        self.min_step = if min_step > 0.0 {
++            min_step
++        } else {
++            self.dx_target
++        };
++        self.adaptive = adaptive;
++        if self.first {
++            self.d1 = self
++                .kick_vector(self.direction)
++                .expect("saddle mode matches the mass metric");
++        }
++    }
++
+     /// Radius of the inner sphere, `dx / 2` about the [`IrcKind::Gs2`] pivot.
+     fn radius(&self) -> f64 {
+         match self.config.kind {
+@@ -622,7 +723,7 @@ impl IrcSession {
+         if !kicked && self.config.kind == IrcKind::Gs2 {
+             self.d1 = self.pivot_offset(&g0)?;
+         }
+-        let max_force0 = self.config.force_gate.value(g0.view());
++        let max_force0 = self.force_scalar(g0.view());
+         let fmax_inner = self.config.force_tol.min(0.01);
+         let mut inner_steps = 0;
+         let mut energy = energy0;
+@@ -699,7 +800,7 @@ impl IrcSession {
+             let y_mw = self.metric.divide_sqrt(y.view())?;
+             self.update_model(&s_mw, &y_mw);
+             g = ev.1;
+-            max_force = self.config.force_gate.value(g.view());
++            max_force = self.force_scalar(g.view());
+             let g_path = self.path_force(&g)?;
+             let fmax_path = nrminf(g_path.view());
+             let bound = self.trust().on_bound(&Array1::zeros(s.len()), 1e-8);
+@@ -753,7 +854,7 @@ impl IrcSession {
+         if !g0.iter().all(|v| v.is_finite()) {
+             return Err(SaddleError::NonFinite("irc gradient"));
+         }
+-        let max_force0 = self.config.force_gate.value(g0.view());
++        let max_force0 = self.force_scalar(g0.view());
+         if !kicked && max_force0 <= self.config.force_tol {
+             return Ok(IrcReport {
+                 energy: energy0,
+@@ -763,11 +864,11 @@ impl IrcSession {
+                 at_minimum: true,
+             });
+         }
+-        // Averaged-gradient corrector can keep pointing downhill
+-        // after the well is passed. A force flip against the last
+-        // accepted step past the 8-dx window is that overshoot;
+-        // |g| has often already grown on the far wall. The 8-dx
+-        // gate keeps the kick and the first downhill steps alive.
++        // A flip against the last accepted step, past the 8-dx window,
++        // is an overshoot onto the far wall only when the restored
++        // geometry is already inside the force tolerance. A flip whose
++        // force is still large is the length shrinking back toward the
++        // basin, so the predictor-corrector continues.
+         if !kicked
+             && self.arc > 8.0 * self.config.dx
+             && let Some(prev) = &self.last_outer
+@@ -775,18 +876,20 @@ impl IrcSession {
+             let mut force = g0.clone();
+             force.mapv_inplace(|v| -v);
+             if dot(prev.view(), force.view()) < 0.0 {
+-                // Current point is already on the far wall. Keep
+-                // the last downhill geometry.
+-                axpy(-1.0, prev.view(), &mut self.x);
+-                let (energy, g) = surface.eval(self.x.view())?;
+-                let max_force = self.config.force_gate.value(g.view());
+-                return Ok(IrcReport {
+-                    energy,
+-                    max_force,
+-                    arc: self.arc,
+-                    inner_steps: 0,
+-                    at_minimum: true,
+-                });
++                let mut reverted = self.x.clone();
++                axpy(-1.0, prev.view(), &mut reverted);
++                let (energy, g) = surface.eval(reverted.view())?;
++                let max_force = self.force_scalar(g.view());
++                if max_force <= self.config.force_tol {
++                    self.x = reverted;
++                    return Ok(IrcReport {
++                        energy,
++                        max_force,
++                        arc: self.arc,
++                        inner_steps: 0,
++                        at_minimum: true,
++                    });
++                }
+             }
+         }
+ 
+@@ -836,27 +939,19 @@ impl IrcSession {
+             *slot = dmw;
+         }
+         let s = self.metric.divide_sqrt(weighted_step.view())?;
+-        if let Some(prev) = &self.last_outer
+-            && self.arc > 8.0 * h
+-            && dot(prev.view(), s.view()) < 0.0
+-        {
+-            return Ok(IrcReport {
+-                energy: energy0,
+-                max_force: max_force0,
+-                arc: self.arc,
+-                inner_steps: 1,
+-                at_minimum: true,
+-            });
+-        }
++        // A backward corrector stays while the force is above the
++        // tolerance. Declaring that point a minimum stops the path short
++        // of the basin the length update is still walking toward.
+         axpy(1.0, s.view(), &mut self.x);
+         let ev = surface.eval(self.x.view())?;
+         if !ev.1.iter().all(|v| v.is_finite()) {
+             return Err(SaddleError::NonFinite("irc gradient"));
+         }
+-        let max_force = self.config.force_gate.value(ev.1.view());
++        let max_force = self.force_scalar(ev.1.view());
+         self.last_outer = Some(s);
+         self.d1.fill(0.0);
+         self.arc += dx_mw_n2.sqrt();
++        self.adapt_morokuma_length(h, gn, energy0, ev_pred.0);
+         Ok(IrcReport {
+             energy: ev.0,
+             max_force,
+@@ -1224,6 +1319,198 @@ mod tests {
+         );
+     }
+ 
++    /// E = -0.5 x^2 along the first coordinate. Records every evaluated x0.
++    struct Concave {
++        seen: std::sync::Mutex<Vec<f64>>,
++    }
++
++    impl PointSurface for Concave {
++        fn eval(&self, x: ArrayView1<f64>) -> Result<(f64, Array1<f64>), SaddleError> {
++            self.seen.lock().expect("concave log").push(x[0]);
++            let mut g = Array1::zeros(x.len());
++            g[0] = -x[0];
++            for i in 1..x.len() {
++                g[i] = x[i];
++            }
++            let mut energy = -0.5 * x[0] * x[0];
++            for i in 1..x.len() {
++                energy += 0.5 * x[i] * x[i];
++            }
++            Ok((energy, g))
++        }
++    }
++
++    fn morokuma_session(dx: f64, kick: f64, adaptive: bool, masses: Array1<f64>) -> IrcSession {
++        let mut mode = Array1::zeros(3 * masses.len());
++        mode[0] = 1.0;
++        IrcSession::new(
++            IrcConfig::default()
++                .with_dx(dx)
++                .with_kick(kick)
++                .with_max_step(0.3)
++                .with_min_step(0.01)
++                .with_adaptive(adaptive)
++                .with_force_tol(1e-12)
++                .with_force_gate(crate::ForceGate::MassWeightedL2)
++                .with_kind(IrcKind::Morokuma),
++            Array1::zeros(mode.len()),
++            masses,
++            mode,
++            IrcDirection::Forward,
++        )
++        .unwrap()
++    }
++
++    #[test]
++    fn morokuma_kick_is_independent_of_the_corrector_length() {
++        let mut irc = morokuma_session(0.1, 0.04, false, Array1::from(vec![1.0, 1.0]));
++        let surface = Concave {
++            seen: std::sync::Mutex::new(Vec::new()),
++        };
++        irc.step(&surface).unwrap();
++        let seen = surface.seen.lock().expect("kick log");
++        assert!(
++            (seen[0] - 0.04).abs() < 1e-12,
++            "first sample is the kick, got {seen:?}"
++        );
++        assert!((irc.position()[0] - 0.14).abs() < 1e-8);
++    }
++
++    #[test]
++    fn morokuma_adaptive_grows_on_a_concave_coordinate() {
++        let mut irc = morokuma_session(0.1, 0.1, true, Array1::ones(2));
++        let surface = Concave {
++            seen: std::sync::Mutex::new(Vec::new()),
++        };
++        for _ in 0..6 {
++            irc.step(&surface).unwrap();
++        }
++        let firsts: Vec<f64> = {
++            let seen = surface.seen.lock().expect("adaptive log");
++            seen.iter().step_by(3).copied().collect()
++        };
++        let expect = [0.1, 0.2, 0.32, 0.464, 0.6368, 0.84416];
++        assert_eq!(firsts.len(), expect.len(), "{firsts:?}");
++        for (got, want) in firsts.iter().zip(expect) {
++            assert!((got - want).abs() < 1e-12, "samples {firsts:?}");
++        }
++        irc.set_direction(IrcDirection::Forward);
++        irc.step(&surface).unwrap();
++        let seen = surface.seen.lock().expect("reset log");
++        let restarted = seen[seen.len() - 3];
++        assert!(
++            (restarted - 0.1).abs() < 1e-12,
++            "set_direction keeps the kick, got {restarted}"
++        );
++        assert!(
++            (irc.position()[0] - 0.2).abs() < 1e-8,
++            "set_direction restores the requested corrector length, got {}",
++            irc.position()[0]
++        );
++    }
++
++    /// E = -0.5 x^2 + 0.5 x^4. Minima at ±1/sqrt(2). A reversal that
++    /// stops above the force tolerance never reaches them.
++    struct QuarticWell;
++
++    impl PointSurface for QuarticWell {
++        fn eval(&self, x: ArrayView1<f64>) -> Result<(f64, Array1<f64>), SaddleError> {
++            let x0 = x[0];
++            let mut g = Array1::zeros(x.len());
++            g[0] = -x0 + 2.0 * x0 * x0 * x0;
++            let mut energy = -0.5 * x0 * x0 + 0.5 * x0 * x0 * x0 * x0;
++            for i in 1..x.len() {
++                g[i] = x[i];
++                energy += 0.5 * x[i] * x[i];
++            }
++            Ok((energy, g))
++        }
++    }
++
++    fn quartic_session(adaptive: bool) -> IrcSession {
++        let mut mode = Array1::zeros(3);
++        mode[0] = 1.0;
++        IrcSession::new(
++            IrcConfig::default()
++                .with_dx(0.1)
++                .with_kick(0.1)
++                .with_max_step(0.2)
++                .with_min_step(0.01)
++                .with_adaptive(adaptive)
++                .with_force_tol(0.05)
++                .with_force_gate(crate::ForceGate::MassWeightedL2)
++                .with_kind(IrcKind::Morokuma),
++            Array1::zeros(3),
++            Array1::ones(1),
++            mode,
++            IrcDirection::Forward,
++        )
++        .unwrap()
++    }
++
++    #[test]
++    fn morokuma_reaches_the_quartic_double_well() {
++        for adaptive in [false, true] {
++            let mut irc = quartic_session(adaptive);
++            let mut report = irc.step(&QuarticWell).unwrap();
++            for _ in 0..40 {
++                if report.at_minimum {
++                    break;
++                }
++                report = irc.step(&QuarticWell).unwrap();
++            }
++            let x = irc.position()[0];
++            assert!(report.at_minimum, "adaptive={adaptive} x={x}");
++            assert!(
++                report.max_force <= 0.05,
++                "adaptive={adaptive} force {} at {x}",
++                report.max_force
++            );
++            let expect = if adaptive { 0.7192 } else { 0.7 };
++            assert!(
++                (x - expect).abs() < 1e-8,
++                "adaptive={adaptive} x={x} expect={expect}"
++            );
++        }
++    }
++
++    #[test]
++    fn morokuma_mass_weighted_gate_stops_when_cartesian_l2_does_not() {
++        let masses = Array1::from(vec![100.0, 1.0]);
++        let mut mode = Array1::zeros(6);
++        mode[0] = 1.0;
++        let config = IrcConfig::default()
++            .with_dx(0.1)
++            .with_kick(0.1)
++            .with_force_tol(0.005)
++            .with_kind(IrcKind::Morokuma);
++        let mut weighted = IrcSession::new(
++            config
++                .clone()
++                .with_force_gate(crate::ForceGate::MassWeightedL2),
++            Array1::zeros(6),
++            masses.clone(),
++            mode.clone(),
++            IrcDirection::Forward,
++        )
++        .unwrap();
++        let mut cartesian = IrcSession::new(
++            config.with_force_gate(crate::ForceGate::L2Norm),
++            Array1::zeros(6),
++            masses,
++            mode,
++            IrcDirection::Forward,
++        )
++        .unwrap();
++        let surface = Concave {
++            seen: std::sync::Mutex::new(Vec::new()),
++        };
++        assert!(!weighted.step(&surface).unwrap().at_minimum);
++        assert!(weighted.step(&surface).unwrap().at_minimum);
++        assert!(!cartesian.step(&surface).unwrap().at_minimum);
++        assert!(!cartesian.step(&surface).unwrap().at_minimum);
++    }
++
+     #[test]
+     fn kick_lands_on_the_mw_sphere() {
+         let dx = 0.15;
+diff --git a/src/landscape.rs b/src/landscape.rs
+index 29c6a520..f973df6b 100644
+--- a/src/landscape.rs
++++ b/src/landscape.rs
+@@ -822,7 +822,7 @@ fn sign_byte(sign: f64) -> i8 {
+ 
+ fn stop_norm(gate: ForceGate) -> StopNorm {
+     match gate {
+-        ForceGate::L2Norm => StopNorm::Two,
++        ForceGate::L2Norm | ForceGate::MassWeightedL2 => StopNorm::Two,
+         ForceGate::LinfNorm => StopNorm::Inf,
+         ForceGate::MaxForceOnAtom => StopNorm::MaxAtom,
+     }
+diff --git a/tests/c/main_abi_contract.h b/tests/c/main_abi_contract.h
+index 1ce095bd..4461e932 100644
+--- a/tests/c/main_abi_contract.h
++++ b/tests/c/main_abi_contract.h
+@@ -5,7 +5,7 @@
+ #include <stddef.h>
+ 
+ _Static_assert(RGSADDLE_ABI_MAJOR == 1u, "main ABI major");
+-#define RGSADDLE_EXPECTED_ABI_MINOR 71u
++#define RGSADDLE_EXPECTED_ABI_MINOR 72u
+ _Static_assert(RGSADDLE_ABI_MINOR == RGSADDLE_EXPECTED_ABI_MINOR, "ABI minor");
+ _Static_assert(RGSADDLE_LINEB_LINEAR_SEED == (1u << 0), "lineb flag bit 0");
+ _Static_assert(RGSADDLE_LINEB_ENDPOINT_CONVERGENCE == (1u << 1), "lineb flag bit 1");
+diff --git a/tests/capi_lengths.rs b/tests/capi_lengths.rs
+index 87412c41..6db262dd 100644
+--- a/tests/capi_lengths.rs
++++ b/tests/capi_lengths.rs
+@@ -228,6 +228,12 @@ fn irc_config() -> RgsaddleIrcConfig {
+         max_inner: 1,
+         kind: 0,
+         direction: 0,
++        kick: 0.0,
++        max_step: 0.0,
++        min_step: 0.0,
++        dr: 0.0,
++        krylov_dim: 0,
++        eigen_kind: 0,
+     }
+ }
+ 
+diff --git a/tests/enum_ordinals.rs b/tests/enum_ordinals.rs
+index 0650c1b5..6070aecb 100644
+--- a/tests/enum_ordinals.rs
++++ b/tests/enum_ordinals.rs
+@@ -12,6 +12,7 @@ fn to_abi_matches_the_python_and_c_table() {
+     assert_eq!(ForceGate::L2Norm.to_abi(), 0);
+     assert_eq!(ForceGate::LinfNorm.to_abi(), 1);
+     assert_eq!(ForceGate::MaxForceOnAtom.to_abi(), 2);
++    assert_eq!(ForceGate::MassWeightedL2.to_abi(), 3);
+ 
+     assert_eq!(HessUpdate::Bfgs.to_abi(), 0);
+     assert_eq!(HessUpdate::TsBfgs.to_abi(), 1);
+diff --git a/tests/python/test_enums.py b/tests/python/test_enums.py
+index ec0e9669..1c5306cd 100644
+--- a/tests/python/test_enums.py
++++ b/tests/python/test_enums.py
+@@ -22,7 +22,12 @@ from rgsaddle import (
+ 
+ # member name -> discriminant, in declaration order.
+ TABLE: dict[type[enum.IntEnum], list[tuple[str, int]]] = {
+-    ForceGate: [("L2_NORM", 0), ("LINF_NORM", 1), ("MAX_FORCE_ON_ATOM", 2)],
++    ForceGate: [
++        ("L2_NORM", 0),
++        ("LINF_NORM", 1),
++        ("MAX_FORCE_ON_ATOM", 2),
++        ("MASS_WEIGHTED_L2", 3),
++    ],
+     HessUpdate: [("BFGS", 0), ("TS_BFGS", 1)],
+     IrcKind: [("GS2", 0), ("MOROKUMA", 1), ("SELLA_SPHERE", 2)],
+     MinModeKind: [("DIMER", 0), ("LANCZOS", 1)],
+@@ -55,6 +60,7 @@ def test_header_constants_match_the_int_enums() -> None:
+     assert int(ForceGate.L2_NORM) == _core.RGSADDLE_FORCE_L2
+     assert int(ForceGate.LINF_NORM) == _core.RGSADDLE_FORCE_LINF
+     assert int(ForceGate.MAX_FORCE_ON_ATOM) == _core.RGSADDLE_FORCE_MAX_ATOM
++    assert int(ForceGate.MASS_WEIGHTED_L2) == _core.RGSADDLE_FORCE_MW_L2
+     assert int(MinModeKind.DIMER) == _core.RGSADDLE_MINMODE_DIMER
+     assert int(MinModeKind.LANCZOS) == _core.RGSADDLE_MINMODE_LANCZOS
+     assert int(IrcKind.GS2) == _core.RGSADDLE_IRC_GS2

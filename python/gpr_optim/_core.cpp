@@ -49,10 +49,10 @@
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/neb/IDPP.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/PeriodicBand.h"
+#include "gpr/neb/RgsaddleClient.h"
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
 #include "gpr/optimization/HarmonicPrefactor.h"
@@ -3949,7 +3949,7 @@ NB_MODULE(_core, m) {
       m, "BandEngineKind", nb::is_arithmetic(),
       "Inner-band stepper. Production default is RgLbfgs. "
       "InternalLbfgs is the parity harness. RgFire is rgmin FIRE2. "
-      "Rgsaddle is rgsaddle when rgsaddle_library loads.")
+      "Rgsaddle is the linked rgsaddle library.")
       .value("InternalLbfgs",
              gpr::neb::GPNEBConfig::BandEngineKind::InternalLbfgs)
       .value("RgLbfgs", gpr::neb::GPNEBConfig::BandEngineKind::RgLbfgs)
@@ -4092,10 +4092,11 @@ NB_MODULE(_core, m) {
       .def_rw("band_engine", &gpr::neb::GPNEBConfig::band_engine,
               "Inner-band stepper. Default RgLbfgs. InternalLbfgs is the "
               "parity harness. RgFire is rgmin FIRE2. Rgsaddle is "
-              "rgsaddle when rgsaddle_library loads.")
+              "the linked rgsaddle library.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
-              "Path to librgsaddle.so. Rg-first rg_minmode_dimer and "
-              "Rgsaddle need a non-empty path.")
+              "Selects the post-convergence index test. librgsaddle is "
+              "linked, so this is not a dlopen path. Empty leaves the "
+              "test off.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
@@ -4394,19 +4395,6 @@ NB_MODULE(_core, m) {
           "included.");
 
   // --- free functions: path init (same engines NEBPath / gprn use) ---
-  auto stack_full_path =
-      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         const std::vector<Eigen::VectorXd> &mids) -> gpr::EigenMatrix {
-    const int n = static_cast<int>(mids.size()) + 2;
-    const int d = static_cast<int>(initial.size());
-    gpr::EigenMatrix M(n, d);
-    M.row(0) = initial.transpose();
-    for (int i = 0; i < static_cast<int>(mids.size()); ++i)
-      M.row(i + 1) = mids[static_cast<size_t>(i)].transpose();
-    M.row(n - 1) = final_state.transpose();
-    return M;
-  };
-
   m.def(
       "neb_linear_path",
       [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
@@ -4425,87 +4413,129 @@ NB_MODULE(_core, m) {
       "Step: linear interpolate n_intermediate images between endpoints.\n"
       "Returns positions matrix shape (n_intermediate+2, 3*n_atoms).");
 
+  auto rgsaddle_full_path =
+      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+         int n_intermediate, int n_atoms, auto &&call) -> gpr::EigenMatrix {
+    const Eigen::Index dof = 3 * static_cast<Eigen::Index>(n_atoms);
+    if (n_intermediate < 0 || n_atoms <= 0 || initial.size() != dof ||
+        final_state.size() != dof) {
+      throw std::invalid_argument(
+          "rgsaddle path: endpoint size does not match n_atoms");
+    }
+    const int64_t n_images = static_cast<int64_t>(n_intermediate) + 2;
+    std::vector<double> out(static_cast<std::size_t>(n_images) *
+                            static_cast<std::size_t>(dof));
+    gpr::neb::RgsaddleClient client;
+    if (!client.load()) {
+      throw std::runtime_error("rgsaddle path: " + client.lastMessage());
+    }
+    const int status =
+        call(client, n_images, initial.data(), final_state.data(), out.data());
+    if (status != 0) {
+      throw std::runtime_error("rgsaddle path failed with status " +
+                               std::to_string(status));
+    }
+    gpr::EigenMatrix path(static_cast<int>(n_images), static_cast<int>(dof));
+    for (int i = 0; i < static_cast<int>(n_images); ++i) {
+      path.row(i) = Eigen::Map<const Eigen::VectorXd>(
+                        out.data() + static_cast<std::size_t>(i) * dof, dof)
+                        .transpose();
+    }
+    return path;
+  };
+
   m.def(
       "neb_idpp_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
-        std::vector<Eigen::VectorXd> mids;
-        {
-          nb::gil_scoped_release release;
-          mids = gpr::neb::idppInterpolation(initial, final_state,
-                                             n_intermediate, n_atoms, max_iter,
-                                             force_tol, step_size);
-        }
-        return stack_full_path(initial, final_state, mids);
+      [rgsaddle_full_path](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, int max_iter, double force_tol,
+          double step_size) -> gpr::EigenMatrix {
+        nb::gil_scoped_release release;
+        return rgsaddle_full_path(
+            initial, final_state, n_intermediate, n_atoms,
+            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
+                const double *reactant, const double *product, double *out) {
+              return client.idppFixedPath(n_images, n_atoms, reactant, product,
+                                          nullptr, nullptr, max_iter, force_tol,
+                                          step_size, out);
+            });
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "max_iter"_a = 200, "force_tol"_a = 0.01, "step_size"_a = 0.1,
-      "Step: per-image IDPP path (eOn NEBInit.IDPP). Returns full path "
-      "matrix.");
+      "Step: per-image IDPP path (rgsaddle_idpp_fixed_path, L-BFGS). "
+      "Returns full path matrix.");
 
   m.def(
       "neb_idpp_collective_path",
-      [stack_full_path](
+      [rgsaddle_full_path](
           const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
           int n_intermediate, int n_atoms, double spring_constant, int max_iter,
           double force_tol, double step_size) -> gpr::EigenMatrix {
-        std::vector<Eigen::VectorXd> mids;
-        {
-          nb::gil_scoped_release release;
-          mids = gpr::neb::collectiveIdppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              max_iter, force_tol, step_size);
-        }
-        return stack_full_path(initial, final_state, mids);
+        nb::gil_scoped_release release;
+        return rgsaddle_full_path(
+            initial, final_state, n_intermediate, n_atoms,
+            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
+                const double *reactant, const double *product, double *out) {
+              // short_iterations 0 skips insertion-stage relaxation.
+              return client.sidppAlternatingPath(
+                  false, n_images, n_atoms, reactant, product, nullptr, nullptr,
+                  0.33, 0, max_iter, force_tol, step_size, spring_constant,
+                  out);
+            });
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "max_iter"_a = 500, "force_tol"_a = 0.01,
       "step_size"_a = 0.05,
-      "Step: collective IDPP (S-IDPP collective). Full path matrix.");
+      "Step: collective IDPP via alternating S-IDPP with the insertion "
+      "stage skipped. Full path matrix.");
 
   m.def(
       "neb_sidpp_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, double spring_constant, double alpha,
-                        int relax_steps, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
-        std::vector<Eigen::VectorXd> mids;
-        {
-          nb::gil_scoped_release release;
-          mids = gpr::neb::sidppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              alpha, relax_steps, max_iter, force_tol, step_size);
-        }
-        return stack_full_path(initial, final_state, mids);
+      [rgsaddle_full_path](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, double spring_constant, double alpha,
+          int relax_steps, int max_iter, double force_tol,
+          double step_size) -> gpr::EigenMatrix {
+        nb::gil_scoped_release release;
+        return rgsaddle_full_path(
+            initial, final_state, n_intermediate, n_atoms,
+            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
+                const double *reactant, const double *product, double *out) {
+              return client.sidppAlternatingPath(
+                  false, n_images, n_atoms, reactant, product, nullptr, nullptr,
+                  alpha, relax_steps, max_iter, force_tol, step_size,
+                  spring_constant, out);
+            });
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
       "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
-      "Step: Sequential IDPP path growth (SIDPP). Full path matrix.");
+      "Step: Sequential IDPP path growth (rgsaddle_sidpp_alternating_path). "
+      "Full path matrix.");
 
   m.def(
       "neb_sidpp_geodesic_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, double spring_constant, double alpha,
-                        int relax_steps, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
-        std::vector<Eigen::VectorXd> mids;
-        {
-          nb::gil_scoped_release release;
-          mids = gpr::neb::geodesicSidppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              alpha, relax_steps, max_iter, force_tol, step_size);
-        }
-        return stack_full_path(initial, final_state, mids);
+      [rgsaddle_full_path](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, double spring_constant, double alpha,
+          int relax_steps, int max_iter, double force_tol,
+          double step_size) -> gpr::EigenMatrix {
+        nb::gil_scoped_release release;
+        return rgsaddle_full_path(
+            initial, final_state, n_intermediate, n_atoms,
+            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
+                const double *reactant, const double *product, double *out) {
+              return client.sidppAlternatingPath(
+                  true, n_images, n_atoms, reactant, product, nullptr, nullptr,
+                  alpha, relax_steps, max_iter, force_tol, step_size,
+                  spring_constant, out);
+            });
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
       "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
-      "Step: Geodesic-SIDPP (inverse-distance targets). Full path matrix.");
+      "Step: inverse-distance S-IDPP "
+      "(rgsaddle_sidpp_alternating_inverse_distance_path). Full path matrix.");
 
   nb::enum_<gpr::neb::GPNEBStopReason>(
       m, "GPNEBStopReason", nb::is_arithmetic(),

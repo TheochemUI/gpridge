@@ -95,7 +95,7 @@ program neb_abi_1_14_caller_test
       -0.5612310241546865d0, 0.0d0, 0.0d0, 0.5612310241546865d0, 0.0d0, &
       0.0d0, 0.75d0, -0.95d0, 0.35d0]
   real(c_double), parameter :: expected(3) = [ &
-      -0.464952547752d0, 0.797255807189d0, 0.439981072727d0]
+      -0.467124053524d0, 0.798253853382d0, 0.443868271495d0]
 
   if (c_sizeof(config) /= 280_c_size_t) error stop 'ABI 1.14 size changed'
   call c_f_pointer(c_loc(config), bytes, [280])

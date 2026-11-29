@@ -13,18 +13,17 @@
 
 namespace gpr::optim {
 
-/// Bofill through a loaded rgsaddle. `hessian_row_major` is n by n.
-/// Returns 1 when the runtime wrote an update, 0 when it refused and left
-/// the buffer unchanged, and -1 when no runtime is loaded.
+/// Bofill through the linked librgsaddle (`rgsaddle_hessian_bofill`).
+/// `hessian_row_major` is n by n. Returns 1 when the runtime wrote an
+/// update, 0 when it refused and left the buffer unchanged, and -1 when
+/// the linked ABI stamp is not usable.
 int bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian_row_major,
                                 const double* step,
                                 const double* gradient_change);
 
-/// Library the Bofill update dlopens. A non-empty path is the CLI or
-/// config choice and is used ahead of `RGSADDLE_LIBRARY`, a harness
-/// library that exports `rgsaddle_hessian_bofill`, and the capi library
-/// this build produced. Set it before the first Bofill call. Null or
-/// empty clears the choice.
+/// Records the index-test choice before the first Bofill call. The
+/// update uses the linked library, so the path is not opened. Null or
+/// empty clears the recorded choice.
 void setBofillRgsaddleLibrary(const char* path);
 
 enum class SecantHessianMethod { BFGS, SR1, Bofill };

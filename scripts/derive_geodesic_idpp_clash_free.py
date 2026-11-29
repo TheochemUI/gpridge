@@ -10,11 +10,11 @@ pair targets. These scalar bounds do not establish that all targets admit a
 common Cartesian embedding. Two collinear endpoint configurations below yield
 harmonic midpoint targets that violate the triangle inequality.
 
-The source in gpr/neb/IDPP.cpp builds pair targets, inserts Cartesian images,
-relaxes them for finitely many steps, and reparameterizes Cartesian segments.
-It does not compute an exact geodesic in an unregularized inverse-distance
-metric. Its clipped pair force can vanish at coincident coordinates; the exact
-two-atom example below evaluates those elementary formulas at such a point.
+A finite Cartesian seed builds pair targets, inserts images, relaxes them for
+finitely many steps, and reparameterizes Cartesian segments. It does not
+compute an exact geodesic in an unregularized inverse-distance metric. A
+clipped pair force can vanish at coincident coordinates; the exact two-atom
+example below evaluates those elementary formulas at such a point.
 
 An exact continuous curve approaching zero separation has divergent variation
 in its unregularized reciprocal distance. That conditional statement does not
