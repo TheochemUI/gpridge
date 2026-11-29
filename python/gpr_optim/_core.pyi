@@ -469,6 +469,120 @@ def fes_noise_from_weights(
     """
     ...
 
+class PsearchAxis(IntEnum):
+    """Kind of a continuous parameter-search axis."""
+
+    Linear: int
+    Log: int
+    Integer: int
+
+class ScalarSurrogate:
+    """Scalar Gaussian process on a parameter vector, for a noisy oracle.
+
+    The kernel is a radial shape of the scaled distance with one length
+    scale per coordinate: ``BQKernel.SE``, ``BQKernel.Matern32Isotropic`` or
+    ``BQKernel.Matern52Isotropic``. Rows are observed either all with a noise
+    variance each or all without one.
+    """
+    def __init__(self, dimension: int, kernel: BQKernel = ...) -> None: ...
+    @property
+    def dimension(self) -> int:
+        """Number of coordinates."""
+        ...
+    @property
+    def n_observations(self) -> int:
+        """Number of observed rows."""
+        ...
+    def set_kernel(self, kernel: BQKernel) -> None:
+        """Select the radial shape; a new ``fit`` is needed afterwards."""
+        ...
+    def set_mean_basis(self, basis: BQBasis) -> None:
+        """Select a zero (``None_``), constant or affine mean, fitted by
+        generalized least squares at each fit."""
+        ...
+    def set_hyperparameters(
+        self,
+        length_scales: NDArray[np.float64],
+        signal_variance: float = 1.0,
+        noise_variance: float = 1e-8,
+    ) -> None:
+        """Set one length scale (or one per coordinate), the signal variance
+        and the shared noise variance."""
+        ...
+    def hyperparameters(self) -> tuple[NDArray[np.float64], float, float]:
+        """Length scales, signal variance and shared noise variance."""
+        ...
+    def observe(
+        self,
+        x: NDArray[np.float64],
+        y: NDArray[np.float64],
+        noise_var: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Append rows ``x`` with values ``y`` and, optionally, one noise
+        variance per row."""
+        ...
+    def fit(self, optimize: bool = False, n_starts: int = 8) -> float:
+        """Condition on the rows and return the log marginal likelihood.
+
+        With ``optimize`` the likelihood is first maximized over the length
+        scales, the signal variance and, without per-row noise, the noise
+        variance, from ``n_starts`` starting points.
+        """
+        ...
+    def predict(
+        self, x: NDArray[np.float64], query_noise_var: float = 0.0
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Mean and standard deviation at each row of ``x``.
+
+        The standard deviation is that of the latent function when
+        ``query_noise_var`` is zero; a positive value is added to the
+        variance.
+        """
+        ...
+
+class ParameterSearch:
+    """Ask-and-tell minimization of a loss over a box.
+
+    ``observe`` reports evaluated rows and ``propose`` returns the next
+    batch, built by expected improvement under the constant liar. With
+    ``noisy`` the incumbent is the smallest posterior mean at the evaluated
+    points.
+    """
+    def __init__(
+        self,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        axis_kind: Sequence[PsearchAxis] | None = None,
+        kernel: BQKernel = ...,
+        noisy: bool = False,
+    ) -> None: ...
+    @property
+    def dimension(self) -> int:
+        """Number of axes."""
+        ...
+    def set_allowed_values(
+        self, axis: int, values: NDArray[np.float64], categorical: bool = False
+    ) -> None:
+        """Restrict the zero-based ``axis`` to ``values``, before the first
+        observation or proposal. ``categorical`` marks unordered labels."""
+        ...
+    def observe(
+        self,
+        x: NDArray[np.float64],
+        y: NDArray[np.float64],
+        noise_var: NDArray[np.float64] | None = None,
+        constraint: NDArray[np.float64] | None = None,
+    ) -> None:
+        """Report evaluated rows. A constraint value is feasible at or below
+        zero; a run without a loss holds NaN and a positive constraint."""
+        ...
+    def propose(self, q: int = 1) -> NDArray[np.float64]:
+        """Up to ``q`` parameter vectors to evaluate next, one per row."""
+        ...
+    def best(self) -> tuple[NDArray[np.float64], float]:
+        """The incumbent and its loss (the posterior mean when noisy)."""
+        ...
+
 class FreeEnergySurrogate:
     """Gaussian process for a free energy F(s) on collective variables.
 

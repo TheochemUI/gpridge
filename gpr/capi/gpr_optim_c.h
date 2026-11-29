@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 25
+#define GPR_C_ABI_MINOR 26
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -358,6 +358,13 @@ typedef enum {
     GPR_BQ_BASIS_AFFINE = 2
 } gpr_bq_basis_t;
 
+/** @brief Kind of a continuous parameter-search axis (ABI 1.26). */
+typedef enum {
+    GPR_PSEARCH_AXIS_LINEAR = 0, /**< Uniform between the bounds */
+    GPR_PSEARCH_AXIS_LOG = 1,    /**< Uniform in the logarithm */
+    GPR_PSEARCH_AXIS_INTEGER = 2 /**< Whole numbers between the bounds */
+} gpr_psearch_axis_t;
+
 /** @} */
 
 /* ======================================================================
@@ -376,7 +383,9 @@ typedef enum {
  */
 typedef struct gpr_model_s* gpr_model_t;
 typedef struct gpr_bq_s* gpr_bq_t;
-typedef struct gpr_fes_s* gpr_fes_t; /**< ABI 1.23 */
+typedef struct gpr_fes_s* gpr_fes_t;         /**< ABI 1.23 */
+typedef struct gpr_sgp_s* gpr_sgp_t;         /**< ABI 1.26 */
+typedef struct gpr_psearch_s* gpr_psearch_t; /**< ABI 1.26 */
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -3075,6 +3084,282 @@ int gpr_fes_rate_path_checked(gpr_fes_t fes, const double* path,
                               const double* diffusion, size_t diffusion_len,
                               const gpr_fes_rate_config_t* config,
                               gpr_fes_rate_report_t* report);
+
+/** @} */
+
+/* ======================================================================
+ * Section 6f: Scalar surrogate and parameter search (ABI 1.26)
+ * ====================================================================== */
+
+/**
+ * @defgroup gpr_capi_sgp Scalar surrogate and parameter search (ABI 1.26)
+ * @ingroup gpr_capi
+ *
+ * A gpr_sgp_t is a Gaussian process on a `dimension`-dimensional parameter
+ * vector with one scalar output, for an oracle that returns a value and,
+ * optionally, the variance of its noise. The kernel is a radial shape of
+ * the scaled Euclidean distance with one length scale per coordinate. A
+ * gpr_psearch_t minimizes such an oracle over a box by ask and tell: the
+ * caller reports evaluated rows and receives the next batch to evaluate.
+ *
+ * Kernel. Both handles take a gpr_bq_kernel_t value and accept
+ * GPR_BQ_KERNEL_SE, GPR_BQ_KERNEL_MATERN32_ISOTROPIC and
+ * GPR_BQ_KERNEL_MATERN52_ISOTROPIC. The product kernels are refused with
+ * GPR_ERR_UNSUPPORTED.
+ *
+ * Noise. Rows are observed either all with a noise variance each or all
+ * without one. Without, every row shares the noise variance
+ * hyperparameter. A call that would mix the two returns
+ * GPR_ERR_INVALID_ARG.
+ *
+ * Ownership. A create call returns a handle that the caller owns until it
+ * passes it to the matching destroy call. Every pointer argument is read
+ * or written during the call and stays with the caller. Arrays are
+ * row-major, one row per point, and every length counts elements.
+ *
+ * Single writer. A handle has one writer at a time. A destroyed handle is
+ * refused: a second destroy sets GPR_ERR_INVALID_ARG in gpr_last_status(),
+ * and any other call returns GPR_ERR_NULL_HANDLE (gpr_sgp_n_observations
+ * returns 0).
+ *
+ * Failure. Every function that returns int, except gpr_sgp_n_observations,
+ * returns GPR_SUCCESS (0) or a negative status, leaves its outputs
+ * unwritten on failure and keeps the previous state of the handle.
+ * GPR_ERR_CHOLESKY means a covariance did not factor, GPR_ERR_OPTIMIZER
+ * that no start of a hyperparameter fit had a finite likelihood, and
+ * GPR_ERR_NOT_TRAINED that the call needs observations, a fit or a
+ * feasible observation that the handle does not have yet.
+ * @{
+ */
+
+/**
+ * @brief Create a scalar surrogate with unit length scales, unit signal
+ * variance, a noise variance of 1e-8 and a zero mean.
+ * @param dimension Number of coordinates, positive.
+ * @param kernel A gpr_bq_kernel_t value, see the group description.
+ * @return A new handle owned by the caller, or NULL with the status in
+ *         gpr_last_status(): GPR_ERR_INVALID_ARG for a non-positive
+ *         dimension or an unknown kernel value, GPR_ERR_UNSUPPORTED for a
+ *         product kernel.
+ */
+gpr_sgp_t gpr_sgp_create(int dimension, int kernel);
+
+/**
+ * @brief Destroy a handle from gpr_sgp_create. Destroying NULL or a live
+ * handle clears gpr_last_status(); a destroyed handle is not touched and
+ * sets GPR_ERR_INVALID_ARG.
+ */
+void gpr_sgp_destroy(gpr_sgp_t sgp);
+
+/** @brief Number of observed rows, or 0 for NULL or a dead handle. */
+int gpr_sgp_n_observations(gpr_sgp_t sgp);
+
+/**
+ * @brief Select the radial shape. The observations and hyperparameters
+ * stay; the surrogate needs a new gpr_sgp_fit_checked before a prediction.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for an
+ *         unknown value; GPR_ERR_UNSUPPORTED for a product kernel.
+ */
+int gpr_sgp_set_kernel(gpr_sgp_t sgp, int kernel);
+
+/**
+ * @brief Select the mean with a gpr_bq_basis_t value: GPR_BQ_BASIS_NONE
+ * (zero, the default), GPR_BQ_BASIS_CONSTANT or GPR_BQ_BASIS_AFFINE
+ * (1 and every coordinate). The coefficients are fitted by generalized
+ * least squares together with the process at each fit.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for any
+ *         other value, GPR_BQ_BASIS_FOLLOW_CONFIG included.
+ */
+int gpr_sgp_set_mean_basis(gpr_sgp_t sgp, int basis);
+
+/**
+ * @brief Set the hyperparameters.
+ * @param length_scales     One positive value per coordinate, or a single
+ *                          value for every coordinate.
+ * @param length_scales_len 1 or the dimension.
+ * @param signal_variance   Positive prior variance k(x, x).
+ * @param noise_variance    Non-negative shared noise variance. Rows
+ *                          observed with their own variance ignore it.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG.
+ */
+int gpr_sgp_set_hyperparameters_checked(gpr_sgp_t sgp,
+                                        const double* length_scales,
+                                        size_t length_scales_len,
+                                        double signal_variance,
+                                        double noise_variance);
+
+/**
+ * @brief Read the hyperparameters, as set or as the last fit left them.
+ * @param length_scales_out     Receives one value per coordinate.
+ * @param length_scales_len     At least the dimension.
+ * @param signal_variance_out   Optional.
+ * @param noise_variance_out    Optional.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a NULL
+ *         or short length_scales_out.
+ */
+int gpr_sgp_get_hyperparameters_checked(gpr_sgp_t sgp,
+                                        double* length_scales_out,
+                                        size_t length_scales_len,
+                                        double* signal_variance_out,
+                                        double* noise_variance_out);
+
+/**
+ * @brief Append observed rows.
+ * @param X         n_obs x n_dims parameter vectors, row-major.
+ * @param y         n_obs values.
+ * @param noise_var n_obs non-negative noise variances, or NULL with
+ *                  length 0 for rows that share the noise variance
+ *                  hyperparameter.
+ * @param n_dims    Must equal the dimension of the handle.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a
+ *         short buffer, a non-finite value, a negative variance, a wrong
+ *         n_dims, or rows with a variance after rows without one (or the
+ *         reverse). The surrogate needs a new gpr_sgp_fit_checked.
+ */
+int gpr_sgp_observe_checked(gpr_sgp_t sgp, const double* X, size_t X_len,
+                            const double* y, size_t y_len,
+                            const double* noise_var, size_t noise_var_len,
+                            int n_obs, int n_dims);
+
+/**
+ * @brief Condition the surrogate on the observed rows.
+ * @param optimize  Nonzero: first maximize the log marginal likelihood
+ *                  over the length scales, the signal variance and, when
+ *                  the rows carry no variance of their own, the noise
+ *                  variance, by L-BFGS with an analytic gradient from
+ *                  n_starts starting points. The first start is the
+ *                  current hyperparameters.
+ * @param n_starts  Positive when optimize is nonzero; ignored otherwise.
+ * @param log_marginal_likelihood_out Optional; receives the log marginal
+ *                  likelihood of the conditioned surrogate.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_NOT_TRAINED without observations; GPR_ERR_CHOLESKY;
+ *         GPR_ERR_OPTIMIZER.
+ */
+int gpr_sgp_fit_checked(gpr_sgp_t sgp, int optimize, int n_starts,
+                        double* log_marginal_likelihood_out);
+
+/**
+ * @brief Predict mean and standard deviation at query rows.
+ * @param X_queries       n_queries x n_dims parameter vectors.
+ * @param query_noise_var 0 for the standard deviation of the latent
+ *                        (noise-free) function; a positive value is added
+ *                        to the variance, which gives the spread of a new
+ *                        run with that noise variance.
+ * @param mean_out        n_queries values.
+ * @param std_out         n_queries values, or NULL with length 0.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_NOT_TRAINED before a fit or after a change that needs a
+ *         new one.
+ */
+int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
+                            size_t X_len, int n_queries, int n_dims,
+                            double query_noise_var, double* mean_out,
+                            size_t mean_len, double* std_out, size_t std_len);
+
+/**
+ * @brief Create a parameter search over a box.
+ *
+ * The search minimizes. Its surrogate is fitted to the standardized
+ * losses on the unit cube, and its hyperparameters are refitted by
+ * marginal likelihood before each proposal once there are
+ * max(2 * dimension + 2, 6) rows.
+ *
+ * @param lower,upper Bounds of each axis, dimension values each, with
+ *        upper > lower.
+ * @param axis_kind   One gpr_psearch_axis_t value per axis, or NULL with
+ *        length 0 for linear axes. A logarithmic axis needs a positive
+ *        lower bound.
+ * @param kernel      A gpr_bq_kernel_t value, see the group description.
+ * @param noisy       Nonzero for a noisy loss: the incumbent is then the
+ *        smallest posterior mean at the evaluated points instead of the
+ *        smallest observed loss, and an evaluated point may be proposed
+ *        again.
+ * @return A new handle owned by the caller, or NULL with the status in
+ *         gpr_last_status(): GPR_ERR_INVALID_ARG or GPR_ERR_UNSUPPORTED.
+ */
+gpr_psearch_t gpr_psearch_create(const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 const int* axis_kind, size_t axis_kind_len,
+                                 int dimension, int kernel, int noisy);
+
+/**
+ * @brief Destroy a handle from gpr_psearch_create. Destroying NULL or a
+ * live handle clears gpr_last_status(); a destroyed handle is not touched
+ * and sets GPR_ERR_INVALID_ARG.
+ */
+void gpr_psearch_destroy(gpr_psearch_t search);
+
+/**
+ * @brief Restrict an axis to a list of values, such as the divisors of a
+ * core count. The list replaces the bounds and the kind of that axis.
+ * @param axis        Zero-based axis index.
+ * @param values      Distinct finite values. Their order is the order the
+ *                    surrogate sees unless categorical is set.
+ * @param categorical Nonzero: the values are unordered labels, compared
+ *                    only for equality.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a bad
+ *         axis, an empty, repeated or non-finite list, or a call after
+ *         the first observation or proposal.
+ */
+int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
+                                           const double* values,
+                                           size_t values_len, int categorical);
+
+/**
+ * @brief Report evaluated rows.
+ * @param X          n_obs x n_dims parameter vectors. A value off the
+ *                   lattice of a discrete axis is moved to the nearest
+ *                   lattice value; a value outside the box is clamped.
+ * @param y          n_obs losses. A row whose run produced no loss holds
+ *                   NaN and needs a positive constraint value.
+ * @param noise_var  n_obs noise variances, or NULL with length 0.
+ * @param constraint n_obs constraint values, feasible at or below zero,
+ *                   or NULL with length 0. NaN marks a row without one. A
+ *                   caller that knows only the outcome passes -1 for a
+ *                   feasible row and +1 for an infeasible one. The
+ *                   feasibility model is a GP regression on these values,
+ *                   not a classifier, so with such labels the probability
+ *                   it yields is a ranking score.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG. On
+ *         failure no row of the call is recorded.
+ */
+int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
+                                size_t X_len, const double* y, size_t y_len,
+                                const double* noise_var, size_t noise_var_len,
+                                const double* constraint, size_t constraint_len,
+                                int n_obs, int n_dims);
+
+/**
+ * @brief Propose up to q parameter vectors to evaluate next.
+ *
+ * Without observations the rows are Halton points. Otherwise they
+ * maximize expected improvement, times the probability of feasibility
+ * when constraint values were reported, one after the other under the
+ * constant liar with the incumbent as the lie.
+ *
+ * @param q              Positive batch size.
+ * @param X_out          q x n_dims values; the first *n_proposed_out rows
+ *                       are written.
+ * @param n_proposed_out Receives the number of rows, which is below q
+ *                       when a discrete box has fewer unevaluated points.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_CHOLESKY.
+ */
+int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
+                                size_t X_len, int n_dims, int* n_proposed_out);
+
+/**
+ * @brief The incumbent: the feasible evaluated row with the smallest
+ * loss, or with the smallest posterior mean for a noisy search.
+ * @param x_out    dimension values.
+ * @param loss_out Optional; that loss or posterior mean.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_NOT_TRAINED without a feasible observation;
+ *         GPR_ERR_CHOLESKY.
+ */
+int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
+                             double* loss_out);
 
 /** @} */
 

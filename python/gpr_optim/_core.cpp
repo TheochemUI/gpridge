@@ -472,6 +472,50 @@ static void raise_for_c_status(int status,
   raise_gpridge("InternalError", "gpr_bq_create failed");
 }
 
+// Owner of a gpr_sgp_t. The constructor throws through
+// raise_handle_create_failure when the C call returns NULL.
+[[noreturn]] static void raise_handle_create_failure(const char *what);
+
+struct PyScalarSurrogate {
+  gpr_sgp_t ptr = nullptr;
+  int dimension = 0;
+  PyScalarSurrogate(int dimension_, int kernel)
+      : ptr(gpr_sgp_create(dimension_, kernel)), dimension(dimension_) {
+    if (!ptr)
+      raise_handle_create_failure("gpr_sgp_create failed");
+  }
+  ~PyScalarSurrogate() { gpr_sgp_destroy(ptr); }
+  PyScalarSurrogate(const PyScalarSurrogate &) = delete;
+  PyScalarSurrogate &operator=(const PyScalarSurrogate &) = delete;
+};
+
+// Owner of a gpr_psearch_t.
+struct PyParameterSearch {
+  gpr_psearch_t ptr = nullptr;
+  int dimension = 0;
+  PyParameterSearch(const Eigen::VectorXd &lower, const Eigen::VectorXd &upper,
+                    const std::vector<int> &axis_kind, bool has_axis_kind,
+                    int kernel, bool noisy)
+      : ptr(gpr_psearch_create(
+            lower.data(), lower.size(), upper.data(), upper.size(),
+            has_axis_kind ? axis_kind.data() : nullptr,
+            has_axis_kind ? axis_kind.size() : 0,
+            static_cast<int>(lower.size()), kernel, noisy ? 1 : 0)),
+        dimension(static_cast<int>(lower.size())) {
+    if (!ptr)
+      raise_handle_create_failure("gpr_psearch_create failed");
+  }
+  ~PyParameterSearch() { gpr_psearch_destroy(ptr); }
+  PyParameterSearch(const PyParameterSearch &) = delete;
+  PyParameterSearch &operator=(const PyParameterSearch &) = delete;
+};
+
+[[noreturn]] static void raise_handle_create_failure(const char *what) {
+  const int status = gpr_last_status();
+  raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
+  raise_gpridge("InternalError", what);
+}
+
 [[noreturn]] static void raise_fes_create_failure() {
   const int status = gpr_last_status();
   raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
@@ -6931,6 +6975,159 @@ NB_MODULE(_core, m) {
           },
           "path"_a, "reactant_index"_a, "product_index"_a, "diffusion"_a,
           "config"_a);
+
+  nb::enum_<gpr_psearch_axis_t>(m, "PsearchAxis",
+                                "Kind of a continuous parameter-search axis.")
+      .value("Linear", GPR_PSEARCH_AXIS_LINEAR)
+      .value("Log", GPR_PSEARCH_AXIS_LOG)
+      .value("Integer", GPR_PSEARCH_AXIS_INTEGER);
+
+  nb::class_<PyScalarSurrogate>(m, "ScalarSurrogate")
+      .def(
+          "__init__",
+          [](PyScalarSurrogate *self, int dimension, gpr_bq_kernel_t kernel) {
+            new (self) PyScalarSurrogate(dimension, static_cast<int>(kernel));
+          },
+          "dimension"_a, "kernel"_a = GPR_BQ_KERNEL_SE)
+      .def_prop_ro("dimension",
+                   [](const PyScalarSurrogate &self) { return self.dimension; })
+      .def_prop_ro("n_observations",
+                   [](const PyScalarSurrogate &self) {
+                     return gpr_sgp_n_observations(self.ptr);
+                   })
+      .def(
+          "set_kernel",
+          [](PyScalarSurrogate &self, gpr_bq_kernel_t kernel) {
+            raise_for_c_status(
+                gpr_sgp_set_kernel(self.ptr, static_cast<int>(kernel)));
+          },
+          "kernel"_a)
+      .def(
+          "set_mean_basis",
+          [](PyScalarSurrogate &self, gpr_bq_basis_t basis) {
+            raise_for_c_status(
+                gpr_sgp_set_mean_basis(self.ptr, static_cast<int>(basis)));
+          },
+          "basis"_a)
+      .def(
+          "set_hyperparameters",
+          [](PyScalarSurrogate &self, const Eigen::VectorXd &length_scales,
+             double signal_variance, double noise_variance) {
+            raise_for_c_status(gpr_sgp_set_hyperparameters_checked(
+                self.ptr, length_scales.data(), length_scales.size(),
+                signal_variance, noise_variance));
+          },
+          "length_scales"_a, "signal_variance"_a = 1.0,
+          "noise_variance"_a = 1e-8)
+      .def("hyperparameters",
+           [](const PyScalarSurrogate &self) {
+             Eigen::VectorXd length_scales(self.dimension);
+             double signal_variance = 0.0;
+             double noise_variance = 0.0;
+             raise_for_c_status(gpr_sgp_get_hyperparameters_checked(
+                 self.ptr, length_scales.data(), length_scales.size(),
+                 &signal_variance, &noise_variance));
+             return nb::make_tuple(length_scales, signal_variance,
+                                   noise_variance);
+           })
+      .def(
+          "observe",
+          [](PyScalarSurrogate &self, const FesRows &x,
+             const Eigen::VectorXd &y,
+             const std::optional<Eigen::VectorXd> &noise_var) {
+            raise_for_c_status(gpr_sgp_observe_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var ? noise_var->data() : nullptr,
+                noise_var ? noise_var->size() : 0, static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+          },
+          "x"_a, "y"_a, "noise_var"_a = nb::none())
+      .def(
+          "fit",
+          [](PyScalarSurrogate &self, bool optimize, int n_starts) {
+            double likelihood = 0.0;
+            raise_for_c_status(gpr_sgp_fit_checked(self.ptr, optimize ? 1 : 0,
+                                                   n_starts, &likelihood));
+            return likelihood;
+          },
+          "optimize"_a = false, "n_starts"_a = 8)
+      .def(
+          "predict",
+          [](const PyScalarSurrogate &self, const FesRows &x,
+             double query_noise_var) {
+            Eigen::VectorXd mean(x.rows());
+            Eigen::VectorXd std(x.rows());
+            raise_for_c_status(gpr_sgp_predict_checked(
+                self.ptr, x.data(), x.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols()), query_noise_var, mean.data(),
+                mean.size(), std.data(), std.size()));
+            return nb::make_tuple(mean, std);
+          },
+          "x"_a, "query_noise_var"_a = 0.0);
+
+  nb::class_<PyParameterSearch>(m, "ParameterSearch")
+      .def(
+          "__init__",
+          [](PyParameterSearch *self, const Eigen::VectorXd &lower,
+             const Eigen::VectorXd &upper,
+             const std::optional<std::vector<gpr_psearch_axis_t>> &axis_kind,
+             gpr_bq_kernel_t kernel, bool noisy) {
+            std::vector<int> kinds;
+            if (axis_kind) {
+              for (gpr_psearch_axis_t kind : *axis_kind)
+                kinds.push_back(static_cast<int>(kind));
+            }
+            new (self)
+                PyParameterSearch(lower, upper, kinds, axis_kind.has_value(),
+                                  static_cast<int>(kernel), noisy);
+          },
+          "lower"_a, "upper"_a, "axis_kind"_a = nb::none(),
+          "kernel"_a = GPR_BQ_KERNEL_SE, "noisy"_a = false)
+      .def_prop_ro("dimension",
+                   [](const PyParameterSearch &self) { return self.dimension; })
+      .def(
+          "set_allowed_values",
+          [](PyParameterSearch &self, int axis, const Eigen::VectorXd &values,
+             bool categorical) {
+            raise_for_c_status(gpr_psearch_set_allowed_values_checked(
+                self.ptr, axis, values.data(), values.size(),
+                categorical ? 1 : 0));
+          },
+          "axis"_a, "values"_a, "categorical"_a = false)
+      .def(
+          "observe",
+          [](PyParameterSearch &self, const FesRows &x,
+             const Eigen::VectorXd &y,
+             const std::optional<Eigen::VectorXd> &noise_var,
+             const std::optional<Eigen::VectorXd> &constraint) {
+            raise_for_c_status(gpr_psearch_observe_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var ? noise_var->data() : nullptr,
+                noise_var ? noise_var->size() : 0,
+                constraint ? constraint->data() : nullptr,
+                constraint ? constraint->size() : 0, static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+          },
+          "x"_a, "y"_a, "noise_var"_a = nb::none(), "constraint"_a = nb::none())
+      .def(
+          "propose",
+          [](PyParameterSearch &self, int q) {
+            FesRows rows(q > 0 ? q : 0, self.dimension);
+            int proposed = 0;
+            raise_for_c_status(gpr_psearch_propose_checked(
+                self.ptr, q, rows.data(), rows.size(), self.dimension,
+                &proposed));
+            const FesRows out = rows.topRows(proposed);
+            return out;
+          },
+          "q"_a = 1)
+      .def("best", [](PyParameterSearch &self) {
+        Eigen::VectorXd x(self.dimension);
+        double loss = 0.0;
+        raise_for_c_status(
+            gpr_psearch_best_checked(self.ptr, x.data(), x.size(), &loss));
+        return nb::make_tuple(x, loss);
+      });
 
   m.attr("__version__") = gpr_version();
 }

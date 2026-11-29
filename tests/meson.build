@@ -1417,6 +1417,10 @@ test_array = [  #
     ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
     ['test_capi_fes', files('gpr/capi/CapiFesTest.cpp')],
+    [
+        'test_capi_scalar_surrogate',
+        files('gpr/capi/CapiScalarSurrogateTest.cpp'),
+    ],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
@@ -2539,6 +2543,7 @@ foreach test : test_array
             'test_scalar_surrogate',
             # Batch proposals that refit the hyperparameters every round.
             'test_parameter_search',
+            'test_capi_scalar_surrogate',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

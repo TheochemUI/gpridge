@@ -1250,10 +1250,11 @@ repository:
 | 1.23  | Free-energy surrogate on collective variables: =gpr_fes_t= with =gpr_fes_create=, =gpr_fes_destroy=, =gpr_fes_dimension=, =gpr_fes_n_observations=, =gpr_fes_train_checked= (values with optional gradient observations), =gpr_fes_predict_batch_checked= (mean, gradient and latent variance), =gpr_fes_noise_from_weights_checked=, and the posterior-sampled Kramers rate =gpr_fes_rate_path_checked=, with the size-prefixed =gpr_fes_config_t=, =gpr_fes_rate_config_t= and =gpr_fes_rate_report_t= and their init functions. No existing declaration or struct layout changed. |
 | 1.24  | =gpr_model_predict_hessian_checked= is the extent-checked dense mean Hessian, with the Fortran =GPModel%predict_hessian= checked binding. =libgpr_engine= adds the GPR curvature session of the generic engine ABI. No existing declaration or struct layout changed. |
 | 1.25  | =gpr_neb_report_t= appends =prior_observations=, the rows a search loaded from a seed. They are not part of =oracle_calls=. The field is at the end of the size-prefixed struct, so a caller built against an older header keeps the fields it knows. |
+| 1.26  | Scalar surrogate for a noisy oracle and ask-and-tell parameter search: =gpr_sgp_t= with =gpr_sgp_create=, =gpr_sgp_destroy=, =gpr_sgp_n_observations=, =gpr_sgp_set_kernel=, =gpr_sgp_set_mean_basis=, =gpr_sgp_set_hyperparameters_checked=, =gpr_sgp_get_hyperparameters_checked=, =gpr_sgp_observe_checked= (one noise variance per row), =gpr_sgp_fit_checked= (optional marginal likelihood fit) and =gpr_sgp_predict_checked= (latent or noisy standard deviation); =gpr_psearch_t= with =gpr_psearch_create=, =gpr_psearch_destroy=, =gpr_psearch_set_allowed_values_checked=, =gpr_psearch_observe_checked=, =gpr_psearch_propose_checked= (a batch by the constant liar) and =gpr_psearch_best_checked=; and the enumeration =gpr_psearch_axis_t=. No existing declaration or struct layout changed. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 25. The R package and the Rust crate check the
+The Julia package pins minor 26. The R package and the Rust crate check the
 library against the header version they were built with.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function

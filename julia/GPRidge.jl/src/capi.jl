@@ -1,6 +1,6 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 25
+const GPR_C_ABI_MINOR = 26
 @doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
 
 # Status codes
@@ -76,6 +76,12 @@ const GPR_BQ_BASIS_NONE = Cint(0)
 const GPR_BQ_BASIS_CONSTANT = Cint(1)
 """C API constant `GPR_BQ_BASIS_AFFINE`, value 2."""
 const GPR_BQ_BASIS_AFFINE = Cint(2)
+"""C API constant `GPR_PSEARCH_AXIS_LINEAR`, value 0."""
+const GPR_PSEARCH_AXIS_LINEAR = Cint(0)
+"""C API constant `GPR_PSEARCH_AXIS_LOG`, value 1."""
+const GPR_PSEARCH_AXIS_LOG = Cint(1)
+"""C API constant `GPR_PSEARCH_AXIS_INTEGER`, value 2."""
+const GPR_PSEARCH_AXIS_INTEGER = Cint(2)
 
 # Optimization algorithms (gpr_optim_alg_t)
 """Scaled conjugate gradient (default)."""
@@ -3109,4 +3115,220 @@ function _neb_prefactor_halves(path::Ptr{Cvoid}, n_coords::Int)
     end
     return (reactant=one(GPR_HTST_REACTANT), transition=one(GPR_HTST_TRANSITION),
             product=one(GPR_HTST_PRODUCT))
+end
+
+# Scalar surrogate and parameter search (ABI 1.26)
+
+optional_pointer(values) = values === nothing ? Ptr{Cdouble}(0) : pointer(values)
+optional_length(values) = values === nothing ? 0 : length(values)
+
+"""
+Scalar Gaussian process over `dimension` coordinates for a noisy oracle.
+`kernel` is `GPR_BQ_KERNEL_SE`, `GPR_BQ_KERNEL_MATERN32_ISOTROPIC` or
+`GPR_BQ_KERNEL_MATERN52_ISOTROPIC`. Point matrices are `n x dimension`, one
+row per point.
+"""
+mutable struct ScalarSurrogate
+    ptr::Ptr{Cvoid}
+    dimension::Int
+    function ScalarSurrogate(dimension::Integer; kernel::Integer=GPR_BQ_KERNEL_SE)
+        ptr = ccall((:gpr_sgp_create, lib[]), Ptr{Cvoid}, (Cint, Cint),
+                    Cint(dimension), Cint(kernel))
+        obj = new(check_ptr(ptr), Int(dimension))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(sgp::ScalarSurrogate)
+    sgp.ptr == C_NULL && error("this scalar surrogate handle has been finalized")
+    return sgp.ptr
+end
+
+function destroy!(sgp::ScalarSurrogate)
+    ptr = sgp.ptr
+    ptr == C_NULL && return nothing
+    sgp.ptr = C_NULL
+    ccall((:gpr_sgp_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+sgp_n_observations(sgp::ScalarSurrogate) =
+    GC.@preserve sgp Int(ccall((:gpr_sgp_n_observations, lib[]), Cint, (Ptr{Cvoid},),
+                               handle(sgp)))
+
+function sgp_set_kernel!(sgp::ScalarSurrogate, kernel::Integer)
+    GC.@preserve sgp check(ccall((:gpr_sgp_set_kernel, lib[]), Cint, (Ptr{Cvoid}, Cint),
+                                 handle(sgp), Cint(kernel)))
+    return sgp
+end
+
+"""Select the mean: `GPR_BQ_BASIS_NONE`, `GPR_BQ_BASIS_CONSTANT` or
+`GPR_BQ_BASIS_AFFINE`."""
+function sgp_set_mean_basis!(sgp::ScalarSurrogate, basis::Integer)
+    GC.@preserve sgp check(ccall((:gpr_sgp_set_mean_basis, lib[]), Cint,
+                                 (Ptr{Cvoid}, Cint), handle(sgp), Cint(basis)))
+    return sgp
+end
+
+function sgp_set_hyperparameters!(sgp::ScalarSurrogate, length_scales,
+                                  signal_variance::Real, noise_variance::Real)
+    scales = Vector{Float64}(length_scales isa Real ? [length_scales] : length_scales)
+    GC.@preserve sgp scales check(ccall(
+        (:gpr_sgp_set_hyperparameters_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cdouble, Cdouble),
+        handle(sgp), scales, length(scales), signal_variance, noise_variance))
+    return sgp
+end
+
+function sgp_hyperparameters(sgp::ScalarSurrogate)
+    scales = Vector{Float64}(undef, sgp.dimension)
+    signal = Ref{Cdouble}(0.0)
+    noise = Ref{Cdouble}(0.0)
+    GC.@preserve sgp scales check(ccall(
+        (:gpr_sgp_get_hyperparameters_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}),
+        handle(sgp), scales, length(scales), signal, noise))
+    return (length_scales=scales, signal_variance=signal[], noise_variance=noise[])
+end
+
+"""Append the rows of `x` with values `y`. `noise_var` holds one variance per
+row; `nothing` selects the shared noise variance."""
+function sgp_observe!(sgp::ScalarSurrogate, x::AbstractMatrix{<:Real}, y;
+                      noise_var=nothing)
+    flat, n, d = row_major(x)
+    values = Vector{Float64}(y)
+    noise = noise_var === nothing ? nothing : Vector{Float64}(noise_var)
+    GC.@preserve sgp flat values noise check(ccall(
+        (:gpr_sgp_observe_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Cint, Cint),
+        handle(sgp), flat, length(flat), values, length(values),
+        optional_pointer(noise), optional_length(noise), Cint(n), Cint(d)))
+    return sgp
+end
+
+"""Condition on the rows and return the log marginal likelihood. With
+`optimize` the hyperparameters are first fitted from `n_starts` starts."""
+function sgp_fit!(sgp::ScalarSurrogate; optimize::Bool=false, n_starts::Integer=8)
+    likelihood = Ref{Cdouble}(0.0)
+    GC.@preserve sgp check(ccall((:gpr_sgp_fit_checked, lib[]), Cint,
+                                 (Ptr{Cvoid}, Cint, Cint, Ptr{Cdouble}),
+                                 handle(sgp), Cint(optimize), Cint(n_starts), likelihood))
+    return likelihood[]
+end
+
+"""Mean and standard deviation at the rows of `x`. A zero `query_noise_var`
+gives the latent standard deviation."""
+function sgp_predict(sgp::ScalarSurrogate, x::AbstractMatrix{<:Real};
+                     query_noise_var::Real=0.0)
+    flat, n, d = row_major(x)
+    mean = Vector{Float64}(undef, n)
+    std = Vector{Float64}(undef, n)
+    GC.@preserve sgp flat mean std check(ccall(
+        (:gpr_sgp_predict_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Cdouble, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t),
+        handle(sgp), flat, length(flat), Cint(n), Cint(d), query_noise_var,
+        mean, length(mean), std, length(std)))
+    return (mean=mean, std=std)
+end
+
+"""
+Ask-and-tell minimization over the box `lower` to `upper`. `axis_kind` holds
+one `GPR_PSEARCH_AXIS_*` value per axis, or `nothing` for linear axes. With
+`noisy` the incumbent is the smallest posterior mean.
+"""
+mutable struct ParameterSearch
+    ptr::Ptr{Cvoid}
+    dimension::Int
+    function ParameterSearch(lower, upper; axis_kind=nothing,
+                             kernel::Integer=GPR_BQ_KERNEL_SE, noisy::Bool=false)
+        lo = Vector{Float64}(lower)
+        hi = Vector{Float64}(upper)
+        kinds = axis_kind === nothing ? nothing : Vector{Cint}(axis_kind)
+        ptr = GC.@preserve lo hi kinds ccall(
+            (:gpr_psearch_create, lib[]), Ptr{Cvoid},
+            (Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cint}, Csize_t, Cint, Cint,
+             Cint),
+            lo, length(lo), hi, length(hi),
+            kinds === nothing ? Ptr{Cint}(0) : pointer(kinds),
+            kinds === nothing ? 0 : length(kinds),
+            Cint(length(lo)), Cint(kernel), Cint(noisy))
+        obj = new(check_ptr(ptr), length(lo))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(search::ParameterSearch)
+    search.ptr == C_NULL && error("this parameter search handle has been finalized")
+    return search.ptr
+end
+
+function destroy!(search::ParameterSearch)
+    ptr = search.ptr
+    ptr == C_NULL && return nothing
+    search.ptr = C_NULL
+    ccall((:gpr_psearch_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+"""Restrict the one-based `axis` to `values`; `categorical` marks unordered
+labels. Call before the first observation or proposal."""
+function psearch_set_allowed_values!(search::ParameterSearch, axis::Integer, values;
+                                     categorical::Bool=false)
+    allowed = Vector{Float64}(values)
+    GC.@preserve search allowed check(ccall(
+        (:gpr_psearch_set_allowed_values_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Cint),
+        handle(search), Cint(axis - 1), allowed, length(allowed), Cint(categorical)))
+    return search
+end
+
+"""Report the rows of `x` with losses `y`. `constraint` is feasible at or
+below zero."""
+function psearch_observe!(search::ParameterSearch, x::AbstractMatrix{<:Real}, y;
+                          noise_var=nothing, constraint=nothing)
+    flat, n, d = row_major(x)
+    values = Vector{Float64}(y)
+    noise = noise_var === nothing ? nothing : Vector{Float64}(noise_var)
+    margin = constraint === nothing ? nothing : Vector{Float64}(constraint)
+    GC.@preserve search flat values noise margin check(ccall(
+        (:gpr_psearch_observe_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Cint, Cint),
+        handle(search), flat, length(flat), values, length(values),
+        optional_pointer(noise), optional_length(noise),
+        optional_pointer(margin), optional_length(margin), Cint(n), Cint(d)))
+    return search
+end
+
+"""Up to `q` parameter vectors to evaluate next, one per row."""
+function psearch_propose(search::ParameterSearch, q::Integer)
+    d = search.dimension
+    flat = Vector{Float64}(undef, max(q, 0) * d)
+    proposed = Ref{Cint}(0)
+    GC.@preserve search flat check(ccall(
+        (:gpr_psearch_propose_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cint}),
+        handle(search), Cint(q), flat, length(flat), Cint(d), proposed))
+    rows = Int(proposed[])
+    out = Matrix{Float64}(undef, rows, d)
+    for row in 1:rows, col in 1:d
+        out[row, col] = flat[(row - 1) * d + col]
+    end
+    return out
+end
+
+"""The incumbent parameters and its loss (the posterior mean for a noisy
+search)."""
+function psearch_best(search::ParameterSearch)
+    x = Vector{Float64}(undef, search.dimension)
+    loss = Ref{Cdouble}(0.0)
+    GC.@preserve search x check(ccall(
+        (:gpr_psearch_best_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}),
+        handle(search), x, length(x), loss))
+    return (x=x, loss=loss[])
 end

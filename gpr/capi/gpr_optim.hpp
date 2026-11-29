@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.25).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.26).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -131,6 +131,12 @@ enum class BqBasis : int {
     None = GPR_BQ_BASIS_NONE,
     Constant = GPR_BQ_BASIS_CONSTANT,
     Affine = GPR_BQ_BASIS_AFFINE,
+};
+
+enum class PsearchAxis : int {
+    Linear = GPR_PSEARCH_AXIS_LINEAR,
+    Log = GPR_PSEARCH_AXIS_LOG,
+    Integer = GPR_PSEARCH_AXIS_INTEGER,
 };
 
 enum class UncertaintyMode : int {
@@ -984,6 +990,285 @@ private:
     }
 
     gpr_fes_t handle_ = nullptr;
+};
+
+/// Owner of a gpr_sgp_t: a scalar GP for a noisy oracle. Arrays are
+/// row-major, one row per point.
+class ScalarSurrogate {
+public:
+    ScalarSurrogate() = default;
+    ScalarSurrogate(gpr_sgp_t h, adopt_t) noexcept : handle_(h) { }
+    ~ScalarSurrogate()
+    {
+        reset();
+    }
+
+    ScalarSurrogate(const ScalarSurrogate&) = delete;
+    ScalarSurrogate& operator=(const ScalarSurrogate&) = delete;
+    ScalarSurrogate(ScalarSurrogate&& other) noexcept
+        : handle_(other.handle_), dimension_(other.dimension_)
+    {
+        other.handle_ = nullptr;
+    }
+    ScalarSurrogate& operator=(ScalarSurrogate&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            dimension_ = other.dimension_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] static ScalarSurrogate create(
+        int dimension, BqKernel kernel = BqKernel::SquaredExponential)
+    {
+        gpr_sgp_t h = gpr_sgp_create(dimension, static_cast<int>(kernel));
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        ScalarSurrogate out(h, adopt);
+        out.dimension_ = dimension;
+        return out;
+    }
+
+    void reset() noexcept
+    {
+        if (handle_) gpr_sgp_destroy(handle_);
+        handle_ = nullptr;
+    }
+
+    [[nodiscard]] gpr_sgp_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+    [[nodiscard]] int dimension() const noexcept
+    {
+        return dimension_;
+    }
+    [[nodiscard]] int n_observations() const
+    {
+        return gpr_sgp_n_observations(require_handle());
+    }
+
+    void set_kernel(BqKernel kernel)
+    {
+        check(gpr_sgp_set_kernel(require_handle(), static_cast<int>(kernel)));
+    }
+    void set_mean_basis(BqBasis basis)
+    {
+        check(
+            gpr_sgp_set_mean_basis(require_handle(), static_cast<int>(basis)));
+    }
+
+    struct Hyperparameters {
+        std::vector<double> length_scales;
+        double signal_variance = 1.0;
+        double noise_variance = 0.0;
+    };
+
+    void set_hyperparameters(const Hyperparameters& hyper)
+    {
+        check(gpr_sgp_set_hyperparameters_checked(
+            require_handle(), hyper.length_scales.data(),
+            hyper.length_scales.size(), hyper.signal_variance,
+            hyper.noise_variance));
+    }
+    [[nodiscard]] Hyperparameters hyperparameters() const
+    {
+        Hyperparameters out;
+        out.length_scales.resize(static_cast<std::size_t>(dimension_));
+        check(gpr_sgp_get_hyperparameters_checked(
+            require_handle(), out.length_scales.data(),
+            out.length_scales.size(), &out.signal_variance,
+            &out.noise_variance));
+        return out;
+    }
+
+    /// noise_var is empty for rows that share the noise variance.
+    void observe(const std::vector<double>& x, const std::vector<double>& y,
+                 const std::vector<double>& noise_var, int n_obs)
+    {
+        check(gpr_sgp_observe_checked(
+            require_handle(), x.data(), x.size(), y.data(), y.size(),
+            noise_var.empty() ? nullptr : noise_var.data(), noise_var.size(),
+            n_obs, dimension_));
+    }
+
+    /// Returns the log marginal likelihood of the conditioned surrogate.
+    double fit(bool optimize = false, int n_starts = 8)
+    {
+        double likelihood = 0.0;
+        check(gpr_sgp_fit_checked(require_handle(), optimize ? 1 : 0, n_starts,
+                                  &likelihood));
+        return likelihood;
+    }
+
+    struct Prediction {
+        std::vector<double> mean;
+        std::vector<double> std;
+    };
+
+    /// query_noise_var of zero gives the latent standard deviation.
+    [[nodiscard]] Prediction predict(const std::vector<double>& x_queries,
+                                     int n_queries,
+                                     double query_noise_var = 0.0) const
+    {
+        Prediction out;
+        out.mean.resize(static_cast<std::size_t>(n_queries));
+        out.std.resize(static_cast<std::size_t>(n_queries));
+        check(gpr_sgp_predict_checked(
+            require_handle(), x_queries.data(), x_queries.size(), n_queries,
+            dimension_, query_noise_var, out.mean.data(), out.mean.size(),
+            out.std.data(), out.std.size()));
+        return out;
+    }
+
+private:
+    gpr_sgp_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "ScalarSurrogate wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    gpr_sgp_t handle_ = nullptr;
+    int dimension_ = 0;
+};
+
+/// Owner of a gpr_psearch_t: ask-and-tell minimization over a box.
+class ParameterSearch {
+public:
+    ParameterSearch() = default;
+    ParameterSearch(gpr_psearch_t h, adopt_t) noexcept : handle_(h) { }
+    ~ParameterSearch()
+    {
+        reset();
+    }
+
+    ParameterSearch(const ParameterSearch&) = delete;
+    ParameterSearch& operator=(const ParameterSearch&) = delete;
+    ParameterSearch(ParameterSearch&& other) noexcept
+        : handle_(other.handle_), dimension_(other.dimension_)
+    {
+        other.handle_ = nullptr;
+    }
+    ParameterSearch& operator=(ParameterSearch&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            dimension_ = other.dimension_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    /// axis_kind is empty for linear axes.
+    [[nodiscard]] static ParameterSearch create(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        const std::vector<PsearchAxis>& axis_kind = {},
+        BqKernel kernel = BqKernel::SquaredExponential, bool noisy = false)
+    {
+        std::vector<int> kinds;
+        kinds.reserve(axis_kind.size());
+        for (PsearchAxis kind: axis_kind) {
+            kinds.push_back(static_cast<int>(kind));
+        }
+        const int dimension = static_cast<int>(lower.size());
+        gpr_psearch_t h = gpr_psearch_create(
+            lower.data(), lower.size(), upper.data(), upper.size(),
+            kinds.empty() ? nullptr : kinds.data(), kinds.size(), dimension,
+            static_cast<int>(kernel), noisy ? 1 : 0);
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        ParameterSearch out(h, adopt);
+        out.dimension_ = dimension;
+        return out;
+    }
+
+    void reset() noexcept
+    {
+        if (handle_) gpr_psearch_destroy(handle_);
+        handle_ = nullptr;
+    }
+
+    [[nodiscard]] gpr_psearch_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+    [[nodiscard]] int dimension() const noexcept
+    {
+        return dimension_;
+    }
+
+    void set_allowed_values(int axis, const std::vector<double>& values,
+                            bool categorical = false)
+    {
+        check(gpr_psearch_set_allowed_values_checked(
+            require_handle(), axis, values.data(), values.size(),
+            categorical ? 1 : 0));
+    }
+
+    /// noise_var and constraint are empty when not supplied.
+    void observe(const std::vector<double>& x, const std::vector<double>& y,
+                 const std::vector<double>& noise_var,
+                 const std::vector<double>& constraint, int n_obs)
+    {
+        check(gpr_psearch_observe_checked(
+            require_handle(), x.data(), x.size(), y.data(), y.size(),
+            noise_var.empty() ? nullptr : noise_var.data(), noise_var.size(),
+            constraint.empty() ? nullptr : constraint.data(), constraint.size(),
+            n_obs, dimension_));
+    }
+
+    /// Row-major rows to evaluate next; at most q of them.
+    [[nodiscard]] std::vector<double> propose(int q)
+    {
+        std::vector<double> out(static_cast<std::size_t>(q > 0 ? q : 0) *
+                                static_cast<std::size_t>(dimension_));
+        int proposed = 0;
+        check(gpr_psearch_propose_checked(require_handle(), q, out.data(),
+                                          out.size(), dimension_, &proposed));
+        out.resize(static_cast<std::size_t>(proposed) *
+                   static_cast<std::size_t>(dimension_));
+        return out;
+    }
+
+    struct Best {
+        std::vector<double> x;
+        double loss = 0.0;
+    };
+
+    [[nodiscard]] Best best()
+    {
+        Best out;
+        out.x.resize(static_cast<std::size_t>(dimension_));
+        check(gpr_psearch_best_checked(require_handle(), out.x.data(),
+                                       out.x.size(), &out.loss));
+        return out;
+    }
+
+private:
+    gpr_psearch_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "ParameterSearch wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    gpr_psearch_t handle_ = nullptr;
+    int dimension_ = 0;
 };
 
 class Atoms {
