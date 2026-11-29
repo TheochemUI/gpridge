@@ -216,17 +216,46 @@ public:
                 mean_coefficients_ = information_factor.solve(moment);
             }
             if (!mean_coefficients_.allFinite()) return false;
+            const Eigen::MatrixXd information_lower =
+                information_factor.matrixL();
+            information_log_determinant_ =
+                2.0 * information_lower.diagonal().array().log().sum();
             residual -= basis_ * mean_coefficients_;
         } else {
             basis_.resize(n, 0);
             precision_basis_.resize(n, 0);
             mean_covariance_.resize(0, 0);
             mean_coefficients_.resize(0);
+            information_log_determinant_ = 0.0;
         }
         alpha_ = gpr::linalg::back_solve(
             factor_, gpr::linalg::forward_solve(factor_, residual));
+        const double two_pi = 2.0 * std::acos(-1.0);
+        log_marginal_likelihood_ =
+            -0.5 * residual.dot(alpha_) -
+            gpr::linalg::log_det_cholesky(factor_) -
+            0.5 * information_log_determinant_ -
+            0.5 * static_cast<double>(n - basis_.cols()) * std::log(two_pi);
         fitted_ = true;
         return true;
+    }
+
+    /**
+     * @brief Log marginal likelihood of the observations at the last fit.
+     *
+     * -1/2 r^T K^-1 r - 1/2 log|K| - n/2 log(2 pi) with r = y for the
+     * zero mean: Rasmussen and Williams (2006), equation (2.30). With a
+     * basis of p functions, r = y - H beta and the value is
+     * -1/2 r^T K^-1 r - 1/2 log|K| - 1/2 log|H^T K^-1 H|
+     * - (n - p)/2 log(2 pi), equation (2.45). K includes the noise and
+     * effectiveNugget().
+     */
+    [[nodiscard]] double logMarginalLikelihood() const
+    {
+        if (!fitted_) {
+            throw std::logic_error("scalar GP is not fitted");
+        }
+        return log_marginal_likelihood_;
     }
 
     /**
@@ -446,6 +475,9 @@ private:
     /// (H^T K^-1 H)^-1.
     Eigen::MatrixXd mean_covariance_;
     Eigen::VectorXd mean_coefficients_;
+    /// log|H^T K^-1 H|, zero without a basis.
+    double information_log_determinant_ = 0.0;
+    double log_marginal_likelihood_ = 0.0;
     double condition_number_limit_ = 0.0;
     double condition_number_ = 0.0;
     double effective_nugget_ = 0.0;

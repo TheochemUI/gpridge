@@ -1498,6 +1498,7 @@ test_array = [  #
     ],
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
+    ['test_scalar_surrogate', files('gpr/bo/ScalarSurrogateTest.cpp')],
     [
         'test_bayesian_quadrature_kernel',
         files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
@@ -2534,6 +2535,8 @@ foreach test : test_array
             'test_capi_fes',
             'test_capi_harmonic_prefactor',
             'test_cholesky_schur_tolerance',
+            # Multi-start marginal likelihood fits on a few hundred rows.
+            'test_scalar_surrogate',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

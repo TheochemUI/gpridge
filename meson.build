@@ -994,6 +994,7 @@ endif
 gpr_optim_sources = files(
     'gpr/bo/FreeEnergySurrogate.cpp',
     'gpr/bo/BayesianQuadrature.cpp',
+    'gpr/bo/ScalarHyperparameterFit.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
     'gpr/quantum/ArcTailOptimizer.cpp',
@@ -3864,6 +3865,8 @@ if get_option('do_install')
             'FreeEnergySurrogate.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
+            'ScalarHyperparameterFit.h',
+            'ScalarSurrogate.h',
             'StationaryKernel.h',
         ],
         'gpr/capi': [

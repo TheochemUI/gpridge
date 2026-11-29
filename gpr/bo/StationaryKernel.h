@@ -68,6 +68,12 @@ public:
         return radius;
     }
 
+    /// @brief The stored length scales: one, or one per coordinate.
+    [[nodiscard]] const Eigen::VectorXd& lengthScales() const noexcept
+    {
+        return length_scales_;
+    }
+
 private:
     Eigen::VectorXd length_scales_;
 };
@@ -208,6 +214,89 @@ private:
         }
     }
 
+    double variance_;
+};
+
+/// @brief Radial shape of a stationary kernel, selected at run time.
+enum class RadialKind {
+    SquaredExponential,
+    Matern32,
+    Matern52,
+};
+
+/**
+ * @brief One of SquaredExponential, Matern32 and Matern52 behind a tag.
+ *
+ * It has the members of those classes, so it is a radial function of a
+ * StationaryKernel whose shape is chosen by a caller at run time, as the C
+ * API does.
+ */
+class RadialShape {
+public:
+    explicit RadialShape(RadialKind kind, double variance = 1.0)
+        : kind_(kind), variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+        if (kind_ != RadialKind::SquaredExponential &&
+            kind_ != RadialKind::Matern32 && kind_ != RadialKind::Matern52) {
+            throw std::invalid_argument("radial kind is unknown");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        switch (kind_) {
+            case RadialKind::Matern32:
+                return Matern32(variance_)(squared_distance);
+            case RadialKind::Matern52:
+                return Matern52(variance_)(squared_distance);
+            case RadialKind::SquaredExponential:
+                break;
+        }
+        return SquaredExponential(variance_)(squared_distance);
+    }
+
+    /// Right-hand derivative of operator() with respect to its argument.
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        switch (kind_) {
+            case RadialKind::Matern32:
+                return Matern32(variance_).derivative(squared_distance);
+            case RadialKind::Matern52:
+                return Matern52(variance_).derivative(squared_distance);
+            case RadialKind::SquaredExponential:
+                break;
+        }
+        return SquaredExponential(variance_).derivative(squared_distance);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        switch (kind_) {
+            case RadialKind::Matern32:
+                return Matern32(variance_).secondDerivative(squared_distance);
+            case RadialKind::Matern52:
+                return Matern52(variance_).secondDerivative(squared_distance);
+            case RadialKind::SquaredExponential:
+                break;
+        }
+        return SquaredExponential(variance_).secondDerivative(squared_distance);
+    }
+
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+
+    [[nodiscard]] RadialKind kind() const noexcept
+    {
+        return kind_;
+    }
+
+private:
+    RadialKind kind_;
     double variance_;
 };
 
