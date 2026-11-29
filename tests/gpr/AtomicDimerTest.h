@@ -192,10 +192,6 @@ public:
     void verifyRefitVerdictUsesTrialCalibration();
     void verifyRefitGuardConditionsAfterFutileFit();
     void verifyRefitGuardTracksLikelihoodNoise();
-    void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
-    void verifyMeasuredFallbackConsumesFittedCurvature(
-        bool restart, bool runtime_available, bool external = false,
-        bool unequal_masses = false);
     void verifyRefinementCorrectsAWrongSoftCurvature();
     void verifyRefinementHonoursEveryOracleProbeBudget();
     void verifyIndexOneRefinementRefreshHonoursOracleBudget();
@@ -250,6 +246,9 @@ public:
     void verifyExecuteRejectsIncorrectAtoms();
     void verifyRefinementRejectsInaccurateTrialBelowFloor();
     void verifyFailedRetractionRejectsCartesianTrial();
+    void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
+    void verifyMeasuredFallbackConsumesFittedCurvature(
+        bool restart, bool external = false, bool unequal_masses = false);
 
     atmd::AtomicDimer dimer;
 

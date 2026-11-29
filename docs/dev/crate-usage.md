@@ -26,7 +26,7 @@ revision.
 | `gpr/auxiliary/PairCutoff.cpp:radialPairFeatures` | linkcell via `cutoffNeighbors`, then minimage for the vector | Replaced. |
 | `gpr/auxiliary/CutoffNeighbors.cpp:cutoffNeighbors` | linkcell `pairs_open`, `pairs_within_pbc` | Replaced. A fully open cell is `pairs_open`. A periodicity mask is `pairs_within_pbc`. The list is the same enumeration the cutoff test checks. |
 | `gpr/neb/PairSplineModel.cpp:minimumSeparation`, `rebuildList` | minimage via `PairBox` | Replaced. The orthorhombic `std::round` wrap is gone. Off a half-edge the two agree within 1e-14. At a negative half-edge the squared length still agrees and the vector is minimage's negative image. |
-| `gpr/neb/IDPP.cpp:pairOffset`, `idppEnergy` | minimage via `PairBox` | Replaced. |
+| `gpr/neb/NEBPath.cpp` IDPP, S-IDPP, inverse-distance and collective seeds | rgsaddle `rgsaddle_idpp_fixed_path`, `rgsaddle_sidpp_alternating_path`, `rgsaddle_sidpp_alternating_inverse_distance_path` | Replaced. rgsaddle is required and linked. The collective seed is the alternating path with the insertion stage skipped. `--sidpp-geodesic` is that inverse-distance blend, not `rgsaddle_geodesic_path`. |
 | `gpr/neb/NEBPath.cpp` band tangents and springs | minimage via `PairBox` | Replaced for the displacement. The spring law stays here. |
 | `gpr/covariance_functions/AdditivePairKernel.cpp` | minimage via `PairBox` | Replaced. |
 | `gpr/ml/gp/PairLocalKernel.cpp` | minimage via `PairBox` | Replaced. |
@@ -42,7 +42,8 @@ revision.
 | `gpr/optimization/RgminStep.h:RgminStep` | rgmin `rgmin_solver_search_direction` | Replaced. The dimer translation uses it. |
 | `gpr/dimer/SphereRotation.h` | rgmin on `RGMIN_MANIFOLD_SPHERE` | Replaced. |
 | `gpr/neb/RgLbfgsEngine.h` | rgmin | Replaced for `--neb-band-engine rg-lbfgs`. |
-| `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. |
+| `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. The library is linked either way; the engine stays opt-in. |
+| `gpr/irc/IRCDriver.cpp` | rgsaddle `rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`, `rgsaddle_irc_set_lengths` | Replaced. The Morokuma step and the extended length update are the linked library, called through `RgsaddleClient`. A rejected stamp, or a build without the length controls, throws and does not step locally. |
 | `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A pair that call declines is omitted. A failed call throws `rgmin_last_error()` and does not run another two-loop. |
 | `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Replaced. They call `twoLoopRecursion`. |
 | `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin `RgminScg`, `RgminOpt` | Replaced. The in-tree files are deleted. SCG mode selects rgmin SCG and MAP_LBFGS selects rgmin L-BFGS. |

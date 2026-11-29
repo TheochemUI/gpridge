@@ -119,7 +119,7 @@ The one exception to "the potential stays on the command line" is the `Potential
 The precedence above covers the NEB, acquisition, trust and GP model options.
 Library paths and some execution and diagnostic controls use the environment instead:
 
-- `RGSADDLE_LIBRARY` names the rgsaddle library; `--rgsaddle-library` replaces it.
+- `RGSADDLE_LIBRARY` selects the post-convergence index test; `--rgsaddle-library` replaces it. librgsaddle is linked, so the value is not a path the process opens.
 - `GPR_EON_RELAX_ENGINE` names the eOn relaxation library.
 - `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE` and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths.
   `GPR_PAIR_LOCAL_TILES=0` also leaves the directional curvature on the channel-pair blocks; otherwise a covering layout, including cutoff 0, uses the pair tiles.

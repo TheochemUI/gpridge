@@ -9,7 +9,6 @@
 #include "../ml/PhaseTimers.h"
 #include "../numerics/DecisionBand.h"
 #include "BandStall.h"
-#include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
 #include "RgFireEngine.h"
@@ -10272,10 +10271,9 @@ GPNEBResult runGpOieNeb(
                                                    energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
-    // rg-saddle is librgsaddle (config.rgsaddle_library), not
-    // rgmin. Construct it on every build so a no-rgmin request loads
-    // the plugin instead of falling into the rg-lbfgs/rg-fire
-    // refusal.
+    // rg-saddle is the linked librgsaddle. The band engine stays
+    // opt-in; rg-lbfgs and rg-fire are the rgmin engines. Bofill
+    // records the index-test choice and calls the linked symbol.
     if (!config.rgsaddle_library.empty())
         optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     RgsaddleClient rgsaddle_client;
@@ -10283,10 +10281,10 @@ GPNEBResult runGpOieNeb(
     GprRgsaddleUser rgsaddle_user;
     const bool use_rgsaddle = GPNEBConfig::isRgsaddleEngine(config.band_engine);
     if (use_rgsaddle) {
-        if (config.rgsaddle_library.empty() ||
-            !rgsaddle_client.load(config.rgsaddle_library)) {
-            neb_log() << "rg-saddle requested but rgsaddle library "
-                         "did not load\n";
+        if (!rgsaddle_client.load()) {
+            neb_log() << "rg-saddle requested but the linked rgsaddle "
+                         "ABI stamp was rejected ("
+                      << rgsaddle_client.lastMessage() << ")\n";
             return std::move(result);
         }
         const int n_im = path.numImages();
@@ -20212,28 +20210,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
-    // One implementation of the seeds: a loaded rgsaddle runtime that has
-    // them builds the initial band, the routines of IDPP.h otherwise.
     if (!config.rgsaddle_library.empty())
         optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
-    RgsaddleClient seed_runtime;
-    if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0 &&
-        !config.rgsaddle_library.empty() &&
-        seed_runtime.load(config.rgsaddle_library) &&
-        seed_runtime.hasPathSeeds()) {
-        path.setSeedRuntime(&seed_runtime);
-    }
-    std::cout << "[startup] path_seed engine="
-              << (seed_runtime.hasPathSeeds() ? "rgsaddle" : "internal")
-              << "\n";
-    struct SeedRuntimeReset {
-        NEBPath& path;
-        ~SeedRuntimeReset()
-        {
-            path.setSeedRuntime(nullptr);
-        }
-    } seed_runtime_reset{path};
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
+        std::cout << "[startup] path_seed engine=rgsaddle\n";
         if (config.use_sidpp) {
             if (config.sidpp_geodesic) {
                 path.initializeSIDPPGeodesic(

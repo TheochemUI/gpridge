@@ -201,12 +201,37 @@ if _single_tree.returncode() != 0
     error(_single_tree.stderr().strip())
 endif
 
-# Dynamic clients compile against the runtime's published C declarations.
-# The fallback exposes headers only; RGSADDLE_LIBRARY selects the runtime.
-gpr_optim_deps += dependency(
-    'rgsaddle-headers',
-    fallback: ['rgsaddle-headers', 'rgsaddle_headers_dep'],
+# rgsaddle is required. The wrap checks out the pinned revision; its meson
+# file publishes the C header. The shared library is cargo-built below and
+# linked. A missing toolchain or a failed wrap stops configure here.
+rgsaddle_proj = subproject('rgsaddle', required: false)
+if not rgsaddle_proj.found()
+    error(
+        'rgsaddle is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
+    )
+endif
+_rgsaddle_inc = rgsaddle_proj.get_variable('rgsaddle_inc')
+_rgsaddle_major = cpp_compiler.get_define(
+    'RGSADDLE_ABI_MAJOR',
+    prefix: '#include <rgsaddle.h>',
+    include_directories: _rgsaddle_inc,
 )
+_rgsaddle_minor = cpp_compiler.get_define(
+    'RGSADDLE_ABI_MINOR',
+    prefix: '#include <rgsaddle.h>',
+    include_directories: _rgsaddle_inc,
+)
+_rgsaddle_major = _rgsaddle_major.replace('u', '').replace('U', '').strip()
+_rgsaddle_minor = _rgsaddle_minor.replace('u', '').replace('U', '').strip()
+if _rgsaddle_major != '1' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() < 71
+    error(
+        'rgsaddle C ABI 1.71 or a newer minor of major 1 is required for the path seeds; the pin declares @0@.@1@'.format(
+            _rgsaddle_major,
+            _rgsaddle_minor,
+        ),
+    )
+endif
+gpr_optim_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 
 # The headers wrap does not build librgsaddle.so. Bofill calls
 # rgsaddle_hessian_bofill, so the default build produces the capi cdylib
@@ -1056,7 +1081,6 @@ gpr_optim_sources = files(
     'gpr/neb/BandTrace.cpp',
     'gpr/neb/EonRelaxClient.cpp',
     'gpr/neb/RgsaddleClient.cpp',
-    'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
     'gpr/neb/OCINEBController.cpp',
     'gpr/neb/OuterIterCompositionTrace.cpp',
@@ -2181,6 +2205,135 @@ if gpr_wheel_libs
     endif
 endif
 
+# librgsaddle.so is the linked C ABI (cargo --features capi), the same
+# cargo rustc shape rgmin's meson uses. The checkout does not build this
+# library itself. Configure fails when the Rust toolchain Meson will
+# actually invoke is missing or older than 1.88; a cargo failure fails
+# the build.
+if not add_languages('rust', native: false, required: false)
+    error(
+        'rgsaddle is required but rustc was not found, so librgsaddle cannot be built',
+    )
+endif
+_rgsaddle_rustc = meson.get_compiler('rust')
+if _rgsaddle_rustc.version().version_compare('<1.88')
+    error(
+        'rgsaddle requires rustc 1.88 or newer; found @0@'.format(
+            _rgsaddle_rustc.version(),
+        ),
+    )
+endif
+_rgsaddle_cargo = find_program('cargo', required: false)
+if not _rgsaddle_cargo.found()
+    error(
+        'rgsaddle is required but cargo was not found, so librgsaddle cannot be built',
+    )
+endif
+_rgsaddle_cc = meson.get_compiler('c')
+# directory = rgsaddle in the wrap. The subproject object does not expose
+# its source root; the checkout is this path once configure has fetched it.
+_rgsaddle_src = meson.current_source_dir() / 'subprojects' / 'rgsaddle'
+_rgsaddle_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
+_rgsaddle_so_name = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
+_rgsaddle_rust_host = ''
+foreach _line : run_command(_rgsaddle_rustc, '-vV', check: true).stdout().split(
+    '\n',
+)
+    if _line.startswith('host: ')
+        _rgsaddle_rust_host = _line.substring(6).strip()
+    endif
+endforeach
+if _rgsaddle_rust_host == ''
+    error('rustc did not report its host target, so librgsaddle cannot be built')
+endif
+_rgsaddle_linker_key = 'CARGO_TARGET_' + _rgsaddle_rust_host.to_upper().replace(
+    '-',
+    '_',
+) + '_LINKER'
+rgsaddle_cargo = custom_target(
+    'rgsaddle-cargo',
+    output: [_rgsaddle_so_name, 'librgsaddle.a'],
+    command: [
+        find_program('python3', required: true),
+        files('scripts/meson_rgsaddle_cargo.py'),
+        _rgsaddle_cargo.full_path(),
+        _rgsaddle_src,
+        meson.current_build_dir() / 'rgsaddle-cargo',
+        _rgsaddle_profile,
+        _rgsaddle_so_name,
+        'librgsaddle.a',
+        '@OUTPUT0@',
+        '@OUTPUT1@',
+        'capi',
+    ],
+    env: {
+        'CC': ' '.join(_rgsaddle_cc.cmd_array()),
+        'CXX': ' '.join(cpp_compiler.cmd_array()),
+        _rgsaddle_linker_key: _rgsaddle_cc.cmd_array()[-1],
+    },
+    console: true,
+    build_by_default: true,
+    install: get_option('do_install') or gpr_wheel_libs,
+    install_dir: [
+        gpr_wheel_libs ? gpr_wheel_libdir : get_option('libdir'),
+        false,
+    ],
+)
+_rgsaddle_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+rgsaddle_build_rpath = meson.current_build_dir()
+if env_libdir != ''
+    rgsaddle_build_rpath = env_libdir + ':' + rgsaddle_build_rpath
+endif
+rgsaddle_install_rpath = _rgsaddle_origin
+if env_libdir != ''
+    rgsaddle_install_rpath = env_libdir + ':' + rgsaddle_install_rpath
+endif
+if gpr_wheel_libs and gpr_wheel_rpath != ''
+    rgsaddle_install_rpath = gpr_wheel_rpath
+endif
+# The cdylib keeps rgsaddle's own rgmin inside the shared object. Linking
+# the static archive as well would merge a second copy into libgpr_optim.
+gpr_optim_deps += declare_dependency(
+    link_args: [rgsaddle_cargo[0].full_path()],
+)
+openblas_uma_link_depends += rgsaddle_cargo
+# Every target that links the cdylib has to find it. DT_RUNPATH does not
+# inherit from the executable to a dependency, so the directory is on the
+# link line of each target, not only on libgpr_optim. Meson drops a
+# build_rpath at install and leaves a raw -Wl,-rpath in the installed
+# DT_RUNPATH, so the build directory must not be one of these entries.
+# With libdir lib/x86_64-linux-gnu, $ORIGIN/../lib is not that directory:
+# gprn then exits 127 (libreadcon_core.so) and, if the libdir is appended
+# later, loads librgsaddle.so from the leftover build tree. Installed
+# libraries in libdir resolve siblings through $ORIGIN (@loader_path on
+# macOS). Installed executables in bindir resolve libdir through the
+# relative path between those two options. $ORIGIN/.. is the build root
+# for a target in tests/, benchmarks/ or python/ and is not an absolute
+# build path, so a prefix install does not search the build tree. A wheel
+# packs the build-tree binary and keeps the previous link line, including
+# the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
+_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+if gpr_wheel_libs
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _origin / '../lib',
+        '-Wl,-rpath,' + meson.current_build_dir(),
+        language: ['c', 'cpp'],
+    )
+else
+    _from_bin = fs.relative_to(
+        get_option('prefix') / get_option('libdir'),
+        get_option('prefix') / get_option('bindir'),
+    )
+    _lib_from_bin = _from_bin == '.' ? _origin : _origin / _from_bin
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _lib_from_bin,
+        '-Wl,-rpath,' + _origin / '..',
+        language: ['c', 'cpp'],
+    )
+endif
+
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
 canonical_tile_args = []
@@ -2343,6 +2496,10 @@ if sbom_enabled
         sbom_library_targets += _anneal_lib
         sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif
+    # The linked cdylib. Named librgsaddle so it does not replace the
+    # anneal-core static component, which is the crate rgsaddle 0.3.2.
+    sbom_library_targets += rgsaddle_cargo[0]
+    sbom_library_specs += 'librgsaddle@@rgsaddle@@rgsaddle@@' + rgsaddle_cargo[0].full_path()
     _rgpot_lib = rgpot_proj.get_variable('rgpot')
     sbom_library_targets += _rgpot_lib
     sbom_library_specs += 'rgpot@@rgpot@@@@' + _rgpot_lib.full_path()
@@ -2501,8 +2658,8 @@ libgpr_optim = library(
     link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
-    build_rpath: env_libdir,
-    install_rpath: env_libdir,
+    build_rpath: rgsaddle_build_rpath,
+    install_rpath: rgsaddle_install_rpath,
     install: get_option('do_install'),
 )
 

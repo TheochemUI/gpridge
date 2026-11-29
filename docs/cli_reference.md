@@ -137,7 +137,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession, needs `--rgsaddle-library`), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
+| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession on the linked library, ABI minor 71), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
 | `--neb-lbfgs-max-move <A>` | float | `0.1` | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
 | `--neb-lbfgs-memory <N>` | int | `20` | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | float | `0.01` | Initial inverse-curvature scale. |
@@ -197,10 +197,10 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); every other profile uses rgmin:lbfgs. |
-| `--rgsaddle-library <FILE>` | path | unset | Path to librgsaddle.so. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. |
+| `--rgsaddle-library <FILE>` | path | unset | Selects the index test. librgsaddle is linked (ABI minor 71); the value is not a path the process opens. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. |
 | `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: lanczos or dimer. dimer is RgMinMode Jónsson/Heyden plane rotation. |
-| `--rgsaddle-refine <bool>` | bool | `false` | After the band converges, refine its maximum with a partitioned rational function optimisation on the true surface (rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
-| `--sella-min <bool>` | bool | `false` | After the index test, settle with rgsaddle SellaMin on the true surface. Needs `--rgsaddle-library`. |
+| `--rgsaddle-refine <bool>` | bool | `false` | After the band converges, refine its maximum with a partitioned rational function optimisation on the true surface (rgsaddle SellaSaddle, order 1). Runs when the index test is selected. Its oracle cost is reported apart from the search. |
+| `--sella-min <bool>` | bool | `false` | After the index test, settle with rgsaddle SellaMin on the true surface. Runs when the index test is selected. |
 | `--hyperparameter-objective <mode>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |

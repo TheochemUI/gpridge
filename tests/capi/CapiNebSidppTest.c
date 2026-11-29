@@ -53,37 +53,38 @@ static const double kProduct[N_COORDS] = {-0.5612310241546865,
                                           0.35};
 
 /* Pinned atom-2 coordinates for interior images 1..5 of the trimer above. */
+/* Linked rgsaddle path (L-BFGS per image, quick-min S-IDPP). */
 static const double kIdppAtom2[N_INTERIOR][3] = {
-    {-0.549425849352, 0.871796539834, 0.252362156268},
-    {-0.276747231380, 0.735240789065, 0.503059487255},
-    {-0.005276116288, 0.000000000000, 0.874271888949},
-    {0.271201572763, -0.682443989795, 0.610607780343},
-    {0.543413045257, -0.847656360236, 0.423828180118},
+    {-0.559626833787, 0.877383423003, 0.253979411922},
+    {-0.279735913464, 0.738696003525, 0.505423581360},
+    {-0.005923784633, 0.000000000000, 0.880371980972},
+    {0.282131138220, -0.686752396341, 0.614462670411},
+    {0.550785788406, -0.851515872081, 0.425757936040},
 };
 
 static const double kIdppEnergies[N_INTERIOR] = {
-    -2.307739917090, -2.326913156400, -2.246670310989, -2.267492929418,
-    -2.308091365361};
+    -2.299646074310, -2.314683112288, -2.210720068513, -2.239832452427,
+    -2.292120404370};
 
 static const double kSidppAtom2[N_INTERIOR][3] = {
-    {-0.464952547752, 0.797255807189, 0.439981072727},
-    {-0.187315733319, 0.509432492205, 0.710275479271},
-    {0.091166939153, 0.121016409512, 0.865368899772},
-    {0.352959293011, -0.305998493898, 0.855910845991},
-    {0.578115648024, -0.691217067436, 0.671661445087},
+    {-0.467124053524, 0.798253853382, 0.443868271495},
+    {-0.185200803395, 0.510718654303, 0.710951416987},
+    {0.099028323748, 0.124153818814, 0.864463092135},
+    {0.367322073223, -0.302009414395, 0.857549329518},
+    {0.592868863864, -0.689795646494, 0.675217579019},
 };
 
 static const double kSidppEnergies[N_INTERIOR] = {
-    -2.252352126975, -2.292865219533, -2.219091476015, -2.240829625281,
-    -2.270918467960};
+    -2.255219563413, -2.289674751294, -2.216796247043, -2.233275848774,
+    -2.267294673024};
 
 static const double kLinearMidEnergy = 2615.453971743676;
-static const double kSidppVsIdppLinf = 0.376445495897;
-static const double kSidppVsIdppL2 = 0.890717601899;
-static const double kSidppVsLinearLinf = 0.615368899772;
-static const double kSidppVsLinearL2 = 1.407978599556;
-static const double kIdppVsLinearLinf = 0.624271888949;
-static const double kIdppVsLinearL2 = 1.240962135742;
+static const double kSidppVsIdppLinf = 0.384742981946;
+static const double kSidppVsIdppL2 = 0.911689850663;
+static const double kSidppVsLinearLinf = 0.614463092135;
+static const double kSidppVsLinearL2 = 1.416346023040;
+static const double kIdppVsLinearLinf = 0.630371980972;
+static const double kIdppVsLinearL2 = 1.255828072227;
 
 static int close_to(double a, double b, double tol)
 {

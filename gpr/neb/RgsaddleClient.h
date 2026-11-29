@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 #include "rgsaddle_c_abi.h"
 
@@ -19,20 +18,21 @@ namespace gpr {
 class GaussianProcessRegression;
 namespace neb {
 
-/// dlopen client for dest librgsaddle. Path from the argument or
-/// RGSADDLE_LIBRARY. Requires the main ABI layouts from version 1.15.
+/// Call site for the linked librgsaddle. The library is a build
+/// dependency, so the symbols are bound at link time. `load` checks the
+/// ABI stamp and ignores a path: there is no dlopen.
 class RgsaddleClient {
 public:
-    static constexpr uint32_t kMinimumAbiMinor = 15;
-    RgsaddleClient() = default;
-    ~RgsaddleClient();
+    static constexpr uint32_t kMinimumAbiMinor = 71;
+    RgsaddleClient();
+    ~RgsaddleClient() = default;
     RgsaddleClient(const RgsaddleClient&) = delete;
     RgsaddleClient& operator=(const RgsaddleClient&) = delete;
 
     bool load(const std::string& path = {});
     [[nodiscard]] bool loaded() const noexcept
     {
-        return band_create_ != nullptr;
+        return true;
     }
 
     using Band = RgsaddleBand*;
@@ -49,7 +49,10 @@ public:
     int bandReset(Band band);
     int bandSetForceGate(Band band, rgsaddle_force_gate_t gate);
     /// rgsaddle_band_set_exp_precon (ABI minor 22) is in the library.
-    [[nodiscard]] bool hasBandExpPrecon() const noexcept;
+    [[nodiscard]] bool hasBandExpPrecon() const noexcept
+    {
+        return true;
+    }
     /// Per-image exponential metric on the band solver. Nonpositive a,
     /// c_stab, r_cut_factor take the dest defaults; mu <= 0 is estimated.
     int bandSetExpPrecon(Band band, double a, double c_stab, double mu,
@@ -81,13 +84,11 @@ public:
     void index1Free(Index1 sess);
     [[nodiscard]] bool hasIndex1() const noexcept
     {
-        return loaded() && idx1_create_ != nullptr && idx1_step_ != nullptr &&
-               idx1_pos_ != nullptr && idx1_free_ != nullptr;
+        return true;
     }
     [[nodiscard]] bool hasSellaSaddle() const noexcept
     {
-        return loaded() && ssad_create_ != nullptr && ssad_step_ != nullptr &&
-               ssad_pos_ != nullptr && ssad_free_ != nullptr;
+        return true;
     }
 
     MinMode minModeCreate(const rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
@@ -99,10 +100,42 @@ public:
     void minModeFree(MinMode sess);
     [[nodiscard]] bool hasMinMode() const noexcept
     {
-        return loaded() && mmode_create_ != nullptr && mmode_step_ != nullptr &&
-               mmode_pos_ != nullptr && mmode_free_ != nullptr &&
-               mmode_force_gate_ != nullptr;
+        return true;
     }
+
+    using Irc = RgsaddleIrc*;
+    /// rgsaddle_irc_create, rgsaddle_irc_step and rgsaddle_irc_set_direction
+    /// are in the linked library.
+    [[nodiscard]] bool hasIrc() const noexcept
+    {
+        return true;
+    }
+    /// rgsaddle_irc_create_from_surface. The Lanczos kick needs it.
+    [[nodiscard]] bool hasIrcFromSurface() const noexcept
+    {
+        return true;
+    }
+    /// rgsaddle_irc_set_lengths. Adaptive Morokuma, the separate kick
+    /// length and the mass-weighted force gate are in the linked library.
+    [[nodiscard]] bool hasIrcControls() const noexcept
+    {
+        return true;
+    }
+    int ircSetLengths(Irc session, double kick, double max_step,
+                      double min_step, int adaptive);
+    Irc ircCreate(const rgsaddle_irc_config_t* cfg, int64_t n_atoms,
+                  const double* saddle, const double* masses,
+                  const double* mode);
+    Irc ircCreateFromSurface(const rgsaddle_irc_config_t* cfg, int64_t n_atoms,
+                             const double* saddle, const double* masses,
+                             const double* seed, rgsaddle_surface_fn surface,
+                             void* user);
+    int ircStep(Irc session, rgsaddle_surface_fn surface, void* user,
+                rgsaddle_report_t* out);
+    int ircPosition(const Irc session, double* out);
+    int ircSetDirection(Irc session, int32_t direction);
+    int ircReset(Irc session);
+    void ircFree(Irc session);
 
     [[nodiscard]] const std::string& lastMessage() const noexcept
     {
@@ -113,9 +146,7 @@ public:
     /// the library.
     [[nodiscard]] bool hasPathSeeds() const noexcept
     {
-        return loaded() && idpp_fixed_path_ != nullptr &&
-               sidpp_alternating_path_ != nullptr &&
-               sidpp_alternating_inverse_path_ != nullptr;
+        return true;
     }
     /// rgsaddle_idpp_fixed_path. `mask` is NULL or one byte per atom, 1 for
     /// an atom held at the reactant coordinates. `out` holds n_images rows.
@@ -134,20 +165,19 @@ public:
 
     [[nodiscard]] bool hasKappaDimer() const noexcept
     {
-        return loaded() && kappa_force_ != nullptr;
+        return true;
     }
     int kappaDimerForce(const rgsaddle_kappa_config_t* config, int64_t dof,
                         const double* gradient, const double* mode,
                         int64_t n_excluded, const double* excluded,
                         rgsaddle_hessian_fn hessian, void* user, double* force,
                         rgsaddle_kappa_report_t* report);
-    /// rgsaddle_hessian_bofill. Optional: an older library may omit it.
+    /// rgsaddle_hessian_bofill is in the linked library.
     [[nodiscard]] bool hasHessianBofill() const noexcept
     {
-        return bofill_ != nullptr;
+        return true;
     }
-    /// Returns the runtime status, or -1 when the symbol was not loaded.
-    /// `hessian` is row-major n by n and is updated only on success.
+    /// Row-major n by n Hessian, updated only when the runtime accepts.
     int hessianBofill(int64_t n, const double* step, const double* dgradient,
                       double* hessian);
     [[nodiscard]] uint32_t abiMajor() const noexcept
@@ -158,76 +188,18 @@ public:
     {
         return minor_;
     }
+    /// 1 when the last created order-one session is Sella, 2 when it is
+    /// the index-1 Newton session. 0 before either create succeeds.
+    [[nodiscard]] int orderOneSessionKind() const noexcept
+    {
+        return order_one_kind_;
+    }
 
 private:
-    void unload() noexcept;
-    void* lib_ = nullptr;
     std::string message_;
     uint32_t major_ = 0;
     uint32_t minor_ = 0;
-
-    using stamp_fn = decltype(&rgsaddle_abi_stamp);
-    using band_create_fn = decltype(&rgsaddle_band_create);
-    using band_step_fn = decltype(&rgsaddle_band_step);
-    using band_vec_fn = decltype(&rgsaddle_band_positions);
-    using band_set_fn = decltype(&rgsaddle_band_set_positions);
-    using band_reset_fn = decltype(&rgsaddle_band_reset);
-    using band_force_gate_fn = decltype(&rgsaddle_band_set_force_gate);
-    using band_exp_precon_fn = decltype(&rgsaddle_band_set_exp_precon);
-    using band_free_fn = decltype(&rgsaddle_band_free);
-    using smin_create_fn = decltype(&rgsaddle_sella_min_create);
-    using smin_step_fn = decltype(&rgsaddle_sella_min_step);
-    using smin_pos_fn = decltype(&rgsaddle_sella_min_position);
-    using smin_free_fn = decltype(&rgsaddle_sella_min_free);
-    using ssad_create_fn = decltype(&rgsaddle_sella_saddle_create);
-    using ssad_step_fn = decltype(&rgsaddle_sella_saddle_step);
-    using ssad_pos_fn = decltype(&rgsaddle_sella_saddle_position);
-    using ssad_free_fn = decltype(&rgsaddle_sella_saddle_free);
-    using idx1_create_fn = decltype(&rgsaddle_index1_create);
-    using idx1_step_fn = decltype(&rgsaddle_index1_step);
-    using idx1_pos_fn = decltype(&rgsaddle_index1_position);
-    using idx1_free_fn = decltype(&rgsaddle_index1_free);
-    using mmode_create_fn = decltype(&rgsaddle_minmode_create);
-    using mmode_step_fn = decltype(&rgsaddle_minmode_step);
-    using mmode_pos_fn = decltype(&rgsaddle_minmode_position);
-    using mmode_free_fn = decltype(&rgsaddle_minmode_free);
-    using mmode_force_gate_fn = decltype(&rgsaddle_minmode_set_force_gate);
-    using kappa_force_fn = decltype(&rgsaddle_kappa_dimer_force);
-    using idpp_fixed_path_fn = decltype(&rgsaddle_idpp_fixed_path);
-    using sidpp_alternating_path_fn =
-        decltype(&rgsaddle_sidpp_alternating_path);
-    using bofill_fn = decltype(&rgsaddle_hessian_bofill);
-
-    band_create_fn band_create_ = nullptr;
-    band_step_fn band_step_ = nullptr;
-    band_vec_fn band_pos_ = nullptr;
-    band_set_fn band_set_ = nullptr;
-    band_reset_fn band_reset_ = nullptr;
-    band_force_gate_fn band_force_gate_ = nullptr;
-    band_exp_precon_fn band_exp_precon_ = nullptr;
-    band_free_fn band_free_ = nullptr;
-    smin_create_fn smin_create_ = nullptr;
-    smin_step_fn smin_step_ = nullptr;
-    smin_pos_fn smin_pos_ = nullptr;
-    smin_free_fn smin_free_ = nullptr;
-    ssad_create_fn ssad_create_ = nullptr;
-    ssad_step_fn ssad_step_ = nullptr;
-    ssad_pos_fn ssad_pos_ = nullptr;
-    ssad_free_fn ssad_free_ = nullptr;
-    idx1_create_fn idx1_create_ = nullptr;
-    idx1_step_fn idx1_step_ = nullptr;
-    idx1_pos_fn idx1_pos_ = nullptr;
-    idx1_free_fn idx1_free_ = nullptr;
-    mmode_create_fn mmode_create_ = nullptr;
-    mmode_step_fn mmode_step_ = nullptr;
-    mmode_pos_fn mmode_pos_ = nullptr;
-    mmode_free_fn mmode_free_ = nullptr;
-    mmode_force_gate_fn mmode_force_gate_ = nullptr;
-    kappa_force_fn kappa_force_ = nullptr;
-    idpp_fixed_path_fn idpp_fixed_path_ = nullptr;
-    sidpp_alternating_path_fn sidpp_alternating_path_ = nullptr;
-    sidpp_alternating_path_fn sidpp_alternating_inverse_path_ = nullptr;
-    bofill_fn bofill_ = nullptr;
+    int order_one_kind_ = 0;
 };
 
 /// ActiveGP as dest PointSurface. user is ActiveGpRgsaddleUser*.
@@ -248,13 +220,6 @@ struct GprRgsaddleUser {
 
 rgsaddle_status_t gprRgsaddleSurface(void* user,
                                      rgsaddle_surface_request_t* req);
-
-/// @brief Absolute librgsaddle paths the Bofill search would dlopen.
-/// `loaded_image` is a dladdr name and `executable` is the process image.
-/// Either may be relative. A directory that cannot be made absolute is
-/// omitted, and a relative path is not tried.
-std::vector<std::string> bofillOriginCandidates(const std::string& loaded_image,
-                                                const std::string& executable);
 
 }  // namespace neb
 }  // namespace gpr

@@ -46,6 +46,32 @@ nanobind_dep = declare_dependency(
     dependencies: py.dependency(),
 )
 
+# A prefix install puts _core in platlib/gpr_optim and the shared libraries
+# in libdir. The project link arguments are the path from bindir to libdir,
+# which does not reach libdir from that package directory. install_rpath is
+# $ORIGIN (@loader_path on macOS) plus the relative path between those two
+# directories, both taken against prefix. A wheel keeps gpr_wheel_rpath.
+_core_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+if gpr_wheel_libs
+    gpr_core_install_rpath = gpr_wheel_rpath
+else
+    _py_core = py.get_install_dir() / 'gpr_optim'
+    _py_abs = fs.is_absolute(_py_core) ? _py_core : get_option('prefix') / _py_core
+    _lib_opt = get_option('libdir')
+    _lib_abs = fs.is_absolute(_lib_opt) ? _lib_opt : get_option('prefix') / _lib_opt
+    _rel_lib = fs.relative_to(_lib_abs, _py_abs)
+    if fs.is_absolute(_rel_lib)
+        error(
+            'libdir is not a relative path from the installed gpr_optim package',
+        )
+    endif
+    if _rel_lib == '.' or _rel_lib == ''
+        gpr_core_install_rpath = _core_origin
+    else
+        gpr_core_install_rpath = _core_origin + ':' + (_core_origin / _rel_lib)
+    endif
+endif
+
 gpr_py_core = py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
@@ -57,8 +83,9 @@ gpr_py_core = py.extension_module(
     # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).
     # The wheel ships the build-tree binary, so the origin must be in the
     # build RPATH; the build tree itself resolves through $ORIGIN/..
+    # The prefix install_rpath above does not include the build directory.
     build_rpath: gpr_wheel_origin,
-    install_rpath: gpr_wheel_rpath,
+    install_rpath: gpr_core_install_rpath,
     # No limited_api: nanobind 2.10's vectorcall macros need
     # PY_VECTORCALL_ARGUMENTS_OFFSET which is only in the full C API,
     # not the stable limited ABI <3.12. Build per-interpreter ABI.

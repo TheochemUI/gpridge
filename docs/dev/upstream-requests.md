@@ -120,8 +120,15 @@ solver's gamma, not the caller's.
 
 ## rgsaddle
 
-No missing entry point for the engines that already load
-`librgsaddle`.
+The IRC controls MorokumaExtended needs are not in the pinned revision
+`e75745f`. `subprojects/packagefiles/rgsaddle/irc-controls.patch` carries
+them: an adaptive Morokuma length, a kick length separate from `dx`,
+`RGSADDLE_FORCE_MW_L2`, and `dr` / `krylov_dim` / `eigen_kind` on
+`rgsaddle_irc_create_from_surface`. `rgsaddle_irc_set_lengths` is linked
+with the other IRC entry points. A missing symbol fails at process start.
+The launch mode is still the lowest mode. The Morokuma 8 dx reversal
+keeps a restored geometry only when that force is inside the tolerance;
+otherwise the predictor-corrector continues.
 
 ## rgpot
 
