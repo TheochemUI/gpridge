@@ -1487,6 +1487,7 @@ rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
     error('rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.')
 endif
+rgmin_link_dep = []
 if rgmin_dep.found()
         # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
         # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
@@ -1541,7 +1542,14 @@ if rgmin_dep.found()
             )
         endif
         gpr_optim_args += ['-DUSE_RGMIN']
-        gpr_optim_deps += rgmin_dep
+        # Headers and -DUSE_RGMIN stay on every target. The static
+        # archive is linked into libgpr_optim, which exports rgmin_*.
+        rgmin_link_dep = [rgmin_dep]
+        gpr_optim_deps += rgmin_dep.partial_dependency(
+            includes: true,
+            compile_args: true,
+        )
+        gpr_optim_deps += dependency('threads')
         # bfgs_hessian_update is not in the pinned C header. The guard
         # turns the call on only after a pin exports it. An internal
         # dependency cannot be passed to has_header_symbol.
@@ -2605,7 +2613,7 @@ gpr_optim_sources += gpr_sbom_digest_h
 libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
-    dependencies: gpr_optim_deps,
+    dependencies: gpr_optim_deps + rgmin_link_dep,
     cpp_args: gpr_optim_args,
     cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,
