@@ -6,7 +6,6 @@
 #define GPR_OPTIMIZATION_ENDPOINT_CONNECTIVITY_H_
 
 #include <Eigen/Dense>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -118,9 +117,11 @@ struct EndpointConnectivityReport {
     double forward_product = std::numeric_limits<double>::quiet_NaN();
     double reverse_reactant = std::numeric_limits<double>::quiet_NaN();
     double reverse_product = std::numeric_limits<double>::quiet_NaN();
-    double deposited_forward_reactant = std::numeric_limits<double>::quiet_NaN();
+    double deposited_forward_reactant =
+        std::numeric_limits<double>::quiet_NaN();
     double deposited_forward_product = std::numeric_limits<double>::quiet_NaN();
-    double deposited_reverse_reactant = std::numeric_limits<double>::quiet_NaN();
+    double deposited_reverse_reactant =
+        std::numeric_limits<double>::quiet_NaN();
     double deposited_reverse_product = std::numeric_limits<double>::quiet_NaN();
     double forward_force = std::numeric_limits<double>::quiet_NaN();
     double reverse_force = std::numeric_limits<double>::quiet_NaN();
@@ -204,18 +205,30 @@ inline const char* endpointConnectivityLabel(
 inline double atomicMassAmu(int atomic_number) noexcept
 {
     switch (atomic_number) {
-        case 1: return 1.008;
-        case 6: return 12.011;
-        case 7: return 14.007;
-        case 8: return 15.999;
-        case 9: return 18.998;
-        case 12: return 24.305;
-        case 14: return 28.085;
-        case 15: return 30.974;
-        case 16: return 32.06;
-        case 17: return 35.45;
-        case 35: return 79.904;
-        default: return 1.0;
+        case 1:
+            return 1.008;
+        case 6:
+            return 12.011;
+        case 7:
+            return 14.007;
+        case 8:
+            return 15.999;
+        case 9:
+            return 18.998;
+        case 12:
+            return 24.305;
+        case 14:
+            return 28.085;
+        case 15:
+            return 30.974;
+        case 16:
+            return 32.06;
+        case 17:
+            return 35.45;
+        case 35:
+            return 79.904;
+        default:
+            return 1.0;
     }
 }
 
@@ -224,17 +237,28 @@ inline double atomicMassAmu(int atomic_number) noexcept
 inline double corderoRadius(int atomic_number) noexcept
 {
     switch (atomic_number) {
-        case 1: return 0.31;
-        case 6: return 0.76;
-        case 7: return 0.71;
-        case 8: return 0.66;
-        case 9: return 0.57;
-        case 14: return 1.11;
-        case 15: return 1.07;
-        case 16: return 1.05;
-        case 17: return 1.02;
-        case 35: return 1.20;
-        default: return 0.0;
+        case 1:
+            return 0.31;
+        case 6:
+            return 0.76;
+        case 7:
+            return 0.71;
+        case 8:
+            return 0.66;
+        case 9:
+            return 0.57;
+        case 14:
+            return 1.11;
+        case 15:
+            return 1.07;
+        case 16:
+            return 1.05;
+        case 17:
+            return 1.02;
+        case 35:
+            return 1.20;
+        default:
+            return 0.0;
     }
 }
 
@@ -247,7 +271,8 @@ inline std::string bondGraph(const Eigen::VectorXd& positions,
     const int n = static_cast<int>(atomic_numbers.size());
     if (positions.size() != 3 * n) return {};
     for (int i = 0; i < n; ++i) {
-        const double ri = corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
+        const double ri =
+            corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
         if (!(ri > 0.0)) continue;
         for (int j = i + 1; j < n; ++j) {
             const double rj =
@@ -296,7 +321,8 @@ inline double labelledRmsd(const Eigen::VectorXd& reference,
         aux::kabschAlignProductToReactant(reference, mobile);
     if (aligned.size() != n || !aligned.allFinite())
         return std::numeric_limits<double>::quiet_NaN();
-    return (aligned - reference).norm() / std::sqrt(static_cast<double>(n_atoms));
+    return (aligned - reference).norm() /
+           std::sqrt(static_cast<double>(n_atoms));
 }
 
 /// RMSD after a rigid alignment and a re-pairing that only exchanges
@@ -341,10 +367,9 @@ inline double permutationAwareRmsd(const Eigen::VectorXd& reference,
         double diameter2 = 0.0;
         for (int i = 0; i < n_atoms; ++i)
             for (int j = 0; j < n_atoms; ++j)
-                diameter2 = std::max(
-                    diameter2,
-                    (reference.segment<3>(3 * i) - from.segment<3>(3 * j))
-                        .squaredNorm());
+                diameter2 = std::max(diameter2, (reference.segment<3>(3 * i) -
+                                                 from.segment<3>(3 * j))
+                                                    .squaredNorm());
         const double blocked =
             diameter2 * static_cast<double>(n_atoms) + diameter2;
         Eigen::MatrixXd cost(n_atoms, n_atoms);
@@ -461,8 +486,9 @@ inline std::string formatEndpointConnectivity(
     if (report.saddle_index_measured) {
         line << " saddle_curvature=" << report.saddle_curvature;
     } else {
-        line << " directional_curvature=" << report.directional_curvature
-             << "\nSaddle index: descent direction verified; index not measured";
+        line
+            << " directional_curvature=" << report.directional_curvature
+            << "\nSaddle index: descent direction verified; index not measured";
     }
     line << "\n  forward_reactant_A=" << report.forward_reactant
          << " forward_product_A=" << report.forward_product
@@ -486,8 +512,7 @@ inline std::string formatEndpointConnectivity(
          << " reactant_energy=" << report.reactant_energy
          << " product_energy=" << report.product_energy
          << " forward_energy=" << report.forward_energy
-         << " reverse_energy=" << report.reverse_energy
-         << " ball="
+         << " reverse_energy=" << report.reverse_energy << " ball="
          << (report.unresolved ? "unresolved"
                                : (!report.ball_applicable
                                       ? "na"
@@ -567,10 +592,10 @@ inline bool cartesianHessianColumns(
         directions.cols() < dof
             ? Eigen::MatrixXd(directions.transpose() * full * directions)
             : full;
-    resolution = antisym.size() == 0
-                     ? 0.0
-                     : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym)
-                           .singularValues()(0);
+    resolution =
+        antisym.size() == 0
+            ? 0.0
+            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
     if (raw_columns != nullptr) *raw_columns = raw;
     columns = 0.5 * (raw + raw.transpose());
     return columns.allFinite() && std::isfinite(resolution);
@@ -580,7 +605,8 @@ inline Eigen::MatrixXd cartesianRigidMotions(const Eigen::VectorXd& positions)
 {
     const Eigen::Index n = positions.size() / 3;
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
-    for (Eigen::Index i = 0; i < n; ++i) centre += positions.segment<3>(3 * i);
+    for (Eigen::Index i = 0; i < n; ++i)
+        centre += positions.segment<3>(3 * i);
     centre /= static_cast<double>(n);
     Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(positions.size(), 6);
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -631,15 +657,17 @@ struct EndpointSpectrum {
     Eigen::MatrixXd stiff;
 };
 
-inline EndpointSpectrum spectrumOfColumns(
-    const Eigen::MatrixXd& hessian, double resolution,
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
-    double stiff_floor)
+inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
+                                          double resolution,
+                                          const Eigen::VectorXd& positions,
+                                          const Eigen::VectorXd& masses,
+                                          double stiff_floor)
 {
     EndpointSpectrum out;
     out.resolution = resolution;
-    if (hessian.rows() != positions.size() || hessian.cols() != positions.size() ||
-        !hessian.allFinite() || !std::isfinite(resolution))
+    if (hessian.rows() != positions.size() ||
+        hessian.cols() != positions.size() || !hessian.allFinite() ||
+        !std::isfinite(resolution))
         return out;
     const Eigen::Index dof = positions.size();
     Eigen::VectorXd inv_root(dof);
@@ -647,7 +675,8 @@ inline EndpointSpectrum spectrumOfColumns(
         inv_root(k) = 1.0 / std::sqrt(masses(k / 3));
     const Eigen::MatrixXd weighted =
         hessian.cwiseProduct(inv_root * inv_root.transpose());
-    const Eigen::MatrixXd vibrational = vibrationalComplement(positions, masses);
+    const Eigen::MatrixXd vibrational =
+        vibrationalComplement(positions, masses);
     if (vibrational.cols() == 0) return out;
     const Eigen::MatrixXd reduced =
         vibrational.transpose() * weighted * vibrational;
@@ -865,7 +894,8 @@ EndpointSpectrum probeVibrationalMinimum(
                 actions.leftCols(columns) * coordinate -
                 theta * (directions.leftCols(columns) * coordinate);
             // Full residual, before the part inside the Krylov subspace is
-            // removed. That norm bounds the distance from theta to the spectrum.
+            // removed. That norm bounds the distance from theta to the
+            // spectrum.
             const double residual_norm = residual.norm();
             if (columns >= 2 && std::isfinite(theta) &&
                 std::isfinite(residual_norm) && std::isfinite(resolution)) {
@@ -1022,7 +1052,8 @@ inline double endpointMatchBall(double tolerance, double lambda_min,
 /// the labelled separation exceeds both radii. A smaller separation
 /// is one minimum counted twice: the field is ball=na, and the
 /// radius used for a resolved pair is unchanged.
-inline bool labelledEndpointsResolve(double separation, double harmonic_reactant,
+inline bool labelledEndpointsResolve(double separation,
+                                     double harmonic_reactant,
                                      double harmonic_product) noexcept
 {
     if (!(separation > 0.0) || !std::isfinite(separation)) return false;
@@ -1075,8 +1106,8 @@ struct OracleMemory {
     struct KeyHash {
         std::size_t operator()(const Key& key) const noexcept
         {
-            const auto* bytes = reinterpret_cast<const unsigned char*>(
-                key.position.data());
+            const auto* bytes =
+                reinterpret_cast<const unsigned char*>(key.position.data());
             const std::size_t n =
                 sizeof(double) * static_cast<std::size_t>(key.position.size());
             std::size_t hash = 14695981039346656037ull;
@@ -1198,8 +1229,10 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
     double energy = 0.0;
     Eigen::VectorXd gradient(state.n);
     if (!state.oracle(x, energy, gradient)) {
-        if (state.stopped) out.stopped = true;
-        else state.failed = true;
+        if (state.stopped)
+            out.stopped = true;
+        else
+            state.failed = true;
         rgmin_tensor_free(tensor);
         rgmin_solver_free(solver);
         return out;
@@ -1208,7 +1241,8 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
     state.last_x = x;
     state.last_energy = energy;
     state.last_gradient = gradient;
-    out.max_force = gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    out.max_force =
+        gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
     for (int step = 0; step < max_steps && !state.failed; ++step) {
         if (stop != nullptr && (*stop)()) {
             out.stopped = true;
@@ -1286,7 +1320,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     state.n = dof;
     endpoint_detail::OracleMemory memory;
     if (known != nullptr) {
-        for (const KnownOracleRow& row : *known)
+        for (const KnownOracleRow& row: *known)
             memory.add(row.position, row.energy, row.gradient);
     }
     int* call_bucket = &report.calls_deposit;
@@ -1357,21 +1391,20 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // bound is the distance the walk can be asked to travel, in the steps
     // that measured the curvature.
     const int vibrational = std::max(1, static_cast<int>(dof) - 6);
-    const int max_steps = std::max(
-        vibrational + vibrational,
-        static_cast<int>(std::ceil(std::max(reach, hessian_step) /
-                                   hessian_step)));
+    const int max_steps =
+        std::max(vibrational + vibrational,
+                 static_cast<int>(
+                     std::ceil(std::max(reach, hessian_step) / hessian_step)));
 
-    const bool cache_hit =
-        cache != nullptr && cache->ready &&
-        cache->tolerance == force_tolerance &&
-        cache->atomic_numbers == atomic_numbers &&
-        cache->deposited_reactant.size() == dof &&
-        cache->deposited_product.size() == dof &&
-        cache->deposited_reactant == reactant &&
-        cache->deposited_product == product &&
-        cache->relaxed_reactant.size() == dof &&
-        cache->relaxed_product.size() == dof;
+    const bool cache_hit = cache != nullptr && cache->ready &&
+                           cache->tolerance == force_tolerance &&
+                           cache->atomic_numbers == atomic_numbers &&
+                           cache->deposited_reactant.size() == dof &&
+                           cache->deposited_product.size() == dof &&
+                           cache->deposited_reactant == reactant &&
+                           cache->deposited_product == product &&
+                           cache->relaxed_reactant.size() == dof &&
+                           cache->relaxed_product.size() == dof;
 
     Eigen::VectorXd relaxed_reactant;
     Eigen::VectorXd relaxed_product;
@@ -1387,12 +1420,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // saddle walk finds. Leave each resolved negative mode before
         // the match.
         const auto settle = [&](const Eigen::VectorXd& start) {
-            endpoint_detail::RelaxedPoint point = endpoint_detail::relaxWithLbfgs(
-                state, start, force_tolerance, max_steps, hessian_step,
-                std::max(reach, hessian_step), vibrational, stop);
+            endpoint_detail::RelaxedPoint point =
+                endpoint_detail::relaxWithLbfgs(
+                    state, start, force_tolerance, max_steps, hessian_step,
+                    std::max(reach, hessian_step), vibrational, stop);
             EndpointSpectrum spec;
-            for (int pass = 0; pass < vibrational && point.converged &&
-                               !state.failed;
+            for (int pass = 0;
+                 pass < vibrational && point.converged && !state.failed;
                  ++pass) {
                 call_bucket = &report.calls_endpoint_check;
                 spec = minimum_at(point.position);
@@ -1413,25 +1447,29 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 const Eigen::VectorXd minus = point.position - kick;
                 if (!state.oracle(plus, energy_plus, gradient) ||
                     !state.oracle(minus, energy_minus, gradient)) {
-                    if (state.stopped) point.stopped = true;
-                    else state.failed = true;
+                    if (state.stopped)
+                        point.stopped = true;
+                    else
+                        state.failed = true;
                     break;
                 }
                 const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
                 Eigen::VectorXd walked = point.position + sign * kick;
-                double energy = energy_plus < energy_minus ? energy_plus
-                                                           : energy_minus;
+                double energy =
+                    energy_plus < energy_minus ? energy_plus : energy_minus;
                 const int push_cap = std::max(
-                    1, static_cast<int>(std::ceil(
-                           std::max(reach, kick.norm()) /
-                           std::max(kick.norm(), hessian_step))));
+                    1, static_cast<int>(
+                           std::ceil(std::max(reach, kick.norm()) /
+                                     std::max(kick.norm(), hessian_step))));
                 for (int pushed = 1; pushed < push_cap && !state.failed;
                      ++pushed) {
                     const Eigen::VectorXd trial = walked + sign * kick;
                     double trial_energy = 0.0;
                     if (!state.oracle(trial, trial_energy, gradient)) {
-                        if (state.stopped) point.stopped = true;
-                        else state.failed = true;
+                        if (state.stopped)
+                            point.stopped = true;
+                        else
+                            state.failed = true;
                         break;
                     }
                     if (!(trial_energy < energy)) break;
@@ -1507,12 +1545,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
         labelledRmsd(relaxed_reactant, relaxed_product, atomic_numbers);
     const double half_separation =
         report.separation > 0.0 ? 0.5 * report.separation : 0.0;
-    const double harmonic_reactant = endpointMatchBall(
-        force_tolerance, report.lambda_reactant,
-        std::numeric_limits<double>::infinity());
-    const double harmonic_product = endpointMatchBall(
-        force_tolerance, report.lambda_product,
-        std::numeric_limits<double>::infinity());
+    const double harmonic_reactant =
+        endpointMatchBall(force_tolerance, report.lambda_reactant,
+                          std::numeric_limits<double>::infinity());
+    const double harmonic_product =
+        endpointMatchBall(force_tolerance, report.lambda_product,
+                          std::numeric_limits<double>::infinity());
     report.ball_applicable = labelledEndpointsResolve(
         report.separation, harmonic_reactant, harmonic_product);
     report.reactant_ball = endpointMatchBall(
@@ -1569,8 +1607,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     bool model_mode = false;
     Eigen::MatrixXd measured_columns;
     if (!stencil_held && model_hessian != nullptr) {
-        saddle_spectrum = spectrumOfModelHessian(*model_hessian, saddle, masses,
-                                                 stiff_floor);
+        saddle_spectrum =
+            spectrumOfModelHessian(*model_hessian, saddle, masses, stiff_floor);
         model_mode = saddle_spectrum.ok &&
                      saddle_spectrum.curvature < -saddle_spectrum.resolution;
     }
@@ -1581,8 +1619,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         if (saddle_spectrum.ok) note_measured_index(measured_columns);
     }
     call_bucket = &report.calls_descent;
-    if (saddle_spectrum.ok)
-        report.saddle_curvature = saddle_spectrum.curvature;
+    if (saddle_spectrum.ok) report.saddle_curvature = saddle_spectrum.curvature;
     // A negative eigenvalue inside the stencil resolution is not an
     // imaginary mode. Rigid translation and rotation are removed before
     // the step: a mass-weighted mode can still carry them in Cartesian,
@@ -1708,8 +1745,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     }
     report.saddle_positions = saddle;
     report.mode = mode;
-    double alpha =
-        force_tolerance / std::abs(saddle_spectrum.curvature);
+    double alpha = force_tolerance / std::abs(saddle_spectrum.curvature);
     if (half_separation > 0.0) {
         const double kick_rmsd =
             (alpha * mode).norm() / std::sqrt(static_cast<double>(n_atoms));
@@ -1723,13 +1759,15 @@ EndpointConnectivityReport reportEndpointConnectivity(
         double energy = 0.0;
         Eigen::VectorXd gradient(dof);
         if (!state.oracle(out.position, energy, gradient)) {
-            if (state.stopped) out.stopped = true;
-            else state.failed = true;
+            if (state.stopped)
+                out.stopped = true;
+            else
+                state.failed = true;
             return out;
         }
         out.energy = energy;
-        out.max_force = gpr::forceNorm(
-            gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+        out.max_force =
+            gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
         // λ_max is the stiffest vibrational mode. The descent direction
         // is -g_i/m_i with the saddle modes stiffer than
         // tolerance/stencil removed, and the length is the Newton step
@@ -1766,20 +1804,23 @@ EndpointConnectivityReport reportEndpointConnectivity(
             direction.normalize();
             const double slope = -gradient.dot(direction);
             if (!(slope > 0.0)) break;
-            double step_length = carried_step > 0.0 ? carried_step : hessian_step;
+            double step_length =
+                carried_step > 0.0 ? carried_step : hessian_step;
             if (reach > 0.0) step_length = std::min(step_length, reach);
             bool accepted = false;
             bool extended = false;
-            for (int trial_index = 0; trial_index < vibrational &&
-                                       step_length > 0.0;
+            for (int trial_index = 0;
+                 trial_index < vibrational && step_length > 0.0;
                  ++trial_index) {
                 const Eigen::VectorXd trial =
                     out.position + step_length * direction;
                 double trial_energy = 0.0;
                 Eigen::VectorXd trial_gradient(dof);
                 if (!state.oracle(trial, trial_energy, trial_gradient)) {
-                    if (state.stopped) out.stopped = true;
-                    else state.failed = true;
+                    if (state.stopped)
+                        out.stopped = true;
+                    else
+                        state.failed = true;
                     break;
                 }
                 const double curvature =
@@ -1829,13 +1870,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // rgmin's L-BFGS, then leave a negative mode the force test
         // would have kept.
         if (!out.stopped) {
-        const int descended = out.steps;
-        call_bucket = &report.calls_polish;
-        out = endpoint_detail::relaxWithLbfgs(
-            state, out.position, force_tolerance, max_steps, carried_step,
-            std::max(reach, carried_step), vibrational, stop);
-        out.steps += descended;
-        if (stop != nullptr && (*stop)()) out.stopped = true;
+            const int descended = out.steps;
+            call_bucket = &report.calls_polish;
+            out = endpoint_detail::relaxWithLbfgs(
+                state, out.position, force_tolerance, max_steps, carried_step,
+                std::max(reach, carried_step), vibrational, stop);
+            out.steps += descended;
+            if (stop != nullptr && (*stop)()) out.stopped = true;
         }
         call_bucket = &report.calls_end_check;
         // The L-BFGS geometry is the end. A negative mode is stepped off
@@ -1863,8 +1904,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
                               probe) ||
                 !state.oracle(out.position - leave * direction, energy_minus,
                               probe)) {
-                if (state.stopped) out.stopped = true;
-                else state.failed = true;
+                if (state.stopped)
+                    out.stopped = true;
+                else
+                    state.failed = true;
                 break;
             }
             const double side = energy_plus < energy_minus ? 1.0 : -1.0;
@@ -1877,8 +1920,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             spec = EndpointSpectrum{};
         }
         if (!spec.ok && !state.failed) spec = minimum_at(out.position);
-        out.negative_remains =
-            spec.ok && spec.lowest < -spec.resolution;
+        out.negative_remains = spec.ok && spec.lowest < -spec.resolution;
         return out;
     };
 
@@ -1889,8 +1931,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const auto reverse = irc(-1.0);
     report.reverse_calls = state.calls - reverse_before;
     report.calls = state.calls;
-    report.unresolved =
-        forward.stopped || reverse.stopped || state.stopped;
+    report.unresolved = forward.stopped || reverse.stopped || state.stopped;
     if (state.failed || !forward.position.allFinite() ||
         !reverse.position.allFinite() || forward.position.size() != dof ||
         reverse.position.size() != dof) {
@@ -1907,14 +1948,14 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.forward_energy = forward.energy;
     report.reverse_energy = reverse.energy;
     const auto match_started = std::chrono::steady_clock::now();
-    report.forward_reactant = labelledRmsd(
-        relaxed_reactant, forward.position, atomic_numbers);
-    report.forward_product = labelledRmsd(
-        relaxed_product, forward.position, atomic_numbers);
-    report.reverse_reactant = labelledRmsd(
-        relaxed_reactant, reverse.position, atomic_numbers);
-    report.reverse_product = labelledRmsd(
-        relaxed_product, reverse.position, atomic_numbers);
+    report.forward_reactant =
+        labelledRmsd(relaxed_reactant, forward.position, atomic_numbers);
+    report.forward_product =
+        labelledRmsd(relaxed_product, forward.position, atomic_numbers);
+    report.reverse_reactant =
+        labelledRmsd(relaxed_reactant, reverse.position, atomic_numbers);
+    report.reverse_product =
+        labelledRmsd(relaxed_product, reverse.position, atomic_numbers);
     report.deposited_forward_reactant =
         permutationAwareRmsd(reactant, forward.position, atomic_numbers);
     report.deposited_forward_product =
@@ -1957,25 +1998,25 @@ EndpointConnectivityReport reportEndpointConnectivity(
             forward_reactant_graph != reverse_reactant_graph;
     }
     const auto matched = [&](const EndpointConnectivityReport& current) {
-        const bool forward_reactant = insideEndpointBall(
-            current.forward_reactant, current.forward_product,
-            current.reactant_ball);
-        const bool forward_product = insideEndpointBall(
-            current.forward_product, current.forward_reactant,
-            current.product_ball);
-        const bool reverse_reactant = insideEndpointBall(
-            current.reverse_reactant, current.reverse_product,
-            current.reactant_ball);
-        const bool reverse_product = insideEndpointBall(
-            current.reverse_product, current.reverse_reactant,
-            current.product_ball);
+        const bool forward_reactant =
+            insideEndpointBall(current.forward_reactant,
+                               current.forward_product, current.reactant_ball);
+        const bool forward_product =
+            insideEndpointBall(current.forward_product,
+                               current.forward_reactant, current.product_ball);
+        const bool reverse_reactant =
+            insideEndpointBall(current.reverse_reactant,
+                               current.reverse_product, current.reactant_ball);
+        const bool reverse_product =
+            insideEndpointBall(current.reverse_product,
+                               current.reverse_reactant, current.product_ball);
         const bool forward_one = forward_reactant != forward_product;
         const bool reverse_one = reverse_reactant != reverse_product;
         return forward_one && reverse_one &&
                forward_reactant != reverse_reactant;
     };
-    report.ball_matched = !report.unresolved && report.ball_applicable &&
-                          matched(report);
+    report.ball_matched =
+        !report.unresolved && report.ball_applicable && matched(report);
     // A conformer is another minimum of the same bond graph. The
     // half-separation ball rejects it. When the graphs differ, the
     // end is the endpoint's if it is a minimum and carries that graph.
@@ -1987,8 +2028,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.connected = !report.unresolved && !report.ambiguous &&
                            report.ball_matched && minima;
     } else {
-        report.connected = !report.unresolved && !report.ambiguous &&
-                           minima && report.graph_connected;
+        report.connected = !report.unresolved && !report.ambiguous && minima &&
+                           report.graph_connected;
     }
     call_bucket = &report.calls_energy;
     const auto energy_of = [&](const Eigen::VectorXd& position) {
@@ -2011,7 +2052,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.reverse_energy = energy_of(reverse.position);
     report.calls = state.calls;
     return report;
-
 }
 
 /// Exact record of the saddle, the mode, and both walk ends. Hex
@@ -2036,7 +2076,8 @@ inline bool writeIrcCertificate(const std::string& path,
     out << "irc-certificate 1\n";
     out << "n_atoms " << atomic_numbers.size() << "\n";
     out << "atomic_numbers";
-    for (const int z: atomic_numbers) out << ' ' << z;
+    for (const int z: atomic_numbers)
+        out << ' ' << z;
     out << "\nkick " << report.kick << "\n";
     out << "forward_energy " << report.forward_energy << "\n";
     out << "forward_force " << report.forward_force << "\n";
@@ -2050,7 +2091,8 @@ inline bool writeIrcCertificate(const std::string& path,
     out << "product_energy " << report.product_energy << "\n";
     const auto row = [&](const char* name, const Eigen::VectorXd& values) {
         out << name;
-        for (Eigen::Index i = 0; i < values.size(); ++i) out << ' ' << values(i);
+        for (Eigen::Index i = 0; i < values.size(); ++i)
+            out << ' ' << values(i);
         out << '\n';
     };
     row("saddle", report.saddle_positions);
@@ -2081,7 +2123,8 @@ struct IrcCertificateRecord {
     Eigen::VectorXd reverse;
 };
 
-inline bool readIrcCertificate(const std::string& path, IrcCertificateRecord& record)
+inline bool readIrcCertificate(const std::string& path,
+                               IrcCertificateRecord& record)
 {
     std::ifstream in(path);
     if (!in) return false;
@@ -2126,7 +2169,8 @@ inline bool readIrcCertificate(const std::string& path, IrcCertificateRecord& re
         return true;
     };
     return vector("saddle", record.saddle) && vector("mode", record.mode) &&
-           vector("forward", record.forward) && vector("reverse", record.reverse);
+           vector("forward", record.forward) &&
+           vector("reverse", record.reverse);
 }
 
 }  // namespace gpr::optim
