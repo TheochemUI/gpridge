@@ -1742,7 +1742,16 @@ void GaussianProcessRegression::setHyperparameters(
                 std::sort(ad.begin(), ad.end());
                 const double mad = med(ad);
                 const double robust_var = (1.4826 * mad) * (1.4826 * mad);
-                if (std::isfinite(robust_var) && robust_var > 0.0) {
+                // When more than half the energies tie, as the two
+                // symmetry-equivalent endpoints of a three-row band do, the
+                // MAD is their round-off. A robust spread inside the
+                // likelihood noise does not resolve the signal, so the plain
+                // variance anchors it.
+                const double noise_variance =
+                    std::isfinite(physical_likelihood_variance)
+                        ? std::max(physical_likelihood_variance, 0.0)
+                        : 0.0;
+                if (std::isfinite(robust_var) && robust_var > noise_variance) {
                     signal_var = robust_var;
                 } else {
                     double e_mean = 0.0;
