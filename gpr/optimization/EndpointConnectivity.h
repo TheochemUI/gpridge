@@ -303,7 +303,7 @@ inline Eigen::VectorXd massesFromAtomicNumbers(const std::vector<int>& numbers)
     return masses;
 }
 
-/// Kabsch RMSD in the file's atom order. Rigid motion is removed and
+/// Rigidly aligned RMSD in the file's atom order. Rigid motion is removed and
 /// atoms are not re-paired. The bond graph is indexed the same way, so
 /// a label swap that keeps the permutation-aware distance at zero stays
 /// a real separation here.
@@ -313,16 +313,9 @@ inline double labelledRmsd(const Eigen::VectorXd& reference,
 {
     const Eigen::Index n = reference.size();
     const int n_atoms = static_cast<int>(atomic_numbers.size());
-    if (n == 0 || n != mobile.size() || n % 3 != 0 ||
-        n_atoms * 3 != static_cast<int>(n) || !reference.allFinite() ||
-        !mobile.allFinite())
+    if (n_atoms * 3 != static_cast<int>(n))
         return std::numeric_limits<double>::quiet_NaN();
-    const Eigen::VectorXd aligned =
-        aux::kabschAlignProductToReactant(reference, mobile);
-    if (aligned.size() != n || !aligned.allFinite())
-        return std::numeric_limits<double>::quiet_NaN();
-    return (aligned - reference).norm() /
-           std::sqrt(static_cast<double>(n_atoms));
+    return aux::rigidAlignedRmsd(reference, mobile);
 }
 
 /// RMSD after a rigid alignment and a re-pairing that only exchanges

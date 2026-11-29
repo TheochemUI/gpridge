@@ -8,11 +8,13 @@
 
 #include "DistanceTest.h"
 
+#include <cmath>
 #include <limits>
 #include <set>
 #include <vector>
 
 #include "data_types/EigenHelpers.h"
+#include "gpr/auxiliary/IRAAlign.h"
 
 #ifdef USE_HIGHS
 #include "Highs.h"
@@ -553,6 +555,99 @@ TEST_F(DistanceTest, RmsdKnownValue)
 
     double rmsd = calculate_aligned_rmsd(x1, x2);
     EXPECT_NEAR(rmsd, expected_rmsd, 1e-9);
+}
+
+namespace {
+
+// Seven atoms with no symmetry, so the optimal rotation is unique.
+Eigen::VectorXd asymmetricCluster()
+{
+    Eigen::VectorXd x(21);
+    x << 0.0, 0.0, 0.0, 1.41, 0.12, -0.33, -0.57, 1.28, 0.44, 0.83, -0.91, 1.17,
+        2.36, 0.88, 0.25, -1.62, -0.49, -0.71, 0.21, 2.43, -1.05;
+    return x;
+}
+
+Eigen::VectorXd rigidlyMoved(const Eigen::VectorXd& x,
+                             const Eigen::Matrix3d& rotation,
+                             const Eigen::Vector3d& shift)
+{
+    Eigen::VectorXd y(x.size());
+    for (Eigen::Index i = 0; i < x.size() / 3; ++i)
+        y.segment<3>(3 * i) = rotation * x.segment<3>(3 * i) + shift;
+    return y;
+}
+
+// Kabsch RMSD computed independently of the library: centre both clouds,
+// take the SVD of the covariance and guard against a reflection.
+double svdRmsd(const Eigen::VectorXd& reference, const Eigen::VectorXd& mobile)
+{
+    const Eigen::Index atoms = reference.size() / 3;
+    const Eigen::Map<const Eigen::Matrix3Xd> r(reference.data(), 3, atoms);
+    const Eigen::Map<const Eigen::Matrix3Xd> m(mobile.data(), 3, atoms);
+    const Eigen::Matrix3Xd rc = r.colwise() - r.rowwise().mean();
+    const Eigen::Matrix3Xd mc = m.colwise() - m.rowwise().mean();
+    const Eigen::JacobiSVD<Eigen::Matrix3d> svd(
+        mc * rc.transpose(), Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix3d d = Eigen::Matrix3d::Identity();
+    d(2, 2) = (svd.matrixV() * svd.matrixU().transpose()).determinant() < 0.0
+                  ? -1.0
+                  : 1.0;
+    const Eigen::Matrix3d rotation =
+        svd.matrixV() * d * svd.matrixU().transpose();
+    return std::sqrt((rotation * mc - rc).squaredNorm() /
+                     static_cast<double>(atoms));
+}
+
+gpr::Coord asRow(const Eigen::VectorXd& x)
+{
+    gpr::Coord row(1, x.size());
+    row.row(0) = x.transpose();
+    return row;
+}
+
+}  // namespace
+
+TEST_F(DistanceTest, KnownRigidMotionAlignsExactly)
+{
+    const Eigen::VectorXd reference = asymmetricCluster();
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(2.1, Eigen::Vector3d(0.3, -0.8, 0.52).normalized())
+            .toRotationMatrix();
+    const Eigen::VectorXd moved =
+        rigidlyMoved(reference, rotation, Eigen::Vector3d(4.2, -7.5, 1.3));
+    ASSERT_GT((moved - reference).norm(), 1.0);
+
+    EXPECT_LT(calculate_aligned_rmsd(asRow(moved), asRow(reference)), 1e-12);
+    EXPECT_LT(aux::rigidAlignedRmsd(reference, moved), 1e-12);
+    // The aligned coordinates are the reference itself, atom by atom.
+    const Eigen::VectorXd aligned =
+        aux::kabschAlignProductToReactant(reference, moved);
+    EXPECT_LT((aligned - reference).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+TEST_F(DistanceTest, AlignedRmsdOfDistinctStructuresMatchesAnIndependentSvd)
+{
+    const Eigen::VectorXd reference = asymmetricCluster();
+    Eigen::VectorXd distorted = reference;
+    // A non-rigid change: two atoms move relative to the rest.
+    distorted.segment<3>(6) += Eigen::Vector3d(0.31, -0.12, 0.4);
+    distorted.segment<3>(15) += Eigen::Vector3d(-0.22, 0.5, 0.07);
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(-0.9, Eigen::Vector3d(1.0, 0.4, -0.2).normalized())
+            .toRotationMatrix();
+    distorted =
+        rigidlyMoved(distorted, rotation, Eigen::Vector3d(-3.0, 2.0, 0.5));
+
+    const double expected = svdRmsd(reference, distorted);
+    ASSERT_GT(expected, 0.05);
+    EXPECT_NEAR(aux::rigidAlignedRmsd(reference, distorted), expected,
+                1e-12 * expected);
+    EXPECT_NEAR(calculate_aligned_rmsd(asRow(distorted), asRow(reference)),
+                expected, 1e-12 * expected);
+    // The optimal superposition distance is symmetric in its arguments.
+    EXPECT_NEAR(aux::rigidAlignedRmsd(distorted, reference), expected,
+                1e-12 * expected);
 }
 
 TEST_F(DistanceTest, DistRmsdMultiConfig)
