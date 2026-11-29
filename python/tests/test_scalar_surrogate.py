@@ -29,9 +29,9 @@ def rows():
 def test_names_are_exported():
     for name in ("ScalarSurrogate", "ParameterSearch", "PsearchAxis"):
         assert name in gpr_optim.__all__
-    assert int(PsearchAxis.Linear) == 0
-    assert int(PsearchAxis.Log) == 1
-    assert int(PsearchAxis.Integer) == 2
+    assert PsearchAxis.Linear.value == 0
+    assert PsearchAxis.Log.value == 1
+    assert PsearchAxis.Integer.value == 2
 
 
 def test_surrogate_observes_fits_and_predicts(rows):
