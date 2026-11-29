@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "gen_llms_txt.py"
-BASE = "https://theochemui.github.io/gpridge/"
+BASE = "https://gpridge.rgoswami.me/"
 MISSING = f"{BASE}missing.html"
 OTHER = f"{BASE}other.html"
 

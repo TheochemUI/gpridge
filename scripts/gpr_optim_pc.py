@@ -79,7 +79,7 @@ def render(
     lines += [
         "Name: gpr_optim",
         "Description: Gaussian process accelerated saddle searches (C API)",
-        "URL: https://theochemui.github.io/gpridge/",
+        "URL: https://gpridge.rgoswami.me/",
         f"Version: {version}",
     ]
     if requires:

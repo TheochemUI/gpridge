@@ -8,7 +8,7 @@ to set up a checkout, build and test, write a commit and a news fragment, add
 a command-line flag or a configuration key, change the documentation, and what
 the continuous integration (CI) checks. The published documentation shows the
 same page under Development at
-https://theochemui.github.io/gpridge/development/contributing.html, next to the
+https://gpridge.rgoswami.me/development/contributing.html, next to the
 guides on the documentation build, versions and releases, correctness checks
 and performance.
 

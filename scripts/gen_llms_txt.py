@@ -326,7 +326,7 @@ def generate_from_sphinx(app) -> tuple[Path, Path]:
 
 
 def validate_outputs(
-    outdir: Path, base_url: str = "https://theochemui.github.io/gpridge/"
+    outdir: Path, base_url: str = "https://gpridge.rgoswami.me/"
 ) -> list[str]:
     errors: list[str] = []
     base_url = base_url.rstrip("/") + "/"
@@ -458,7 +458,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--base-url",
-        default="https://theochemui.github.io/gpridge/",
+        default="https://gpridge.rgoswami.me/",
         help="expected site base URL",
     )
     args = parser.parse_args()

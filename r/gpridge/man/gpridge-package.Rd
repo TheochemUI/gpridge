@@ -22,7 +22,7 @@ headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://theochemui.github.io/gpridge/}
+  \item \url{https://gpridge.rgoswami.me/}
   \item \url{https://github.com/TheochemUI/gpridge}
   \item Report bugs at \url{https://github.com/TheochemUI/gpridge/issues}
 }

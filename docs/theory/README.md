@@ -3,7 +3,7 @@
 The theory pages live under
 [`docs/orgmode/explanation/theory/`](../orgmode/explanation/theory/index.org)
 and are published in the Explanation section of the
-[documentation site](https://theochemui.github.io/gpridge/explanation/theory/index.html).
+[documentation site](https://gpridge.rgoswami.me/explanation/theory/index.html).
 
 This directory keeps two LaTeX supplement fragments:
 

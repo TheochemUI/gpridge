@@ -205,7 +205,7 @@ class CodemetaAndJsonLdTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn(
-            "Sitemap: https://theochemui.github.io/gpridge/sitemap.xml", robots
+            "Sitemap: https://gpridge.rgoswami.me/sitemap.xml", robots
         )
 
         try:

@@ -104,7 +104,7 @@ and backend selection). The index page lists the rest.
 
 A second HTML tree built from the same comments, with inline source and
 a tree view, is published beside this site as
-[[https://theochemui.github.io/gpridge/api-cpp/index.html][api-cpp]]. Both
+[[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]]. Both
 trees leave out private members, the =detail= and =tests= namespaces and
 the =*_for_testing= hooks. Those stay in the headers.
 

@@ -39,19 +39,19 @@ GPRidge has three interfaces:
 - *Command line*: =gprn= searches for a band between two endpoint
   structures, and =gprd= refines a saddle from one structure and one dimer
   orientation. Every flag is in the
-  [[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/reference/cli_reference.org][CLI reference]].
+  [[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/reference/cli_reference.org][CLI reference]].
 - *Python*: the =gpr_optim= module provides =GPNEB=, =GPDimer= and
   =GaussianProcess=, with ASE calculators. See
-  [[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/howto/python_usage.org][Python usage]].
+  [[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/howto/python_usage.org][Python usage]].
 - *C library*: =libgpr_optim= with the header =gpr/capi/gpr_optim_c.h=. The
   Fortran (fpm), R, Julia and Rust packages in this tree call it. See
-  [[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/howto/native_packages.org][Native packages and downstream bindings]].
+  [[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/howto/native_packages.org][Native packages and downstream bindings]].
 
 Dense linear algebra goes through one backend interface, selected at
 configure time with =-Dlinalg_backend=. The value =eigen= is the default;
 =cholmod=, =cusolver=, =kokkos=, =stdpar=, =scalapack= and =slate= are the
 others
-([[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/reference/build_options.org][build options]]).
+([[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/reference/build_options.org][build options]]).
 The built-in model potentials need no files. Potentials from other programs
 or model files (UMA, PET-MAD through metatomic, NWChem, CP2K, LAMMPS) need
 extra libraries or models; =gprn --list-potentials= shows which potentials a
@@ -60,7 +60,7 @@ build contains.
 GPRidge began in June 2020, when Maxim Masterov and Satish Kamath started a
 C++ reimplementation of the MATLAB GPR-dimer code. Rohit Goswami joined in
 October 2020. The
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/explanation/history.org][history page]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/explanation/history.org][history page]]
 has the dated record.
 
 * Install
@@ -77,7 +77,7 @@ pixi run -e python meson setup builddir
 pixi run -e python meson compile -C builddir gprn gprd
 #+end_src
 
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/getting-started/installation.org][Install GPRidge]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/getting-started/installation.org][Install GPRidge]]
 lists every route with its prerequisites, the Python module, and a check of
 the result.
 
@@ -100,22 +100,22 @@ The run ends with a summary that includes =Oracle calls:=, =Converged: yes=
 and =Certified: yes=. The call count differs with the build and the
 hardware. The model barrier is about 0.6232 eV with epsilon of 1 eV and
 sigma of 1 Angstrom. The
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/getting-started/quickstart.org][quickstart]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/getting-started/quickstart.org][quickstart]]
 explains each flag and each output file. The tutorials continue with a
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/tutorials/first_gp_dimer.org][GP dimer in Python]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/tutorials/first_gp_dimer.org][GP dimer in Python]]
 and a
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentamer]].
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentamer]].
 
 * Documentation
 
 The published site is at
-[[https://theochemui.github.io/gpridge/][theochemui.github.io/gpridge]]. The
+[[https://gpridge.rgoswami.me/][gpridge.rgoswami.me]]. The
 documentation sources are under =docs/orgmode/=, and
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/index.org][the index]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/index.org][the index]]
 lists the tutorials, how-to guides, explanations and references. The Sphinx
 site is built with =pixi run -e docs docbld= and served with
 =pixi run -e docs srv_docs=.
-The [[https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md][development quick reference]] lists build commands, source paths and
+The [[https://github.com/TheochemUI/gpridge/blob/main/docs/maintainer/development.md][development quick reference]] lists build commands, source paths and
 compatibility checks.
 The tutorials include UMA band and dimer searches on HCN and a periodic
 Pt(111) Morse band; the how-to guides cover HPC, EasyBuild, determinism and
@@ -128,7 +128,7 @@ describes the path searches and the shared-observation handoff to the dimer.
 Cite it alongside the software release you used. The references for the
 implementation, the pruning method and the reproduction data, with BibTeX
 entries, are in
-[[https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/reference/citing.org][Citing GPRidge]]
+[[https://github.com/TheochemUI/gpridge/blob/main/docs/orgmode/reference/citing.org][Citing GPRidge]]
 and in =CITATION.cff=.
 
 * Contributing
