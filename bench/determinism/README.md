@@ -27,8 +27,8 @@ Use these scripts for any claim that gprn does or does not repeat on the
 - `check_package.py PACKAGE.pt2 GEOMETRY.con` evaluates a package
   repeatedly on one geometry. Run it on any package you export yourself.
   A package exported with `OMP_NUM_THREADS` above 1 by an exporter
-  without `subprojects/packagefiles/rgpot/aoti-deterministic-export.patch`
-  gives a new output on every call, and no gprn argv repeats on it.
+  without `ef558571` gives a new output on every call, and no gprn
+  argv repeats on it. That commit is in the pinned rgpot `4a5a7321`.
 
 ```
 PATH=$HOME/.pixi/bin:$PATH bench/determinism/build_uma.sh . build-uma

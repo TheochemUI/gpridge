@@ -7,7 +7,7 @@ revisions are the wraps in `subprojects/`.
 
 ## minimage
 
-No gap. The pin is `78246fa3` (`subprojects/minimage.wrap`). It provides
+No gap. The pin is `af5ae544` (`subprojects/minimage.wrap`). It provides
 `minimage_cell_from_con_box_exact` and `minimage_unique_image_radius`, which gpridge
 calls from `managers/io/ReadConLoader.cpp` and `gpr/auxiliary/MinImage.h`.
 `subprojects/packagefiles/minimage/install-as-subproject.patch` turns
@@ -25,7 +25,9 @@ the C ABI (`minimage_pbc_cell_from_ase`, `minimage_displacement_euclidean_pbc`).
 
 ## linkcell
 
-The cutoff list is on the pinned linkcell `f345776`, main after PR #38.
+The cutoff list is on the pinned linkcell `36ae8eb7`
+(`subprojects/linkcell.wrap`), main after PR #38. That revision is the
+merge of PR #39, and `f345776` is the merge of PR #38.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
 `pairs_within_pbc` (`lc_pairs_within_pbc`). The open stencil depends on
 the cutoff and bin edge alone and its rows are clipped to each frame, so
@@ -128,18 +130,22 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-The vesin empty pair-list reset is in the pinned rgpot: `9fe882a4`
-(`fix(vesin): do not poison a null pairs pointer`) is an ancestor of
-`eb357630`, so gpridge carries no overlay for it.
+The pin is `4a5a7321` (`subprojects/rgpot.wrap`). `9fe882a4`
+(`fix(vesin): do not poison a null pairs pointer`) is an ancestor, so
+the empty pair-list reset needs no overlay.
 
-`subprojects/packagefiles/rgpot/aoti-deterministic-export.patch` makes
-`scripts/export_uma_aoti.py` compile under
-`torch.use_deterministic_algorithms(True)`. Inductor bakes the export
-thread count into each OpenMP region. An accumulating `index_put` inside
-one becomes float `atomic_add`, so a package minted with
-`OMP_NUM_THREADS` above 1, or unset, returns different forces for one
-geometry on every call, whatever `--kernel-threads` gprn passes. A
-package minted with `OMP_NUM_THREADS=2` made
-`birkholz/10_ene` take 31 to 36 calls. With the patch it takes 35 calls
-on every run. `tests/test_export_aoti_deterministic.py` in the patch
-fails without the change. rgpot has no such fix yet.
+`ef558571` (`fix(export): make the AOTI package export deterministic`)
+is an ancestor. `scripts/export_uma_aoti.py` calls
+`torch.use_deterministic_algorithms(True)` for the compile, and
+`tests/test_export_aoti_deterministic.py` is in that revision. Inductor
+bakes the export thread count into each OpenMP region. An accumulating
+`index_put` inside one becomes float `atomic_add`, so a package minted
+with `OMP_NUM_THREADS` above 1, or unset, by an exporter without
+`ef558571` returns different forces for one geometry on every call,
+whatever `--kernel-threads` gprn passes. A package minted with
+`OMP_NUM_THREADS=2` made `birkholz/10_ene` take 31 to 36 calls. With
+that export it takes 35 calls on every run. The wrap's only
+`diff_files` entry is `rgpot/fastnlist-local-runtime.patch`.
+`aoti-deterministic-export.patch` is still in
+`subprojects/packagefiles/rgpot/` and does not apply to this pin.
+`eb357630` is an ancestor and does not contain `ef558571`.
