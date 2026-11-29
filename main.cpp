@@ -530,6 +530,7 @@ struct CliArgs {
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
+    double oracle_stencil_noise = 0.0;
     std::string vibrational_stencil = "full";
     bool vibrational_stencil_set = false;
     /// Continuations the search may take from a midpoint whose weak modes
@@ -1148,6 +1149,21 @@ CliArgs parseCli(int argc, char** argv)
                     !std::isfinite(args.oracle_stencil_step))
                     throw std::invalid_argument(
                         "--oracle-stencil-step must be finite and positive");
+            }));
+    parser.add(
+        Option("--oracle-stencil-noise")
+            .argName("MULTIPLIER")
+            .help("noise floor of the validation certificate's refined "
+                  "curvatures, in multiples of the coarse-minus-fine spread "
+                  "(3.6 is three standard deviations for a noisy oracle); "
+                  "0 trusts the oracle as exact")
+            .handler([&](std::string_view value) {
+                args.oracle_stencil_noise = parseCliDouble(value);
+                if (!(args.oracle_stencil_noise >= 0.0) ||
+                    !std::isfinite(args.oracle_stencil_noise))
+                    throw std::invalid_argument(
+                        "--oracle-stencil-noise must be finite and not "
+                        "negative");
             }));
     parser.add(
         Option("--weak-mode-continuations")
@@ -3201,7 +3217,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             return Eigen::MatrixXd(state.gradient);
         };
         const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
-            index, center, masses, h, gradients);
+            index, center, masses, h, gradients, cli.oracle_stencil_noise);
         verdict->refinement_points = certificate.refinement_points;
         verdict->refinement_gradients = certificate.refinement_gradients;
         verdict->index_evaluated = true;

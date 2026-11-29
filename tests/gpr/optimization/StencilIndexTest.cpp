@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -1419,4 +1420,64 @@ TEST(ForceStopStencil, OciNebCertifiesOnRequest)
     EXPECT_TRUE(certificateFor(gpr::optim::SaddleSearchFamily::OciNeb, false,
                                true)
                     .certified);
+}
+
+TEST(StencilIndex, NoiseFloorKeepsAModeInsideTheOracleNoiseUncertified)
+{
+    // Four unit-mass atoms with a clear negative mode and a second mode
+    // whose curvature, 1e-5, is far inside the gradient noise of the
+    // oracle. The difference of the two refinement stencils is then one
+    // noise sample, and without a noise floor the certificate can call the
+    // soft mode negative. With the floor it must never report a higher
+    // order, and it must still see the negative mode.
+    Eigen::VectorXd positions(12);
+    positions << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 1.3;
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(4);
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(positions, masses);
+    ASSERT_EQ(basis.cols(), 6);
+    Eigen::VectorXd values(6);
+    values << -0.5, 1.0e-5, 0.3, 0.5, 1.0, 2.0;
+    const Eigen::MatrixXd hessian =
+        basis * values.asDiagonal() * basis.transpose();
+    const double step = 0.01;
+    const double sigma = 1.0e-4;
+    int higher = 0;
+    int higher_without_floor = 0;
+    int negative_seen = 0;
+    for (unsigned seed = 1; seed <= 200; ++seed) {
+        std::mt19937 engine(seed);
+        std::normal_distribution<double> noise(0.0, sigma);
+        const auto gradients = [&](const Eigen::MatrixXd& points) {
+            Eigen::MatrixXd rows(points.cols(), points.rows());
+            for (Eigen::Index j = 0; j < points.cols(); ++j) {
+                Eigen::VectorXd g = hessian * (points.col(j) - positions);
+                for (Eigen::Index i = 0; i < g.size(); ++i)
+                    g(i) += noise(engine);
+                rows.row(j) = g.transpose();
+            }
+            return rows;
+        };
+        Eigen::MatrixXd plus(12, 12), minus(12, 12);
+        for (Eigen::Index i = 0; i < 12; ++i) {
+            plus.col(i) = positions + step * Eigen::VectorXd::Unit(12, i);
+            minus.col(i) = positions - step * Eigen::VectorXd::Unit(12, i);
+        }
+        const Eigen::MatrixXd columns =
+            (gradients(plus) - gradients(minus)).transpose() / (2.0 * step);
+        const auto index =
+            gpr::optim::analyzeStencilIndex(columns, positions, masses);
+        ASSERT_TRUE(index.valid);
+        const auto certificate = gpr::optim::certifyStencilIndex(
+            index, positions, masses, step, gradients, 0, 3.6);
+        if (certificate.higher_order) ++higher;
+        if (certificate.negative_upper < 0.0) ++negative_seen;
+        const auto unfloored = gpr::optim::certifyStencilIndex(
+            index, positions, masses, step, gradients);
+        if (unfloored.higher_order) ++higher_without_floor;
+    }
+    // The draws are fixed, so this shows the defect the floor removes.
+    EXPECT_GT(higher_without_floor, 0);
+    EXPECT_EQ(higher, 0);
+    EXPECT_GT(negative_seen, 190);
 }
