@@ -238,14 +238,14 @@ void requireRgsaddle(gpr::neb::RgsaddleClient& client)
     }
     if (!client.hasIrc()) {
         throw std::runtime_error(
-            "IRCDriver: the loaded librgsaddle has no IRC entry points "
+            "IRCDriver: the linked librgsaddle has no IRC entry points "
             "(rgsaddle_irc_create, rgsaddle_irc_step, "
             "rgsaddle_irc_set_direction). IRC does not fall back to a "
             "local stepper.");
     }
     if (!client.hasIrcControls()) {
         throw std::runtime_error(
-            "IRCDriver: the loaded librgsaddle has no "
+            "IRCDriver: the linked librgsaddle has no "
             "rgsaddle_irc_set_lengths. IRC needs the carried rgsaddle "
             "controls (adaptive Morokuma length, a kick length, and the "
             "mass-weighted force gate). IRC does not fall back to a "
@@ -336,7 +336,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         }
         if (!client.hasIrcFromSurface()) {
             throw std::runtime_error(
-                "IRCDriver::run: the loaded librgsaddle has no "
+                "IRCDriver::run: the linked librgsaddle has no "
                 "rgsaddle_irc_create_from_surface");
         }
     } else {

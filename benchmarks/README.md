@@ -109,8 +109,9 @@ The binaries are `build/petmad-eigen/gprd` and
 `build/petmad-scalapack/gprd`. Existing builds can be selected with
 `GPR_PETMAD_EIGEN_BUILD_DIR` and `GPR_PETMAD_SCALAPACK_BUILD_DIR`; provide their
 runtime library environment when they were built by another recipe.
-`RGSADDLE_LIBRARY` selects a compatible saddle runtime. For SLATE, provide its
-installed prefix in `CMAKE_PREFIX_PATH` and use `setup_petbuild.sh slate`.
+`RGSADDLE_LIBRARY` selects the post-convergence index test on the linked
+librgsaddle. For SLATE, provide its installed prefix in `CMAKE_PREFIX_PATH`
+and use `setup_petbuild.sh slate`.
 
 The shell driver and ASV benchmark use the same command construction. This
 runs exact curvature with two MPI ranks and one thread per rank:
