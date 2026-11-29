@@ -9,8 +9,8 @@
 #include <limits>
 
 #include "../../../gpr/dimer/Dimer.h"
-#include "../../../gpr/optimization/RgminStep.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
+#include "../../../gpr/optimization/RgminStep.h"
 #include "../../../structures/Structures.h"
 
 namespace {
@@ -426,8 +426,8 @@ void fillQuarticSaddle(gpr::Observation& image)
     const double y = image.R(0, 1);
     const double z = image.R(0, 2);
     image.E.resize(1, 1);
-    image.E(0, 0) = -0.5 * x * x + 0.25 * x * x * x * x + y * y + z * z +
-                    0.3 * y * z;
+    image.E(0, 0) =
+        -0.5 * x * x + 0.25 * x * x * x * x + y * y + z * z + 0.3 * y * z;
     image.G.resize(1, 3);
     image.G(0, 0) = -x + x * x * x;
     image.G(0, 1) = 2.0 * y + 0.3 * z;
@@ -480,15 +480,15 @@ TEST(RgDimerRotationTest, RgminWalkConvergesToTheAnalyticSaddle)
                           midpoint.R, orient, gradients, 0.0, true, evaluate,
                           history, rotated, curvature, endpoint),
                       dimer::Dimer::RotationStepResult::Updated);
-            const double turned = 1.0 - std::abs(gpr::field::flatDot(
-                                            rotated, orient));
+            const double turned =
+                1.0 - std::abs(gpr::field::flatDot(rotated, orient));
             orient = rotated;
             if (turned < 1e-12) break;
         }
         gpr::Coord moved;
         gpr::LBFGSInfo unused;
-        dimer.translate(midpoint.R, orient, -midpoint.G, curvature,
-                        translation, unused, moved);
+        dimer.translate(midpoint.R, orient, -midpoint.G, curvature, translation,
+                        unused, moved);
         ASSERT_TRUE(moved.allFinite());
         midpoint.R = moved;
     }
@@ -515,8 +515,8 @@ TEST(RgDimerRotationTest, RgminWalkConvergesToTheAnalyticSaddle)
     EXPECT_NEAR(lowest, -1.0, 1e-8);
     EXPECT_LT(curvature, 0.0);
     EXPECT_NEAR(curvature, lowest, 1e-3);
-    EXPECT_NEAR(std::abs(gpr::field::flatDot(
-                    orient, gpr::Coord(spectrum.eigenvectors().col(0)
-                                           .transpose()))),
-                1.0, 1e-3);
+    EXPECT_NEAR(
+        std::abs(gpr::field::flatDot(
+            orient, gpr::Coord(spectrum.eigenvectors().col(0).transpose()))),
+        1.0, 1e-3);
 }

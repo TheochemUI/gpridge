@@ -495,8 +495,8 @@ void setUpProblemFromCon(
         const auto handed = gpr::neb::readForceStopHandoff(
             seed_archive_dir, Eigen::VectorXd(R_init.row(0).transpose()));
         if (handed && !handed->deferred) {
-            const int added =
-                gpr::neb::appendForceStopObservations(init_observations, *handed);
+            const int added = gpr::neb::appendForceStopObservations(
+                init_observations, *handed);
             const bool mode =
                 gpr::neb::seedDimerModeFromForceStop(orient, *handed);
             if (added > 0 || mode)
@@ -599,18 +599,18 @@ struct CliArgs {
     // "auto" (unset) takes the engine where one loads through the generic
     // table and the compiled-in backend elsewhere.
     std::string oracle_path = "auto";
-    std::string potential_library;   // --potential-library PATH (engine path)
+    std::string potential_library;  // --potential-library PATH (engine path)
     // --potential-params FILE or [oracle.plugin]: the engine's parameters
     // message; set, any engine library loads without a table entry.
     std::string potential_params;
     std::vector<unsigned char> potential_payload;  // [oracle.plugin] payload
     std::string plugin_name;                       // [oracle.plugin] name
-    std::string engine_dir;          // --engine-dir DIR (engine path)
-    std::string device = "cpu";      // --device cpu|cuda  (metatomic / uma)
-    std::string task_name = "omol";  // --task-name (UMA task head)
-    int uma_charge = 0;              // --uma-charge
-    int uma_spin = 1;                // --uma-spin (multiplicity)
-    int cpmd_scf_max_iter = 400;     // --cpmd-scf-max-iter
+    std::string engine_dir;              // --engine-dir DIR (engine path)
+    std::string device = "cpu";          // --device cpu|cuda  (metatomic / uma)
+    std::string task_name = "omol";      // --task-name (UMA task head)
+    int uma_charge = 0;                  // --uma-charge
+    int uma_spin = 1;                    // --uma-spin (multiplicity)
+    int cpmd_scf_max_iter = 400;         // --cpmd-scf-max-iter
     double cpmd_scf_convergence = 1e-5;  // --cpmd-scf-convergence
     int cp2k_max_scf = 30;               // --cp2k-max-scf
     double cp2k_eps_scf = 1e-9;          // --cp2k-eps-scf
@@ -630,11 +630,10 @@ struct CliArgs {
     // The same record gpr_dimer_config_defaults() reads, so a flag left
     // unset cannot drift from the C API.
     double actdist_fro = gpr::gprdUnflaggedDimerOptions().actdist_fro;
-    bool evict_frozen =
-        gpr::gprdUnflaggedDimerOptions().evict_frozen != 0;
+    bool evict_frozen = gpr::gprdUnflaggedDimerOptions().evict_frozen != 0;
     int nn_frozen = gpr::gprdUnflaggedDimerOptions().nn_frozen;
     bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
-    int linalg_threads = 1;  // --linalg-threads
+    int linalg_threads = 1;         // --linalg-threads
     double max_wall_seconds = 0.0;  // --max-wall-seconds
     gpr::linalg::DistributedFactorization linalg_mode =
         gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
@@ -679,13 +678,13 @@ struct CliArgs {
     int hssvd_local_active_set_size = 0;  // --gp-hssvd-local-active-set-size
     int hssvd_local_posterior_active_set_size =
         0;  // --gp-hssvd-local-posterior-active-set-size
-    bool disable_output_norm = false;  // --gp-no-output-norm
-    bool output_scale_floor = false;   // --gp-output-scale-floor
-    bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    bool disable_output_norm = false;       // --gp-no-output-norm
+    bool output_scale_floor = false;        // --gp-output-scale-floor
+    bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
-    bool learn_noise = false;          // --gp-learn-noise (NLML only)
-    double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
+    bool learn_noise = false;               // --gp-learn-noise (NLML only)
+    double robust_nu = 0.0;                 // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
     // (GPNEB.h use_ls_prior, default true) while GaussianProcessRegression
     // itself defaults it off, so a dimer that never set it fitted without a
@@ -770,9 +769,9 @@ struct CliArgs {
     // drops from O(N (D+1)) to O(D_rff D) (constant in N). Layered
     // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta. Default 0 (RFF off,
     // bit-identical to main).
-    int rff_features = 0;              // --rff-features <D_rff> (-1 = auto)
+    int rff_features = 0;                 // --rff-features <D_rff> (-1 = auto)
     double rff_force_tol_fraction = 0.0;  // --rff-force-tol-fraction
-    bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
+    bool profile_dimer_times = false;     // --profile-dimer-times [true|false]
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
     double dimer_kappa_beta = 0.0;
@@ -925,15 +924,14 @@ CliArgs parseCli(int argc, char** argv)
                        args.gp_nonperiodic =
                            parseCliBool("--gp-nonperiodic", value);
                    }));
-    parser.add(
-        Option("--dimer-project-rotations")
-            .argName("BOOL")
-            .help("exclude molecular rigid rotations from measured "
-                  "dimer orientation searches; default true")
-            .handler([&](std::string_view value) {
-                args.dimer_project_rotations =
-                    parseCliBool("--dimer-project-rotations", value);
-            }));
+    parser.add(Option("--dimer-project-rotations")
+                   .argName("BOOL")
+                   .help("exclude molecular rigid rotations from measured "
+                         "dimer orientation searches; default true")
+                   .handler([&](std::string_view value) {
+                       args.dimer_project_rotations =
+                           parseCliBool("--dimer-project-rotations", value);
+                   }));
     parser.add(Option("--dimer-energy-floor")
                    .argName("EV")
                    .help("absolute energy of the higher search endpoint; a "
@@ -1001,15 +999,14 @@ CliArgs parseCli(int argc, char** argv)
                 args.gp_atomic_environments =
                     parseCliBool("--gp-atomic-environments", value);
             }));
-    parser.add(
-        Option("--gp-environment-residuals")
-            .argName("BOOL")
-            .help("compare pair, SOAP and pair+SOAP active corrections "
-                  "using conditional NLML and whole-geometry LOO")
-            .handler([&](std::string_view value) {
-                args.gp_environment_residuals =
-                    parseCliBool("--gp-environment-residuals", value);
-            }));
+    parser.add(Option("--gp-environment-residuals")
+                   .argName("BOOL")
+                   .help("compare pair, SOAP and pair+SOAP active corrections "
+                         "using conditional NLML and whole-geometry LOO")
+                   .handler([&](std::string_view value) {
+                       args.gp_environment_residuals =
+                           parseCliBool("--gp-environment-residuals", value);
+                   }));
     parser.add(
         Option("--gp-additive-pair-residuals")
             .argName("BOOL")
@@ -1027,7 +1024,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("seed each pair-type length scale no shorter than the "
                   "descriptor scale of its covalent radii; a supplied-seed "
                   "cluster of rows spans far less than one length scale and "
-                   "its spread seeds a collapsed kernel (default false)")
+                  "its spread seeds a collapsed kernel (default false)")
             .handler([&](std::string_view value) {
                 args.gp_ls_seed_chemical_floor =
                     parseCliBool("--gp-ls-seed-chemical-floor", value);
@@ -1498,8 +1495,8 @@ CliArgs parseCli(int argc, char** argv)
                    .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
                    .handler([&](std::optional<std::string_view> v) {
                        args.dimer_hssvd_analytic_curvature =
-                           !v || parseCliBool(
-                                     "--dimer-hssvd-analytic-curvature", *v);
+                           !v ||
+                           parseCliBool("--dimer-hssvd-analytic-curvature", *v);
                    }));
 
     parser.add(Option("--eval-image1-each-phase")
@@ -1508,7 +1505,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.eval_image1_each_phase =
                            parseCliBool("--eval-image1-each-phase", value) ? 1
-                                                                          : 0;
+                                                                           : 0;
                    }));
     parser.add(Option("--convergence-force-norm")
                    .argName("NORM")
@@ -1516,18 +1513,17 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.convergence_force_norm = value;
                    }));
-    parser.add(
-        Option("--converged-force")
-            .argName("EV_PER_A")
-            .help("true-PES force norm that ends the search, in eV/A; "
-                  "overrides T_dimer")
-            .handler([&](std::string_view value) {
-                args.converged_force = parseCliDouble(value);
-                if (!(std::isfinite(args.converged_force) &&
-                      args.converged_force > 0.0))
-                    throw std::invalid_argument(
-                        "converged-force must be finite and positive");
-            }));
+    parser.add(Option("--converged-force")
+                   .argName("EV_PER_A")
+                   .help("true-PES force norm that ends the search, in eV/A; "
+                         "overrides T_dimer")
+                   .handler([&](std::string_view value) {
+                       args.converged_force = parseCliDouble(value);
+                       if (!(std::isfinite(args.converged_force) &&
+                             args.converged_force > 0.0))
+                           throw std::invalid_argument(
+                               "converged-force must be finite and positive");
+                   }));
 
     parser.add(Option("--secant-hessian-method")
                    .argName("bfgs|sr1|bofill")
@@ -1611,9 +1607,9 @@ CliArgs parseCli(int argc, char** argv)
                          "[true|false] (default=true)")
                    .handler([&](std::optional<std::string_view> value) {
                        args.subset_failure_escalation =
-                           !value || parseCliBool(
-                                         "--gp-subset-failure-escalation",
-                                         *value);
+                           !value ||
+                           parseCliBool("--gp-subset-failure-escalation",
+                                        *value);
                    }));
     parser.add(Option("--gp-skip-unchanged-subset-fit")
                    .argName("[BOOL]")
@@ -1622,9 +1618,9 @@ CliArgs parseCli(int argc, char** argv)
                          "left them [true|false] (default=false)")
                    .handler([&](std::optional<std::string_view> value) {
                        args.skip_unchanged_subset_fit =
-                           !value || parseCliBool(
-                                         "--gp-skip-unchanged-subset-fit",
-                                         *value);
+                           !value ||
+                           parseCliBool("--gp-skip-unchanged-subset-fit",
+                                        *value);
                    }));
     parser.add(Option("--gp-initial-log-move")
                    .argName("DISTANCE")
@@ -1673,8 +1669,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("gp-hssvd-objective-contractions [true|false] (bare=true)")
             .handler([&](std::optional<std::string_view> v) {
                 args.use_hssvd_objective_contractions =
-                    !v || parseCliBool(
-                              "--gp-hssvd-objective-contractions", *v);
+                    !v || parseCliBool("--gp-hssvd-objective-contractions", *v);
             }));
     parser.add(Option("--gp-hssvd-dual-chop-tol")
                    .argName("TOL")
@@ -2853,7 +2848,7 @@ WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
     const auto calls_before = dimer.getTotalForceCalls();
     const auto gradients = [&](const Eigen::MatrixXd& points) {
         if (!dimer.measureCurvatureProbes(points.transpose(), potential,
-                                         out.rows))
+                                          out.rows))
             return Eigen::MatrixXd{};
         return Eigen::MatrixXd(out.rows.G);
     };
@@ -2865,19 +2860,21 @@ WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
     return out;
 }
 
-bool publishDimerOracleStencil(
-    const CliArgs& cli, const gpr::neb::CartesianOracleStencil& stencil,
-    const std::vector<int>& numbers, const std::array<double, 9>& cell,
-    int calls, const StencilVerdict* verdict)
+bool publishDimerOracleStencil(const CliArgs& cli,
+                               const gpr::neb::CartesianOracleStencil& stencil,
+                               const std::vector<int>& numbers,
+                               const std::array<double, 9>& cell, int calls,
+                               const StencilVerdict* verdict)
 {
     if (verdict != nullptr && verdict->index_evaluated &&
         shouldReportProcessStatus())
         std::cout << "Cartesian saddle certificate: first_order="
-                  << verdict->certified << " higher_order="
-                  << verdict->higher_order << " negative_upper="
-                  << verdict->negative_upper << " positive_lower="
-                  << verdict->weak_lower_bound << " negative_pair_upper="
-                  << verdict->negative_pair_upper << '\n';
+                  << verdict->certified
+                  << " higher_order=" << verdict->higher_order
+                  << " negative_upper=" << verdict->negative_upper
+                  << " positive_lower=" << verdict->weak_lower_bound
+                  << " negative_pair_upper=" << verdict->negative_pair_upper
+                  << '\n';
     int written = 1;
     if (shouldReportProcessStatus()) {
         try {
@@ -2923,9 +2920,9 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
     if (!dimer.lastRefinementReachedIndexOne() || dimension == 0 ||
         dimension % 3 != 0 || atoms.positions.rows() != 1 ||
         !atoms.positions.allFinite() || raw.R.rows() != 1 ||
-        raw.R.cols() != dimension || !raw.R.allFinite() ||
-        raw.E.rows() != 1 || raw.E.cols() != 1 || !raw.E.allFinite() ||
-        raw.G.rows() != 1 || raw.G.cols() != dimension || !raw.G.allFinite() ||
+        raw.R.cols() != dimension || !raw.R.allFinite() || raw.E.rows() != 1 ||
+        raw.E.cols() != 1 || !raw.E.allFinite() || raw.G.rows() != 1 ||
+        raw.G.cols() != dimension || !raw.G.allFinite() ||
         atoms.is_frozen.rows() != 1 ||
         atoms.is_frozen.cols() != dimension / 3 ||
         (atoms.is_frozen.array() != MOVING_ATOM).any() ||
@@ -2941,8 +2938,7 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
         !(expanded.array() == raw.R.array()).all())
         return false;
     const auto zero = dimer.getEnergyZeroLevel();
-    if (zero.rows() != 1 || zero.cols() != 1 || !zero.allFinite())
-        return false;
+    if (zero.rows() != 1 || zero.cols() != 1 || !zero.allFinite()) return false;
     const double relative_energy = raw.E(0, 0) - zero(0, 0);
     return std::isfinite(relative_energy) &&
            std::isfinite(relative_energy + zero(0, 0)) &&
@@ -3008,7 +3004,8 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         return out;
     }
     Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k) root(k) = std::sqrt(masses(k / 3));
+    for (Eigen::Index k = 0; k < dof; ++k)
+        root(k) = std::sqrt(masses(k / 3));
     // Candidate soft directions beside the dimer's mode: the turn of the
     // smaller side of every acyclic covalent bond, the generic soft modes
     // of a molecule, then the surrogate's second mode. The surrogate has
@@ -3079,7 +3076,7 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     const auto calls_before = dimer.getTotalForceCalls();
     const auto gradients = [&](const Eigen::MatrixXd& points) {
         if (!dimer.measureCurvatureProbes(points.transpose(), potential,
-                                         out.rows))
+                                          out.rows))
             return Eigen::MatrixXd{};
         return Eigen::MatrixXd(out.rows.G);
     };
@@ -3157,8 +3154,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         }
         double energy = 0.0;
         Eigen::VectorXd forces(point.size());
-        if (dimer.wallClockLimitReached())
-            throw gpr::WallClockLimitReached{};
+        if (dimer.wallClockLimitReached()) throw gpr::WallClockLimitReached{};
         ++local_calls;
         potential.force(numbers.size(), point.data(), numbers.data(),
                         forces.data(), &energy, nullptr, cell.data());
@@ -3234,7 +3230,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         for (Eigen::Index k = 0; k < dof; ++k)
             root(k) = std::sqrt(masses(k / 3));
         if (certificate.hessian.rows() == dof &&
-            certificate.hessian.cols() == dof && certificate.hessian.allFinite())
+            certificate.hessian.cols() == dof &&
+            certificate.hessian.allFinite())
             verdict->cartesian_hessian =
                 root.asDiagonal() * certificate.hessian * root.asDiagonal();
         verdict->weak_modes_present = certificate.refined_positive_modes > 0 &&
@@ -3273,9 +3270,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 along *= dimer.getMaxStepLength() / along.norm();
                 const Eigen::RowVectorXd response =
                     (verdict->cartesian_hessian * along).transpose();
-                soft = dimer.convergenceForceNorm(center.transpose(),
-                                                  response) <=
-                       dimer.getConvergenceForce();
+                soft =
+                    dimer.convergenceForceNorm(center.transpose(), response) <=
+                    dimer.getConvergenceForce();
             }
             verdict->soft_higher_order = soft;
         }
@@ -3295,8 +3292,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         last.calls = calls;
     }
     const bool written =
-        !publish || publishDimerOracleStencil(cli, stencil, numbers, cell,
-                                              calls, verdict);
+        !publish ||
+        publishDimerOracleStencil(cli, stencil, numbers, cell, calls, verdict);
     if (verdict != nullptr) verdict->stencil = std::move(stencil);
     return written && complete;
 }
@@ -3306,11 +3303,10 @@ bool measureDimerOracleStencil(const CliArgs& cli,
 // ---------------------------------------------------------------------------
 
 void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
-                        pot::PotentialWrapper& potential,
-                        CliArgs& cli,
+                        pot::PotentialWrapper& potential, CliArgs& cli,
                         std::array<double, 9>& validation_cell,
-                        bool& oracle_stencil_ok) try
-{
+                        bool& oracle_stencil_ok)
+try {
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
     atomic_dimer.setSecantHessianConfig(secantConfigFromCli(cli));
@@ -3324,130 +3320,131 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         gpr::optim::planForceStopStencil(gpr::optim::SaddleSearchFamily::Dimer,
                                          certificate_requested);
     for (int escapes = 0;; ++escapes) {
-    atomic_dimer.execute(potential);
-    if (atomic_dimer.getRelaxationTerminationReason() ==
-        atmd::DimerRelaxationTerminationReason::WallClockLimit) {
-        oracle_stencil_ok = false;
-        reportDimerSearch(atomic_dimer, false);
-        return;
-    }
-    if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
-        reportDimerSearch(atomic_dimer, true);
-        return;
-    }
-    const bool force_already_under_tolerance =
-        atomic_dimer.getConverged() &&
-        atomic_dimer.getFinalForceNormForConvergence() <
-            atomic_dimer.getConvergenceForce();
-    if (force_already_under_tolerance && force_stop.measure_stencil &&
-        !force_stop.resume_force_loop) {
-        // The force loop has stopped. One Cartesian stencil certifies
-        // the geometry. More than one negative mode is refined along
-        // those modes only, then certified by one more stencil.
-        Eigen::VectorXd cached_center;
-        StencilVerdict cached_verdict;
-        bool have_cached_stencil = false;
-        const auto measure_once = [&](StencilVerdict& verdict) {
-            const Eigen::VectorXd center = atomic_dimer.getFinalCoordOfMidPoint();
-            if (have_cached_stencil &&
-                gpr::optim::sameStencilGeometry(center, cached_center)) {
-                verdict = cached_verdict;
-                verdict.stencil_calls = 0;
-                verdict.refinement_calls = 0;
-                return true;
-            }
-            const bool measured = measureDimerOracleStencil(
-                cli, atomic_dimer, validation_cell, potential, &verdict);
-            if (measured && verdict.stencil.complete()) {
-                have_cached_stencil = true;
-                cached_center = center;
-                cached_verdict = verdict;
-            }
-            return measured;
-        };
-        const auto accept = [&](const StencilVerdict& verdict,
-                                bool measured) {
-            const bool first_order =
-                measured && verdict.certified && !verdict.higher_order &&
-                verdict.stencil.complete();
-            if (!gpr::optim::forceStopStencilCertifies(measured,
-                                                      first_order))
-                return false;
-            // measure_once publishes the measured stencil. Its cached
-            // verdict refers to the same artifact and spends no new calls.
-            oracle_stencil_ok = true;
-            return oracle_stencil_ok;
-        };
-        StencilVerdict current;
-        const Eigen::Index dof =
-            atomic_dimer.getFinalCoordOfMidPoint().size();
-        const auto outcome = gpr::optim::runForceStopCertificate(
-            [&]() {
-                gpr::optim::ForceStopMeasurement measured;
-                const bool have = measure_once(current);
-                measured.measured = have && current.stencil.complete();
-                measured.higher_order = have && current.higher_order;
-                measured.first_order = have && current.certified &&
-                                       !current.higher_order &&
-                                       current.stencil.complete();
-                measured.calls =
-                    current.stencil_calls + current.refinement_calls;
-                if (shouldReportProcessStatus()) {
-                    std::cout
-                        << "Force tolerance stop: one Cartesian stencil"
-                        << " first_order=" << measured.first_order
-                        << " higher_order=" << measured.higher_order
-                        << ".\n";
-                    std::cout.flush();
+        atomic_dimer.execute(potential);
+        if (atomic_dimer.getRelaxationTerminationReason() ==
+            atmd::DimerRelaxationTerminationReason::WallClockLimit) {
+            oracle_stencil_ok = false;
+            reportDimerSearch(atomic_dimer, false);
+            return;
+        }
+        if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
+            reportDimerSearch(atomic_dimer, true);
+            return;
+        }
+        const bool force_already_under_tolerance =
+            atomic_dimer.getConverged() &&
+            atomic_dimer.getFinalForceNormForConvergence() <
+                atomic_dimer.getConvergenceForce();
+        if (force_already_under_tolerance && force_stop.measure_stencil &&
+            !force_stop.resume_force_loop) {
+            // The force loop has stopped. One Cartesian stencil certifies
+            // the geometry. More than one negative mode is refined along
+            // those modes only, then certified by one more stencil.
+            Eigen::VectorXd cached_center;
+            StencilVerdict cached_verdict;
+            bool have_cached_stencil = false;
+            const auto measure_once = [&](StencilVerdict& verdict) {
+                const Eigen::VectorXd center =
+                    atomic_dimer.getFinalCoordOfMidPoint();
+                if (have_cached_stencil &&
+                    gpr::optim::sameStencilGeometry(center, cached_center)) {
+                    verdict = cached_verdict;
+                    verdict.stencil_calls = 0;
+                    verdict.refinement_calls = 0;
+                    return true;
                 }
-                if (measured.first_order) accept(current, have);
+                const bool measured = measureDimerOracleStencil(
+                    cli, atomic_dimer, validation_cell, potential, &verdict);
+                if (measured && verdict.stencil.complete()) {
+                    have_cached_stencil = true;
+                    cached_center = center;
+                    cached_verdict = verdict;
+                }
                 return measured;
-            },
-            [&]() {
-                if (current.cartesian_hessian.rows() != dof ||
-                    current.cartesian_hessian.cols() != dof)
-                    return -1;
+            };
+            const auto accept = [&](const StencilVerdict& verdict,
+                                    bool measured) {
+                const bool first_order = measured && verdict.certified &&
+                                         !verdict.higher_order &&
+                                         verdict.stencil.complete();
+                if (!gpr::optim::forceStopStencilCertifies(measured,
+                                                           first_order))
+                    return false;
+                // measure_once publishes the measured stencil. Its cached
+                // verdict refers to the same artifact and spends no new calls.
+                oracle_stencil_ok = true;
+                return oracle_stencil_ok;
+            };
+            StencilVerdict current;
+            const Eigen::Index dof =
+                atomic_dimer.getFinalCoordOfMidPoint().size();
+            const auto outcome = gpr::optim::runForceStopCertificate(
+                [&]() {
+                    gpr::optim::ForceStopMeasurement measured;
+                    const bool have = measure_once(current);
+                    measured.measured = have && current.stencil.complete();
+                    measured.higher_order = have && current.higher_order;
+                    measured.first_order = have && current.certified &&
+                                           !current.higher_order &&
+                                           current.stencil.complete();
+                    measured.calls =
+                        current.stencil_calls + current.refinement_calls;
+                    if (shouldReportProcessStatus()) {
+                        std::cout
+                            << "Force tolerance stop: one Cartesian stencil"
+                            << " first_order=" << measured.first_order
+                            << " higher_order=" << measured.higher_order
+                            << ".\n";
+                        std::cout.flush();
+                    }
+                    if (measured.first_order) accept(current, have);
+                    return measured;
+                },
+                [&]() {
+                    if (current.cartesian_hessian.rows() != dof ||
+                        current.cartesian_hessian.cols() != dof)
+                        return -1;
+                    if (shouldReportProcessStatus())
+                        std::cout << "Force tolerance stop: higher-order "
+                                     "stencil; refining along the soft "
+                                     "modes.\n";
+                    if (!atomic_dimer.refineSaddleFromMeasuredHessian(
+                            current.cartesian_hessian, potential, nullptr,
+                            current.resolution, /*complete_stencil=*/true))
+                        return -1;
+                    if (atomic_dimer.getFinalForceNormForConvergence() <
+                        atomic_dimer.getConvergenceForce())
+                        atomic_dimer.execute(potential);
+                    if (!(atomic_dimer.getConverged() &&
+                          atomic_dimer.getFinalForceNormForConvergence() <
+                              atomic_dimer.getConvergenceForce()))
+                        return -1;
+                    // The index-one model is not the certificate. Measure
+                    // the refined geometry. A positive return keeps that
+                    // stencil; zero would accept the model and hide a
+                    // higher-order reading.
+                    return 1;
+                },
+                force_stop);
+            if (outcome.certified && outcome.soft_refinements > 0 &&
+                outcome.measurements == 1)
+                oracle_stencil_ok = true;
+            else if (!outcome.certified && outcome.needs_min_mode_escape &&
+                     escapes < gpr::optim::forceStopMinModeEscapes() &&
+                     atomic_dimer.restartFromHigherOrderPoint(
+                         current.cartesian_hessian, current.kick,
+                         current.refinement_rows, potential)) {
                 if (shouldReportProcessStatus())
                     std::cout << "Force tolerance stop: higher-order "
-                                 "stencil; refining along the soft "
-                                 "modes.\n";
-                if (!atomic_dimer.refineSaddleFromMeasuredHessian(
-                        current.cartesian_hessian, potential, nullptr,
-                        current.resolution, /*complete_stencil=*/true))
-                    return -1;
-                if (atomic_dimer.getFinalForceNormForConvergence() <
-                    atomic_dimer.getConvergenceForce())
-                    atomic_dimer.execute(potential);
-                if (!(atomic_dimer.getConverged() &&
-                      atomic_dimer.getFinalForceNormForConvergence() <
-                          atomic_dimer.getConvergenceForce()))
-                    return -1;
-                // The index-one model is not the certificate. Measure
-                // the refined geometry. A positive return keeps that
-                // stencil; zero would accept the model and hide a
-                // higher-order reading.
-                return 1;
-            },
-            force_stop);
-        if (outcome.certified && outcome.soft_refinements > 0 &&
-            outcome.measurements == 1)
-            oracle_stencil_ok = true;
-        else if (!outcome.certified && outcome.needs_min_mode_escape &&
-                 escapes < gpr::optim::forceStopMinModeEscapes() &&
-                 atomic_dimer.restartFromHigherOrderPoint(
-                     current.cartesian_hessian, current.kick,
-                     current.refinement_rows, potential)) {
-            if (shouldReportProcessStatus())
-                std::cout << "Force tolerance stop: higher-order "
-                             "certificate; min-mode escape.\n";
-            continue;
-        } else if (!outcome.certified) {
-            oracle_stencil_ok = false;
+                                 "certificate; min-mode escape.\n";
+                continue;
+            } else if (!outcome.certified) {
+                oracle_stencil_ok = false;
+            }
+            reportDimerSearch(atomic_dimer, oracle_stencil_ok);
+            return;
         }
-        reportDimerSearch(atomic_dimer, oracle_stencil_ok);
-        return;
-    }
-    break;
+        break;
     }
     // The complete stencil is the acceptance measurement. A midpoint it
     // shows to be a higher-order saddle is not a result: the search
@@ -3456,70 +3453,66 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
     // number of physical directions bounds the restarts. The search
     // is reported once, for the midpoint the last stencil measured.
     const Eigen::Index restarts =
-        cli.dimer_index_recovery
-            ? atomic_dimer.getFinalCoordOfMidPoint().size()
-            : 0;
-    const auto commit_refinement_candidate =
-        [&](const gpr::Observation& raw) {
-            const auto all_eligible = [&](const gpr::Observation& row) {
-                int eligible =
-                    fullRawRefinementCandidate(atomic_dimer, row) ? 1 : 0;
+        cli.dimer_index_recovery ? atomic_dimer.getFinalCoordOfMidPoint().size()
+                                 : 0;
+    const auto commit_refinement_candidate = [&](const gpr::Observation& raw) {
+        const auto all_eligible = [&](const gpr::Observation& row) {
+            int eligible =
+                fullRawRefinementCandidate(atomic_dimer, row) ? 1 : 0;
 #ifdef GPR_HAVE_MPI
-                int mpi_active = 0;
-                MPI_Initialized(&mpi_active);
-                if (mpi_active &&
-                    MPI_Allreduce(MPI_IN_PLACE, &eligible, 1, MPI_INT,
-                                  MPI_MIN, MPI_COMM_WORLD) != MPI_SUCCESS)
-                    eligible = 0;
+            int mpi_active = 0;
+            MPI_Initialized(&mpi_active);
+            if (mpi_active &&
+                MPI_Allreduce(MPI_IN_PLACE, &eligible, 1, MPI_INT, MPI_MIN,
+                              MPI_COMM_WORLD) != MPI_SUCCESS)
+                eligible = 0;
 #endif
-                return eligible != 0;
-            };
-            if (!all_eligible(raw)) return false;
-            gpr::Observation canonical;
-            canonical.R = gpr::neb::detail::broadcastRootVector(
-                Eigen::VectorXd(raw.R.row(0).transpose())).transpose();
-            const Eigen::VectorXd energy =
-                gpr::neb::detail::broadcastRootVector(
-                    Eigen::VectorXd::Constant(1, raw.E(0, 0)));
-            canonical.E = gpr::FieldMatrixd::Constant(1, 1, energy(0));
-            canonical.G = gpr::neb::detail::broadcastRootVector(
-                Eigen::VectorXd(raw.G.row(0).transpose())).transpose();
-            if (!all_eligible(canonical)) return false;
-            StencilVerdict candidate;
-            const bool measured = measureDimerOracleStencil(
-                cli, atomic_dimer, validation_cell, potential, &candidate,
-                &canonical, false);
-            const bool committed =
-                atomic_dimer.commitExternallyCertifiedRefinement(
-                    canonical, candidate.cartesian_hessian,
-                    candidate.mass_weighted_basis,
-                    measured && candidate.certified);
-            if (committed) {
-                const auto& atoms = atomic_dimer.atoms_config;
-                const std::vector<int> numbers(
-                    atoms.atomicNrs.data(),
-                    atoms.atomicNrs.data() + atoms.atomicNrs.size());
-                oracle_stencil_ok = publishDimerOracleStencil(
-                    cli, candidate.stencil, numbers, validation_cell,
-                    candidate.stencil_calls, &candidate);
-                if (shouldReportProcessStatus())
-                    std::cout << "Measured refinement endpoint accepted by "
-                                 "the complete Cartesian certificate.\n";
-                return true;
-            }
-            oracle_stencil_ok = false;
-            if (shouldReportProcessStatus())
-                std::cout << "Measured refinement candidate stencil: calls="
-                          << candidate.stencil_calls
-                          << " refinement_calls="
-                          << candidate.refinement_calls
-                          << " wall_s=" << std::setprecision(17)
-                          << candidate.stencil.wall_seconds
-                          << " complete=" << candidate.stencil.complete()
-                          << " first_order=" << candidate.certified
-                          << "; continuing the search.\n";
-            return false;
+            return eligible != 0;
         };
+        if (!all_eligible(raw)) return false;
+        gpr::Observation canonical;
+        canonical.R = gpr::neb::detail::broadcastRootVector(
+                          Eigen::VectorXd(raw.R.row(0).transpose()))
+                          .transpose();
+        const Eigen::VectorXd energy = gpr::neb::detail::broadcastRootVector(
+            Eigen::VectorXd::Constant(1, raw.E(0, 0)));
+        canonical.E = gpr::FieldMatrixd::Constant(1, 1, energy(0));
+        canonical.G = gpr::neb::detail::broadcastRootVector(
+                          Eigen::VectorXd(raw.G.row(0).transpose()))
+                          .transpose();
+        if (!all_eligible(canonical)) return false;
+        StencilVerdict candidate;
+        const bool measured =
+            measureDimerOracleStencil(cli, atomic_dimer, validation_cell,
+                                      potential, &candidate, &canonical, false);
+        const bool committed = atomic_dimer.commitExternallyCertifiedRefinement(
+            canonical, candidate.cartesian_hessian,
+            candidate.mass_weighted_basis, measured && candidate.certified);
+        if (committed) {
+            const auto& atoms = atomic_dimer.atoms_config;
+            const std::vector<int> numbers(
+                atoms.atomicNrs.data(),
+                atoms.atomicNrs.data() + atoms.atomicNrs.size());
+            oracle_stencil_ok = publishDimerOracleStencil(
+                cli, candidate.stencil, numbers, validation_cell,
+                candidate.stencil_calls, &candidate);
+            if (shouldReportProcessStatus())
+                std::cout << "Measured refinement endpoint accepted by "
+                             "the complete Cartesian certificate.\n";
+            return true;
+        }
+        oracle_stencil_ok = false;
+        if (shouldReportProcessStatus())
+            std::cout << "Measured refinement candidate stencil: calls="
+                      << candidate.stencil_calls
+                      << " refinement_calls=" << candidate.refinement_calls
+                      << " wall_s=" << std::setprecision(17)
+                      << candidate.stencil.wall_seconds
+                      << " complete=" << candidate.stencil.complete()
+                      << " first_order=" << candidate.certified
+                      << "; continuing the search.\n";
+        return false;
+    };
     int weak_continuations = 0;
     // The last continuation: its direction, length and the resolution
     // of the stencil that chose it.
@@ -3554,22 +3547,20 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         // stencil. Recovery candidates use measured chemical and
         // surrogate directions to detect a second negative mode before
         // repeating that stencil, within the same restart bound.
-        if (round > 0 && round < restarts &&
-            continued_direction.size() == 0) {
+        if (round > 0 && round < restarts && continued_direction.size() == 0) {
             const auto surrogate = probeSurrogateIndex(
                 cli, atomic_dimer, validation_cell, potential);
             if (!surrogate.proposed && shouldReportProcessStatus())
                 std::cout << "Surrogate index probe: " << surrogate.declined
                           << "; measuring the complete stencil.\n";
             if (surrogate.proposed && shouldReportProcessStatus())
-                std::cout << "Surrogate index probe: "
-                          << surrogate.directions << " directions ("
-                          << surrogate.turning_bonds
+                std::cout << "Surrogate index probe: " << surrogate.directions
+                          << " directions (" << surrogate.turning_bonds
                           << " turning bonds), lowest Ritz curvatures "
-                          << std::setprecision(8) << surrogate.lower
-                          << ", " << surrogate.upper << " (tolerance "
-                          << surrogate.tolerance << ") in "
-                          << surrogate.calls << " calls; "
+                          << std::setprecision(8) << surrogate.lower << ", "
+                          << surrogate.upper << " (tolerance "
+                          << surrogate.tolerance << ") in " << surrogate.calls
+                          << " calls; "
                           << (surrogate.proven
                                   ? (surrogate.soft
                                          ? "soft second negative mode, "
@@ -3596,9 +3587,8 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         // continuations are spent.
         if (continued_direction.size() > 0 &&
             weak_continuations < cli.weak_mode_continuations) {
-            const auto probe =
-                probeWeakPair(cli, atomic_dimer, validation_cell, potential,
-                              continued_direction);
+            const auto probe = probeWeakPair(cli, atomic_dimer, validation_cell,
+                                             potential, continued_direction);
             const double tolerance =
                 std::max(continued_resolution, probe.ritz.asymmetry);
             if (probe.ritz.measured && probe.ritz.upper < -tolerance) {
@@ -3611,18 +3601,18 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                                  "continuing without the complete "
                                  "stencil.\n";
                 ++weak_continuations;
-                if (!atomic_dimer.restartAlongWeakMode(
-                        continued_direction, continued_length, probe.rows,
-                        potential))
+                if (!atomic_dimer.restartAlongWeakMode(continued_direction,
+                                                       continued_length,
+                                                       probe.rows, potential))
                     break;
                 atomic_dimer.execute(potential);
                 continue;
             }
             if (shouldReportProcessStatus() && probe.ritz.measured)
                 std::cout << "Weak-pair probe: Ritz curvatures "
-                          << std::setprecision(8) << probe.ritz.lower
-                          << ", " << probe.ritz.upper << " (tolerance "
-                          << tolerance << ") in " << probe.calls
+                          << std::setprecision(8) << probe.ritz.lower << ", "
+                          << probe.ritz.upper << " (tolerance " << tolerance
+                          << ") in " << probe.calls
                           << " calls; measuring the complete stencil.\n";
         }
         StencilVerdict verdict;
@@ -3646,9 +3636,9 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         // certify positive is continued from along the softest weak
         // mode, where its curvature rises, a bounded number of times.
         const auto action = gpr::optim::nextStencilAction(
-            verdict.higher_order && round < restarts,
-            verdict.weak_higher_order, verdict.weak_uncertified,
-            weak_continuations, cli.weak_mode_continuations);
+            verdict.higher_order && round < restarts, verdict.weak_higher_order,
+            verdict.weak_uncertified, weak_continuations,
+            cli.weak_mode_continuations);
         if (action == gpr::optim::StencilAction::AcceptUncertified) {
             // The bound is reached: the point is returned with the
             // verdict on record, not as a certified saddle.
@@ -3656,8 +3646,8 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                 std::cout << "Weak-mode certification: uncertified after "
                           << weak_continuations
                           << " continuations; positive lower bound "
-                          << std::setprecision(8)
-                          << verdict.weak_lower_bound << ".\n";
+                          << std::setprecision(8) << verdict.weak_lower_bound
+                          << ".\n";
             if (auto* tracker = gpr::track::activeRun()) {
                 tracker->logParam("weak_modes_certified", "false");
                 tracker->logParam("weak_modes_lower_bound",
@@ -3668,11 +3658,10 @@ void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
         }
         if (action == gpr::optim::StencilAction::Accept) {
             if (weak_continuations > 0 && shouldReportProcessStatus())
-                std::cout
-                    << "Weak-mode certification: "
-                    << (verdict.certified ? "certified" : "not certified")
-                    << " after " << weak_continuations
-                    << " continuations.\n";
+                std::cout << "Weak-mode certification: "
+                          << (verdict.certified ? "certified" : "not certified")
+                          << " after " << weak_continuations
+                          << " continuations.\n";
             break;
         }
         if (action == gpr::optim::StencilAction::ContinueUncertified) {
@@ -4009,7 +3998,8 @@ static int runGprd(int argc, char** argv)
                 pot::recordEngineProvenance(engine_report);
             }
             auto potential = pot::EnginePotential::wrap(engine);
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell, oracle_stencil_ok);
+            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
+                               oracle_stencil_ok);
         } else {
 #ifdef USE_CAPNP
             if (native_request.potential == "nwchem" &&
@@ -4041,7 +4031,8 @@ static int runGprd(int argc, char** argv)
                 pot::makeRgpotPotential(native_request);
             auto potential =
                 pot::PotentialWrapper::from_rgpot(std::move(backend));
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell, oracle_stencil_ok);
+            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
+                               oracle_stencil_ok);
         }
 #else
         std::cerr << "Error: --pos requires building with -Duse_readcon=true\n";
@@ -4073,7 +4064,8 @@ static int runGprd(int argc, char** argv)
         gprd::detail::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell, oracle_stencil_ok);
+            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
+                               oracle_stencil_ok);
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
@@ -4125,8 +4117,7 @@ static int runGprd(int argc, char** argv)
                   << phase_totals.communication_seconds << "\n";
         std::cout << "GP phase times: objective "
                   << phase_totals.objective_seconds << "s across "
-                  << phase_totals.objective_count
-                  << " evaluations (assembly "
+                  << phase_totals.objective_count << " evaluations (assembly "
                   << phase_totals.assembly_seconds << "s, gradient "
                   << phase_totals.gradient_seconds << "s); factorization "
                   << phase_totals.factorization_seconds << "s across "
@@ -4141,8 +4132,7 @@ static int runGprd(int argc, char** argv)
                   << phase_totals.condition_seconds << "s, subset "
                   << phase_totals.subset_seconds << "s, support "
                   << phase_totals.support_seconds << "s (refit "
-                  << phase_totals.support_refit_seconds
-                  << "s), projection "
+                  << phase_totals.support_refit_seconds << "s), projection "
                   << (phase_totals.projection_assembly_seconds +
                       phase_totals.projection_factor_seconds +
                       phase_totals.projection_cross_seconds +
@@ -4171,8 +4161,7 @@ static int runGprd(int argc, char** argv)
 #endif
     }
     mpi_lifetime.finalize();
-    if (gp_state_write_failed && exit_code == EXIT_SUCCESS)
-        return EXIT_FAILURE;
+    if (gp_state_write_failed && exit_code == EXIT_SUCCESS) return EXIT_FAILURE;
     return exit_code;
 }
 

@@ -731,14 +731,16 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
 TEST(GprdCliTest, RemovedInTreeTranslationIsAnError)
 {
     std::array<char*, 5> accepted = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--dimer-rgmin-translation"),
         const_cast<char*>("true"),
     };
     EXPECT_NO_THROW(parseCli(accepted.size(), accepted.data()));
     std::array<char*, 5> removed = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--dimer-rgmin-translation"),
         const_cast<char*>("false"),
@@ -860,24 +862,22 @@ TEST(GprdCliTest, BooleanOptionsShareOneStrictVocabulary)
 {
     for (const char* value: {"true", "1", "yes", "on"}) {
         std::array<char*, 5> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            const_cast<char*>("pos.con"),
-            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
             const_cast<char*>(value),
         };
         EXPECT_TRUE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
     }
     for (const char* value: {"false", "0", "no", "off"}) {
         std::array<char*, 5> argv = {
-            const_cast<char*>("gprd"), const_cast<char*>("--pos"),
-            const_cast<char*>("pos.con"),
-            const_cast<char*>("--gp-nonperiodic"),
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
             const_cast<char*>(value),
         };
         EXPECT_FALSE(parseCli(argv.size(), argv.data()).gp_nonperiodic);
     }
     std::array<char*, 5> invalid = {
-        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"), const_cast<char*>("--gp-nonperiodic"),
         const_cast<char*>("perhaps"),
     };
@@ -1406,36 +1406,37 @@ EscapeSurfaceRun runEscapeSurface(
     pot::resetOracleEvaluations();
     long actual = 0;
     const double bond = 1.0;
-    pot::PotentialWrapper potential(
-        [&](long, const double* R, const int*, double* F, double* U, double*,
-            const double*) {
-            ++actual;
-            for (int i = 0; i < 9; ++i) F[i] = 0.0;
-            double energy = 0.0;
-            const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
-            const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
-            for (int pair = 0; pair < 3; ++pair) {
-                const int a = pairs[pair][0];
-                const int b = pairs[pair][1];
-                const double dx = R[3 * b] - R[3 * a];
-                const double dy = R[3 * b + 1] - R[3 * a + 1];
-                const double dz = R[3 * b + 2] - R[3 * a + 2];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double safe = r > 1e-12 ? r : 1e-12;
-                const double dr = safe - bond;
-                const double quartic = dr * dr * dr * dr;
-                energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
-                const double slope =
-                    (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
-                F[3 * a] += slope * dx;
-                F[3 * a + 1] += slope * dy;
-                F[3 * a + 2] += slope * dz;
-                F[3 * b] -= slope * dx;
-                F[3 * b + 1] -= slope * dy;
-                F[3 * b + 2] -= slope * dz;
-            }
-            if (U) *U = energy;
-        });
+    pot::PotentialWrapper potential([&](long, const double* R, const int*,
+                                        double* F, double* U, double*,
+                                        const double*) {
+        ++actual;
+        for (int i = 0; i < 9; ++i)
+            F[i] = 0.0;
+        double energy = 0.0;
+        const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
+        const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+        for (int pair = 0; pair < 3; ++pair) {
+            const int a = pairs[pair][0];
+            const int b = pairs[pair][1];
+            const double dx = R[3 * b] - R[3 * a];
+            const double dy = R[3 * b + 1] - R[3 * a + 1];
+            const double dz = R[3 * b + 2] - R[3 * a + 2];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double safe = r > 1e-12 ? r : 1e-12;
+            const double dr = safe - bond;
+            const double quartic = dr * dr * dr * dr;
+            energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
+            const double slope =
+                (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
+            F[3 * a] += slope * dx;
+            F[3 * a + 1] += slope * dy;
+            F[3 * a + 2] += slope * dz;
+            F[3 * b] -= slope * dx;
+            F[3 * b + 1] -= slope * dy;
+            F[3 * b + 2] -= slope * dz;
+        }
+        if (U) *U = energy;
+    });
 
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -1993,8 +1994,8 @@ TEST(GprdCliTest, SavedDimerEnergiesReloadAsAbsoluteOracleEnergies)
     ASSERT_FALSE(calls.empty());
     ASSERT_GT(std::abs(call_energies.front()), 1.0);
 
-    const auto directory = std::filesystem::path(::testing::TempDir()) /
-                           "gprd-absolute-energy";
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-absolute-energy";
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     dimer_seed = {};
@@ -2009,7 +2010,8 @@ TEST(GprdCliTest, SavedDimerEnergiesReloadAsAbsoluteOracleEnergies)
         const double fresh = matchedOracleEnergy(
             loaded.observations.R.row(row).transpose(), calls, call_energies);
         ASSERT_TRUE(std::isfinite(fresh)) << "row " << row;
-        EXPECT_NEAR(loaded.observations.E(row, 0), fresh, 1e-8) << "row " << row;
+        EXPECT_NEAR(loaded.observations.E(row, 0), fresh, 1e-8)
+            << "row " << row;
     }
 
     gpr::neb::ActiveLearningSession session;
@@ -2017,8 +2019,8 @@ TEST(GprdCliTest, SavedDimerEnergiesReloadAsAbsoluteOracleEnergies)
     EXPECT_EQ(prior, static_cast<int>(loaded.observations.R.rows()));
     ASSERT_EQ(session.training_obs.E.rows(), loaded.observations.E.rows());
     for (Eigen::Index row = 0; row < loaded.observations.E.rows(); ++row)
-        EXPECT_NEAR(session.training_obs.E(row, 0), loaded.observations.E(row, 0),
-                    0.0);
+        EXPECT_NEAR(session.training_obs.E(row, 0),
+                    loaded.observations.E(row, 0), 0.0);
 
     const auto geometry = directory / "pos.con";
     std::ofstream(geometry)
@@ -2052,11 +2054,10 @@ TEST(GprdCliTest, TomlGpInitSeedsTheDimer)
     const auto state = directory / "gp-state.npz";
     const auto geometry = directory / "pos.con";
     const auto config = directory / "dimer.toml";
-    std::ofstream(geometry)
-        << "Toml gp_init\n0\n30 30 30\n90 90 90\n0 0\n"
-           "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
-           "Coordinates of Component 1\n0 0 0 0 0\nH\n"
-           "Coordinates of Component 2\n1.3 0 0 0 1\n";
+    std::ofstream(geometry) << "Toml gp_init\n0\n30 30 30\n90 90 90\n0 0\n"
+                               "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+                               "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+                               "Coordinates of Component 2\n1.3 0 0 0 1\n";
 
     gpr::AtomsConfiguration atoms;
     atoms.positions.resize(1, 6);
@@ -2087,8 +2088,9 @@ TEST(GprdCliTest, TomlGpInitSeedsTheDimer)
     rows.G.resize(1, 6);
     rows.G.setConstant(0.01);
     gpr::io::saveTrainedGpState(state.string(), model, rows, atoms);
-    std::ofstream(config) << "[oracle]\npotential = \"lj\"\n\n[run]\ngp_init = \""
-                          << state.string() << "\"\n";
+    std::ofstream(config)
+        << "[oracle]\npotential = \"lj\"\n\n[run]\ngp_init = \""
+        << state.string() << "\"\n";
 
     const std::string config_string = config.string();
     const std::string geometry_string = geometry.string();
@@ -2105,10 +2107,10 @@ TEST(GprdCliTest, TomlGpInitSeedsTheDimer)
     atmd::AtomicDimer dimer;
     gpr::InputParameters dimer_parameters = shortDimerParameters();
     dimer_seed = {};
-    setUpProblemFromCon(
-        geometry_string.c_str(), nullptr, nullptr, dimer, dimer_parameters,
-        nullptr, nullptr, nullptr, nullptr, false, false, nullptr, -1, false,
-        cli.gp_init.empty() ? nullptr : cli.gp_init.c_str());
+    setUpProblemFromCon(geometry_string.c_str(), nullptr, nullptr, dimer,
+                        dimer_parameters, nullptr, nullptr, nullptr, nullptr,
+                        false, false, nullptr, -1, false,
+                        cli.gp_init.empty() ? nullptr : cli.gp_init.c_str());
     EXPECT_TRUE(dimer_seed.seeded) << cli.gp_init;
     EXPECT_EQ(dimer_seed.prior, 1) << cli.gp_init;
     ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), 1);
