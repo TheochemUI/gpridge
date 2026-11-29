@@ -48,7 +48,6 @@ meson setup builddir \
     -Duse_openblas=true \
     -Duse_openmp=false \
     -Duse_mpi=false \
-    -Duse_readcon=false \
     -Duse_readcon_db=disabled \
     -Duse_anneal=disabled \
     -Duse_highway=disabled \
