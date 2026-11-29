@@ -863,3 +863,219 @@ TEST(ParameterSearch, FindsTheBestLabelOfACategoricalAxis)
     EXPECT_NEAR(result.parameters[1], 0.3, 0.05);
     EXPECT_LT(result.loss, 0.5 + 2.5e-3);
 }
+
+namespace {
+
+std::vector<gpr::bo::ParameterBound> unitSquare()
+{
+    return {{0.0, 1.0, false}, {0.0, 1.0, false}};
+}
+
+}  // namespace
+
+TEST(ParameterSearchBatch, StartsWithDistinctSpaceFillingPoints)
+{
+    gpr::bo::ParameterBound walkers{1.0, 4.0, false, true};
+    gpr::bo::ParameterSearch search({walkers, {0.0, 1.0, false}});
+    EXPECT_EQ(search.dimension(), 2);
+    EXPECT_EQ(search.observationCount(), 0);
+    EXPECT_EQ(search.bounds().size(), 2U);
+    EXPECT_EQ(search.config().candidate_count, 256);
+    const std::vector<Eigen::VectorXd> first = search.propose(6);
+    ASSERT_EQ(first.size(), 6U);
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        EXPECT_DOUBLE_EQ(first[i][0], std::round(first[i][0]));
+        EXPECT_GE(first[i][1], 0.0);
+        EXPECT_LE(first[i][1], 1.0);
+        for (std::size_t j = 0; j < i; ++j) {
+            EXPECT_GT((first[i] - first[j]).norm(), 1e-9);
+        }
+    }
+    // The sequence continues: a second call does not repeat the first.
+    const std::vector<Eigen::VectorXd> second = search.propose(2);
+    ASSERT_EQ(second.size(), 2U);
+    for (const Eigen::VectorXd& point: first) {
+        EXPECT_GT((point - second[0]).norm(), 1e-9);
+    }
+    EXPECT_THROW((void)search.propose(0), std::invalid_argument);
+    EXPECT_THROW((void)search.best(), std::logic_error);
+    EXPECT_THROW((void)search.hyperparameters(), std::logic_error);
+}
+
+TEST(ParameterSearchBatch, ProposesDistinctUnevaluatedLatticePoints)
+{
+    gpr::bo::ParameterBound axis{1.0, 9.0, false, true};
+    gpr::bo::ParameterSearch search({axis});
+    auto loss = [](double value) { return (value - 6.0) * (value - 6.0); };
+    for (double value: {1.0, 5.0, 9.0}) {
+        search.observe(Eigen::VectorXd::Constant(1, value), loss(value));
+    }
+    EXPECT_EQ(search.observationCount(), 3);
+    gpr::bo::ParameterSearch copy = search;
+    const std::vector<Eigen::VectorXd> single = copy.propose(1);
+    const std::vector<Eigen::VectorXd> batch = search.propose(3);
+    ASSERT_EQ(single.size(), 1U);
+    ASSERT_EQ(batch.size(), 3U);
+    // The first point of a batch is the sequential choice.
+    EXPECT_DOUBLE_EQ(batch[0][0], single[0][0]);
+    std::vector<double> values;
+    for (const Eigen::VectorXd& point: batch) {
+        EXPECT_DOUBLE_EQ(point[0], std::round(point[0]));
+        EXPECT_NE(point[0], 1.0);
+        EXPECT_NE(point[0], 5.0);
+        EXPECT_NE(point[0], 9.0);
+        values.push_back(point[0]);
+    }
+    std::sort(values.begin(), values.end());
+    EXPECT_TRUE(std::adjacent_find(values.begin(), values.end()) ==
+                values.end());
+
+    // Six lattice points are left, so a batch of ten holds six.
+    const std::vector<Eigen::VectorXd> rest = search.propose(10);
+    EXPECT_EQ(rest.size(), 6U);
+    for (double value = 1.0; value <= 9.0; value += 1.0) {
+        if (value != 1.0 && value != 5.0 && value != 9.0) {
+            search.observe(Eigen::VectorXd::Constant(1, value), loss(value));
+        }
+    }
+    EXPECT_TRUE(search.propose(4).empty());
+    const gpr::bo::ParameterSearchResult best = search.best();
+    EXPECT_DOUBLE_EQ(best.parameters[0], 6.0);
+    EXPECT_DOUBLE_EQ(best.loss, 0.0);
+    EXPECT_EQ(best.evaluations, 9);
+}
+
+TEST(ParameterSearchBatch, HoldsDistinctPointsOnAContinuousAxis)
+{
+    // One continuous axis with a single minimum between two observations.
+    // The first pick lies in that gap. The constant liar then treats it
+    // as observed at the incumbent value, so no later pick repeats it.
+    gpr::bo::ParameterSearchConfig config;
+    config.length_scale = 0.2;
+    config.candidate_count = 64;
+    gpr::bo::ParameterSearch search({{0.0, 1.0, false}}, config);
+    for (double value: {0.0, 0.2, 0.4, 0.8, 1.0}) {
+        search.observe(Eigen::VectorXd::Constant(1, value),
+                       (value - 0.6) * (value - 0.6));
+    }
+    const std::vector<Eigen::VectorXd> batch = search.propose(4);
+    ASSERT_EQ(batch.size(), 4U);
+    EXPECT_GT(batch[0][0], 0.4);
+    EXPECT_LT(batch[0][0], 0.8);
+    for (std::size_t i = 0; i < batch.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            EXPECT_GT(std::abs(batch[i][0] - batch[j][0]), 1e-6);
+        }
+    }
+}
+
+TEST(ParameterSearchBatch, MinimizesAQuadraticInBatchesOfFour)
+{
+    for (bool fit: {false, true}) {
+        gpr::bo::ParameterSearchConfig config;
+        config.candidate_count = 128;
+        config.length_scale = 0.25;
+        config.fit_hyperparameters = fit;
+        config.fit_starts = 2;
+        gpr::bo::ParameterSearch search(unitSquare(), config);
+        for (const Eigen::VectorXd& point: search.propose(8)) {
+            search.observe(point, quadratic(point));
+        }
+        for (int round = 0; round < 6; ++round) {
+            const std::vector<Eigen::VectorXd> batch = search.propose(4);
+            ASSERT_EQ(batch.size(), 4U) << "round " << round;
+            for (const Eigen::VectorXd& point: batch) {
+                search.observe(point, quadratic(point));
+            }
+        }
+        EXPECT_EQ(search.observationCount(), 32);
+        const gpr::bo::ParameterSearchResult best = search.best();
+        EXPECT_LT(best.loss, 1e-2) << "fit " << fit;
+        EXPECT_NEAR(best.parameters[0], 0.3, 0.1) << "fit " << fit;
+        EXPECT_NEAR(best.parameters[1], 0.7, 0.1) << "fit " << fit;
+        EXPECT_EQ(best.evaluations, 32);
+
+        // The surrogate reproduces a loss it was given, in loss units.
+        Eigen::MatrixXd query(1, 2);
+        query.row(0) = best.parameters.transpose();
+        Eigen::VectorXd mean;
+        Eigen::VectorXd deviation;
+        search.predict(query, mean, deviation);
+        EXPECT_NEAR(mean[0], best.loss, 1e-3) << "fit " << fit;
+        EXPECT_LT(deviation[0], 1e-2) << "fit " << fit;
+        const gpr::bo::ScalarHyperparameters& hyper = search.hyperparameters();
+        ASSERT_EQ(hyper.length_scales.size(), 2);
+        if (!fit) {
+            EXPECT_DOUBLE_EQ(hyper.length_scales[0], 0.25);
+            EXPECT_DOUBLE_EQ(hyper.signal_variance, 1.0);
+        } else {
+            EXPECT_GE(hyper.length_scales[0], 0.05 - 1e-12);
+            EXPECT_LE(hyper.length_scales[0], 5.0 + 1e-12);
+        }
+        EXPECT_THROW(
+            search.predict(Eigen::MatrixXd::Zero(1, 3), mean, deviation),
+            std::invalid_argument);
+    }
+}
+
+TEST(ParameterSearchBatch, TakesANoiseVarianceForEveryRowOrForNone)
+{
+    gpr::bo::ParameterSearch search(unitSquare());
+    Eigen::VectorXd point(2);
+    point << 0.2, 0.4;
+    search.observe(point, 1.0, 0.01);
+    point << 0.6, 0.1;
+    EXPECT_THROW(search.observe(point, 2.0), std::invalid_argument);
+    search.observe(point, 2.0, 0.04);
+    point << 0.9, 0.9;
+    search.observe(gpr::bo::ParameterObservation{point, 0.5, 0.02});
+    EXPECT_EQ(search.observationCount(), 3);
+    const std::vector<Eigen::VectorXd> batch = search.propose(3);
+    EXPECT_EQ(batch.size(), 3U);
+
+    EXPECT_THROW(search.observe(point, 1.0, -0.5), std::invalid_argument);
+    EXPECT_THROW(search.observe(Eigen::VectorXd::Zero(3), 1.0, 0.1),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        search.observe(point, std::numeric_limits<double>::quiet_NaN(), 0.1),
+        std::invalid_argument);
+    EXPECT_THROW(search.observe(gpr::bo::ParameterObservation{
+                     point, 1.0, std::numeric_limits<double>::infinity()}),
+                 std::invalid_argument);
+    EXPECT_THROW(search.observe(gpr::bo::ParameterObservation{
+                     point, 1.0, std::numeric_limits<double>::quiet_NaN()}),
+                 std::invalid_argument);
+
+    gpr::bo::ParameterSearch shared(unitSquare());
+    point << 0.2, 0.4;
+    shared.observe(point, 1.0);
+    EXPECT_THROW(shared.observe(point, 1.0, 0.1), std::invalid_argument);
+
+    // Equal losses keep the unit scale and still give a proposal.
+    point << 0.7, 0.3;
+    shared.observe(point, 1.0);
+    EXPECT_EQ(shared.propose(2).size(), 2U);
+
+    EXPECT_THROW(gpr::bo::ParameterSearch({}), std::invalid_argument);
+    gpr::bo::ParameterSearchConfig invalid;
+    invalid.candidate_count = 0;
+    EXPECT_THROW(gpr::bo::ParameterSearch(unitSquare(), invalid),
+                 std::invalid_argument);
+    gpr::bo::ParameterBound empty{1.0, 1.0, false};
+    EXPECT_THROW(gpr::bo::ParameterSearch({empty}), std::invalid_argument);
+}
+
+TEST(ParameterSearchBatch, FillsABatchWithTheLowerConfidenceBound)
+{
+    gpr::bo::ParameterSearchConfig config;
+    config.acquisition = gpr::bo::ParameterAcquisition::LowerConfidenceBound;
+    config.candidate_count = 64;
+    gpr::bo::ParameterSearch search(unitSquare(), config);
+    for (const Eigen::VectorXd& point: search.propose(6)) {
+        search.observe(point, quadratic(point));
+    }
+    const std::vector<Eigen::VectorXd> batch = search.propose(3);
+    ASSERT_EQ(batch.size(), 3U);
+    EXPECT_GT((batch[0] - batch[1]).norm(), 1e-6);
+    EXPECT_GT((batch[1] - batch[2]).norm(), 1e-6);
+}

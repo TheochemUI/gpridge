@@ -15,6 +15,11 @@
  * When the initial losses cover more than two and a half decades, a
  * Nelder-Mead simplex polishes the best point: one length scale cannot
  * resolve a thin curved valley in that range.
+ *
+ * minimize() owns the loop and calls the loss itself. ParameterSearch is
+ * the ask-and-tell form for a caller that runs the evaluations: observe()
+ * records results and propose() returns the next batch of parameter
+ * vectors.
  */
 
 #ifndef GPR_BO_PARAMETER_SEARCH_H_
@@ -24,12 +29,15 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "gpr/bo/ExpectedImprovement.h"
 #include "gpr/bo/ScalarGaussianProcess.h"
+#include "gpr/bo/ScalarHyperparameterFit.h"
+#include "gpr/bo/ScalarSurrogate.h"
 #include "gpr/bo/StationaryKernel.h"
 
 namespace gpr {
@@ -74,6 +82,27 @@ struct ParameterSearchConfig {
     ParameterAcquisition acquisition =
         ParameterAcquisition::ExpectedImprovement;
     double ucb_kappa = 2.0;
+    /// ParameterSearch only: radial shape of its kernel. minimize() uses
+    /// the squared exponential or the kernel it is given.
+    RadialKind radial = RadialKind::SquaredExponential;
+    /// ParameterSearch only: maximize the log marginal likelihood over the
+    /// length scales, the signal variance and, without per-row noise, the
+    /// noise variance before each proposal, once there are at least
+    /// max(2 * dimension + 2, 6) rows. Off: length_scale, a unit signal
+    /// variance and noise_variance are used as given.
+    bool fit_hyperparameters = false;
+    /// Starts of that fit.
+    int fit_starts = 4;
+};
+
+/// @brief One evaluated parameter vector, as ParameterSearch::observe()
+/// takes it.
+struct ParameterObservation {
+    Eigen::VectorXd parameters;
+    double loss = 0.0;
+    /// Variance of the noise in loss. Negative: not supplied, and the
+    /// shared noise variance of the surrogate applies.
+    double noise_variance = -1.0;
 };
 
 struct ParameterSearchResult {
@@ -689,6 +718,440 @@ ParameterSearchResult minimize(Objective&& objective,
         SquaredExponential(1.0));
     return minimize(std::forward<Objective>(objective), bounds, config, kernel);
 }
+
+/**
+ * @brief Ask-and-tell minimization of a noisy loss over a parameter box.
+ *
+ * The caller evaluates the loss. observe() records one result, with its
+ * noise variance when the caller knows it, and propose() returns the next
+ * parameter vectors to run. The surrogate is a ScalarSurrogate on the
+ * unit cube, fitted to losses standardized to zero mean and unit variance.
+ *
+ * propose(q) builds a batch with the constant liar heuristic of
+ * Ginsbourger, Le Riche and Carraro (2010): after each pick the surrogate
+ * is conditioned on a made-up observation at that point, whose value is
+ * the incumbent (the "CL-min" lie), and the acquisition is maximized
+ * again. The hyperparameters are not refitted on the lies. The q points
+ * can then be evaluated together, for example in one allocation.
+ */
+class ParameterSearch {
+public:
+    explicit ParameterSearch(std::vector<ParameterBound> bounds,
+                             ParameterSearchConfig config = {})
+        : bounds_(std::move(bounds)), config_(std::move(config))
+    {
+        if (bounds_.empty()) {
+            throw std::invalid_argument("parameter search needs a bound");
+        }
+        if (config_.candidate_count <= 0 || config_.fit_starts <= 0 ||
+            !(config_.length_scale > 0.0) ||
+            !std::isfinite(config_.length_scale) ||
+            !(config_.noise_variance >= 0.0) ||
+            !std::isfinite(config_.noise_variance)) {
+            throw std::invalid_argument("parameter search config is invalid");
+        }
+        bool any_categorical = false;
+        for (const ParameterBound& bound: bounds_) {
+            validateBound(bound);
+            categorical_.push_back(bound.categorical);
+            any_categorical = any_categorical || bound.categorical;
+        }
+        if (!any_categorical) categorical_.clear();
+        primes_ = detail::firstPrimes(dimension());
+    }
+
+    [[nodiscard]] int dimension() const noexcept
+    {
+        return static_cast<int>(bounds_.size());
+    }
+
+    [[nodiscard]] int observationCount() const noexcept
+    {
+        return static_cast<int>(losses_.size());
+    }
+
+    [[nodiscard]] const ParameterSearchConfig& config() const noexcept
+    {
+        return config_;
+    }
+
+    [[nodiscard]] const std::vector<ParameterBound>& bounds() const noexcept
+    {
+        return bounds_;
+    }
+
+    /**
+     * @brief Record one evaluated parameter vector.
+     *
+     * The parameters are moved to the lattice of their axes and clamped
+     * to the box. Either every observation carries a noise variance or
+     * none does; a mixture throws std::invalid_argument.
+     */
+    void observe(const ParameterObservation& observation)
+    {
+        if (observation.parameters.size() != dimension()) {
+            throw std::invalid_argument("parameter count differs");
+        }
+        if (!observation.parameters.allFinite() ||
+            !std::isfinite(observation.loss)) {
+            throw std::invalid_argument("parameter observation is not finite");
+        }
+        const bool has_noise = observation.noise_variance >= 0.0;
+        if (std::isnan(observation.noise_variance) ||
+            (has_noise && !std::isfinite(observation.noise_variance))) {
+            throw std::invalid_argument(
+                "observation noise variance must be non-negative");
+        }
+        if (!losses_.empty() && has_noise != row_noise_) {
+            throw std::invalid_argument(
+                "supply a noise variance for every observation or for none");
+        }
+        row_noise_ = has_noise;
+        units_.push_back(toUnit(observation.parameters));
+        losses_.push_back(observation.loss);
+        noises_.push_back(has_noise ? observation.noise_variance : 0.0);
+        model_.reset();
+    }
+
+    /// @brief Record a loss observed with the shared noise variance.
+    void observe(const Eigen::VectorXd& parameters, double loss)
+    {
+        observe(ParameterObservation{parameters, loss, -1.0});
+    }
+
+    /// @brief Record a loss observed with its own noise variance.
+    void observe(const Eigen::VectorXd& parameters, double loss,
+                 double noise_variance)
+    {
+        if (!(noise_variance >= 0.0)) {
+            throw std::invalid_argument(
+                "observation noise variance must be non-negative");
+        }
+        observe(ParameterObservation{parameters, loss, noise_variance});
+    }
+
+    /**
+     * @brief Propose up to count parameter vectors to evaluate next.
+     *
+     * Without observations the points are the next ones of a Halton
+     * sequence. Otherwise they maximize the acquisition one after the
+     * other under the constant liar. Fewer than count vectors come back
+     * when the box holds fewer unevaluated lattice points.
+     */
+    [[nodiscard]] std::vector<Eigen::VectorXd> propose(int count)
+    {
+        if (count <= 0) {
+            throw std::invalid_argument("proposal count must be positive");
+        }
+        std::vector<Eigen::VectorXd> chosen;
+        if (losses_.empty()) {
+            for (int attempt = 0; static_cast<int>(chosen.size()) < count &&
+                                  attempt < 64 * count;
+                 ++attempt) {
+                const Eigen::VectorXd point = nextHalton();
+                if (detail::nearObserved(point, chosen, kDuplicateTolerance)) {
+                    continue;
+                }
+                chosen.push_back(point);
+            }
+            return toParameters(chosen);
+        }
+        refresh();
+        Model working = *model_;
+        const Incumbent incumbent = findIncumbent(*model_);
+        for (int slot = 0; slot < count; ++slot) {
+            std::vector<Eigen::VectorXd> candidates;
+            candidates.reserve(
+                static_cast<std::size_t>(config_.candidate_count) + 16);
+            for (int k = 0; k < config_.candidate_count; ++k) {
+                candidates.push_back(nextHalton());
+            }
+            detail::appendLocalCandidates(incumbent.unit, bounds_, &candidates);
+            const int pick =
+                bestCandidate(working, incumbent, chosen, &candidates);
+            if (pick < 0) break;
+            chosen.push_back(candidates[static_cast<std::size_t>(pick)]);
+            if (slot + 1 < count) {
+                loadObservations(&working, chosen, incumbent.standardized);
+                if (!working.surrogate.fit()) break;
+            }
+        }
+        return toParameters(chosen);
+    }
+
+    /**
+     * @brief The incumbent: the observed parameter vector with the
+     * smallest loss, that loss, and the number of observations.
+     * @throws std::logic_error without observations.
+     */
+    [[nodiscard]] ParameterSearchResult best()
+    {
+        refresh();
+        const Incumbent incumbent = findIncumbent(*model_);
+        ParameterSearchResult result;
+        result.parameters = toParameters({incumbent.unit}).front();
+        result.loss = incumbent.loss;
+        result.evaluations = observationCount();
+        return result;
+    }
+
+    /**
+     * @brief Surrogate prediction of the latent loss, in the units of the
+     * observed losses, at each row of parameters.
+     * @throws std::logic_error without observations.
+     */
+    void predict(const Eigen::MatrixXd& parameters, Eigen::VectorXd& mean,
+                 Eigen::VectorXd& standard_deviation)
+    {
+        if (parameters.cols() != dimension()) {
+            throw std::invalid_argument("parameter count differs");
+        }
+        refresh();
+        Eigen::MatrixXd queries(parameters.rows(), dimension());
+        for (Eigen::Index row = 0; row < parameters.rows(); ++row) {
+            queries.row(row) =
+                toUnit(parameters.row(row).transpose()).transpose();
+        }
+        model_->surrogate.predict(queries, mean, standard_deviation);
+        mean = (mean.array() * model_->scale + model_->mean).matrix();
+        standard_deviation *= model_->scale;
+    }
+
+    /**
+     * @brief Hyperparameters of the surrogate, on the unit cube and for
+     * the standardized loss.
+     * @throws std::logic_error without observations.
+     */
+    [[nodiscard]] const ScalarHyperparameters& hyperparameters()
+    {
+        refresh();
+        return model_->surrogate.hyperparameters();
+    }
+
+private:
+    static constexpr double kDuplicateTolerance = 1e-6;
+
+    struct Model {
+        ScalarSurrogate surrogate;
+        /// loss = standardized * scale + mean.
+        double mean = 0.0;
+        double scale = 1.0;
+    };
+
+    struct Incumbent {
+        Eigen::VectorXd unit;
+        /// Value the acquisition improves on, in standardized units.
+        double standardized = 0.0;
+        /// The same value in the units of the observed losses.
+        double loss = 0.0;
+    };
+
+    Eigen::VectorXd toUnit(const Eigen::VectorXd& parameters) const
+    {
+        Eigen::VectorXd unit(dimension());
+        for (int dim = 0; dim < dimension(); ++dim) {
+            const ParameterBound& bound =
+                bounds_[static_cast<std::size_t>(dim)];
+            unit[dim] =
+                snapUnit(parameterToUnit(parameters[dim], bound), bound);
+        }
+        return unit;
+    }
+
+    std::vector<Eigen::VectorXd> toParameters(
+        const std::vector<Eigen::VectorXd>& units) const
+    {
+        std::vector<Eigen::VectorXd> parameters;
+        parameters.reserve(units.size());
+        for (const Eigen::VectorXd& unit: units) {
+            Eigen::VectorXd theta(dimension());
+            for (int dim = 0; dim < dimension(); ++dim) {
+                theta[dim] = unitToParameter(
+                    unit[dim], bounds_[static_cast<std::size_t>(dim)]);
+            }
+            parameters.push_back(std::move(theta));
+        }
+        return parameters;
+    }
+
+    Eigen::VectorXd nextHalton()
+    {
+        return detail::snapToLattice(
+            detail::haltonPoint(halton_index_++, dimension(), primes_),
+            bounds_);
+    }
+
+    /// Condition the surrogate on the observations and, after them, on one
+    /// lie per pending point.
+    void loadObservations(Model* model,
+                          const std::vector<Eigen::VectorXd>& pending,
+                          double lie) const
+    {
+        const Eigen::Index n = static_cast<Eigen::Index>(losses_.size());
+        const Eigen::Index m = static_cast<Eigen::Index>(pending.size());
+        Eigen::MatrixXd inputs(n + m, dimension());
+        Eigen::VectorXd outputs(n + m);
+        Eigen::VectorXd noise;
+        if (row_noise_) noise.resize(n + m);
+        std::vector<double> scaled_noise;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const std::size_t row = static_cast<std::size_t>(i);
+            inputs.row(i) = units_[row].transpose();
+            outputs[i] = (losses_[row] - model->mean) / model->scale;
+            if (row_noise_) {
+                noise[i] = noises_[row] / (model->scale * model->scale);
+                scaled_noise.push_back(noise[i]);
+            }
+        }
+        // A lie is as noisy as a typical run: the median row variance.
+        double lie_noise = 0.0;
+        if (row_noise_) {
+            std::sort(scaled_noise.begin(), scaled_noise.end());
+            lie_noise = scaled_noise[scaled_noise.size() / 2];
+        }
+        for (Eigen::Index j = 0; j < m; ++j) {
+            inputs.row(n + j) =
+                pending[static_cast<std::size_t>(j)].transpose();
+            outputs[n + j] = lie;
+            if (row_noise_) noise[n + j] = lie_noise;
+        }
+        model->surrogate.setObservations(inputs, outputs, noise);
+    }
+
+    void refresh()
+    {
+        if (model_) return;
+        if (losses_.empty()) {
+            throw std::logic_error("parameter search has no observations");
+        }
+        const int n = observationCount();
+        Model model{ScalarSurrogate(dimension(), config_.radial), 0.0, 1.0};
+        for (double loss: losses_)
+            model.mean += loss;
+        model.mean /= static_cast<double>(n);
+        double variance = 0.0;
+        for (double loss: losses_) {
+            variance += (loss - model.mean) * (loss - model.mean);
+        }
+        variance /= static_cast<double>(std::max(n - 1, 1));
+        // Equal losses keep the unit scale.
+        if (std::sqrt(variance) > 1e-14) model.scale = std::sqrt(variance);
+
+        model.surrogate.setCategorical(categorical_);
+        ScalarHyperparameters hyper;
+        hyper.length_scales =
+            Eigen::VectorXd::Constant(dimension(), config_.length_scale);
+        hyper.signal_variance = 1.0;
+        hyper.noise_variance = config_.noise_variance;
+        model.surrogate.setHyperparameters(hyper);
+        loadObservations(&model, {}, 0.0);
+        bool conditioned = false;
+        if (config_.fit_hyperparameters &&
+            n >= std::max(2 * dimension() + 2, 6)) {
+            // The box is in unit-cube lengths and standardized variances.
+            ScalarFitConfig fit;
+            fit.starts = config_.fit_starts;
+            fit.bounds.length_scale_lower = Eigen::VectorXd::Constant(1, 0.05);
+            fit.bounds.length_scale_upper = Eigen::VectorXd::Constant(1, 5.0);
+            fit.bounds.signal_variance_lower = 0.05;
+            fit.bounds.signal_variance_upper = 20.0;
+            fit.bounds.noise_variance_lower = 1e-8;
+            fit.bounds.noise_variance_upper = 1.0;
+            try {
+                model.surrogate.optimizeHyperparameters(fit);
+                conditioned = true;
+            } catch (const std::runtime_error&) {
+                // No start had a finite likelihood: the configured
+                // hyperparameters stay.
+                model.surrogate.setHyperparameters(hyper);
+            }
+        }
+        if (!conditioned && !model.surrogate.fit()) {
+            throw std::runtime_error("scalar GP covariance is not definite");
+        }
+        model_.emplace(std::move(model));
+    }
+
+    Incumbent findIncumbent(const Model& model) const
+    {
+        const int best = detail::bestLossIndex(losses_);
+        Incumbent incumbent;
+        incumbent.unit = units_[static_cast<std::size_t>(best)];
+        incumbent.loss = losses_[static_cast<std::size_t>(best)];
+        incumbent.standardized = (incumbent.loss - model.mean) / model.scale;
+        return incumbent;
+    }
+
+    /// Round the candidates to the lattice, drop the evaluated and the
+    /// pending ones, and return the index of the best score, or -1.
+    int bestCandidate(const Model& model, const Incumbent& incumbent,
+                      const std::vector<Eigen::VectorXd>& pending,
+                      std::vector<Eigen::VectorXd>* candidates) const
+    {
+        std::vector<int> kept;
+        std::vector<Eigen::VectorXd> kept_points;
+        for (int index = 0; index < static_cast<int>(candidates->size());
+             ++index) {
+            Eigen::VectorXd& point =
+                (*candidates)[static_cast<std::size_t>(index)];
+            point = detail::snapToLattice(point, bounds_);
+            if (detail::nearObserved(point, units_, kDuplicateTolerance) ||
+                detail::nearObserved(point, pending, kDuplicateTolerance) ||
+                detail::nearObserved(point, kept_points, kDuplicateTolerance)) {
+                continue;
+            }
+            kept.push_back(index);
+            kept_points.push_back(point);
+        }
+        if (kept.empty()) return -1;
+        Eigen::MatrixXd queries(static_cast<Eigen::Index>(kept.size()),
+                                dimension());
+        for (std::size_t row = 0; row < kept.size(); ++row) {
+            queries.row(static_cast<Eigen::Index>(row)) =
+                kept_points[row].transpose();
+        }
+        Eigen::VectorXd predicted;
+        Eigen::VectorXd deviation;
+        model.surrogate.predict(queries, predicted, deviation);
+        double best_score = -std::numeric_limits<double>::infinity();
+        int best_row = -1;
+        int widest_row = 0;
+        for (int row = 0; row < static_cast<int>(kept.size()); ++row) {
+            double score = 0.0;
+            if (config_.acquisition ==
+                ParameterAcquisition::LowerConfidenceBound) {
+                score = -lowerConfidenceBound(predicted[row], deviation[row],
+                                              config_.ucb_kappa);
+            } else {
+                score = expectedImprovementForMinimum(
+                    predicted[row], incumbent.standardized, deviation[row]);
+            }
+            if (score > best_score) {
+                best_score = score;
+                best_row = row;
+            }
+            if (deviation[row] > deviation[widest_row]) widest_row = row;
+        }
+        // Where no candidate improves on the incumbent the batch is
+        // filled with the most uncertain one.
+        const bool improvement =
+            config_.acquisition == ParameterAcquisition::LowerConfidenceBound ||
+            best_score > 0.0;
+        const int row = improvement && best_row >= 0 ? best_row : widest_row;
+        return kept[static_cast<std::size_t>(row)];
+    }
+
+    std::vector<ParameterBound> bounds_;
+    ParameterSearchConfig config_;
+    std::vector<bool> categorical_;
+    std::vector<int> primes_;
+    std::vector<Eigen::VectorXd> units_;
+    std::vector<double> losses_;
+    std::vector<double> noises_;
+    bool row_noise_ = false;
+    int halton_index_ = 1;
+    std::optional<Model> model_;
+};
 
 }  // namespace bo
 }  // namespace gpr

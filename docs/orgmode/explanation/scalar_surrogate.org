@@ -151,3 +151,44 @@ polish of =minimize= is skipped when an axis is discrete.
 The rank coordinate of an ordered list is a modelling choice. For divisors
 1, 2, 4, 8 it equals a logarithmic axis. For an irregular list it treats
 each step as the same distance.
+
+* Batches by the constant liar
+
+=minimize= owns the loop and calls the loss itself. =ParameterSearch= is the
+ask-and-tell form for a client that runs the evaluations: =observe= records
+a result and =propose(q)= returns up to \(q\) parameter vectors to run
+next, so that \(q\) runs fit in one allocation.
+
+Expected improvement for a minimizer with incumbent \(f_{\min}\) is
+
+\[ \mathrm{EI}(x) = (f_{\min} - \mu(x)) \Phi(z) + \sigma_f(x) \phi(z),
+   \qquad z = \frac{f_{\min} - \mu(x)}{\sigma_f(x)}, \]
+
+Jones, Schonlau and Welch (1998). Picking the \(q\) best candidates of one
+EI surface returns near-copies of one point. =propose= uses the constant
+liar heuristic of Ginsbourger, Le Riche and Carraro (2010) instead:
+
+1. Maximize EI over the candidates and take the best point \(x^{(1)}\).
+2. Condition the surrogate on a made-up observation \((x^{(1)}, L)\). The
+   lie \(L\) is the incumbent, the variant the authors call CL-min. It
+   removes the improvement near \(x^{(1)}\) without changing the incumbent.
+3. Maximize EI again for \(x^{(2)}\), and repeat until the batch is full.
+
+The hyperparameters are not refitted on the lies. A lie has the noise
+variance of a typical run: the shared variance, or the median of the row
+variances. When no candidate has positive EI the batch is filled with the
+candidate of largest \(\sigma_f\). Fewer than \(q\) vectors come back when
+the lattice has fewer unevaluated points. Without observations =propose=
+returns Halton points, a space-filling start.
+
+CL-min is the exploratory choice among the constant lies: a lie at the
+incumbent makes the neighbourhood of the pending point look solved. A
+Kriging believer would use \(\mu(x^{(1)})\) as the lie, and it differs
+only where the surrogate mean is far from the incumbent.
+
+The losses are standardized to zero mean and unit variance before the fit,
+and the search runs in the unit cube. =fit_hyperparameters= in
+=ParameterSearchConfig= turns on the marginal likelihood fit before each
+proposal once there are \(\max(2D + 2, 6)\) rows. Its box is 0.05 to 5 for a
+length scale, 0.05 to 20 for the signal variance and \(10^{-8}\) to 1 for
+the noise variance, in those standardized units.

@@ -2537,6 +2537,8 @@ foreach test : test_array
             'test_cholesky_schur_tolerance',
             # Multi-start marginal likelihood fits on a few hundred rows.
             'test_scalar_surrogate',
+            # Batch proposals that refit the hyperparameters every round.
+            'test_parameter_search',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
