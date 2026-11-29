@@ -1058,12 +1058,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
      "an NLCG rule. When the flag is omitted, classic profiles default "
      "to scg and every other profile defaults to rgmin:lbfgs."},
-    {"GP model", "--rgsaddle-library <FILE>",
-     "Selects the index test. librgsaddle is linked (ABI minor 71); "
-     "the value is not a path the process opens. When set, the "
-     "converged saddle is tested for index 1 by a lowest-mode session "
-     "on the true surface and the curvature is reported. Unset leaves "
-     "the test off."},
+    {"GP model", "--rgsaddle-library <TEXT>",
+     "Selects the index test on the linked librgsaddle (ABI minor 71). "
+     "A non-empty value is the selection and turns the test on. "
+     "RgsaddleClient::load checks the ABI stamp of that linked library. "
+     "When the selection is set, the converged saddle is tested for "
+     "index 1 by a lowest-mode session on the true surface and the "
+     "curvature is reported. An omitted flag leaves the test off. "
+     "RGSADDLE_LIBRARY fills the same selection when the flag is "
+     "omitted."},
     {"GP model", "--index-test <kind>",
      "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
      "dimer is RgMinMode Jónsson/Heyden plane rotation. Default "
@@ -1096,8 +1099,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "resolution, and y.s is positive, without calling the library. SR1 "
      "is rgmin_sr1_hessian_update and skips when |d.s| is at most 1e-12 "
      "or below 1e-8 |d| |s|. Bofill is Powell symmetric Broyden plus the "
-     "symmetric rank-one term through rgsaddle_hessian_bofill and needs "
-     "a loaded rgsaddle library. The summary always prints the secant "
+     "symmetric rank-one term through rgsaddle_hessian_bofill and uses "
+     "the linked librgsaddle. The summary always prints the secant "
      "counters."},
     {"GP model", "--secant-hessian-consistency <bool>",
      "Compare the band GP's Hessian action with the true-force secant and "
@@ -4452,12 +4455,12 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgsaddle_library = cli.rgsaddle_library;
     } else if (const char* env = std::getenv("RGSADDLE_LIBRARY");
                env != nullptr && *env != 0) {
-        // The reproducer exports the packaged library here; the band
-        // engines and the index test read it without the flag.
+        // A non-empty RGSADDLE_LIBRARY is the index-test selection when
+        // the flag is omitted. The linked library runs the test.
         config.rgsaddle_library = env;
     }
     // Bofill reads this before its first call. The update is the linked
-    // rgsaddle_hessian_bofill; the string is not a path the process opens.
+    // rgsaddle_hessian_bofill.
     gpr::optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     config.rgsaddle_refine = cli.rgsaddle_refine;
     config.principled_nugget = cli.principled_nugget;

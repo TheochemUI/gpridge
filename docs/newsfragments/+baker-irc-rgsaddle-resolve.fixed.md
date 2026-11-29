@@ -1,0 +1,1 @@
+`bench/baselines/baker_irc_rg.py` opens the librgsaddle mapped by importing `gpr_optim`, including the copy in a meson build tree and the copy beside `libgpr_optim` in a prefix install. `RGSADDLE_LIBRARY` names an explicit file.

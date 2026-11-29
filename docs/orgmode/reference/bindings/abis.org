@@ -84,9 +84,8 @@ gpr_optim.check_abi()
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
 is linked (ABI major 1, minor 71 or later). =RgsaddleClient::load= checks
-that stamp and does not open a file. =gprn --rgsaddle-library= and
-=RGSADDLE_LIBRARY= select the index test; they are not a path the process
-opens.
+that stamp. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
+index-test selection. The linked library runs the test.
 
 ** Rust crate
 

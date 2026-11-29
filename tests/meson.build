@@ -838,6 +838,21 @@ if get_option('do_install')
         timeout: 0,
         is_parallel: false,
     )
+    # Bench resolver: build/librgsaddle.so and the destdir libdir copy,
+    # with LD_LIBRARY_PATH unset. A cwd librgsaddle.so stays closed.
+    test(
+        'test_resolve_rgsaddle_library',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'resolve_rgsaddle_library.py',
+            find_program('meson').full_path(),
+            meson.project_source_root(),
+            meson.project_build_root(),
+        ],
+        suite: 'install',
+        timeout: 900,
+        is_parallel: false,
+    )
 endif
 
 # The examples the binding pages include run as written.
