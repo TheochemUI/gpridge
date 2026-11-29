@@ -10,16 +10,24 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace gpr::optim {
 
 /// Bofill through the linked librgsaddle (`rgsaddle_hessian_bofill`).
 /// `hessian_row_major` is n by n. Returns 1 when the runtime wrote an
 /// update, 0 when it refused and left the buffer unchanged, and -1 when
-/// the linked ABI stamp is not usable.
+/// the linked ABI stamp is not major 1 with minor at least 3.
+/// `bofillRgsaddleAbiRefusal` names that required ABI and the stamp
+/// that was found.
 int bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian_row_major,
                                 const double* step,
                                 const double* gradient_change);
+
+/// Refusal text for a Bofill call the linked ABI rejects. Names the
+/// required rgsaddle ABI major and minor 3, and the major and minor
+/// (or stamp status) that were found.
+std::string bofillRgsaddleAbiRefusal();
 
 /// Records the index-test choice before the first Bofill call. The
 /// update uses the linked library, so the path is not opened. Null or

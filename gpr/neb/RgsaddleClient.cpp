@@ -390,7 +390,35 @@ std::string& bofillLibraryOverride()
 // The pinned rgsaddle.h still declares that signature.
 constexpr std::uint32_t kHessianBofillAbiMinor = 3;
 
+std::string& bofillAbiRefusalSlot()
+{
+    static std::string text;
+    return text;
+}
+
+std::string formatBofillAbiRefusal(int stamp, const rgsaddle_version_t& ver)
+{
+    std::string text = "rgsaddle_hessian_bofill requires rgsaddle ABI major " +
+                       std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
+                       std::to_string(kHessianBofillAbiMinor) + "; found ";
+    if (stamp != RGSADDLE_OK) {
+        text += "rgsaddle_abi_stamp status " + std::to_string(stamp);
+        return text;
+    }
+    text += "major " + std::to_string(ver.major) + " and minor " +
+            std::to_string(ver.minor);
+    return text;
+}
+
 }  // namespace
+
+std::string optim::bofillRgsaddleAbiRefusal()
+{
+    if (!bofillAbiRefusalSlot().empty()) return bofillAbiRefusalSlot();
+    rgsaddle_version_t ver{};
+    const int stamp = rgsaddle_abi_stamp(&ver);
+    return formatBofillAbiRefusal(stamp, ver);
+}
 
 void optim::setBofillRgsaddleLibrary(const char* path)
 {
@@ -408,9 +436,13 @@ int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
     // the linked symbol, present from ABI minor 3.
     (void)bofillLibraryOverride();
     rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) != RGSADDLE_OK ||
-        ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kHessianBofillAbiMinor)
+    const int stamp = rgsaddle_abi_stamp(&ver);
+    if (stamp != RGSADDLE_OK || ver.major != RGSADDLE_ABI_MAJOR ||
+        ver.minor < kHessianBofillAbiMinor) {
+        bofillAbiRefusalSlot() = formatBofillAbiRefusal(stamp, ver);
         return -1;
+    }
+    bofillAbiRefusalSlot().clear();
     const int status =
         rgsaddle_hessian_bofill(n, step, gradient_change, hessian);
     return status == RGSADDLE_OK ? 1 : 0;
