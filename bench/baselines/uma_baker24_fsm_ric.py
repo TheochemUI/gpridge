@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """FSM-RIC + ASE dimer baseline for one Baker cell on UMA omol.
 
-Reconstruction of the terra campaign driver whose only copy lived in
-/tmp. Settings follow the recorded ``summary.json`` blocks of the
+Reconstruction of the campaign driver, whose original was not kept.
+Settings follow the recorded ``summary.json`` blocks of the
 uma-baker24-fsm-ric campaign: mlfsm FreezingString with RIC
 interpolation, Cartesian optimizer, L-BFGS-B, maxiter 2, maxls 3,
 dmax 0.3 A, 18 minimum nodes, then an ASE dimer (order 1) transition

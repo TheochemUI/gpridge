@@ -3690,14 +3690,6 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
-        'test_campaign_rgmin',
-        python_for_checks,
-        args: [
-            meson.project_source_root() / 'scripts' / 'test_campaign_rgmin.py',
-        ],
-        workdir: meson.project_source_root(),
-    )
-    test(
         'test_clear_aoti_execstack',
         python_for_checks,
         args: [

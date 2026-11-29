@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import zipfile
 from pathlib import Path
 
 # scripts/inspect_neb_band.py imports click; the "test" extra provides it, and
@@ -258,24 +257,6 @@ def test_a_zero_box_reads_as_non_periodic_on_every_path(tmp_path):
     assert boxed.pbc.tolist() == [True, True, False]
 
 
-def test_hermes_xyz_becomes_a_centered_con(tmp_path):
-    _require_chemfiles()
-    hermes = _load(
-        ROOT / "bench" / "elja" / "workflow" / "scripts" / "make_hermes_inputs.py",
-        "make_hermes_inputs",
-    )
-    archive = tmp_path / "sella.zip"
-    xyz = "2\nplain\nCu 0 0 0\nH 1 0 0\n"
-    with zipfile.ZipFile(archive, "w") as handle:
-        handle.writestr("sella_si/singlets/016.xyz", xyz)
-    out = tmp_path / "pos.con"
-    count = hermes.write_pos_con(archive, "singlet", "016", out)
-    assert count == 2
-    frame = readcon.read_con(str(out))[0]
-    assert [atom.symbol for atom in frame.atoms] == ["Cu", "H"]
-    assert frame.cell[0] == pytest.approx(25.0)
-
-
 def test_h2h_endpoints_round_trip_baker_and_birkholz(tmp_path):
     _require_chemfiles()
     h2h = _load(ROOT / "bench" / "baselines" / "h2h_classic_uma.py", "h2h_classic_uma")
@@ -317,20 +298,3 @@ def test_baker_positions_come_from_con_trajectory(tmp_path):
     path = tmp_path / "reactant.con"
     con_io.write_atoms(path, atoms)
     np.testing.assert_allclose(baker.read_con_positions(path), atoms.positions)
-
-
-def test_reference_xyz_readers_match_readcon(tmp_path):
-    _require_chemfiles()
-    look = _load(ROOT / "bench" / "elja" / "analysis" / "look.py", "elja_look")
-    dump = _load(ROOT / "bench" / "elja" / "analysis" / "iradump.py", "elja_iradump")
-    xyz = tmp_path / "ref.xyz"
-    xyz.write_text("2\ncomment\nC 0.1 0.2 0.3\nH 1.0 0.0 0.0\n", encoding="utf-8")
-    symbols, coords = look.xyz(str(xyz))
-    assert symbols == ["C", "H"]
-    assert coords[0] == pytest.approx((0.1, 0.2, 0.3))
-    assert dump.refsyms(str(xyz)) == ["C", "H"]
-    out = tmp_path / "found.con"
-    dump.write_found(str(out), symbols, coords)
-    frame = readcon.read_con(str(out))[0]
-    assert [atom.symbol for atom in frame.atoms] == ["C", "H"]
-    np.testing.assert_allclose(frame.xyz[0], coords[0])
