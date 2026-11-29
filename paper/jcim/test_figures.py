@@ -27,6 +27,7 @@ from pypdf.generic import (
 )
 
 import palette
+from fetch_records import ensure_records, manifest
 
 HERE = Path(__file__).resolve().parent
 FIGURES = HERE / "figures"
@@ -52,7 +53,11 @@ RGB = {b"rg", b"RG", *GENERAL}
 CMYK = {b"k", b"K", *GENERAL}
 SHOW = {b"Tj", b"TJ", b"'", b'"'}
 LATEX = {"AA", "DeclareSIUnit"}
-UNLISTED = {RECORDS / "PROVENANCE.tsv", RECORDS / "SOURCE.txt"}
+UNLISTED = {
+    RECORDS / "MANIFEST.sha256",
+    RECORDS / "PROVENANCE.tsv",
+    RECORDS / "SOURCE.txt",
+}
 ATOMS = {
     "reaction_geometries.pdf",
     "reaction_hard_geometries.pdf",
@@ -504,6 +509,16 @@ def check_provenance() -> tuple[list[str], str]:
             problems.append(f"{row['path']} is listed and absent")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
             problems.append(f"{row['path']} does not match its digest")
+    pinned = manifest(RECORDS / "MANIFEST.sha256")
+    for row in rows:
+        if pinned.get(row["path"]) != row["sha256"]:
+            problems.append(
+                f"{row['path']}: MANIFEST.sha256 and PROVENANCE.tsv disagree"
+            )
+    unlisted = set(pinned) - {row["path"] for row in rows}
+    problems += [
+        f"{name} is pinned and not in PROVENANCE.tsv" for name in sorted(unlisted)
+    ]
     present = {p for p in RECORDS.rglob("*") if p.is_file()} - UNLISTED
     problems += [
         f"{p.relative_to(RECORDS)} is not listed" for p in sorted(present - listed)
@@ -515,6 +530,7 @@ def check_provenance() -> tuple[list[str], str]:
 
 
 def main() -> int:
+    ensure_records(RECORDS)
     figures = {path.name: Figure(path) for path in sorted(FIGURES.glob("*.pdf"))}
     roles = {name: colour_roles(figure) for name, figure in figures.items()}
     checks = {
