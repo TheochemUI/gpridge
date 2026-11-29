@@ -23,7 +23,12 @@ struct RestrictedPartitionedRfoStep {
   Eigen::VectorXd cartesian_step;
 };
 
-/// Restricted partitioned RFO on an ascending orthonormal Hessian spectrum.
+/// Restricted partitioned RFO on an ascending Hessian spectrum.
+/// `rgsaddle_prfo_step` mass-weights a Cartesian Hessian and brackets
+/// alpha by doubling and bisection. `rgsaddle_trust_update` is Sella's
+/// rho schedule. Neither is this secular problem on a supplied basis
+/// whose columns need not be orthonormal, so this walk does not call
+/// them and there is no second copy kept for a build without rgsaddle.
 /// Mode zero is maximized and its complement is minimized. The full-column-
 /// rank map cartesian_modes converts eigenbasis coefficients to Cartesian
 /// displacement; its columns need not be orthonormal. Both partitions share

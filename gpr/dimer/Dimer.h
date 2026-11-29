@@ -156,7 +156,6 @@ public:
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
         const HessianVectorEvaluator& hessian_evaluator);
 
-#ifdef USE_RGMIN
     /// Rotate through rgmin's dimer plane solve and query the resulting
     /// endpoint. The Hessian action overload uses a fixed linear operator
     /// at R; the image-only overload uses finite dimer differences.
@@ -169,7 +168,6 @@ public:
         const bool estim_Curv, const Image1Evaluator& image1_evaluator,
         gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
         const HessianVectorEvaluator& hessian_evaluator);
-#endif
 
     /**
      * @brief Calculate rotational force acting on image 1 of the dimer.
@@ -278,15 +276,11 @@ public:
     }
 
 private:
-#ifdef USE_RGMIN
     bool use_rgmin_translation_ = true;
-#else
-    bool use_rgmin_translation_ = false;
-#endif
     bool use_rgmin_rotation_ = true;
     Eigen::MatrixXd rotation_basis_;
     const gpr::Observation* rotation_observation_ = nullptr;
-    // Always present. Null unless the owner bound a session (USE_RGMIN).
+    // Always present. Null unless the owner bound a session.
     gpr::optim::RgminStep* rgmin_trans_ = nullptr;
 
     /**

@@ -26,7 +26,8 @@
 namespace gpr::optim_abi {
 
 /// Bump when GPNEBResult or OCINEBResult changes layout.
-inline constexpr std::uint32_t kResultLayoutVersion = 1;
+/// 2: GPNEBResult::prior_observations (OCINEBResult embeds that result).
+inline constexpr std::uint32_t kResultLayoutVersion = 2;
 
 struct ResultLayoutStamp {
     std::uint32_t version = 0;

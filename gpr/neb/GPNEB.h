@@ -971,7 +971,7 @@ struct GPNEBConfig {
                                   // trust region rarely holds past that.
     int lbfgs_memory = 20;        // GP-OIE band L-BFGS memory.
 
-    /// Inner-band stepper. When USE_RGMIN, production is RgLbfgs
+    /// Inner-band stepper. Production is RgLbfgs
     /// (dest search_direction + host stepPositions). InternalLbfgs
     /// stays the parity harness. RgFire is rgmin FIRE2 (dest
     /// FIRE search + host stepPositions), eOn's band default, opt-in
@@ -1001,11 +1001,7 @@ struct GPNEBConfig {
                kind == BandEngineKind::RgsaddleOde12r ||
                kind == BandEngineKind::RgsaddleOde12rExp;
     }
-#ifdef USE_RGMIN
     BandEngineKind band_engine = BandEngineKind::RgLbfgs;
-#else
-    BandEngineKind band_engine = BandEngineKind::InternalLbfgs;
-#endif
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
@@ -1029,17 +1025,12 @@ struct GPNEBConfig {
     }
 
     /// Parse --neb-band-engine. Empty selects the production default
-    /// (RgLbfgs when USE_RGMIN, else InternalLbfgs). Unknown names
-    /// return false.
+    /// (RgLbfgs). Unknown names return false.
     static bool parseBandEngineKind(const std::string& name,
                                     BandEngineKind& out) noexcept
     {
         if (name.empty()) {
-#ifdef USE_RGMIN
             out = BandEngineKind::RgLbfgs;
-#else
-            out = BandEngineKind::InternalLbfgs;
-#endif
             return true;
         }
         if (name == "internal-lbfgs") {
@@ -3707,6 +3698,9 @@ struct GPNEBResult {
     // Use oracle_calls_to_convergence for the algorithmic-cost number
     // (excludes the post-convergence PES validation pass).
     int oracle_calls = 0;
+    /// Rows loaded from a seed file before the search. They are not
+    /// included in oracle_calls.
+    int prior_observations = 0;
     // Endpoint evaluations (always 2 in standard runs, evaluated once
     // before the outer loop).
     int oracle_calls_endpoints = 0;

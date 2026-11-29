@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.24 wrappers}
+\title{Additional C API ABI 1.25 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.24) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.25) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -11,7 +11,7 @@ GP-accelerated NEB, and enum constants.
 See individual C API functions in \code{gpr_optim_c.h}.
 \code{model_fit_iterations} and the \code{optimizer_iterations} field of the
 marginal-likelihood report count the SCG steps plus the L-BFGS fallback steps
-with rgmin, and the SCG steps only with the builtin SCG.
+that finish a stalled SCG fit.
 }
 \seealso{
 \code{\link{abi_check_version}}

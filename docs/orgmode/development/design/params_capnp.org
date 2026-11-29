@@ -14,7 +14,7 @@ versioning rules and the binary format see
 [[file:../../reference/bindings/capnp.org][the Cap'n Proto reference]].
 
 The file id of =params.capnp= is =@0xcb672719fc31b8e4=. =currentSchemaVersion=
-is 6.
+is 7.
 
 * Why one schema
 

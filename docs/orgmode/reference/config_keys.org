@@ -39,10 +39,10 @@ An unknown field is an error, and at most one union arm may be set.
 | ~climbing_image_converged_only~ | bool | ~--climbing-image-converged-only~ | ~true~ | Once the climbing image is active, test convergence on its NEB force alone, as eOn does. False requires the maximum NEB force over the whole band to meet the tolerance. |
 | ~ci_activation_tol~ | float | ~--ci-activation-tol~ | ~0.5~ | Absolute force tolerance that arms CI activation (eOn ci_after). |
 | ~ci_activation_factor~ | float | ~--ci-activation-factor~ | ~0.8~ | Relative force factor that arms CI activation (eOn ci_after_rel). |
-| ~idpp~ | bool | ~--idpp~ | ~false~ | Seed the initial band with image-dependent pair potential (IDPP) relaxation. |
-| ~sidpp~ | bool | ~--sidpp~ | ~true~ | Sequential IDPP seeding (eOn default). |
+| ~idpp~ | bool | ~--idpp~ | ~false~ | Seed the initial band with image-dependent pair potential (IDPP) relaxation. Default false, which leaves the linear interpolation. With ~--idpp~ true and no ~--sidpp~, the sequential variant is used. |
+| ~sidpp~ | bool | ~--sidpp~ | ~true~ | Sequential IDPP seeding (eOn default). ~--sidpp~ true selects it on its own; ~--sidpp~ false with ~--idpp~ true selects classic IDPP. |
 | ~sidpp_alpha~ | float | ~--sidpp-alpha~ | ~0.33~ | SIDPP step-size parameter. |
-| ~sidpp_geodesic~ | bool | ~--sidpp-geodesic~ | ~false~ | Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian. |
+| ~sidpp_geodesic~ | bool | ~--sidpp-geodesic~ | ~false~ | Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian. true selects geodesic SIDPP on its own. |
 | ~geodesic_image_prior~ | bool | ~--gp-geodesic-image-prior~ | ~false~ | Add the soft geodesic heat-kernel prior term to image placement. |
 | ~endpoint_assign~ | bool | ~--endpoint-assign~ | ~true~ | Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity. |
 | ~endpoint_assign_kmax~ | float | ~--endpoint-assign-kmax~ | ~1.8~ | libira km_factor used only by ~--midrun-realign~. |
@@ -100,7 +100,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~profile_predict_mean~ | bool | ~--profile-predict-mean~ | ~false~ | Time-split the mean prediction path. |
 | ~profile_energy_split~ | bool | ~--profile-energy-split~ | ~false~ | Time-split the energy prediction path. |
 | ~profile_gradient_split~ | bool | ~--profile-gradient-split~ | ~false~ | Time-split the gradient prediction path. |
-| ~hyperparameter_mode~ | string: ~map_lbfgs~, ~lbfgs~, ~bb~, ~scg~, ~inla~ | ~--hyperparameter-mode~ | unset | One of ~map_lbfgs~ (or ~lbfgs~, ~bb~), ~scg~, ~inla~. ~rgmin_scg~ and ~rgmin:<method>~ are command-line only. Without the key the mode follows the model profile, as for the flag: ~scg~ for the classic profiles (~chemgp~, ~gprd_zbl~), otherwise ~rgmin:lbfgs~ in a build that links rgmin and ~inla~ in one that does not. |
+| ~hyperparameter_mode~ | string: ~map_lbfgs~, ~lbfgs~, ~bb~, ~scg~, ~inla~ | ~--hyperparameter-mode~ | unset | One of ~map_lbfgs~ (or ~lbfgs~, ~bb~), ~scg~, ~inla~. ~rgmin_scg~ and ~rgmin:<method>~ are command-line only. Without the key the mode follows the model profile, as for the flag: ~scg~ for the classic profiles (~chemgp~, ~gprd_zbl~), otherwise ~rgmin:lbfgs~. |
 | ~hyperparameter_objective~ | string: ~loo~, ~loocv~, ~loo_cv~, ~blockLoo~, ~block_loo~, ~local-loo~, ~local_loo~, ~nlml~ | ~--hyperparameter-objective~ | ~nlml~ | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | ~max_iter~ | integer | none | ~400~ | Iteration limit of the hyperparameter optimizer, applied when the key is present. Without the key gprn uses ~400~. |
 | ~tol_func~ | float | ~--gp-opt-tol~ | ~1e-3~ | Function tolerance of the hyperparameter optimizer, applied when the key is present. Without the key it equals ~--gp-opt-tol~, whose default is ~1e-3~. An explicit ~--gp-opt-tol~ replaces the value from the file for both tolerances. |
@@ -197,8 +197,9 @@ An unknown field is an error, and at most one union arm may be set.
 |-----+------+-----------+---------+---------|
 | ~reactant~ | string | ~--reactant~ | required | Reactant endpoint geometry (required). Required in the file or on the command line. |
 | ~product~ | string | ~--product~ | required | Product endpoint geometry (required). Required in the file or on the command line. |
-| ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. |
-| ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
+| ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. By default the file holds the GP trace only (/trace, recorded with ~--trace-band-history~) and a schema attribute; the band itself is in ~--write-con~ and its corpus. ~--full-h5~ adds the whole band. |
+| ~gp_init~ | string | ~--gp-init~ | unset | Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls. |
+| ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. The first frame also carries the run summary under neb_summary (barriers, oracle calls, convergence). |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |

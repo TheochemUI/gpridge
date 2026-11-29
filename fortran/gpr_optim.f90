@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 24
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 25
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1216,6 +1216,8 @@ module gpr_optim
     !> Oracle evaluations the certificate spent. Not part of the
     !> search count (oracle_calls_to_convergence).
     integer(c_long) :: n_certificate_calls = 0
+    !> Rows loaded from a seed (ABI 1.25). Not part of oracle_calls.
+    integer(c_int) :: prior_observations = 0
   end type
 
   !> Options of the derivative primitives (gpr_derivative_options_t,
@@ -3219,9 +3221,9 @@ contains
     call report_status(rc, ierr)
   end subroutine
 
-  !> Optimizer iterations the last train ran, or -1 if missing. With rgmin the
-  !> count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG
-  !> it is the SCG steps only.
+  !> Optimizer iterations the last train ran, or -1 if missing. The count is
+  !> rgmin's SCG steps plus the L-BFGS fallback steps that finish a stalled
+  !> rgmin SCG fit.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters
@@ -3242,7 +3244,12 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
-  !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
+  !> Why the last train stopped: "budget" when an rgmin fit exhausts its
+  !> iteration budget, "library" when it does not, "restored scg point" when
+  !> a rejected L-BFGS fallback restores the SCG point, "wall-clock limit"
+  !> when the wall is already spent, "non-finite marginal likelihood" when a
+  !> failed fit keeps a non-finite input marginal likelihood, "unset" before
+  !> any train, and "missing" for a NULL handle.
   function gpmodel_fit_stop_reason(self) result(reason)
     class(GPModel), intent(in) :: self
     character(len=:), allocatable :: reason
@@ -4954,7 +4961,10 @@ contains
     integer(c_int), intent(in) :: rc
     type(DerivativeReport), intent(inout), optional :: report
     integer, intent(out), optional :: ierr
-    if (present(report)) report = local
+    ! The C call writes the report only on success and out-of-support.
+    if (present(report)) then
+      if (rc == GPR_SUCCESS .or. rc == GPR_ERR_OUT_OF_SUPPORT) report = local
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

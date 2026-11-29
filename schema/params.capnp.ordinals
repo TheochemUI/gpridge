@@ -137,6 +137,7 @@ InputParameters.optimizer @11 HyperparameterOptimization
 InputParameters.output @5 Text
 InputParameters.potential @0 Text
 InputParameters.potentialConfig @25 Rgpot.PotentialConfig
+InputParameters.gpInit @27 Text
 InputParameters.product @3 Text
 InputParameters.pruning @16 Pruning
 InputParameters.reactant @2 Text

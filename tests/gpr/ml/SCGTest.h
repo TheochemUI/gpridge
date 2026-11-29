@@ -10,8 +10,6 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../gpr/ml/SCG.h"
-
 namespace gpr {
 namespace tests {
 
@@ -19,8 +17,6 @@ class SCGTest : public ::testing::Test {
 public:
     SCGTest();
     virtual ~SCGTest();
-
-    funcmin::SCG scg;
 
     double threshold;  // Epsilon for comparison operators.
 };

@@ -3,12 +3,18 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
+#include <limits>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "../../gpr/dimer/Dimer.h"
+#include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../gpr/neb/Session.h"
+#include "../../managers/io/GpState.h"
 
 #ifdef USE_CAPNP
 #include "schema/params.capnp.h"
@@ -722,7 +728,6 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
     }
 }
 
-#ifdef USE_RGMIN
 TEST(GprdCliTest, LinkedDimerUsesAuthoritativeTranslationByDefault)
 {
     const CliArgs cli;
@@ -751,7 +756,6 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)
                   gpr::HyperparameterOptimizationMode::RGMIN_OPT);
     }
 }
-#endif
 
 TEST(GprdCliTest, ParserOwnsStringOptionValues)
 {
@@ -984,7 +988,7 @@ TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
     EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
-#if defined(GPR_USE_FEATOMIC) && defined(USE_RGMIN)
+#if defined(GPR_USE_FEATOMIC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
     EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
@@ -1251,7 +1255,10 @@ TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
     CliArgs cli;
-    cli.oracle_stencil_output = "oracle-stencil.json";
+    const auto stencil =
+        std::filesystem::temp_directory_path() / "gprd-oracle-stencil.json";
+    std::filesystem::remove(stencil);
+    cli.oracle_stencil_output = stencil.string();
     applyDimerCliOptions(cli, dimer);
     EXPECT_TRUE(cli.dimer_index_recovery);
     EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
@@ -1837,24 +1844,321 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
         << on.text;
     EXPECT_EQ(printedSecantCount(on.text, "Secant pairs rejected"), 0)
         << on.text;
-#ifdef USE_RGMIN
     // Rgmin's posterior disagrees with the secant, so the search rejects
     // at least one pair and purchases a finite-difference HVP.
     EXPECT_GT(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
     EXPECT_GT(
         printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)
         << on.text;
-#else
-    // Builtin SCG (-Duse_rgmin=disabled, anneal off). The consistency
-    // comparison accepts the secant, so no finite-difference HVP is
-    // purchased. Measured: 0 HVP calls and 0 rejections. Pairs are still
-    // accepted and the quadratic mean still runs.
-    EXPECT_EQ(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
-    EXPECT_EQ(
-        printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)
-        << on.text;
-#endif
     EXPECT_GT(printedSecantCount(on.text, "Secant quadratic-mean uses"), 0)
         << on.text;
     EXPECT_NE(midpointBlock(on.text), midpointBlock(off.text)) << on.text;
 }
+
+#ifdef USE_READCON
+namespace {
+
+double oracleEnergy(const Eigen::VectorXd& x)
+{
+    return 0.5 * x.squaredNorm() + 4.0;
+}
+
+gpr::InputParameters shortDimerParameters()
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 1e6;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.num_iter_rot_gp.value = 0;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.5;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = 1;
+    params.max_iter.value = 2;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.use_prune.value = false;
+    return params;
+}
+
+pot::PotentialWrapper recordingOracle(std::vector<Eigen::VectorXd>& positions,
+                                      std::vector<double>& energies)
+{
+    return pot::PotentialWrapper(pot::PotentialWrapper::ForceFn(
+        [&](long n, const double* r, const int*, double* forces, double* energy,
+            double*, const double*) {
+            Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(r, 3 * n);
+            const double value = oracleEnergy(x);
+            positions.push_back(x);
+            energies.push_back(value);
+            *energy = value;
+            Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -x;
+        }));
+}
+
+double matchedOracleEnergy(const Eigen::VectorXd& row,
+                           const std::vector<Eigen::VectorXd>& positions,
+                           const std::vector<double>& energies)
+{
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+        if (positions[i].size() == row.size() &&
+            (positions[i] - row).norm() <= 1e-8)
+            return energies[i];
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+}  // namespace
+
+// A dimer run stores energies relative to its first oracle call. The
+// gp-state.npz gprd writes, and the gprn/gprd loaders, must carry the
+// absolute oracle energy instead.
+TEST(GprdCliTest, SavedDimerEnergiesReloadAsAbsoluteOracleEnergies)
+{
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters params = shortDimerParameters();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+    ASSERT_NE(dimer.getGPRModel(), nullptr);
+
+    std::vector<Eigen::VectorXd> calls;
+    std::vector<double> call_energies;
+    auto potential = recordingOracle(calls, call_energies);
+    dimer.execute(potential);
+    ASSERT_FALSE(calls.empty());
+    ASSERT_GT(std::abs(call_energies.front()), 1.0);
+
+    const auto directory = std::filesystem::path(::testing::TempDir()) /
+                           "gprd-absolute-energy";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    dimer_seed = {};
+    dimer_seed.state_dir = directory.string();
+    reportDimerSearch(dimer, false);
+    const auto saved = directory / "gp-state.npz";
+    ASSERT_TRUE(std::filesystem::is_regular_file(saved));
+
+    const auto loaded = gpr::io::loadTrainedGpState(saved.string());
+    ASSERT_GT(loaded.observations.R.rows(), 0);
+    for (Eigen::Index row = 0; row < loaded.observations.R.rows(); ++row) {
+        const double fresh = matchedOracleEnergy(
+            loaded.observations.R.row(row).transpose(), calls, call_energies);
+        ASSERT_TRUE(std::isfinite(fresh)) << "row " << row;
+        EXPECT_NEAR(loaded.observations.E(row, 0), fresh, 1e-8) << "row " << row;
+    }
+
+    gpr::neb::ActiveLearningSession session;
+    const int prior = gpr::io::seedSession(session, loaded, true);
+    EXPECT_EQ(prior, static_cast<int>(loaded.observations.R.rows()));
+    ASSERT_EQ(session.training_obs.E.rows(), loaded.observations.E.rows());
+    for (Eigen::Index row = 0; row < loaded.observations.E.rows(); ++row)
+        EXPECT_NEAR(session.training_obs.E(row, 0), loaded.observations.E(row, 0),
+                    0.0);
+
+    const auto geometry = directory / "pos.con";
+    std::ofstream(geometry)
+        << "Absolute energy reload\n0\n30 30 30\n90 90 90\n0 0\n"
+           "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+           "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+           "Coordinates of Component 2\n1.3 0 0 0 1\n";
+    atmd::AtomicDimer reloaded;
+    gpr::InputParameters reload_parameters = shortDimerParameters();
+    dimer_seed = {};
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, reloaded,
+                        reload_parameters, nullptr, nullptr, nullptr, nullptr,
+                        false, false, nullptr, -1, false, saved.c_str());
+    EXPECT_TRUE(dimer_seed.seeded);
+    EXPECT_EQ(dimer_seed.prior, static_cast<int>(loaded.observations.R.rows()));
+    ASSERT_EQ(reloaded.getEnergyForAllObservationPointsRef().rows(),
+              loaded.observations.E.rows());
+    for (Eigen::Index row = 0; row < loaded.observations.E.rows(); ++row) {
+        EXPECT_NEAR(reloaded.getEnergyForAllObservationPointsRef()(row, 0),
+                    loaded.observations.E(row, 0), 0.0);
+    }
+}
+
+#ifdef USE_CAPNP
+TEST(GprdCliTest, TomlGpInitSeedsTheDimer)
+{
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-toml-gp-init";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto state = directory / "gp-state.npz";
+    const auto geometry = directory / "pos.con";
+    const auto config = directory / "dimer.toml";
+    std::ofstream(geometry)
+        << "Toml gp_init\n0\n30 30 30\n90 90 90\n0 0\n"
+           "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+           "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+           "Coordinates of Component 2\n1.3 0 0 0 1\n";
+
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+    atoms.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    atoms.n_pt = 1;
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 2.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(2.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+    gpr::Observation rows;
+    rows.R.resize(1, 6);
+    rows.R << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    rows.E.resize(1, 1);
+    rows.E << -2.5;
+    rows.G.resize(1, 6);
+    rows.G.setConstant(0.01);
+    gpr::io::saveTrainedGpState(state.string(), model, rows, atoms);
+    std::ofstream(config) << "[oracle]\npotential = \"lj\"\n\n[run]\ngp_init = \""
+                          << state.string() << "\"\n";
+
+    const std::string config_string = config.string();
+    const std::string geometry_string = geometry.string();
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>(geometry_string.c_str()),
+        const_cast<char*>("--config"),
+        const_cast<char*>(config_string.c_str()),
+    };
+    const auto cli = parseCli(static_cast<int>(argv.size()), argv.data());
+    EXPECT_EQ(cli.gp_init, state.string());
+
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters dimer_parameters = shortDimerParameters();
+    dimer_seed = {};
+    setUpProblemFromCon(
+        geometry_string.c_str(), nullptr, nullptr, dimer, dimer_parameters,
+        nullptr, nullptr, nullptr, nullptr, false, false, nullptr, -1, false,
+        cli.gp_init.empty() ? nullptr : cli.gp_init.c_str());
+    EXPECT_TRUE(dimer_seed.seeded) << cli.gp_init;
+    EXPECT_EQ(dimer_seed.prior, 1) << cli.gp_init;
+    ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), 1);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0), -2.5);
+}
+
+TEST(GprdCliTest, NonFiniteGpStateRowIsRefused)
+{
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-nonfinite-seed";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto state = directory / "gp-state.npz";
+    const auto geometry = directory / "pos.con";
+    std::ofstream(geometry) << "Non-finite seed\n0\n30 30 30\n90 90 90\n0 0\n"
+                               "0 0 0\n2\n1 1\n12.011 1.008\nC\n"
+                               "Coordinates of Component 1\n0 0 0 0 0\nH\n"
+                               "Coordinates of Component 2\n1.3 0 0 0 1\n";
+
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+    atoms.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    atoms.n_pt = 1;
+    gpr::InputParameters parameters;
+    parameters.magnSigma2.value = 2.0;
+    parameters.constSigma2.value = 0.3;
+    parameters.sigma2.value = 0.1;
+    parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(2.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+    gpr::Observation rows;
+    rows.R.resize(1, 6);
+    rows.R << 0.0, 0.0, 0.0, 1.3, 0.0, 0.0;
+    rows.E.resize(1, 1);
+    rows.E << std::numeric_limits<double>::quiet_NaN();
+    rows.G.resize(1, 6);
+    rows.G.setConstant(0.01);
+    gpr::io::saveTrainedGpState(state.string(), model, rows, atoms);
+
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters dimer_parameters = shortDimerParameters();
+    dimer_seed = {};
+    bool refused = false;
+    try {
+        setUpProblemFromCon(geometry.string().c_str(), nullptr, nullptr, dimer,
+                            dimer_parameters, nullptr, nullptr, nullptr,
+                            nullptr, false, false, nullptr, -1, false,
+                            state.string().c_str());
+    } catch (const std::runtime_error& error) {
+        refused =
+            std::string(error.what()).find("non-finite") != std::string::npos;
+    }
+    EXPECT_TRUE(refused);
+    EXPECT_FALSE(dimer_seed.seeded);
+}
+#endif  // USE_CAPNP
+#endif  // USE_READCON

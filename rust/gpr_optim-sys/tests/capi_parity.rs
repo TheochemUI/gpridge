@@ -5,12 +5,8 @@ use gpr_optim_sys as gpr;
 use gpr_optim_sys::safe;
 
 /// Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25:
-/// the MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts
-/// the SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback.
-/// The crate has no build query, but each optimizer ends this fit with its
-/// own stop reason: rgmin with "library", the builtin SCG with "tolerances".
-/// Any other reason fails, so neither pair is accepted for the other
-/// optimizer.
+/// the MAP fit, and the marginal-likelihood fit that follows it. The count
+/// is the SCG steps plus the L-BFGS fallback. This fit stops with "library".
 struct FitPins {
     map: i32,
     marginal_likelihood: i32,
@@ -219,7 +215,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::set_library_serial(false).expect("serial off");
 
     assert_eq!(model.n_observations(), n_obs as i32);
-    // MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+    // MAP pin for stop reason "library": 18.
     let pins = fit_pins(&model.fit_stop_reason());
     assert_eq!(model.fit_iterations(), pins.map);
 
@@ -281,7 +277,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train_marginal_likelihood");
     assert!(ml.n_lengthscales > 0);
-    // Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+    // Marginal-likelihood pin for stop reason "library": 28.
     assert_eq!(ml.optimizer_iterations, pins.marginal_likelihood);
     assert_eq!(model.fit_iterations(), pins.marginal_likelihood);
     assert_eq!(model.fit_restarts().expect("fit_restarts"), 0);

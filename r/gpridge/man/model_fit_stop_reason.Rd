@@ -10,8 +10,9 @@ model_fit_stop_reason(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-`"tolerances"`, `"gradient"`, `"budget"`, `"numerical"`,
-  `"library"`, `"unset"`, or `"missing"`.
+`"budget"`, `"library"`, `"restored scg point"`,
+  `"wall-clock limit"`, `"non-finite marginal likelihood"`, `"unset"`,
+  or `"missing"`.
 }
 \description{
 Why the last fit stopped

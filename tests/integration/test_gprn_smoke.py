@@ -63,7 +63,6 @@ CUH2_SMOKE_MAX_ITERATIONS = 1
 
 def _gprn_env() -> dict[str, str]:
     env = os.environ.copy()
-    env.setdefault("HDF5_DISABLE_VERSION_CHECK", "1")
     return env
 
 

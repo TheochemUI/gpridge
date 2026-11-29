@@ -7,38 +7,23 @@
 
 #include <variant>
 
-#include "MapLBFGS.h"
-#include "SCG.h"
-#ifdef USE_RGMIN
-// Linked rgmin owns the SCG and L-BFGS loops on the shared GP objective.
+// rgmin owns the SCG and L-BFGS loops on the shared GP objective.
 #include "RgminOpt.h"
 #include "RgminScg.h"
+#if defined(USE_CERES)
+#include "Ceres.h"
 #endif
 
-// The variant spells out every combination rather than composing, because
-// std::variant has no way to append an alternative conditionally.
-#if defined(USE_CERES) && defined(USE_RGMIN)
+#if defined(USE_CERES)
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres, RgminScg, RgminOpt>;
-}
-
-#elif defined(USE_CERES)
-
-namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres>;
-}
-
-#elif defined(USE_RGMIN)
-
-namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS, RgminScg, RgminOpt>;
+using ParamOptimizer = std::variant<RgminScg, RgminOpt, Ceres>;
 }
 
 #else
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG, MapLBFGS>;
+using ParamOptimizer = std::variant<RgminScg, RgminOpt>;
 }
 
 #endif

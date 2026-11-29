@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
 #include "../../../gpr/neb/ObservationArchive.h"
@@ -21,6 +20,8 @@
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
+
+#include "../../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {

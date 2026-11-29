@@ -31,6 +31,7 @@
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
+#include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
@@ -55,22 +56,13 @@
 
 namespace {
 template <typename T>
-inline constexpr bool kUsesScg = std::is_same_v<T, funcmin::SCG>
-#ifdef USE_RGMIN
-                                 || std::is_same_v<T, funcmin::RgminScg>
-#endif
-    ;
-// The rgmin SCG carries the same settings, MAP objective and
-// exhausted-budget flag as the in-tree one, so every site that keys on
-// "is this an SCG" must accept both. A single trait keeps the four
-// call sites from drifting as alternatives are added to the variant.
+inline constexpr bool kUsesScg = std::is_same_v<T, funcmin::RgminScg>;
+// Rgmin SCG and rgmin L-BFGS share the MAP settings and the
+// exhausted-budget flag. A single trait keeps the call sites from
+// drifting as alternatives are added to the variant.
 template <typename T>
-inline constexpr bool kIsScgLike = std::is_same_v<T, funcmin::SCG>
-#ifdef USE_RGMIN
-                                   || std::is_same_v<T, funcmin::RgminScg> ||
-                                   std::is_same_v<T, funcmin::RgminOpt>
-#endif
-    ;
+inline constexpr bool kIsScgLike = std::is_same_v<T, funcmin::RgminScg> ||
+                                   std::is_same_v<T, funcmin::RgminOpt>;
 }  // namespace
 
 namespace gpr {
@@ -84,6 +76,48 @@ std::vector<bool> fullRefitMask(const SexpatCF* kernel,
         1 + kernel->getLengthScaleRef().size() +
             (likelihood != nullptr && likelihood->getOptimizeSigma2()),
         true);
+}
+
+// A pair type's length scale is resolved by the fit rows when their
+// inverse-distance features of that type span at least one length scale,
+// where the kernel has fallen by 1/e. Rows that span less see only the
+// quadratic part of the kernel, so the marginal likelihood does not
+// identify the length scale and the MAP point is set by the priors.
+std::vector<bool> lengthScalesResolvedByRows(const SexpatCF& kernel,
+                                             const Coord& rows)
+{
+    const auto& length_scales = kernel.getLengthScaleRef();
+    const Eigen::Index count = length_scales.size();
+    std::vector<bool> resolved(static_cast<std::size_t>(count), false);
+    const auto& configuration = kernel.getConfInfo();
+    const double far_radius = kernel.farFieldRadius();
+    const std::vector<int> pair_types =
+        InverseDistanceDescriptor::featurePairtypes(configuration, far_radius);
+    Eigen::VectorXd low, high, features;
+    for (Eigen::Index row = 0; row < rows.rows(); ++row) {
+        const Coord position = rows.row(row);
+        InverseDistanceDescriptor::compute(position, configuration, features,
+                                           far_radius);
+        if (features.size() != static_cast<Eigen::Index>(pair_types.size()) ||
+            !features.allFinite())
+            return std::vector<bool>(static_cast<std::size_t>(count), true);
+        if (row == 0) {
+            low = features;
+            high = features;
+        } else {
+            low = low.cwiseMin(features);
+            high = high.cwiseMax(features);
+        }
+    }
+    if (rows.rows() < 2) return resolved;
+    for (std::size_t feature = 0; feature < pair_types.size(); ++feature) {
+        const int type = pair_types[feature];
+        if (type < 0 || type >= count) continue;
+        const auto f = static_cast<Eigen::Index>(feature);
+        if (high(f) - low(f) >= *(length_scales.data() + type))
+            resolved[static_cast<std::size_t>(type)] = true;
+    }
+    return resolved;
 }
 
 struct TrainingGeometryObjective {
@@ -575,6 +609,24 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
     has_been_optimized_ = true;
     last_warm_start_infeasible_ = false;
+    // A length scale held for a pooled subset is held for that fit only.
+    struct ReleaseHeldLengthScales {
+        std::vector<bool>& mask;
+        const bool entry_empty;
+        std::vector<std::size_t> slots;
+        ~ReleaseHeldLengthScales()
+        {
+            if (slots.empty()) return;
+            if (entry_empty) {
+                mask.clear();
+                return;
+            }
+            for (const std::size_t slot: slots)
+                if (slot < mask.size()) mask[slot] = true;
+        }
+    } held_length_scales{scg_opt_settings.active_parameters,
+                         scg_opt_settings.active_parameters.empty(),
+                         {}};
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
@@ -606,6 +658,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Observation optimization_observation =
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
+        if (!retry_full_observation &&
+            optimization_row_pool_.size() ==
+                static_cast<std::size_t>(observation.R.rows()))
+            for (const std::size_t slot:
+                 holdLengthScalesUnresolvedBySubset(optimization_observation))
+                held_length_scales.slots.push_back(slot);
 
         // The minimizer depends on the selected rows and the start alone: an
         // append that leaves both as the last converged fit left them has no
@@ -889,9 +947,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     // parameter dimension: any warm quasi-Newton session or SCG-stall state
     // from an earlier MAP fit no longer describes this problem. The latch
     // is cleared only after Restore has saved the caller's copy.
-#ifdef USE_RGMIN
     forgetRgminSessions();
-#endif
     unregularized_marginal_likelihood_ = true;
     scg_stalled_ = false;
     scg_stall_scope_ = {};
@@ -925,9 +981,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
             invalidateLikelihoodNoiseDependentState();
             scg_stalled_ = false;
             scg_stall_scope_ = {};
-#ifdef USE_RGMIN
             forgetRgminSessions();
-#endif
         }
         failedOptimizer = false;
         ++optimizer_restarts;
@@ -1307,6 +1361,58 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
 
     std::sort(selected_indices.begin(), selected_indices.end());
     return selected_indices;
+}
+
+std::vector<std::size_t>
+GaussianProcessRegression::holdLengthScalesUnresolvedBySubset(
+    const Observation& subset)
+{
+    // A pooled subset is the search's own footprint, and those rows can
+    // lie a few thousandths of an angstrom apart. Fitting a length scale
+    // they do not resolve moves it by an order of magnitude on the priors
+    // alone; the posterior conditioned at those parameters is flat beside
+    // the rows, and its curvature is the prior mean's. Such a length scale
+    // keeps its value. Signal and likelihood variances still fit.
+    if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel())
+        return {};
+    std::vector<bool> resolved =
+        lengthScalesResolvedByRows(*sexpat_cov_func, subset.R);
+    const Eigen::Index count = static_cast<Eigen::Index>(resolved.size());
+    if (lengthScaleTiesActive(count)) {
+        // A tie group moves as one length scale.
+        std::vector<bool> group(resolved.size(), false);
+        for (Eigen::Index t = 0; t < count; ++t)
+            if (resolved[static_cast<std::size_t>(t)])
+                group[static_cast<std::size_t>(
+                    length_scale_ties_.leader[static_cast<std::size_t>(t)])] =
+                    true;
+        for (Eigen::Index t = 0; t < count; ++t)
+            resolved[static_cast<std::size_t>(t)] =
+                group[static_cast<std::size_t>(
+                    length_scale_ties_.leader[static_cast<std::size_t>(t)])];
+    }
+    if (std::all_of(resolved.begin(), resolved.end(),
+                    [](bool value) { return value; }))
+        return {};
+    std::vector<bool>& mask = scg_opt_settings.active_parameters;
+    if (mask.empty())
+        mask = fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
+    if (mask.size() < 1 + resolved.size()) return {};
+    std::vector<std::size_t> held_slots;
+    for (Eigen::Index k = 0; k < count; ++k) {
+        const std::size_t slot = static_cast<std::size_t>(1 + k);
+        if (resolved[static_cast<std::size_t>(k)] || !mask[slot]) continue;
+        mask[slot] = false;
+        held_slots.push_back(slot);
+    }
+    const auto held = held_slots.size();
+    if (held > 0 && report_level >= 1)
+        log_man << "Hyperparameter subset: " << subset.R.rows()
+                << " rows span less than one length scale in " << held << " of "
+                << count
+                << " pair types; those length scales keep their values.\n";
+    return held_slots;
 }
 
 /**
@@ -1698,13 +1804,11 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
     if (evidence >= 1.0) {
-#ifdef USE_RGMIN
         // Rows the posterior cannot explain move the marginal likelihood by
         // more than their expected log predictive density: the next fit
         // may land in another basin, and the previous fit's curvature
         // record would steer it. The fit opens cold.
         forgetRgminSessions();
-#endif
         return MeasuredRowVerdict::Contradicted;
     }
     return MeasuredRowVerdict::Consistent;
@@ -1936,13 +2040,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
     last_scg_fallback_used_ = false;
     optimizer_state_->last_fallback_rejected = false;
-#ifdef USE_RGMIN
     // Steps the SCG attempt finished before the L-BFGS fallback of the
     // same call. A stall skip does not run SCG, so this stays zero and
     // the reported count is the fallback alone. A later tie-release
     // refit replaces both, because that refit owns the accepted point.
     int scg_steps_before_fallback = 0;
-#endif
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
     last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
@@ -2116,7 +2218,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Scale-free MAP lengthscale-prior anchor: rho0_k = per-pairtype
     // descriptor std, the same data-derived scale setHyperparameters uses to
     // seed the length scales (see computePairtypeDescriptorScale). Computed
-    // once per hyperparameter-optimization call (not per SCG/MapLBFGS
+    // once per hyperparameter-optimization call (not per rgmin SCG or L-BFGS
     // probe). Left empty when the descriptor spread is degenerate (no
     // positions, or a pairtype has fewer than two observations); the shared
     // MAP objective then falls back to its raw-unit Student-t prior
@@ -2200,9 +2302,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         [&](auto& opt) {
             using OptType = std::decay_t<decltype(opt)>;
             if constexpr (kIsScgLike<OptType>) {
-                auto settings = optimizer_settings;
-                opt.setAlgorithmSettings(settings);
-            } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
                 auto settings = optimizer_settings;
                 opt.setAlgorithmSettings(settings);
             }
@@ -2353,10 +2452,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::isfinite(prior_s2) && prior_s2 > 0.0 ? std::sqrt(prior_s2) : 1.0;
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
-        // Visible for the builtin SCG fallback note as well as the
-        // rgmin attempts below.
+        // The selected optimizer is rgmin. A stall falls back to rgmin L-BFGS.
         using Optimizer = std::decay_t<decltype(optimizer)>;
-#ifdef USE_RGMIN
         // Each attempt reports its own SCG steps plus, when it falls
         // back, that fallback. A previous attempt's latch must not
         // attribute its L-BFGS steps to a later SCG-only refit.
@@ -2370,7 +2467,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             optimizer.setInitialLogMoveWholeSession(
                 rgmin_initial_log_move_whole_session_);
         }
-#endif
         const Eigen::VectorXd initial_parameters = parameters_cf;
         const int objective_count_before = PhaseTimers::objective_count;
         std::size_t rgmin_logical_work = 0;
@@ -2735,7 +2831,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (std::isfinite(value) && gradient.allFinite())
                 last_fit_gradient_norm_ = gradient.norm();
         };
-#ifdef USE_RGMIN
         // The MAP fit is judged by its gradient. SCG stops on its own step
         // and objective-change test with that gradient orders of magnitude
         // above the tolerance on every outer of a large cell (11_grignard:
@@ -2848,7 +2943,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 return failed;
             }
         }
-#endif
         optimizer.optimize(opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                            parameters_cf, callback, objective,
                            current_barrier_strength, lengthscale_rho0,
@@ -2861,7 +2955,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     "failed during the fit");
             }
         }
-#ifdef USE_RGMIN
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             rgmin_logical_work += optimizer.logicalObjectiveWork();
             rgmin_physical_work += optimizer.physicalObjectiveWork();
@@ -2922,7 +3015,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 return failed;
             }
         }
-#endif
         if (!optimizer.failedOptim) record_fit_gradient();
         return retain_feasible_improvement(optimizer.failedOptim);
     };
@@ -2933,8 +3025,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         std::visit(
             [&](auto& optimizer) {
                 using Optimizer = std::decay_t<decltype(optimizer)>;
-                if constexpr (kIsScgLike<Optimizer> ||
-                              std::is_same_v<Optimizer, funcmin::MapLBFGS>) {
+                if constexpr (kIsScgLike<Optimizer>) {
                     failedOptimizer =
                         run_map_optimizer(optimizer, objective, callback);
                 } else {
@@ -2953,12 +3044,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         last_failed_fit_evaluable_ =
                             std::isfinite(value) && gradient.allFinite();
                     }
-                }
-                if constexpr (std::is_same_v<Optimizer, funcmin::SCG>) {
-                    last_warm_start_infeasible_ =
-                        last_warm_start_infeasible_ ||
-                        (optimizer.warmStartInfeasible && failedOptimizer &&
-                         !last_failed_fit_improved_);
                 }
             },
             optimizer_state_->optimizer);
@@ -3290,7 +3375,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     last_fit_iterations_ = 0;
     last_fit_restarts_ = 0;
     last_fit_stop_reason_ = "unset";
-#ifdef USE_RGMIN
     if (last_scg_fallback_used_) {
         const auto& alt = optimizer_state_->scg_alternative;
         last_scg_exhausted_iteration_budget_ = alt.exhaustedIterationBudget;
@@ -3298,33 +3382,15 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             scg_steps_before_fallback + alt.completedIterations;
         last_fit_stop_reason_ =
             alt.exhaustedIterationBudget ? "budget" : "library";
-    } else
-#endif
-    {
+    } else {
         std::visit(
             [&](auto& _popt) {
                 using OptType = std::decay_t<decltype(_popt)>;
-                if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                if constexpr (std::is_same_v<OptType, funcmin::RgminScg> ||
+                              std::is_same_v<OptType, funcmin::RgminOpt>) {
                     last_scg_exhausted_iteration_budget_ =
                         _popt.exhaustedIterationBudget;
                     last_fit_iterations_ = _popt.completedIterations;
-                    last_fit_stop_reason_ = _popt.stopReason != nullptr
-                                                ? _popt.stopReason
-                                                : "unset";
-#ifdef USE_RGMIN
-                } else if constexpr (std::is_same_v<OptType,
-                                                    funcmin::RgminScg> ||
-                                     std::is_same_v<OptType,
-                                                    funcmin::RgminOpt>) {
-                    last_scg_exhausted_iteration_budget_ =
-                        _popt.exhaustedIterationBudget;
-                    last_fit_iterations_ = _popt.completedIterations;
-                    last_fit_stop_reason_ =
-                        _popt.exhaustedIterationBudget ? "budget" : "library";
-#endif
-                } else if constexpr (kIsScgLike<OptType>) {
-                    last_scg_exhausted_iteration_budget_ =
-                        _popt.exhaustedIterationBudget;
                     last_fit_stop_reason_ =
                         _popt.exhaustedIterationBudget ? "budget" : "library";
                 }
@@ -3342,32 +3408,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     if (!failedOptimizer && !using_loo_objective &&
         !using_local_loo_objective && skip_scg_threshold > 0.0) {
         bool stationarity_cache_ready = false;
-        bool map_lbfgs_optimizer = false;
-        std::visit(
-            [&](auto& _popt) {
-                using OptType = std::decay_t<decltype(_popt)>;
-                if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
-                    map_lbfgs_optimizer = true;
-                    if (_popt.hasInverseHessianApproximation()) {
-                        stationarity_cache_ready =
-                            cacheObjectiveStationarityInverseHessian(
-                                _popt.inverseHessianApproximation(),
-                                parameters_cf);
-                    }
-                }
-            },
-            optimizer_state_->optimizer);
-        const bool use_bb_stationarity = use_hssvd_backend_ &&
-                                         !map_lbfgs_optimizer &&
-                                         objective_stationarity_bb_valid_;
+        const bool use_bb_stationarity =
+            use_hssvd_backend_ && objective_stationarity_bb_valid_;
         // Automatic checks reuse optimizer curvature or evaluate a directional
         // secant when observations change. A dense Hessian costs quadratically
         // many directional probes as environment-specific length scales grow.
         const bool explicit_stationarity_hessian =
             laplace_skip_scg_threshold_ > 0.0 &&
             std::isfinite(laplace_skip_scg_threshold_);
-        if (!stationarity_cache_ready && !map_lbfgs_optimizer &&
-            !use_bb_stationarity && explicit_stationarity_hessian) {
+        if (!stationarity_cache_ready && !use_bb_stationarity &&
+            explicit_stationarity_hessian) {
             stationarity_cache_ready = cacheObjectiveStationarityHessian(
                 opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
                 parameters_cf);
@@ -3496,7 +3546,6 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     return false;
 }
 
-#ifdef USE_RGMIN
 std::size_t GaussianProcessRegression::rgminWarmStartsForTesting()
     const noexcept
 {
@@ -3540,7 +3589,6 @@ void GaussianProcessRegression::forgetRgminSessions() noexcept
         },
         optimizer_state_->optimizer);
 }
-#endif
 
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     const Eigen::VectorXd& theta_reference) const noexcept

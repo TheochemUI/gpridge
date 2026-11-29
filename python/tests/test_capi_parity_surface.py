@@ -53,27 +53,18 @@ from gpr_optim import (
 )
 from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
 
-# Optimizer iterations of the five-row Lennard-Jones fits, selected by the
-# fit's stop reason, which names the optimizer configuration:
-#   "library"    rgmin: SCG steps plus the L-BFGS fallback steps.
-#   "tolerances" builtin SCG (-Duse_rgmin=disabled): SCG steps only.
-# "map" and "marginal_likelihood" are the max_iter=25 fits of the C-core
-# model (MAP, then marginal likelihood after it); "high_level" is the
-# GaussianProcess.fit() of the hssvd chain at the same max_iter. The binding
-# has no build query. Any other stop reason fails, so neither pair is
-# accepted for the other optimizer.
+# Optimizer iterations of the five-row Lennard-Jones fits. rgmin reports
+# "library": SCG steps plus the L-BFGS fallback steps. "map" and
+# "marginal_likelihood" are the max_iter=25 fits of the C-core model (MAP,
+# then marginal likelihood after it); "high_level" is the
+# GaussianProcess.fit() of the hssvd chain at the same max_iter. Any other
+# stop reason fails.
 _FIT_BY_STOP_REASON = {
     "library": {
         "backend": "rgmin",
         "map": 18,
         "marginal_likelihood": 28,
         "high_level": 17,
-    },
-    "tolerances": {
-        "backend": "builtin",
-        "map": 14,
-        "marginal_likelihood": 18,
-        "high_level": 13,
     },
 }
 
@@ -99,7 +90,7 @@ def _lj_atoms(bond: float):
 
 
 def _morse_rgpot_surface(positions, atomic_numbers, cell):
-    """rgpot-style Morse dimer with energy and force uncertainty channels."""
+    """rgpot-style Morse dimer with energy variance and force RMS."""
     d = np.asarray(positions[1] - positions[0], dtype=np.float64)
     r = float(np.linalg.norm(d))
     D, a, r0 = 0.5, 1.5, 2.5
@@ -160,7 +151,7 @@ def test_introspection_timing_and_analytic_potentials():
         np.eye(3) * 10.0,
     )
     assert np.isfinite(e) and f.shape == (2, 3)
-    assert e_rms == pytest.approx(1e-4)
+    assert e_rms == pytest.approx(np.sqrt(1e-4))
     assert f_rms == pytest.approx(2e-4)
 
 
@@ -218,8 +209,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
         ml_gp.train_marginal_likelihood(malformed)
     assert ml_gp.get_magn_sigma2() == pytest.approx(magn_sigma2_before_bad_fit)
 
-    # Pins follow the stop reason: rgmin "library" 18 MAP and 28 marginal
-    # likelihood, builtin SCG "tolerances" 14 and 18.
+    # rgmin "library": 18 MAP steps and 28 marginal-likelihood steps.
     pins = _fit_pins(ml_gp)
     assert ml_gp.fit_iterations() == pins["map"]
     ml_report = ml_gp.train_marginal_likelihood(obs)
@@ -254,7 +244,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core.set_hyperparameters(obs, cfg)
     gp_core.optimize(obs)
     assert gp_core.n_lengthscales() >= 1
-    # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+    # rgmin "library": 18 MAP steps.
     assert gp_core.fit_iterations() == _fit_pins(gp_core)["map"]
 
     q0 = np.array([0.0, 0.0, 0.0, 1.2, 0.02, 0.0])
@@ -320,8 +310,7 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
         gp.observe(_lj_atoms(b))
     gp.fit()
 
-    # High-level fit pin by stop reason: rgmin "library" 17, builtin SCG
-    # "tolerances" 13.
+    # High-level fit pin: rgmin "library" is 17 steps.
     reason = gp.fit_stop_reason
     assert reason in _FIT_BY_STOP_REASON, f"unpinned stop reason {reason!r}"
     assert gp.fit_iterations == _FIT_BY_STOP_REASON[reason]["high_level"]
@@ -697,9 +686,8 @@ def test_marginal_likelihood_optimizer_restarts():
     probe_gp.initialize(params, cfg)
     probe_gp.set_hyperparameters(obs, cfg)
     probe_gp.optimize(obs)
-    # The probe's stop reason names the optimizer. A restart of the same
-    # five-row fit at max_iter 15 then takes 38 steps with rgmin ("library")
-    # and 23 with the builtin SCG ("tolerances").
+    # The probe's stop reason is rgmin's "library". A restart of the same
+    # five-row fit at max_iter 15 then takes 38 steps.
     probe_reason = probe_gp.fit_stop_reason()
     assert probe_reason in _FIT_BY_STOP_REASON, (
         f"unpinned stop reason {probe_reason!r}"
@@ -715,7 +703,7 @@ def test_marginal_likelihood_optimizer_restarts():
     restart_report = restart_gp.train_marginal_likelihood(obs)
     assert restart_gp.fit_restarts() == 1
     assert restart_report["optimizer_iterations"] == restart_gp.fit_iterations()
-    restart_iterations = {"library": 38, "tolerances": 23}
+    restart_iterations = {"library": 38}
     assert restart_report["optimizer_iterations"] == restart_iterations[probe_reason]
     assert "optimizer_restarts" not in restart_report
 

@@ -5,11 +5,9 @@
 #ifndef GPR_ML_RGMIN_SCG_H_
 #define GPR_ML_RGMIN_SCG_H_
 
-#ifdef USE_RGMIN
-
 #if defined(__has_include)
 #if !__has_include(<rgmin.h>)
-#error "USE_RGMIN requires rgmin include/rgmin.h"
+#error "gpridge requires rgmin include/rgmin.h"
 #endif
 #endif
 #include <rgmin.h>
@@ -26,15 +24,15 @@
 
 namespace funcmin {
 
-/// SCG waist through rgmin. Same MAP penalty as SCG.inl; the loop lives
-/// in Rust. In-tree SCG remains the default optimizer.
+/// SCG waist through rgmin. The loop lives in Rust. SCG mode selects
+/// this optimizer.
 class RgminScg {
 public:
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
     int completedIterations = 0;
-    /// As SCG::hessianVectorFallback: nlml_hessian_vector continued with
-    /// rgmin's finite-difference curvature probe.
+    /// True when nlml_hessian_vector continued with rgmin's
+    /// finite-difference curvature probe.
     bool hessianVectorFallback = false;
 
     void setAlgorithmSettings(const gpr::ScgOptimizationSettings& s)
@@ -57,5 +55,4 @@ private:
 
 #include "RgminScg.inl"
 
-#endif /* USE_RGMIN */
 #endif /* GPR_ML_RGMIN_SCG_H_ */

@@ -94,13 +94,22 @@ meson.add_dist_script('scripts/dist_sbom.py')
 # again. This puts the overlays back before the tarball is packed.
 meson.add_dist_script('scripts/apply_wrap_overlays.py')
 
+# libzstd.pc, probed before any zstd-sys crate is built. Found: every OS
+# points zstd-sys at that system library and the link below adds it once.
+# Missing: zstd-sys keeps its own objects. Two such archives cannot be
+# linked; configure errors in that case. One archive does not.
+zstd_pc = dependency('libzstd', required: false)
+
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
 # The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
 # refuses to override a program it has already found, so find_program('cargo')
 # cannot name the cargo to wrap. The wrapper runs the cargo and rustc of the
 # Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
-# a toolchain without them is an error. Without a Rust compiler nothing is
-# overridden, and a subproject that needs cargo fails on its own lookup.
+# a toolchain without them is an error. Rust is required: rgmin, minimage
+# and linkcell call cargo.
+if not add_languages('rust', native: false, required: false)
+    error('gpridge requires Rust 1.88 or newer, with rustc and cargo on PATH, to build rgmin')
+endif
 if add_languages('rust', native: false, required: false)
     _rust_sysroot = run_command(
         meson.get_compiler('rust').cmd_array(),
@@ -136,6 +145,7 @@ if add_languages('rust', native: false, required: false)
                     'CARGO': _cargo_path,
                     'RUSTC': _rustc_path,
                     'SOURCE_ROOT': _source_root,
+                    'ZSTD_PKGCONFIG': zstd_pc.found() ? '1' : '',
                 },
             ),
         ),
@@ -197,6 +207,52 @@ gpr_optim_deps += dependency(
     'rgsaddle-headers',
     fallback: ['rgsaddle-headers', 'rgsaddle_headers_dep'],
 )
+
+# The headers wrap does not build librgsaddle.so. Bofill calls
+# rgsaddle_hessian_bofill, so the default build produces the capi cdylib
+# of this pin and the client dlopens it when no path was configured.
+# Cargo.toml lives in the wrap checkout. Listing it as an input is a
+# sandbox violation, so the command receives the checkout as a path.
+# cargo itself decides when the cdylib is stale.
+rgsaddle_checkout = meson.current_source_dir() / 'subprojects' / 'rgsaddle-headers'
+if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
+    # Same host suffix a linked cargo cdylib uses: dylib on macOS, so
+    # elsewhere. The dlopen name is this string, not a Linux-only one.
+    rgsaddle_libname = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
+    # Install next to libgpr_optim. A wheel (with_python, do_install
+    # false) installs into the package directory instead, the same place
+    # as libgpr_engine. The client looks beside the loaded image first
+    # ($ORIGIN / @loader_path) and only then at the build-tree path.
+    rgsaddle_install = get_option('do_install')
+    rgsaddle_install_dir = get_option('libdir')
+    if get_option('with_python') and not get_option('do_install')
+        rgsaddle_install = true
+        rgsaddle_install_dir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
+    endif
+    rgsaddle_capi = custom_target(
+        'rgsaddle-capi',
+        output: rgsaddle_libname,
+        command: [
+            find_program('sh'),
+            meson.current_source_dir() / 'scripts' / 'build_rgsaddle_capi.sh',
+            meson.current_build_dir() / 'cargo_with_cache.sh',
+            rgsaddle_checkout,
+            meson.current_build_dir() / 'rgsaddle-capi-target',
+            '@OUTPUT@',
+            rgsaddle_libname,
+        ],
+        build_by_default: true,
+        build_always_stale: true,
+        console: true,
+        install: rgsaddle_install,
+        install_dir: rgsaddle_install_dir,
+    )
+    gpr_optim_args += [
+        '-DGPR_RGSADDLE_CAPI="' + rgsaddle_capi.full_path() + '"',
+        '-DGPR_RGSADDLE_LIBNAME="' + rgsaddle_libname + '"',
+    ]
+    gpr_optim_deps += declare_dependency(sources: rgsaddle_capi)
+endif
 
 # Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
 # embeds any later absolute /usr/lib/*.so (system HDF5 when pkg-config
@@ -1043,7 +1099,6 @@ gpr_optim_sources = files(
     'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
     'gpr/ml/PosteriorDerivatives.cpp',
-    'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
     'gpr/ml/LaplaceINLA.cpp',
     'gpr/ml/laplace/TCovSecondOrder.cpp',
@@ -1059,6 +1114,7 @@ gpr_optim_sources = files(
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
+    'gpr/optimization/SecantHessian.cpp',
     'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
@@ -1071,6 +1127,7 @@ gpr_optim_sources = files(
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
     'managers/io/SeedKernel.cpp',
+    'managers/io/GpState.cpp',
 )
 gpr_optim_sources += gpr_optim_extra_sources
 
@@ -1414,6 +1471,7 @@ endif
 
 readcon_db_opt = get_option('use_readcon_db')
 use_readcon_db = false
+readcon_db_built_here = false
 if not readcon_db_opt.disabled()
     if not get_option('use_readcon')
         if readcon_db_opt.enabled()
@@ -1433,15 +1491,25 @@ if not readcon_db_opt.disabled()
         if readcon_db_dep.found()
             gpr_optim_args += ['-DUSE_READCON_DB']
             gpr_optim_deps += readcon_db_dep
+            if readcon_db_dep.type_name() == 'internal'
+                readcon_db_built_here = true
+            endif
             use_readcon_db = true
         endif
     endif
 endif
 
 rgmin_opt = get_option('use_rgmin')
-if not rgmin_opt.disabled()
-    rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
-    if rgmin_dep.found()
+if rgmin_opt.disabled()
+    error('rgmin is a required dependency of gpridge. -Duse_rgmin=disabled is not a supported build; leave use_rgmin enabled (the default).')
+endif
+# required: false so a missing rgmin raises the message below. allow_fallback
+# builds the wrap when no installed rgmin provides the dependency name.
+rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
+if not rgmin_dep.found()
+    error('rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.')
+endif
+if rgmin_dep.found()
         # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
         # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
         # in gpr/ml/RgminAbi.h.
@@ -1496,8 +1564,55 @@ if not rgmin_opt.disabled()
         endif
         gpr_optim_args += ['-DUSE_RGMIN']
         gpr_optim_deps += rgmin_dep
+        # bfgs_hessian_update is not in the pinned C header. The guard
+        # turns the call on only after a pin exports it. An internal
+        # dependency cannot be passed to has_header_symbol.
+        has_bfgs_export = false
+        if rgmin_dep.type_name() == 'internal'
+            if is_variable('rgmin_incdir')
+                has_bfgs_export = cpp_compiler.has_header_symbol(
+                    'rgmin.h',
+                    'rgmin_bfgs_hessian_update',
+                    prefix: '#include <stdint.h>',
+                    include_directories: rgmin_incdir,
+                )
+            endif
+        else
+            has_bfgs_export = cpp_compiler.has_header_symbol(
+                'rgmin.h',
+                'rgmin_bfgs_hessian_update',
+                prefix: '#include <stdint.h>',
+                dependencies: rgmin_dep,
+            )
+        endif
+        if has_bfgs_export
+            gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
+        endif
+        # sr1_hessian_update is pub(crate) on the pin. The same patch
+        # exports it. The guard turns the call on only after the header
+        # declares the symbol.
+        has_sr1_export = false
+        if rgmin_dep.type_name() == 'internal'
+            if is_variable('rgmin_incdir')
+                has_sr1_export = cpp_compiler.has_header_symbol(
+                    'rgmin.h',
+                    'rgmin_sr1_hessian_update',
+                    prefix: '#include <stdint.h>',
+                    include_directories: rgmin_incdir,
+                )
+            endif
+        else
+            has_sr1_export = cpp_compiler.has_header_symbol(
+                'rgmin.h',
+                'rgmin_sr1_hessian_update',
+                prefix: '#include <stdint.h>',
+                dependencies: rgmin_dep,
+            )
+        endif
+        if has_sr1_export
+            gpr_optim_args += ['-DGPR_RGMIN_SR1_HESSIAN']
+        endif
     endif
-endif
 
 # Installed files no test links. The install consumer runs
 # `meson install --no-rebuild`, so these have to be in its depends or
@@ -1511,6 +1626,7 @@ cinstall_targets = []
 # enabled is what reaches the wrap: a dependency left at auto does not,
 # and the stage would vanish with no error.
 anneal_opt = get_option('use_anneal')
+anneal_built_here = false
 rgmin_found = false
 if is_variable('rgmin_dep')
     rgmin_found = rgmin_dep.found()
@@ -1574,6 +1690,7 @@ if anneal_opt.enabled() and rgmin_found
         # The partial above drops the archive path and, with it, the nested
         # Rust system libraries. Restore the ones the pin's dependency adds.
         if anneal_dep.type_name() == 'internal'
+            anneal_built_here = true
             gpr_optim_deps += dependency('threads')
             if host_machine.system() == 'linux'
                 gpr_optim_deps += [
@@ -1627,8 +1744,37 @@ if anneal_opt.enabled() and rgmin_found
     endif
 elif anneal_opt.enabled()
     error(
-        'use_anneal=enabled needs use_rgmin; configure use_rgmin=disabled with -Duse_anneal=disabled',
+        'use_anneal=enabled needs rgmin, which is a required dependency of gpridge',
     )
+endif
+# zstd follows the archives this build actually compiles. System libzstd
+# is one link, on every OS, and only when pkg-config found it so the
+# cargo wrapper did not vendor the objects. A missing development package
+# is fine for a single archive. Two archives would each define the ZSTD
+# symbols, so that configuration stops here with the package name.
+zstd_archives = []
+if readcon_db_built_here
+    zstd_archives += ['readcon-db']
+endif
+if anneal_built_here
+    zstd_archives += ['anneal']
+endif
+if zstd_archives.length() > 0
+    if zstd_pc.found()
+        gpr_optim_deps += zstd_pc
+    elif zstd_archives.length() > 1
+        error(
+            'libzstd.pc was not found. @0@ each link zstd-sys. Install the libzstd development files (pkg-config name libzstd) so both archives use one system library. Without that, each archive embeds its own ZSTD objects and the shared library link fails with duplicate symbols.'.format(
+                ' and '.join(zstd_archives),
+            ),
+        )
+    else
+        message(
+            'libzstd.pc was not found; @0@ keeps the zstd-sys objects inside its archive.'.format(
+                zstd_archives[0],
+            ),
+        )
+    endif
 endif
 _rgpot_opts = [
     'pure_lib=true',
@@ -3245,14 +3391,12 @@ if get_option('with_tests')
     # disabled, and auto still compiles the stage when rgmin is present.
     # The suite follows -DUSE_ANNEAL, the define this binary is built with.
     # CanonicalArgvIsThePublicationBand applies the publication command,
-    # which names --hyperparameter-mode rgmin:lbfgs. That solver is absent
-    # when rgmin is disabled.
+    # which names --hyperparameter-mode rgmin:lbfgs. rgmin is required, and
+    # -Duse_rgmin=disabled is a configure error, so that solver is in every
+    # build that configures.
     gprn_cli_exclude = []
     if not gpr_optim_args.contains('-DUSE_ANNEAL')
         gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
-    endif
-    if not gpr_optim_args.contains('-DUSE_RGMIN')
-        gprn_cli_exclude += ['GprnCliTest.CanonicalArgvIsThePublicationBand']
     endif
     gprn_cli_args = []
     if gprn_cli_exclude.length() > 0
@@ -3270,15 +3414,7 @@ if get_option('with_tests')
     if get_option('use_readcon')
         gprn_lj_env = test_env
         gprn_lj_env.set('GPRN_BIN', gprn.full_path())
-        # DocumentationPentamerCertifiesReferenceTrajectory pins the rgmin
-        # search's oracle count and barrier. The other cases converge
-        # without that stepper.
         gprn_lj_args = []
-        if not gpr_optim_args.contains('-DUSE_RGMIN')
-            gprn_lj_args = [
-                '--gtest_filter=-GprnLennardJones.DocumentationPentamerCertifiesReferenceTrajectory',
-            ]
-        endif
         test(
             'test_gprn_lennard_jones',
             executable(
@@ -3310,7 +3446,6 @@ if get_option('with_tests')
             shutdown_probe,
         ]
         shutdown_env = environment(test_thread_env)
-        shutdown_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             shutdown_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             shutdown_env.set('CONDA_PREFIX', conda_prefix)
@@ -3328,7 +3463,6 @@ if get_option('with_tests')
         endif
 
         doc_env = environment(test_thread_env)
-        doc_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
         if conda_prefix != ''
             doc_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
             doc_env.set('CONDA_PREFIX', conda_prefix)
@@ -3725,8 +3859,6 @@ if get_option('do_install')
             'Ceres.inl',
             'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl',
-            'MapLBFGS.h',
-            'MapLBFGS.inl',
             'MapObjective.h',
             'MapPriorBarrier.h',
             'ModeRefitPolicy.h',
@@ -3744,8 +3876,6 @@ if get_option('do_install')
             'RgminOpt.inl',
             'RgminScg.h',
             'RgminScg.inl',
-            'SCG.h',
-            'SCG.inl',
             'ScaleFreeTrustRegion.h',
             'StudentTProcessRegression.h',
             'TrustRadius.h',

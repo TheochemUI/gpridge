@@ -5,10 +5,13 @@
 #include "GprMeanPotential.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/neb/Session.h"
 #include "structures/Structures.h"
 
@@ -39,10 +42,14 @@ void GprMeanPotential::resetModel(
 {
     if (!model)
         throw std::invalid_argument("GprMeanPotential::resetModel: null model");
+    const bool had_source = model_ != nullptr || session_ != nullptr;
+    const std::uint64_t previous = surfaceEpoch();
     owned_model_ = std::move(model);
     model_ = owned_model_.get();
     session_ = nullptr;
-    ++model_generation_;
+    base_factor_epoch_ = model_->factorEpoch();
+    epoch_base_ = had_source ? (previous + 1)
+                             : std::max<std::uint64_t>(1, base_factor_epoch_);
 }
 
 gpr::GaussianProcessRegression& GprMeanPotential::model()
@@ -51,12 +58,26 @@ gpr::GaussianProcessRegression& GprMeanPotential::model()
     return *model_;
 }
 
+const gpr::GaussianProcessRegression& GprMeanPotential::model() const
+{
+    if (model_ == nullptr) throw std::logic_error("GprMeanPotential: no model");
+    return *model_;
+}
+
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
-    if (owned_model_ != nullptr) return model_generation_;
-    if (model_ != nullptr) return model_->factorEpoch();
+    if (model_ != nullptr) {
+        const std::uint64_t factor = model_->factorEpoch();
+        const std::uint64_t delta = factor - base_factor_epoch_;
+        return epoch_base_ + delta;
+    }
     return 0;
+}
+
+std::uint64_t GprMeanPotential::paramsKey() const noexcept
+{
+    return surfaceEpoch();
 }
 
 rgpot::PotCaps GprMeanPotential::caps() const noexcept
@@ -84,6 +105,8 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
         action == nullptr)
         throw std::invalid_argument(
             "GprMeanPotential::hessianVectorImpl: null input");
+    validateSystem(static_cast<long>(in.nAtoms), in.atmnrs, in.box,
+                   "hessianVectorImpl");
     const auto n = static_cast<Eigen::Index>(3 * in.nAtoms);
     gpr::Coord positions(1, n);
     for (Eigen::Index i = 0; i < n; ++i)
@@ -107,12 +130,79 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
     std::copy_n(result.data(), n, action);
 }
 
-void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,
+void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
+                                      const double* box,
+                                      const char* caller) const
+{
+    const auto& config = model().getAtomsConfig();
+    const std::string prefix =
+        "GprMeanPotential::" + std::string(caller) + ": ";
+    if (atomicNrs == nullptr || box == nullptr)
+        throw std::invalid_argument(prefix +
+                                    "atomic numbers or cell do not match GP");
+    // A loaded configuration stores one atomic number and one mobility flag
+    // per atom, frozen ones included. The query and the eOn callback pass
+    // only the moving atoms, so the expected species are the moving entries.
+    const auto species_n = config.atomicNrs.size();
+    const bool full_system =
+        species_n > 0 && config.is_frozen.size() == species_n;
+    if (!full_system) {
+        if (species_n != N)
+            throw std::invalid_argument(
+                prefix + "atomic numbers or cell do not match GP");
+        for (long atom = 0; atom < N; ++atom) {
+            if (atomicNrs[atom] != config.atomicNrs(0, atom))
+                throw std::invalid_argument(prefix +
+                                            "atomic numbers do not match GP");
+        }
+    } else {
+        long moving = 0;
+        for (Eigen::Index atom = 0; atom < species_n; ++atom) {
+            if (config.is_frozen(0, atom) != MOVING_ATOM) continue;
+            if (moving >= N || atomicNrs[moving] != config.atomicNrs(0, atom))
+                throw std::invalid_argument(prefix +
+                                            "atomic numbers do not match GP");
+            ++moving;
+        }
+        if (moving != N)
+            throw std::invalid_argument(
+                prefix + "atomic numbers or cell do not match GP");
+    }
+    constexpr double kCellRtol = 1.0e-12;
+    // Periodicity is the stored cell: initialize() zeros open axes, and a
+    // nonzero row is a periodic lattice vector. Scale the tolerance by those
+    // rows only. A longer vacuum vector must not widen it, and a cell with
+    // no periodic row has nothing to compare.
+    const auto periodic = gpr::geometry::cellPeriodicAxes(config.cell);
+    double cell_scale = 1.0;
+    bool any_periodic = false;
+    for (int row = 0; row < 3; ++row) {
+        if (!periodic[static_cast<std::size_t>(row)]) continue;
+        any_periodic = true;
+        for (int col = 0; col < 3; ++col) {
+            const int entry = 3 * row + col;
+            cell_scale = std::max(cell_scale, std::abs(config.cell[entry]));
+        }
+    }
+    if (!any_periodic) return;
+    const double cell_atol = kCellRtol * cell_scale;
+    for (int row = 0; row < 3; ++row) {
+        if (!periodic[static_cast<std::size_t>(row)]) continue;
+        for (int col = 0; col < 3; ++col) {
+            const int entry = 3 * row + col;
+            if (!(std::abs(box[entry] - config.cell[entry]) <= cell_atol))
+                throw std::invalid_argument(prefix + "cell does not match GP");
+        }
+    }
+}
+
+void GprMeanPotential::force(long N, const double* R, const int* atomicNrs,
                              double* F, double* U, double* variance,
-                             const double* /*box*/)
+                             const double* box)
 {
     if (N <= 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::force: null input");
+    validateSystem(N, atomicNrs, box, "force");
     gpr::Observation query;
     query.R.resize(1, 3 * N);
     for (long i = 0; i < 3 * N; ++i)
@@ -141,11 +231,12 @@ void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,
 }
 
 void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
-                                  const int* /*atomicNrs*/, double* F,
-                                  double* U, const double* /*box*/)
+                                  const int* atomicNrs, double* F, double* U,
+                                  const double* box)
 {
     if (N <= 0 || B == 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::forceBatch: null input");
+    validateSystem(N, atomicNrs, box, "forceBatch");
     std::vector<gpr::Observation> queries(B);
     std::vector<gpr::Observation*> ptrs(B, nullptr);
     for (std::size_t b = 0; b < B; ++b) {
@@ -175,8 +266,28 @@ PotentialWrapper GprMeanPotential::asWrapper()
     GprMeanPotential* self = this;
     auto wrapper = PotentialWrapper(
         [self](long N, const double* R, const int* atomicNrs, double* F,
-               double* U, double* variance, const double* box) {
-            self->force(N, R, atomicNrs, F, U, variance, box);
+               double* U, double* energy_noise_rms, const double* box) {
+            // force() stores energy and forces as it goes. Hold them until
+            // the variance converts, so a throw leaves the caller buffers
+            // untouched. N <= 0 or a null output still hits force()'s own
+            // rejection, which writes nothing.
+            const bool scratch = N > 0 && F != nullptr && U != nullptr;
+            const std::size_t n_coord =
+                scratch ? static_cast<std::size_t>(N) * 3 : 0;
+            std::vector<double> scratch_forces(n_coord);
+            double scratch_energy = 0.0;
+            double variance = 0.0;
+            self->force(N, R, atomicNrs, scratch ? scratch_forces.data() : F,
+                        scratch ? &scratch_energy : U,
+                        energy_noise_rms != nullptr ? &variance : nullptr, box);
+            const double energy_rms = energy_noise_rms != nullptr
+                                          ? energyVarianceToRms(variance)
+                                          : 0.0;
+            if (scratch) {
+                std::copy_n(scratch_forces.data(), n_coord, F);
+                *U = scratch_energy;
+            }
+            if (energy_noise_rms != nullptr) *energy_noise_rms = energy_rms;
         });
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,

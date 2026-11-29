@@ -66,11 +66,15 @@ class FakeResult:
 def fake_loops(monkeypatch):
     calls = {}
 
-    def gp_neb(oracle, r0, r1, n_intermediate, *args):
+    def gp_neb(oracle, r0, r1, n_intermediate, *args, gp=None, init_data=None):
+        del gp, init_data
         calls["gp_neb"] = n_intermediate
         return FakeResult(n_intermediate + 2)
 
-    def run_ocineb(oracle, r0, r1, n_intermediate, *args):
+    def run_ocineb(
+        oracle, r0, r1, n_intermediate, *args, gp=None, init_data=None
+    ):
+        del gp, init_data
         calls["run_ocineb"] = n_intermediate
         return types.SimpleNamespace(
             neb_result=FakeResult(n_intermediate + 2),

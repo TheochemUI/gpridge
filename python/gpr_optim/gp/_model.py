@@ -22,8 +22,9 @@ options; advanced code can pass an explicit ``chain=`` object.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import ClassVar
 
 import numpy as np
 
@@ -47,11 +48,11 @@ class Prediction:
 
     energy: float
     forces: np.ndarray
-    energy_variance: Optional[float] = None
-    force_variance: Optional[np.ndarray] = None
+    energy_variance: float | None = None
+    force_variance: np.ndarray | None = None
 
     @property
-    def energy_std(self) -> Optional[float]:
+    def energy_std(self) -> float | None:
         """Standard deviation of the energy in eV, the square root of
         ``energy_variance``. ``None`` when no variance was computed."""
         if self.energy_variance is None:
@@ -90,12 +91,12 @@ class FitDiagnostics:
 def _rff_feature_count(value: int | str) -> int:
     """Return the integer sentinel (-1 for ``"auto"``, else count >= 0)."""
     if isinstance(value, bool):
-        raise ValueError("rff_features must be a non-negative int or 'auto'")
+        raise ValueError(  # noqa: TRY004 - preserve the public validation API.
+            "rff_features must be a non-negative int or 'auto'"
+        )
     if isinstance(value, str):
         if value != "auto":
-            raise ValueError(
-                "rff_features must be a non-negative int or 'auto'"
-            )
+            raise ValueError("rff_features must be a non-negative int or 'auto'")
         return -1
     count = int(value)
     if count < 0:
@@ -152,22 +153,22 @@ class GaussianProcess(_CALC_BASE):
         defaults match the gprd binary).
     """
 
-    implemented_properties: List[str] = ["energy", "forces"]
+    implemented_properties: ClassVar[list[str]] = ["energy", "forces"]
     name: str = "GaussianProcess"
 
     def __init__(
         self,
         *,
         chain=None,
-        uncertainty: Optional[str] = None,
+        uncertainty: str | None = None,
         use_delta: bool = False,
-        psis: Optional[bool] = None,
+        psis: bool | None = None,
         psis_deterministic: bool = True,
         rff_features: int | str = 0,
         rff_force_tol_fraction: float = 0.0,
         hyperparameters: str = "scg",
         template_atoms=None,
-        gpr_params: Optional[dict] = None,
+        gpr_params: dict | None = None,
     ):
         if _CALC_BASE is not object:
             super().__init__()
@@ -211,9 +212,9 @@ class GaussianProcess(_CALC_BASE):
         )
 
         # Accumulated training observations
-        self._positions: List[np.ndarray] = []  # each (3 * n_atoms,)
-        self._energies: List[float] = []
-        self._gradients: List[np.ndarray] = []  # each (3 * n_atoms,)
+        self._positions: list[np.ndarray] = []  # each (3 * n_atoms,)
+        self._energies: list[float] = []
+        self._gradients: list[np.ndarray] = []  # each (3 * n_atoms,)
 
         # Underlying nanobind C++ object; rebuilt on each fit()
         self._gp = None
@@ -224,9 +225,9 @@ class GaussianProcess(_CALC_BASE):
     @staticmethod
     def _chain_from_options(
         *,
-        uncertainty: Optional[str],
+        uncertainty: str | None,
         use_delta: bool,
-        psis: Optional[bool],
+        psis: bool | None,
         psis_deterministic: bool,
         rff_features: int,
         rff_force_tol_fraction: float,
@@ -276,7 +277,7 @@ class GaussianProcess(_CALC_BASE):
 
     # ---- Trainable-model API ---------------------------------------
 
-    def observe(self, atoms, *, energy=None, forces=None) -> "GaussianProcess":
+    def observe(self, atoms, *, energy=None, forces=None) -> GaussianProcess:
         """Append an ASE geometry to the training set.
 
         If *energy* and *forces* are supplied, no calculator is queried.
@@ -345,7 +346,7 @@ class GaussianProcess(_CALC_BASE):
         ):
             raise ValueError("the Cartesian GP requires a fixed periodic cell")
 
-    def fit_from_atoms(self, atoms_list: Sequence) -> "GaussianProcess":
+    def fit_from_atoms(self, atoms_list: Sequence) -> GaussianProcess:
         """Convenience: ``add_observation`` for each + ``fit``.
 
         Each Atoms in the iterable must already have been evaluated by
@@ -353,7 +354,7 @@ class GaussianProcess(_CALC_BASE):
         """
         return self.fit(atoms_list)
 
-    def fit(self, atoms_list: Optional[Sequence] = None) -> "GaussianProcess":
+    def fit(self, atoms_list: Sequence | None = None) -> GaussianProcess:
         """Refit hyperparameters on the accumulated observations.
 
         Cache-free: re-creates the underlying GP each call so flipping
@@ -426,6 +427,14 @@ class GaussianProcess(_CALC_BASE):
             self._rgpot_surface._reset_model(gp)
         self._is_fit = True
         return self
+
+    def save(self, path):
+        """Write this fitted GP to a ``gp-state.npz`` file."""
+        if not self._is_fit or self._atoms_config is None:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        from gpr_optim._core import save_gp_state
+
+        save_gp_state(str(path), self._gp, self.to_observation(), self._atoms_config)
 
     def to_observation(self):
         """Materialise accumulated training rows as a core Observation."""
@@ -535,7 +544,7 @@ class GaussianProcess(_CALC_BASE):
 
     # ---- Prediction API --------------------------------------------
 
-    def predict(self, atoms) -> Tuple[float, np.ndarray]:
+    def predict(self, atoms) -> tuple[float, np.ndarray]:
         """Return (energy, forces) predicted by the GP at ``atoms``."""
         result = self._predict_energy_forces(atoms)
         return result.energy, result.forces
@@ -574,11 +583,11 @@ class GaussianProcess(_CALC_BASE):
 
     def predict_batch(
         self, atoms_list: Sequence, *, with_variance: bool = True
-    ) -> Tuple[
+    ) -> tuple[
         np.ndarray,
         np.ndarray,
-        Optional[np.ndarray],
-        Optional[np.ndarray],
+        np.ndarray | None,
+        np.ndarray | None,
     ]:
         """Batch predict energies, forces, and optional variances."""
         if not self._is_fit:
@@ -661,7 +670,7 @@ class GaussianProcess(_CALC_BASE):
         configured, etc.)."""
         return self.uncertainty(atoms)
 
-    def _variance_arrays(self, atoms) -> Tuple[float, np.ndarray]:
+    def _variance_arrays(self, atoms) -> tuple[float, np.ndarray]:
         obs = self._empty_query_observation(atoms)
         self._gp._predict_variance_observation(obs)
         return float(obs.E[0, 0]), np.asarray(obs.G).reshape(len(atoms), 3)
@@ -689,7 +698,7 @@ class GaussianProcess(_CALC_BASE):
 
     def predict_energy_variance_interval(
         self, atoms_list: Sequence
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Return certified (lower, upper) energy-variance bounds per geometry.
 
         Requires an exact-kernel HS-SVD MAP model; the noise is the one the
@@ -762,8 +771,8 @@ class GaussianProcess(_CALC_BASE):
     def fit_iterations(self) -> int:
         """Optimizer iterations of the last fit, or -1 if unfitted.
 
-        With rgmin this is the SCG steps plus the L-BFGS fallback steps; with
-        the builtin SCG it is the SCG steps only.
+        The count is rgmin's SCG steps plus the L-BFGS fallback steps that
+        finish a stalled rgmin SCG fit.
         """
         if not self._is_fit:
             return -1
@@ -781,7 +790,11 @@ class GaussianProcess(_CALC_BASE):
 
     @property
     def fit_stop_reason(self) -> str:
-        """Stop reason of the last fit, or ``'unset'`` if unfitted."""
+        """Stop reason of the last fit, or ``'unset'`` if unfitted.
+
+        A fitted model reports ``budget``, ``library``, ``restored scg point``,
+        ``wall-clock limit``, ``non-finite marginal likelihood``, or ``unset``.
+        """
         if not self._is_fit:
             return "unset"
         return str(self._gp.fit_stop_reason())
@@ -823,9 +836,7 @@ class GaussianProcess(_CALC_BASE):
         likelihood = float(self._gp.get_noise_sigma2())
         jitter = float(self._gp.get_jitter())
         return NoiseReport(
-            configured_floor_variance=float(
-                self._gpr_params.get("gp_sigma2", 0.0)
-            ),
+            configured_floor_variance=float(self._gpr_params.get("gp_sigma2", 0.0)),
             fitted_likelihood_variance=likelihood,
             numerical_jitter_variance=jitter,
             effective_variance=likelihood + jitter,
@@ -846,13 +857,18 @@ class GaussianProcess(_CALC_BASE):
         return self
 
     def as_rgpot(self):
-        """Return the trained model through rgpot's PotentialBase interface."""
+        """Return the trained model through rgpot's PotentialBase interface.
+
+        This is the supported construction path. The returned surface stays
+        current when this model is refit and retains its fitted core model if
+        this Python owner is deleted.
+        """
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
-        from gpr_optim._core import RgpotGPSurface
+        from gpr_optim._core import _make_rgpot_gp_surface
 
         if self._rgpot_surface is None:
-            self._rgpot_surface = RgpotGPSurface(self._gp)
+            self._rgpot_surface = _make_rgpot_gp_surface(self._gp)
         return self._rgpot_surface
 
     @property

@@ -33,6 +33,7 @@
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/neb/oie/AcquisitionPolicy.h"
 #include "gpr/optimization/SecantCurvature.h"
+#include "gpr/optimization/SecantHessian.h"
 
 namespace gpr {
 namespace neb {
@@ -3224,6 +3225,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const Eigen::VectorXd initialMode = *initial_mode;
 
+    if (!neb_config.rgsaddle_library.empty())
+        optim::setBofillRgsaddleLibrary(neb_config.rgsaddle_library.c_str());
     if (cfg_.rg_minmode_dimer && !neb_config.rgsaddle_library.empty()) {
         RgsaddleClient dest;
         if (dest.load(neb_config.rgsaddle_library)) {

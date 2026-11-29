@@ -7,7 +7,7 @@ revisions are the wraps in `subprojects/`.
 
 ## minimage
 
-No gap. The pin is `78246fa3` (`subprojects/minimage.wrap`). It provides
+No gap. The pin is `af5ae544` (`subprojects/minimage.wrap`). It provides
 `minimage_cell_from_con_box_exact` and `minimage_unique_image_radius`, which gpridge
 calls from `managers/io/ReadConLoader.cpp` and `gpr/auxiliary/MinImage.h`.
 `subprojects/packagefiles/minimage/install-as-subproject.patch` turns
@@ -25,7 +25,9 @@ the C ABI (`minimage_pbc_cell_from_ase`, `minimage_displacement_euclidean_pbc`).
 
 ## linkcell
 
-The cutoff list is on the pinned linkcell `f345776`, main after PR #38.
+The cutoff list is on the pinned linkcell `36ae8eb7`
+(`subprojects/linkcell.wrap`), main after PR #38. That revision is the
+merge of PR #39, and `f345776` is the merge of PR #38.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls
 `pairs_within_pbc` (`lc_pairs_within_pbc`). The open stencil depends on
 the cutoff and bin edge alone and its rows are clipped to each frame, so
@@ -57,11 +59,11 @@ when it collapses them.
 
 ## rgmin
 
-`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls when
-`USE_RGMIN` is on. The pin is `fix/highs-capi-callback-060` `4ee5151`
-(ABI minor 43). It contains `6b8a9fc3` and the SCG plateau stop
-`67e5b64` in `run_scg`, plus the docs section for that stop, and is
-not on rgmin develop. It still carries the roundoff window under every
+`rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is
+`subprojects/rgmin.wrap` revision `2e77a578` (ABI 1.52, layout revision 5),
+rgmin develop. That revision carries the HiGHS callback wrapper, the
+caller-rho pair push and the SCG plateau stop, and it computes the FIRE
+fill step cap with iterators. It still carries the roundoff window under every
 acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
 plateau runs only in a `Solver::step` loop whose session budget is 0,
 after `max(n, 2)` accepted steps inside the roundoff window and the
@@ -74,10 +76,11 @@ budget. `RgminLbfgs` passes 0 through as zero one-shot iterations.
 Callers pass the settings budget, 400 unless a test sets another
 value, and a damping limit below `1e100`. Pairs go in through
 `rgmin_lbfgs_pairs_push_rho`. A failed call throws
-`rgmin_last_error()` and does not run another two-loop. A pair the
-relative gate declines is not dropped: the direction is the reference
-recursion, which keeps every finite positive `s·y` and the caller's
-`rho`.
+`rgmin_last_error()` and does not run another two-loop. A pair the relative gate declines (`stored == 0`) is omitted.
+`twoLoopRecursion` does not keep a second recursion. Until
+`rgmin_lbfgs_pairs_push_rho` accepts a caller-supplied positive finite
+`rho` without the `1e-8` relative-curvature gate, a pair below that
+gate is left out of the direction.
 
 For Saddle, already sent, not pushed: `LbfgsPairs::push_rho` at `4d516643`
 still runs `stored_pair`, which declines `s·y <= 1e-8 ||s|| ||y||`
@@ -103,8 +106,8 @@ pin then uses 93 calls against 74. Both certify, at 0.718336 eV and
 0.71775 eV. Birkholz `11_grignard` also matches through outer 0. The
 next band relaxation converges in 118 steps on image 14 and in 114
 steps on image 15. The certified barriers are 1.61453 eV in 45 calls
-and 1.55653 eV in 49 calls. `src/lbfgs` is unchanged from `4d516643`
-to `4ee5151`, so this split is the 0.6 two-loop against `aa9495dc`,
+and 1.55653 eV in 49 calls. On `fix/highs-capi-callback-060`, `src/lbfgs` is unchanged from `4d516643`
+to `4ee5151`, so the split measured there is the 0.6 two-loop against `aa9495dc`,
 not the SCG plateau stop. `push_rho` should keep
 a caller-supplied finite positive `rho` whenever `s·y` is finite and
 positive, and the two-loop dots should be the index-order sum. The
@@ -127,18 +130,22 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-The vesin empty pair-list reset is in the pinned rgpot: `9fe882a4`
-(`fix(vesin): do not poison a null pairs pointer`) is an ancestor of
-`eb357630`, so gpridge carries no overlay for it.
+The pin is `4a5a7321` (`subprojects/rgpot.wrap`). `9fe882a4`
+(`fix(vesin): do not poison a null pairs pointer`) is an ancestor, so
+the empty pair-list reset needs no overlay.
 
-`subprojects/packagefiles/rgpot/aoti-deterministic-export.patch` makes
-`scripts/export_uma_aoti.py` compile under
-`torch.use_deterministic_algorithms(True)`. Inductor bakes the export
-thread count into each OpenMP region. An accumulating `index_put` inside
-one becomes float `atomic_add`, so a package minted with
-`OMP_NUM_THREADS` above 1, or unset, returns different forces for one
-geometry on every call, whatever `--kernel-threads` gprn passes. A
-package minted with `OMP_NUM_THREADS=2` made
-`birkholz/10_ene` take 31 to 36 calls. With the patch it takes 35 calls
-on every run. `tests/test_export_aoti_deterministic.py` in the patch
-fails without the change. rgpot has no such fix yet.
+`ef558571` (`fix(export): make the AOTI package export deterministic`)
+is an ancestor. `scripts/export_uma_aoti.py` calls
+`torch.use_deterministic_algorithms(True)` for the compile, and
+`tests/test_export_aoti_deterministic.py` is in that revision. Inductor
+bakes the export thread count into each OpenMP region. An accumulating
+`index_put` inside one becomes float `atomic_add`, so a package minted
+with `OMP_NUM_THREADS` above 1, or unset, by an exporter without
+`ef558571` returns different forces for one geometry on every call,
+whatever `--kernel-threads` gprn passes. A package minted with
+`OMP_NUM_THREADS=2` made `birkholz/10_ene` take 31 to 36 calls. With
+that export it takes 35 calls on every run. The wrap's only
+`diff_files` entry is `rgpot/fastnlist-local-runtime.patch`.
+`aoti-deterministic-export.patch` is still in
+`subprojects/packagefiles/rgpot/` and does not apply to this pin.
+`eb357630` is an ancestor and does not contain `ef558571`.

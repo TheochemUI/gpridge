@@ -1,0 +1,1 @@
+rgmin is a required dependency. `-Duse_rgmin=disabled` is a configure error. GP hyperparameter SCG and L-BFGS, dimer steps, and the L-BFGS two-loop go through rgmin. The in-tree SCG and L-BFGS solvers are removed. A curvature pair that `rgmin_lbfgs_pairs_push_rho` declines is omitted.

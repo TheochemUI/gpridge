@@ -12,10 +12,12 @@ from spack.package import *
 class Minimage(MesonPackage):
     """Minimum-image distances with a C ABI.
 
-    This is the minimage revision pinned by the gpridge Meson wrap
-    (lode-org/minimage 78246fa3e9bdd1c392560674125189de790eaa1a, crate 0.2.0).
-    gpridge builds that wrap during configure and does not depend on this
-    package, because an installed copy would skip the wrap pin.
+    This recipe builds lode-org/minimage
+    78246fa3e9bdd1c392560674125189de790eaa1a
+    (crate 0.2.0). The gpridge Meson wrap pins a different revision,
+    af5ae544a5016a5fe14f5fb09fa8d3de8a81b6fb, with its own patch. gpridge
+    builds that wrap during configure and does not depend on this package,
+    because an installed copy would skip the wrap pin.
     """
 
     homepage = "https://github.com/lode-org/minimage"

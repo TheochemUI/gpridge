@@ -193,7 +193,7 @@ def _endpoints(cell: dict, scratch: Path):
     io = _con_io()
     if cell["kind"] == "baker":
         found = {
-            path.name: frame.to_ase()
+            path.name: io.atoms_from_frame(frame)
             for path, frame in io.select_endpoint_frames(cell["reactant"].parent)
         }
         return (

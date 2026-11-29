@@ -338,6 +338,7 @@ class GPNEBSession(ObservableDriver):
         vibrational_stencil: str = "full",
         logfile: Any = None,
         trajectory: Any = None,
+        init_data=None,
     ):
         if len(images) < 3:
             raise ValueError(f"NEB needs >= 3 images; got {len(images)}")
@@ -350,6 +351,7 @@ class GPNEBSession(ObservableDriver):
         self.images = list(images)
         self.oracle = oracle
         self.gp = gp
+        self.init_data = init_data
         self.climb = bool(climb)
         self.spring_constant = float(spring_constant)
         self.seed = int(seed)
@@ -553,8 +555,7 @@ class GPNEBSession(ObservableDriver):
             Number of stored L-BFGS correction pairs.
         band_engine : BandEngineKind or None
             Inner band stepper. ``None`` keeps the library default
-            (``RgLbfgs`` in builds with the rgmin library, ``InternalLbfgs``
-            otherwise).
+            (``RgLbfgs``). ``InternalLbfgs`` is the parity harness.
         lbfgs_inverse_curvature : float, default 0.01
             Initial inverse-Hessian scale of the band L-BFGS.
         lbfgs_finite_difference : float, default 1e-6
@@ -727,6 +728,8 @@ class GPNEBSession(ObservableDriver):
                 prep.ocineb_config,
                 prep.gp_params,
                 prep.atoms_config,
+                gp=self.gp,
+                init_data=self.init_data,
             )
             neb_result = oci.neb_result
             dimer_calls = int(oci.dimer_oracle_calls)
@@ -740,6 +743,8 @@ class GPNEBSession(ObservableDriver):
                 prep.gpneb_config,
                 prep.gp_params,
                 prep.atoms_config,
+                gp=self.gp,
+                init_data=self.init_data,
             )
             dimer_calls = 0
             mmf = 0

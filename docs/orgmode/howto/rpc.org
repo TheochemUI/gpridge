@@ -126,8 +126,9 @@ covers the handle rules.
 
 =PotentialWrapper::from_rgpot= adapts an rgpot potential, which takes an
 =AtomMatrix= of positions, the atom types and a cell, and returns
-=(energy, forces)= or the same followed by one or two noise RMS values. The
-factory converts between that layout and the flat arrays above. It has
+=(energy, forces)=, =(energy, forces, energy_variance)=, or
+=(energy, forces, energy_variance, force_noise_rms)=. The factory
+converts between that layout and the flat arrays above. It has
 three forms: one that takes a reference to the potential, one that takes a
 =std::shared_ptr= (use it when the wrapper outlives the potential's scope),
 and a C++-only overload for a =std::shared_ptr<rgpot::PotentialBase>=.
@@ -169,11 +170,12 @@ assert np.allclose(forces, -0.1 * positions)
 #+end_src
 
 An rgpot-style callable takes =positions=, =atomic_numbers= and =cell=
-and returns =(energy, forces)=, =(energy, forces, energy_noise_rms)= or
-=(energy, forces, energy_noise_rms, force_noise_rms)=. Wrap it with
+and returns =(energy, forces)=, =(energy, forces, energy_variance)= or
+=(energy, forces, energy_variance, force_noise_rms)=. Wrap it with
 =PotentialWrapper.from_rgpot=, or the module-level =from_rgpot=, which does
 the same. =force_with_uncertainty= returns the four values, with 0.0 for a
-noise channel the callable did not give:
+noise channel the callable did not give. It converts the energy variance to
+energy RMS:
 
 #+begin_src python :requires gpr_optim,numpy
 import numpy as np
@@ -189,7 +191,7 @@ atomic_numbers = np.ones(2, dtype=np.int32)
 box = 10.0 * np.eye(3)
 energy, forces, energy_rms, force_rms = pot.force_with_uncertainty(
     positions, atomic_numbers, box)
-assert energy_rms == 0.125 and force_rms == 0.0
+assert energy_rms == np.sqrt(0.125) and force_rms == 0.0
 #+end_src
 
 =gpr_optim.ase_potential(atoms)= turns an ASE =Atoms= object that has a

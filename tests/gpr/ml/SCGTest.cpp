@@ -18,17 +18,13 @@
 #include <type_traits>
 #include <vector>
 
-#include "gpr/linalg/CanonicalEigen.h"
-#include "gpr/ml/gp/StableBasis.h"
-
 #include "../../../gpr/AtomicDimer.h"
-#include "../../../gpr/ml/MapLBFGS.h"
 #include "../../../gpr/ml/ModeRefitPolicy.h"
-#ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminOpt.h"
 #include "../../../gpr/ml/RgminScg.h"
-#endif
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
+#include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/ml/gp/StableBasis.h"
 
 namespace gpr {
 namespace tests {
@@ -334,31 +330,6 @@ struct CurvatureSeededLineSearchHolder {
     {
         ++curvature_calls;
         curvature = 2.0 * direction.squaredNorm();
-        return true;
-    }
-};
-
-struct OffsetQuadraticHolder {
-    double offset = 0.0;
-    double curvature = 1.0;
-
-    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const gpr::EigenMatrix&,
-                                   const Eigen::VectorXd&,
-                                   const Eigen::VectorXd&,
-                                   gpr::EnergyAndGradient& eg)
-    {
-        eg.energy = offset + 0.5 * curvature * w.squaredNorm();
-        eg.gradient = curvature * w;
-    }
-
-    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
-                                      const gpr::EigenMatrix&,
-                                      const Eigen::VectorXd&,
-                                      const Eigen::VectorXd& direction,
-                                      double& value)
-    {
-        value = curvature * direction.squaredNorm();
         return true;
     }
 };
@@ -747,114 +718,6 @@ SCGTest::SCGTest()
 
 SCGTest::~SCGTest() { }
 
-TEST_F(SCGTest, optimization)
-{
-    ScgFixtureData data;
-    setupScgFixture(data);
-    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-    data.settings.common.tolerance_func = 1e-8;
-    data.settings.common.tolerance_sol = 1e-8;
-
-    scg.setAlgorithmSettings(data.settings);
-
-    scg.optimize(data.x, data.x_ind, data.y, data.w,
-                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 data.model, /*current barrier strength*/ 0);
-
-    Eigen::VectorXd final_grad(data.w.size());
-    double final_energy = 0.0;
-    gpr::EnergyAndGradient final_eg(final_energy, final_grad);
-    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
-                                         final_eg);
-    EXPECT_FALSE(scg.failedOptim);
-    EXPECT_FALSE(scg.exhaustedIterationBudget);
-    EXPECT_LT(final_grad.norm(), 1e-3);
-
-    constexpr double reference_tol = 1e-4;
-    for (gpr::Index_t n = 0; n < data.w_ref.rows(); ++n)
-        EXPECT_LE(std::fabs(data.w(n) - data.w_ref(n)), reference_tol)
-            << "Components of the result vector are not "
-               "equal to the expected ones. actual="
-            << data.w(n) << " reference=" << data.w_ref(n)
-            << " final_energy=" << final_energy
-            << " final_grad_norm=" << final_grad.norm();
-}
-
-TEST_F(SCGTest, IterationBudgetSetsExhaustedFlag)
-{
-    ScgFixtureData data;
-    setupScgFixture(data);
-    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-    data.settings.common.max_iter = 1;
-    data.settings.common.tolerance_func = 1e-12;
-    data.settings.common.tolerance_sol = 1e-12;
-    data.settings.common.report_level = 0;
-    scg.setAlgorithmSettings(data.settings);
-    scg.optimize(data.x, data.x_ind, data.y, data.w,
-                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 data.model, /*current barrier strength*/ 0);
-    EXPECT_TRUE(scg.failedOptim);
-    EXPECT_TRUE(scg.exhaustedIterationBudget);
-}
-
-TEST_F(SCGTest, NoIterationLimitConverges)
-{
-    ScgFixtureData data;
-    setupScgFixture(data);
-    data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-    data.settings.common.tolerance_func = 1e-8;
-    data.settings.common.tolerance_sol = 1e-8;
-    data.settings.common.max_iter = 0;
-    scg.setAlgorithmSettings(data.settings);
-    scg.optimize(data.x, data.x_ind, data.y, data.w,
-                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 data.model, 0.0);
-    ASSERT_FALSE(scg.failedOptim);
-    EXPECT_FALSE(scg.exhaustedIterationBudget);
-    EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
-}
-
-TEST_F(SCGTest, InvalidTrialsHonorTheDampingLimitWithoutIterationCap)
-{
-    RejectedTrialObjective objective;
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 0;
-    settings.common.report_level = 0;
-    settings.lambda = 1.0;
-    settings.lambda_limit = 100.0;
-    scg.setAlgorithmSettings(settings);
-    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
-    const gpr::EigenMatrix x(0, 0);
-    const Eigen::VectorXd empty(0);
-    scg.optimize(x, empty, empty, w,
-                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
-                 0.0);
-    EXPECT_TRUE(scg.failedOptim);
-    EXPECT_FALSE(scg.exhaustedIterationBudget);
-    EXPECT_EQ(objective.evaluations, 5);
-    EXPECT_EQ(w(0), 0.0);
-}
-
-TEST_F(SCGTest, InvalidInitialObjectiveFailsWithoutIterationCap)
-{
-    RejectedTrialObjective objective;
-    objective.reject_initial = true;
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 0;
-    settings.common.report_level = 0;
-    scg.setAlgorithmSettings(settings);
-    Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
-    const gpr::EigenMatrix x(0, 0);
-    const Eigen::VectorXd empty(0);
-    scg.optimize(x, empty, empty, w,
-                 &RejectedTrialObjective::evaluateEnergyAndGradient, objective,
-                 0.0);
-    EXPECT_TRUE(scg.failedOptim);
-    EXPECT_FALSE(scg.exhaustedIterationBudget);
-    EXPECT_EQ(objective.evaluations, 1);
-    EXPECT_EQ(w(0), 0.0);
-}
-
 struct BoxDomainObjective {
     int outside_evaluations = 0;
 
@@ -904,174 +767,6 @@ void checkScgRespectsObjectiveDomain(Optimizer& optimizer)
     EXPECT_FALSE(optimizer.exhaustedIterationBudget);
 }
 
-TEST_F(SCGTest, ObjectiveDomainRejectsTrialsBeforeCovarianceWork)
-{
-    checkScgRespectsObjectiveDomain(scg);
-}
-
-struct MapDomainObjective {
-    double lower = -std::numeric_limits<double>::infinity();
-    double upper = std::numeric_limits<double>::infinity();
-    double target = 0.0;
-    int outside_evaluations = 0;
-    int combined_evaluations = 0;
-    int energy_evaluations = 0;
-    int reused_gradients = 0;
-
-    void observe(const Eigen::VectorXd& w)
-    {
-        if (!w.allFinite() || w(0) < lower || w(0) > upper)
-            ++outside_evaluations;
-    }
-
-    double value(const Eigen::VectorXd& w) const
-    {
-        return 0.5 * (w(0) - target) * (w(0) - target);
-    }
-
-    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const gpr::EigenMatrix&,
-                                   const Eigen::VectorXd&,
-                                   const Eigen::VectorXd&,
-                                   gpr::EnergyAndGradient& result)
-    {
-        observe(w);
-        ++combined_evaluations;
-        result.energy = value(w);
-        result.gradient = Eigen::VectorXd::Constant(1, w(0) - target);
-    }
-};
-
-struct MapDomainValueObjective : MapDomainObjective {
-    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
-                          const Eigen::VectorXd&, const Eigen::VectorXd&)
-    {
-        observe(w);
-        ++energy_evaluations;
-        return value(w);
-    }
-};
-
-struct MapDomainReuseObjective : MapDomainValueObjective {
-    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
-                                     const gpr::EigenMatrix&,
-                                     const Eigen::VectorXd&,
-                                     const Eigen::VectorXd&,
-                                     Eigen::VectorXd& gradient)
-    {
-        observe(w);
-        ++reused_gradients;
-        gradient = Eigen::VectorXd::Constant(1, w(0) - target);
-        return true;
-    }
-};
-
-template <typename Objective>
-void checkMapLbfgsDomainCallbacks()
-{
-    for (const double direction: {-1.0, 1.0}) {
-        SCOPED_TRACE(direction);
-        Objective objective;
-        objective.target = direction;
-        if (direction < 0.0)
-            objective.lower = 0.0;
-        else
-            objective.upper = 0.0;
-        funcmin::MapObjectiveConfig domain;
-        domain.parameter_lower = Eigen::VectorXd::Constant(1, objective.lower);
-        domain.parameter_upper = Eigen::VectorXd::Constant(1, objective.upper);
-        gpr::ScgOptimizationSettings settings;
-        settings.common.max_iter = 8;
-        settings.common.report_level = 0;
-        settings.common.tolerance_func = 0.0;
-        settings.common.tolerance_sol = 0.0;
-        funcmin::MapLBFGS optimizer;
-        optimizer.setAlgorithmSettings(settings);
-        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, -0.25 * direction);
-        const double initial_energy = objective.value(w);
-        const gpr::EigenMatrix x(0, 0);
-        const Eigen::VectorXd empty(0);
-        optimizer.optimize(x, empty, empty, w,
-                           &Objective::evaluateEnergyAndGradient, objective,
-                           0.0, empty, &domain);
-        EXPECT_EQ(objective.outside_evaluations, 0);
-        EXPECT_GE(w(0), objective.lower);
-        EXPECT_LE(w(0), objective.upper);
-        EXPECT_LT(objective.value(w), initial_energy);
-        EXPECT_FALSE(optimizer.failedOptim);
-        EXPECT_GT(objective.combined_evaluations, 0);
-        if constexpr (std::is_base_of_v<MapDomainValueObjective, Objective>)
-            EXPECT_GT(objective.energy_evaluations, 0);
-        if constexpr (std::is_base_of_v<MapDomainReuseObjective, Objective>)
-            EXPECT_GT(objective.reused_gradients, 0);
-    }
-}
-
-TEST_F(SCGTest, mapLbfgsDomainGuardsCombinedCallbacks)
-{
-    checkMapLbfgsDomainCallbacks<MapDomainObjective>();
-}
-
-TEST_F(SCGTest, mapLbfgsDomainGuardsEnergyOnlyCallbacks)
-{
-    checkMapLbfgsDomainCallbacks<MapDomainValueObjective>();
-}
-
-TEST_F(SCGTest, mapLbfgsDomainGuardsReusedGradientCallbacks)
-{
-    checkMapLbfgsDomainCallbacks<MapDomainReuseObjective>();
-}
-
-TEST_F(SCGTest, mapLbfgsInvalidInitialDomainNeverInvokesTheObjective)
-{
-    const double infinity = std::numeric_limits<double>::infinity();
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    for (const int scenario: {0, 1, 2, 3, 4, 5}) {
-        SCOPED_TRACE(scenario);
-        MapDomainReuseObjective objective;
-        funcmin::MapObjectiveConfig domain;
-        domain.parameter_lower = Eigen::VectorXd::Constant(1, -infinity);
-        domain.parameter_upper = Eigen::VectorXd::Constant(1, infinity);
-        Eigen::VectorXd w = Eigen::VectorXd::Zero(1);
-        switch (scenario) {
-            case 0:
-                domain.parameter_lower(0) = 1.0;
-                break;
-            case 1:
-                domain.parameter_upper(0) = -1.0;
-                break;
-            case 2:
-                domain.parameter_lower(0) = nan;
-                break;
-            case 3:
-                domain.parameter_upper(0) = nan;
-                break;
-            case 4:
-                domain.parameter_lower = Eigen::VectorXd::Zero(2);
-                break;
-            case 5:
-                domain.parameter_upper = Eigen::VectorXd::Zero(2);
-                break;
-        }
-        gpr::ScgOptimizationSettings settings;
-        settings.common.max_iter = 1;
-        settings.common.report_level = 0;
-        funcmin::MapLBFGS optimizer;
-        optimizer.setAlgorithmSettings(settings);
-        const gpr::EigenMatrix x(0, 0);
-        const Eigen::VectorXd empty(0);
-        optimizer.optimize(x, empty, empty, w,
-                           &MapDomainReuseObjective::evaluateEnergyAndGradient,
-                           objective, 0.0, empty, &domain);
-        EXPECT_TRUE(optimizer.failedOptim);
-        EXPECT_EQ(w(0), 0.0);
-        EXPECT_EQ(objective.combined_evaluations, 0);
-        EXPECT_EQ(objective.energy_evaluations, 0);
-        EXPECT_EQ(objective.reused_gradients, 0);
-    }
-}
-
-#ifdef USE_RGMIN
 TEST_F(SCGTest, RgminObjectiveDomainRejectsTrialsBeforeCovarianceWork)
 {
     funcmin::RgminScg optimizer;
@@ -1379,7 +1074,6 @@ TEST_F(SCGTest, TrustedModeRefitPreservesBackgroundThroughOptimize)
     EXPECT_FALSE(data.model.hasActivePosterior());
     EXPECT_GT(data.model.fullDataRebuildsForTesting(), rebuilds);
 }
-#endif
 
 TEST_F(SCGTest, RepeatedRefitsConvergeWithoutIterationCaps)
 {
@@ -1522,340 +1216,6 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
     EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
 }
 
-TEST_F(SCGTest, exactCurvatureIncludesPriorsAndTailLowerBarrier)
-{
-    BarrierCurvatureProbe holder;
-    Eigen::VectorXd w(2);
-    w << 0.0, 0.1;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 1;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-    settings.lambda = 10.0;
-    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
-    settings.use_tail_lower_barrier = true;
-    settings.tail_lower_barrier = 0.0;
-
-    const double barrier_strength = 0.25;
-    const double bayes_prior_weight = std::min(barrier_strength, 0.5);
-    const double half_cauchy_A_sq = 2.0;
-    const double sigma_m_sq = std::exp(w(0));
-    const double half_cauchy_grad =
-        bayes_prior_weight *
-        (sigma_m_sq / (half_cauchy_A_sq + sigma_m_sq) - 0.5);
-    const double half_cauchy_curv =
-        bayes_prior_weight * half_cauchy_A_sq * sigma_m_sq /
-        ((half_cauchy_A_sq + sigma_m_sq) * (half_cauchy_A_sq + sigma_m_sq));
-
-    const double ell_sq = std::exp(2.0 * w(1));
-    const double student_grad =
-        bayes_prior_weight * (5.0 * ell_sq / (4.0 + ell_sq) - 1.0);
-    const double student_curv =
-        bayes_prior_weight * 40.0 * ell_sq / ((4.0 + ell_sq) * (4.0 + ell_sq));
-
-    const double gap1 = w(1) - settings.tail_lower_barrier;
-    const double r0 = half_cauchy_grad;
-    const double r1 = student_grad - barrier_strength / gap1;
-    const double p0 = -r0;
-    const double p1 = -r1;
-    const double kappa = p0 * p0 + p1 * p1;
-    const double gamma = half_cauchy_curv * p0 * p0 + student_curv * p1 * p1 +
-                         barrier_strength * p1 * p1 / (gap1 * gap1);
-    const double alpha = kappa / (gamma + settings.lambda * kappa);
-    const Eigen::Vector2d expected(w(0) + alpha * p0, w(1) + alpha * p1);
-
-    scg.setAlgorithmSettings(settings);
-    scg.optimize(x, x_ind, y, w,
-                 &BarrierCurvatureProbe::evaluateEnergyAndGradient, holder,
-                 barrier_strength);
-
-    EXPECT_NEAR(w(0), expected(0), 1e-12);
-    EXPECT_NEAR(w(1), expected(1), 1e-12);
-}
-
-TEST_F(SCGTest, finiteDifferenceCurvatureRetriesNonFiniteProbeEnergy)
-{
-    NonFiniteProbeEnergyHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 1;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-    settings.lambda = 10.0;
-    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-
-    scg.setAlgorithmSettings(settings);
-    scg.optimize(x, x_ind, y, w,
-                 &NonFiniteProbeEnergyHolder::evaluateEnergyAndGradient, holder,
-                 /*current barrier strength*/ 0.0);
-
-    EXPECT_TRUE(holder.saw_retried_probe)
-        << "SCG accepted a finite-difference curvature probe whose objective "
-           "energy was non-finite.";
-}
-
-TEST_F(SCGTest, mapLbfgsOptimizerReusesMapObjectiveAndReducesFixtureEnergy)
-{
-    ScgFixtureData data;
-    setupScgFixture(data);
-    data.settings.common.max_iter = 80;
-    data.settings.common.tolerance_func = 1.0e-8;
-    data.settings.common.tolerance_sol = 1.0e-8;
-
-    Eigen::VectorXd initial_grad(data.w.size());
-    double initial_energy = 0.0;
-    gpr::EnergyAndGradient initial_eg(initial_energy, initial_grad);
-    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
-                                         initial_eg);
-    ASSERT_TRUE(std::isfinite(initial_energy));
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(data.settings);
-    map_lbfgs.optimize(
-        data.x, data.x_ind, data.y, data.w,
-        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
-        /*current barrier strength*/ 0.25);
-
-    Eigen::VectorXd final_grad(data.w.size());
-    double final_energy = 0.0;
-    gpr::EnergyAndGradient final_eg(final_energy, final_grad);
-    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
-                                         final_eg);
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_TRUE(std::isfinite(final_energy));
-    EXPECT_LT(final_energy, initial_energy);
-    EXPECT_LT(final_grad.norm(), initial_grad.norm());
-}
-
-TEST_F(SCGTest, mapLbfgsSufficientDecreaseUsesMachineScaleAllowance)
-{
-    const double reference = 190.0;
-    const double linear_term = -1.0e-8;
-    const double rhs = reference + linear_term;
-    const double allowance = funcmin::detail::sufficientDecreaseTolerance(
-        rhs, reference, linear_term);
-
-    EXPECT_GT(allowance, 0.0);
-    EXPECT_TRUE(funcmin::detail::satisfiesSufficientDecrease(
-        rhs + 0.5 * allowance, reference, linear_term));
-    EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
-        rhs + 4.0 * allowance, reference, linear_term));
-    EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
-        std::numeric_limits<double>::infinity(), reference, linear_term));
-}
-
-TEST_F(SCGTest, mapLbfgsLineSearchUsesObjectiveValueAfterFirstRejectedTrial)
-{
-    LineSearchObjectiveValueHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 2;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &LineSearchObjectiveValueHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.objective_value_calls, 2);
-    EXPECT_EQ(holder.energy_gradient_calls, 3);
-    EXPECT_NEAR(w(0), 0.25, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsReusesAcceptedEnergyProbeForGradient)
-{
-    LineSearchGradientAfterEnergyHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 2;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &LineSearchGradientAfterEnergyHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.objective_value_calls, 3);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_EQ(holder.gradient_after_energy_calls, 1);
-    EXPECT_NEAR(w(0), 0.25, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsSeedsLineSearchFromDirectionalCurvature)
-{
-    CurvatureSeededLineSearchHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 1;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &CurvatureSeededLineSearchHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.curvature_calls, 1);
-    EXPECT_EQ(holder.objective_value_calls, 0);
-    EXPECT_EQ(holder.energy_gradient_calls, 2);
-    EXPECT_NEAR(w(0), 1.0, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
-{
-    StationaryInitialMapHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.5;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &StationaryInitialMapHolder::evaluateEnergyAndGradient,
-                       holder,
-                       /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_EQ(holder.objective_value_calls, 0);
-    EXPECT_EQ(holder.curvature_calls, 0);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsStationarityIgnoresObjectiveOffset)
-{
-    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
-        SCOPED_TRACE(offset);
-        OffsetQuadraticHolder holder;
-        holder.offset = offset;
-        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.25);
-        gpr::ScgOptimizationSettings settings;
-        settings.common.max_iter = 0;
-        settings.common.report_level = 0;
-        settings.common.tolerance_func = 0.0;
-        settings.common.tolerance_sol = 0.0;
-        funcmin::MapLBFGS optimizer;
-        optimizer.setAlgorithmSettings(settings);
-        optimizer.optimize(x, empty, empty, w,
-                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
-                           holder, 0.0);
-        EXPECT_FALSE(optimizer.failedOptim);
-        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
-    }
-}
-
-TEST_F(SCGTest, mapLbfgsFunctionConvergenceIgnoresObjectiveOffset)
-{
-    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
-        SCOPED_TRACE(offset);
-        OffsetQuadraticHolder holder;
-        holder.offset = offset;
-        holder.curvature = 0.5;
-        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
-        gpr::ScgOptimizationSettings settings;
-        settings.common.max_iter = 0;
-        settings.common.report_level = 0;
-        settings.common.tolerance_func = 1.0e-4;
-        settings.common.tolerance_sol = 0.0;
-        funcmin::MapLBFGS optimizer;
-        optimizer.setAlgorithmSettings(settings);
-        optimizer.optimize(x, empty, empty, w,
-                           &OffsetQuadraticHolder::evaluateEnergyAndGradient,
-                           holder, 0.0);
-        EXPECT_FALSE(optimizer.failedOptim);
-        EXPECT_NEAR(w(0), 0.0, 1.0e-12);
-    }
-}
-
-TEST_F(SCGTest, mapLbfgsArmijoRejectsResolvedIncreaseAboveLargeOffset)
-{
-    for (const double offset: {0.0, 0x1p26, -0x1p26}) {
-        SCOPED_TRACE(offset);
-        EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
-            offset + 0.25, offset, -0.125));
-        EXPECT_TRUE(funcmin::detail::satisfiesSufficientDecrease(
-            offset - 0.25, offset, -0.125));
-    }
-}
-
-TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
-{
-    const Eigen::VectorXd empty = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-    for (const double offset: {0.0, 0x1p16, -0x1p16}) {
-        SCOPED_TRACE(offset);
-        OffsetQuadraticHolder holder;
-        holder.offset = offset;
-        holder.curvature = 0.5;
-        Eigen::VectorXd w = Eigen::VectorXd::Constant(1, 0.5);
-        gpr::ScgOptimizationSettings settings;
-        settings.common.max_iter = 0;
-        settings.common.report_level = 0;
-        settings.common.tolerance_func = 1.0e-8;
-        settings.common.tolerance_sol = 1.0e-2;
-        settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
-        settings.lambda = 100.0;
-        scg.setAlgorithmSettings(settings);
-        scg.optimize(x, empty, empty, w,
-                     &OffsetQuadraticHolder::evaluateEnergyAndGradient, holder,
-                     0.0);
-        EXPECT_FALSE(scg.failedOptim);
-        EXPECT_LT(std::fabs(w(0)), 1.0e-4);
-    }
-}
-
 // A zero-spread (degenerate) energy target must not anchor the magnSigma2
 // ceiling to an absolute constant. Before the scale-free fix,
 // mapMaxLogMagnSigma2 floored at log(2.0) unconditionally, so a warm start
@@ -1864,223 +1224,8 @@ TEST_F(SCGTest, scgFunctionConvergenceIgnoresObjectiveOffset)
 // barrier_strength) and MAP-LBFGS failed on the very first evaluation. The
 // fix gates the ceiling on have_signal_variance (y actually carries spread);
 // with degenerate y the ceiling is inactive, so this stationary base
-// objective (zero gradient, energy=1.0, same fixture as
-// mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch) converges immediately
+// objective (zero gradient, energy=1.0) converges immediately
 // instead of failing.
-TEST_F(SCGTest, mapLbfgsDegenerateSignalVarianceDisablesCeiling)
-{
-    StationaryInitialMapHolder holder;
-    Eigen::VectorXd w(1);
-    w << 10.0;
-    const Eigen::VectorXd y = (Eigen::Vector2d() << 1.0, 1.0).finished();
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &StationaryInitialMapHolder::evaluateEnergyAndGradient,
-                       holder,
-                       /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_NEAR(w(0), 10.0, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsTreatsPositiveLogBarrierGapAsInterior)
-{
-    BarrierInteriorMapHolder holder;
-    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
-    const double y_mean = y.mean();
-    const double y_var = (y.array() - y_mean).square().mean();
-    const double max_log_magnSigma2 =
-        std::max(std::log(2.0), std::log(100.0 * y_var));
-
-    Eigen::VectorXd w(1);
-    w << std::nextafter(max_log_magnSigma2,
-                        -std::numeric_limits<double>::infinity());
-    ASSERT_GT(max_log_magnSigma2 - w(0), 0.0);
-    ASSERT_LT(max_log_magnSigma2 - w(0),
-              std::sqrt(std::numeric_limits<double>::epsilon()));
-
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &BarrierInteriorMapHolder::evaluateEnergyAndGradient,
-                       holder, holder.barrier_strength);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_NEAR(w(0),
-                std::nextafter(max_log_magnSigma2,
-                               -std::numeric_limits<double>::infinity()),
-                0.0);
-}
-
-TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
-{
-    FirstTrialAcceptedObjectiveValueHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 2;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &FirstTrialAcceptedObjectiveValueHolder::evaluateEnergyAndGradient,
-        holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.objective_value_calls, 0);
-    EXPECT_EQ(holder.energy_gradient_calls, 2);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsFirstTrialUsesObjectiveValueWhenGradientHookExists)
-{
-    FirstTrialAcceptedGradientAfterEnergyHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 2;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &FirstTrialAcceptedGradientAfterEnergyHolder::evaluateEnergyAndGradient,
-        holder, /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.objective_value_calls, 1);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_EQ(holder.gradient_after_energy_calls, 1);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
-{
-    NonmonotoneLineSearchHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 2;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(x, x_ind, y, w,
-                       &NonmonotoneLineSearchHolder::evaluateEnergyAndGradient,
-                       holder,
-                       /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.objective_value_calls, 0);
-    EXPECT_EQ(holder.energy_gradient_calls, 3);
-    EXPECT_NEAR(w(0), 2.0, 1.0e-12);
-}
-
-TEST_F(SCGTest,
-       mapLbfgsLineSearchFallsBackToEnergyGradientWithoutObjectiveValue)
-{
-    LineSearchNoObjectiveValueHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 1;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &LineSearchNoObjectiveValueHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_gradient_calls, 2);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
-{
-    OneDimensionalQuadraticHolder holder;
-    Eigen::VectorXd w(1);
-    w << 3.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &OneDimensionalQuadraticHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    ASSERT_FALSE(map_lbfgs.failedOptim);
-    ASSERT_TRUE(map_lbfgs.hasInverseHessianApproximation());
-    ASSERT_EQ(map_lbfgs.inverseHessianApproximation().rows(), 1);
-    ASSERT_EQ(map_lbfgs.inverseHessianApproximation().cols(), 1);
-    EXPECT_NEAR(map_lbfgs.inverseHessianApproximation()(0, 0), 0.25, 1.0e-12);
-
-    Eigen::VectorXd gradient(1);
-    gradient << 4.0;
-    const Eigen::VectorXd predicted_shift =
-        map_lbfgs.applyInverseHessianApproximation(gradient);
-    ASSERT_EQ(predicted_shift.size(), 1);
-    EXPECT_NEAR(predicted_shift(0), 1.0, 1.0e-12);
-}
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
 {
@@ -2560,11 +1705,6 @@ TEST_F(SCGTest, AutomaticStationarityDoesNotBuildDenseHessianAfterScg)
     EXPECT_EQ((fitted - expected).norm(), 0.0);
 }
 
-TEST_F(SCGTest, ActiveLengthscalesRemainFixedUntilFullRefit)
-{
-    checkFixedLengthscaleSubspace(scg);
-}
-
 TEST_F(SCGTest, ModeRefitsPreservePairIdentityAndRefreshOnUncertainty)
 {
     gpr::AtomsConfiguration conf;
@@ -2642,20 +1782,6 @@ TEST_F(SCGTest, ModeRefitsIncludeMovingFrozenPairsAndFullRefreshes)
                     .empty());
 }
 
-TEST_F(SCGTest, MapLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
-{
-    funcmin::MapLBFGS optimizer;
-    checkFixedLengthscaleSubspace(optimizer);
-}
-
-TEST_F(SCGTest, NativeSolversRetainTheSuppliedMapObjective)
-{
-    checkSuppliedMapObjective(scg);
-    funcmin::MapLBFGS optimizer;
-    checkSuppliedMapObjective(optimizer);
-}
-
-#ifdef USE_RGMIN
 TEST_F(SCGTest, RgminScgActiveLengthscalesRemainFixedUntilFullRefit)
 {
     funcmin::RgminScg optimizer;
@@ -2980,8 +2106,6 @@ TEST_F(SCGTest, FiniteBudgetLbfgsKeepsGoingWhileTheGradientFalls)
     EXPECT_GT(objective.calls, 300);
 }
 
-#endif
-
 TEST_F(SCGTest, PosteriorResolvedStepIsForceSigmaOverCurvature)
 {
     EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, -4.0), 0.125);
@@ -3191,49 +2315,9 @@ TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
     }
 }
 
-TEST_F(SCGTest, mapLbfgsOptimizerModeBuildsFiniteModel)
-{
-    ScgFixtureData data;
-    setupScgFixture(data);
-
-    data.model.setHyperparameterOptimizationMode(
-        gpr::HyperparameterOptimizationMode::MAP_LBFGS);
-
-    gpr::Observation obs_train;
-    obs_train.R.resize(2, 6);
-    obs_train.E.resize(1, 2);
-    obs_train.G.resize(2, 6);
-    obs_train.R = data.x.topRows(2);
-    obs_train.E(0, 0) = data.y(0);
-    obs_train.E(0, 1) = data.y(1);
-    for (int dim = 0; dim < 6; ++dim) {
-        obs_train.G(0, dim) = data.y(2 + 2 * dim);
-        obs_train.G(1, dim) = data.y(3 + 2 * dim);
-    }
-
-    data.model.optimize(obs_train);
-
-    EXPECT_EQ(data.model.getHyperparameterOptimizationMode(),
-              gpr::HyperparameterOptimizationMode::MAP_LBFGS);
-    EXPECT_TRUE(data.model.hasBeenOptimized());
-    EXPECT_FALSE(data.model.failedOptim());
-
-    gpr::Observation query;
-    query.R = data.x.topRows(2);
-    data.model.calculatePotential(query);
-    ASSERT_EQ(query.E.cols(), 2);
-    for (Eigen::Index i = 0; i < query.E.size(); ++i) {
-        EXPECT_TRUE(std::isfinite(query.E(i)));
-    }
-}
-
 TEST_F(SCGTest, parameterOptimizerSelectionsUseAuthoritativeBackend)
 {
-#ifdef USE_RGMIN
     const char* expected_backend = "rgmin";
-#else
-    const char* expected_backend = "builtin";
-#endif
     for (const auto mode: {HyperparameterOptimizationMode::SCG,
                            HyperparameterOptimizationMode::MAP_LBFGS}) {
         ScgFixtureData data;
@@ -3343,7 +2427,6 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
                                                            data.x, data.x_ind);
 }
 
-#ifdef USE_RGMIN
 TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
 {
     ScgFixtureData data;
@@ -3373,14 +2456,12 @@ TEST_F(SCGTest, inlaRgRfoUsesFiniteUnsquashedLogBox)
         EXPECT_LE(theta_mode(i), upper(i) + 1.0e-12);
     }
 }
-#endif
 
 // In-tree NLML product checks and the rgmin parity checks share this
 // final-parameter tolerance. Later iterates drift on the fixture's flat
 // middle component (the fixture pin itself moved 8e-4 there).
 constexpr double kRgminExactFinalTol = 2e-4;
 
-#ifdef USE_RGMIN
 namespace {
 struct ThrowingRgminObjective {
     bool throw_curvature = false;
@@ -3483,14 +2564,6 @@ TEST_F(SCGTest, RgminGradientCallbackContainsObjectiveExceptions)
     rgmin_tensor_free(output);
     rgmin_tensor_free(input);
 }
-
-// Consecutive-identical w is one visit: dest eval+grad is two callbacks
-// at the same point; SCG.inl is one evaluate_penalized.
-// FD shares the algorithm and stays inside 1e-10. EXACT prices the
-// step with GPR's analytic curvature; dest dots are ndarray, in-tree
-// dots are Eigen. The first six visits stay inside 1e-8.
-constexpr double kRgminFdVisitTol = 1e-10;
-constexpr double kRgminExactVisitTol = 1e-8;
 
 struct NlmlVisit {
     Eigen::VectorXd w;
@@ -3614,178 +2687,7 @@ TEST_F(SCGTest, RgminWarmAmplitudeRecoveryRespectsAFixedAmplitude)
     EXPECT_EQ(theta(0), 8.0);
 }
 
-void expectMatchingNlmlTraces(const NlmlTrace& tree, const NlmlTrace& ffi,
-                              const char* label, double visit_tol,
-                              size_t max_count_delta, size_t max_prefix)
-{
-    size_t ncmp = std::min(tree.visits.size(), ffi.visits.size());
-    if (max_prefix > 0 && max_prefix < ncmp) ncmp = max_prefix;
-    for (size_t i = 0; i < ncmp; ++i) {
-        ASSERT_EQ(tree.visits[i].w.size(), ffi.visits[i].w.size())
-            << label << " visit " << i;
-        for (gpr::Index_t n = 0; n < tree.visits[i].w.size(); ++n) {
-            ASSERT_NEAR(ffi.visits[i].w(n), tree.visits[i].w(n), visit_tol)
-                << label << " visit " << i << " w(" << n
-                << ") tree=" << tree.visits[i].w(n)
-                << " rgmin=" << ffi.visits[i].w(n)
-                << " visits tree=" << tree.visits.size()
-                << " rgmin=" << ffi.visits.size();
-        }
-        const bool tree_nan = !std::isfinite(tree.visits[i].energy);
-        const bool ffi_nan = !std::isfinite(ffi.visits[i].energy);
-        if (tree_nan || ffi_nan) {
-            EXPECT_EQ(tree_nan, ffi_nan)
-                << label << " visit " << i
-                << " energy tree=" << tree.visits[i].energy
-                << " rgmin=" << ffi.visits[i].energy;
-        } else {
-            EXPECT_NEAR(ffi.visits[i].energy, tree.visits[i].energy, visit_tol)
-                << label << " visit " << i
-                << " energy tree=" << tree.visits[i].energy
-                << " rgmin=" << ffi.visits[i].energy;
-        }
-    }
-    const size_t delta = tree.visits.size() > ffi.visits.size()
-                             ? tree.visits.size() - ffi.visits.size()
-                             : ffi.visits.size() - tree.visits.size();
-    EXPECT_LE(delta, max_count_delta)
-        << label << " visit count tree=" << tree.visits.size()
-        << " rgmin=" << ffi.visits.size();
-}
-
-void compareRgminToInTreeFixture(funcmin::SCG& scg, gpr::ScgCurvatureMode mode,
-                                 bool check_fixture_pin, double barrier)
-{
-    ScgFixtureData tree;
-    ScgFixtureData ffi;
-    setupScgFixture(tree);
-    setupScgFixture(ffi);
-    tree.settings.curvature_mode = mode;
-    ffi.settings.curvature_mode = mode;
-    tree.settings.common.tolerance_func = 1e-8;
-    tree.settings.common.tolerance_sol = 1e-8;
-    ffi.settings.common.tolerance_func = 1e-8;
-    ffi.settings.common.tolerance_sol = 1e-8;
-    ASSERT_EQ(tree.w.size(), ffi.w.size());
-    for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
-        ASSERT_EQ(tree.w(n), ffi.w(n)) << "start w component " << n;
-    }
-
-    NlmlTrace tree_trace;
-    NlmlTrace ffi_trace;
-    RecordingNlml<gpr::GaussianProcessRegression> tree_rec;
-    RecordingNlml<gpr::GaussianProcessRegression> ffi_rec;
-    tree_rec.model = &tree.model;
-    tree_rec.trace = &tree_trace;
-    ffi_rec.model = &ffi.model;
-    ffi_rec.trace = &ffi_trace;
-
-    scg.setAlgorithmSettings(tree.settings);
-    funcmin::RgminScg rgmin_scg;
-    rgmin_scg.setAlgorithmSettings(ffi.settings);
-
-    scg.optimize(tree.x, tree.x_ind, tree.y, tree.w,
-                 &RecordingNlml<
-                     gpr::GaussianProcessRegression>::evaluateEnergyAndGradient,
-                 tree_rec, barrier);
-    rgmin_scg.optimize(
-        ffi.x, ffi.x_ind, ffi.y, ffi.w,
-        &RecordingNlml<
-            gpr::GaussianProcessRegression>::evaluateEnergyAndGradient,
-        ffi_rec, barrier);
-
-    ASSERT_FALSE(scg.failedOptim);
-    ASSERT_FALSE(rgmin_scg.failedOptim);
-    const bool exact = mode == gpr::ScgCurvatureMode::EXACT;
-    const double visit_tol = exact ? kRgminExactVisitTol : kRgminFdVisitTol;
-    const double final_tol = exact ? kRgminExactFinalTol : kRgminFdVisitTol;
-    expectMatchingNlmlTraces(tree_trace, ffi_trace, "NLML trajectory",
-                             visit_tol, exact ? 5 : 0, exact ? 6 : 0);
-    ASSERT_EQ(tree.w.size(), ffi.w.size());
-    for (gpr::Index_t n = 0; n < tree.w.size(); ++n) {
-        EXPECT_NEAR(ffi.w(n), tree.w(n), final_tol)
-            << "fitted w(" << n << ") tree=" << tree.w(n)
-            << " rgmin=" << ffi.w(n);
-    }
-    if (check_fixture_pin) {
-        for (gpr::Index_t n = 0; n < ffi.w_ref.size(); ++n) {
-            EXPECT_NEAR(ffi.w(n), ffi.w_ref(n), 1e-4)
-                << "rgmin component " << n << " missed the fixture pin";
-        }
-    }
-}
 }  // namespace
-
-TEST_F(SCGTest, RgminScgMatchesInTreeFixtureHyperparameters)
-{
-    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::FINITE_DIFFERENCE,
-                                /*check_fixture_pin=*/true, 0.0);
-}
-
-TEST_F(SCGTest, RgminScgMatchesInTreeFixtureExactCurvature)
-{
-    // w_ref is the FD-stationary pin from SCGTest.optimization. EXACT
-    // and FD stop 1e-4 apart on the flat middle component; compare the
-    // two solvers on the production curvature path instead.
-    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::EXACT,
-                                /*check_fixture_pin=*/false, 0.0);
-}
-
-TEST_F(SCGTest, RgminScgMatchesInTreeMapBarrierTrajectory)
-{
-    compareRgminToInTreeFixture(scg, gpr::ScgCurvatureMode::EXACT,
-                                /*check_fixture_pin=*/false, 0.25);
-}
-
-TEST_F(SCGTest, RgminScgQuadraticBowlMatchesInTreeExactCurvature)
-{
-    RecordingBowl tree_bowl;
-    RecordingBowl ffi_bowl;
-    NlmlTrace tree_trace;
-    NlmlTrace ffi_trace;
-    tree_bowl.trace = &tree_trace;
-    ffi_bowl.trace = &ffi_trace;
-    Eigen::VectorXd tree_w(2);
-    Eigen::VectorXd ffi_w(2);
-    tree_w << 3.0, -4.0;
-    ffi_w << 3.0, -4.0;
-    gpr::EigenMatrix x(1, 1);
-    x.setZero();
-    Eigen::VectorXd x_ind(1);
-    x_ind.setZero();
-    Eigen::VectorXd y(1);
-    y.setZero();
-    gpr::ScgOptimizationSettings settings;
-    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
-    settings.common.max_iter = 50;
-    settings.common.tolerance_func = 1e-12;
-    settings.common.tolerance_sol = 1e-12;
-    scg.setAlgorithmSettings(settings);
-    funcmin::RgminScg rgmin_scg;
-    rgmin_scg.setAlgorithmSettings(settings);
-    scg.optimize(x, x_ind, y, tree_w, &RecordingBowl::evaluateEnergyAndGradient,
-                 tree_bowl, 0);
-    rgmin_scg.optimize(x, x_ind, y, ffi_w,
-                       &RecordingBowl::evaluateEnergyAndGradient, ffi_bowl, 0);
-    EXPECT_FALSE(scg.failedOptim);
-    EXPECT_FALSE(rgmin_scg.failedOptim);
-    expectMatchingNlmlTraces(tree_trace, ffi_trace, "bowl trajectory",
-                             kRgminFdVisitTol, 0, 0);
-    EXPECT_NEAR(ffi_w(0), tree_w(0), kRgminFdVisitTol);
-    EXPECT_NEAR(ffi_w(1), tree_w(1), kRgminFdVisitTol);
-    EXPECT_NEAR(ffi_w(0), 0.0, 1e-4);
-    EXPECT_NEAR(ffi_w(1), 0.0, 1e-4);
-}
-#else
-TEST_F(SCGTest, RgminScgParityRequiresRgAbi)
-{
-    // Fail-closed: the d016 NLML identity gate is the dest ABI. A
-    // test_scg build that claims USE_RGMIN without dest xts.h does not
-    // compile. This arm is the documented compile-out when use_rgmin
-    // is off; it does not report trajectory identity.
-    SUCCEED();
-}
-#endif /* USE_RGMIN */
 
 TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
 {
@@ -3945,45 +2847,6 @@ void expectDefaultModesIgnoreTheNlmlProduct()
 }
 }  // namespace
 
-TEST_F(SCGTest, DefaultCurvatureModesIgnoreTheNlmlProduct)
-{
-    // exact and finite_difference are develop's modes: a holder that offers
-    // the NLML Hessian-vector product must see the same calls and reach the
-    // same bits as one that does not.
-    expectDefaultModesIgnoreTheNlmlProduct<funcmin::SCG>();
-}
-
-TEST_F(SCGTest, NlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
-{
-    ScgFixtureData exact_data;
-    setupScgFixture(exact_data);
-    CountingNlml<true> exact_holder;
-    funcmin::SCG exact_scg;
-    runCountingScg(exact_scg, exact_data, exact_holder,
-                   gpr::ScgCurvatureMode::EXACT);
-    ASSERT_FALSE(exact_scg.failedOptim);
-
-    ScgFixtureData data;
-    setupScgFixture(data);
-    CountingNlml<true> holder;
-    funcmin::SCG product_scg;
-    runCountingScg(product_scg, data, holder,
-                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
-    ASSERT_FALSE(product_scg.failedOptim) << product_scg.stopReason;
-    EXPECT_GT(holder.hessian_vector_calls, 0);
-    EXPECT_EQ(holder.directional_calls, 0);
-    // One evaluation at the start and one per trial step: no curvature
-    // probe evaluates the objective.
-    EXPECT_LE(holder.evaluations, 1 + product_scg.completedIterations +
-                                      holder.hessian_vector_calls);
-    EXPECT_LT(holder.evaluations, 1 + 2 * holder.hessian_vector_calls);
-    ASSERT_EQ(data.w.size(), exact_data.w.size());
-    for (Eigen::Index i = 0; i < data.w.size(); ++i) {
-        EXPECT_NEAR(data.w(i), exact_data.w(i), kRgminExactFinalTol)
-            << "component " << i;
-    }
-}
-
 namespace {
 // nlml_hessian_vector without the product runs as finite_difference: same
 // calls, same bits, the fallback flagged, the product never asked for.
@@ -4078,46 +2941,9 @@ void expectFailedProductSwitchesToFiniteDifference()
 }
 }  // namespace
 
-TEST_F(SCGTest, NlmlHessianVectorModeRunsAsFiniteDifferenceWithoutTheProduct)
-{
-    expectMissingProductRunsAsFiniteDifference<funcmin::SCG>();
-}
-
-TEST_F(SCGTest, NlmlHessianVectorModeSwitchesToFiniteDifferenceOnAFailedProduct)
-{
-    expectFailedProductSwitchesToFiniteDifference<funcmin::SCG>();
-}
-
-#ifdef USE_RGMIN
 TEST_F(SCGTest, RgminDefaultCurvatureModesIgnoreTheNlmlProduct)
 {
     expectDefaultModesIgnoreTheNlmlProduct<funcmin::RgminScg>();
-}
-
-TEST_F(SCGTest, RgminNlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
-{
-    ScgFixtureData tree_data;
-    setupScgFixture(tree_data);
-    CountingNlml<true> tree_holder;
-    funcmin::SCG tree_scg;
-    runCountingScg(tree_scg, tree_data, tree_holder,
-                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
-    ASSERT_FALSE(tree_scg.failedOptim) << tree_scg.stopReason;
-
-    ScgFixtureData data;
-    setupScgFixture(data);
-    CountingNlml<true> holder;
-    funcmin::RgminScg rgmin_scg;
-    runCountingScg(rgmin_scg, data, holder,
-                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
-    ASSERT_FALSE(rgmin_scg.failedOptim);
-    EXPECT_GT(holder.hessian_vector_calls, 0);
-    EXPECT_EQ(holder.directional_calls, 0);
-    EXPECT_LT(holder.evaluations, 1 + 2 * holder.hessian_vector_calls);
-    for (Eigen::Index i = 0; i < data.w.size(); ++i) {
-        EXPECT_NEAR(data.w(i), tree_data.w(i), kRgminExactFinalTol)
-            << "component " << i;
-    }
 }
 
 TEST_F(SCGTest,
@@ -4133,7 +2959,21 @@ TEST_F(SCGTest,
     // callback answers RGMIN_UNAVAILABLE, the finite_difference path.
     expectFailedProductSwitchesToFiniteDifference<funcmin::RgminScg>();
 }
-#endif
+
+TEST_F(SCGTest, RgminNlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
+{
+    // Every curvature of this rgmin SCG fit comes from the product.
+    ScgFixtureData data;
+    setupScgFixture(data);
+    CountingNlml<true> holder;
+    funcmin::RgminScg rgmin_scg;
+    runCountingScg(rgmin_scg, data, holder,
+                   gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    ASSERT_FALSE(rgmin_scg.failedOptim);
+    EXPECT_GT(holder.hessian_vector_calls, 0);
+    EXPECT_EQ(holder.directional_calls, 0);
+    EXPECT_LT(holder.evaluations, 1 + 2 * holder.hessian_vector_calls);
+}
 
 TEST_F(SCGTest, StationarityScaleUsesTheNlmlProductOnlyWhenRequested)
 {

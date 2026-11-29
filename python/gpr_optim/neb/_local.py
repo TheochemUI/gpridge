@@ -185,16 +185,20 @@ class GPLocalBand:
         """Band between two ``.con`` files read with readcon.
 
         The first frame of each file is the endpoint; the fixed-atom flags
-        become ``FixAtoms`` constraints and the cell is periodic.
+        become ``FixAtoms`` constraints and the cell is periodic along its
+        nonzero vectors.
         """
         import readcon
 
-        return cls(
-            readcon.read_first_frame(str(reactant)).to_ase(),
-            readcon.read_first_frame(str(product)).to_ase(),
-            calculator,
-            **kwargs,
-        )
+        def endpoint(path: Any) -> Any:
+            # readcon reports a zero box periodic; a zero lattice vector
+            # repeats nothing, so the band stays non-periodic along it.
+            atoms = readcon.read_first_frame(str(path)).to_ase()
+            lengths = np.linalg.norm(atoms.cell.array, axis=1)
+            atoms.pbc = np.asarray(atoms.pbc, dtype=bool) & (lengths > 0)
+            return atoms
+
+        return cls(endpoint(reactant), endpoint(product), calculator, **kwargs)
 
     # -- pieces ---------------------------------------------------------
 
@@ -338,6 +342,8 @@ def search_local(
     box=None,
     config=None,
     local_config=None,
+    gp=None,
+    init_data=None,
 ):
     """Run the local band, the Python binding of ``gpr_neb_search_local``."""
     from gpr_optim._core import GPNEBConfig, NEBMode, neb_search_local
@@ -365,6 +371,8 @@ def search_local(
         box=box_arr,
         config=config,
         local_config=local_config,
+        gp=gp,
+        init_data=init_data,
     )
 
 
@@ -378,6 +386,8 @@ def search_periodic(
     box=None,
     periodic_config=None,
     local_config=None,
+    gp=None,
+    init_data=None,
 ):
     """Run the periodic local band, the Python binding of ``gpr_neb_search_periodic``."""
     from gpr_optim._core import neb_search_periodic
@@ -398,4 +408,6 @@ def search_periodic(
         box=box_arr,
         periodic_config=periodic_config,
         local_config=local_config,
+        gp=gp,
+        init_data=init_data,
     )

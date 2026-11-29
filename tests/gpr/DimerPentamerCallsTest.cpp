@@ -198,29 +198,9 @@ TEST_P(PentamerPinTest, CertifiedSaddleAtThePinnedCallCount)
     EXPECT_EQ(dimer.getRelaxationTerminationReason(),
               atmd::DimerRelaxationTerminationReason::ForceConverged)
         << pin.name;
-#ifdef USE_RGMIN
     // Rgmin's L-BFGS meets the gradient tolerance inside this window.
-    // Builtin SCG does not, so the window is not built when USE_RGMIN
-    // is off.
     EXPECT_GE(calls, pin.lower) << pin.name;
     EXPECT_LE(calls, pin.lower + 3) << pin.name;
-#else
-    // Builtin SCG (-Duse_rgmin=disabled). These oracle counts are
-    // deterministic. The window above belongs to the rgmin stepper.
-    const std::string pin_name(pin.name);
-    int disabled_calls = -1;
-    if (pin_name == "l2+extended")
-        disabled_calls = 48;
-    else if (pin_name == "l2+gprd_zbl")
-        disabled_calls = 69;
-    else if (pin_name == "max_force_on_atom+extended")
-        disabled_calls = 48;
-    else if (pin_name == "max_force_on_atom+gprd_zbl")
-        disabled_calls = 59;
-    else
-        ADD_FAILURE() << "no disabled pin for " << pin.name;
-    EXPECT_EQ(calls, disabled_calls) << pin.name;
-#endif
 
     const Eigen::VectorXd final_coord = dimer.getFinalCoordOfMidPoint();
     ASSERT_EQ(final_coord.size(), 3 * kAtoms);

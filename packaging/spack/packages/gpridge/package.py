@@ -87,7 +87,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     variant(
         "rgmin",
         default=True,
-        description="Fit GP parameters and dimer steps with rgmin",
+        description="Required. Fit GP parameters and dimer steps with rgmin",
     )
     variant(
         "anneal",
@@ -166,6 +166,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     )
 
     extends("python", when="+python")
+    conflicts("~rgmin", msg="rgmin is a required dependency of gpridge")
 
     # use_mpi=true is rejected unless the backend is scalapack or slate.
     # `gpridge +mpi` keeps the default linalg=eigen variant and the build
@@ -336,7 +337,11 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     # readcon-core and readcon-db require rust-version 1.88+.
     depends_on("rust@1.88:", type="build")
     depends_on("cbindgen@0.29:", when="+anneal", type="build")
-    depends_on("llvm+clang", when="+rgmin", type="build")
+    # readcon-db and anneal each link zstd. The development package is
+    # required: the runtime libzstd.so.1 does not satisfy the link.
+    depends_on("zstd", when="+readcon_db")
+    depends_on("zstd", when="+anneal")
+    depends_on("llvm+clang", type="build")
 
     # linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
     # rgsaddle-headers are pinned Meson wraps. rgpot and readcon-core are
@@ -374,14 +379,13 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         ca = "/etc/ssl/certs/ca-certificates.crt"
         if os.path.isfile(ca):
             env.set("CARGO_HTTP_CAINFO", ca)
-        if self.spec.satisfies("+rgmin"):
-            libclang = self._libclang_dir()
-            if libclang is None:
-                raise InstallError(
-                    "rgmin bindgen needs libclang. Set LIBCLANG_PATH to the "
-                    "directory that contains libclang.so."
-                )
-            env.set("LIBCLANG_PATH", libclang)
+        libclang = self._libclang_dir()
+        if libclang is None:
+            raise InstallError(
+                "rgmin bindgen needs libclang. Set LIBCLANG_PATH to the "
+                "directory that contains libclang.so."
+            )
+        env.set("LIBCLANG_PATH", libclang)
         if self.spec.satisfies("+uma") or self.spec.satisfies("+metatomic"):
             torch_root = join_path(
                 self.spec["py-torch"].prefix,
@@ -467,11 +471,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         env_dir = os.environ.get("LIBCLANG_PATH")
         if env_dir and os.path.isdir(env_dir):
             return env_dir
-        candidates = []
-        if self.spec.satisfies("+rgmin"):
-            candidates.extend(
-                [str(self.spec["llvm"].prefix.lib), str(self.spec["llvm"].prefix.lib64)]
-            )
+        candidates = [
+            str(self.spec["llvm"].prefix.lib),
+            str(self.spec["llvm"].prefix.lib64),
+        ]
         for tool in ("llvm-config", "llvm-config-18", "llvm-config-17"):
             exe = which(tool)
             if not exe:
@@ -539,7 +542,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             "-Duse_openmp={0}".format(_tf("+openmp")),
             "-Duse_stdpar={0}".format("enabled" if use_stdpar else "disabled"),
             "-Duse_highway={0}".format(_ed("+highway")),
-            "-Duse_rgmin={0}".format(_ed("+rgmin")),
+            "-Duse_rgmin=enabled",
             "-Dwith_python={0}".format(_tf("+python")),
             "-Duse_rgpot_xtb={0}".format(_tf("+xtb")),
             "-Duse_rgpot_metatomic={0}".format(_tf("+metatomic")),
@@ -652,6 +655,9 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         return {
             "PKG_CONFIG_PATH": pkg_path,
             "LD_LIBRARY_PATH": ld_path,
+            # Required here. A Spack HDF5 module and the headers a
+            # dependency was built against can disagree, and
+            # H5check_version then aborts the smoke test.
             "HDF5_DISABLE_VERSION_CHECK": "1",
         }
 
@@ -833,6 +839,8 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             extra_env={
                 "OMP_NUM_THREADS": "1",
                 "OPENBLAS_NUM_THREADS": "1",
+                # Required here. See _pkg_config_env: the module and the
+                # headers can disagree, and H5check_version aborts.
                 "HDF5_DISABLE_VERSION_CHECK": "1",
             },
         )

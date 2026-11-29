@@ -9,7 +9,6 @@
 #include <stdexcept>
 #include <vector>
 
-#ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminOpt.h"
 
 namespace {
@@ -772,4 +771,3 @@ TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
 }
 
 }  // namespace
-#endif  // USE_RGMIN

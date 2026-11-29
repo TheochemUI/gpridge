@@ -161,7 +161,6 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r_raw;
     bool have_step = false;
-#ifdef USE_RGMIN
     if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {
         // Persistent session on AtomicDimer, one gradient per outer.
         // empty_scale 0.01 is the in-tree two-loop H0. A full -g first
@@ -177,7 +176,6 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
             have_step = true;
         }
     }
-#endif
     if (!have_step) {
         if (m > 0) {
             gpr::field::appendRows(
@@ -223,9 +221,7 @@ void Dimer::translateDimerForPosCurv(
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
     const double f_norm = F_trans.norm();
-#ifdef USE_RGMIN
     if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
-#endif
     transinfo.F_old.setZero();
     transinfo.deltaOrient.resize(0, 0);
     transinfo.deltaF.resize(0, 0);
@@ -259,87 +255,10 @@ Dimer::RotationStepResult Dimer::rotateWithHessian(
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1,
     const HessianVectorEvaluator& hessian_evaluator)
 {
-#ifdef USE_RGMIN
     return rotateWithRgminDimer(R, orient, G01, estim_Curv, image1_evaluator,
                                 orient_new, Curv, image1, hessian_evaluator);
-#else
-    if (!hessian_evaluator || !image1_evaluator || R.rows() != 1 ||
-        R.cols() == 0 || orient.rows() != 1 || orient.cols() != R.cols() ||
-        G01.rows() < 2 || G01.cols() != R.cols() || !R.allFinite() ||
-        !orient.allFinite() || !G01.allFinite() || !(dimer_sep > 0.0) ||
-        !std::isfinite(dimer_sep))
-        return RotationStepResult::EvaluationFailed;
-    const Eigen::Index n = R.cols();
-    Eigen::VectorXd seed = orient.row(0).transpose();
-    if (rotation_basis_.rows() > 0) {
-        if (rotation_basis_.rows() != n || !rotation_basis_.allFinite())
-            return RotationStepResult::EvaluationFailed;
-        seed = (rotation_basis_ * (rotation_basis_.transpose() * seed)).eval();
-    }
-    const double seed_norm = seed.stableNorm();
-    if (!(seed_norm > 0.0) || !std::isfinite(seed_norm))
-        return RotationStepResult::EvaluationFailed;
-    seed /= seed_norm;
-    const auto action = [&](const Eigen::VectorXd& direction,
-                            Eigen::VectorXd& value) {
-        if (!hessian_evaluator(direction, value) || value.size() != n ||
-            !value.allFinite())
-            return false;
-        if (rotation_basis_.rows() > 0)
-            value = (rotation_basis_ * (rotation_basis_.transpose() * value))
-                        .eval();
-        return value.allFinite();
-    };
-    Eigen::VectorXd hseed;
-    if (!action(seed, hseed)) return RotationStepResult::EvaluationFailed;
-    double curvature = seed.dot(hseed);
-    Eigen::VectorXd tangent = hseed - curvature * seed;
-    tangent -= seed * seed.dot(tangent);
-    const double tangent_norm = tangent.stableNorm();
-    const double roundoff =
-        8.0 * std::numeric_limits<double>::epsilon() * n * hseed.stableNorm();
-    Eigen::VectorXd mode = seed;
-    if (tangent_norm > roundoff) {
-        tangent /= tangent_norm;
-        Eigen::VectorXd htangent;
-        if (!action(tangent, htangent))
-            return RotationStepResult::EvaluationFailed;
-        // The spherical Rayleigh gradient supplies this plane. Its lower
-        // Ritz vector minimizes the analytic curvature in that plane.
-        Eigen::Matrix2d projected;
-        projected(0, 0) = curvature;
-        projected(0, 1) = projected(1, 0) =
-            0.5 * (seed.dot(htangent) + tangent.dot(hseed));
-        projected(1, 1) = tangent.dot(htangent);
-        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(projected);
-        if (eig.info() != Eigen::Success || !eig.eigenvalues().allFinite())
-            return RotationStepResult::EvaluationFailed;
-        mode = seed * eig.eigenvectors()(0, 0) +
-               tangent * eig.eigenvectors()(1, 0);
-        mode.normalize();
-        curvature = eig.eigenvalues()(0);
-        if (mode.dot(seed) < 0.0) mode *= -1.0;
-    }
-    if (!mode.allFinite() || !std::isfinite(curvature))
-        return RotationStepResult::EvaluationFailed;
-    // The Hessian selects a direction; its linear gradient model cannot
-    // replace the potential's energy and gradient at the finite endpoint.
-    gpr::Observation endpoint;
-    endpoint.R = R;
-    endpoint.R.row(0) += dimer_sep * mode.transpose();
-    if (!image1_evaluator(endpoint) || endpoint.G.rows() != 1 ||
-        endpoint.G.cols() != n || !endpoint.G.allFinite() ||
-        endpoint.E.rows() != 1 || endpoint.E.cols() != 1 ||
-        !endpoint.E.allFinite())
-        return RotationStepResult::EvaluationFailed;
-    orient_new = mode.transpose();
-    Curv = estim_Curv ? curvature : 0.0;
-    image1 = std::move(endpoint);
-    return RotationStepResult::Updated;
-#endif
 }
 
-#ifdef USE_RGMIN
 Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
     const bool estim_Curv, const Image1Evaluator& image1_evaluator,
@@ -476,7 +395,6 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     image1 = std::move(endpoint);
     return RotationStepResult::Updated;
 }
-#endif
 
 Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
@@ -484,7 +402,6 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
-#ifdef USE_RGMIN
     if (use_rgmin_rotation_) {
         if (R.cols() > 2) {
             if (R.rows() != 1 || orient.rows() != 1 ||
@@ -534,7 +451,6 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
         return rotateWithRgminDimer(R, orient, G01, estim_Curv,
                                     image1_evaluator, orient_new, Curv, image1);
     }
-#endif
     gpr::Index_t m = rotinfo.deltaOrient.rows();
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
@@ -595,9 +511,7 @@ void Dimer::updateLBFGSInfoStructTrans(
         transinfo.F_old.setZero();
         transinfo.deltaOrient.resize(0, 0);
         transinfo.deltaF.resize(0, 0);
-#ifdef USE_RGMIN
         if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
-#endif
     } else {
         Eigen::VectorXd tmp(F_trans.cols());
         tmp = -r;

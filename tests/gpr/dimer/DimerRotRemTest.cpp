@@ -202,13 +202,11 @@ TEST_F(DimerProjectionTest, FirstTranslationDoesNotUseTheModeAsForceCurvature)
     dimer::Dimer native(1e-3, true);
     native.setUseRgminTranslation(false);
     check(native);
-#ifdef USE_RGMIN
     gpr::optim::RgminStep session;
     dimer::Dimer external(1e-3, true);
     external.setUseRgminTranslation(true);
     external.bindRgminTranslation(&session);
     check(external);
-#endif
 }
 
 }  // namespace tests

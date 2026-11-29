@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 297 flags.
+The page lists 300 flags.
 
 ## Build and invoke
 
@@ -137,7 +137,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default when rgmin is linked), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession, needs `--rgsaddle-library`), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
+| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession, needs `--rgsaddle-library`), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
 | `--neb-lbfgs-max-move <A>` | float | `0.1` | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
 | `--neb-lbfgs-memory <N>` | int | `20` | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | float | `0.01` | Initial inverse-curvature scale. |
@@ -196,7 +196,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-variance-convention <latent\|predictive>` | choice | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic get_variance.m, nugget included). |
 | `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links rgmin also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); for every other profile rgmin:lbfgs in a build that links rgmin and inla in one that does not. |
+| `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); every other profile uses rgmin:lbfgs. |
 | `--rgsaddle-library <FILE>` | path | unset | Path to librgsaddle.so. When set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. Unset leaves the test off. |
 | `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: lanczos or dimer. dimer is RgMinMode Jónsson/Heyden plane rotation. |
 | `--rgsaddle-refine <bool>` | bool | `false` | After the band converges, refine its maximum with a partitioned rational function optimisation on the true surface (rgsaddle SellaSaddle, order 1). Needs `--rgsaddle-library`. Its oracle cost is reported apart from the search. |
@@ -204,7 +204,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--hyperparameter-objective <mode>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |
-| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the band relaxation, the climbing image and a climbing-image dimer. The summary always prints the secant counters. |
+| `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the band relaxation, the climbing image and a climbing-image dimer. Default bofill. BFGS is rgmin_bfgs_hessian_update. The library skips a pair when y.s or \|s^T B s\| is at most the absolute 1e-12 floor, and that skip does not move the reference. A repeated relation can still be accepted when a pair is already stored, the residual is inside the relative resolution, and y.s is positive, without calling the library. SR1 is rgmin_sr1_hessian_update and skips when \|d.s\| is at most 1e-12 or below 1e-8 \|d\| \|s\|. Bofill is Powell symmetric Broyden plus the symmetric rank-one term through rgsaddle_hessian_bofill and needs a loaded rgsaddle library. The summary always prints the secant counters. |
 | `--secant-hessian-consistency <bool>` | bool | `false` | Compare the band GP's Hessian action with the true-force secant and buy one force probe on mismatch. |
 | `--secant-quadratic-mean <bool>` | bool | `false` | Use the secant quadratic as the band GP mean, added to a ZBL or Morse prior when that prior is on. With more than one intermediate image, gpNEB turns this mean off and prints "[secant-quadratic] mean disabled across band images; consistency and curvature seeds remain enabled"; consistency checks and curvature seeds stay as requested. One intermediate image keeps the requested mean. |
 | `--secant-seed-curvature <bool>` | bool | `false` | Seed the inner-relaxation scale, the climbing direction and dimer or P-RFO curvature from true-force secants. Saddle seeds reject bfgs, which retains only positive curvature and can erase the negative mode. |
@@ -227,6 +227,8 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-geodesic-prior <bool>` | bool | `false` | Soft geodesic heat prior over the live band; amplitude evidence-fitted at each refit, zero optimum falls back to the atomistic kernel exactly. |
 | `--gp-adaptive-prune <bool>` | bool | `true` | Drop training observations whose exact block downdate moves neither the band energy nor a Cartesian force by one likelihood sigma. |
 | `--gp-observation-archive <off\|auto\|dir>` | string | `auto` | Persist every oracle evaluation in a readcon-db corpus. auto derives a directory beside `--output`. Requires a readcon-db build; without it gprn exits 2 unless this is off. |
+| `--gp-init <file>` | path | unset | Load a trained GP from this gp-state.npz before the search. Its observations are prior data and are not counted as oracle calls. |
+| `--restart <dir>` | path | unset | Load gp-state.npz from a previous gprn directory, or the gp-state.npz beside a previous output file, and continue from that GP. |
 | `--gp-adaptive-prune-growth <n>` | int | `5` | Training-set growth between adaptive-prune passes. |
 | `--gp-variance-spread-factor <x>` | float | `0.0` | Treat the band posterior as resolved only when its worst image is within `x` times its typical image, alongside the absolute variance bar. The absolute bar is fixed while design density is not, so a longer band starts denser, has smaller variance everywhere, and clears the same bar without having learned more, which can stall acquisition. Default 0, which disables the test and keeps the absolute bar alone. |
 | `--gp-outer-budget-per-image <bool>` | bool | `false` | Multiply `--max-iterations` by the number of images in the band, endpoints included, to get the outer-iteration budget. The acquisition measures roughly one image per outer iteration, so covering a band of n images once takes about n outer iterations, and an absolute budget gives a longer band fewer iterations per image. Default false, which reads `--max-iterations` as an absolute count. |
@@ -281,7 +283,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train <N>` | int | `3` | Minimum training points before a per-image local GP activates. |
 | `--neb-per-image-knn <N>` | int | `10` | Neighbor count for per-image local GP conditioning. |
-| `--gp-map-warm-start <bool>` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. Present only when built with `use_rgmin` enabled. |
+| `--gp-map-warm-start <bool>` | bool | `false` | Transplant the previous MAP fit's curvature record into the next fit (taken when it describes the new objective); false opens each fit afresh at the previous optimum. |
 | `--gp-anneal-stage <bool>` | bool | `false` | Anneal box-ensemble stage before the local hyperparameter fit. |
 | `--gp-anneal-budget <N>` | int | `0` | Work units of the stage (0 = what the last local fit spent). |
 | `--gp-anneal-replicas <N>` | int | `4` | Chains of the anneal stage (4). |
@@ -369,9 +371,10 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. |
+| `--output <path.h5>` | path | `gpr_neb_out.h5` | HDF5 output path. By default the file holds the GP trace only (/trace, recorded with `--trace-band-history`) and a schema attribute; the band itself is in `--write-con` and its corpus. `--full-h5` adds the whole band. |
+| `--full-h5 <bool>` | bool | `false` | Write the whole band to `--output` in the shared NEB band layout: /path, /metadata (atomic numbers, cell), 2-D /training, /summary and /trace, with schema attribute neb-band/1. |
 | `--con-output <neb.con>` | path | unset | Same file as `--write-con`. |
-| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
+| `--write-con <neb.con>` | path | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. The first frame also carries the run summary under neb_summary (barriers, oracle calls, convergence). |
 | `--oracle-stencil <measurements.json>` | path | unset | Measure a full Cartesian validation stencil on MPI ranks at the final saddle and retain energies and gradients. |
 | `--oracle-stencil-step <Angstrom>` | float | `0.01` | Central-difference displacement for the validation stencil. |
 | `--trace-band-history <bool>` | bool | `false` | Record a per-outer-iteration band trace into the HDF5 /trace group and, when `--write-con` is also given, into the spec-v3 trace file. |

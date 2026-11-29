@@ -35,7 +35,7 @@ jobs:
           meson compile -C builddir
 
           echo "--- Running main executable ---"
-          HDF5_DISABLE_VERSION_CHECK=1 ./builddir/gprd
+          ./builddir/gprd
           echo "--- Running tests ---"
           meson test -C builddir --verbose
 
@@ -52,7 +52,7 @@ jobs:
                                --reconfigure
           meson compile -C builddir
 
-          HDF5_DISABLE_VERSION_CHECK=1 ./builddir/gprd
+          ./builddir/gprd
           meson test -C builddir --verbose
 
   double-double:
@@ -94,7 +94,7 @@ jobs:
               { echo "::error::$t is not a test of this build"; exit 1; }
           done
           meson compile -C dddir "${tests[@]}"
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C dddir --no-rebuild \
+          meson test -C dddir --no-rebuild \
               --print-errorlogs "${tests[@]}"
 
   openmp-eigen-threads:
@@ -151,7 +151,7 @@ jobs:
           PY
           done
           meson compile -C ompdir "${tests[@]}"
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C ompdir --no-rebuild \
+          meson test -C ompdir --no-rebuild \
               --print-errorlogs "${tests[@]}"
 
   coverage:
@@ -181,7 +181,7 @@ jobs:
       - name: Build and test
         run: |
           meson compile -C covdir
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir -t 20
+          meson test -C covdir -t 20
 
       - name: Generate coverage report
         run: |
@@ -234,45 +234,3 @@ jobs:
           pixi run -e python python -m build --wheel --no-isolation --outdir wheelhouse
           pixi run -e python python -m pip install --force-reinstall --no-deps wheelhouse/*.whl
           pixi run -e python pytest python/tests/test_wheel_metadata.py -q
-
-  rgmin-disabled:
-    # Builtin SCG and L-BFGS are the fit when the rgmin subproject is left
-    # out. An enabled anneal stage refuses to configure without rgmin, so
-    # this job turns that stage off, checks Optimize.cpp and SCGTest.cpp
-    # are compiled without USE_RGMIN, and runs the whole test suite. Tests
-    # that need rgmin or anneal are left out of the meson suite.
-    name: Build without rgmin
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository and submodules
-        uses: actions/checkout@v4
-
-      - name: Setup Pixi
-        uses: prefix-dev/setup-pixi@v0.9.0
-        with:
-          activate-environment: true
-          cache: true
-          cache-write: false
-
-      - name: Configure, build, and test without rgmin
-        run: |
-          set -euo pipefail
-          meson setup norgmin -Dwith_tests=true \
-                              -Duse_rgmin=disabled \
-                              -Duse_anneal=disabled \
-                              -Duse_hdf5=true \
-                              --buildtype=release
-          python3 - <<'PY'
-          import json, sys
-          commands = json.load(open("norgmin/compile_commands.json"))
-          needles = ("gpr/ml/gp/Optimize.cpp", "tests/gpr/ml/SCGTest.cpp")
-          for needle in needles:
-              hits = [c for c in commands if c["file"].endswith(needle)]
-              if not hits:
-                  sys.exit(needle + " is not in compile_commands.json")
-              if any("-DUSE_RGMIN" in c["command"] for c in hits):
-                  sys.exit(needle + " is compiled with -DUSE_RGMIN")
-          PY
-          meson compile -C norgmin
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C norgmin \
-              --print-errorlogs --no-rebuild

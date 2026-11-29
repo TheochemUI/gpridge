@@ -5,7 +5,6 @@
 #ifndef GPR_ML_RGMIN_LBFGS_INL_
 #define GPR_ML_RGMIN_LBFGS_INL_
 
-#ifdef USE_RGMIN
 
 #include <cmath>
 #include <cstdint>
@@ -123,5 +122,4 @@ void RgminLbfgs::minimize(Eigen::VectorXd& x, EvalGrad eval_grad)
 
 }  // namespace funcmin
 
-#endif /* USE_RGMIN */
 #endif /* GPR_ML_RGMIN_LBFGS_INL_ */

@@ -1,0 +1,215 @@
+diff --git a/include/rgmin.h b/include/rgmin.h
+index 2027cfc..b7d4a33 100644
+--- a/include/rgmin.h
++++ b/include/rgmin.h
+@@ -62,7 +62,13 @@ typedef enum rgmin_status_t {
+     RGMIN_CONSTRAINT_ERROR = 5,
+     /** An opt-in unmet stop. \c x and \c out still hold the report.
+      *  ABI minor 49. */
+-    RGMIN_UNMET_STOP = 6
++    RGMIN_UNMET_STOP = 6,
++    /** A BFGS or SR1 Hessian update left the matrix unchanged.
++     *  Callers compare this name, not the integer.
++     *  7 is reserved upstream for RGMIN_NOT_CONVERGED.
++     *  Pin 2e77a578 does not declare either status. This
++     *  patch supplies the skipped name at 8. */
++    RGMIN_HESSIAN_UPDATE_SKIPPED = 8
+ } rgmin_status_t;
+ 
+ /** Compatibility identity for this C ABI. */
+@@ -1525,6 +1531,36 @@ rgmin_status_t rgmin_manifold_inner(const rgmin_manifold_handle_t *manifold, con
+ rgmin_status_t rgmin_manifold_gradient_step(const rgmin_manifold_handle_t *manifold,
+                                             const double *x, const double *egrad, double t,
+                                             double *rgrad_out, double *x_out, size_t len);
++
++/** BFGS Hessian update (Nocedal–Wright 6.19). `hessian` is row-major
++ *  `n` by `n` and is updated in place. `step` and `gradient_change`
++ *  each have length `n`. Returns \ref RGMIN_SUCCESS when the update is
++ *  written, \ref RGMIN_HESSIAN_UPDATE_SKIPPED when the matrix is not
++ *  written (`y·s` or `|sᵀ B s|` at most 1e-12, using the same dot as
++ *  `bfgs_hessian_update`), and \ref RGMIN_INVALID_PARAMETER when an
++ *  argument is unusable. Callers compare
++ *  \ref RGMIN_HESSIAN_UPDATE_SKIPPED by name.
++ *  The pinned revision does not declare this status.
++ *  Additive: the ABI minor is unchanged. */
++int32_t rgmin_bfgs_hessian_update(int64_t n, double *hessian, const double *step,
++                                  const double *gradient_change);
++
++/** SR1 Hessian update (Nocedal–Wright 6.24). `hessian` is row-major
++ *  `n` by `n` and is updated in place. `step` and `gradient_change`
++ *  each have length `n`. The body is `sr1_hessian_update` with no
++ *  second copy of its arithmetic. That function leaves the matrix
++ *  untouched when an entry of `s` or `y` is non-finite, when `δ·s`
++ *  is non-finite, when `|δ·s|` is at most 1e-12, or when `|δ·s|` is
++ *  below `1e-8 |δ| |s|`. `δ·s` is the ndarray dot, not `vecops::dot`.
++ *  Returns \ref RGMIN_SUCCESS when the update is written,
++ *  \ref RGMIN_HESSIAN_UPDATE_SKIPPED when the matrix is not written,
++ *  and \ref RGMIN_INVALID_PARAMETER when an argument is unusable.
++ *  Callers compare \ref RGMIN_HESSIAN_UPDATE_SKIPPED by name.
++ *  7 is reserved upstream for RGMIN_NOT_CONVERGED. This name is 8.
++ *  The pinned revision does not declare either status.
++ *  Additive: the ABI minor is unchanged. */
++int32_t rgmin_sr1_hessian_update(int64_t n, double *hessian, const double *step,
++                                 const double *gradient_change);
+ /** @} */
+ 
+ #ifdef __cplusplus
+diff --git a/src/ffi.rs b/src/ffi.rs
+index 4173ef6..cd11a07 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -20,6 +20,9 @@ use ndarray::{Array1, Array2, ArrayView1, ArrayView2};
+ 
+ use crate::holonomic::{ConstraintError, ConstraintSolver, DistanceConstraints};
+ use crate::precon::{ExpParams, ExpState, Neighbours};
++use crate::qn::sr1_hessian_update;
++use crate::qn_irc::bfgs_hessian_update;
++use crate::vecops::dot;
+ use crate::{
+     Accept, ApplyBlockPreconditioner, ApplyHessian, Conjugacy, Control, DirectionalCurvature,
+     EigenParams, EigensolverKind, Error, GromacsSteepConfig, HessianObjective, HessianOracle,
+@@ -51,6 +54,12 @@ pub enum rgmin_status_t {
+     /// An opt-in unmet stop. `x` and `out` still hold the report.
+     /// ABI minor 49.
+     RGMIN_UNMET_STOP = 6,
++    /// A BFGS or SR1 Hessian update left the matrix unchanged.
++    /// Callers compare this name, not the integer.
++    /// 7 is reserved upstream for `RGMIN_NOT_CONVERGED`.
++    /// Pin 2e77a578 does not declare either status. This patch
++    /// supplies the skipped name at 8.
++    RGMIN_HESSIAN_UPDATE_SKIPPED = 8,
+ }
+ 
+ fn status_from_error(e: &Error) -> rgmin_status_t {
+@@ -4888,6 +4897,131 @@ pub unsafe extern "C" fn rgmin_manifold_gradient_step(
+     )
+ }
+ 
++/// BFGS Hessian update, Nocedal–Wright 6.19. This is
++/// [`bfgs_hessian_update`]: the absolute floor is 1e-12 on `y·s` and on
++/// `|sᵀ B s|`, measured with [`crate::vecops::dot`], the same dot the
++/// update uses. A pair that does not clear both is not written.
++///
++/// `hessian` is row-major `n` by `n`. Returns
++/// [`rgmin_status_t::RGMIN_SUCCESS`] when the update is written,
++/// [`rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED`] when the matrix is
++/// not written, and [`rgmin_status_t::RGMIN_INVALID_PARAMETER`] when an
++/// argument is unusable. Callers compare
++/// [`rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED`] by name.
++/// The pinned revision does not declare this status.
++/// Additive symbol; the ABI minor is unchanged.
++///
++/// # Safety
++/// `hessian` holds `n * n` writable doubles. `step` and
++/// `gradient_change` hold `n` readable doubles.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rgmin_bfgs_hessian_update(
++    n: i64,
++    hessian: *mut f64,
++    step: *const f64,
++    gradient_change: *const f64,
++) -> i32 {
++    if n < 1 || hessian.is_null() || step.is_null() || gradient_change.is_null() {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    }
++    let Ok(n) = usize::try_from(n) else {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    };
++    let Some(len) = n.checked_mul(n) else {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    };
++    let raw = unsafe { slice::from_raw_parts(hessian, len) };
++    let mut matrix = match Array2::from_shape_vec((n, n), raw.to_vec()) {
++        Ok(matrix) => matrix,
++        Err(_) => return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32,
++    };
++    let step = Array1::from(unsafe { slice::from_raw_parts(step, n) }.to_vec());
++    let gradient_change =
++        Array1::from(unsafe { slice::from_raw_parts(gradient_change, n) }.to_vec());
++    // Same floor and the same dot as bfgs_hessian_update. A second dot
++    // straddles 1e-12 on some length-16 pairs and would report success
++    // for a matrix the update left untouched. A skip here is a pair that
++    // function does not write. A written update that reproduces the same
++    // entries is still success: the reference moves.
++    let ys = dot(gradient_change.view(), step.view());
++    if ys <= 1.0e-12 {
++        return rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED as i32;
++    }
++    let action = matrix.dot(&step);
++    if dot(step.view(), action.view()).abs() <= 1.0e-12 {
++        return rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED as i32;
++    }
++    bfgs_hessian_update(&mut matrix, &step, &gradient_change);
++    let dst = unsafe { slice::from_raw_parts_mut(hessian, len) };
++    for (index, value) in matrix.iter().enumerate() {
++        dst[index] = *value;
++    }
++    rgmin_status_t::RGMIN_SUCCESS as i32
++}
++
++/// SR1 Hessian update, Nocedal–Wright 6.24. The body is
++/// [`sr1_hessian_update`] with no second copy of its arithmetic.
++/// That function skips, and leaves the matrix untouched, when any
++/// step or gradient entry is non-finite, when `δ·s` is non-finite,
++/// when `|δ·s|` is at most 1e-12, or when `|δ·s|` is below
++/// `1e-8 ‖δ‖ ‖s‖`. `δ = y − Bs` and `δ·s` is the ndarray dot, not
++/// [`crate::vecops::dot`].
++///
++/// `hessian` is row-major `n` by `n`. Returns
++/// [`rgmin_status_t::RGMIN_SUCCESS`] when the update is written,
++/// [`rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED`] when the matrix is
++/// not written, and [`rgmin_status_t::RGMIN_INVALID_PARAMETER`] when an
++/// argument is unusable. Callers compare
++/// [`rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED`] by name.
++/// 7 is reserved upstream for `RGMIN_NOT_CONVERGED`. This name is 8.
++/// The pinned revision does not declare either status.
++/// Additive symbol; the ABI minor is unchanged.
++///
++/// # Safety
++/// `hessian` holds `n * n` writable doubles. `step` and
++/// `gradient_change` hold `n` readable doubles.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn rgmin_sr1_hessian_update(
++    n: i64,
++    hessian: *mut f64,
++    step: *const f64,
++    gradient_change: *const f64,
++) -> i32 {
++    if n < 1 || hessian.is_null() || step.is_null() || gradient_change.is_null() {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    }
++    let Ok(n) = usize::try_from(n) else {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    };
++    let Some(len) = n.checked_mul(n) else {
++        return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32;
++    };
++    let raw = unsafe { slice::from_raw_parts(hessian, len) };
++    let mut matrix = match Array2::from_shape_vec((n, n), raw.to_vec()) {
++        Ok(matrix) => matrix,
++        Err(_) => return rgmin_status_t::RGMIN_INVALID_PARAMETER as i32,
++    };
++    let step = Array1::from(unsafe { slice::from_raw_parts(step, n) }.to_vec());
++    let gradient_change =
++        Array1::from(unsafe { slice::from_raw_parts(gradient_change, n) }.to_vec());
++    // The skip lives in sr1_hessian_update. An unchanged matrix is
++    // that return: the buffer is not stored.
++    let before = matrix.clone();
++    sr1_hessian_update(&mut matrix, &step, &gradient_change);
++    let skipped = matrix
++        .iter()
++        .zip(before.iter())
++        .all(|(after, prior)| after.to_bits() == prior.to_bits());
++    if skipped {
++        return rgmin_status_t::RGMIN_HESSIAN_UPDATE_SKIPPED as i32;
++    }
++    let dst = unsafe { slice::from_raw_parts_mut(hessian, len) };
++    for (index, value) in matrix.iter().enumerate() {
++        dst[index] = *value;
++    }
++    rgmin_status_t::RGMIN_SUCCESS as i32
++}
++
+ #[cfg(test)]
+ mod device_tests {
+     use super::*;

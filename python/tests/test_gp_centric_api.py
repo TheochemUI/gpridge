@@ -167,6 +167,22 @@ def test_public_modules_reexport_class_api_under_coverage():
     assert "GPRCalculator" in root.__all__
 
 
+def test_public_gaussian_process_method_annotations_resolve():
+    import inspect
+    import typing
+
+    from gpr_optim.gp import GaussianProcess
+
+    public_methods = {
+        name: member
+        for name, member in GaussianProcess.__dict__.items()
+        if not name.startswith("_") and inspect.isfunction(member)
+    }
+    assert public_methods
+    for method in public_methods.values():
+        typing.get_type_hints(method)
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_chain():
     from gpr_optim.gp import GaussianProcess
@@ -861,8 +877,10 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
         oci_cfg,
         gp_params,
         atoms_config,
+        gp=None,
+        init_data=None,
     ):
-        del initial, final_state, n_images, cfg, gp_params, atoms_config
+        del initial, final_state, n_images, cfg, gp_params, atoms_config, gp, init_data
         assert oci_cfg.use_mmf is False
         assert oci_cfg.rg_minmode_dimer is False
         positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
@@ -932,9 +950,18 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     captured = {}
 
     def _fake_run_ocineb(
-        oracle, initial, final_state, n_images, cfg, oci_cfg, gp_params, atoms_config
+        oracle,
+        initial,
+        final_state,
+        n_images,
+        cfg,
+        oci_cfg,
+        gp_params,
+        atoms_config,
+        gp=None,
+        init_data=None,
     ):
-        del oracle, gp_params
+        del oracle, gp_params, gp, init_data
         captured["initial"] = initial.copy()
         captured["final"] = final_state.copy()
         captured["n_images"] = n_images
@@ -1052,9 +1079,18 @@ def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
     captured = {}
 
     def _fake_run_ocineb(
-        oracle, initial, final_state, n_images, cfg, oci_cfg, gp_params, atoms_config
+        oracle,
+        initial,
+        final_state,
+        n_images,
+        cfg,
+        oci_cfg,
+        gp_params,
+        atoms_config,
+        gp=None,
+        init_data=None,
     ):
-        del oracle, gp_params, atoms_config, n_images
+        del oracle, gp_params, atoms_config, n_images, gp, init_data
         captured["oci_cfg"] = oci_cfg
         captured["cfg"] = cfg
         path = [initial, initial.copy(), final_state]

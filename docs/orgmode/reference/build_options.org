@@ -65,8 +65,8 @@ selected at run time with =--training-product-library=.
 
 | Option         | Type    | Default    | Effect                                                                                                              |
 |----------------+---------+------------+---------------------------------------------------------------------------------------------------------------------|
-| =use_rgmin=    | feature | =enabled=  | Use =rgmin= for GP parameter fitting and dimer steps. A disabled build keeps the C++ compatibility solvers. =use_anneal=auto= follows this option. |
-| =use_anneal=   | feature | =auto=     | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=. auto follows =use_rgmin=. enabled with =use_rgmin= disabled is a configure error. The stage still runs only when requested. |
+| =use_rgmin=    | feature | =enabled=  | Required. GP parameter fitting, dimer steps and the L-BFGS two-loop go through =rgmin=. =-Duse_rgmin=disabled= is a configure error. The option remains so =-Duse_rgmin=enabled= keeps working. =use_anneal=auto= follows it. |
+| =use_anneal=   | feature | =auto=     | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=, which is required. auto follows =rgmin=. The stage still runs only when requested. |
 | =use_ceres=    | boolean | =false=    | Enable Ceres for hyperparameter optimisation. A system Ceres is tried first, then the subproject.                    |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic= | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |

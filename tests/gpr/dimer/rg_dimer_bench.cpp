@@ -72,11 +72,7 @@ Row runOnce(const char* name, bool dest, int n, int evals_out[])
     const Eigen::VectorXd lam = lambdasFor(n);
     const Eigen::VectorXd seed = seedFor(n);
     dimer::Dimer dimer(kSep, true);
-#ifdef USE_RGMIN
     dimer.setUseRgminRotation(dest);
-#else
-    (void)dest;
-#endif
     gpr::Coord R(1, n);
     R.setZero();
     gpr::Coord orient(1, n);
@@ -129,11 +125,7 @@ void benchCase(const char* name, int n)
 {
     constexpr int kWarm = 8;
     constexpr int kRep = 41;
-#ifdef USE_RGMIN
     const bool paths[] = {false, true};
-#else
-    const bool paths[] = {false};
-#endif
     for (bool dest: paths) {
         for (int i = 0; i < kWarm; ++i)
             (void)runOnce(name, dest, n, nullptr);

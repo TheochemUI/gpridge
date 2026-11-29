@@ -4050,7 +4050,6 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
 
 #endif  // USE_ANNEAL
 
-#ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
     // A sequence of fits on growing data: the second fit starts from the
@@ -4211,7 +4210,6 @@ TEST_F(GaussianProcessRegressionTest, RgminWarmStartTransplantsPairsByDefault)
     EXPECT_GT(model.rgminWarmPairsForTesting(), 0u);
     EXPECT_FALSE(model.failedOptim());
 }
-#endif
 
 #ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest,
@@ -5590,7 +5588,7 @@ TEST_F(GaussianProcessRegressionTest, TiedFitReproducesTheBaseTypeFit)
     }
 }
 
-#if defined(USE_ANNEAL) && defined(USE_RGMIN)
+#if defined(USE_ANNEAL)
 TEST_F(GaussianProcessRegressionTest,
        AnnealBudgetCountsIndependentTiedParameters)
 {
@@ -9457,9 +9455,8 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
 {
     // The SCG run spends its whole budget of three iterations against an
-    // unreachable tolerance. Under rgmin the L-BFGS run that follows spends
-    // its three as well, and the fit has taken both: six iterations. The
-    // builtin SCG has no second run.
+    // unreachable tolerance. The L-BFGS run that follows spends its three
+    // as well, and the fit has taken both: six iterations.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     gpr::GaussianProcessRegression model;
     configureOneStepFit(model, cfg);
@@ -9467,18 +9464,11 @@ TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
     model.setSubsetFailureEscalation(false);
     model.optimize(pairLocalObservation(cfg, 3));
     EXPECT_TRUE(model.failedOptim());
-#ifdef USE_RGMIN
     // rgmin: 3 SCG steps plus 3 L-BFGS fallback steps.
     EXPECT_TRUE(model.lastScgFallbackUsedForTesting());
     EXPECT_EQ(model.lastFitIterations(), 6);
-#else
-    // Builtin SCG (-Duse_rgmin=disabled): the 3 SCG steps only.
-    EXPECT_FALSE(model.lastScgFallbackUsedForTesting());
-    EXPECT_EQ(model.lastFitIterations(), 3);
-#endif
 }
 
-#ifdef USE_RGMIN
 namespace {
 
 // A stall latch needs an SCG that cannot take a step: with its damping limit
@@ -9601,8 +9591,6 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
-#endif
-
 TEST_F(GaussianProcessRegressionTest,
        UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta)
 {
@@ -9626,26 +9614,17 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_FALSE(model.failedOptim());
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
-#ifdef USE_RGMIN
     const Eigen::VectorXd fitted =
         model.getSexpAtCovarianceFunction().combineParameters();
-#endif
 
     model.setOptimizationRowPool({true, true, true, false});
     model.optimize(second);
     EXPECT_FALSE(model.failedOptim());
-#ifdef USE_RGMIN
     // The rgmin fit meets the gradient tolerance, so the unchanged subset
     // is held and this append does not evaluate the objective.
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
     EXPECT_EQ(model.lastFitEvaluationsForTesting(), 0u);
     EXPECT_EQ(model.getSexpAtCovarianceFunction().combineParameters(), fitted);
-#else
-    // Builtin SCG (-Duse_rgmin=disabled) stops above the gradient
-    // tolerance, so that hold is not built. The append refits.
-    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
-    EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
-#endif
     gpr::Observation query;
     query.R = second.R.bottomRows(1);
     model.calculatePotential(query);
@@ -9655,11 +9634,7 @@ TEST_F(GaussianProcessRegressionTest,
     model.setOptimizationRowPool({true, true, true, true});
     model.setOptimizationSubsetHistory(4);
     model.optimize(second);
-#ifdef USE_RGMIN
     EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 1u);
-#else
-    EXPECT_EQ(model.unchangedSubsetFitSkipsForTesting(), 0u);
-#endif
     EXPECT_GT(model.lastFitEvaluationsForTesting(), 0u);
 }
 
@@ -9697,16 +9672,10 @@ std::size_t skipsAfterChange(const gpr::AtomsConfiguration& cfg, Change change,
 TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
-    // The reference: nothing changes. The rgmin fit meets the gradient
-    // tolerance and the append is skipped. Builtin SCG does not, so that
-    // count is not built when USE_RGMIN is off and the append refits.
-#ifdef USE_RGMIN
+    // The reference: nothing changes. The fit meets the gradient tolerance
+    // and the append is skipped.
     EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
               1u);
-#else
-    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
-              0u);
-#endif
     // Each input that defines the minimized objective or its start refuses
     // the skip.
     EXPECT_EQ(skipsAfterChange(cfg,
@@ -17367,7 +17336,6 @@ TEST_F(GaussianProcessRegressionTest,
         0.0);
 }
 
-#ifdef USE_RGMIN
 TEST(ActivePosteriorTest, SingleLengthModeRetainsTheConditionalFit)
 {
     GaussianProcessRegression model;
@@ -18538,7 +18506,6 @@ TEST(ActivePosteriorTest,
                                                            product));
     EXPECT_LT((product - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
-#endif
 #endif
 
 TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
@@ -22861,7 +22828,6 @@ TEST_F(HssvdVarianceCancellationTest,
     EXPECT_EQ(value_rel(2), inf);
 }
 
-#ifdef USE_RGMIN
 namespace {
 
 class FlatRidgeRestoreRegression : public gpr::GaussianProcessRegression {
@@ -23090,6 +23056,5 @@ TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
     EXPECT_LT((fitted - (initial + scg_step)).norm(), 1e-8);
     EXPECT_GT((fitted - initial).norm(), 1e-3);
 }
-#endif
 
 }  // namespace gpr::tests
