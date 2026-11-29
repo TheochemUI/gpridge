@@ -50,6 +50,42 @@ inline double expectedImprovementForMinimum(double mu, double best,
 }
 
 /**
+ * @brief Probability that a normal constraint value is feasible.
+ *
+ * P(c <= threshold) for c normal with mean mu and standard deviation
+ * sigma, which is Phi((threshold - mu) / sigma). A zero sigma gives one
+ * when mu is at most the threshold and zero otherwise. A non-finite input
+ * or a negative sigma gives zero.
+ */
+inline double probabilityOfFeasibility(double mu, double sigma,
+                                       double threshold = 0.0)
+{
+    if (!(sigma >= 0.0) || !std::isfinite(sigma) || !std::isfinite(mu) ||
+        !std::isfinite(threshold)) {
+        return 0.0;
+    }
+    if (sigma == 0.0) return mu <= threshold ? 1.0 : 0.0;
+    return 0.5 * std::erfc(-(threshold - mu) / (sigma * std::sqrt(2.0)));
+}
+
+/**
+ * @brief Constrained expected improvement for a minimizer.
+ *
+ * Expected improvement of the loss times the probability that an
+ * independent constraint model is feasible: Gardner et al. (2014) and
+ * Gelbart, Snoek and Adams (2014). The constraint is feasible at or
+ * below zero.
+ */
+inline double constrainedExpectedImprovementForMinimum(double mu, double best,
+                                                       double sigma,
+                                                       double constraint_mu,
+                                                       double constraint_sigma)
+{
+    return expectedImprovementForMinimum(mu, best, sigma) *
+           probabilityOfFeasibility(constraint_mu, constraint_sigma);
+}
+
+/**
  * @brief Lower confidence bound for a minimizer, mu - kappa * sigma.
  *
  * A non-finite input returns +infinity so a minimizer skips the point.

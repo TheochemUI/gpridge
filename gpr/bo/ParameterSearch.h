@@ -93,6 +93,9 @@ struct ParameterSearchConfig {
     bool fit_hyperparameters = false;
     /// Starts of that fit.
     int fit_starts = 4;
+    /// ParameterSearch only: noise variance of the feasibility model, in
+    /// units of the root mean square of the observed constraint values.
+    double constraint_noise_variance = 1e-4;
 };
 
 /// @brief One evaluated parameter vector, as ParameterSearch::observe()
@@ -103,6 +106,10 @@ struct ParameterObservation {
     /// Variance of the noise in loss. Negative: not supplied, and the
     /// shared noise variance of the surrogate applies.
     double noise_variance = -1.0;
+    /// Constraint value c(x): the point is feasible when it is at most
+    /// zero. NaN: not supplied. A caller that knows only the outcome
+    /// passes -1 for a feasible run and +1 for an infeasible one.
+    double constraint = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct ParameterSearchResult {
@@ -733,6 +740,15 @@ ParameterSearchResult minimize(Objective&& objective,
  * the incumbent (the "CL-min" lie), and the acquisition is maximized
  * again. The hyperparameters are not refitted on the lies. The q points
  * can then be evaluated together, for example in one allocation.
+ *
+ * An observation may carry a constraint value c(x), feasible when
+ * c(x) <= 0. A second scalar GP models c, and expected improvement is
+ * multiplied by the probability of feasibility P(c(x) <= 0), as in
+ * Gardner et al. (2014) and Gelbart, Snoek and Adams (2014). The
+ * feasibility model is a GP regression on the constraint value, or on
+ * labels -1 (feasible) and +1 (infeasible) when only the outcome is
+ * known. It is not a classification likelihood: with labels the
+ * probability is a heuristic score and is not calibrated.
  */
 class ParameterSearch {
 public:
@@ -747,7 +763,9 @@ public:
             !(config_.length_scale > 0.0) ||
             !std::isfinite(config_.length_scale) ||
             !(config_.noise_variance >= 0.0) ||
-            !std::isfinite(config_.noise_variance)) {
+            !std::isfinite(config_.noise_variance) ||
+            !(config_.constraint_noise_variance >= 0.0) ||
+            !std::isfinite(config_.constraint_noise_variance)) {
             throw std::invalid_argument("parameter search config is invalid");
         }
         bool any_categorical = false;
@@ -785,15 +803,27 @@ public:
      *
      * The parameters are moved to the lattice of their axes and clamped
      * to the box. Either every observation carries a noise variance or
-     * none does; a mixture throws std::invalid_argument.
+     * none does; a mixture throws std::invalid_argument. A run that
+     * produced no loss is recorded with a non-finite loss and a positive
+     * constraint: it informs the feasibility model only.
      */
     void observe(const ParameterObservation& observation)
     {
         if (observation.parameters.size() != dimension()) {
             throw std::invalid_argument("parameter count differs");
         }
+        const bool has_constraint = !std::isnan(observation.constraint);
+        if (has_constraint && !std::isfinite(observation.constraint)) {
+            throw std::invalid_argument("constraint value is not finite");
+        }
+        if (has_constraint &&
+            config_.acquisition != ParameterAcquisition::ExpectedImprovement) {
+            throw std::invalid_argument(
+                "a constraint needs the expected improvement acquisition");
+        }
+        const bool failed_run = has_constraint && observation.constraint > 0.0;
         if (!observation.parameters.allFinite() ||
-            !std::isfinite(observation.loss)) {
+            (!std::isfinite(observation.loss) && !failed_run)) {
             throw std::invalid_argument("parameter observation is not finite");
         }
         const bool has_noise = observation.noise_variance >= 0.0;
@@ -808,15 +838,21 @@ public:
         }
         row_noise_ = has_noise;
         units_.push_back(toUnit(observation.parameters));
-        losses_.push_back(observation.loss);
+        losses_.push_back(std::isfinite(observation.loss)
+                              ? observation.loss
+                              : std::numeric_limits<double>::quiet_NaN());
         noises_.push_back(has_noise ? observation.noise_variance : 0.0);
+        constraints_.push_back(observation.constraint);
         model_.reset();
     }
 
     /// @brief Record a loss observed with the shared noise variance.
     void observe(const Eigen::VectorXd& parameters, double loss)
     {
-        observe(ParameterObservation{parameters, loss, -1.0});
+        ParameterObservation observation;
+        observation.parameters = parameters;
+        observation.loss = loss;
+        observe(observation);
     }
 
     /// @brief Record a loss observed with its own noise variance.
@@ -827,7 +863,11 @@ public:
             throw std::invalid_argument(
                 "observation noise variance must be non-negative");
         }
-        observe(ParameterObservation{parameters, loss, noise_variance});
+        ParameterObservation observation;
+        observation.parameters = parameters;
+        observation.loss = loss;
+        observation.noise_variance = noise_variance;
+        observe(observation);
     }
 
     /**
@@ -835,8 +875,10 @@ public:
      *
      * Without observations the points are the next ones of a Halton
      * sequence. Otherwise they maximize the acquisition one after the
-     * other under the constant liar. Fewer than count vectors come back
-     * when the box holds fewer unevaluated lattice points.
+     * other under the constant liar. Before any feasible loss is known
+     * the acquisition is the probability of feasibility alone. Fewer
+     * than count vectors come back when the box holds fewer unevaluated
+     * lattice points.
      */
     [[nodiscard]] std::vector<Eigen::VectorXd> propose(int count)
     {
@@ -859,6 +901,8 @@ public:
         refresh();
         Model working = *model_;
         const Incumbent incumbent = findIncumbent(*model_);
+        const Eigen::VectorXd center =
+            incumbent.exists ? incumbent.unit : units_.back();
         for (int slot = 0; slot < count; ++slot) {
             std::vector<Eigen::VectorXd> candidates;
             candidates.reserve(
@@ -866,12 +910,12 @@ public:
             for (int k = 0; k < config_.candidate_count; ++k) {
                 candidates.push_back(nextHalton());
             }
-            detail::appendLocalCandidates(incumbent.unit, bounds_, &candidates);
+            detail::appendLocalCandidates(center, bounds_, &candidates);
             const int pick =
                 bestCandidate(working, incumbent, chosen, &candidates);
             if (pick < 0) break;
             chosen.push_back(candidates[static_cast<std::size_t>(pick)]);
-            if (slot + 1 < count) {
+            if (slot + 1 < count && incumbent.exists) {
                 loadObservations(&working, chosen, incumbent.standardized);
                 if (!working.surrogate.fit()) break;
             }
@@ -880,14 +924,20 @@ public:
     }
 
     /**
-     * @brief The incumbent: the observed parameter vector with the
-     * smallest loss, that loss, and the number of observations.
-     * @throws std::logic_error without observations.
+     * @brief The incumbent, its loss and the number of observations.
+     *
+     * The incumbent is the feasible evaluated parameter vector with the
+     * smallest loss.
+     * @throws std::logic_error without a feasible observation.
      */
     [[nodiscard]] ParameterSearchResult best()
     {
         refresh();
         const Incumbent incumbent = findIncumbent(*model_);
+        if (!incumbent.exists) {
+            throw std::logic_error(
+                "parameter search has no feasible observation");
+        }
         ParameterSearchResult result;
         result.parameters = toParameters({incumbent.unit}).front();
         result.loss = incumbent.loss;
@@ -898,33 +948,41 @@ public:
     /**
      * @brief Surrogate prediction of the latent loss, in the units of the
      * observed losses, at each row of parameters.
-     * @throws std::logic_error without observations.
+     * @throws std::logic_error without an observed loss.
      */
     void predict(const Eigen::MatrixXd& parameters, Eigen::VectorXd& mean,
                  Eigen::VectorXd& standard_deviation)
     {
-        if (parameters.cols() != dimension()) {
-            throw std::invalid_argument("parameter count differs");
-        }
+        const Eigen::MatrixXd queries = toUnitRows(parameters);
         refresh();
-        Eigen::MatrixXd queries(parameters.rows(), dimension());
-        for (Eigen::Index row = 0; row < parameters.rows(); ++row) {
-            queries.row(row) =
-                toUnit(parameters.row(row).transpose()).transpose();
-        }
+        requireObjective();
         model_->surrogate.predict(queries, mean, standard_deviation);
         mean = (mean.array() * model_->scale + model_->mean).matrix();
         standard_deviation *= model_->scale;
     }
 
     /**
-     * @brief Hyperparameters of the surrogate, on the unit cube and for
-     * the standardized loss.
+     * @brief Probability of feasibility P(c(x) <= 0) at each row of
+     * parameters. One everywhere while no constraint value is observed.
      * @throws std::logic_error without observations.
+     */
+    void predictFeasibility(const Eigen::MatrixXd& parameters,
+                            Eigen::VectorXd& probability)
+    {
+        const Eigen::MatrixXd queries = toUnitRows(parameters);
+        refresh();
+        probability = feasibility(*model_, queries);
+    }
+
+    /**
+     * @brief Hyperparameters of the loss surrogate, on the unit cube and
+     * for the standardized loss.
+     * @throws std::logic_error without an observed loss.
      */
     [[nodiscard]] const ScalarHyperparameters& hyperparameters()
     {
         refresh();
+        requireObjective();
         return model_->surrogate.hyperparameters();
     }
 
@@ -936,15 +994,29 @@ private:
         /// loss = standardized * scale + mean.
         double mean = 0.0;
         double scale = 1.0;
+        /// False while no row has a loss.
+        bool has_objective = false;
+        /// GP on constraint / constraint_scale. Empty without constraint
+        /// values.
+        std::optional<ScalarSurrogate> feasibility = std::nullopt;
+        double constraint_scale = 1.0;
     };
 
     struct Incumbent {
+        bool exists = false;
         Eigen::VectorXd unit;
         /// Value the acquisition improves on, in standardized units.
         double standardized = 0.0;
         /// The same value in the units of the observed losses.
         double loss = 0.0;
     };
+
+    void requireObjective() const
+    {
+        if (!model_->has_objective) {
+            throw std::logic_error("parameter search has no observed loss");
+        }
+    }
 
     Eigen::VectorXd toUnit(const Eigen::VectorXd& parameters) const
     {
@@ -956,6 +1028,19 @@ private:
                 snapUnit(parameterToUnit(parameters[dim], bound), bound);
         }
         return unit;
+    }
+
+    Eigen::MatrixXd toUnitRows(const Eigen::MatrixXd& parameters) const
+    {
+        if (parameters.cols() != dimension()) {
+            throw std::invalid_argument("parameter count differs");
+        }
+        Eigen::MatrixXd queries(parameters.rows(), dimension());
+        for (Eigen::Index row = 0; row < parameters.rows(); ++row) {
+            const Eigen::VectorXd point = parameters.row(row).transpose();
+            queries.row(row) = toUnit(point).transpose();
+        }
+        return queries;
     }
 
     std::vector<Eigen::VectorXd> toParameters(
@@ -981,13 +1066,24 @@ private:
             bounds_);
     }
 
-    /// Condition the surrogate on the observations and, after them, on one
-    /// lie per pending point.
+    /// True when row i may be the incumbent: it has a loss and no
+    /// constraint value above zero.
+    bool feasibleRow(std::size_t row) const
+    {
+        return std::isfinite(losses_[row]) && !(constraints_[row] > 0.0);
+    }
+
+    /// Condition the loss surrogate on the rows that have a loss and,
+    /// after them, on one lie per pending point.
     void loadObservations(Model* model,
                           const std::vector<Eigen::VectorXd>& pending,
                           double lie) const
     {
-        const Eigen::Index n = static_cast<Eigen::Index>(losses_.size());
+        std::vector<std::size_t> rows;
+        for (std::size_t row = 0; row < losses_.size(); ++row) {
+            if (std::isfinite(losses_[row])) rows.push_back(row);
+        }
+        const Eigen::Index n = static_cast<Eigen::Index>(rows.size());
         const Eigen::Index m = static_cast<Eigen::Index>(pending.size());
         Eigen::MatrixXd inputs(n + m, dimension());
         Eigen::VectorXd outputs(n + m);
@@ -995,7 +1091,7 @@ private:
         if (row_noise_) noise.resize(n + m);
         std::vector<double> scaled_noise;
         for (Eigen::Index i = 0; i < n; ++i) {
-            const std::size_t row = static_cast<std::size_t>(i);
+            const std::size_t row = rows[static_cast<std::size_t>(i)];
             inputs.row(i) = units_[row].transpose();
             outputs[i] = (losses_[row] - model->mean) / model->scale;
             if (row_noise_) {
@@ -1005,7 +1101,7 @@ private:
         }
         // A lie is as noisy as a typical run: the median row variance.
         double lie_noise = 0.0;
-        if (row_noise_) {
+        if (row_noise_ && !scaled_noise.empty()) {
             std::sort(scaled_noise.begin(), scaled_noise.end());
             lie_noise = scaled_noise[scaled_noise.size() / 2];
         }
@@ -1018,36 +1114,16 @@ private:
         model->surrogate.setObservations(inputs, outputs, noise);
     }
 
-    void refresh()
+    /// Fit the hyperparameters when configured and there are enough rows,
+    /// then condition. The configured hyperparameters stay when no start
+    /// of the fit has a finite likelihood.
+    void condition(ScalarSurrogate* surrogate,
+                   const ScalarHyperparameters& configured) const
     {
-        if (model_) return;
-        if (losses_.empty()) {
-            throw std::logic_error("parameter search has no observations");
-        }
-        const int n = observationCount();
-        Model model{ScalarSurrogate(dimension(), config_.radial), 0.0, 1.0};
-        for (double loss: losses_)
-            model.mean += loss;
-        model.mean /= static_cast<double>(n);
-        double variance = 0.0;
-        for (double loss: losses_) {
-            variance += (loss - model.mean) * (loss - model.mean);
-        }
-        variance /= static_cast<double>(std::max(n - 1, 1));
-        // Equal losses keep the unit scale.
-        if (std::sqrt(variance) > 1e-14) model.scale = std::sqrt(variance);
-
-        model.surrogate.setCategorical(categorical_);
-        ScalarHyperparameters hyper;
-        hyper.length_scales =
-            Eigen::VectorXd::Constant(dimension(), config_.length_scale);
-        hyper.signal_variance = 1.0;
-        hyper.noise_variance = config_.noise_variance;
-        model.surrogate.setHyperparameters(hyper);
-        loadObservations(&model, {}, 0.0);
-        bool conditioned = false;
+        surrogate->setHyperparameters(configured);
+        const int rows = static_cast<int>(surrogate->observationCount());
         if (config_.fit_hyperparameters &&
-            n >= std::max(2 * dimension() + 2, 6)) {
+            rows >= std::max(2 * dimension() + 2, 6)) {
             // The box is in unit-cube lengths and standardized variances.
             ScalarFitConfig fit;
             fit.starts = config_.fit_starts;
@@ -1058,32 +1134,122 @@ private:
             fit.bounds.noise_variance_lower = 1e-8;
             fit.bounds.noise_variance_upper = 1.0;
             try {
-                model.surrogate.optimizeHyperparameters(fit);
-                conditioned = true;
+                surrogate->optimizeHyperparameters(fit);
+                return;
             } catch (const std::runtime_error&) {
-                // No start had a finite likelihood: the configured
-                // hyperparameters stay.
-                model.surrogate.setHyperparameters(hyper);
+                surrogate->setHyperparameters(configured);
             }
         }
-        if (!conditioned && !model.surrogate.fit()) {
+        if (!surrogate->fit()) {
             throw std::runtime_error("scalar GP covariance is not definite");
+        }
+    }
+
+    void refresh()
+    {
+        if (model_) return;
+        if (losses_.empty()) {
+            throw std::logic_error("parameter search has no observations");
+        }
+        Model model{ScalarSurrogate(dimension(), config_.radial)};
+        int count = 0;
+        for (double loss: losses_) {
+            if (!std::isfinite(loss)) continue;
+            model.mean += loss;
+            ++count;
+        }
+        ScalarHyperparameters hyper;
+        hyper.length_scales =
+            Eigen::VectorXd::Constant(dimension(), config_.length_scale);
+        hyper.signal_variance = 1.0;
+        hyper.noise_variance = config_.noise_variance;
+        if (count > 0) {
+            model.mean /= static_cast<double>(count);
+            double variance = 0.0;
+            for (double loss: losses_) {
+                if (!std::isfinite(loss)) continue;
+                variance += (loss - model.mean) * (loss - model.mean);
+            }
+            variance /= static_cast<double>(std::max(count - 1, 1));
+            // Equal losses keep the unit scale.
+            if (std::sqrt(variance) > 1e-14) model.scale = std::sqrt(variance);
+            model.surrogate.setCategorical(categorical_);
+            model.surrogate.setHyperparameters(hyper);
+            loadObservations(&model, {}, 0.0);
+            condition(&model.surrogate, hyper);
+            model.has_objective = true;
+        }
+
+        std::vector<std::size_t> constrained;
+        for (std::size_t row = 0; row < constraints_.size(); ++row) {
+            if (!std::isnan(constraints_[row])) constrained.push_back(row);
+        }
+        if (!constrained.empty()) {
+            const Eigen::Index rows =
+                static_cast<Eigen::Index>(constrained.size());
+            Eigen::MatrixXd inputs(rows, dimension());
+            Eigen::VectorXd outputs(rows);
+            double square = 0.0;
+            for (Eigen::Index i = 0; i < rows; ++i) {
+                const std::size_t row =
+                    constrained[static_cast<std::size_t>(i)];
+                inputs.row(i) = units_[row].transpose();
+                outputs[i] = constraints_[row];
+                square += outputs[i] * outputs[i];
+            }
+            // The threshold is zero, so the values are scaled and not
+            // shifted.
+            const double rms = std::sqrt(square / static_cast<double>(rows));
+            if (rms > 1e-14) model.constraint_scale = rms;
+            outputs /= model.constraint_scale;
+            ScalarSurrogate feasibility_model(dimension(), config_.radial);
+            feasibility_model.setCategorical(categorical_);
+            feasibility_model.setObservations(inputs, outputs);
+            ScalarHyperparameters constraint_hyper = hyper;
+            constraint_hyper.noise_variance = config_.constraint_noise_variance;
+            condition(&feasibility_model, constraint_hyper);
+            model.feasibility.emplace(std::move(feasibility_model));
         }
         model_.emplace(std::move(model));
     }
 
+    /// P(c <= 0) at each unit-cube row; one without a feasibility model.
+    Eigen::VectorXd feasibility(const Model& model,
+                                const Eigen::MatrixXd& queries) const
+    {
+        Eigen::VectorXd probability = Eigen::VectorXd::Ones(queries.rows());
+        if (!model.feasibility) return probability;
+        Eigen::VectorXd mean;
+        Eigen::VectorXd deviation;
+        model.feasibility->predict(queries, mean, deviation);
+        for (Eigen::Index row = 0; row < queries.rows(); ++row) {
+            probability[row] =
+                probabilityOfFeasibility(mean[row], deviation[row]);
+        }
+        return probability;
+    }
+
     Incumbent findIncumbent(const Model& model) const
     {
-        const int best = detail::bestLossIndex(losses_);
         Incumbent incumbent;
-        incumbent.unit = units_[static_cast<std::size_t>(best)];
-        incumbent.loss = losses_[static_cast<std::size_t>(best)];
+        std::vector<std::size_t> rows;
+        for (std::size_t row = 0; row < losses_.size(); ++row) {
+            if (feasibleRow(row)) rows.push_back(row);
+        }
+        if (rows.empty() || !model.has_objective) return incumbent;
+        incumbent.exists = true;
+        std::size_t best = rows.front();
+        for (std::size_t row: rows) {
+            if (losses_[row] < losses_[best]) best = row;
+        }
+        incumbent.unit = units_[best];
+        incumbent.loss = losses_[best];
         incumbent.standardized = (incumbent.loss - model.mean) / model.scale;
         return incumbent;
     }
 
-    /// Round the candidates to the lattice, drop the evaluated and the
-    /// pending ones, and return the index of the best score, or -1.
+    /// Round the candidates to the lattice, drop the pending ones and the
+    /// evaluated ones, and return the index of the best score, or -1.
     int bestCandidate(const Model& model, const Incumbent& incumbent,
                       const std::vector<Eigen::VectorXd>& pending,
                       std::vector<Eigen::VectorXd>* candidates) const
@@ -1095,7 +1261,9 @@ private:
             Eigen::VectorXd& point =
                 (*candidates)[static_cast<std::size_t>(index)];
             point = detail::snapToLattice(point, bounds_);
-            if (detail::nearObserved(point, units_, kDuplicateTolerance) ||
+            const bool evaluated =
+                detail::nearObserved(point, units_, kDuplicateTolerance);
+            if (evaluated ||
                 detail::nearObserved(point, pending, kDuplicateTolerance) ||
                 detail::nearObserved(point, kept_points, kDuplicateTolerance)) {
                 continue;
@@ -1104,27 +1272,35 @@ private:
             kept_points.push_back(point);
         }
         if (kept.empty()) return -1;
-        Eigen::MatrixXd queries(static_cast<Eigen::Index>(kept.size()),
-                                dimension());
+        const Eigen::Index rows = static_cast<Eigen::Index>(kept.size());
+        Eigen::MatrixXd queries(rows, dimension());
         for (std::size_t row = 0; row < kept.size(); ++row) {
             queries.row(static_cast<Eigen::Index>(row)) =
                 kept_points[row].transpose();
         }
-        Eigen::VectorXd predicted;
-        Eigen::VectorXd deviation;
-        model.surrogate.predict(queries, predicted, deviation);
+        const Eigen::VectorXd feasible = feasibility(model, queries);
+        Eigen::VectorXd predicted = Eigen::VectorXd::Zero(rows);
+        Eigen::VectorXd deviation = Eigen::VectorXd::Zero(rows);
+        if (model.has_objective) {
+            model.surrogate.predict(queries, predicted, deviation);
+        }
         double best_score = -std::numeric_limits<double>::infinity();
-        int best_row = -1;
-        int widest_row = 0;
-        for (int row = 0; row < static_cast<int>(kept.size()); ++row) {
+        Eigen::Index best_row = -1;
+        Eigen::Index widest_row = 0;
+        for (Eigen::Index row = 0; row < rows; ++row) {
             double score = 0.0;
-            if (config_.acquisition ==
-                ParameterAcquisition::LowerConfidenceBound) {
+            if (!incumbent.exists) {
+                // No feasible loss yet: look for a feasible point first.
+                score = feasible[row];
+            } else if (config_.acquisition ==
+                       ParameterAcquisition::LowerConfidenceBound) {
                 score = -lowerConfidenceBound(predicted[row], deviation[row],
                                               config_.ucb_kappa);
             } else {
-                score = expectedImprovementForMinimum(
-                    predicted[row], incumbent.standardized, deviation[row]);
+                score =
+                    feasible[row] *
+                    expectedImprovementForMinimum(
+                        predicted[row], incumbent.standardized, deviation[row]);
             }
             if (score > best_score) {
                 best_score = score;
@@ -1135,9 +1311,12 @@ private:
         // Where no candidate improves on the incumbent the batch is
         // filled with the most uncertain one.
         const bool improvement =
-            config_.acquisition == ParameterAcquisition::LowerConfidenceBound ||
+            (incumbent.exists &&
+             config_.acquisition ==
+                 ParameterAcquisition::LowerConfidenceBound) ||
             best_score > 0.0;
-        const int row = improvement && best_row >= 0 ? best_row : widest_row;
+        const Eigen::Index row =
+            improvement && best_row >= 0 ? best_row : widest_row;
         return kept[static_cast<std::size_t>(row)];
     }
 
@@ -1146,8 +1325,11 @@ private:
     std::vector<bool> categorical_;
     std::vector<int> primes_;
     std::vector<Eigen::VectorXd> units_;
+    /// NaN for a run that produced no loss.
     std::vector<double> losses_;
     std::vector<double> noises_;
+    /// NaN for a row without a constraint value.
+    std::vector<double> constraints_;
     bool row_noise_ = false;
     int halton_index_ = 1;
     std::optional<Model> model_;

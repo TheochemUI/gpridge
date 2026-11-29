@@ -1079,3 +1079,138 @@ TEST(ParameterSearchBatch, FillsABatchWithTheLowerConfidenceBound)
     EXPECT_GT((batch[0] - batch[1]).norm(), 1e-6);
     EXPECT_GT((batch[1] - batch[2]).norm(), 1e-6);
 }
+
+TEST(ExpectedImprovement, MultipliesByTheProbabilityOfFeasibility)
+{
+    EXPECT_NEAR(gpr::bo::probabilityOfFeasibility(0.0, 1.0), 0.5, 1e-15);
+    EXPECT_NEAR(gpr::bo::probabilityOfFeasibility(-1.0, 1.0),
+                0.8413447460685429, 1e-12);
+    EXPECT_NEAR(gpr::bo::probabilityOfFeasibility(1.0, 2.0, 3.0),
+                0.8413447460685429, 1e-12);
+    EXPECT_DOUBLE_EQ(gpr::bo::probabilityOfFeasibility(-0.1, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::probabilityOfFeasibility(0.0, 0.0), 1.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::probabilityOfFeasibility(0.1, 0.0), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::probabilityOfFeasibility(0.0, -1.0), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::probabilityOfFeasibility(
+                         std::numeric_limits<double>::quiet_NaN(), 1.0),
+                     0.0);
+    EXPECT_DOUBLE_EQ(gpr::bo::constrainedExpectedImprovementForMinimum(
+                         0.2, 0.5, 0.3, -1.0, 1.0),
+                     gpr::bo::expectedImprovementForMinimum(0.2, 0.5, 0.3) *
+                         gpr::bo::probabilityOfFeasibility(-1.0, 1.0));
+}
+
+TEST(ParameterSearchConstraint, StaysOnTheFeasibleSideOfAMargin)
+{
+    // The loss falls towards x = 0, and x is feasible from 0.43 upwards.
+    gpr::bo::ParameterSearchConfig config;
+    config.candidate_count = 128;
+    gpr::bo::ParameterSearch search({{0.0, 1.0, false}}, config);
+    Eigen::VectorXd ones;
+    Eigen::MatrixXd probe(2, 1);
+    probe << 0.1, 0.9;
+    auto record = [&](const Eigen::VectorXd& point) {
+        gpr::bo::ParameterObservation observation;
+        observation.parameters = point;
+        observation.loss = point[0];
+        observation.constraint = 0.43 - point[0];
+        search.observe(observation);
+    };
+    for (const Eigen::VectorXd& point: search.propose(6))
+        record(point);
+    for (int round = 0; round < 6; ++round) {
+        const std::vector<Eigen::VectorXd> batch = search.propose(3);
+        ASSERT_EQ(batch.size(), 3U);
+        for (const Eigen::VectorXd& point: batch)
+            record(point);
+    }
+    const gpr::bo::ParameterSearchResult best = search.best();
+    EXPECT_GE(best.parameters[0], 0.43);
+    EXPECT_LT(best.parameters[0], 0.47);
+    EXPECT_DOUBLE_EQ(best.loss, best.parameters[0]);
+    Eigen::VectorXd probability;
+    search.predictFeasibility(probe, probability);
+    EXPECT_LT(probability[0], 0.05);
+    EXPECT_GT(probability[1], 0.95);
+}
+
+TEST(ParameterSearchConstraint, LearnsFromLabelsAndFailedRuns)
+{
+    gpr::bo::ParameterSearch search(unitSquare());
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd point(2);
+    gpr::bo::ParameterObservation failed;
+    point << 0.1, 0.1;
+    failed.parameters = point;
+    failed.loss = missing;
+    EXPECT_THROW(search.observe(failed), std::invalid_argument);
+    failed.constraint = -1.0;
+    EXPECT_THROW(search.observe(failed), std::invalid_argument);
+    failed.constraint = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(search.observe(failed), std::invalid_argument);
+    failed.constraint = 1.0;
+    search.observe(failed);
+    point << 0.2, 0.15;
+    failed.parameters = point;
+    search.observe(failed);
+    EXPECT_EQ(search.observationCount(), 2);
+
+    // Only failed runs: no incumbent and no loss model, and the proposal
+    // follows the probability of feasibility.
+    EXPECT_THROW((void)search.best(), std::logic_error);
+    Eigen::VectorXd mean;
+    Eigen::VectorXd deviation;
+    Eigen::MatrixXd probe(2, 2);
+    probe << 0.12, 0.1, 0.9, 0.9;
+    EXPECT_THROW(search.predict(probe, mean, deviation), std::logic_error);
+    EXPECT_THROW((void)search.hyperparameters(), std::logic_error);
+    Eigen::VectorXd probability;
+    search.predictFeasibility(probe, probability);
+    EXPECT_LT(probability[0], 0.2);
+    EXPECT_NEAR(probability[1], 0.5, 0.05);
+    const std::vector<Eigen::VectorXd> batch = search.propose(2);
+    ASSERT_EQ(batch.size(), 2U);
+    EXPECT_GT((batch[0] - point).norm(), 0.2);
+
+    gpr::bo::ParameterObservation good;
+    point << 0.8, 0.7;
+    good.parameters = point;
+    good.loss = 2.0;
+    good.constraint = -1.0;
+    search.observe(good);
+    point << 0.6, 0.9;
+    good.parameters = point;
+    good.loss = 1.5;
+    search.observe(good);
+    const gpr::bo::ParameterSearchResult best = search.best();
+    EXPECT_DOUBLE_EQ(best.loss, 1.5);
+    EXPECT_DOUBLE_EQ(best.parameters[0], 0.6);
+    EXPECT_EQ(best.evaluations, 4);
+    search.predict(probe, mean, deviation);
+    EXPECT_EQ(mean.size(), 2);
+    EXPECT_EQ(search.propose(3).size(), 3U);
+
+    // An infeasible row with a smaller loss is not the incumbent.
+    gpr::bo::ParameterObservation infeasible;
+    point << 0.3, 0.3;
+    infeasible.parameters = point;
+    infeasible.loss = 0.1;
+    infeasible.constraint = 1.0;
+    search.observe(infeasible);
+    EXPECT_DOUBLE_EQ(search.best().loss, 1.5);
+
+    gpr::bo::ParameterSearch unconstrained(unitSquare());
+    unconstrained.observe(point, 1.0);
+    unconstrained.predictFeasibility(probe, probability);
+    EXPECT_DOUBLE_EQ(probability[0], 1.0);
+    EXPECT_DOUBLE_EQ(probability[1], 1.0);
+
+    gpr::bo::ParameterSearchConfig bound;
+    bound.acquisition = gpr::bo::ParameterAcquisition::LowerConfidenceBound;
+    gpr::bo::ParameterSearch confidence(unitSquare(), bound);
+    EXPECT_THROW(confidence.observe(good), std::invalid_argument);
+    gpr::bo::ParameterSearchConfig invalid;
+    invalid.constraint_noise_variance = -1.0;
+    EXPECT_THROW(gpr::bo::ParameterSearch(unitSquare(), invalid),
+                 std::invalid_argument);
+}
