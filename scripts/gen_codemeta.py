@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) gpridge developers
-"""Generate or check codemeta.json at the repository root from CITATION.cff via cffconvert."""
+"""Generate or check codemeta.json at the repository root from CITATION.cff via cffconvert.
+
+cffconvert does not map preferred-citation, so the script adds it as the
+codemeta referencePublication.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +20,37 @@ CITATION = ROOT / "CITATION.cff"
 CODEMETA = ROOT / "codemeta.json"
 
 
+def reference_publication() -> dict | None:
+    """Map the preferred-citation of CITATION.cff to a schema.org ScholarlyArticle."""
+    import yaml
+
+    cff = yaml.safe_load(CITATION.read_text(encoding="utf-8"))
+    cited = cff.get("preferred-citation")
+    if not cited:
+        return None
+    authors = []
+    for person in cited.get("authors", []):
+        entry = {
+            "@type": "Person",
+            "familyName": person["family-names"],
+            "givenName": person["given-names"],
+        }
+        if "orcid" in person:
+            entry["@id"] = person["orcid"]
+        authors.append(entry)
+    article = {"@type": "ScholarlyArticle", "author": authors, "name": cited["title"]}
+    if "doi" in cited:
+        article["@id"] = f"https://doi.org/{cited['doi']}"
+        article["identifier"] = f"https://doi.org/{cited['doi']}"
+    if "url" in cited:
+        article["url"] = cited["url"]
+    if "date-published" in cited:
+        article["datePublished"] = str(cited["date-published"])
+    if "journal" in cited:
+        article["isPartOf"] = {"@type": "Periodical", "name": cited["journal"]}
+    return article
+
+
 def expected_codemeta() -> str:
     proc = subprocess.run(
         ["cffconvert", "-f", "codemeta", "-i", str(CITATION)],
@@ -25,6 +60,9 @@ def expected_codemeta() -> str:
         text=True,
     )
     data = json.loads(proc.stdout)
+    publication = reference_publication()
+    if publication is not None:
+        data["referencePublication"] = publication
     return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
 

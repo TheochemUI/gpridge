@@ -11,8 +11,10 @@ is edited by hand and codemeta.json is generated from it with cffconvert
 version string fails the check, except the meson.build line, those
 fields, a registered native package version field, a published changelog
 heading, and a dependency bound such as
->=1.2. Lock files, UPSTREAM.md and the third-party trees under subprojects/
-and thirdparty/ give other projects' versions, so the search skips them.
+>=1.2. Lock files, UPSTREAM.md, the Birkholz provenance note, the vendored SBOM
+schemas under tests/integration/sbom-schemas/ and the third-party trees
+under subprojects/ and thirdparty/ give other projects' versions, so the
+search skips them.
 
 Native package manifests and the Rust package's own lockfile entry carry
 literal version fields. The check compares them too; --write updates those
@@ -39,8 +41,12 @@ CITATION_VERSION = re.compile(
 )
 ZENODO = ROOT / ".zenodo.json"
 CODEMETA = ROOT / "codemeta.json"
-THIRD_PARTY = ("subprojects/", "thirdparty/")
-UPSTREAM_NOTES = ("UPSTREAM.md", "packaging/spack/UPSTREAM_PR.md")
+THIRD_PARTY = ("subprojects/", "thirdparty/", "tests/integration/sbom-schemas/")
+UPSTREAM_NOTES = (
+    "UPSTREAM.md",
+    "packaging/spack/UPSTREAM_PR.md",
+    "bench_data/birkholz/PROVENANCE.org",
+)
 NATIVE_VERSION_FIELDS = {
     "fpm.toml": re.compile(r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE),
     "rust/gpr_optim-sys/Cargo.toml": re.compile(

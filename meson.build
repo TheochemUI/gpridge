@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '0.7.0',
+    version: '1.0.0',
     license: 'MIT',
     license_files: ['LICENSE'],
     meson_version: '>=1.8.0',
