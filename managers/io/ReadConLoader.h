@@ -17,10 +17,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
-
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
 
 namespace gpr::io {
 
@@ -67,7 +64,6 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
                                            const std::array<double, 3>& angles,
                                            gpr::InputParameters& parameters);
 
-#ifdef USE_READCON
 /// Fill the configuration from a readcon frame: positions, frozen flags,
 /// ids, atomic numbers, one atom type per element, the cell, then the
 /// moving/frozen split and pair types. With a @p product frame of the same
@@ -138,7 +134,6 @@ struct FrameEnergyForces {
     if (!out.complete) return FrameEnergyForces{};
     return out;
 }
-#endif
 
 #ifdef USE_READCON_DB
 /// Copy every `*.con` under `tree` into a new corpus at `corpus_dir`.

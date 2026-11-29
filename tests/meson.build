@@ -224,7 +224,7 @@ test(
     timeout: 120,
 )
 
-if get_option('use_readcon') and host_machine.system() == 'linux'
+if host_machine.system() == 'linux'
     readcon_native = readcon_proj.get_variable('readcon_cargo')
     readcon_round_trip_test = executable(
         'test_readcon_repeated_round_trip',
@@ -3268,23 +3268,6 @@ if catch2_dep.found()
     )
 endif
 
-if get_option('use_chemfiles')
-    test(
-        'test_chemfiles',
-        executable(
-            'test_chemfiles',
-            sources: [files('managers/io/ChemfilesManagerTest.cpp')],
-            dependencies: [test_deps, chemfiles_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, chemfiles_io],
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
-endif
-
 if get_option('use_hdf5')
     test(
         'test_h5_dump',
@@ -3510,17 +3493,15 @@ if get_option('with_fuzzers')
             link_language: 'cpp',
         )
     endforeach
-    if get_option('use_readcon')
-        executable(
-            'fuzz_readcon_frame',
-            sources: files('fuzz/ReadConFrameFuzz.cpp'),
-            dependencies: gpr_optim_dep,
-            include_directories: gpr_optim_incdirs,
-            cpp_args: fuzzer_cpp_args,
-            link_args: fuzzer_link_args,
-            link_language: 'cpp',
-        )
-    endif
+    executable(
+        'fuzz_readcon_frame',
+        sources: files('fuzz/ReadConFrameFuzz.cpp'),
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: fuzzer_cpp_args,
+        link_args: fuzzer_link_args,
+        link_language: 'cpp',
+    )
 
     foreach checked_fuzzer : [
         ['fuzz_capi_train_checked', '0'],
@@ -3545,17 +3526,15 @@ if get_option('with_fuzzers')
         )
     endforeach
 
-    if get_option('use_readcon')
-        executable(
-            'fuzz_structure_con',
-            sources: [files('fuzz/StructureParserFuzz.cpp')],
-            dependencies: [gpr_optim_dep],
-            include_directories: gpr_optim_incdirs,
-            cpp_args: fuzzer_cpp_args,
-            link_args: fuzzer_link_args,
-            link_language: 'cpp',
-        )
-    endif
+    executable(
+        'fuzz_structure_con',
+        sources: [files('fuzz/StructureParserFuzz.cpp')],
+        dependencies: [gpr_optim_dep],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: fuzzer_cpp_args,
+        link_args: fuzzer_link_args,
+        link_language: 'cpp',
+    )
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

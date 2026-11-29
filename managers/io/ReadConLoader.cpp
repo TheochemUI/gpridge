@@ -261,7 +261,6 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
     std::copy(m.begin(), m.end(), std::begin(parameters.cell_dimensions.value));
 }
 
-#ifdef USE_READCON
 // The coordinate index and the C frame count are not the same width. A
 // count that does not fit in 3N as int, or a positive count with a null
 // atom pointer, is rejected before any index or product is formed.
@@ -399,7 +398,6 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
 
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
 }
-#endif
 
 #ifdef USE_READCON_DB
 std::size_t ingestConDirectory(const std::string& corpus_dir,

@@ -21,10 +21,7 @@
 
 #include "../../../gpr/auxiliary/IRAAlign.h"
 #include "../../../gpr/auxiliary/LebedevLaikov.h"
-
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
 
 namespace {
 
@@ -157,8 +154,6 @@ TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
     for (int k = 0; k < 15; ++k)
         EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-6) << "component " << k;
 }
-
-#ifdef USE_READCON
 
 // Spec-v2 round trip: a scrambled product .con goes through the IRA
 // assignment, the tracked atom ids follow their atoms through the
@@ -327,8 +322,6 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
         readcon::free_rkr_frame(frame);
     }
 }
-
-#endif  // USE_READCON
 
 }  // namespace
 

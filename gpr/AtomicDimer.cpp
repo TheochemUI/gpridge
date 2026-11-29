@@ -55,6 +55,8 @@ class Corpus { };
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
+#include "managers/io/ReadConLoader.h"
+#include "managers/io/ReadconAbi.h"
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ObservationAcquisition.h"
 #include "ml/PhaseTimers.h"
@@ -74,13 +76,8 @@ class Corpus { };
 #include "optimization/StencilIndex.h"
 #include "potentials/OracleBatch.h"
 #include "potentials/PotentialWrapper.h"
-#include "structures/Structures.h"
-
-#ifdef USE_READCON
-#include "managers/io/ReadConLoader.h"
-#include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
+#include "structures/Structures.h"
 #ifdef USE_READCON_DB
 #include "managers/io/ReadconDbAbi.h"
 #include "readcon-db.h"
@@ -427,7 +424,7 @@ const gpr::Coord& selectHssvdModeReference(
     return current_orientation;
 }
 
-#if defined(USE_READCON) && defined(USE_READCON_DB)
+#ifdef USE_READCON_DB
 namespace {
 const char* dimerTraceElementSymbol(int atomic_number)
 {
@@ -5842,7 +5839,6 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
 {
 #ifdef USE_READCON_DB
     if (trace_corpus_) {
-#if defined(USE_READCON)
         try {
             const uint64_t traj = dimerTraceTrajId(phase);
             if (traj == 0 || obs.R.rows() < 1 || obs.R.cols() < 3) return;
@@ -5898,12 +5894,6 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
                       << "\n";
         }
         return;
-#else
-        (void)obs;
-        (void)phase;
-        (void)idx;
-        return;
-#endif
     }
 #endif
 #ifdef WITH_HDF5

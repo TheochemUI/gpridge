@@ -106,7 +106,7 @@ void writeUnifiedDimerConfig(const std::string& path,
 
 }  // namespace
 
-#if defined(USE_READCON) && defined(USE_READCON_DB)
+#ifdef USE_READCON_DB
 TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
 {
     int rank = 0;
@@ -487,7 +487,6 @@ TEST(GprdCliTest, SeedKernelChecksElementPairAndFrozenEnvironmentIdentity)
     }
 }
 
-#ifdef USE_READCON
 TEST(GprdCliTest,
      ExplicitCurvatureModeOverridesConfigurationBeforeInitialization)
 {
@@ -650,7 +649,6 @@ TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
     EXPECT_FALSE(
         applySeedKernel(file.directory.c_str(), overridden, true, true));
 }
-#endif
 
 TEST(GprdCliTest, InvalidSeedTypeRestorationLeavesTheAtomicDescriptorIntact)
 {
@@ -1870,7 +1868,6 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
     EXPECT_NE(midpointBlock(on.text), midpointBlock(off.text)) << on.text;
 }
 
-#ifdef USE_READCON
 namespace {
 
 double oracleEnergy(const Eigen::VectorXd& x)
@@ -2177,4 +2174,3 @@ TEST(GprdCliTest, NonFiniteGpStateRowIsRefused)
     EXPECT_FALSE(dimer_seed.seeded);
 }
 #endif  // USE_CAPNP
-#endif  // USE_READCON

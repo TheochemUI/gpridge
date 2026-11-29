@@ -14,11 +14,8 @@
 #include <string>
 
 #include "gpr/capi/gpr_optim_c.h"
-
-#ifdef USE_READCON
 #include "managers/io/ReadConLoader.h"
 #include "readcon-core.h"
-#endif
 
 extern "C" void gpr_fuzz_regression_zero_force(long, const double*, const int*,
                                                double* forces, double* energy,
@@ -458,7 +455,6 @@ TEST(CapiFuzzRegression, GpNebRejectsExtremeCoordinateCounts)
     gpr_atoms_destroy(atoms);
 }
 
-#ifdef USE_READCON
 TEST(CapiFuzzRegression, ReadConRejectsNullAtomPointer)
 {
     readcon::CFrame frame{};
@@ -520,4 +516,3 @@ TEST(CapiFuzzRegression, ReadConRejectsOutOfRangeAtomFields)
                      frame, atoms, positions, parameters),
                  std::invalid_argument);
 }
-#endif
