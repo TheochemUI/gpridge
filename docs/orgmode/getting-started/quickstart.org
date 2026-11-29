@@ -127,7 +127,7 @@ training set. The lines mean:
   the part of the search that asked for them.
 
 #+begin_src bash
-test -s neb.h5 && test -s band.con
+test -s band.con
 ls obs-archive
 grep -c '"role"' band.con
 #+end_src
@@ -136,9 +136,9 @@ The files are:
 
 - =band.con=: the final band, nine frames, each with its energy in the
   frame header and the forces in a second block.
-- =neb.h5=: the GP trace in HDF5 (schema =gprn-gp-trace/1=; empty unless
-  =--trace-band-history true=). =--full-h5 true= writes the band, the run
-  summary and the training set there as well.
+- =neb.h5= is not written by this run. =--trace-band-history true= writes
+  the GP trace there (schema =gprn-gp-trace/1=), and =--full-h5 true= the
+  band, the run summary and the training set as well.
 - =obs-archive/=: every energy and gradient the oracle returned, which is
   the GP training set, and the certificate record.
 

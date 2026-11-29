@@ -116,8 +116,8 @@ bld-gprn/gprn \
     --use-mmf false \
     --band-refinements 1 \
     --first-attempt-wall-seconds 180 \
-    --output baker01.h5
-test -s baker01.h5
+    --output baker01.h5 --write-con baker01.con
+test -s baker01.con
 #+end_src
 
 The options do the following. Defaults are those of =gprn --help=.

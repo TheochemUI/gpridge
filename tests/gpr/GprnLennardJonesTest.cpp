@@ -279,9 +279,9 @@ std::vector<double> readDoubles(hid_t file, const char* name)
 
 }  // namespace
 
-// The run summary rides on the first frame of --write-con. By default the
-// HDF5 output holds only the GP trace; --full-h5 writes the whole band in
-// the shared neb-band/1 layout.
+// The run summary rides on the first frame of --write-con. The HDF5 output
+// is written only for --trace-band-history (the GP trace) or --full-h5 (the
+// whole band in the shared neb-band/1 layout).
 TEST(GprnLennardJones, BandSummaryInConAndHdf5Layouts)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -314,8 +314,16 @@ TEST(GprnLennardJones, BandSummaryInConAndHdf5Layouts)
         first_frame, std::regex("\"schema\":\\s*\"gprn-neb-summary/1\"")));
 
 #ifdef WITH_HDF5
+    // Neither the trace nor the full band was asked for: no HDF5 file.
+    EXPECT_FALSE(std::filesystem::exists(run.dir / "band.h5")) << run.output;
+    EXPECT_NE(run.output.find("No HDF5 output:"), std::string::npos);
+
+    const auto traced = runGprn(
+        "summary-trace", conText(reactant, "39.948", "Ar"),
+        conText(product, "39.948", "Ar"), argv + " --trace-band-history true");
+    ASSERT_EQ(traced.status, 0) << traced.output;
     {
-        const auto path = (run.dir / "band.h5").string();
+        const auto path = (traced.dir / "band.h5").string();
         const hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
         ASSERT_GE(file, 0);
         EXPECT_EQ(rootSchema(file), "gprn-gp-trace/1");
@@ -323,9 +331,14 @@ TEST(GprnLennardJones, BandSummaryInConAndHdf5Layouts)
         EXPECT_EQ(H5Lexists(file, "training", H5P_DEFAULT), 0);
         EXPECT_EQ(H5Lexists(file, "path", H5P_DEFAULT), 0);
         EXPECT_EQ(H5Lexists(file, "summary", H5P_DEFAULT), 0);
-        EXPECT_GT(H5Lexists(file, "trace", H5P_DEFAULT), 0);
+        const auto records = readDoubles(file, "/trace/n_records");
+        ASSERT_EQ(records.size(), 1u);
+        EXPECT_GT(records[0], 0.0);
         H5Fclose(file);
     }
+    // Recording the trace queries the posterior without moving the band.
+    EXPECT_EQ(traced.band_bytes, run.band_bytes);
+    EXPECT_EQ(traced.oracle_calls, run.oracle_calls);
 
     const auto full =
         runGprn("summary-full", conText(reactant, "39.948", "Ar"),
