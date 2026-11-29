@@ -4139,7 +4139,6 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     dimer.bindRgminTranslation(rgmin_trans_.get());
-    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
     gpr::Coord G01_loc;
     bool is_convergence_rached = false;
@@ -4171,7 +4170,6 @@ bool AtomicDimer::isApproximateRotationalConvergenceReached(
 
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     dimer.bindRgminTranslation(rgmin_trans_.get());
-    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord F_rot;
     dimer.rotateForce(approx_obs.G, orient, F_rot);
     const double omega =
@@ -4187,7 +4185,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
 {
     dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     dimer.bindRgminTranslation(rgmin_trans_.get());
-    dimer.setUseRgminTranslation(use_rgmin_translation_);
     // UA-Dimer: hand the rotation the surrogate's per-degree-of-freedom force
     // variance at THIS geometry, so it removes the axial component in the
     // Sigma^{-1} metric. Probed fresh rather than reusing the gate's scratch:
@@ -4271,7 +4268,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
                      stop_criteria, false, all_obs, gpr_model, rot_info, orient,
                      curv_dummy, observed);
-        endpoint_is_measured = dimer.usesRgminRotation();
+        endpoint_is_measured = true;
     }
 
     if (observed.R.size() != 0) {
@@ -4388,7 +4385,6 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     dimer.setProjectRotations(
         !gpr::geometry::cellIsMicLattice(atoms_config.cell));
     dimer.bindRgminTranslation(rgmin_trans_.get());
-    dimer.setUseRgminTranslation(use_rgmin_translation_);
     gpr::Coord G01_approx_negative;
 
     gpr::field::appendRow(G01_approx_negative, approx_obs.G, 0);
@@ -6013,8 +6009,6 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
         index_one_clamped_modes_.clear();
     }
 
-    rot_info.deltaOrient.resize(0, 0);
-    rot_info.deltaF.resize(0, 0);
 
     bool hssvd_mode_ready = false;
     gpr::Coord hssvd_orient;

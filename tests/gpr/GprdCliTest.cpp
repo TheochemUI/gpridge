@@ -728,14 +728,28 @@ TEST(GprdCliTest, ClassicProfilesRetainAnExplicitMapOptimizer)
     }
 }
 
-TEST(GprdCliTest, LinkedDimerUsesAuthoritativeTranslationByDefault)
+TEST(GprdCliTest, RemovedInTreeTranslationIsAnError)
 {
-    const CliArgs cli;
-    const atmd::AtomicDimer atomic;
-    const dimer::Dimer rotation(0.01, true);
-    EXPECT_TRUE(cli.dimer_rgmin_translation);
-    EXPECT_TRUE(atomic.usesRgminTranslation());
-    EXPECT_TRUE(rotation.usesRgminTranslation());
+    std::array<char*, 5> accepted = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--dimer-rgmin-translation"),
+        const_cast<char*>("true"),
+    };
+    EXPECT_NO_THROW(parseCli(accepted.size(), accepted.data()));
+    std::array<char*, 5> removed = {
+        const_cast<char*>("gprd"), const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--dimer-rgmin-translation"),
+        const_cast<char*>("false"),
+    };
+    try {
+        parseCli(removed.size(), removed.data());
+        FAIL() << "--dimer-rgmin-translation false was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("removed"), std::string::npos)
+            << error.what();
+    }
 }
 
 TEST(GprdCliTest, ClassicProfilesRetainAnExplicitRgminOptimizer)

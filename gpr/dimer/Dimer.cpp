@@ -21,7 +21,6 @@
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
 #include "../ml/PhaseTimers.h"
-#include "../optimization/LBFGS.h"
 #include "SphereRotation.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
 
@@ -154,63 +153,44 @@ void Dimer::translateDimerForNegCurv(
 void Dimer::translateWithForce(const gpr::Coord& positions,
                                const gpr::Coord& F_trans,
                                const gpr::TransitionParameters& param_trans,
-                               gpr::LBFGSInfo& transinfo, gpr::Coord& R)
+                               [[maybe_unused]] gpr::LBFGSInfo& transinfo,
+                               gpr::Coord& R)
 {
     R = positions;
-    const gpr::Index_t m = transinfo.deltaOrient.cols();
-    gpr::optim::LBFGS lbfgs;
-    Eigen::VectorXd r_raw;
-    bool have_step = false;
-    if (use_rgmin_translation_ && rgmin_trans_ != nullptr) {
-        // Persistent session on AtomicDimer, one gradient per outer.
-        // empty_scale 0.01 is the in-tree two-loop H0. A full -g first
-        // step (rgmin empty memory) overshoots max_step_length every
-        // outer and the search cycles for hundreds of phases.
-        const Eigen::Index n = F_trans.size();
-        Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);
-        const Eigen::VectorXd x_before = x;
-        const Eigen::VectorXd g =
-            -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
-        if (rgmin_trans_->step(x, g, param_trans.max_step_length, 0.01)) {
-            r_raw = x_before - x;
-            have_step = true;
-        }
-    }
-    if (!have_step) {
-        if (m > 0) {
-            gpr::field::appendRows(
-                transinfo.deltaF, gpr::FieldMatrixd(F_trans - transinfo.F_old));
-        }
-        lbfgs.execute(F_trans, transinfo, r_raw);
-    }
-    Eigen::VectorXd r_final;
+    // The owner's persistent session keeps the curvature pairs across outer
+    // iterations, one gradient per outer. Without one the step is rgmin's
+    // empty-memory step. empty_scale 0.01 bounds that first step: a full -g
+    // overshoots max_step_length every outer and the search cycles for
+    // hundreds of phases.
+    gpr::optim::RgminStep transient;
+    gpr::optim::RgminStep& session =
+        rgmin_trans_ != nullptr ? *rgmin_trans_ : transient;
+    const Eigen::Index n = F_trans.size();
+    Eigen::VectorXd x = Eigen::Map<const Eigen::VectorXd>(R.data(), n);
+    const Eigen::VectorXd x_before = x;
+    const Eigen::VectorXd g =
+        -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
+    // A refusal after a pushed pair forgets the whole session, so the
+    // retry is the empty-memory step from the same point. A second refusal
+    // is a zero or unusable force, and the dimer stays where it is.
+    if (!session.step(x, g, param_trans.max_step_length, 0.01) &&
+        !session.step(x, g, param_trans.max_step_length, 0.01))
+        return;
+    Eigen::VectorXd r_final = x_before - x;
 
-    if (this->is_subsystem) {
-        r_final = r_raw;
-    } else {
-        // Always project rigid rotation/translation out of the GPR step:
-        // a raw-step fallback feeds torqued s/y pairs into the L-BFGS
-        // memory, and nothing catches steps under max_step_length
-        // (updateLBFGSInfoStructTrans only rescales overlong steps).
-        r_final = r_raw;
+    if (!this->is_subsystem) {
+        // Rigid rotation/translation comes off the step: a torqued step
+        // feeds the session's next curvature pair with rigid motion.
         const Eigen::MatrixXd basis = rigid_motion_basis(R, project_rotations_);
         r_final -= basis * (basis.transpose() * r_final);
-    }
-
-    // The session keeps its own curvature pairs. Feeding its step to
-    // the in-tree memory as well drives the overlong-step branch, which
-    // rescales the step a second time and clears the history it just
-    // recorded.
-    if (!have_step) {
-        updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
     }
     Eigen::Map<Eigen::VectorXd>(R.data(), R.size()) -= r_final;
 }
 
 void Dimer::translateDimerForPosCurv(
     const gpr::Coord& orient, const gpr::Coord& F,
-    const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
-    gpr::Coord& R)
+    const gpr::TransitionParameters& param_trans,
+    [[maybe_unused]] gpr::LBFGSInfo& transinfo, gpr::Coord& R)
 {
     gpr::Coord F_trans;
     gpr::Coord orient_search;
@@ -222,9 +202,6 @@ void Dimer::translateDimerForPosCurv(
     F_trans *= -1.;
     const double f_norm = F_trans.norm();
     if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
-    transinfo.F_old.setZero();
-    transinfo.deltaOrient.resize(0, 0);
-    transinfo.deltaF.resize(0, 0);
     if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
     orient_search = F_trans / f_norm;
     R = R + orient_search * param_trans.step_length;
@@ -398,214 +375,57 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
 
 Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const double T_anglerot, const bool estim_Curv,
+    [[maybe_unused]] const double T_anglerot, const bool estim_Curv,
     const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
-    if (use_rgmin_rotation_) {
-        if (R.cols() > 2) {
-            if (R.rows() != 1 || orient.rows() != 1 ||
-                orient.cols() != R.cols() || G01.rows() < 2 ||
-                G01.cols() != R.cols() || !R.allFinite() || !G01.allFinite() ||
-                !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
-                return RotationStepResult::EvaluationFailed;
-            Eigen::MatrixXd physical = rotation_basis_;
-            if (physical.rows() == 0)
-                physical = Eigen::MatrixXd::Identity(R.cols(), R.cols());
-            if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique()) {
-                // The measured Rayleigh-Ritz initializer resolves a two-mode
-                // quadratic directly. The sphere session retains curvature
-                // across all subsequent tangent directions.
-                gpr::Observation seed_endpoint;
-                const auto initialize = [&](gpr::Observation& endpoint) {
-                    if (!image1_evaluator(endpoint)) return false;
-                    if (seed_endpoint.R.size() == 0) seed_endpoint = endpoint;
-                    return true;
-                };
-                const auto result =
-                    rotateWithRgminDimer(R, orient, G01, estim_Curv, initialize,
-                                         orient_new, Curv, image1);
-                if (result == RotationStepResult::EvaluationFailed)
-                    return result;
-                rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
-                if (!rotinfo.sphere_rotation->start(
-                        R, G01.row(0).transpose(), dimer_sep, physical,
-                        std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                        image1, &seed_endpoint))
-                    return RotationStepResult::EvaluationFailed;
-                return result;
-            }
-            if (!rotinfo.sphere_rotation->step(
-                    R, orient, G01.row(0).transpose(), dimer_sep, physical,
-                    std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                    image1_evaluator, rotation_observation_, orient_new,
-                    image1))
-                return RotationStepResult::EvaluationFailed;
-            Curv = estim_Curv
-                       ? (image1.G.row(0) - G01.row(0)).dot(orient_new.row(0)) /
-                             dimer_sep
-                       : 0.0;
-            return RotationStepResult::Updated;
-        }
-        // A two-coordinate problem has only one tangent direction.
-        return rotateWithRgminDimer(R, orient, G01, estim_Curv,
-                                    image1_evaluator, orient_new, Curv, image1);
-    }
-    gpr::Index_t m = rotinfo.deltaOrient.rows();
-    gpr::Coord F_rot;
-    gpr::optim::LBFGS lbfgs;
-    Eigen::VectorXd r;
-
-    rotateForce(G01, orient, F_rot);
-
-    if (m > 0) {
-        gpr::field::appendRows(rotinfo.deltaF,
-                               gpr::FieldMatrixd(F_rot - rotinfo.F_old));
-    }
-
-    // L-BFGS supplies the rotation-plane direction for the modified Newton
-    // angle step.
-    lbfgs.execute(F_rot, rotinfo, r);
-
-    const RotationStepResult result =
-        optimizeRotationAngle(R, orient, G01, T_anglerot, estim_Curv, r, F_rot,
-                              image1_evaluator, orient_new, Curv, image1);
-
-    if (result != RotationStepResult::EvaluationFailed)
-        updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
-    return result;
-}
-
-void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
-                                     const gpr::Coord& orient,
-                                     const gpr::Coord& orient_new,
-                                     gpr::Coord& F_rot, gpr::LBFGSInfo& rotinfo)
-{
-    gpr::Index_t m = rotinfo.deltaOrient.rows();
-    gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgs_iter;
-
-    if (observation.R.size() == 0) {
-        rotinfo.deltaOrient.resize(0, 0);
-        rotinfo.deltaF.resize(0, 0);
-    } else {
-        gpr::field::appendRows(rotinfo.deltaOrient,
-                               gpr::FieldMatrixd(orient_new - orient));
-        if (m >= num_lbfgsiter_rot) {
-            gpr::field::deleteRow(rotinfo.deltaOrient, 0);
-            gpr::field::deleteRow(rotinfo.deltaF, 0);
-        }
-    }
-
-    rotinfo.F_old = F_rot;
-}
-
-void Dimer::updateLBFGSInfoStructTrans(
-    const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
-    Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo)
-{
-    gpr::Index_t m = transinfo.deltaOrient.rows();
-    double steplength = r.norm();
-
-    if (steplength > param_trans.max_step_length) {
-        r = r * param_trans.max_step_length / steplength;
-        transinfo.F_old.setZero();
-        transinfo.deltaOrient.resize(0, 0);
-        transinfo.deltaF.resize(0, 0);
-        if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
-    } else {
-        Eigen::VectorXd tmp(F_trans.cols());
-        tmp = -r;
-        gpr::field::appendVector(transinfo.deltaOrient, tmp);
-        if (m >= transinfo.num_lbfgs_iter) {
-            gpr::field::deleteRow(transinfo.deltaOrient, 0);
-            gpr::field::deleteRow(transinfo.deltaF, 0);
-        }
-        transinfo.F_old = F_trans;
-    }
-}
-
-Dimer::RotationStepResult Dimer::optimizeRotationAngle(
-    const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const double T_anglerot, const bool estim_Curv, const Eigen::VectorXd& r,
-    const gpr::Coord& F_rot, const Image1Evaluator& image1_evaluator,
-    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
-{
-    gpr::Coord F_rot_oriented;
-    gpr::Coord orient_rot_new;
-    double F_0 = 0.;
-    double C_0 = 0.;
-    double omega_est = 0.;  // Estimated rotational angle
-
-    calculateOrientedRotationalForce(orient, r, F_rot, G01, F_rot_oriented);
-    gpr::io::LogManager log_man;
-
-    F_0 = F_rot_oriented.norm();
-    C_0 = calculateCurvature(G01, orient);
-
-    omega_est = estimateRotationalAngle(orient, G01, F_rot_oriented);
-
-    if (omega_est < T_anglerot) {
-        orient_new = orient;
-        orient_rot_new.setConstant(0.);
-        Curv = 0.;
-        image1.R.resize(0, 0);
-        image1.E.resize(0, 0);
-        image1.G.resize(0, 0);
-        log_man << "Dimer rotation converged (omega < T_anglerot); "
-                << "skipping image-1 update\n";
-        return RotationStepResult::Converged;
-    } else {
-        gpr::Coord orient_rot;
-        gpr::Coord orient_est;
-        gpr::Coord orient_rot_est;
-        gpr::Coord F_rot_est;
-        gpr::Coord tmp_G;
-        double a1;
-        double b1;
-        double omega;  // Rotational angle
-
-        orient_rot = F_rot_oriented / F_0;
-
-        // Estimate orientation and rotation direction
-        calculateOrientationVector(orient, orient_rot, omega_est, orient_est);
-        calculateRotationDirection(orient, orient_rot, omega_est,
-                                   orient_rot_est);
-
-        // New location of image 1
-        image1.R = R + orient_est * dimer_sep;
-
-        if (!image1_evaluator(image1) || image1.G.rows() != 1 ||
-            image1.G.cols() != G01.cols() || !image1.G.allFinite()) {
-            orient_new = orient;
-            orient_rot_new.setConstant(0.);
-            Curv = 0.;
-            image1.R.resize(0, 0);
-            image1.E.resize(0, 0);
-            image1.G.resize(0, 0);
+    if (R.cols() > 2) {
+        if (R.rows() != 1 || orient.rows() != 1 ||
+            orient.cols() != R.cols() || G01.rows() < 2 ||
+            G01.cols() != R.cols() || !R.allFinite() || !G01.allFinite() ||
+            !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
             return RotationStepResult::EvaluationFailed;
+        Eigen::MatrixXd physical = rotation_basis_;
+        if (physical.rows() == 0)
+            physical = Eigen::MatrixXd::Identity(R.cols(), R.cols());
+        if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique()) {
+            // The measured Rayleigh-Ritz initializer resolves a two-mode
+            // quadratic directly. The sphere session retains curvature
+            // across all subsequent tangent directions.
+            gpr::Observation seed_endpoint;
+            const auto initialize = [&](gpr::Observation& endpoint) {
+                if (!image1_evaluator(endpoint)) return false;
+                if (seed_endpoint.R.size() == 0) seed_endpoint = endpoint;
+                return true;
+            };
+            const auto result =
+                rotateWithRgminDimer(R, orient, G01, estim_Curv, initialize,
+                                     orient_new, Curv, image1);
+            if (result == RotationStepResult::EvaluationFailed)
+                return result;
+            rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
+            if (!rotinfo.sphere_rotation->start(
+                    R, G01.row(0).transpose(), dimer_sep, physical,
+                    std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
+                    image1, &seed_endpoint))
+                return RotationStepResult::EvaluationFailed;
+            return result;
         }
-
-        tmp_G = G01;
-        for (gpr::Index_t j = 0; j < tmp_G.cols(); ++j)
-            tmp_G(1, j) = image1.G(0, j);
-
-        rotateForce(tmp_G, orient_est, F_rot_est);
-
-        omega = calculateRotationAngle(F_rot_est, orient_rot_est,
-                                       F_rot_oriented, omega_est, a1, b1);
-
-        // Calculate orientation and rotation direction
-        calculateOrientationVector(orient, orient_rot, omega, orient_new);
-        calculateRotationDirection(orient, orient_rot, omega, orient_rot_new);
-
-        // Calculate curvature energy along the new orientation
-        if (estim_Curv)
-            Curv = C_0 + a1 * (cos(2. * omega) - 1.) + b1 * sin(2. * omega);
-        else
-            Curv = 0.;
-
+        if (!rotinfo.sphere_rotation->step(
+                R, orient, G01.row(0).transpose(), dimer_sep, physical,
+                std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
+                image1_evaluator, rotation_observation_, orient_new,
+                image1))
+            return RotationStepResult::EvaluationFailed;
+        Curv = estim_Curv
+                   ? (image1.G.row(0) - G01.row(0)).dot(orient_new.row(0)) /
+                         dimer_sep
+                   : 0.0;
         return RotationStepResult::Updated;
     }
+    // A two-coordinate problem has only one tangent direction.
+    return rotateWithRgminDimer(R, orient, G01, estim_Curv,
+                                image1_evaluator, orient_new, Curv, image1);
 }
 
 void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
@@ -742,39 +562,6 @@ void Dimer::calculatePotential(const uint8_t potential,
     }
 }
 
-void Dimer::calculateOrientedRotationalForce(
-    const gpr::Coord& orient, const Eigen::VectorXd& r, const gpr::Coord& F_rot,
-    [[maybe_unused]] const gpr::Coord& G01, gpr::Coord& F_rot_oriented)
-{
-    Eigen::VectorXd orient_rot(r.rows());
-    double tmp = 0.;
-
-    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        tmp += *(orient.data() + n) * r(n);
-    }
-    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        orient_rot(n) = r(n) - tmp * *(orient.data() + n);
-    }
-
-    // A step parallel to the mode has no perpendicular direction. Dividing
-    // by that norm would make the oriented force non-finite.
-    const double perpendicular = orient_rot.norm();
-    F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
-    if (!(perpendicular > 0.0) || !std::isfinite(perpendicular)) {
-        F_rot_oriented.setZero();
-        return;
-    }
-    orient_rot /= perpendicular;
-
-    tmp = 0.;
-    for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {
-        tmp += *(F_rot.data() + n) * orient_rot(n);
-    }
-    for (gpr::Index_t n = 0; n < F_rot_oriented.size(); ++n) {
-        *(F_rot_oriented.data() + n) = tmp * orient_rot[n];
-    }
-}
-
 double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
                                       const gpr::Coord& G01,
                                       const gpr::Coord& F_rot_oriented)
@@ -783,45 +570,6 @@ double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
     double C_0 = calculateCurvature(G01, orient);
 
     return 0.5 * atan(0.5 * F_0 / fabs(C_0));
-}
-
-double Dimer::calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
-                                     const gpr::Coord& orient_rot_omega_est,
-                                     const gpr::Coord& F_rot_oriented,
-                                     const double omega_est, double& a1,
-                                     double& b1)
-{
-    double F_0 = F_rot_oriented.norm();
-    double F_omega_est;
-    double omega = 0.;
-
-    F_omega_est = gpr::field::flatDot(F_rot_omega_est, orient_rot_omega_est);
-
-    a1 = (F_omega_est - F_0 * cos(2. * omega_est)) / (2. * sin(2. * omega_est));
-    b1 = -0.5 * F_0;
-    omega = 0.5 * atan(b1 / a1);
-
-    if (omega < 0.) omega = M_PI_2 + omega;
-
-    return omega;
-}
-
-void Dimer::calculateOrientationVector(const gpr::Coord& orient,
-                                       const gpr::Coord orient_rot,
-                                       const double omega,
-                                       gpr::Coord& orient_new)
-{
-    orient_new = orient * cos(omega) + orient_rot * sin(omega);
-    orient_new /= orient_new.norm();
-}
-
-void Dimer::calculateRotationDirection(const gpr::Coord& orient,
-                                       const gpr::Coord orient_rot,
-                                       const double omega,
-                                       gpr::Coord& orient_rot_new)
-{
-    orient_rot_new = orient_rot * cos(omega) - orient * sin(omega);
-    orient_rot_new /= orient_rot_new.norm();
 }
 
 } /* namespace dimer */

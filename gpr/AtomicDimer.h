@@ -2078,7 +2078,6 @@ private:
     /// one (DOI 10.48550/arxiv.2605.24401). Costs one extra variance probe
     /// per rotation, so it is off unless asked for.
     bool uncertainty_aware_rotation_ = false;
-    bool use_rgmin_translation_ = true;
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
     std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
@@ -2535,16 +2534,6 @@ public:
         return kappa_dimer_beta_;
     }
 
-    /// Take the dimer translation step from a bounded rgmin session.
-    void setUseRgminTranslation(bool enabled) noexcept
-    {
-        use_rgmin_translation_ = enabled;
-        if (!enabled && rgmin_trans_) rgmin_trans_->forget();
-    }
-    [[nodiscard]] bool usesRgminTranslation() const noexcept
-    {
-        return use_rgmin_translation_;
-    }
     [[nodiscard]] const std::string& getHdf5TracePath() const noexcept
     {
         return hdf5_trace_path_;
