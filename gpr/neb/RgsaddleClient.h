@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "rgsaddle_c_abi.h"
 
@@ -247,6 +248,13 @@ struct GprRgsaddleUser {
 
 rgsaddle_status_t gprRgsaddleSurface(void* user,
                                      rgsaddle_surface_request_t* req);
+
+/// @brief Absolute librgsaddle paths the Bofill search would dlopen.
+/// `loaded_image` is a dladdr name and `executable` is the process image.
+/// Either may be relative. A directory that cannot be made absolute is
+/// omitted, and a relative path is not tried.
+std::vector<std::string> bofillOriginCandidates(const std::string& loaded_image,
+                                                const std::string& executable);
 
 }  // namespace neb
 }  // namespace gpr
