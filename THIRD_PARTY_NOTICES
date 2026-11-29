@@ -34,6 +34,23 @@ Copyright: Copyright 2020 Braille Institute of America, Inc.
 License: SIL Open Font License 1.1.  The complete license text is in
 paper/jcim/fonts/OFL.txt.
 
+IterativeRotationsAssignments (IRA)
+-----------------------------------
+
+Wrap: subprojects/ira.wrap (downloaded at configure time, not copied into
+this tree; linked into the gprn driver as its endpoint matcher when
+-Dwith_ira is on)
+Source: https://github.com/mammasmias/IterativeRotationsAssignments, through
+the fork https://github.com/HaoZeke/IterativeRotationsAssignments at revision
+4bfee92d9cb3e5fced982549646cd2d2a04dac97
+Copyright: Copyright (c) 2021, MAMMASMIAS Consortium
+License: Apache-2.0 OR GPL-3.0-or-later.  The upstream LICENSE.txt lets the
+code be used, at the user's choice, under the GNU General Public License
+version 3.0 or later or the Apache License 2.0, and ships both texts as
+LICENSE_gpl-3.0.txt and LICENSE_Apache_v2.txt.  A binary that links IRA and
+is distributed under the Apache-2.0 option must carry that licence's notice
+requirements.
+
 eOn relaxation-engine ABI
 -------------------------
 
