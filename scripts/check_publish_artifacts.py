@@ -51,8 +51,8 @@ def check_artifacts(reference: str, paths: list[Path]) -> str:
         metadata = distribution_metadata(path)
         names = metadata.get_all("Name", [])
         versions = metadata.get_all("Version", [])
-        if len(names) != 1 or re.sub(r"[-_.]+", "-", names[0]).lower() != "gpr-optim":
-            raise ValueError(f"{path.name}: expected the gpr_optim distribution")
+        if len(names) != 1 or re.sub(r"[-_.]+", "-", names[0]).lower() != "gpridge":
+            raise ValueError(f"{path.name}: expected the gpridge distribution")
         if versions != [version]:
             raise ValueError(f"{path.name}: versions {versions!r} disagree with tag {version}")
     return version

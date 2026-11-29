@@ -30,7 +30,7 @@ from gpr_optim import engine as engine_module
 
 def _installed_gpr_optim():
     try:
-        importlib.metadata.version("gpr_optim")
+        importlib.metadata.version("gpridge")
     except importlib.metadata.PackageNotFoundError:
         return False
     return True
@@ -86,7 +86,7 @@ def test_core_imports_and_versions_agree():
     _require_installed_gpr_optim()
     assert gpr_optim._core_import_error is None
     assert gpr_optim.__version__ == core.__version__
-    assert gpr_optim.__version__ == importlib.metadata.version("gpr_optim")
+    assert gpr_optim.__version__ == importlib.metadata.version("gpridge")
 
 
 def test_engine_library_loads():

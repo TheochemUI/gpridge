@@ -390,7 +390,7 @@ def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
         ],
         check=True,
     )
-    wheel = next(wheel_dir.glob("gpr_optim-*.whl"))
+    wheel = next(wheel_dir.glob("gpridge-*.whl"))
     site = tmp_path / "site"
     subprocess.run(
         [

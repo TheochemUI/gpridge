@@ -61,7 +61,7 @@ def _must_not_build():
 
 
 def test_a_supplied_wheel_is_used_without_building(tmp_path):
-    wheel = tmp_path / "gpr_optim-1-py3-none-any.whl"
+    wheel = tmp_path / "gpridge-1-py3-none-any.whl"
     wheel.write_bytes(b"")
     assert _resolve_wheel({WHEEL_ENV: str(tmp_path)}, _must_not_build) == wheel
     assert _resolve_wheel({WHEEL_ENV: str(wheel)}, _must_not_build) == wheel
@@ -102,29 +102,29 @@ def _synthetic_wheel(path, extra_members=(), requires_dist=None):
     version = project_version()
     lines = [
         "Metadata-Version: 2.1",
-        "Name: gpr_optim",
+        "Name: gpridge",
         f"Version: {version}",
         f"Summary: {project['description']}",
         f"Requires-Python: {project['requires-python']}",
         *(f"Requires-Dist: {requirement}" for requirement in requires_dist),
     ]
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(f"gpr_optim-{version}.dist-info/METADATA", "\n".join(lines))
+        archive.writestr(f"gpridge-{version}.dist-info/METADATA", "\n".join(lines))
         for member in extra_members:
-            archive.writestr(member, "Name: gpr_optim\n")
+            archive.writestr(member, "Name: gpridge\n")
     return path
 
 
 def test_the_metadata_check_accepts_a_single_matching_record(tmp_path):
     wheel = _synthetic_wheel(
-        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl"
+        tmp_path / f"gpridge-{project_version()}-py3-none-any.whl"
     )
     wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
 
 
 def test_the_metadata_check_rejects_a_second_record(tmp_path):
     wheel = _synthetic_wheel(
-        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl",
+        tmp_path / f"gpridge-{project_version()}-py3-none-any.whl",
         extra_members=("gpr_optim/METADATA",),
     )
     with pytest.raises(AssertionError):
@@ -168,7 +168,7 @@ _REQUIRES_DIST_MISMATCHES = {
 def test_the_metadata_check_rejects_requirements_that_differ(tmp_path, mismatch):
     requires_dist = _REQUIRES_DIST_MISMATCHES[mismatch](_declared_requires_dist())
     wheel = _synthetic_wheel(
-        tmp_path / f"gpr_optim-{project_version()}-py3-none-any.whl",
+        tmp_path / f"gpridge-{project_version()}-py3-none-any.whl",
         requires_dist=requires_dist,
     )
     with pytest.raises(AssertionError):

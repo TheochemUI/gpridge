@@ -15,7 +15,7 @@ from __future__ import annotations
 import importlib
 from importlib import metadata
 
-DISTRIBUTION = "gpr_optim"
+DISTRIBUTION = "gpridge"
 UNKNOWN = "0+unknown"
 
 
