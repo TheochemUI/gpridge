@@ -6105,8 +6105,8 @@ TEST(GPNEBTest, BandStopsWhenTheCandidateTrueForceIsUnderTolerance)
         return gradient;
     };
     std::vector<Eigen::VectorXd> calls;
-    auto oracle = [&](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         calls.push_back(x);
         const double z = x(3) - 3.5;
         return {-0.5 * z * z, gradient_at(x)};
@@ -6160,8 +6160,8 @@ TEST(GPNEBTest, BandStopsWhenTheCandidateTrueForceIsUnderTolerance)
     const int image = result.max_energy_image;
     ASSERT_GT(image, 0);
     ASSERT_LT(image, result.path->numImages() - 1);
-    EXPECT_TRUE(result.path->image(image).positions.isApprox(calls[under],
-                                                             1e-8));
+    EXPECT_TRUE(
+        result.path->image(image).positions.isApprox(calls[under], 1e-8));
     EXPECT_LT(result.path->saddleForce(image), tolerance);
 }
 
