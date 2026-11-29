@@ -55,13 +55,68 @@ and conditions the GP on the residual \(y - H \hat\beta\). The prediction is
    \qquad R = \phi(x_*) - H^\top K_y^{-1} k_*. \]
 
 The last term carries the uncertainty of \(\hat\beta\) into the variance.
-It grows away from the design, where the trend is an extrapolation. These
-are the universal kriging formulas: Rasmussen and Williams (2006), section
-2.7, equations (2.41) and (2.42) with the prior precision of \(\beta\) set
-to zero. =meanCoefficients()= returns \(\hat\beta\) and
+It grows away from the design, where the trend is an extrapolation. The
+kriging literature calls this form universal kriging. It is Rasmussen and
+Williams (2006), section 2.7, equations (2.41) and (2.42), with the prior
+precision of \(\beta\) set to zero. =meanCoefficients()= returns \(\hat\beta\) and
 =meanCoefficientCovariance()= returns \(A^{-1}\). =setUsePriorMean(true)= is
 the basis \(\phi(x) = 1\), a fitted constant.
 
-=fit= returns false when \(A\) is not positive definite, for example with
-more basis functions than rows or with two functions that agree on every
-row.
+=fit= reports failure when \(A\) is not positive definite, for example
+with more basis functions than rows or with two functions that agree on
+every row.
+
+* Hyperparameters from the marginal likelihood
+
+=ScalarSurrogate= (=gpr/bo/ScalarSurrogate.h=) fixes the kernel family, so
+its parameters are run-time values. The kernel is a radial shape
+(=RadialKind=: squared exponential, Matern 3/2 or Matern 5/2) of the
+distance \(r^2 = \sum_d (x_d - x'_d)^2 / \ell_d^2\). Each coordinate has
+its own length scale \(\ell_d\), and the signal variance is
+\(\sigma^2 = k(x, x)\). Its hyperparameters are
+\(\theta = (\log \ell_1, \ldots, \log \ell_D, \log \sigma^2)\), and
+\(\log \sigma_n^2\) as well when the rows carry no variance of their own.
+A variance supplied per row is data and is not fitted.
+
+=optimizeHyperparameters= maximizes the log marginal likelihood
+
+\[ \log p(y \mid X, \theta) = -\tfrac12 y^\top K_y^{-1} y
+   - \tfrac12 \log |K_y| - \tfrac n2 \log 2\pi \]
+
+with the gradient
+
+\[ \frac{\partial}{\partial \theta_j} \log p(y \mid X, \theta)
+   = \tfrac12 \mathrm{tr}\!\left( (\alpha \alpha^\top - K_y^{-1})
+     \frac{\partial K_y}{\partial \theta_j} \right), \qquad
+   \alpha = K_y^{-1} y, \]
+
+Rasmussen and Williams (2006), equations (5.8) and (5.9). With a mean basis
+of \(p\) functions the coefficients are integrated out under the vague
+prior, equation (2.45):
+
+\[ \log p(y \mid X, \theta) = -\tfrac12 y^\top P y - \tfrac12 \log |K_y|
+   - \tfrac12 \log |A| - \tfrac{n - p}{2} \log 2\pi, \qquad
+   P = K_y^{-1} - K_y^{-1} H A^{-1} H^\top K_y^{-1}, \]
+
+and the gradient keeps its form with \(\alpha = P y\) and \(P\) in place of
+\(K_y^{-1}\). =scalarLogMarginalLikelihood= evaluates the value and the
+gradient. A test compares that gradient with central differences for the
+three shapes: =ScalarLogMarginalLikelihood.GradientMatchesCentralDifferences=.
+
+=fitScalarHyperparameters= runs the limited-memory BFGS solver of rgmin on
+\(\theta\), the solver the Bayesian quadrature fit uses. It starts eight
+times by default: once from the caller's hyperparameters, then from points
+drawn with equal density in \(\theta\) inside a box. It returns the start
+with the largest likelihood. The default box
+comes from the data. A length scale lies between 0.02 and 20 times the
+range of its column. The signal variance lies between \(10^{-4}\) and
+\(10^{3}\) times the sample variance of \(y\), and the noise variance
+between \(10^{-8}\) and 10 times it. =ScalarFitConfig= sets the number of
+starts, the iteration limit, the seed and the box.
+
+The likelihood has more than one maximum on small designs: a short length
+scale with little noise and a long length scale with much noise can both
+explain the same rows. The starts reduce that risk and do not remove it.
+The tests draw 240 rows from the prior and recover each length scale
+within a factor 1.4, the signal variance within a factor 2 and the noise
+variance within a factor 1.6.
