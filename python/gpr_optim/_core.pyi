@@ -323,12 +323,26 @@ class BayesianQuadrature:
         ...
 
 class FESConfig:
+    """Free-energy surrogate configuration (`gpr_fes_config_t`, ABI 1.23).
+
+    `kernel` is the kernel family; only the squared exponential is supported.
+    `ard` is 1 for one length scale per coordinate and 0 for one shared scale.
+    """
     struct_size: int
     kernel: BQKernel
     ard: int
     def __init__(self) -> None: ...
 
 class FESRateConfig:
+    """Posterior-sampled Kramers rate configuration (`gpr_fes_rate_config_t`).
+
+    `posterior_samples` is the number of joint posterior draws (at least 2).
+    `seed` seeds the reproducible normal stream. `beta` is the inverse
+    temperature in the inverse units of F and must be positive.
+    `credible_mass` is the probability inside the equal-tailed intervals.
+    `saddle_tolerance` stops the search when the scaled gradient of the
+    posterior mean is at most that fraction of the signal standard deviation.
+    """
     struct_size: int
     posterior_samples: int
     seed: int
@@ -338,6 +352,14 @@ class FESRateConfig:
     def __init__(self) -> None: ...
 
 class FESRateReport:
+    """Summary of the accepted posterior rate draws (`gpr_fes_rate_report_t`).
+
+    Means, sample standard deviations and equal-tailed intervals cover the
+    barrier, the prefactor and the rate. `samples_accepted` counts draws with
+    a positive barrier, a positive-definite reactant Hessian and a saddle
+    Hessian of index one. `saddle_gradient_norm` is the scaled gradient of
+    the posterior mean at the saddle.
+    """
     struct_size: int
     barrier_mean: float
     barrier_std: float
@@ -354,9 +376,23 @@ class FESRateReport:
     saddle_gradient_norm: float
 
 def fes_noise_from_weights(weights: NDArray[np.float64], reference_variance: float,
-                           min_relative_weight: float) -> NDArray[np.float64]: ...
+                           min_relative_weight: float) -> NDArray[np.float64]:
+    """Noise variances inversely proportional to relative sample weights.
+
+    Each variance is reference_variance times max(w), divided by the larger
+    of that weight and min_relative_weight times max(w). Scaling every weight
+    by the same factor leaves the result unchanged.
+    """
+    ...
 
 class FreeEnergySurrogate:
+    """Gaussian process for a free energy F(s) on collective variables.
+
+    It observes F at points s, each with its own noise variance, and
+    optionally the gradient of F. The prior is a squared-exponential kernel
+    of the scaled distance around the mean of the observed F. F must be a
+    free energy, not a bias potential or an unreweighted biased histogram.
+    """
     def __init__(self, dimension: int, config: FESConfig = ..., *,
                  sigma2: float | None = None, jitter_sigma2: float | None = None,
                  magn_sigma2: float | None = None, max_iter: int | None = None,
@@ -364,19 +400,46 @@ class FreeEnergySurrogate:
                  report_level: int | None = None,
                  grad_noise_var: NDArray[np.float64] | None = None) -> None: ...
     @property
-    def dimension(self) -> int: ...
+    def dimension(self) -> int:
+        """Collective-variable dimension."""
+        ...
     @property
-    def n_observations(self) -> int: ...
+    def n_observations(self) -> int:
+        """Number of training points, or 0 before training."""
+        ...
     def train(self, s: NDArray[np.float64], F: NDArray[np.float64],
               F_noise_var: NDArray[np.float64] | None = None,
               grad_F: NDArray[np.float64] | None = None,
               grad_noise_var: NDArray[np.float64] | None = None,
-              grad_present: NDArray[np.uint8] | None = None) -> None: ...
+              grad_present: NDArray[np.uint8] | None = None) -> None:
+        """Replace the training data and fit the hyperparameters.
+
+        ``s`` is one row per point and ``F`` the free energies.
+        ``F_noise_var`` is omitted for zero noise. ``grad_F``,
+        ``grad_noise_var`` and ``grad_present`` are all omitted or all given;
+        a ``grad_present`` entry is 1 where that row's gradient is observed.
+        A failed train keeps the previous posterior.
+        """
+        ...
     def predict(self, s: NDArray[np.float64], with_gradient: bool = False,
-                with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]: ...
+                with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]:
+        """Posterior mean of F at each query.
+
+        The gradient of the mean and the latent variance of F (no observation
+        noise) are included when requested, and are None otherwise.
+        """
+        ...
     def rate_path(self, path: NDArray[np.float64], reactant_index: int,
                   product_index: int, diffusion: NDArray[np.float64],
-                  config: FESRateConfig) -> FESRateReport: ...
+                  config: FESRateConfig) -> FESRateReport:
+        """Overdamped Kramers-Langer rate from reactant_index to product_index.
+
+        The saddle is the index-one stationary point of the posterior mean of
+        F on the path. Uncertainty comes from joint posterior draws of F and
+        its Hessian at the reactant and the saddle. ``diffusion`` is the
+        positive diagonal of the diffusion tensor.
+        """
+        ...
 
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
