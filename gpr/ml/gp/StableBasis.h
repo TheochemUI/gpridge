@@ -494,7 +494,7 @@ public:
     ///
     /// The value is prior_j - z_j^T diag(1/(S^2+sigma2)) z_j with
     /// z_j = Psi^T rhs_j, the contraction noisyRangeSelfQuadratic subtracts,
-    /// evaluated as the unresolved tail prior_j - |S^-1 z_j|^2 plus the
+    /// evaluated as the unresolved tail prior_j - norm(S^-1 z_j)^2 plus the
     /// noise-damped terms sigma2/(S^2+sigma2) (S^-1 z_j)^2 in ExactSum.
     /// signal_j is the variance of the diagonal that entered the sum and
     /// sets the roundoff allowance of linalg::requireStablePosteriorVariance.
