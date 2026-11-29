@@ -21,6 +21,7 @@
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "gpr/numerics/PortableMath.h"
 
@@ -44,6 +45,29 @@ public:
         }
     }
 
+    /**
+     * @brief Distance with unordered coordinates.
+     *
+     * A coordinate whose categorical entry is true holds a label. Two
+     * rows are then zero apart on that coordinate when the labels are
+     * equal and one length-scale unit apart otherwise, so the term is
+     * (a != b) / l^2. That is the squared Euclidean distance of a one-hot
+     * encoding up to a factor two in l^2, so a radial kernel of it stays
+     * positive definite. categorical has one entry per length scale.
+     */
+    ScaledEuclideanDistance(Eigen::VectorXd length_scales,
+                            std::vector<bool> categorical)
+        : ScaledEuclideanDistance(std::move(length_scales))
+    {
+        categorical_ = std::move(categorical);
+        if (!categorical_.empty() &&
+            static_cast<Eigen::Index>(categorical_.size()) !=
+                length_scales_.size()) {
+            throw std::invalid_argument(
+                "categorical flags do not match the length scales");
+        }
+    }
+
     /// One stored scale applies to every coordinate. Otherwise the count
     /// matches the vector.
     template <typename Left, typename Right>
@@ -62,10 +86,22 @@ public:
             const double scale = length_scales_.size() == 1
                                      ? length_scales_[0]
                                      : length_scales_[dim];
-            const double scaled = (left.coeff(dim) - right.coeff(dim)) / scale;
+            const double delta =
+                !categorical_.empty() &&
+                        categorical_[static_cast<std::size_t>(dim)]
+                    ? (left.coeff(dim) != right.coeff(dim) ? 1.0 : 0.0)
+                    : left.coeff(dim) - right.coeff(dim);
+            const double scaled = delta / scale;
             radius += scaled * scaled;
         }
         return radius;
+    }
+
+    /// @brief Unordered-coordinate flags. Empty: every coordinate is
+    /// ordered.
+    [[nodiscard]] const std::vector<bool>& categorical() const noexcept
+    {
+        return categorical_;
     }
 
     /// @brief The stored length scales: one, or one per coordinate.
@@ -76,6 +112,7 @@ public:
 
 private:
     Eigen::VectorXd length_scales_;
+    std::vector<bool> categorical_;
 };
 
 /// k(r^2) = variance * exp(-r^2 / 2). The value at zero is the variance.

@@ -235,6 +235,60 @@ TEST(ScalarLogMarginalLikelihood, GradientMatchesCentralDifferences)
     }
 }
 
+TEST(ScalarLogMarginalLikelihood, GradientCoversACategoricalAxis)
+{
+    // The second axis holds three labels. Its length scale enters through
+    // the indicator of unequal labels, not through their difference.
+    ScalarLikelihoodData data =
+        smallProblem(RadialKind::Matern52, false, false);
+    for (Eigen::Index i = 0; i < data.x.rows(); ++i) {
+        data.x(i, 1) = 0.5 * static_cast<double>(i % 3);
+    }
+    data.categorical = {false, true};
+    const ScalarHyperparameters hyper = smallHyperparameters();
+    Eigen::VectorXd gradient;
+    const double value =
+        gpr::bo::scalarLogMarginalLikelihood(data, hyper, &gradient);
+    ASSERT_TRUE(std::isfinite(value));
+    const double step = 1e-5;
+    for (Eigen::Index k = 0; k < gradient.size(); ++k) {
+        const double numeric = (gpr::bo::scalarLogMarginalLikelihood(
+                                    data, shifted(hyper, k, step)) -
+                                gpr::bo::scalarLogMarginalLikelihood(
+                                    data, shifted(hyper, k, -step))) /
+                               (2.0 * step);
+        EXPECT_NEAR(gradient[k], numeric,
+                    1e-6 * std::max(1.0, std::abs(numeric)))
+            << "parameter " << k;
+    }
+    // Relabelling the categories leaves the likelihood unchanged; an
+    // ordered axis would not.
+    ScalarLikelihoodData relabelled = data;
+    for (Eigen::Index i = 0; i < data.x.rows(); ++i) {
+        relabelled.x(i, 1) = 7.0 - 3.0 * data.x(i, 1) * data.x(i, 1);
+    }
+    EXPECT_NEAR(gpr::bo::scalarLogMarginalLikelihood(relabelled, hyper), value,
+                1e-12);
+    ScalarLikelihoodData ordered = relabelled;
+    ordered.categorical.clear();
+    EXPECT_GT(
+        std::abs(gpr::bo::scalarLogMarginalLikelihood(ordered, hyper) - value),
+        1e-3);
+    data.categorical = {true};
+    EXPECT_THROW(gpr::bo::scalarLogMarginalLikelihood(data, hyper),
+                 std::invalid_argument);
+
+    gpr::bo::ScalarSurrogate surrogate(2, RadialKind::Matern52);
+    surrogate.setCategorical({false, true});
+    EXPECT_EQ(surrogate.categorical().size(), 2U);
+    surrogate.setHyperparameters(hyper);
+    surrogate.setObservations(relabelled.x, relabelled.y);
+    ASSERT_TRUE(surrogate.fit());
+    ASSERT_DOUBLE_EQ(surrogate.process().effectiveNugget(), 0.0);
+    EXPECT_NEAR(surrogate.logMarginalLikelihood(), value, 1e-9);
+    EXPECT_THROW(surrogate.setCategorical({true}), std::invalid_argument);
+}
+
 TEST(ScalarLogMarginalLikelihood, RejectsInconsistentInputs)
 {
     ScalarLikelihoodData data =

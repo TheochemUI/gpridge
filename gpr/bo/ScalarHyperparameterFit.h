@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
@@ -50,6 +51,9 @@ struct ScalarLikelihoodData {
     /// Row i is phi(x_i)^T of the mean basis. Zero columns: zero mean.
     Eigen::MatrixXd basis;
     RadialKind radial = RadialKind::SquaredExponential;
+    /// One flag per axis: true for an axis of unordered labels, compared
+    /// as in ScaledEuclideanDistance. Empty: every axis is ordered.
+    std::vector<bool> categorical;
 };
 
 /// @brief Number of fitted parameters: the length scales, the signal
@@ -77,6 +81,11 @@ inline void requireLikelihoodInputs(const ScalarLikelihoodData& data,
     }
     if (hyper.length_scales.size() != data.x.cols()) {
         throw std::invalid_argument("length scales do not match the vector");
+    }
+    if (!data.categorical.empty() &&
+        static_cast<Eigen::Index>(data.categorical.size()) != data.x.cols()) {
+        throw std::invalid_argument(
+            "categorical flags do not match the length scales");
     }
     for (Eigen::Index dim = 0; dim < hyper.length_scales.size(); ++dim) {
         if (!(hyper.length_scales[dim] > 0.0) ||
@@ -124,11 +133,19 @@ inline double scalarLogMarginalLikelihood(const ScalarLikelihoodData& data,
     const double failed = -std::numeric_limits<double>::infinity();
     const RadialShape radial(data.radial, hyper.signal_variance);
 
+    // Separation of rows i and j on one axis, in length-scale units.
+    auto scaledDelta = [&](Eigen::Index i, Eigen::Index j, Eigen::Index dim) {
+        const double delta =
+            !data.categorical.empty() &&
+                    data.categorical[static_cast<std::size_t>(dim)]
+                ? (data.x(i, dim) != data.x(j, dim) ? 1.0 : 0.0)
+                : data.x(i, dim) - data.x(j, dim);
+        return delta / hyper.length_scales[dim];
+    };
     auto squaredDistance = [&](Eigen::Index i, Eigen::Index j) {
         double squared = 0.0;
         for (Eigen::Index dim = 0; dim < dimension; ++dim) {
-            const double scaled =
-                (data.x(i, dim) - data.x(j, dim)) / hyper.length_scales[dim];
+            const double scaled = scaledDelta(i, j, dim);
             squared += scaled * scaled;
         }
         return squared;
@@ -184,8 +201,7 @@ inline double scalarLogMarginalLikelihood(const ScalarLikelihoodData& data,
         for (Eigen::Index i = j + 1; i < n; ++i) {
             const double slope = radial.derivative(squaredDistance(i, j));
             for (Eigen::Index dim = 0; dim < dimension; ++dim) {
-                const double scaled = (data.x(i, dim) - data.x(j, dim)) /
-                                      hyper.length_scales[dim];
+                const double scaled = scaledDelta(i, j, dim);
                 // d r^2 / d log(l_dim) = -2 (delta_dim / l_dim)^2, and the
                 // pair (i, j) appears twice in the symmetric sum.
                 (*gradient)[dim] +=
