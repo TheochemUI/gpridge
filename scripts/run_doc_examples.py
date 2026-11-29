@@ -702,7 +702,13 @@ class Session:
             if self.pc_dir is None and self.build is not None:
                 env["GPR_OPTIM_LIBDIR"] = str(self.build)
                 env["GPR_OPTIM_INCLUDE"] = str(ROOT)
-            cmd = ["cargo", "build", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            cmd = [
+                "cargo",
+                "build",
+                "--quiet",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+            ]
             r = subprocess.run(
                 cmd,
                 cwd=self.workdir,
@@ -728,7 +734,11 @@ class Session:
             )
             return r.returncode == 0, r.stdout + r.stderr
         r = subprocess.run(
-            cmd, cwd=self.workdir, env=run_env, capture_output=True, text=True,
+            cmd,
+            cwd=self.workdir,
+            env=run_env,
+            capture_output=True,
+            text=True,
             timeout=900,
         )
         return r.returncode == 0, r.stdout + r.stderr

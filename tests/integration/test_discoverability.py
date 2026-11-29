@@ -204,9 +204,7 @@ class CodemetaAndJsonLdTest(unittest.TestCase):
         robots = (ROOT / "docs" / "source" / "_extra" / "robots.txt").read_text(
             encoding="utf-8"
         )
-        self.assertIn(
-            "Sitemap: https://gpridge.rgoswami.me/sitemap.xml", robots
-        )
+        self.assertIn("Sitemap: https://gpridge.rgoswami.me/sitemap.xml", robots)
 
         try:
             import yaml  # noqa: F401
