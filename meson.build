@@ -4080,11 +4080,9 @@ if get_option('do_install')
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
-            'AnalyticalPotentials.h',
             'GprMeanPotential.h',
             'OracleBatch.h',
             'PotentialWrapper.h',
-            'TersoffPotential.h',
             'gpr_engine_curvature.h',
             'rgpot_engine_c_abi.h',
         ],

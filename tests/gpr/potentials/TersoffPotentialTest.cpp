@@ -8,7 +8,7 @@
 #include <cmath>
 #include <vector>
 
-#include "gpr/potentials/TersoffPotential.h"
+#include "tests/support/TersoffPotential.h"
 
 namespace {
 
