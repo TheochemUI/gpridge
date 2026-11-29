@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpr_optim` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.25. A failed library call
+#' library. The exported wrappers cover C ABI 1.26. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -774,6 +774,224 @@ fes_predict <- function(fes, s, gradient = FALSE, variance = FALSE) {
         PACKAGE = "gpridge")
 }
 
+#' Scalar surrogate for a noisy oracle (ABI 1.26)
+#'
+#' A Gaussian process on a parameter vector with one scalar output. Point
+#' matrices are `n x dimension`, one row per point.
+#' @param dimension Number of coordinates.
+#' @param kernel `GPR_BQ_KERNEL_SE`, `GPR_BQ_KERNEL_MATERN32_ISOTROPIC` or
+#'   `GPR_BQ_KERNEL_MATERN52_ISOTROPIC` from `gpr_constants()`.
+#' @return A managed `gpr_sgp` handle.
+#' @export
+sgp_create <- function(dimension, kernel = 0L) {
+  ext <- .Call("gpridge_sgp_create", as.integer(dimension), as.integer(kernel),
+               PACKAGE = "gpridge")
+  attr(ext, "dimension") <- as.integer(dimension)
+  ext
+}
+
+#' Number of rows a scalar surrogate has observed
+#'
+#' Number of rows a scalar surrogate has observed.
+#' @param sgp A `gpr_sgp` handle.
+#' @return The number of observed rows.
+#' @export
+sgp_n_observations <- function(sgp) {
+  .Call("gpridge_sgp_n_observations", sgp, PACKAGE = "gpridge")
+}
+
+#' Select the kernel of a scalar surrogate
+#'
+#' Selects the radial shape. The surrogate needs a new `sgp_fit` before a
+#' prediction.
+#' @param sgp A `gpr_sgp` handle.
+#' @param kernel A kernel constant accepted by `sgp_create`.
+#' @return `sgp`, invisibly.
+#' @export
+sgp_set_kernel <- function(sgp, kernel) {
+  .Call("gpridge_sgp_set_kernel", sgp, as.integer(kernel), PACKAGE = "gpridge")
+  invisible(sgp)
+}
+
+#' Select the mean of a scalar surrogate
+#'
+#' Selects a zero, constant or affine mean. The coefficients are fitted by
+#' generalized least squares at each fit.
+#' @param sgp A `gpr_sgp` handle.
+#' @param basis `GPR_BQ_BASIS_NONE`, `GPR_BQ_BASIS_CONSTANT` or
+#'   `GPR_BQ_BASIS_AFFINE`.
+#' @return `sgp`, invisibly.
+#' @export
+sgp_set_mean_basis <- function(sgp, basis) {
+  .Call("gpridge_sgp_set_mean_basis", sgp, as.integer(basis),
+        PACKAGE = "gpridge")
+  invisible(sgp)
+}
+
+#' Set the hyperparameters of a scalar surrogate
+#'
+#' Sets the length scales, the signal variance and the shared noise variance.
+#' @param sgp A `gpr_sgp` handle.
+#' @param length_scales One positive value, or one per coordinate.
+#' @param signal_variance Positive prior variance.
+#' @param noise_variance Non-negative shared noise variance. Rows observed
+#'   with their own variance ignore it.
+#' @return `sgp`, invisibly.
+#' @export
+sgp_set_hyperparameters <- function(sgp, length_scales, signal_variance = 1,
+                                    noise_variance = 1e-8) {
+  .Call("gpridge_sgp_set_hyperparameters", sgp, as.numeric(length_scales),
+        as.numeric(signal_variance), as.numeric(noise_variance),
+        PACKAGE = "gpridge")
+  invisible(sgp)
+}
+
+#' Hyperparameters of a scalar surrogate
+#'
+#' Reads the hyperparameters, as set or as the last fit left them.
+#' @param sgp A `gpr_sgp` handle.
+#' @return A list with `length_scales`, `signal_variance` and
+#'   `noise_variance`.
+#' @export
+sgp_hyperparameters <- function(sgp) {
+  .Call("gpridge_sgp_hyperparameters", sgp, attr(sgp, "dimension"),
+        PACKAGE = "gpridge")
+}
+
+#' Append observed rows to a scalar surrogate
+#'
+#' Appends rows. Either every row carries a noise variance or none does.
+#' @param sgp A `gpr_sgp` handle.
+#' @param x Numeric matrix with one row per point.
+#' @param y One value per row.
+#' @param noise_var `NULL` for rows that share the noise variance, or one
+#'   non-negative variance per row.
+#' @return `sgp`, invisibly.
+#' @export
+sgp_observe <- function(sgp, x, y, noise_var = NULL) {
+  x <- as.matrix(x)
+  storage.mode(x) <- "double"
+  .Call("gpridge_sgp_observe", sgp, x, as.numeric(y),
+        if (is.null(noise_var)) NULL else as.numeric(noise_var),
+        PACKAGE = "gpridge")
+  invisible(sgp)
+}
+
+#' Condition a scalar surrogate on its rows
+#'
+#' Conditions the surrogate. With `optimize` the log marginal likelihood is
+#' first maximized over the length scales, the signal variance and, without
+#' per-row noise, the noise variance.
+#' @param sgp A `gpr_sgp` handle.
+#' @param optimize Whether to fit the hyperparameters.
+#' @param n_starts Starting points of that fit.
+#' @return The log marginal likelihood of the conditioned surrogate.
+#' @export
+sgp_fit <- function(sgp, optimize = FALSE, n_starts = 8L) {
+  .Call("gpridge_sgp_fit", sgp, isTRUE(optimize), as.integer(n_starts),
+        PACKAGE = "gpridge")
+}
+
+#' Predict with a scalar surrogate
+#'
+#' Mean and standard deviation at query rows.
+#' @param sgp A `gpr_sgp` handle.
+#' @param x Numeric matrix with one row per query.
+#' @param query_noise_var Zero for the latent standard deviation; a
+#'   positive value is added to the variance.
+#' @return A list with `mean` and `std`.
+#' @export
+sgp_predict <- function(sgp, x, query_noise_var = 0) {
+  x <- as.matrix(x)
+  storage.mode(x) <- "double"
+  .Call("gpridge_sgp_predict", sgp, x, as.numeric(query_noise_var),
+        PACKAGE = "gpridge")
+}
+
+#' Ask-and-tell parameter search (ABI 1.26)
+#'
+#' Minimizes a loss over a box. The caller reports evaluated rows and
+#' receives the next batch.
+#' @param lower Lower bound of each axis.
+#' @param upper Upper bound of each axis.
+#' @param axis_kind `NULL` for linear axes, or one `GPR_PSEARCH_AXIS_*`
+#'   constant per axis.
+#' @param kernel A kernel constant accepted by `sgp_create`.
+#' @param noisy Whether the loss is noisy: the incumbent is then the
+#'   smallest posterior mean.
+#' @return A managed `gpr_psearch` handle.
+#' @export
+psearch_create <- function(lower, upper, axis_kind = NULL, kernel = 0L,
+                           noisy = FALSE) {
+  ext <- .Call("gpridge_psearch_create", as.numeric(lower), as.numeric(upper),
+               if (is.null(axis_kind)) NULL else as.integer(axis_kind),
+               as.integer(kernel), isTRUE(noisy), PACKAGE = "gpridge")
+  attr(ext, "dimension") <- length(lower)
+  ext
+}
+
+#' Restrict a search axis to a list of values
+#'
+#' Replaces the bounds of an axis by a list, such as the divisors of a core
+#' count. Call it before the first observation or proposal.
+#' @param search A `gpr_psearch` handle.
+#' @param axis 1-based axis index.
+#' @param values Distinct finite values.
+#' @param categorical Whether the values are unordered labels.
+#' @return `search`, invisibly.
+#' @export
+psearch_set_allowed_values <- function(search, axis, values, categorical = FALSE) {
+  .Call("gpridge_psearch_set_allowed_values", search, as.integer(axis) - 1L,
+        as.numeric(values), isTRUE(categorical), PACKAGE = "gpridge")
+  invisible(search)
+}
+
+#' Report evaluated rows to a parameter search
+#'
+#' Reports evaluated rows. A constraint value is feasible at or below zero; a
+#' run without a loss holds `NaN` and a positive constraint.
+#' @param search A `gpr_psearch` handle.
+#' @param x Numeric matrix with one row per evaluated point.
+#' @param y One loss per row.
+#' @param noise_var `NULL`, or one noise variance per row.
+#' @param constraint `NULL`, or one constraint value per row.
+#' @return `search`, invisibly.
+#' @export
+psearch_observe <- function(search, x, y, noise_var = NULL, constraint = NULL) {
+  x <- as.matrix(x)
+  storage.mode(x) <- "double"
+  .Call("gpridge_psearch_observe", search, x, as.numeric(y),
+        if (is.null(noise_var)) NULL else as.numeric(noise_var),
+        if (is.null(constraint)) NULL else as.numeric(constraint),
+        PACKAGE = "gpridge")
+  invisible(search)
+}
+
+#' Propose the next batch of a parameter search
+#'
+#' Proposes up to `q` parameter vectors by expected improvement under the
+#' constant liar.
+#' @param search A `gpr_psearch` handle.
+#' @param q Batch size.
+#' @return A matrix with one proposed parameter vector per row.
+#' @export
+psearch_propose <- function(search, q) {
+  .Call("gpridge_psearch_propose", search, as.integer(q),
+        attr(search, "dimension"), PACKAGE = "gpridge")
+}
+
+#' Incumbent of a parameter search
+#'
+#' The feasible evaluated row with the smallest loss, or with the smallest
+#' posterior mean for a noisy search.
+#' @param search A `gpr_psearch` handle.
+#' @return A list with `x` and `loss`.
+#' @export
+psearch_best <- function(search) {
+  .Call("gpridge_psearch_best", search, attr(search, "dimension"),
+        PACKAGE = "gpridge")
+}
+
 #' Posterior-sampled Kramers rate along a path
 #'
 #' `reactant` and `product` are 1-based row indices of `path`. `diffusion`
@@ -807,7 +1025,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 25L,
+    GPR_C_ABI_MINOR = 26L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -868,6 +1086,9 @@ gpr_constants <- function() {
     GPR_BQ_BASIS_NONE = 0L,
     GPR_BQ_BASIS_CONSTANT = 1L,
     GPR_BQ_BASIS_AFFINE = 2L,
+    GPR_PSEARCH_AXIS_LINEAR = 0L,
+    GPR_PSEARCH_AXIS_LOG = 1L,
+    GPR_PSEARCH_AXIS_INTEGER = 2L,
     GPR_UQ_MAP = 0L,
     GPR_UQ_BMA = 1L,
     GPR_UQ_LAPLACE = 2L,

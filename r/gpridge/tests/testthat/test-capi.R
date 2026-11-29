@@ -1464,3 +1464,43 @@ test_that("the free-energy surrogate takes one gradient noise per variable", {
   expect_false(fes_predict(loose, query)$mean ==
                  fes_predict(fes_trained_well(), query)$mean)
 })
+
+test_that("the scalar surrogate observes row noise and predicts", {
+  consts <- gpr_constants()
+  x <- matrix(seq(0, 1, length.out = 12), ncol = 1)
+  y <- sin(6 * x[, 1])
+  sgp <- sgp_create(1L, consts$GPR_BQ_KERNEL_MATERN52_ISOTROPIC)
+  expect_identical(sgp_n_observations(sgp), 0L)
+  sgp_set_hyperparameters(sgp, 0.3, 1, 0.5)
+  sgp_observe(sgp, x, y, noise_var = rep(1e-6, 12))
+  expect_identical(sgp_n_observations(sgp), 12L)
+  expect_true(is.finite(sgp_fit(sgp)))
+  latent <- sgp_predict(sgp, x[3, , drop = FALSE])
+  expect_lt(abs(latent$mean - y[3]), 1e-3)
+  noisy <- sgp_predict(sgp, x[3, , drop = FALSE], query_noise_var = 0.04)
+  expect_equal(noisy$std^2, latent$std^2 + 0.04, tolerance = 1e-10)
+  sgp_set_kernel(sgp, consts$GPR_BQ_KERNEL_SE)
+  sgp_set_mean_basis(sgp, consts$GPR_BQ_BASIS_CONSTANT)
+  expect_true(is.finite(sgp_fit(sgp, optimize = TRUE, n_starts = 2L)))
+  expect_length(sgp_hyperparameters(sgp)$length_scales, 1L)
+  err <- tryCatch(sgp_create(1L, consts$GPR_BQ_KERNEL_MATERN32_PRODUCT),
+                  gpridge_error = function(e) e)
+  expect_identical(err$status, consts$GPR_ERR_UNSUPPORTED)
+})
+
+test_that("the parameter search proposes on listed axes", {
+  consts <- gpr_constants()
+  search <- psearch_create(
+    c(0, 1), c(1, 9),
+    axis_kind = c(consts$GPR_PSEARCH_AXIS_LINEAR, consts$GPR_PSEARCH_AXIS_INTEGER)
+  )
+  psearch_set_allowed_values(search, 2L, c(1, 3, 9))
+  batch <- psearch_propose(search, 3L)
+  expect_identical(dim(batch), c(3L, 2L))
+  expect_true(all(batch[, 2] %in% c(1, 3, 9)))
+  losses <- batch[, 1] + batch[, 2]
+  psearch_observe(search, batch, losses)
+  best <- psearch_best(search)
+  expect_identical(best$loss, min(losses))
+  expect_identical(nrow(psearch_propose(search, 2L)), 2L)
+})

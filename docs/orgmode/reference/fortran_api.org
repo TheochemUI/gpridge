@@ -2096,6 +2096,157 @@ integer(c_int) function c_gpr_fes_rate_path_checked(fes, path, path_len, n_path,
   type(FESRateReport), intent(inout) :: report
 #+end_src
 
+** ~c_gpr_sgp_create~
+
+Scalar surrogate and parameter search (ABI 1.26). An argument declared type(c_ptr) is optional in C: pass c_null_ptr with a zero length, or c_loc of a target array.
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_sgp_create(dimension, kernel)
+  integer(c_int), value :: dimension, kernel
+#+end_src
+
+** ~c_gpr_sgp_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_sgp_destroy(sgp)
+  type(c_ptr), value :: sgp
+#+end_src
+
+** ~c_gpr_sgp_n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_n_observations(sgp)
+  type(c_ptr), value :: sgp
+#+end_src
+
+** ~c_gpr_sgp_set_kernel~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_set_kernel(sgp, kernel)
+  type(c_ptr), value :: sgp
+  integer(c_int), value :: kernel
+#+end_src
+
+** ~c_gpr_sgp_set_mean_basis~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_set_mean_basis(sgp, basis)
+  type(c_ptr), value :: sgp
+  integer(c_int), value :: basis
+#+end_src
+
+** ~c_gpr_sgp_set_hyperparameters_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_set_hyperparameters_checked(sgp, length_scales, length_scales_len, signal_variance, noise_variance)
+  type(c_ptr), value :: sgp
+  real(c_double), intent(in) :: length_scales(*)
+  integer(c_size_t), value :: length_scales_len
+  real(c_double), value :: signal_variance, noise_variance
+#+end_src
+
+** ~c_gpr_sgp_get_hyperparameters_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_get_hyperparameters_checked(sgp, length_scales, length_scales_len, signal_variance, noise_variance)
+  type(c_ptr), value :: sgp
+  real(c_double) :: length_scales(*)
+  integer(c_size_t), value :: length_scales_len
+  real(c_double) :: signal_variance, noise_variance
+#+end_src
+
+** ~c_gpr_sgp_observe_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_observe_checked(sgp, X, X_len, y, y_len, noise_var, noise_var_len, n_obs, n_dims)
+  type(c_ptr), value :: sgp
+  real(c_double), intent(in) :: X(*), y(*)
+  type(c_ptr), value :: noise_var
+  integer(c_size_t), value :: X_len, y_len, noise_var_len
+  integer(c_int), value :: n_obs, n_dims
+#+end_src
+
+** ~c_gpr_sgp_fit_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_fit_checked(sgp, optimize, n_starts, log_marginal_likelihood)
+  type(c_ptr), value :: sgp
+  integer(c_int), value :: optimize, n_starts
+  real(c_double) :: log_marginal_likelihood
+#+end_src
+
+** ~c_gpr_sgp_predict_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_predict_checked(sgp, X, X_len, n_queries, n_dims, query_noise_var, mean, mean_len, std, std_len)
+  type(c_ptr), value :: sgp
+  real(c_double), intent(in) :: X(*)
+  integer(c_size_t), value :: X_len, mean_len, std_len
+  integer(c_int), value :: n_queries, n_dims
+  real(c_double), value :: query_noise_var
+  real(c_double) :: mean(*)
+  type(c_ptr), value :: std
+#+end_src
+
+** ~c_gpr_psearch_create~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_psearch_create(lower, lower_len, upper, upper_len, axis_kind, axis_kind_len, dimension, kernel, noisy)
+  real(c_double), intent(in) :: lower(*), upper(*)
+  type(c_ptr), value :: axis_kind
+  integer(c_size_t), value :: lower_len, upper_len, axis_kind_len
+  integer(c_int), value :: dimension, kernel, noisy
+#+end_src
+
+** ~c_gpr_psearch_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_psearch_destroy(search)
+  type(c_ptr), value :: search
+#+end_src
+
+** ~c_gpr_psearch_set_allowed_values_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_psearch_set_allowed_values_checked(search, axis, values, values_len, categorical)
+  type(c_ptr), value :: search
+  integer(c_int), value :: axis, categorical
+  real(c_double), intent(in) :: values(*)
+  integer(c_size_t), value :: values_len
+#+end_src
+
+** ~c_gpr_psearch_observe_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_psearch_observe_checked(search, X, X_len, y, y_len, noise_var, noise_var_len, constraint, constraint_len, n_obs, n_dims)
+  type(c_ptr), value :: search
+  real(c_double), intent(in) :: X(*), y(*)
+  type(c_ptr), value :: noise_var, constraint
+  integer(c_size_t), value :: X_len, y_len, noise_var_len, constraint_len
+  integer(c_int), value :: n_obs, n_dims
+#+end_src
+
+** ~c_gpr_psearch_propose_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_psearch_propose_checked(search, q, X, X_len, n_dims, n_proposed)
+  type(c_ptr), value :: search
+  integer(c_int), value :: q, n_dims
+  real(c_double) :: X(*)
+  integer(c_size_t), value :: X_len
+  integer(c_int) :: n_proposed
+#+end_src
+
+** ~c_gpr_psearch_best_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_psearch_best_checked(search, x, x_len, loss)
+  type(c_ptr), value :: search
+  real(c_double) :: x(*)
+  integer(c_size_t), value :: x_len
+  real(c_double) :: loss
+#+end_src
+
 ** ~gpr_lj_energy~
 
 Lennard-Jones energy and gradient
@@ -2943,7 +3094,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 25 |
+| ~GPR_C_ABI_MINOR~ | 26 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -3111,6 +3262,9 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | ~GPR_BQ_BASIS_NONE~ | 0 |
 | ~GPR_BQ_BASIS_CONSTANT~ | 1 |
 | ~GPR_BQ_BASIS_AFFINE~ | 2 |
+| ~GPR_PSEARCH_AXIS_LINEAR~ | 0 |
+| ~GPR_PSEARCH_AXIS_LOG~ | 1 |
+| ~GPR_PSEARCH_AXIS_INTEGER~ | 2 |
 
 ** Initial path of a periodic band (gpr_periodic_band_initial_t)
 

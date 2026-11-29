@@ -4615,6 +4615,259 @@ static SEXP gpridge_fes_rate_path(SEXP ext, SEXP path, SEXP reactant,
     return out;
 }
 
+/* -- Scalar surrogate and parameter search (ABI 1.26) ------------------- */
+
+static gpr_sgp_t as_sgp(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_sgp") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a live gpr_sgp handle");
+    return (gpr_sgp_t)R_ExternalPtrAddr(ext);
+}
+
+static void sgp_finalizer(SEXP ext)
+{
+    gpr_sgp_t p =
+        TYPEOF(ext) == EXTPTRSXP ? (gpr_sgp_t)R_ExternalPtrAddr(ext) : NULL;
+    if (p) {
+        gpr_sgp_destroy(p);
+        R_ClearExternalPtr(ext);
+    }
+}
+
+static gpr_psearch_t as_psearch(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_psearch") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a live gpr_psearch handle");
+    return (gpr_psearch_t)R_ExternalPtrAddr(ext);
+}
+
+static void psearch_finalizer(SEXP ext)
+{
+    gpr_psearch_t p =
+        TYPEOF(ext) == EXTPTRSXP ? (gpr_psearch_t)R_ExternalPtrAddr(ext) : NULL;
+    if (p) {
+        gpr_psearch_destroy(p);
+        R_ClearExternalPtr(ext);
+    }
+}
+
+/* NULL, or a numeric vector whose data and length are returned. */
+static const double* optional_reals(SEXP x, const char* what, size_t* len)
+{
+    *len = 0;
+    if (x == R_NilValue) return NULL;
+    if (TYPEOF(x) != REALSXP) Rf_error("%s must be numeric", what);
+    *len = (size_t)Rf_length(x);
+    return REAL(x);
+}
+
+static SEXP gpridge_sgp_create(SEXP dimension, SEXP kernel)
+{
+    SEXP ext, klass;
+    gpr_sgp_t p = gpr_sgp_create(require_int(dimension), require_int(kernel));
+    if (!p) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_sgp"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, sgp_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_sgp"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP gpridge_sgp_n_observations(SEXP ext)
+{
+    return scalar_int(gpr_sgp_n_observations(as_sgp(ext)));
+}
+
+static SEXP gpridge_sgp_set_kernel(SEXP ext, SEXP kernel)
+{
+    int status = gpr_sgp_set_kernel(as_sgp(ext), require_int(kernel));
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_sgp_set_mean_basis(SEXP ext, SEXP basis)
+{
+    int status = gpr_sgp_set_mean_basis(as_sgp(ext), require_int(basis));
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_sgp_set_hyperparameters(SEXP ext, SEXP length_scales,
+                                            SEXP signal_variance,
+                                            SEXP noise_variance)
+{
+    int status;
+    if (TYPEOF(length_scales) != REALSXP)
+        Rf_error("length_scales must be numeric");
+    status = gpr_sgp_set_hyperparameters_checked(
+        as_sgp(ext), REAL(length_scales), (size_t)Rf_length(length_scales),
+        require_double(signal_variance), require_double(noise_variance));
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_sgp_hyperparameters(SEXP ext, SEXP dimension)
+{
+    const char* names[] = {"length_scales", "signal_variance",
+                           "noise_variance"};
+    SEXP e[3], out;
+    double signal = 0.0, noise = 0.0;
+    int status;
+    const int d = require_int(dimension);
+    PROTECT(e[0] = Rf_allocVector(REALSXP, d));
+    status = gpr_sgp_get_hyperparameters_checked(as_sgp(ext), REAL(e[0]),
+                                                 (size_t)d, &signal, &noise);
+    if (status) gpr_r_error(status);
+    PROTECT(e[1] = scalar_real(signal));
+    PROTECT(e[2] = scalar_real(noise));
+    PROTECT(out = named_list(names, e, 3));
+    UNPROTECT(4);
+    return out;
+}
+
+static SEXP gpridge_sgp_observe(SEXP ext, SEXP x, SEXP y, SEXP noise_var)
+{
+    gpr_sgp_t sgp = as_sgp(ext);
+    int n, d, status;
+    size_t noise_len;
+    double* points = fes_rows(x, "x", &n, &d);
+    const double* noise = optional_reals(noise_var, "noise_var", &noise_len);
+    if (TYPEOF(y) != REALSXP) Rf_error("y must be numeric");
+    status =
+        gpr_sgp_observe_checked(sgp, points, (size_t)n * (size_t)d, REAL(y),
+                                (size_t)Rf_length(y), noise, noise_len, n, d);
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_sgp_fit(SEXP ext, SEXP optimize, SEXP n_starts)
+{
+    double likelihood = 0.0;
+    int status = gpr_sgp_fit_checked(as_sgp(ext), Rf_asLogical(optimize) == 1,
+                                     require_int(n_starts), &likelihood);
+    if (status) gpr_r_error(status);
+    return scalar_real(likelihood);
+}
+
+static SEXP gpridge_sgp_predict(SEXP ext, SEXP x, SEXP query_noise_var)
+{
+    gpr_sgp_t sgp = as_sgp(ext);
+    int n, d, status;
+    double* points = fes_rows(x, "x", &n, &d);
+    const char* names[] = {"mean", "std"};
+    SEXP e[2], out;
+    PROTECT(e[0] = Rf_allocVector(REALSXP, n));
+    PROTECT(e[1] = Rf_allocVector(REALSXP, n));
+    status =
+        gpr_sgp_predict_checked(sgp, points, (size_t)n * (size_t)d, n, d,
+                                require_double(query_noise_var), REAL(e[0]),
+                                (size_t)n, REAL(e[1]), (size_t)n);
+    if (status) gpr_r_error(status);
+    PROTECT(out = named_list(names, e, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_psearch_create(SEXP lower, SEXP upper, SEXP axis_kind,
+                                   SEXP kernel, SEXP noisy)
+{
+    SEXP ext, klass;
+    gpr_psearch_t p;
+    const int* kinds = NULL;
+    size_t kinds_len = 0;
+    if (TYPEOF(lower) != REALSXP || TYPEOF(upper) != REALSXP)
+        Rf_error("lower and upper must be numeric");
+    if (axis_kind != R_NilValue) {
+        if (TYPEOF(axis_kind) != INTSXP) Rf_error("axis_kind must be integer");
+        kinds = INTEGER(axis_kind);
+        kinds_len = (size_t)Rf_length(axis_kind);
+    }
+    p = gpr_psearch_create(REAL(lower), (size_t)Rf_length(lower), REAL(upper),
+                           (size_t)Rf_length(upper), kinds, kinds_len,
+                           Rf_length(lower), require_int(kernel),
+                           Rf_asLogical(noisy) == 1);
+    if (!p) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_psearch"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, psearch_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_psearch"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP gpridge_psearch_set_allowed_values(SEXP ext, SEXP axis, SEXP values,
+                                               SEXP categorical)
+{
+    int status;
+    if (TYPEOF(values) != REALSXP) Rf_error("values must be numeric");
+    status = gpr_psearch_set_allowed_values_checked(
+        as_psearch(ext), require_int(axis), REAL(values),
+        (size_t)Rf_length(values), Rf_asLogical(categorical) == 1);
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_psearch_observe(SEXP ext, SEXP x, SEXP y, SEXP noise_var,
+                                    SEXP constraint)
+{
+    gpr_psearch_t search = as_psearch(ext);
+    int n, d, status;
+    size_t noise_len, constraint_len;
+    double* points = fes_rows(x, "x", &n, &d);
+    const double* noise = optional_reals(noise_var, "noise_var", &noise_len);
+    const double* margin =
+        optional_reals(constraint, "constraint", &constraint_len);
+    if (TYPEOF(y) != REALSXP) Rf_error("y must be numeric");
+    status = gpr_psearch_observe_checked(
+        search, points, (size_t)n * (size_t)d, REAL(y), (size_t)Rf_length(y),
+        noise, noise_len, margin, constraint_len, n, d);
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_psearch_propose(SEXP ext, SEXP q, SEXP dimension)
+{
+    gpr_psearch_t search = as_psearch(ext);
+    const int count = require_int(q);
+    const int d = require_int(dimension);
+    int proposed = 0, status, i, j;
+    double* rows;
+    SEXP out;
+    if (count <= 0 || d <= 0) Rf_error("q and dimension must be positive");
+    rows = (double*)R_alloc((size_t)count * (size_t)d, sizeof(double));
+    status = gpr_psearch_propose_checked(
+        search, count, rows, (size_t)count * (size_t)d, d, &proposed);
+    if (status) gpr_r_error(status);
+    PROTECT(out = Rf_allocMatrix(REALSXP, proposed, d));
+    for (i = 0; i < proposed; ++i)
+        for (j = 0; j < d; ++j)
+            REAL(out)[i + j * proposed] = rows[i * d + j];
+    UNPROTECT(1);
+    return out;
+}
+
+static SEXP gpridge_psearch_best(SEXP ext, SEXP dimension)
+{
+    const char* names[] = {"x", "loss"};
+    SEXP e[2], out;
+    double loss = 0.0;
+    int status;
+    const int d = require_int(dimension);
+    PROTECT(e[0] = Rf_allocVector(REALSXP, d));
+    status =
+        gpr_psearch_best_checked(as_psearch(ext), REAL(e[0]), (size_t)d, &loss);
+    if (status) gpr_r_error(status);
+    PROTECT(e[1] = scalar_real(loss));
+    PROTECT(out = named_list(names, e, 2));
+    UNPROTECT(3);
+    return out;
+}
+
 static const R_CallMethodDef CallEntries[] = {
     {"gpridge_derivative_options_defaults",
      (DL_FUNC)&gpridge_derivative_options_defaults, 0},
@@ -4697,6 +4950,22 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_fes_train", (DL_FUNC)&gpridge_fes_train, 7},
     {"gpridge_fes_predict", (DL_FUNC)&gpridge_fes_predict, 4},
     {"gpridge_fes_rate_path", (DL_FUNC)&gpridge_fes_rate_path, 6},
+    {"gpridge_sgp_create", (DL_FUNC)&gpridge_sgp_create, 2},
+    {"gpridge_sgp_n_observations", (DL_FUNC)&gpridge_sgp_n_observations, 1},
+    {"gpridge_sgp_set_kernel", (DL_FUNC)&gpridge_sgp_set_kernel, 2},
+    {"gpridge_sgp_set_mean_basis", (DL_FUNC)&gpridge_sgp_set_mean_basis, 2},
+    {"gpridge_sgp_set_hyperparameters",
+     (DL_FUNC)&gpridge_sgp_set_hyperparameters, 4},
+    {"gpridge_sgp_hyperparameters", (DL_FUNC)&gpridge_sgp_hyperparameters, 2},
+    {"gpridge_sgp_observe", (DL_FUNC)&gpridge_sgp_observe, 4},
+    {"gpridge_sgp_fit", (DL_FUNC)&gpridge_sgp_fit, 3},
+    {"gpridge_sgp_predict", (DL_FUNC)&gpridge_sgp_predict, 3},
+    {"gpridge_psearch_create", (DL_FUNC)&gpridge_psearch_create, 5},
+    {"gpridge_psearch_set_allowed_values",
+     (DL_FUNC)&gpridge_psearch_set_allowed_values, 4},
+    {"gpridge_psearch_observe", (DL_FUNC)&gpridge_psearch_observe, 5},
+    {"gpridge_psearch_propose", (DL_FUNC)&gpridge_psearch_propose, 3},
+    {"gpridge_psearch_best", (DL_FUNC)&gpridge_psearch_best, 2},
     {"gpridge_atoms_simple", (DL_FUNC)&gpridge_atoms_simple, 1},
     {"gpridge_atoms_create", (DL_FUNC)&gpridge_atoms_create, 6},
     {"gpridge_atoms_n_moving", (DL_FUNC)&gpridge_atoms_n_moving, 1},

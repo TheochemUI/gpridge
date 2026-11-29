@@ -30,7 +30,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 25
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 26
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -164,6 +164,9 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
   integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
   integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2
+  integer(c_int), parameter, public :: GPR_PSEARCH_AXIS_LINEAR = 0
+  integer(c_int), parameter, public :: GPR_PSEARCH_AXIS_LOG = 1
+  integer(c_int), parameter, public :: GPR_PSEARCH_AXIS_INTEGER = 2
 
   type, public, bind(C) :: BQConfig
     integer(c_int) :: dimension
@@ -284,6 +287,16 @@ module gpr_optim
   public :: c_gpr_fes_n_observations, c_gpr_fes_noise_from_weights_checked
   public :: c_gpr_fes_train_checked, c_gpr_fes_predict_batch_checked
   public :: c_gpr_fes_rate_path_checked
+  public :: c_gpr_sgp_create, c_gpr_sgp_destroy, c_gpr_sgp_n_observations
+  public :: c_gpr_sgp_set_kernel, c_gpr_sgp_set_mean_basis
+  public :: c_gpr_sgp_set_hyperparameters_checked
+  public :: c_gpr_sgp_get_hyperparameters_checked
+  public :: c_gpr_sgp_observe_checked, c_gpr_sgp_fit_checked
+  public :: c_gpr_sgp_predict_checked
+  public :: c_gpr_psearch_create, c_gpr_psearch_destroy
+  public :: c_gpr_psearch_set_allowed_values_checked
+  public :: c_gpr_psearch_observe_checked, c_gpr_psearch_propose_checked
+  public :: c_gpr_psearch_best_checked
   interface
     ! Version
     type(c_ptr) function c_gpr_version() bind(C, name='gpr_version')
@@ -968,6 +981,147 @@ module gpr_optim
       integer(c_int), value :: n_path, dimension, reactant_index, product_index
       type(FESRateConfig), intent(in) :: config
       type(FESRateReport), intent(inout) :: report
+    end function
+
+    ! Scalar surrogate and parameter search (ABI 1.26). An argument declared
+    ! type(c_ptr) is optional in C: pass c_null_ptr with a zero length, or
+    ! c_loc of a target array.
+    type(c_ptr) function c_gpr_sgp_create(dimension, kernel) &
+        bind(C, name='gpr_sgp_create')
+      import :: c_ptr, c_int
+      integer(c_int), value :: dimension, kernel
+    end function
+
+    subroutine c_gpr_sgp_destroy(sgp) bind(C, name='gpr_sgp_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: sgp
+    end subroutine
+
+    integer(c_int) function c_gpr_sgp_n_observations(sgp) &
+        bind(C, name='gpr_sgp_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: sgp
+    end function
+
+    integer(c_int) function c_gpr_sgp_set_kernel(sgp, kernel) &
+        bind(C, name='gpr_sgp_set_kernel')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: sgp
+      integer(c_int), value :: kernel
+    end function
+
+    integer(c_int) function c_gpr_sgp_set_mean_basis(sgp, basis) &
+        bind(C, name='gpr_sgp_set_mean_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: sgp
+      integer(c_int), value :: basis
+    end function
+
+    integer(c_int) function c_gpr_sgp_set_hyperparameters_checked(sgp, &
+        length_scales, length_scales_len, signal_variance, noise_variance) &
+        bind(C, name='gpr_sgp_set_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: sgp
+      real(c_double), intent(in) :: length_scales(*)
+      integer(c_size_t), value :: length_scales_len
+      real(c_double), value :: signal_variance, noise_variance
+    end function
+
+    integer(c_int) function c_gpr_sgp_get_hyperparameters_checked(sgp, &
+        length_scales, length_scales_len, signal_variance, noise_variance) &
+        bind(C, name='gpr_sgp_get_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: sgp
+      real(c_double) :: length_scales(*)
+      integer(c_size_t), value :: length_scales_len
+      real(c_double) :: signal_variance, noise_variance
+    end function
+
+    integer(c_int) function c_gpr_sgp_observe_checked(sgp, X, X_len, y, &
+        y_len, noise_var, noise_var_len, n_obs, n_dims) &
+        bind(C, name='gpr_sgp_observe_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: sgp
+      real(c_double), intent(in) :: X(*), y(*)
+      type(c_ptr), value :: noise_var
+      integer(c_size_t), value :: X_len, y_len, noise_var_len
+      integer(c_int), value :: n_obs, n_dims
+    end function
+
+    integer(c_int) function c_gpr_sgp_fit_checked(sgp, optimize, n_starts, &
+        log_marginal_likelihood) bind(C, name='gpr_sgp_fit_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: sgp
+      integer(c_int), value :: optimize, n_starts
+      real(c_double) :: log_marginal_likelihood
+    end function
+
+    integer(c_int) function c_gpr_sgp_predict_checked(sgp, X, X_len, &
+        n_queries, n_dims, query_noise_var, mean, mean_len, std, std_len) &
+        bind(C, name='gpr_sgp_predict_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: sgp
+      real(c_double), intent(in) :: X(*)
+      integer(c_size_t), value :: X_len, mean_len, std_len
+      integer(c_int), value :: n_queries, n_dims
+      real(c_double), value :: query_noise_var
+      real(c_double) :: mean(*)
+      type(c_ptr), value :: std
+    end function
+
+    type(c_ptr) function c_gpr_psearch_create(lower, lower_len, upper, &
+        upper_len, axis_kind, axis_kind_len, dimension, kernel, noisy) &
+        bind(C, name='gpr_psearch_create')
+      import :: c_ptr, c_int, c_double, c_size_t
+      real(c_double), intent(in) :: lower(*), upper(*)
+      type(c_ptr), value :: axis_kind
+      integer(c_size_t), value :: lower_len, upper_len, axis_kind_len
+      integer(c_int), value :: dimension, kernel, noisy
+    end function
+
+    subroutine c_gpr_psearch_destroy(search) bind(C, name='gpr_psearch_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: search
+    end subroutine
+
+    integer(c_int) function c_gpr_psearch_set_allowed_values_checked(search, &
+        axis, values, values_len, categorical) &
+        bind(C, name='gpr_psearch_set_allowed_values_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: search
+      integer(c_int), value :: axis, categorical
+      real(c_double), intent(in) :: values(*)
+      integer(c_size_t), value :: values_len
+    end function
+
+    integer(c_int) function c_gpr_psearch_observe_checked(search, X, X_len, &
+        y, y_len, noise_var, noise_var_len, constraint, constraint_len, &
+        n_obs, n_dims) bind(C, name='gpr_psearch_observe_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: search
+      real(c_double), intent(in) :: X(*), y(*)
+      type(c_ptr), value :: noise_var, constraint
+      integer(c_size_t), value :: X_len, y_len, noise_var_len, constraint_len
+      integer(c_int), value :: n_obs, n_dims
+    end function
+
+    integer(c_int) function c_gpr_psearch_propose_checked(search, q, X, &
+        X_len, n_dims, n_proposed) bind(C, name='gpr_psearch_propose_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: search
+      integer(c_int), value :: q, n_dims
+      real(c_double) :: X(*)
+      integer(c_size_t), value :: X_len
+      integer(c_int) :: n_proposed
+    end function
+
+    integer(c_int) function c_gpr_psearch_best_checked(search, x, x_len, &
+        loss) bind(C, name='gpr_psearch_best_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: search
+      real(c_double) :: x(*)
+      integer(c_size_t), value :: x_len
+      real(c_double) :: loss
     end function
   end interface
 

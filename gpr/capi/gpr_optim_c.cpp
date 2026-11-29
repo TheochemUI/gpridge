@@ -42,6 +42,8 @@
 #include "../auxiliary/MinImage.h"
 #include "../bo/BayesianQuadrature.h"
 #include "../bo/FreeEnergySurrogate.h"
+#include "../bo/ParameterSearch.h"
+#include "../bo/ScalarSurrogate.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
@@ -292,6 +294,29 @@ struct gpr_fes_s {
     std::unique_ptr<gpr::bo::FreeEnergySurrogate> model;
 };
 
+struct gpr_sgp_s {
+    explicit gpr_sgp_s(int dimension, gpr::bo::RadialKind radial)
+        : surrogate(dimension, radial)
+    {
+    }
+
+    gpr::bo::ScalarSurrogate surrogate;
+    /// Rows appended by gpr_sgp_observe_checked, row i in x.row(i).
+    Eigen::MatrixXd x;
+    Eigen::VectorXd y;
+    /// One variance per row when row_noise is set; empty otherwise.
+    Eigen::VectorXd noise;
+    bool row_noise = false;
+};
+
+struct gpr_psearch_s {
+    std::vector<gpr::bo::ParameterBound> bounds;
+    gpr::bo::ParameterSearchConfig config;
+    /// Built at the first observation or proposal, after which the axes
+    /// are fixed.
+    std::unique_ptr<gpr::bo::ParameterSearch> search;
+};
+
 struct gpr_atoms_s {
     gpr::AtomsConfiguration config;
     int n_total = 0;
@@ -394,6 +419,8 @@ struct LiveHandles {
     std::unordered_set<gpr_neb_s*> neb;
     std::unordered_set<gpr_bq_s*> bq;
     std::unordered_set<gpr_fes_s*> fes;
+    std::unordered_set<gpr_sgp_s*> sgp;
+    std::unordered_set<gpr_psearch_s*> psearch;
 };
 
 static LiveHandles& live_handles()
@@ -7135,6 +7162,474 @@ int gpr_check_model_package(const char* path)
     return GPR_SUCCESS;
     GPR_CATCH
 }
+/* -- Section 6f: Scalar surrogate and parameter search (ABI 1.26) ------- */
+
+static int guard_sgp(const char* function, gpr_sgp_t sgp)
+{
+    if (!sgp) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().sgp, sgp)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": sgp handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static int guard_psearch(const char* function, gpr_psearch_t search)
+{
+    if (!search) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().psearch, search)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": psearch handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+// GPR_SUCCESS with the radial shape of an accepted gpr_bq_kernel_t value.
+static int sgp_radial_kind(const char* function, int kernel,
+                           gpr::bo::RadialKind& radial)
+{
+    switch (kernel) {
+        case GPR_BQ_KERNEL_SE:
+            radial = gpr::bo::RadialKind::SquaredExponential;
+            return GPR_SUCCESS;
+        case GPR_BQ_KERNEL_MATERN32_ISOTROPIC:
+            radial = gpr::bo::RadialKind::Matern32;
+            return GPR_SUCCESS;
+        case GPR_BQ_KERNEL_MATERN52_ISOTROPIC:
+            radial = gpr::bo::RadialKind::Matern52;
+            return GPR_SUCCESS;
+        case GPR_BQ_KERNEL_MATERN32_PRODUCT:
+        case GPR_BQ_KERNEL_MATERN52_PRODUCT: {
+            const std::string message =
+                std::string(function) +
+                ": product kernels are not supported; use the squared "
+                "exponential or an isotropic Matern kernel";
+            return fail(GPR_ERR_UNSUPPORTED, message.c_str());
+        }
+        default:
+            return fail_in(function, GPR_ERR_INVALID_ARG);
+    }
+}
+
+gpr_sgp_t gpr_sgp_create(int dimension, int kernel)
+{
+    GPR_TRY
+    if (dimension <= 0) {
+        (void)GPR_FAIL(GPR_ERR_INVALID_ARG);
+        return nullptr;
+    }
+    gpr::bo::RadialKind radial = gpr::bo::RadialKind::SquaredExponential;
+    if (sgp_radial_kind(__func__, kernel, radial) != GPR_SUCCESS) {
+        return nullptr;
+    }
+    return publish_handle(live_handles().sgp,
+                          std::make_unique<gpr_sgp_s>(dimension, radial));
+    GPR_CATCH_NULL
+}
+
+void gpr_sgp_destroy(gpr_sgp_t sgp)
+{
+    clear_non_oracle_error();
+    if (!sgp) return;
+    destroy_retired(__func__, "sgp", sgp,
+                    retire_handle(live_handles().sgp, sgp));
+}
+
+int gpr_sgp_n_observations(gpr_sgp_t sgp)
+{
+    if (!usable_or_null(__func__, "sgp", live_handles().sgp, sgp)) return 0;
+    return static_cast<int>(sgp->y.size());
+}
+
+int gpr_sgp_set_kernel(gpr_sgp_t sgp, int kernel)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    gpr::bo::RadialKind radial = gpr::bo::RadialKind::SquaredExponential;
+    if (const int status = sgp_radial_kind(__func__, kernel, radial)) {
+        return status;
+    }
+    sgp->surrogate.setRadialKind(radial);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_set_mean_basis(gpr_sgp_t sgp, int basis)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    switch (basis) {
+        case GPR_BQ_BASIS_NONE:
+            sgp->surrogate.setMeanBasis(gpr::bo::MeanBasisKind::None);
+            break;
+        case GPR_BQ_BASIS_CONSTANT:
+            sgp->surrogate.setMeanBasis(gpr::bo::MeanBasisKind::Constant);
+            break;
+        case GPR_BQ_BASIS_AFFINE:
+            sgp->surrogate.setMeanBasis(gpr::bo::MeanBasisKind::Affine);
+            break;
+        default:
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_set_hyperparameters_checked(gpr_sgp_t sgp,
+                                        const double* length_scales,
+                                        size_t length_scales_len,
+                                        double signal_variance,
+                                        double noise_variance)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    const size_t dimension = static_cast<size_t>(sgp->surrogate.dimension());
+    if (!length_scales ||
+        (length_scales_len != 1 && length_scales_len != dimension)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::ScalarHyperparameters hyper;
+    hyper.length_scales = Eigen::Map<const Eigen::VectorXd>(
+        length_scales, static_cast<Eigen::Index>(length_scales_len));
+    hyper.signal_variance = signal_variance;
+    hyper.noise_variance = noise_variance;
+    sgp->surrogate.setHyperparameters(hyper);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_get_hyperparameters_checked(gpr_sgp_t sgp,
+                                        double* length_scales_out,
+                                        size_t length_scales_len,
+                                        double* signal_variance_out,
+                                        double* noise_variance_out)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    const gpr::bo::ScalarHyperparameters& hyper =
+        sgp->surrogate.hyperparameters();
+    const Eigen::Index dimension = sgp->surrogate.dimension();
+    if (!length_scales_out ||
+        length_scales_len < static_cast<size_t>(dimension)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::Map<Eigen::VectorXd>(length_scales_out, dimension) =
+        hyper.length_scales;
+    if (signal_variance_out) *signal_variance_out = hyper.signal_variance;
+    if (noise_variance_out) *noise_variance_out = hyper.noise_variance;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_observe_checked(gpr_sgp_t sgp, const double* X, size_t X_len,
+                            const double* y, size_t y_len,
+                            const double* noise_var, size_t noise_var_len,
+                            int n_obs, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_dims);
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("y", y, y_len, n_obs > 0 ? n_obs : -1);
+    if (noise_var != nullptr) {
+        GPR_CHECK_EXTENT("noise_var", noise_var, noise_var_len,
+                         n_obs > 0 ? n_obs : -1);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    if (!X || !y || n_obs <= 0 || n_dims != sgp->surrogate.dimension() ||
+        !all_finite(X, grid) || !all_finite(y, n_obs)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const bool row_noise = noise_var != nullptr;
+    const Eigen::Index old_rows = sgp->y.size();
+    if (old_rows > 0 && row_noise != sgp->row_noise) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_sgp_observe_checked: supply a noise variance for "
+                    "every row or for none");
+    }
+    if (row_noise) {
+        for (int i = 0; i < n_obs; ++i) {
+            if (!(noise_var[i] >= 0.0) || !std::isfinite(noise_var[i])) {
+                return GPR_FAIL(GPR_ERR_INVALID_ARG);
+            }
+        }
+    }
+    Eigen::MatrixXd x(old_rows + n_obs, n_dims);
+    Eigen::VectorXd values(old_rows + n_obs);
+    Eigen::VectorXd noise;
+    if (old_rows > 0) {
+        x.topRows(old_rows) = sgp->x;
+        values.head(old_rows) = sgp->y;
+    }
+    x.bottomRows(n_obs) = bq_matrix(X, n_obs, n_dims);
+    values.tail(n_obs) = Eigen::Map<const Eigen::VectorXd>(y, n_obs);
+    if (row_noise) {
+        noise.resize(old_rows + n_obs);
+        if (old_rows > 0) noise.head(old_rows) = sgp->noise;
+        noise.tail(n_obs) = Eigen::Map<const Eigen::VectorXd>(noise_var, n_obs);
+    }
+    sgp->surrogate.setObservations(x, values, noise);
+    sgp->x = std::move(x);
+    sgp->y = std::move(values);
+    sgp->noise = std::move(noise);
+    sgp->row_noise = row_noise;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_fit_checked(gpr_sgp_t sgp, int optimize, int n_starts,
+                        double* log_marginal_likelihood_out)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    if (optimize != 0 && n_starts <= 0) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (sgp->y.size() == 0) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    // The fit runs on a copy, so a failure leaves the handle as it was.
+    gpr::bo::ScalarSurrogate trial = sgp->surrogate;
+    if (optimize != 0) {
+        gpr::bo::ScalarFitConfig config;
+        config.starts = n_starts;
+        try {
+            trial.optimizeHyperparameters(config);
+        } catch (const std::invalid_argument&) {
+            throw;
+        } catch (const std::runtime_error& error) {
+            return fail(GPR_ERR_OPTIMIZER, error.what());
+        }
+    } else if (!trial.fit()) {
+        return fail(GPR_ERR_CHOLESKY,
+                    "gpr_sgp_fit_checked: the covariance of the observations "
+                    "does not factor");
+    }
+    const double likelihood = trial.logMarginalLikelihood();
+    sgp->surrogate = std::move(trial);
+    if (log_marginal_likelihood_out) {
+        *log_marginal_likelihood_out = likelihood;
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
+                            size_t X_len, int n_queries, int n_dims,
+                            double query_noise_var, double* mean_out,
+                            size_t mean_len, double* std_out, size_t std_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_queries, n_dims);
+    GPR_CHECK_EXTENT("X_queries", X_queries, X_len, grid);
+    GPR_CHECK_EXTENT("mean_out", mean_out, mean_len,
+                     n_queries > 0 ? n_queries : -1);
+    if (std_out != nullptr) {
+        GPR_CHECK_EXTENT("std_out", std_out, std_len,
+                         n_queries > 0 ? n_queries : -1);
+    } else if (std_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    if (!X_queries || !mean_out || n_queries <= 0 ||
+        n_dims != sgp->surrogate.dimension() || !all_finite(X_queries, grid) ||
+        !(query_noise_var >= 0.0) || !std::isfinite(query_noise_var)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (!sgp->surrogate.fitted()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    Eigen::VectorXd mean;
+    Eigen::VectorXd deviation;
+    sgp->surrogate.predictObservation(
+        bq_matrix(X_queries, n_queries, n_dims),
+        Eigen::VectorXd::Constant(1, query_noise_var), mean, deviation);
+    Eigen::Map<Eigen::VectorXd>(mean_out, n_queries) = mean;
+    if (std_out) Eigen::Map<Eigen::VectorXd>(std_out, n_queries) = deviation;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+gpr_psearch_t gpr_psearch_create(const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 const int* axis_kind, size_t axis_kind_len,
+                                 int dimension, int kernel, int noisy)
+{
+    GPR_TRY
+    if (dimension <= 0 || !lower || !upper ||
+        lower_len < static_cast<size_t>(dimension) ||
+        upper_len < static_cast<size_t>(dimension) ||
+        (axis_kind != nullptr &&
+         axis_kind_len < static_cast<size_t>(dimension)) ||
+        (axis_kind == nullptr && axis_kind_len != 0)) {
+        (void)GPR_FAIL(GPR_ERR_INVALID_ARG);
+        return nullptr;
+    }
+    auto result = std::make_unique<gpr_psearch_s>();
+    if (sgp_radial_kind(__func__, kernel, result->config.radial) !=
+        GPR_SUCCESS) {
+        return nullptr;
+    }
+    result->config.fit_hyperparameters = true;
+    result->config.noisy_objective = noisy != 0;
+    for (int axis = 0; axis < dimension; ++axis) {
+        gpr::bo::ParameterBound bound;
+        bound.lower = lower[axis];
+        bound.upper = upper[axis];
+        const int kind =
+            axis_kind != nullptr ? axis_kind[axis] : GPR_PSEARCH_AXIS_LINEAR;
+        if (kind == GPR_PSEARCH_AXIS_LOG) {
+            bound.logarithmic = true;
+        } else if (kind == GPR_PSEARCH_AXIS_INTEGER) {
+            bound.integer = true;
+        } else if (kind != GPR_PSEARCH_AXIS_LINEAR) {
+            (void)GPR_FAIL(GPR_ERR_INVALID_ARG);
+            return nullptr;
+        }
+        gpr::bo::validateBound(bound);
+        result->bounds.push_back(std::move(bound));
+    }
+    return publish_handle(live_handles().psearch, std::move(result));
+    GPR_CATCH_NULL
+}
+
+void gpr_psearch_destroy(gpr_psearch_t search)
+{
+    clear_non_oracle_error();
+    if (!search) return;
+    destroy_retired(__func__, "psearch", search,
+                    retire_handle(live_handles().psearch, search));
+}
+
+int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
+                                           const double* values,
+                                           size_t values_len, int categorical)
+{
+    GPR_TRY
+    if (const int live = guard_psearch(__func__, search)) return live;
+    if (search->search) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_psearch_set_allowed_values_checked: the axes are "
+                    "fixed after the first observation or proposal");
+    }
+    if (axis < 0 || axis >= static_cast<int>(search->bounds.size()) ||
+        !values || values_len == 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::ParameterBound bound =
+        search->bounds[static_cast<std::size_t>(axis)];
+    bound.allowed_values.assign(values, values + values_len);
+    bound.categorical = categorical != 0;
+    gpr::bo::validateBound(bound);
+    search->bounds[static_cast<std::size_t>(axis)] = std::move(bound);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+// The search object of a handle, built on first use.
+static gpr::bo::ParameterSearch& psearch_object(gpr_psearch_t search)
+{
+    if (!search->search) {
+        search->search = std::make_unique<gpr::bo::ParameterSearch>(
+            search->bounds, search->config);
+    }
+    return *search->search;
+}
+
+int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
+                                size_t X_len, const double* y, size_t y_len,
+                                const double* noise_var, size_t noise_var_len,
+                                const double* constraint, size_t constraint_len,
+                                int n_obs, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_dims);
+    const long long rows = n_obs > 0 ? n_obs : -1;
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("y", y, y_len, rows);
+    if (noise_var != nullptr) {
+        GPR_CHECK_EXTENT("noise_var", noise_var, noise_var_len, rows);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (constraint != nullptr) {
+        GPR_CHECK_EXTENT("constraint", constraint, constraint_len, rows);
+    } else if (constraint_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_psearch(__func__, search)) return live;
+    if (!X || !y || n_obs <= 0 ||
+        n_dims != static_cast<int>(search->bounds.size())) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    // The rows go into a copy, so a rejected row leaves the handle as it
+    // was.
+    gpr::bo::ParameterSearch trial = psearch_object(search);
+    const Eigen::MatrixXd points = bq_matrix(X, n_obs, n_dims);
+    for (int i = 0; i < n_obs; ++i) {
+        gpr::bo::ParameterObservation observation;
+        observation.parameters = points.row(i).transpose();
+        observation.loss = y[i];
+        if (noise_var != nullptr) {
+            if (!(noise_var[i] >= 0.0)) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+            observation.noise_variance = noise_var[i];
+        }
+        if (constraint != nullptr) observation.constraint = constraint[i];
+        trial.observe(observation);
+    }
+    *search->search = std::move(trial);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
+                                size_t X_len, int n_dims, int* n_proposed_out)
+{
+    GPR_TRY
+    GPR_CHECK_EXTENT("X_out", X_out, X_len, extent_product(q, n_dims));
+    if (const int live = guard_psearch(__func__, search)) return live;
+    if (!X_out || !n_proposed_out || q <= 0 ||
+        n_dims != static_cast<int>(search->bounds.size())) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    std::vector<Eigen::VectorXd> batch;
+    try {
+        batch = psearch_object(search).propose(q);
+    } catch (const std::invalid_argument&) {
+        throw;
+    } catch (const std::runtime_error& error) {
+        return fail(GPR_ERR_CHOLESKY, error.what());
+    }
+    for (std::size_t row = 0; row < batch.size(); ++row) {
+        for (int dim = 0; dim < n_dims; ++dim) {
+            X_out[row * static_cast<std::size_t>(n_dims) +
+                  static_cast<std::size_t>(dim)] = batch[row][dim];
+        }
+    }
+    *n_proposed_out = static_cast<int>(batch.size());
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
+                             double* loss_out)
+{
+    GPR_TRY
+    if (const int live = guard_psearch(__func__, search)) return live;
+    const std::size_t dimension = search->bounds.size();
+    if (!x_out || x_len < dimension) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr::bo::ParameterSearchResult best;
+    try {
+        best = psearch_object(search).best();
+    } catch (const std::invalid_argument&) {
+        throw;
+    } catch (const std::logic_error&) {
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "gpr_psearch_best_checked: no feasible observation");
+    } catch (const std::runtime_error& error) {
+        return fail(GPR_ERR_CHOLESKY, error.what());
+    }
+    for (std::size_t dim = 0; dim < dimension; ++dim) {
+        x_out[dim] = best.parameters[static_cast<Eigen::Index>(dim)];
+    }
+    if (loss_out) *loss_out = best.loss;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 }  // extern "C"
 
 namespace gpr::capi::testing {

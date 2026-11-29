@@ -3996,3 +3996,302 @@ impl NebResult {
         Ok(out)
     }
 }
+
+/// Kind of a continuous parameter-search axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PsearchAxis {
+    Linear,
+    Log,
+    Integer,
+}
+
+impl PsearchAxis {
+    fn as_raw(self) -> c_int {
+        match self {
+            Self::Linear => raw::gpr_psearch_axis_t_GPR_PSEARCH_AXIS_LINEAR as c_int,
+            Self::Log => raw::gpr_psearch_axis_t_GPR_PSEARCH_AXIS_LOG as c_int,
+            Self::Integer => raw::gpr_psearch_axis_t_GPR_PSEARCH_AXIS_INTEGER as c_int,
+        }
+    }
+}
+
+/// Hyperparameters of a [`ScalarSurrogate`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScalarHyperparameters {
+    pub length_scales: Vec<f64>,
+    pub signal_variance: f64,
+    pub noise_variance: f64,
+}
+
+/// Owner of a `gpr_sgp_t`, a scalar Gaussian process for a noisy oracle.
+/// Arrays are row-major, one row per point.
+pub struct ScalarSurrogate {
+    ptr: raw::gpr_sgp_t,
+    dimension: i32,
+}
+
+unsafe impl Send for ScalarSurrogate {}
+
+impl ScalarSurrogate {
+    pub fn new(dimension: i32, kernel: BqKernel) -> Result<Self> {
+        let ptr = unsafe { raw::gpr_sgp_create(dimension, kernel.as_raw() as c_int) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr, dimension })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_sgp_t {
+        self.ptr
+    }
+
+    pub fn dimension(&self) -> i32 {
+        self.dimension
+    }
+
+    pub fn n_observations(&self) -> i32 {
+        unsafe { raw::gpr_sgp_n_observations(self.ptr) }
+    }
+
+    pub fn set_kernel(&mut self, kernel: BqKernel) -> Result<()> {
+        check(unsafe { raw::gpr_sgp_set_kernel(self.ptr, kernel.as_raw() as c_int) })
+    }
+
+    pub fn set_mean_basis(&mut self, basis: BqBasis) -> Result<()> {
+        check(unsafe { raw::gpr_sgp_set_mean_basis(self.ptr, basis.as_raw()) })
+    }
+
+    pub fn set_hyperparameters(&mut self, hyper: &ScalarHyperparameters) -> Result<()> {
+        check(unsafe {
+            raw::gpr_sgp_set_hyperparameters_checked(
+                self.ptr,
+                hyper.length_scales.as_ptr(),
+                hyper.length_scales.len(),
+                hyper.signal_variance,
+                hyper.noise_variance,
+            )
+        })
+    }
+
+    pub fn hyperparameters(&self) -> Result<ScalarHyperparameters> {
+        let mut out = ScalarHyperparameters {
+            length_scales: vec![0.0; self.dimension.max(0) as usize],
+            signal_variance: 0.0,
+            noise_variance: 0.0,
+        };
+        check(unsafe {
+            raw::gpr_sgp_get_hyperparameters_checked(
+                self.ptr,
+                out.length_scales.as_mut_ptr(),
+                out.length_scales.len(),
+                &mut out.signal_variance,
+                &mut out.noise_variance,
+            )
+        })?;
+        Ok(out)
+    }
+
+    /// Append rows. `noise_var` is `None` for rows that share the noise
+    /// variance hyperparameter.
+    pub fn observe(&mut self, x: &[f64], y: &[f64], noise_var: Option<&[f64]>) -> Result<()> {
+        let n_obs = len_to_i32(y.len(), "y")?;
+        let (noise_ptr, noise_len) = noise_var.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        check(unsafe {
+            raw::gpr_sgp_observe_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_ptr,
+                noise_len,
+                n_obs,
+                self.dimension,
+            )
+        })
+    }
+
+    /// Condition on the rows and return the log marginal likelihood. With
+    /// `n_starts` the hyperparameters are fitted first from that many starts.
+    pub fn fit(&mut self, n_starts: Option<i32>) -> Result<f64> {
+        let mut likelihood = 0.0;
+        check(unsafe {
+            raw::gpr_sgp_fit_checked(
+                self.ptr,
+                c_int::from(n_starts.is_some()),
+                n_starts.unwrap_or(0),
+                &mut likelihood,
+            )
+        })?;
+        Ok(likelihood)
+    }
+
+    /// Mean and standard deviation at each query row. A `query_noise_var`
+    /// of zero gives the latent standard deviation.
+    pub fn predict(&self, x_queries: &[f64], query_noise_var: f64) -> Result<(Vec<f64>, Vec<f64>)> {
+        let width = self.dimension.max(1) as usize;
+        let n_queries = len_to_i32(x_queries.len() / width, "x_queries")?;
+        let mut mean = vec![0.0; n_queries.max(0) as usize];
+        let mut std = vec![0.0; n_queries.max(0) as usize];
+        check(unsafe {
+            raw::gpr_sgp_predict_checked(
+                self.ptr,
+                x_queries.as_ptr(),
+                x_queries.len(),
+                n_queries,
+                self.dimension,
+                query_noise_var,
+                mean.as_mut_ptr(),
+                mean.len(),
+                std.as_mut_ptr(),
+                std.len(),
+            )
+        })?;
+        Ok((mean, std))
+    }
+}
+
+impl Drop for ScalarSurrogate {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_sgp_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
+/// Owner of a `gpr_psearch_t`: ask-and-tell minimization over a box.
+pub struct ParameterSearch {
+    ptr: raw::gpr_psearch_t,
+    dimension: i32,
+}
+
+unsafe impl Send for ParameterSearch {}
+
+impl ParameterSearch {
+    /// `axis_kind` is `None` for linear axes.
+    pub fn new(
+        lower: &[f64],
+        upper: &[f64],
+        axis_kind: Option<&[PsearchAxis]>,
+        kernel: BqKernel,
+        noisy: bool,
+    ) -> Result<Self> {
+        let dimension = len_to_i32(lower.len(), "lower")?;
+        let kinds: Vec<c_int> =
+            axis_kind.map_or_else(Vec::new, |k| k.iter().map(|a| a.as_raw()).collect());
+        let (kind_ptr, kind_len) = if axis_kind.is_some() {
+            (kinds.as_ptr(), kinds.len())
+        } else {
+            (ptr::null(), 0)
+        };
+        let ptr = unsafe {
+            raw::gpr_psearch_create(
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                kind_ptr,
+                kind_len,
+                dimension,
+                kernel.as_raw() as c_int,
+                c_int::from(noisy),
+            )
+        };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr, dimension })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_psearch_t {
+        self.ptr
+    }
+
+    pub fn dimension(&self) -> i32 {
+        self.dimension
+    }
+
+    pub fn set_allowed_values(&mut self, axis: i32, values: &[f64], categorical: bool) -> Result<()> {
+        check(unsafe {
+            raw::gpr_psearch_set_allowed_values_checked(
+                self.ptr,
+                axis,
+                values.as_ptr(),
+                values.len(),
+                c_int::from(categorical),
+            )
+        })
+    }
+
+    /// Report evaluated rows. `noise_var` and `constraint` are `None` when
+    /// not supplied; a constraint is feasible at or below zero.
+    pub fn observe(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: Option<&[f64]>,
+        constraint: Option<&[f64]>,
+    ) -> Result<()> {
+        let n_obs = len_to_i32(y.len(), "y")?;
+        let (noise_ptr, noise_len) = noise_var.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        let (constraint_ptr, constraint_len) =
+            constraint.map_or((ptr::null(), 0), |v| (v.as_ptr(), v.len()));
+        check(unsafe {
+            raw::gpr_psearch_observe_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_ptr,
+                noise_len,
+                constraint_ptr,
+                constraint_len,
+                n_obs,
+                self.dimension,
+            )
+        })
+    }
+
+    /// Up to `q` rows to evaluate next, row-major.
+    pub fn propose(&mut self, q: i32) -> Result<Vec<f64>> {
+        let width = self.dimension.max(0) as usize;
+        let mut out = vec![0.0; q.max(0) as usize * width];
+        let mut proposed: c_int = 0;
+        check(unsafe {
+            raw::gpr_psearch_propose_checked(
+                self.ptr,
+                q,
+                out.as_mut_ptr(),
+                out.len(),
+                self.dimension,
+                &mut proposed,
+            )
+        })?;
+        out.truncate(proposed.max(0) as usize * width);
+        Ok(out)
+    }
+
+    /// The incumbent parameters and its loss (the posterior mean for a
+    /// noisy search).
+    pub fn best(&mut self) -> Result<(Vec<f64>, f64)> {
+        let mut x = vec![0.0; self.dimension.max(0) as usize];
+        let mut loss = 0.0;
+        check(unsafe {
+            raw::gpr_psearch_best_checked(self.ptr, x.as_mut_ptr(), x.len(), &mut loss)
+        })?;
+        Ok((x, loss))
+    }
+}
+
+impl Drop for ParameterSearch {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_psearch_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
