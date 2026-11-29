@@ -4,7 +4,7 @@ name = "gpr_optim"
 # from project_version import project_version
 # cog.outl(f'version = "{project_version()}"')
 # ]]]
-version = "0.7.0"
+version = "1.0.0"
 # [[[end]]]
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
