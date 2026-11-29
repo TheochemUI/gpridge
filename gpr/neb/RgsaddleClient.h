@@ -20,7 +20,7 @@ namespace neb {
 
 /// Call site for the linked librgsaddle. The library is a build
 /// dependency, so the symbols are bound at link time. `load` checks the
-/// ABI stamp and ignores a path: there is no dlopen.
+/// ABI stamp and ignores a path.
 class RgsaddleClient {
 public:
     static constexpr uint32_t kMinimumAbiMinor = 71;

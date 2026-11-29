@@ -448,8 +448,8 @@ class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
     Production default is RgLbfgs. InternalLbfgs is the parity
-    harness. RgFire is rgmin FIRE2. Rgsaddle is rgsaddle when
-    rgsaddle_library loads.
+    harness. RgFire is rgmin FIRE2. Rgsaddle is the linked
+    rgsaddle library.
     """
 
     InternalLbfgs = 0

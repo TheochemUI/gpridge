@@ -93,9 +93,7 @@ bool SecantHessian::updateBofill(Eigen::MatrixXd& matrix,
     const int through = bofillThroughLoadedRgsaddle(
         static_cast<std::int64_t>(matrix.rows()), packed.data(), step.data(),
         gradient_change.data());
-    if (through < 0)
-        throw std::runtime_error(
-            "rgsaddle is required. The local Bofill update was removed.");
+    if (through < 0) throw std::runtime_error(bofillRgsaddleAbiRefusal());
     if (through == 0) return false;
     return finiteRowMajor(matrix, packed);
 }

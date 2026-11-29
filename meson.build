@@ -233,16 +233,10 @@ if _rgsaddle_major != '1' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() <
 endif
 gpr_optim_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 
-# The headers wrap does not build librgsaddle.so. Bofill calls
-# rgsaddle_hessian_bofill, so the default build produces the capi cdylib
-# of this pin and the client dlopens it when no path was configured.
-# Cargo.toml lives in the wrap checkout. Listing it as an input is a
-# sandbox violation, so the command receives the checkout as a path.
-# cargo itself decides when the cdylib is stale.
-# Project link arguments must precede every build target, and the
-# rgsaddle cdylib below is one when its checkout is present, so the
-# run paths are set here. The condition is gpr_wheel_libs, which is
-# defined further down.
+# Project link arguments must precede every build target. The linked
+# librgsaddle cdylib is built further down, so the run paths are set
+# here, before the first target. The condition is gpr_wheel_libs, which
+# is defined further down.
 # Every target that links the cdylib has to find it. DT_RUNPATH does not
 # inherit from the executable to a dependency, so the directory is on the
 # link line of each target, not only on libgpr_optim. Meson drops a
@@ -278,45 +272,6 @@ else
         '-Wl,-rpath,' + _origin / '..',
         language: ['c', 'cpp'],
     )
-endif
-rgsaddle_checkout = meson.current_source_dir() / 'subprojects' / 'rgsaddle-headers'
-if fs.is_file(rgsaddle_checkout / 'Cargo.toml')
-    # Same host suffix a linked cargo cdylib uses: dylib on macOS, so
-    # elsewhere. The dlopen name is this string, not a Linux-only one.
-    rgsaddle_libname = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
-    # Install next to libgpr_optim. A wheel (with_python, do_install
-    # false) installs into the package directory instead, the same place
-    # as libgpr_engine. The client looks beside the loaded image first
-    # ($ORIGIN / @loader_path) and only then at the build-tree path.
-    rgsaddle_install = get_option('do_install')
-    rgsaddle_install_dir = get_option('libdir')
-    if get_option('with_python') and not get_option('do_install')
-        rgsaddle_install = true
-        rgsaddle_install_dir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
-    endif
-    rgsaddle_capi = custom_target(
-        'rgsaddle-capi',
-        output: rgsaddle_libname,
-        command: [
-            find_program('sh'),
-            meson.current_source_dir() / 'scripts' / 'build_rgsaddle_capi.sh',
-            meson.current_build_dir() / 'cargo_with_cache.sh',
-            rgsaddle_checkout,
-            meson.current_build_dir() / 'rgsaddle-capi-target',
-            '@OUTPUT@',
-            rgsaddle_libname,
-        ],
-        build_by_default: true,
-        build_always_stale: true,
-        console: true,
-        install: rgsaddle_install,
-        install_dir: rgsaddle_install_dir,
-    )
-    gpr_optim_args += [
-        '-DGPR_RGSADDLE_CAPI="' + rgsaddle_capi.full_path() + '"',
-        '-DGPR_RGSADDLE_LIBNAME="' + rgsaddle_libname + '"',
-    ]
-    gpr_optim_deps += declare_dependency(sources: rgsaddle_capi)
 endif
 
 # Pixi/conda gcc does not list /usr/lib as a system library dir, so meson
@@ -1573,6 +1528,7 @@ rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
     error('rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.')
 endif
+rgmin_link_dep = []
 if rgmin_dep.found()
         # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
         # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
@@ -1627,7 +1583,14 @@ if rgmin_dep.found()
             )
         endif
         gpr_optim_args += ['-DUSE_RGMIN']
-        gpr_optim_deps += rgmin_dep
+        # Headers and -DUSE_RGMIN stay on every target. The static
+        # archive is linked into libgpr_optim, which exports rgmin_*.
+        rgmin_link_dep = [rgmin_dep]
+        gpr_optim_deps += rgmin_dep.partial_dependency(
+            includes: true,
+            compile_args: true,
+        )
+        gpr_optim_deps += dependency('threads')
         # bfgs_hessian_update is not in the pinned C header. The guard
         # turns the call on only after a pin exports it. An internal
         # dependency cannot be passed to has_header_symbol.
@@ -2655,7 +2618,7 @@ gpr_optim_sources += gpr_sbom_digest_h
 libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
-    dependencies: gpr_optim_deps,
+    dependencies: gpr_optim_deps + rgmin_link_dep,
     cpp_args: gpr_optim_args,
     cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,

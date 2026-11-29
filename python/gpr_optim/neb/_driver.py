@@ -93,9 +93,10 @@ class GPNEB(ObservableDriver):
         Use the RgMinMode dimer for the climbing-image burst instead of
         ``AtomicDimer`` (``OCINEBConfig.rg_minmode_dimer``).
     rgsaddle_library : str, default ""
-        Path of the rgsaddle shared library for the index test after
-        convergence (``GPNEBConfig.rgsaddle_library``). The empty string
-        leaves the test off.
+        Selection for the index test after convergence
+        (``GPNEBConfig.rgsaddle_library``). Non-empty text turns the test
+        on. The linked librgsaddle runs it. The empty string leaves the
+        test off.
     dimer_max_rot_iter : int, default 0
         Passed to ``OCINEBConfig.dimer_max_rot_iter``, the number of
         surrogate rotations per dimer translation in a climbing-image burst.

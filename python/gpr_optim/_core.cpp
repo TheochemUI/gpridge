@@ -4094,9 +4094,9 @@ NB_MODULE(_core, m) {
               "parity harness. RgFire is rgmin FIRE2. Rgsaddle is "
               "the linked rgsaddle library.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
-              "Selects the post-convergence index test. librgsaddle is "
-              "linked, so this is not a dlopen path. Empty leaves the "
-              "test off.")
+              "Selects the post-convergence index test on the linked "
+              "librgsaddle. The stored text is the selection. An empty "
+              "string keeps the index test idle.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
@@ -5724,7 +5724,7 @@ NB_MODULE(_core, m) {
       "Newton seed accepts. SR1 is rgmin_sr1_hessian_update and skips when "
       "|δᵀs| is at most 1e-12 or below 1e-8 ‖δ‖ ‖s‖. Bofill is "
       "rgsaddle_hessian_bofill: Powell symmetric Broyden plus the symmetric "
-      "rank-one term, and it needs a loaded rgsaddle library.")
+      "rank-one term, and it uses the linked librgsaddle.")
       .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
              "rgmin BFGS update. The library skips when y·s or |sᵀ B s| is "
              "at most 1e-12 (RGMIN_HESSIAN_UPDATE_SKIPPED). A repeated "
@@ -5734,8 +5734,8 @@ NB_MODULE(_core, m) {
              "1e-12 or below 1e-8 ‖δ‖ ‖s‖ (RGMIN_HESSIAN_UPDATE_SKIPPED).")
       .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
              "Powell symmetric Broyden plus the symmetric rank-one term, "
-             "through rgsaddle_hessian_bofill. Requires a loaded rgsaddle "
-             "library. Default.");
+             "through rgsaddle_hessian_bofill. Uses the linked librgsaddle. "
+             "Default.");
 
   nb::enum_<gpr::optim::SecantSeedStatus>(
       m, "SecantSeedStatus",
