@@ -131,8 +131,11 @@ The recipe implements seven test methods:
 * Companion recipes and private archive mirror
 
 The nine companion packages in =packaging/spack/packages= record exact commit
-pins and patches matching =subprojects/*.wrap= (and =ira@2.2.0= for the IRA
-wrap). =gpridge= keeps =-Dwrap_mode=default= so Meson builds those patched
+pins and patches. Five of them (=anneal=, =readcon-core=, =readcon-db=, =rgmin=
+and =ira@2.2.0= for the IRA wrap) match =subprojects/*.wrap=. Four still lag
+the wraps: =linkcell=, =minimage=, =rgpot= and =rgsaddle-headers= pin older
+commits (and =rgpot= carries more patches) than the Meson subprojects use.
+=packaging/spack/UPSTREAM_PR.md= and each recipe's docstring list the split. =gpridge= keeps =-Dwrap_mode=default= so Meson builds those patched
 subprojects directly rather than skipping local wrap patches through an external
 =pkg-config= match.
 
