@@ -77,6 +77,8 @@ the [[file:../tutorials/gprn_lj_pentamer.org][tutorial]] on four ranks of one no
 #+begin_src bash :eval no :why needs-scheduler
 #!/bin/bash
 #SBATCH --job-name=gprn-band
+#SBATCH --partition=<partition>
+#SBATCH --account=<account>
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --cpus-per-task=1
@@ -97,6 +99,8 @@ echo "gprn exit status: $status"
 exit "$status"
 #+end_src
 
+- Replace =<partition>= and =<account>= with the values of your site, or
+  drop the lines where the scheduler has defaults.
 - =--ntasks= is the rank count. =--cpus-per-task= is the CPU count per
   rank, and the =srun= line repeats it for the step.
 - =gprn= exits with 0 when the search converged (or when =--max-iterations 0=
