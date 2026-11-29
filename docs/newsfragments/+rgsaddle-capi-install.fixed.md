@@ -1,4 +1,1 @@
-The default build installs librgsaddle next to libgpr_optim, and a wheel
-installs it in the package. Bofill opens that copy from the directory of
-the loaded library before it tries the build tree. An override or
-`RGSADDLE_LIBRARY` still wins. The shared-library suffix follows the host.
+The default build installs librgsaddle next to libgpr_optim, and a wheel installs it in the gpr_optim package directory. The drivers link that library. An installed executable finds it through the RUNPATH entry from bindir to libdir, and an installed library finds the sibling through `$ORIGIN`. The shared-library suffix follows the host.
