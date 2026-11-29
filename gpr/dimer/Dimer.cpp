@@ -380,10 +380,9 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
     gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
 {
     if (R.cols() > 2) {
-        if (R.rows() != 1 || orient.rows() != 1 ||
-            orient.cols() != R.cols() || G01.rows() < 2 ||
-            G01.cols() != R.cols() || !R.allFinite() || !G01.allFinite() ||
-            !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
+        if (R.rows() != 1 || orient.rows() != 1 || orient.cols() != R.cols() ||
+            G01.rows() < 2 || G01.cols() != R.cols() || !R.allFinite() ||
+            !G01.allFinite() || !(dimer_sep > 0.0) || !std::isfinite(dimer_sep))
             return RotationStepResult::EvaluationFailed;
         Eigen::MatrixXd physical = rotation_basis_;
         if (physical.rows() == 0)
@@ -401,21 +400,19 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
             const auto result =
                 rotateWithRgminDimer(R, orient, G01, estim_Curv, initialize,
                                      orient_new, Curv, image1);
-            if (result == RotationStepResult::EvaluationFailed)
-                return result;
+            if (result == RotationStepResult::EvaluationFailed) return result;
             rotinfo.sphere_rotation = std::make_shared<SphereRotation>();
             if (!rotinfo.sphere_rotation->start(
                     R, G01.row(0).transpose(), dimer_sep, physical,
-                    std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                    image1, &seed_endpoint))
+                    std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1), image1,
+                    &seed_endpoint))
                 return RotationStepResult::EvaluationFailed;
             return result;
         }
         if (!rotinfo.sphere_rotation->step(
                 R, orient, G01.row(0).transpose(), dimer_sep, physical,
                 std::max<gpr::Index_t>(rotinfo.num_lbfgs_iter, 1),
-                image1_evaluator, rotation_observation_, orient_new,
-                image1))
+                image1_evaluator, rotation_observation_, orient_new, image1))
             return RotationStepResult::EvaluationFailed;
         Curv = estim_Curv
                    ? (image1.G.row(0) - G01.row(0)).dot(orient_new.row(0)) /
@@ -424,8 +421,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
         return RotationStepResult::Updated;
     }
     // A two-coordinate problem has only one tangent direction.
-    return rotateWithRgminDimer(R, orient, G01, estim_Curv,
-                                image1_evaluator, orient_new, Curv, image1);
+    return rotateWithRgminDimer(R, orient, G01, estim_Curv, image1_evaluator,
+                                orient_new, Curv, image1);
 }
 
 void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,

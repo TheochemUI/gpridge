@@ -701,19 +701,19 @@ if linalg_backend in ['scalapack', 'slate']
         '--ranks=4',
     ]
 endif
-    test(
-        'test_gp_neb_invariance',
-        find_program('python3'),
-        args: [
-            meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
-            '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
-            '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
-            '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
-        ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
-        env: test_env,
-        timeout: 1200,
-        is_parallel: false,
-    )
+test(
+    'test_gp_neb_invariance',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+        '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+    ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+    env: test_env,
+    timeout: 1200,
+    is_parallel: false,
+)
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',
@@ -1713,7 +1713,12 @@ if linalg_backend == 'kokkos'
         cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
-    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    test(
+        'test_kokkos_posterior',
+        kokkos_posterior_test,
+        env: test_env,
+        timeout: 120,
+    )
     # glibc fills recycled allocations with this byte, so a refreshed
     # target view that was freed cannot reproduce the host objective.
     malloc_perturb_env = environment(test_thread_env)
