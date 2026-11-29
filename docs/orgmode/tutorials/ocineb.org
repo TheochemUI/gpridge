@@ -286,12 +286,12 @@ both GP bands used fewer oracle calls than CI-NEB
 * Reading the result
 
 In the run that checked this page, plain CI-NEB took 137 oracle calls, the
-GP-OIE band 22, and OCI-NEB 31: 25 for the band and 6 for two bursts. Both
+GP-OIE band 19, and OCI-NEB 27: 21 for the band and 6 for two bursts. Both
 bursts ended with =status=-1=. The two symmetry-equivalent endpoints tie, so
 the signal-variance prior is the variance of the energies rather than their
-round-off median absolute deviation; the dimer steps then fall outside the
-surrogate's displacement trust, the controller hands the image back, and the
-band goes on. It still converges to the same bridge saddle. A prior centred
+round-off median absolute deviation; the dimer steps then exceed the
+surrogate's displacement trust radius, the controller hands the image back,
+and the band goes on. It still converges to the same bridge saddle. A prior centred
 on that round-off used to hold the signal variance near 1e-28 eV², and that
 longer search was the one whose third burst ended at =status=0=.
 
