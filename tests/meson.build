@@ -805,6 +805,21 @@ if get_option('do_install')
         suite: 'install',
         timeout: 60,
     )
+    # Multiarch libdir. A second build when this one was not configured
+    # with lib/x86_64-linux-gnu, so the default `lib` suite still covers it.
+    test(
+        'test_installed_runpath',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'installed_runpath.py',
+            find_program('meson').full_path(),
+            meson.project_source_root(),
+            meson.project_build_root(),
+        ],
+        suite: 'install',
+        timeout: 0,
+        is_parallel: false,
+    )
 endif
 
 # The examples the binding pages include run as written.

@@ -2299,13 +2299,40 @@ gpr_optim_deps += declare_dependency(
 openblas_uma_link_depends += rgsaddle_cargo
 # Every target that links the cdylib has to find it. DT_RUNPATH does not
 # inherit from the executable to a dependency, so the directory is on the
-# link line of each target, not only on libgpr_optim.
-add_project_link_arguments(
-    '-Wl,-rpath,$ORIGIN',
-    '-Wl,-rpath,$ORIGIN/../lib',
-    '-Wl,-rpath,' + meson.current_build_dir(),
-    language: ['c', 'cpp'],
-)
+# link line of each target, not only on libgpr_optim. Meson drops a
+# build_rpath at install and leaves a raw -Wl,-rpath in the installed
+# DT_RUNPATH, so the build directory must not be one of these entries.
+# With libdir lib/x86_64-linux-gnu, $ORIGIN/../lib is not that directory:
+# gprn then exits 127 (libreadcon_core.so) and, if the libdir is appended
+# later, loads librgsaddle.so from the leftover build tree. Installed
+# libraries in libdir resolve siblings through $ORIGIN (@loader_path on
+# macOS). Installed executables in bindir resolve libdir through the
+# relative path between those two options. $ORIGIN/.. is the build root
+# for a target in tests/, benchmarks/ or python/ and is not an absolute
+# build path, so a prefix install does not search the build tree. A wheel
+# packs the build-tree binary and keeps the previous link line, including
+# the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
+_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+if gpr_wheel_libs
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _origin / '../lib',
+        '-Wl,-rpath,' + meson.current_build_dir(),
+        language: ['c', 'cpp'],
+    )
+else
+    _from_bin = fs.relative_to(
+        get_option('prefix') / get_option('libdir'),
+        get_option('prefix') / get_option('bindir'),
+    )
+    _lib_from_bin = _from_bin == '.' ? _origin : _origin / _from_bin
+    add_project_link_arguments(
+        '-Wl,-rpath,' + _origin,
+        '-Wl,-rpath,' + _lib_from_bin,
+        '-Wl,-rpath,' + _origin / '..',
+        language: ['c', 'cpp'],
+    )
+endif
 
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
