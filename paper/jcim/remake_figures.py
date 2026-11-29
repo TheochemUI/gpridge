@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Redraw the Journal of Chemical Information and Modeling figures.
 
-Every plot reads the tables under records/. Every number in the drawing
+Every plot reads the tables under records/, which fetch_records.py
+fills from the pinned dataset revision first. Every number in the drawing
 is a row of CONSTANTS.tsv with its basis, and palette.py derives the
 colours from those rows. A colour has one meaning in all figures: method
 colours mark methods, element colours mark atoms, the white-to-ink scale
@@ -58,6 +59,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 
 import palette
+from fetch_records import ensure_records
 
 HERE = Path(__file__).resolve().parent
 RECORDS = HERE / "records"
@@ -4406,6 +4408,7 @@ def main() -> None:
     parser.add_argument("--generated", type=Path, default=GENERATED)
     args = parser.parse_args()
     RECORDS, FIGURES, GENERATED = args.records, args.figures, args.generated
+    ensure_records(RECORDS)
     setup_theme()
     CASES.update(load_cases())
     record = json.loads(
