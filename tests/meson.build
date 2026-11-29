@@ -820,6 +820,21 @@ if get_option('do_install')
         timeout: 0,
         is_parallel: false,
     )
+    # Prefix-installed gpr_optim/_core. Skips unless this build has
+    # with_python; the wheel rpath is a different install.
+    test(
+        'test_installed_python_runpath',
+        find_program('python3'),
+        args: [
+            meson.project_source_root() / 'tests' / 'cinstall' / 'installed_python_runpath.py',
+            find_program('meson').full_path(),
+            meson.project_source_root(),
+            meson.project_build_root(),
+        ],
+        suite: 'install',
+        timeout: 0,
+        is_parallel: false,
+    )
 endif
 
 # The examples the binding pages include run as written.
