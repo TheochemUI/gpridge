@@ -4050,6 +4050,100 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
 
 #endif  // USE_ANNEAL
 
+TEST_F(GaussianProcessRegressionTest,
+       TiedEnergiesAnchorTheSignalVariancePriorOnTheirVariance)
+{
+    // Two of three energies one ulp apart, as the symmetry-equivalent
+    // endpoints of a band and one more row are: their MAD lies inside the
+    // likelihood noise, so the hierarchical prior centres the log signal
+    // variance on the variance of the energies. A wider MAD that still
+    // sits under the likelihood noise does not resolve the signal either,
+    // so the same variance anchors it. A spread the MAD resolves keeps
+    // the robust centre and ignores the high-energy row. The prior needs
+    // motion in every pair type, so all atoms share one type.
+    gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_froz_active.type.setZero();
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype << 0;
+    cfg.n_pt = 1;
+    const auto prior_centre = [&](const std::vector<double>& energies) {
+        const auto n = static_cast<Eigen::Index>(energies.size());
+        const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, n, 29);
+        gpr::Observation observation;
+        observation.R.resize(n, 9);
+        observation.E.resize(1, n);
+        observation.G.resize(n, 9);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            observation.R.row(i) = set.x.row(i).head(9);
+            observation.E(0, i) = energies[static_cast<std::size_t>(i)];
+            for (Eigen::Index dim = 0; dim < 9; ++dim)
+                observation.G(i, dim) = set.y(n + dim * n + i);
+        }
+        gpr::GaussianProcessRegression model;
+        configurePairLocalModel(model, cfg, pairLocalTheta());
+        model.getLikGaussian().setSigma2(1.0e-4);
+        model.setUseLsPrior(true);
+        model.setHyperparameters(observation, cfg, true, true, true);
+        const auto& kernel = model.getSexpAtCovarianceFunction();
+        EXPECT_TRUE(kernel.hasHierarchicalPrior());
+        return kernel.hasHierarchicalPrior()
+                   ? kernel.hierarchicalPriorMu()(0)
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const double e0 = 4.1465;
+    const std::vector<double> tied{e0, std::nextafter(e0, 0.0), e0 + 1.0};
+    const double mean = (tied[0] + tied[1] + tied[2]) / 3.0;
+    double variance = 0.0;
+    for (const double e: tied)
+        variance += (e - mean) * (e - mean);
+    variance /= 3.0;
+    EXPECT_NEAR(prior_centre(tied), std::log(variance), 1e-12);
+
+    const std::vector<double> wide{1.0, 1.0 + 1e-8, 1.0 + 2e-8};
+    const auto robust_spread = [](std::vector<double> values) {
+        std::sort(values.begin(), values.end());
+        const auto median = [](std::vector<double>& sorted) {
+            const std::size_t n = sorted.size();
+            return (n % 2) != 0 ? sorted[n / 2]
+                                : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+        };
+        const double middle = median(values);
+        std::vector<double> deviation(values.size());
+        for (std::size_t i = 0; i < values.size(); ++i)
+            deviation[i] = std::abs(values[i] - middle);
+        std::sort(deviation.begin(), deviation.end());
+        const double mad = median(deviation);
+        return std::pair<double, double>{mad, (1.4826 * mad) * (1.4826 * mad)};
+    };
+    const auto [wide_mad, wide_robust] = robust_spread(wide);
+    const double wide_median = 1.0 + 1e-8;
+    const double wide_ulp = std::abs(
+        std::nextafter(wide_median,
+                       std::copysign(std::numeric_limits<double>::infinity(),
+                                     wide_median)) -
+        wide_median);
+    double wide_mean = 0.0;
+    for (const double e: wide)
+        wide_mean += e;
+    wide_mean /= static_cast<double>(wide.size());
+    double wide_variance = 0.0;
+    for (const double e: wide)
+        wide_variance += (e - wide_mean) * (e - wide_mean);
+    wide_variance /= static_cast<double>(wide.size());
+    // Wider than one ulp and still under the likelihood noise. The floor
+    // anchors the prior on the variance of the energies.
+    EXPECT_GT(wide_mad, wide_ulp);
+    EXPECT_LT(wide_robust, 1.0e-4);
+    EXPECT_GT(std::abs(std::log(wide_variance) - std::log(wide_robust)), 0.1);
+    EXPECT_NEAR(prior_centre(wide), std::log(wide_variance), 1e-12);
+
+    const double robust_sigma = 1.4826 * 0.1;
+    EXPECT_NEAR(prior_centre({0.0, 0.1, 0.2, 0.3, 10.0}),
+                std::log(robust_sigma * robust_sigma), 1e-12);
+}
+
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
     // A sequence of fits on growing data: the second fit starts from the

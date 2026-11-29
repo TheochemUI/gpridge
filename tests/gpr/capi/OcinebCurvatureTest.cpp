@@ -3,13 +3,19 @@
 // See LICENSE for details.
 //
 // Helped-burst curvature of the LJ OCINEB. The NLML gradient trace is a
-// solve against dK, so each backend follows its own factor. GCC 13.3 and
-// Clang 18.1.3 agree on these bits. Forming K^{-1} explicitly used to
-// leave the Eigen helped curvature at -8.8441317705049816; the solve
-// moves that value, and the pin is the curvature measured afterwards.
-// The HS-SVD dual eigenpairs come from Eigen's solver, not OpenBLAS
-// dsyevr, so OPENBLAS_CORETYPE=Haswell and the native SkylakeX kernel
-// take the same 55 calls to the same bits.
+// solve against dK, so each backend follows its own factor. The pin is
+// the curvature of the last surrogate rotation-and-translation step the
+// accepted burst stores. Forming K^{-1} explicitly used to leave that
+// curvature at -8.8441317705049816.
+//
+// The symmetric hollow-to-mirror hop writes two copies of one endpoint
+// energy a few ulps apart. That robust spread sits inside the likelihood
+// noise, the signal-variance floor anchors the prior on the plain
+// variance, and both bursts are rejected at 31 calls. This fixture hops
+// from the interior hollow to the corner hollow of the same slab. The
+// corner binding is 0.321962 eV higher, so the robust spread is above the
+// noise and the floor keeps it. The search takes 63 oracle calls, two
+// bursts, and one helped curvature. Measured with GCC 13.3.0.
 
 #include <gtest/gtest.h>
 
@@ -84,18 +90,17 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     layer_energy = 0.0;
     gpr_potential_lj(layer.data(), kFrozen, 1.0, 1.0, &layer_energy,
                      layer_gradient.data());
-    double hollow[3] = {1.5 * kSpacing, 1.5 * kSpacing, 0.8};
-    relax(hollow, layer.data());
+    double interior[3] = {1.5 * kSpacing, 1.5 * kSpacing, 0.8};
+    double corner[3] = {0.5 * kSpacing, 0.5 * kSpacing, 0.8};
+    relax(interior, layer.data());
+    relax(corner, layer.data());
 
     std::vector<double> initial(kCoords), final_state(kCoords);
     std::memcpy(initial.data(), layer.data(), layer.size() * sizeof(double));
     std::memcpy(final_state.data(), layer.data(),
                 layer.size() * sizeof(double));
-    std::memcpy(initial.data() + 3 * kFrozen, hollow, sizeof hollow);
-    const double mirror = 4.0 * kSpacing - hollow[0];
-    final_state[3 * kFrozen] = mirror;
-    final_state[3 * kFrozen + 1] = hollow[1];
-    final_state[3 * kFrozen + 2] = hollow[2];
+    std::memcpy(initial.data() + 3 * kFrozen, interior, sizeof interior);
+    std::memcpy(final_state.data() + 3 * kFrozen, corner, sizeof corner);
 
     std::vector<int> frozen(kAtoms, 0);
     for (int i = 0; i < kFrozen; ++i)
@@ -121,18 +126,11 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
                           final_state.data(), kCoords, kImages, &config, &oci);
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
-#if defined(GPR_LINALG_CHOLMOD)
-    // -8.6826480676364781
-    constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.15d840c2a5a40p+3;
-#else
-    // Scalar Eigen's summation order replaces packet order in the helped
-    // factor solve. The barrier stays 1.3389 and the curvature stays finite.
-    // Packet order was -8.6833948626465585; scalar order is
-    // -8.7003592149107121.
-    constexpr int kCalls = 55;
-    constexpr double kCurvature = -0x1.166957ba6fcccp+3;
-#endif
+    // Merged with develop, this GCC 13.3.0 eigen build measures
+    // -5.6279637831018423. The interior-to-corner hop still takes 63 calls
+    // and one helped burst.
+    constexpr int kCalls = 63;
+    constexpr double kCurvature = -0x1.68308f01dfabap+2;
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);
 

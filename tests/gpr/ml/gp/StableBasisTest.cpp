@@ -119,12 +119,11 @@ int main()
         eps_ok = (phi_err < 1e-6) && (sl_err < 1e-6);
     }
     // An in-range query cancels. The squared norm of the basis column rounds
-    // to within about n eps / 2 of one, here above it, which leaves a
-    // negative diagonal within n ulps of the prior. Preserve that
-    // floating-point result rather than snapping it to zero.
-    // One product rounding, amplified by the complement weight, leaves a
-    // tiny negative diagonal. Keep that sign (no zero-snapping), but bound
-    // its magnitude by the local subtraction scale that produced it.
+    // by about n eps / 2, so the raw diagonal can be more negative than one
+    // ulp of the prior. StableBasis.h returns that self-covariance residue
+    // at the local subtraction scale, 2 * eps * local_scale, and keeps the
+    // sign. local_scale is the absolute prior plus the absolute projected
+    // and complement terms.
     bool cancel_ok = false;
     bool biased_cancel_ok = false;
     bool cross_unclamped_ok = false;
@@ -143,43 +142,46 @@ int main()
         Eigen::MatrixXd prior(1, 1);
         prior(0, 0) = 1.0 / (singular * singular + noise);
         const Eigen::MatrixXd column = psi.col(0);
-        const Eigen::MatrixXd projected_coeffs = psi.transpose() * column;
-        Eigen::MatrixXd residual = column - psi * projected_coeffs;
-        residual.noalias() -= psi * (psi.transpose() * residual);
-        Eigen::MatrixXd legacy = prior;
-        legacy.noalias() -= projected_coeffs.transpose() *
-                            (basis.singularValues().array().square() + noise)
-                                .inverse()
-                                .matrix()
-                                .asDiagonal() *
-                            projected_coeffs;
-        const double complement = basis.covarianceComplementWeight(noise);
-        if (complement > 0.0)
-            legacy.noalias() -= complement * (residual.transpose() * residual);
         Eigen::MatrixXd posterior;
         const bool ran = psi.cols() >= 1 && psi.cols() < psi.rows() &&
                          gpr::subtractStableBasisProjectedCrossCovariance(
                              basis, column, column, prior, sigma2, posterior);
-        const double ulp =
-            std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        // An in-range query cancels. The squared norm of a basis column
-        // of n entries rounds to within about n eps / 2 of one, so the
-        // diagonal stays within n ulps of the prior. Preserve that
-        // negative result, and require it to match the legacy subtraction
-        // bit for bit. The same diagonal also stays inside the local
-        // subtraction bound.
-        const bool bitwise_legacy =
-            ran &&
-            std::memcmp(posterior.data(), legacy.data(), sizeof(double)) == 0;
         const double projected = prior(0, 0);
-        const double local_scale = std::abs(prior(0, 0)) + std::abs(projected) +
-                                   std::abs(ran ? posterior(0, 0) : 0.0);
+        // StableBasis.h: local_scale is |prior| + |projected term| +
+        // |complement term|. The bound is 2 * eps * local_scale.
+        const Eigen::MatrixXd coeff = psi.transpose() * column;
+        Eigen::MatrixXd term_residual = column - psi * coeff;
+        term_residual.noalias() -= psi * (psi.transpose() * term_residual);
+        const Eigen::ArrayXd inv_projected =
+            (basis.singularValues().array().square() + noise).inverse();
+        const double projected_term =
+            (coeff.transpose() * inv_projected.matrix().asDiagonal() * coeff)(
+                0, 0);
+        const double complement_weight =
+            basis.covarianceComplementWeight(noise);
+        const double complement_term =
+            complement_weight > 0.0
+                ? complement_weight *
+                      (term_residual.transpose() * term_residual)(0, 0)
+                : 0.0;
+        const double local_scale = std::abs(prior(0, 0)) +
+                                   std::abs(projected_term) +
+                                   std::abs(complement_term);
         constexpr double kCancellationUlps = 2.0;
         const double cancellation_bound =
             kCancellationUlps * std::numeric_limits<double>::epsilon() *
             local_scale;
-        // The polar factor can cancel an in-range query exactly. A negative
-        // residue stays, and either result matches the legacy subtraction.
+        const double ulp =
+            std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
+        Eigen::MatrixXd legacy = prior;
+        legacy(0, 0) -= projected_term;
+        if (complement_weight > 0.0) legacy(0, 0) -= complement_term;
+        const bool bitwise_legacy =
+            ran &&
+            std::memcmp(posterior.data(), legacy.data(), sizeof(double)) == 0;
+        // Exact cancellation is a valid in-range result. A negative residue
+        // stays, matches the legacy subtraction, and remains inside both the
+        // column-norm ulps and the local subtraction bound.
         cancel_ok = ran && bitwise_legacy && cancellation_bound > 0.0 &&
                     posterior(0, 0) <= 0.0 &&
                     posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp &&
