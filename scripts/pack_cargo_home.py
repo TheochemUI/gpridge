@@ -25,10 +25,12 @@ def main() -> None:
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    for name in ("registry", "git"):
-        cache = src / name
+    # Cargo reconstructs registry/src and git/checkouts offline from these
+    # inputs. Shipping the generated trees duplicates dependency sources.
+    for relative in ("registry/cache", "registry/index", "git/db"):
+        cache = src / relative
         if cache.is_dir():
-            shutil.copytree(cache, dest / name)
+            shutil.copytree(cache, dest / relative)
     print(f"pack_cargo_home: copied {src} -> {dest}")
 
 

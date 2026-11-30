@@ -2,12 +2,14 @@
 """Check that source pruning retains inputs consumed by dependency tests."""
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pack_cargo_home
 import vendor_sdist_deps as vendor
 
 
@@ -118,6 +120,30 @@ class DependencyTestInputs(unittest.TestCase):
 
         self.assertTrue(archive.is_file())
         self.assertFalse(unused.exists())
+
+    def test_dist_packs_cargo_inputs_without_generated_checkouts(self):
+        cached = (
+            "registry/cache/index/chemfiles-0.10.41.crate",
+            "registry/index/index/.cache/ch/em/chemfiles",
+            "git/db/dependency/objects/pack/dependency.pack",
+        )
+        generated = (
+            "registry/src/index/chemfiles-0.10.41/Cargo.toml",
+            "git/checkouts/dependency/revision/Cargo.toml",
+        )
+        for relative in (*cached, *generated):
+            self.write(f"cargo-home/{relative}", relative.encode())
+        dist = self.root / "dist"
+        with patch.dict(
+            os.environ, MESON_SOURCE_ROOT=str(self.root), MESON_DIST_ROOT=str(dist)
+        ):
+            pack_cargo_home.main()
+
+        packed = dist / "subprojects" / "cargo-home"
+        for relative in cached:
+            self.assertEqual((packed / relative).read_bytes(), relative.encode())
+        for relative in generated:
+            self.assertFalse((packed / relative).exists())
 
     def test_matching_stamp_with_missing_test_input_refreshes_wrap(self):
         self.write(
