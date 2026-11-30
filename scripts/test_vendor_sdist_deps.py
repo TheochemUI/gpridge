@@ -46,6 +46,14 @@ class DependencyTestInputs(unittest.TestCase):
         for path in unused:
             self.assertFalse(path.exists(), path)
 
+    def test_pruning_retains_a_patched_dependency_changelog(self):
+        content = b"## Changes\n\nRetain frame energies in packed writes.\n"
+        changelog = self.write("readcon-core-pinned/CHANGELOG.md", content)
+        notes = self.write("readcon-core-pinned/NOTES.md")
+        vendor.prune_unneeded_trees()
+        self.assertEqual(changelog.read_bytes(), content)
+        self.assertFalse(notes.exists())
+
     def test_dropping_rgpot_test_trees_keeps_the_registry_meson_reads(self):
         content = b"abi_symbols | core posix | custom |\n"
         registry = self.write("rgpot/CppCore/tests/registry.txt", content)

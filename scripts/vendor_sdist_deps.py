@@ -65,6 +65,8 @@ def cargo_env() -> dict[str, str]:
     ]
     env["PATH"] = os.pathsep.join([*prefixes, env.get("PATH", "")])
     env.pop("CARGO_NET_OFFLINE", None)
+    # Use the same Git transport configuration for wraps and Cargo pins.
+    env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     env.setdefault("LIBCLANG_PATH", "/usr/lib/llvm-18/lib")
     # This image's `c++` is clang without a libstdc++ link. The wheel
     # configure uses the same gcc the manylinux image uses.
@@ -475,6 +477,7 @@ def prune_unneeded_trees() -> None:
                     and not name.upper().startswith(
                         (
                             "README",
+                            "CHANGELOG",  # Wrap patches can update release notes.
                             "LICENSE",
                             "COPYING",
                             "NOTICE",
