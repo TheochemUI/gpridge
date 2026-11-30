@@ -1262,5 +1262,114 @@ TEST_F(SexpAtTest, evaluateCrossBlockGeometryKeepsSubEpsilonKernel)
     EXPECT_NE(out(0, 0), 0.0);
 }
 
+TEST_F(SexpAtTest, derivativeBlocksKeepEachCoordinate)
+{
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(0.8);
+    sexpat.setMagnSigma2(1.3);
+    sexpat.clearDistanceCache();
+
+    gpr::FieldMatrixIdx both(2, 1);
+    both(0, 0) = 1;
+    both(1, 0) = 4;
+    gpr::FieldMatrixIdx one(1, 1);
+    auto blocks_for = [&](gpr::Index_t coordinate) {
+        one(0, 0) = coordinate;
+        std::vector<gpr::FieldMatrixd> blocks;
+        sexpat.clearDistanceCache();
+        sexpat.ginput4(x1, x2, one, blocks);
+        return blocks;
+    };
+    const std::vector<gpr::FieldMatrixd> only_first = blocks_for(1);
+    const std::vector<gpr::FieldMatrixd> only_second = blocks_for(4);
+    std::vector<gpr::FieldMatrixd> batched;
+    sexpat.clearDistanceCache();
+    sexpat.ginput4(x1, x2, both, batched);
+
+    ASSERT_EQ(only_first.size(), 1u);
+    ASSERT_EQ(only_second.size(), 1u);
+    ASSERT_EQ(batched.size(), 2u);
+    ASSERT_GT((only_first[0] - only_second[0]).cwiseAbs().maxCoeff(), 1e-6);
+    expectMatrixNear(batched[0], only_first[0], 1e-12, "ginput4 first");
+    expectMatrixNear(batched[1], only_second[0], 1e-12, "ginput4 second");
+
+    auto second_blocks = [&](gpr::Index_t coordinate) {
+        one(0, 0) = coordinate;
+        std::vector<gpr::FieldMatrixd> blocks;
+        sexpat.clearDistanceCache();
+        sexpat.ginput2(x1, x2, one, blocks);
+        return blocks;
+    };
+    const std::vector<gpr::FieldMatrixd> second_first = second_blocks(1);
+    const std::vector<gpr::FieldMatrixd> second_other = second_blocks(4);
+    sexpat.clearDistanceCache();
+    sexpat.ginput2(x1, x2, both, batched);
+    ASSERT_EQ(second_first.size(), 1u);
+    ASSERT_EQ(second_other.size(), 1u);
+    ASSERT_EQ(batched.size(), 2u);
+    ASSERT_GT((second_first[0] - second_other[0]).cwiseAbs().maxCoeff(), 1e-6);
+    expectMatrixNear(batched[0], second_first[0], 1e-12, "ginput2 first");
+    expectMatrixNear(batched[1], second_other[0], 1e-12, "ginput2 second");
+
+    // ginput3 takes the cartesian product. One right coordinate keeps the
+    // request at two pairs: same atom, then a different atom so the D12
+    // sign flip runs on the second pair.
+    gpr::FieldMatrixIdx left_both(2, 1);
+    gpr::FieldMatrixIdx right_one(1, 1);
+    left_both(0, 0) = 1;
+    left_both(1, 0) = 4;
+    right_one(0, 0) = 2;
+    gpr::FieldMatrixIdx left(1, 1);
+    gpr::FieldMatrixIdx right(1, 1);
+    auto mixed_blocks = [&](gpr::Index_t left_coordinate,
+                            gpr::Index_t right_coordinate) {
+        left(0, 0) = left_coordinate;
+        right(0, 0) = right_coordinate;
+        std::vector<gpr::FieldMatrixd> blocks;
+        sexpat.clearDistanceCache();
+        sexpat.ginput3(x1, x2, left, right, blocks);
+        return blocks;
+    };
+    const std::vector<gpr::FieldMatrixd> mixed_first = mixed_blocks(1, 2);
+    const std::vector<gpr::FieldMatrixd> mixed_second = mixed_blocks(4, 2);
+    sexpat.clearDistanceCache();
+    sexpat.ginput3(x1, x2, left_both, right_one, batched);
+    ASSERT_EQ(mixed_first.size(), 1u);
+    ASSERT_EQ(mixed_second.size(), 1u);
+    ASSERT_EQ(batched.size(), 2u);
+    ASSERT_GT((mixed_first[0] - mixed_second[0]).cwiseAbs().maxCoeff(), 1e-8);
+    expectMatrixNear(batched[0], mixed_first[0], 1e-12, "ginput3 first");
+    expectMatrixNear(batched[1], mixed_second[0], 1e-12, "ginput3 second");
+
+    auto parameter_blocks = [&](gpr::Index_t coordinate) {
+        one(0, 0) = coordinate;
+        std::vector<gpr::FieldMatrixd> blocks;
+        sexpat.clearDistanceCache();
+        sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2, one, blocks);
+        return blocks;
+    };
+    const std::vector<gpr::FieldMatrixd> parameters_first = parameter_blocks(1);
+    const std::vector<gpr::FieldMatrixd> parameters_second =
+        parameter_blocks(4);
+    sexpat.clearDistanceCache();
+    sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2, both, batched);
+    ASSERT_EQ(parameters_first.size(), 3u);
+    ASSERT_EQ(parameters_second.size(), 3u);
+    ASSERT_EQ(batched.size(), 6u);
+    expectMatrixNear(batched[0], parameters_first[0], 1e-12,
+                     "parameter value first");
+    expectMatrixNear(batched[1], parameters_second[0], 1e-12,
+                     "parameter value second");
+    expectMatrixNear(batched[2], parameters_first[1], 1e-12,
+                     "parameter length first pair");
+    expectMatrixNear(batched[3], parameters_first[2], 1e-12,
+                     "parameter length first pair other");
+    expectMatrixNear(batched[4], parameters_second[1], 1e-12,
+                     "parameter length second pair");
+    expectMatrixNear(batched[5], parameters_second[2], 1e-12,
+                     "parameter length second pair other");
+}
+
 } /* namespace tests */
 } /* namespace gpr */

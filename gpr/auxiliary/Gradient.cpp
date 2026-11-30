@@ -66,6 +66,8 @@ void calculateCutoffDerivativeFields(
             second >= coordinates)
             throw std::invalid_argument(
                 "cutoff derivative coordinate is outside the geometry");
+        for (gpr::FieldMatrixd& block: aggregate)
+            block.setZero();
         for (Eigen::Index i = 0; i < x1.rows(); ++i) {
             for (Eigen::Index j = 0; j < x2.rows(); ++j) {
                 gpr::forEachCutoffPair(
@@ -98,8 +100,8 @@ void calculateCutoffDerivativeFields(
                     });
             }
         }
-        // The derivative API returns cumulative fields across requested
-        // dimensions.
+        // Push this coordinate pair on its own. The aggregate was
+        // cleared at the start of the iteration.
         for (std::size_t field = 0; field < flags.size(); ++field)
             if (options & flags[field])
                 output[field]->push_back(aggregate[field]);
@@ -606,6 +608,10 @@ void Gradient::calculateDerivativesSameDim(
 
     for (Eigen::Index dim_counter = 0; dim_counter < dims.size();
          ++dim_counter) {
+        // A later coordinate must not keep the pairs of an earlier one.
+        D1.setZero();
+        D2.setZero();
+        D12.setZero();
         gpr::Index_t i_dim = *(dims.data() + dim_counter);
         gpr::Index_t i = ceil(i_dim / 3.) - 1;
         gpr::Index_t xyz = i_dim - i * 3 - 1;
@@ -720,6 +726,11 @@ void Gradient::calculateDerivativesDiffDim(
          ++dim_counter_1) {
         for (Eigen::Index dim_counter_2 = 0; dim_counter_2 < dims2.size();
              ++dim_counter_2) {
+            // A later coordinate pair must not keep an earlier pair.
+            // The D12 sign flip below then applies only to this pair.
+            D1.setZero();
+            D2.setZero();
+            D12.setZero();
             gpr::Index_t i_dim_1 = *(dims1.data() + dim_counter_1);
             gpr::Index_t i_1 = ceil(i_dim_1 / 3.) - 1;
             gpr::Index_t i_dim_2 = *(dims2.data() + dim_counter_2);

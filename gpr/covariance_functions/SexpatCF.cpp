@@ -2238,30 +2238,32 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-    grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
-                                                dims, calc_options, derivatives,
-                                                derivatives_pt);
-
-    // Pre-allocate for thread-safe parallel access. Each (n, pt) writes
-    // one slot. The elementwise product does not reduce, so the team
-    // size does not change a value.
+    // Pair-type derivative fields sum every coordinate of one
+    // calculateDerivativesSameDim call. Ask for one coordinate at a time
+    // so each length-scale block is that coordinate alone. One coordinate
+    // is the call the training gradient makes, and it runs the same
+    // product as before.
     const auto n_dims = static_cast<Index_t>(dims.size());
     const auto n_pt = conf_info.n_pt;
     DK_pt.resize(n_dims * n_pt);
-
-    // The SCG assembly stays on the calling thread. A team around this
-    // product made the one-thread train slower than the base process.
-    // The local-oracle path still uses its own gate.
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
-#pragma omp parallel for collapse(2) \
-    schedule(static) if (sexpat_local_oracle_active)
-#endif
+    FieldMatrixIdx one_dim(1, 1);
     for (Index_t n = 0; n < n_dims; ++n) {
+        one_dim(0, 0) = dims(n);
+        derivatives.D1.clear();
+        grad_calculator.calculateDerivativesSameDim(
+            x1, x2, conf_info, lengthScale, one_dim, calc_options, derivatives,
+            derivatives_pt);
+        // The SCG assembly stays on the calling thread. A team around this
+        // product made the one-thread train slower than the base process.
+        // The local-oracle path still uses its own gate.
+#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
+#pragma omp parallel for schedule(static) if (sexpat_local_oracle_active)
+#endif
         for (Index_t pt = 0; pt < n_pt; ++pt) {
             DK_pt[n * n_pt + pt] =
                 (magnSigma2 * expdist *
                  (-derivatives_pt.D1[pt].array() +
-                  0.5 * derivatives.D1[n].array() * dist_pt[pt].array()))
+                  0.5 * derivatives.D1[0].array() * dist_pt[pt].array()))
                     .matrix();
         }
     }
@@ -2274,8 +2276,9 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
             DKff.push_back(std::move(total));
         }
     } else {
-        for (Index_t pt = 0; pt < n_pt; ++pt) {
-            DKff.push_back(DK_pt[pt]);
+        for (Index_t n = 0; n < n_dims; ++n) {
+            for (Index_t pt = 0; pt < n_pt; ++pt)
+                DKff.push_back(DK_pt[n * n_pt + pt]);
         }
     }
 }

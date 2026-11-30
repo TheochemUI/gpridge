@@ -30,35 +30,12 @@ public:
     Gradient() { }
     virtual ~Gradient() { }
 
-    // ============================================================
-    // INVARIANT: D1/D2/D12 entries are CUMULATIVE across the
-    //            (dim_counter_1, dim_counter_2) loop.
-    //
-    // calculateDerivativesSameDim and calculateDerivativesDiffDim both
-    // accumulate into D1/D2/D12 via evaluateValueInDerivativeField
-    // below (line ~146: D(at.first, at.second) += deriv_ij). The
-    // FieldMatrixds are zeroed ONCE outside the dim-counter loop and
-    // NEVER reset between iterations. pushBackDerivativeField just
-    // copies the running sum onto the output std::vector.
-    //
-    // Result: derivatives.D1[k] is the cumulative sum of contributions
-    // from dim iterations 0..k, NOT the per-pair derivative at dim k.
-    //
-    // Every existing caller dodges this by passing dims.size() == 1
-    // (only iteration 0 runs, cumulative == per-pair). If you batch
-    // multi-dim arguments here, derivatives.D1/D2/D12 will be
-    // cumulative -- consuming them as per-pair will silently corrupt
-    // predict-mean output.
-    //
-    // Misusing the cumulative entries as per-pair derivatives corrupts
-    // predict-mean output and can stall the dimer relaxation on CuH2-style
-    // derivative-augmented kernels.
-    //
-    // The "correct" multi-dim semantics (true per-pair derivatives in
-    // one batched call) requires adding D1.setZero()/D2.setZero()/
-    // D12.setZero() inside the dim-counter loop AND auditing all
-    // callers for any cumulative-by-design reliance.
-    // ============================================================
+    // Each pushed D1/D2/D12 block belongs to one requested coordinate.
+    // calculateDerivativesSameDim and calculateDerivativesDiffDim clear
+    // those matrices at the start of every coordinate, then add that
+    // coordinate's pairs. The pair-type matrices are not stored per
+    // coordinate: after a call that names several coordinates they hold
+    // the sum of those coordinates.
 
     /**
      * @brief Evaluate gradient of covariance function with respect to both
@@ -68,9 +45,8 @@ public:
      * every derivative calculated for \e x (analog of D1). The \e second member
      * of \e derivatives will contain derivatives calculated for active
      * pairtypes.
-     * @warning derivatives.D1/D2/D12 are CUMULATIVE across the dims loop;
-     *          see the "INVARIANT" block at the top of class Gradient.
-     *          Existing callers always pass dims.size() == 1.
+     * @warning derivatives_pt sums every coordinate named in @p dims.
+     *          derivatives.D1/D2/D12 hold one block per coordinate.
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -79,8 +55,7 @@ public:
      * @param dims Derivative dimensions evaluated for both inputs
      * @param calc_options Determines which derivative to calculate (D1, D2,
      * D12)
-     * @param derivatives Output derivative fields (cumulative across dims;
-     *                    see INVARIANT)
+     * @param derivatives Output derivative fields (one block per coordinate)
      * @param derivatives_pt Output derivatives for active pair types
      */
     void calculateDerivativesSameDim(
@@ -104,10 +79,9 @@ public:
      * partial derivatives with respect to both input variables x and x2 with
      * respect to parameters (if specified).
      *
-     * @warning derivatives.D1/D2/D12 are CUMULATIVE across the
-     *          (dims1, dims2) loop; see the "INVARIANT" block at the
-     *          top of class Gradient. Existing callers always pass
-     *          dims1.size() == dims2.size() == 1.
+     * @warning derivatives_pt sums every coordinate pair named by
+     *          @p dims1 and @p dims2. derivatives.D1/D2/D12 hold one
+     *          block per pair.
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -119,7 +93,7 @@ public:
      * @param direction_x2 Direction for the derivative calculation for \e x2
      * field.
      * @param derivatives Field of derivatives calculated at each \e dims
-     *                    (cumulative across (dims1, dims2); see INVARIANT)
+     *                    (one block per coordinate)
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateDerivativesDiffDim(
@@ -192,13 +166,8 @@ private:
         if (calc_options & field_type) {
             const double deriv_ij =
                 calculateDerivative(lengtScale2_rec, val1, val2);
-            // NOTE: += not =. D persists across (dim_counter_1,
-            // dim_counter_2) iterations in
-            // calculateDerivativesSameDim/DiffDim, so consecutive
-            // pushBack calls there capture the running cumulative sum.
-            // See the INVARIANT block above class Gradient::calculate-
-            // DerivativesSameDim for the consequences for multi-dim
-            // callers.
+            // += sums the atom pairs of the coordinate currently being
+            // assembled. The caller clears D before that coordinate.
             D(at.first, at.second) += deriv_ij;
             // The _pt field is allocated when the corresponding bit shifted
             // four positions to the left is set in calc_options.
