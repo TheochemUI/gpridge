@@ -2270,10 +2270,7 @@ if gpr_wheel_libs and gpr_wheel_rpath != ''
 endif
 # The cdylib keeps rgsaddle's own rgmin inside the shared object. Linking
 # the static archive as well would merge a second copy into libgpr_optim.
-gpr_optim_deps += declare_dependency(
-    link_args: [rgsaddle_cargo[0].full_path()],
-)
-openblas_uma_link_depends += rgsaddle_cargo
+gpr_optim_deps += declare_dependency(link_with: rgsaddle_cargo[0])
 
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
