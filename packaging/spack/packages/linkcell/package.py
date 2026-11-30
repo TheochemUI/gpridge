@@ -14,8 +14,7 @@ class Linkcell(MesonPackage):
 
     This recipe builds d-SEAMS/linkcell
     f345776edab1259a6cd6401da4ed1ca5d75ccb03
-    (crate 0.4.3). The gpridge Meson wrap pins a different revision,
-    36ae8eb7ec071bcbaa2f70990c9ebe418169a5a1, with its own patch. gpridge
+    (crate 0.4.3). The gpridge Meson wrap pins v0.7.0. gpridge
     builds that wrap during configure and does not depend on this package,
     because an installed copy would skip the wrap pin.
     """

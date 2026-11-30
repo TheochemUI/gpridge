@@ -27,13 +27,11 @@ REQUIRED = (
     "subprojects/packagefiles/core-math/meson.build",
     "subprojects/packagefiles/gpulite/meson.build",
     "subprojects/packagefiles/highway/meson.build",
-    "subprojects/packagefiles/linkcell/openmp-dependency.patch",
     "subprojects/packagefiles/minimage/install-as-subproject.patch",
     "subprojects/packagefiles/nlohmann_json/meson.build",
     "subprojects/packagefiles/readcon-core/frame-energy.patch",
     "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/readcon-db/local-dynamic-staticlib.patch",
-    "subprojects/packagefiles/rgpot/fastnlist-local-runtime.patch",
 )
 
 
@@ -41,7 +39,7 @@ def load_hook():
     if not HOOK.is_file():
         raise AssertionError(
             "scripts/apply_wrap_overlays.py is missing, so a git archive "
-            "of linkcell drops diff_files and linkcell:use_openmp"
+            "of minimage drops its diff_files"
         )
     spec = importlib.util.spec_from_file_location("apply_wrap_overlays", HOOK)
     module = importlib.util.module_from_spec(spec)
@@ -316,14 +314,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
         rgpot = ROOT / "subprojects" / "rgpot"
         if not any(path.exists() for path in (linkcell, minimage, gpulite, rgpot)):
             self.skipTest("wrap checkouts are not present")
-        if (linkcell / ".git").exists():
-            self._archive_and_apply(
-                linkcell,
-                "linkcell.wrap",
-                "linkcell",
-                "meson_options.txt",
-                "option('use_openmp'",
-            )
         if (minimage / ".git").exists():
             self._archive_and_apply(
                 minimage,
@@ -339,14 +329,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "gpulite",
                 "meson.build",
                 "project(",
-            )
-        if (rgpot / ".git").exists():
-            self._apply_clean_file(
-                rgpot,
-                "rgpot.wrap",
-                "rgpot",
-                "scripts/build_fastnlist.py",
-                "def localize_rust_runtime(",
             )
 
     def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):

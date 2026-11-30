@@ -14,8 +14,7 @@ class Minimage(MesonPackage):
 
     This recipe builds lode-org/minimage
     78246fa3e9bdd1c392560674125189de790eaa1a
-    (crate 0.2.0). The gpridge Meson wrap pins a different revision,
-    af5ae544a5016a5fe14f5fb09fa8d3de8a81b6fb, with its own patch. gpridge
+    (crate 0.2.0). The gpridge Meson wrap pins v0.3.0, with its own patch. gpridge
     builds that wrap during configure and does not depend on this package,
     because an installed copy would skip the wrap pin.
     """

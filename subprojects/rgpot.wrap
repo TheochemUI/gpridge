@@ -1,7 +1,7 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
-# develop with the rgconf schema (Potentials.capnp is rgconf's
+revision = d1accaf6e9c8636e064195d641bf2130fa4600ac
+# v3.8.0. It has the rgconf schema (Potentials.capnp is rgconf's
 # potential.capnp, which carries the orca arm and ORCAParams) and ORCACPot,
 # the dlopen frontend over liborcac. It carries the UMA device check, the
 # deterministic AOTI export and the use_openmp switch of rgpot itself, so
@@ -10,6 +10,5 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # python3 that runs it can import pytest, numpy and ase. Engine ABI is
 # 1.11 (layout revision 1), the C ABI is 1.10 (layout revision 1) and
 # librgpot's soversion is 9. use_openmp=false builds rgpot serially with
-# no OpenMP edge on its consumers. fastnlist-local-runtime keeps the Rust
-# runtime inside the static pair-list object local, so it links beside rgmin.
-diff_files = rgpot/fastnlist-local-runtime.patch
+# no OpenMP edge on its consumers. 3.8.0 removed the Rust fast-list
+# library, so a static rgpot carries no Rust runtime to collide with rgmin's.
