@@ -191,8 +191,8 @@ struct RefinedWeakModes {
 /// oracle is exact. With gradient noise of standard deviation s in each
 /// coarse curvature, the half step doubles it, the difference has
 /// standard deviation sqrt(5) s and the Richardson value sqrt(65)/3 s,
-/// so |coarse - fine| / 3 understates the error of the Richardson value
-/// by about 3.6. A positive `noise_multiplier` m adds m times the root
+/// so one third of the absolute coarse-minus-fine difference understates
+/// the error of the Richardson value by a factor of about 3.6. A positive `noise_multiplier` m adds m times the root
 /// mean square of the coarse-minus-fine curvatures, pooled over the
 /// refined modes, to every entry of the error envelope. m = 3.6 is three
 /// standard deviations of the Richardson value when the differences are
