@@ -1713,22 +1713,33 @@ if anneal_opt.enabled() and rgmin_found
             )
         endif
         if get_option('with_tests')
-            # The Cargo suite creates its own test threads and runs alone
-            # within the allocation. Keep anneal:with_tests disabled so
-            # the same programs are registered only through this entry.
+            anneal_test_cargo = find_program('cargo', required: true)
+            anneal_test_args = [
+                'test',
+                '--manifest-path',
+                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
+            ]
+            anneal_test_env = [
+                'CARGO_PROFILE_TEST_OPT_LEVEL=3',
+                'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
+                'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
+            ]
+            # Cargo tracks changes to the Rust inputs. Compile the suite as a
+            # test dependency so the timeout measures execution.
+            anneal_test_build = custom_target(
+                'anneal-cargo-test-build',
+                output: 'anneal-cargo-test-build.log',
+                command: [anneal_test_cargo, anneal_test_args, '--no-run'],
+                env: anneal_test_env,
+                capture: true,
+                build_always_stale: true,
+            )
             test(
                 'anneal-cargo-tests',
-                find_program('cargo', required: true),
-                args: [
-                    'test',
-                    '--manifest-path',
-                    meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
-                ],
-                env: [
-                    'CARGO_PROFILE_TEST_OPT_LEVEL=3',
-                    'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
-                    'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
-                ],
+                anneal_test_cargo,
+                args: anneal_test_args,
+                env: anneal_test_env,
+                depends: [anneal_test_build],
                 is_parallel: false,
                 timeout: 900,
             )
