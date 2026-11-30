@@ -563,10 +563,14 @@ class Session:
         self.env["PATH"] = f"{bindir}{os.pathsep}{self.env.get('PATH', '')}"
         self.env["GPRIDGE_ROOT"] = str(ROOT)
         self.env["PYTHONUNBUFFERED"] = "1"
+        library_path = self.env.get("LD_LIBRARY_PATH", "")
+        library_dirs = [library_path] if library_path else []
+        if toolchain_prefix := self.env.get("CONDA_PREFIX"):
+            # The build's shared libraries can depend on runtimes supplied
+            # by the active toolchain outside the build tree.
+            library_dirs.append(str(Path(toolchain_prefix) / "lib"))
         if build is not None:
-            self.env["LD_LIBRARY_PATH"] = (
-                f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
-            )
+            library_dirs.insert(0, str(build))
             self.env["GPRIDGE_BUILD_DIR"] = str(build)
         if not self.env.get("GPR_SANITIZER_PRELOAD"):
             runtimes = build_sanitizer_runtimes(build)
@@ -582,10 +586,9 @@ class Session:
             self.env["PKG_CONFIG_PATH"] = (
                 f"{self.pc_dir}{os.pathsep}{self.env.get('PKG_CONFIG_PATH', '')}"
             )
-            self.env["LD_LIBRARY_PATH"] = (
-                f"{self.pkg_config('--variable=libdir').strip()}"
-                f"{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
-            )
+            library_dirs.insert(0, self.pkg_config("--variable=libdir").strip())
+        if library_dirs:
+            self.env["LD_LIBRARY_PATH"] = os.pathsep.join(library_dirs)
         self.py = None
         self.py_out = None
         self.sh = None
