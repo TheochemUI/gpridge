@@ -60,8 +60,8 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is
-`subprojects/rgmin.wrap` revision `2e77a578` (ABI 1.52, layout revision 5),
-rgmin develop. That revision carries the HiGHS callback wrapper, the
+`subprojects/rgmin.wrap` revision `v0.9.1` (ABI 1.76, layout revision 7).
+That release carries the HiGHS callback wrapper, the
 caller-rho pair push and the SCG plateau stop, and it computes the FIRE
 fill step cap with iterators. It still carries the roundoff window under every
 acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS

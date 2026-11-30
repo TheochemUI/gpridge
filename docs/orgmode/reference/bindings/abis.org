@@ -22,14 +22,11 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
-wrap currently pins a revision that declares ABI 1.52 with layout revision
-5. That minor's changelog does not include =rgmin_bfgs_hessian_update= or
-=rgmin_sr1_hessian_update=. The build accepts each symbol when the header
-declares it. Once Saddle tags the minor that adds the export, the minor
-floor has to require it. A skipped update returns
-=RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers compare that name. Upstream
-reserves 7 for =RGMIN_NOT_CONVERGED=, so the carried name is 8. BFGS skips
+GPRidge accepts rgmin C ABI major 1, minor 75 or later. Minor 73 adds
+=rgmin_bfgs_hessian_update= and minor 75 adds =rgmin_sr1_hessian_update=.
+The in-tree rgmin wrap pins v0.9.1, which declares ABI 1.76 with layout
+revision 7. A skipped update returns =RGMIN_HESSIAN_UPDATE_SKIPPED= (8,
+after =RGMIN_NOT_CONVERGED=). Callers compare that name. BFGS skips
 when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips when an entry of =s=
 or =y= is non-finite, when =δ·s= is non-finite, when =|δᵀs|= is at most
 1e-12, or when =|δᵀs|= is below =1e-8 ‖δ‖ ‖s‖=. =δ·s= is the ndarray dot.
@@ -38,13 +35,13 @@ and readcon-db and without the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.52/5"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.76/7"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
+[startup] abi library=rgmin header=1.76/7 loaded=1.76/7 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
@@ -75,7 +72,7 @@ gpr_optim.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 43 or later at compile time; header and loaded stamps at start |
+| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 75 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), dimer trace corpus | header and loaded stamps at start                                          |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |

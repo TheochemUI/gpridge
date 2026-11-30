@@ -262,9 +262,9 @@ recipe and the provenance file with the installation record. The recipe
 fixes the source, and only the logs show that the build and tests passed.
 
 The pinned rgmin source is the revision in =subprojects/rgmin.wrap=
-(=2e77a578=, ABI 1.52). That revision computes the FIRE fill step cap
-with iterators, so the wrap no longer lists
-=scale-cap-comparison.patch=.
+(=v0.9.1=, ABI 1.76). That release computes the FIRE fill step cap with
+iterators and exports the BFGS and SR1 Hessian updates, so the wrap
+applies no patch.
 
 ** Check the installation
 

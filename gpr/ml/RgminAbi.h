@@ -19,13 +19,11 @@
 #define GPR_RGMIN_ABI_MAJOR 1
 /// Lowest minor that declares every rgmin symbol gpr_optim calls. Minor 43
 /// adds rgmin_lbfgs_pairs_push_rho, which LBFGS.cpp uses to preserve the
-/// caller-computed reciprocal curvature.
-///
-/// rgmin_bfgs_hessian_update and rgmin_sr1_hessian_update are not part of
-/// minor 43, and minor 52's changelog does not include them.
-/// has_header_symbol is the gate until Saddle tags the minor that adds
-/// the exports. This floor must move to that minor once the tag exists.
-#define GPR_RGMIN_ABI_MIN_MINOR 43
+/// caller-computed reciprocal curvature. Minor 73 adds
+/// rgmin_bfgs_hessian_update and RGMIN_HESSIAN_UPDATE_SKIPPED, and minor 75
+/// adds rgmin_sr1_hessian_update, which SecantHessian.cpp calls. rgmin
+/// 0.9.1 declares both, so the floor is 75.
+#define GPR_RGMIN_ABI_MIN_MINOR 75
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,
               "gpr_optim is written against rgmin C ABI major "
