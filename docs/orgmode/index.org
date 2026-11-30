@@ -26,6 +26,15 @@ search.
   [[file:howto/reproducing.org][Reproduce the calculations]] ·
   [[https://github.com/TheochemUI/gpridge][Browse the source]]
 
+#+begin_export rst
+.. figure:: ../orgmode/_static/gprn_lj5_profile.png
+   :alt: The energy rises from the reactant to a 0.623 eV barrier, then returns to the reactant energy at the product.
+   :width: 560px
+
+   Minimum-energy path for the Lennard-Jones pentamer. The points are
+   images along the band.
+#+end_export
+
 ** Choose a tutorial
 
 - The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom
