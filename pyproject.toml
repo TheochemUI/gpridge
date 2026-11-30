@@ -7,7 +7,7 @@ requires = [
 build-backend = "mesonpy"
 
 [project]
-name = "gpr_optim"
+name = "gpridge"
 # meson.project_version() in meson.build. meson-python writes it into the
 # sdist and the wheel; a second copy here would be free to drift.
 dynamic = ["version"]
@@ -80,8 +80,8 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://theochemui.github.io/gpridge/"
-Documentation = "https://theochemui.github.io/gpridge/"
+Homepage = "https://gpridge.rgoswami.me/"
+Documentation = "https://gpridge.rgoswami.me/"
 Repository = "https://github.com/TheochemUI/gpridge"
 Issues = "https://github.com/TheochemUI/gpridge/issues"
 Changelog = "https://github.com/TheochemUI/gpridge/blob/main/CHANGELOG.md"

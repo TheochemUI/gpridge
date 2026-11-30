@@ -40,7 +40,7 @@ configuration for the Heterogeneous-compute Interface for Portability (HIP)
 through `GPR_GPU_BACKEND=HIP`.
 
 The [public reproduction archive](https://doi.org/10.5281/zenodo.23776354) provides
-`scripts/build_training_product_terra.sbatch`. It verifies the dependency
+a Slurm build script for the training product (`scripts/build_training_product_*.sbatch`). It verifies the dependency
 archive, builds the library, and records its checksums. Set `GPR_REPRO_ROOT`,
 `GPR_SOURCE_ROOT`, and `GPR_GPU_PREFIX` to the reproducer, GP source, and CUDA
 toolkit directories before submitting that script.
@@ -82,7 +82,7 @@ products. Missing libraries and device errors fail the run.
 
 `benchmarks/bench_training_product` compares host, binary64 GPU, and Scheme II
 products on shared inputs. Its CSV records each repetition and reference error.
-The reproducer's `scripts/test_training_product_terra.sbatch` runs both programs
+The reproducer's training-product test job (`scripts/test_training_product_*.sbatch`) runs both programs
 on an allocated GPU and keeps their source, library, and device records.
 
 The GPU timings measure each matrix contraction. Search comparisons also require
@@ -91,7 +91,7 @@ publication panels.
 
 ### Compare fits on retained observations
 
-The reproducer's `scripts/replay_native_fit_terra.sbatch` compares two fits on
+The reproducer's fit replay job (`scripts/replay_native_fit_*.sbatch`) compares two fits on
 copies of the same readcon-db observations. Set `GPR_TRAINING_PRODUCT_LIB` to
 the product library to select Scheme II for the candidate fit. The control
 retains the recorded arithmetic. Each fit records its command and library hash.

@@ -115,7 +115,7 @@ An issue closes with `Fixes #NUMBER` in the pull request description. `uvx prek 
 
 ## Documentation site
 
-The published site is `https://theochemui.github.io/gpridge/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator fails when a non-generated page linked from the index is missing the exact header line `URL: <url>` from `llms-full.txt`. A mention of that URL in another page is not that header line. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
+The published site is `https://gpridge.rgoswami.me/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator fails when a non-generated page linked from the index is missing the exact header line `URL: <url>` from `llms-full.txt`. A mention of that URL in another page is not that header line. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
 
 ```bash :eval no :why builds the docs site and checks the generated llms files
 pixi run -e docs docbld

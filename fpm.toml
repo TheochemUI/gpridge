@@ -8,7 +8,7 @@
 #   fpm build
 #   fpm test
 name = "gpridge"
-version = "0.7.0"
+version = "1.0.0"
 license = "MIT"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 maintainer = "rgoswami@ieee.org"
@@ -23,7 +23,7 @@ keywords = [
     "saddle-point",
     "dimer-method",
 ]
-homepage = "https://theochemui.github.io/gpridge/"
+homepage = "https://gpridge.rgoswami.me/"
 
 [build]
 auto-executables = false

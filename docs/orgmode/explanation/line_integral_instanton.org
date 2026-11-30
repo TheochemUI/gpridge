@@ -164,7 +164,7 @@ imaginary-time dwell beads, but does not remove this limiting analysis.
 
 * Measured C++ checks
 
-Terra Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
+Slurm measurements are frozen in =bench/quantum/evidence/line-integral/=.
 The molecular-GP comparison uses a three-coordinate barrier with two fixed
 neighbouring atoms and coordinate masses of 2. Both searches require native
 force below \(10^{-5}\) and endpoint energy error below \(10^{-7}\).
@@ -269,7 +269,7 @@ masses 2 and 5, a displaced coordinate origin, and both isolated and
 skew-periodic cells. Its 59 assertions compare every mass-coordinate
 Hessian column against differences of the posterior gradient, check
 linearity and symmetry, and translate one atom by a cell lattice vector.
-Terra validation 27190 (=bench/quantum/evidence/gp-mass-hessian/=) measures
+Slurm validation job 27190 (=bench/quantum/evidence/gp-mass-hessian/=) measures
 maximum derivative errors 2.36371e-7 and 2.36053e-7 for the isolated and
 periodic cases. The three existing GP path programs retain their six, twelve
 and twenty-four successes.

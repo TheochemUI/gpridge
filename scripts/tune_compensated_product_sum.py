@@ -4,7 +4,7 @@
 The kernel is gpr/linalg/compensated_product_sum.c, the same Neumaier
 product sum as CompensatedSum::addProduct. The library steps by one term.
 
-Elja job 1837722 passed the answer check for unroll 1, 2, 4, and 8.
+Slurm job 1837722 passed the answer check for unroll 1, 2, 4, and 8.
 The reference sum took 1.395 s and tune_kernel took 1.514 s. Unroll 4
 took 4.420 ms. Unroll 1, the step the library uses, took 4.537 ms.
 Unroll 4 is strictly faster. The default stays the one-term loop because

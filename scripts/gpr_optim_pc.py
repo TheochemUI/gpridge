@@ -79,14 +79,15 @@ def render(
     lines += [
         "Name: gpr_optim",
         "Description: Gaussian process accelerated saddle searches (C API)",
-        "URL: https://theochemui.github.io/gpridge/",
+        "URL: https://gpridge.rgoswami.me/",
         f"Version: {version}",
     ]
     if requires:
         lines.append(f"Requires: {requires}")
     lines += [
         f"Libs: {libs}",
-        "Cflags: " + " ".join(part for part in ("-I${includedir}", extra_cflags.strip()) if part),
+        "Cflags: "
+        + " ".join(part for part in ("-I${includedir}", extra_cflags.strip()) if part),
     ]
     return "\n".join(lines) + "\n"
 

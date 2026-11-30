@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 # ``--gp-model-profile`` spelling on the Baker production board:
-# README.md, docs/orgmode/howto/gpneb.org, and
-# bench/fireworks/scripts/baker_firetasks.py. The same token is the
+# README.md, docs/orgmode/howto/gpneb.org, and the campaign firetasks
+# that ran the board. The same token is the
 # classic joint energy-force profile; it is not a rename of that profile.
 PUBLICATION_MODEL_PROFILE = "gprd_zbl"
 """Model profile token of the published Baker board runs."""

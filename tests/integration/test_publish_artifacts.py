@@ -20,23 +20,25 @@ class PublishArtifactsTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
 
-    def wheel(self, version="2.3.4", name="gpr_optim", suffix=""):
-        path = self.root / f"gpr_optim-{version}{suffix}-py3-none-any.whl"
+    def wheel(self, version="2.3.4", name="gpridge", suffix=""):
+        path = self.root / f"gpridge-{version}{suffix}-py3-none-any.whl"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr(
-                f"gpr_optim-{version}.dist-info/METADATA",
+                f"gpridge-{version}.dist-info/METADATA",
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
             )
         return path
 
     def source(self, version="2.3.4"):
-        path = self.root / f"gpr_optim-{version}.tar.gz"
+        path = self.root / f"gpridge-{version}.tar.gz"
         with tarfile.open(path, "w:gz") as archive:
-            payload = f"Metadata-Version: 2.1\nName: gpr_optim\nVersion: {version}\n".encode()
-            member = tarfile.TarInfo(f"gpr_optim-{version}/PKG-INFO")
+            payload = (
+                f"Metadata-Version: 2.1\nName: gpridge\nVersion: {version}\n".encode()
+            )
+            member = tarfile.TarInfo(f"gpridge-{version}/PKG-INFO")
             member.size = len(payload)
             archive.addfile(member, io.BytesIO(payload))
-            nested = tarfile.TarInfo("gpr_optim-2.3.4/vendor/dependency/PKG-INFO")
+            nested = tarfile.TarInfo("gpridge-2.3.4/vendor/dependency/PKG-INFO")
             nested.size = len(payload)
             archive.addfile(nested, io.BytesIO(payload))
         return path
@@ -55,15 +57,19 @@ class PublishArtifactsTest(unittest.TestCase):
 
     def test_mixed_versions_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "disagree with tag"):
-            CHECKER.check_artifacts("refs/tags/v2.3.4", [self.wheel(), self.source("2.3.5")])
+            CHECKER.check_artifacts(
+                "refs/tags/v2.3.4", [self.wheel(), self.source("2.3.5")]
+            )
 
     def test_candidate_metadata_cannot_pass_as_a_stable_distribution(self):
         with self.assertRaisesRegex(ValueError, "disagree with tag"):
             CHECKER.check_artifacts("refs/tags/v2.3.4", [self.wheel("2.3.4rc9")])
 
     def test_other_projects_cannot_enter_the_upload(self):
-        with self.assertRaisesRegex(ValueError, "gpr_optim distribution"):
-            CHECKER.check_artifacts("refs/tags/v2.3.4", [self.wheel(name="other-project")])
+        with self.assertRaisesRegex(ValueError, "gpridge distribution"):
+            CHECKER.check_artifacts(
+                "refs/tags/v2.3.4", [self.wheel(name="other-project")]
+            )
 
     def test_empty_upload_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "no distributions"):

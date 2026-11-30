@@ -1,6 +1,6 @@
 #+TITLE: GP-assisted line-integral tunneling measurements
 
-Terra Slurm job 26853 compiles and runs the three unchanged C++ tests using
+Slurm job 26853 compiles and runs the three unchanged C++ tests using
 the line-integral headers from commit 6f50159f2. =results.sha256= records their
 source and executable hashes. =exit-code.txt= is zero. =check.sbatch= records
 the compiler and link commands. =dependency-commit.txt= and

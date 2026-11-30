@@ -32,7 +32,7 @@
     }
   ],
   "codeRepository": "https://github.com/TheochemUI/gpridge",
-  "datePublished": "2026-11-15",
+  "datePublished": "2026-11-29",
   "description": "A C++ library for Gaussian-process-accelerated minimum-energy paths and\nfirst-order saddle searches. It coordinates GP-NEB path search and GP-dimer\nrefinement over a shared energy-gradient observation archive and supports\nselectable surrogate representations and atomistic calculators. Interfaces\ninclude C++, C, Fortran, Python, ASE, and command-line drivers; linear algebra\nbackends cover CPU, GPU, and MPI-distributed execution.\n",
   "keywords": [
     "gaussian-process-regression",
@@ -44,6 +44,58 @@
   ],
   "license": "https://spdx.org/licenses/MIT",
   "name": "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles",
+  "referencePublication": {
+    "@id": "https://doi.org/10.48550/arXiv.2611.20591",
+    "@type": "ScholarlyArticle",
+    "author": [
+      {
+        "@id": "https://orcid.org/0000-0002-2393-8056",
+        "@type": "Person",
+        "familyName": "Goswami",
+        "givenName": "Rohit"
+      },
+      {
+        "@type": "Person",
+        "familyName": "Masterov",
+        "givenName": "Maxim"
+      },
+      {
+        "@type": "Person",
+        "familyName": "Kamath",
+        "givenName": "Satish"
+      },
+      {
+        "@id": "https://orcid.org/0000-0001-8745-2912",
+        "@type": "Person",
+        "familyName": "Peña-Torres",
+        "givenName": "Alejandro"
+      },
+      {
+        "@type": "Person",
+        "familyName": "Vishart",
+        "givenName": "Andreas Lynge"
+      },
+      {
+        "@type": "Person",
+        "familyName": "Bligaard",
+        "givenName": "Thomas"
+      },
+      {
+        "@id": "https://orcid.org/0000-0001-8285-5421",
+        "@type": "Person",
+        "familyName": "Jónsson",
+        "givenName": "Hannes"
+      }
+    ],
+    "datePublished": "2026-11-16",
+    "identifier": "https://doi.org/10.48550/arXiv.2611.20591",
+    "isPartOf": {
+      "@type": "Periodical",
+      "name": "arXiv"
+    },
+    "name": "GPRidge: Gaussian-process Accelerated Calculations of Minimum Energy Paths and First-order Saddle Points",
+    "url": "https://arxiv.org/abs/2611.20591"
+  },
   "url": "https://github.com/TheochemUI/gpridge",
-  "version": "0.7.0"
+  "version": "1.0.0"
 }

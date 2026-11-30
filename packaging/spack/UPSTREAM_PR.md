@@ -26,7 +26,7 @@ Add `gpridge`, a Meson package for GP-accelerated nudged-elastic-band and
 dimer searches (C++ library `libgpr_optim`, Fortran 2018 module `gpr_optim`,
 Python module `gpr_optim`, and drivers `gprd` and `gprn`). The software
 paper is arXiv:2611.20591 (https://arxiv.org/abs/2611.20591). Documentation:
-https://theochemui.github.io/gpridge/
+https://gpridge.rgoswami.me/
 
 Versions:
 - `0.7.0` (`v0.7.0` tag archive pinned by verified SHA-256 `eff841125be981edf9153ca372ba9dda6d7a74ed37ce9bcc51e8b8b1047e53c9`, commit `d6590769a72888524bed82d447e5546a121ad461`)

@@ -139,9 +139,8 @@ The reference checks, executable examples and site build must succeed.
 Both manual runs and pushes to =main= use the same deployment setting.
 
 =.lychee.toml= accepts status 200, 204, 206 and 429. It skips
-=localhost=, the site's own address =theochemui.github.io/gpridge= (the
-pages resolve only after a deploy), the custom host
-=gpridge.rgoswami.me=, changelog issue and tag links, a private
+=localhost=, the site's own address =gpridge.rgoswami.me= (the pages
+resolve only after a deploy), changelog issue and tag links, a private
 reproduction repository and publishers that refuse automated requests
 (=doi.org=, =pubs.acs.org= and =onlinelibrary.wiley.com=).
 

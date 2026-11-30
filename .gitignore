@@ -309,8 +309,15 @@ subprojects/fortcuh2.wrap
 # Environments
 .tmp/
 *.h5
-!paper/jcim/records/dimer_force_traces.h5
-!paper/jcim/records/band/hcn/band.h5
+# Figure records come from paper/jcim/fetch_records.py. The manifest, the
+# provenance table, the description and the periodic test inputs (read by
+# the C, Fortran and Python tests) are tracked.
+/paper/jcim/records/**
+!/paper/jcim/records/**/
+!/paper/jcim/records/MANIFEST.sha256
+!/paper/jcim/records/PROVENANCE.tsv
+!/paper/jcim/records/SOURCE.txt
+!/paper/jcim/records/periodic/inputs/**
 compile_commands.json
 
 # EESSI overlay (eessi/pixi.toml)
@@ -366,7 +373,7 @@ uv.lock
 # notes tool is run from the repo root by mistake; keep it out.
 /Software/
 
-# FireWorks runtime workflow dump (personal, generated)
+# Workflow-manager runtime dump (generated)
 /FW.json
 /.grok/
 

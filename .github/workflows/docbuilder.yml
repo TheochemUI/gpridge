@@ -5,10 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The site publishes to https://theochemui.github.io/gpridge/. The custom
-# domain gpridge.rgoswami.me needs a CNAME DNS record pointing at
-# theochemui.github.io before a CNAME file is added to the published tree
-# and html_baseurl in docs/source/conf.py moves to that host.
+# The site publishes to https://gpridge.rgoswami.me/, the custom domain of
+# the TheochemUI Pages site. docs/source/_extra/CNAME carries the host into
+# the published tree, and its DNS CNAME record points at theochemui.github.io.
 
 permissions:
   contents: read

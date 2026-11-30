@@ -228,8 +228,9 @@ x86-64). Windows wheels are not built. The =publish= job uploads to PyPI only
 when the repository is public and the ref is a stable =v*= tag (no hyphen).
 The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in
 =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
-Nothing has been published, so =python -m pip install gpr_optim= finds no
-distribution.
+The PyPI distribution is named =gpridge=, so a published stable release
+installs with =python -m pip install gpridge=; the import package stays
+=gpr_optim=.
 
 * Conda recipe
 

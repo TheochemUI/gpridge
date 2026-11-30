@@ -510,7 +510,7 @@
           "basin_changed": true,
           "calls": 16,
           "converged": true,
-          "derivation": "IRC-forward minimum from the pinned reference saddle on uma-s-1p1 omol (mass-weighted path-following for 0.60 A arc, then LBFGS to the same fmax criterion; driver bench/baselines at 578840f7, terra job 5361). The plain relaxation left the Baker product basin (rmsd 0.629 A from pinned); the IRC end preserves the Baker-defined reaction. The relaxed reactant is itself an exact IRC end (rmsd 0.001 A), which identifies the product as the endpoint that moved. Confirmed by two independent descent methods (kick+relax and path-following) agreeing to 0.31 A.",
+          "derivation": "IRC-forward minimum from the pinned reference saddle on uma-s-1p1 omol (mass-weighted path-following for 0.60 A arc, then LBFGS to the same fmax criterion; driver bench/baselines at 578840f7, Slurm job 5361). The plain relaxation left the Baker product basin (rmsd 0.629 A from pinned); the IRC end preserves the Baker-defined reaction. The relaxed reactant is itself an exact IRC end (rmsd 0.001 A), which identifies the product as the endpoint that moved. Confirmed by two independent descent methods (kick+relax and path-following) agreeing to 0.31 A.",
           "energy_eV": -15622.887721477739,
           "fmax_final_eV_A": 0.041246578097343445,
           "input": "bench_data/baker/endpoints/15_hocl/product.con",

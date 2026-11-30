@@ -21,11 +21,11 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     gradient observations. The software paper for this line of work is
     arXiv:2611.20591 (https://arxiv.org/abs/2611.20591).
 
-    Documentation: https://theochemui.github.io/gpridge/
+    Documentation: https://gpridge.rgoswami.me/
     Source: https://github.com/TheochemUI/gpridge
     """
 
-    homepage = "https://theochemui.github.io/gpridge/"
+    homepage = "https://gpridge.rgoswami.me/"
     url = "https://github.com/TheochemUI/gpridge/archive/refs/tags/v0.7.0.tar.gz"
     git = "https://github.com/TheochemUI/gpridge.git"
 

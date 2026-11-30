@@ -39,9 +39,7 @@ def _has_installed_distribution() -> bool:
             continue
         if not path.is_dir():
             continue
-        if any(path.glob("gpr_optim-*.dist-info")) or any(
-            path.glob("gpr_optim.egg-info")
-        ):
+        if any(path.glob("gpridge-*.dist-info")) or any(path.glob("gpridge.egg-info")):
             return True
     return False
 

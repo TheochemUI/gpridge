@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '0.7.0',
+    version: '1.0.0',
     license: 'MIT',
     license_files: ['LICENSE'],
     meson_version: '>=1.8.0',
@@ -1362,7 +1362,7 @@ if get_option('use_hdf5')
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
     # in that feedstock -- defeating EESSI-module HDF5 at link time.
     # Prefer $CONDA_PREFIX/lib over pkg-config. A system hdf5.pc (HDF5 2.x
-    # on terra) otherwise wins, meson RPATHs /usr/lib, and libmpi.so.40
+    # on a rolling distribution) otherwise wins, meson RPATHs /usr/lib, and libmpi.so.40
     # resolves to the distro Open MPI. The generic detector probes h5cc
     # and system CMake configs, which can resolve to the distribution's
     # HDF5 while the compile includes come from the environment --
@@ -3133,9 +3133,9 @@ if get_option('do_install')
             '--variable',
             'c_abi_minor=' + c_abi_minor,
             '--variable',
-            'homepage_url=https://theochemui.github.io/gpridge/',
+            'homepage_url=https://gpridge.rgoswami.me/',
             '--variable',
-            'documentation_url=https://theochemui.github.io/gpridge/',
+            'documentation_url=https://gpridge.rgoswami.me/',
             '--variable',
             'repository_url=https://github.com/TheochemUI/gpridge',
             '--variable',

@@ -15,7 +15,8 @@ def distribution_metadata(path: Path) -> email.message.Message:
     if path.name.endswith(".whl"):
         with zipfile.ZipFile(path) as archive:
             names = [
-                name for name in archive.namelist()
+                name
+                for name in archive.namelist()
                 if len(PurePosixPath(name).parts) == 2
                 and PurePosixPath(name).parts[0].endswith(".dist-info")
                 and PurePosixPath(name).name == "METADATA"
@@ -26,8 +27,10 @@ def distribution_metadata(path: Path) -> email.message.Message:
     elif path.name.endswith(".tar.gz"):
         with tarfile.open(path, "r:gz") as archive:
             members = [
-                member for member in archive.getmembers()
-                if member.isfile() and len(PurePosixPath(member.name).parts) == 2
+                member
+                for member in archive.getmembers()
+                if member.isfile()
+                and len(PurePosixPath(member.name).parts) == 2
                 and PurePosixPath(member.name).name == "PKG-INFO"
             ]
             if len(members) != 1:
@@ -51,10 +54,12 @@ def check_artifacts(reference: str, paths: list[Path]) -> str:
         metadata = distribution_metadata(path)
         names = metadata.get_all("Name", [])
         versions = metadata.get_all("Version", [])
-        if len(names) != 1 or re.sub(r"[-_.]+", "-", names[0]).lower() != "gpr-optim":
-            raise ValueError(f"{path.name}: expected the gpr_optim distribution")
+        if len(names) != 1 or re.sub(r"[-_.]+", "-", names[0]).lower() != "gpridge":
+            raise ValueError(f"{path.name}: expected the gpridge distribution")
         if versions != [version]:
-            raise ValueError(f"{path.name}: versions {versions!r} disagree with tag {version}")
+            raise ValueError(
+                f"{path.name}: versions {versions!r} disagree with tag {version}"
+            )
     return version
 
 
@@ -63,7 +68,9 @@ def main() -> int:
     parser.add_argument("--ref", required=True)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
-    paths = sorted(args.directory.glob("*.whl")) + sorted(args.directory.glob("*.tar.gz"))
+    paths = sorted(args.directory.glob("*.whl")) + sorted(
+        args.directory.glob("*.tar.gz")
+    )
     try:
         version = check_artifacts(args.ref, paths)
     except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:

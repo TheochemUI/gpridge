@@ -49,13 +49,25 @@ The reported calculations use GPRidge 0.5.0. The current tree is later. A
 run from it matches the archived numbers only up to what
 [[file:determinism.org][the determinism how-to]] lists.
 
-* Check the records shipped in this repository
+* Fetch and check the figure records
 
 =paper/jcim/records/= holds the data behind the paper's figures. Most
-files are members of the Zenodo archive. =PROVENANCE.tsv= lists every
-file with its SHA-256 digest, its origin and, for archive members, the
-member path (=records/SOURCE.txt=). The block recomputes every digest and
-checks that no file is missing or unlisted.
+files are members of the Zenodo archive. The repository tracks
+=PROVENANCE.tsv=, which lists every file with its SHA-256 digest, its
+origin and, for archive members, the member path (=records/SOURCE.txt=),
+and =MANIFEST.sha256=, which pins the same digests. The files themselves
+are in the public Hugging Face dataset
+[[https://huggingface.co/datasets/TheochemUI/gpridge-paper][TheochemUI/gpridge-paper]].
+=paper/jcim/fetch_records.py= downloads them at the revision it pins and
+rejects a file whose digest differs; the figure scripts and the
+documentation runner call it first.
+
+#+begin_src bash :eval no :why downloads the records over the network
+python3 paper/jcim/fetch_records.py
+#+end_src
+
+The block recomputes every digest and checks that no file is missing or
+unlisted.
 
 #+begin_src python
 import csv
@@ -68,7 +80,7 @@ records = Path(os.environ["GPRIDGE_ROOT"]) / "paper" / "jcim" / "records"
 rows = list(csv.DictReader((records / "PROVENANCE.tsv").open(), delimiter="\t"))
 listed = {row["path"] for row in rows}
 on_disk = {p.relative_to(records).as_posix() for p in records.rglob("*") if p.is_file()}
-assert listed | {"PROVENANCE.tsv", "SOURCE.txt"} == on_disk, sorted(listed ^ on_disk)
+assert listed | {"MANIFEST.sha256", "PROVENANCE.tsv", "SOURCE.txt"} == on_disk, sorted(listed ^ on_disk)
 for row in rows:
     digest = hashlib.sha256((records / row["path"]).read_bytes()).hexdigest()
     assert digest == row["sha256"], row["path"]
@@ -86,7 +98,7 @@ file.
 
 * Redraw the figures
 
-The figure script reads only =paper/jcim/records/=. The =jcim= pixi
+The figure script reads only =paper/jcim/records/=, after fetching it. The =jcim= pixi
 environment declares Python 3.12, ASE, h5py, Matplotlib, NumPy, pypdf,
 Tectonic and chemparseplot 1.13.2. Tectonic downloads its TeX bundle on
 first use, so the first build needs a network connection
@@ -141,7 +153,7 @@ calculation settings, comparisons and plotting commands are in
 =analysis/releases/0.5.0/README.org=. This page did not download the
 archive and did not run these commands.
 
-The README records the outcome of this replay on the Elja cluster. Compare
+The README records the outcome of this replay on a Slurm cluster. Compare
 your replay with these values. Call counts can differ when the CPU, the
 BLAS or the rank count differs from the recorded run, and the wall time
 depends on the machine.
@@ -178,7 +190,7 @@ and its acceptable-use policy (=analysis/publication/UMA-LICENSE.txt= and
 =UMA-USE-POLICY.txt= in the archive). The deposit does not relicense them.
 The harness in =bench/determinism/= builds =gprn= against CPU torch in the
 pixi =scalapack= environment, so a replay of these cells needs no GPU
-(=bench/determinism/README.md=). The 13.4 s HCN replay ran on Elja. The
+(=bench/determinism/README.md=). The 13.4 s HCN replay ran on a Slurm cluster. The
 full panels were run on clusters, and this page does not estimate their
 cost on other hardware.
 
@@ -191,48 +203,18 @@ tool for the question "did my change alter a published cell". See
 =bench/uma/canonical_argv= is the archived band command line with the
 measurement overrides applied.
 
-* Rerun a campaign from this tree
+* Rerun a campaign
 
-=bench/repro/= is a separate pixi workspace (=bench/repro/pixi.toml= and
-=pixi.lock=, Linux x86-64) around a Snakemake workflow. The executable
-rules live in =bench/elja/workflow=, which the reproducer includes, so a
-local dry run and a Slurm run use the same rules. Run the tasks from
-=bench/repro/=.
+The Snakemake workflow, cluster profiles and configurations that ran the
+benchmark campaigns are kept with the project's benchmark archive, not in
+this source tree. The inputs they start from are here: the Baker and
+Birkholz endpoints and the PET-MAD fixtures under =bench_data/=
+(=bench_data/petmad/manifest.json= names the PET-MAD-S model to stage) and
+the archived UMA argument list (=bench/uma/canonical_argv=). A campaign is a set of =gprn= and =gprd=
+runs over those inputs; [[file:hpc.org][Run on an HPC cluster]] shows one such job.
 
-| Task                          | What it does                                                    |
-|-------------------------------+-----------------------------------------------------------------|
-| =pixi run validate=           | Dry run of the full campaign (=config/paper_campaign.yaml=)      |
-| =pixi run validate-scaling=   | Dry run of the strong-scaling campaign                           |
-| =pixi run validate-baker05=   | Dry run of the two-cell Baker 05 smoke test                      |
-| =pixi run prep-baker=         | Stage the Baker endpoints                                        |
-| =pixi run prep-hermes=        | Stage the Hermes dimer fixtures                                  |
-| =pixi run local-baker05=      | Run the Baker 05 smoke test with one local core                  |
-| =pixi run local=              | Run the full campaign on four local cores                        |
-| =pixi run archive=            | Package the outputs and the reproducer files                     |
-| =pixi run flux=               | Flux inside one Slurm allocation (the production launcher)       |
-
-#+begin_src bash :eval no :why needs-pixi-workspace-and-staged-fixtures
-cd bench/repro
-pixi run validate-baker05
-pixi run local-baker05
-#+end_src
-
-=bench/repro/README.org= states the sizes. The full campaign has 548
-cells at 16 MPI ranks: 24 Baker GP-OIE bands, 24 Baker GP-OCI-OIE bands
-and 500 Sella/Hermes dimers. The scaling campaign has 40 cells. The
-Baker 05 smoke test has 2 cells at one rank. The staging tasks need
-inputs from outside the repository: the =nebmmf_repro= icFSM output for
-Baker, and the JCTC 2025 supporting-information archive for the dimers.
-This page did not run these tasks.
-
-The configurations in =bench/repro/config/paper_campaign.yaml= use the
-PET-MAD-S model (=bench_data/petmad/pet-mad-s-v1.5.0.pt=). The archive's
-molecular panels use UMA packages. Both sets of materials are in the
-repository, and they are different campaigns. This page does not say
-which one a given table comes from.
-
-The following block checks that every file and pixi task named on this
-page exists in the tree.
+The following block checks that every file named on this page exists in
+the tree.
 
 #+begin_src python
 import os
@@ -240,18 +222,13 @@ import tomllib
 from pathlib import Path
 
 root = Path(os.environ["GPRIDGE_ROOT"])
-tasks = tomllib.loads((root / "bench/repro/pixi.toml").read_text())["tasks"]
-for name in ["validate", "validate-scaling", "validate-baker05", "prep-baker", "prep-hermes",
-             "local", "local-baker05", "archive", "flux"]:
-    assert name in tasks, name
 files = [
-    "bench/repro/README.org", "bench/repro/workflow/Snakefile",
-    "bench/repro/native_performance.py", "bench/repro/config/paper_campaign.yaml",
-    "bench/elja/workflow", "bench/determinism/README.md", "bench/determinism/cells.txt",
+    "bench/determinism/README.md", "bench/determinism/cells.txt",
     "bench/determinism/compare.py", "bench/determinism/run_uma_cells.py",
     "bench/determinism/build_uma.sh", "bench/determinism/check_package.py",
-    "bench/uma/canonical_argv", "paper/jcim/FIGURES.md", "paper/jcim/MISSING_DATA.md",
-    "paper/jcim/test_figures.py",
+    "bench/uma/canonical_argv", "bench_data/petmad/manifest.json",
+    "paper/jcim/FIGURES.md", "paper/jcim/MISSING_DATA.md",
+    "paper/jcim/test_figures.py", "paper/jcim/fetch_records.py",
 ]
 for name in files:
     assert (root / name).exists(), name

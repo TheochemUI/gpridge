@@ -2,7 +2,7 @@
 
 Use these scripts for any claim that gprn does or does not repeat on the
 44 UMA cells (`cells.txt`, the Baker and Birkholz sets of
-`bench/terra/uma_baker_birkholz.json`). Do not build an argv by hand.
+`uma_baker_birkholz.json` in this directory). Do not build an argv by hand.
 
 - `build_uma.sh SRC BUILD` builds `gprn` and `libuma_engine.so` in the
   pixi `scalapack` environment (torch 2.8 CPU, metatomic). That environment

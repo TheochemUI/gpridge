@@ -702,7 +702,13 @@ class Session:
             if self.pc_dir is None and self.build is not None:
                 env["GPR_OPTIM_LIBDIR"] = str(self.build)
                 env["GPR_OPTIM_INCLUDE"] = str(ROOT)
-            cmd = ["cargo", "build", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            cmd = [
+                "cargo",
+                "build",
+                "--quiet",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+            ]
             r = subprocess.run(
                 cmd,
                 cwd=self.workdir,
@@ -728,7 +734,11 @@ class Session:
             )
             return r.returncode == 0, r.stdout + r.stderr
         r = subprocess.run(
-            cmd, cwd=self.workdir, env=run_env, capture_output=True, text=True,
+            cmd,
+            cwd=self.workdir,
+            env=run_env,
+            capture_output=True,
+            text=True,
             timeout=900,
         )
         return r.returncode == 0, r.stdout + r.stderr
@@ -1300,6 +1310,28 @@ def default_build() -> Path | None:
     return None
 
 
+def fetch_figure_records(pages: list[Path]) -> None:
+    """Fetch paper/jcim/records/ when a page reads it.
+
+    The records are not in git; paper/jcim/fetch_records.py downloads them
+    at a pinned revision and checks their digests. A failed download is
+    reported and the pages that need the records fail on their own.
+    """
+    markers = ("jcim/records", '"jcim" / "records"')
+    texts = (p.read_text(encoding="utf-8") for p in pages)
+    if not any(marker in text for text in texts for marker in markers):
+        return
+    sys.path.insert(0, str(ROOT / "paper" / "jcim"))
+    try:
+        from fetch_records import ensure_records
+    finally:
+        sys.path.pop(0)
+    try:
+        ensure_records(quiet=True)
+    except RuntimeError as exc:
+        print(f"warning: figure records unavailable: {exc}", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
@@ -1375,6 +1407,7 @@ def main() -> int:
         return 0
 
     build = args.build_dir.resolve() if args.build_dir else default_build()
+    fetch_figure_records(pages)
     total_failed = 0
     for page in pages:
         if not blocks_of(page):

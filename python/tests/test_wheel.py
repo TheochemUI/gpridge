@@ -30,7 +30,7 @@ from gpr_optim import engine as engine_module
 
 def _installed_gpr_optim():
     try:
-        importlib.metadata.version("gpr_optim")
+        importlib.metadata.version("gpridge")
     except importlib.metadata.PackageNotFoundError:
         return False
     return True
@@ -86,7 +86,7 @@ def test_core_imports_and_versions_agree():
     _require_installed_gpr_optim()
     assert gpr_optim._core_import_error is None
     assert gpr_optim.__version__ == core.__version__
-    assert gpr_optim.__version__ == importlib.metadata.version("gpr_optim")
+    assert gpr_optim.__version__ == importlib.metadata.version("gpridge")
 
 
 def test_engine_library_loads():
@@ -123,9 +123,7 @@ def test_engine_answers_a_cold_query_from_the_oracle():
 def _cu2(bond):
     from ase import Atoms
 
-    return Atoms(
-        "Cu2", positions=[[0.0, 0.0, 0.0], [bond, 0.0, 0.0]], cell=[12.0] * 3
-    )
+    return Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [bond, 0.0, 0.0]], cell=[12.0] * 3)
 
 
 def test_dimer_runs_from_the_installed_package():

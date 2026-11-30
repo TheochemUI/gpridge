@@ -13,9 +13,9 @@ authors:
     given-names: Satish
     affiliation: "SURF B.V., Amsterdam"
 title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
-version: 0.7.0
+version: 1.0.0
 license: MIT
-date-released: 2026-11-15
+date-released: 2026-11-29
 abstract: |
   A C++ library for Gaussian-process-accelerated minimum-energy paths and
   first-order saddle searches. It coordinates GP-NEB path search and GP-dimer

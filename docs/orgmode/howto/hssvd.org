@@ -238,8 +238,7 @@ The d016 search (PET-MAD-S, 14 atoms, one rank, MAP, mean of three trials)
 reaches the endpoint -7.18349 eV after 12 outer iterations with an internal
 wall time of 4.916 s (standard deviation 0.013 s), of which 2.183 s (44.4
 percent) goes to hyperparameter optimisation and 2.691 s (54.7 percent) to
-the oracle (=docs/orgmode/explanation/performance.org=,
-=bench/elja/results/d016_hssvd_maplbfgs/summary.csv=). No head-to-head
+the oracle (=docs/orgmode/explanation/performance.org=). No head-to-head
 wall time of HS-SVD against the dense Cholesky on the same search is recorded
 in the documents or commit messages, so this page gives none. The reason to
 use it is the conditioning, not a speed gain.
@@ -258,7 +257,7 @@ All of these are on develop, opt-in or default off, and none is recommended.
   speed-up is about \(n_{obs}/l\): 0.65 times at 96 observations and 13.6
   times at 2000 (=85e5255e5=). That is neutral in the NEB regime. A
   cachegrind run at \(n=25\) put it at 218509283 instructions against 60287128
-  for the baseline (=bench/elja/benchmark_history.org=). Measured, not adopted.
+  for the baseline (benchmark ledger). Measured, not adopted.
 - *Theta-skip and the HS-SVD append* (=--theta-shift-skip-auto=). On d016 the
   GP optimisation went from 3.5 s to 14.0 s, and the skip never fired: 15
   full factorisations and no appends (commit =e43efef3e=). Measured, not
@@ -266,7 +265,7 @@ All of these are on develop, opt-in or default off, and none is recommended.
 - *The cut-and-revert series.* A dozen screened ideas on the d016 fixture
   failed the parity envelope or the wall guard. For example,
   =hssvd_translation_rayleigh_scale= took 14 outer iterations against a
-  maximum of 12 and 9.191 s of wall (=bench/elja/benchmark_history.org=).
+  maximum of 12 and 9.191 s of wall (benchmark ledger).
 
 * Use it
 

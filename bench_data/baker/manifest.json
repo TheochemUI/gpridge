@@ -21,7 +21,7 @@
     }
   },
   "baseline": {
-    "path": "../../bench/elja/baselines/baker_bench.csv",
+    "path": "baker_bench.csv",
     "sha256": "186acaaf284ca3115cfe778cff6efd683556b32c6a47fb55d5055feb0ee4d462",
     "configuration": {
       "climbing_image_converged_only": true,

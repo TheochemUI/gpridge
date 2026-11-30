@@ -4,7 +4,7 @@ name = "gpr_optim"
 # from project_version import project_version
 # cog.outl(f'version = "{project_version()}"')
 # ]]]
-version = "0.7.0"
+version = "1.0.0"
 # [[[end]]]
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
@@ -479,7 +479,7 @@ cmd = '''bash -c '
 ' '''
 
 [feature.scalapack.dependencies]
-# Elja compute images have no /usr/bin/git; SLATE prefix clone needs it.
+# Some cluster compute images have no /usr/bin/git; SLATE prefix clone needs it.
 git = ">=2.45"
 openmpi = ">=5.0,<6"
 # zlib dev symlink (libz.so): the HDF5 link line carries -lz and the
@@ -509,7 +509,7 @@ meson-python = ">=0.19.0,<0.20"
 pip = ">=26.0.1,<27"
 # Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
 # on the system g++, which exists on an Arch workstation but not on
-# stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
+# stripped HPC compute nodes.
 # Pin the runtime gcc the conda-forge openmpi feature was built
 # against, then install the matching C and C++ frontends.
 gcc_linux-64 = ">=14"
@@ -532,9 +532,9 @@ metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
 pycapnp = "==2.1.0"
-# FireWorks driver + the bench HuggingFace fetch live in the same env
-# so the FW worker runs natively in scalapack (no nested pixi run when
-# the firetask shells into mpirun -- the worker is already activated).
+# Workflow driver and dataset fetch live in the same env so a campaign
+# worker runs natively in scalapack (no nested pixi run when a task
+# shells into mpirun -- the worker is already activated).
 fireworks = ">=2.1.3, <3"
 huggingface-hub = ">=0.26, <1"
 # upet 0.2.1+ depends on metatrain 2026.2 which requires vesin>=0.5.2,

@@ -4,7 +4,7 @@ A certificate that walks downhill from a saddle and compares the two ends with t
 
 ## What was measured, and where the inputs are
 
-The numbers below come from one measurement session on cells of the Baker and Birkholz sets. The session used UMA/OMol, charge and spin from `bench/terra/uma_baker_birkholz.json`, a 25 Å box, `OPENBLAS_CORETYPE=HASWELL`, and one thread. The force tolerance is the 0.5.0 search tolerance, 0.0514221 eV/Å. The walk started from the highest-energy image of a gpridge band saved for each cell. Masses are the standard atomic weights the certificate holds (`atomicMassAmu`).
+The numbers below come from one measurement session on cells of the Baker and Birkholz sets. The session used UMA/OMol, charge and spin from `bench/determinism/uma_baker_birkholz.json`, a 25 Å box, `OPENBLAS_CORETYPE=HASWELL`, and one thread. The force tolerance is the 0.5.0 search tolerance, 0.0514221 eV/Å. The walk started from the highest-energy image of a gpridge band saved for each cell. Masses are the standard atomic weights the certificate holds (`atomicMassAmu`).
 
 The tables do not all cover the same cells.
 

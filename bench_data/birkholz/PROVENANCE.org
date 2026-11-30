@@ -60,7 +60,7 @@ published on.
 
 * Generated staging
 
-Three scripts under =bench/elja/analysis/= turn the deposit into what the
+Three campaign analysis scripts (kept with the benchmark archive) turn the deposit into what the
 existing workflow consumes. Everything they emit is derived; the vendored
 system directories are the only primary data here.
 

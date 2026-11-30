@@ -77,6 +77,8 @@ the [[file:../tutorials/gprn_lj_pentamer.org][tutorial]] on four ranks of one no
 #+begin_src bash :eval no :why needs-scheduler
 #!/bin/bash
 #SBATCH --job-name=gprn-band
+#SBATCH --partition=<partition>
+#SBATCH --account=<account>
 #SBATCH --nodes=1
 #SBATCH --ntasks=4
 #SBATCH --cpus-per-task=1
@@ -97,6 +99,8 @@ echo "gprn exit status: $status"
 exit "$status"
 #+end_src
 
+- Replace =<partition>= and =<account>= with the values of your site, or
+  drop the lines where the scheduler has defaults.
 - =--ntasks= is the rank count. =--cpus-per-task= is the CPU count per
   rank, and the =srun= line repeats it for the step.
 - =gprn= exits with 0 when the search converged (or when =--max-iterations 0=
@@ -106,14 +110,14 @@ exit "$status"
   failed job. Status 2 is not a crash: read =band/gprn.log=.
 - If your MPI library is not built for Slurm's launcher, start the ranks
   with =mpirun -np "$SLURM_NTASKS" -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS=
-  in place of =srun=. =bench/elja/workflow/scripts/run_one.sh= uses =srun=
-  inside a Slurm job and =mpirun= outside one.
+  in place of =srun=. A wrapper that may run both inside and outside a
+  Slurm job can test =SLURM_JOB_ID= and pick =srun= or =mpirun= from it.
 - =mpirun -np N= can stop with a message about the number of slots
   available. Open MPI's runtime sizes the slots from =SLURM_NTASKS= and
   =SLURM_TASKS_PER_NODE=, and a step with fewer tasks than =N= (a wrapper
   such as =srun -n 1 python -m snakemake= is one) reports fewer.
-  =run_one.sh= sets both variables to =N= and unsets =SLURM_STEP_NUM_TASKS=
-  and =SLURM_NPROCS= before it calls =mpirun=.
+  Set both variables to =N= and unset =SLURM_STEP_NUM_TASKS= and
+  =SLURM_NPROCS= before calling =mpirun= from such a step.
 
 ** Set ranks and threads
 
@@ -279,5 +283,3 @@ covers the profilers.
 - [[file:../reference/cli_reference_gprn.org][gprn flag reference]]: =--output=, =--write-con=,
   =--gp-observation-archive=, =--max-iterations=.
 - [[https://stackhands.github.io/eb-local/][eb-local documentation]] and [[https://docs.easybuild.io/][EasyBuild documentation]].
-- =bench/elja/baker24-uma/hcn.sbatch=: a complete, site-specific job script
-  for a single-rank band search with a model oracle.

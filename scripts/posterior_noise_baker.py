@@ -98,7 +98,8 @@ def main() -> int:
     gprn, data, argv_root, out_root = map(Path, sys.argv[1:5])
     seeds = [int(s) for s in sys.argv[5:]] or [0, 1, 2, 3, 4, 5]
     prefix = os.environ.get(
-        "CONDA_PREFIX", "/agent/repos/gpridge/.pixi/envs/scalapack"
+        "CONDA_PREFIX",
+        str(Path(__file__).resolve().parents[1] / ".pixi" / "envs" / "scalapack"),
     )
     torch_lib = f"{prefix}/lib/python3.12/site-packages/torch/lib"
     base_lib = ":".join(
@@ -116,13 +117,9 @@ def main() -> int:
     summary = out_root / "summary.tsv"
     out_root.mkdir(parents=True, exist_ok=True)
     if not summary.exists():
-        summary.write_text(
-            "cell\tseed\tsearch\tvalidation\tindex\tconverged\trc\n"
-        )
+        summary.write_text("cell\tseed\tsearch\tvalidation\tindex\tconverged\trc\n")
     for cell in CELLS:
-        raw = json.loads(
-            (argv_root / cell / "band" / "gprn.argv.json").read_text()
-        )
+        raw = json.loads((argv_root / cell / "band" / "gprn.argv.json").read_text())
         bin_at = next(
             i
             for i, item in enumerate(raw)

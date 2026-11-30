@@ -133,7 +133,7 @@ frozen flag (0: free) and the atom index.
 =--potential lj= selects the Lennard-Jones oracle. =--nimages 7= puts seven
 movable images between the endpoints, a band of nine.
 =--gp-model-profile gprd_zbl= selects the GP model profile that the
-UMA job scripts in =bench/elja/baker24-uma/= use; the default is
+published UMA Baker runs use; the default is
 =extended=. =--output gp/neb.h5= names the HDF5 result, and because
 =--gp-observation-archive= defaults to =auto=, the archive of every oracle
 evaluation goes to =gp/obs-archive=, next to it. =--write-con= stores the

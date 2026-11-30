@@ -1,7 +1,7 @@
 Package: gpridge
 Type: Package
 Title: Gaussian Process Minimum Energy Path and Saddle Point Searches
-Version: 0.7.0
+Version: 1.0.0
 Authors@R: c(
     person("Rohit", "Goswami", email = "rgoswami@ieee.org",
            role = c("aut", "cre"),
@@ -17,7 +17,7 @@ Description: Calls the installed 'libgpr_optim' C library to train a Gaussian
     condition. Methods are described in Goswami et al. (2026)
     <https://arxiv.org/abs/2611.20591>.
 License: MIT + file LICENSE
-URL: https://theochemui.github.io/gpridge/,
+URL: https://gpridge.rgoswami.me/,
     https://github.com/TheochemUI/gpridge
 BugReports: https://github.com/TheochemUI/gpridge/issues
 Encoding: UTF-8

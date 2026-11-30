@@ -56,7 +56,7 @@ def main() -> None:
     )
     require("gate_equivariant", sp.simplify(lhs - (a * F)) == 0)
 
-    # (2) numeric admissibility from Terra logs (reduced units).
+    # (2) numeric admissibility from campaign logs (reduced units).
     cases = {
         "baker15_plateau": (sp.Float("1.82"), sp.Float("18282.0"), True),
         "baker17_early": (sp.Float("262.642"), sp.Float("330.907"), False),

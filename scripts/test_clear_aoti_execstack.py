@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Lock the Elja AOTI wrapper.so GNU_STACK clearer.
+"""Lock the AOTI wrapper.so GNU_STACK clearer.
 
-Elja inductor emits PT_GNU_STACK PF_X. Terra glibc refuses
-mprotect(PROT_EXEC) on the stack. scripts/clear_aoti_execstack.py must
+Some inductor builds emit PT_GNU_STACK PF_X. glibc 2.41+ on a hardened
+kernel refuses mprotect(PROT_EXEC) on the stack. scripts/clear_aoti_execstack.py must
 drop PF_X on a stored wrapper.so inside a .pt2.
 """
 
@@ -51,7 +51,7 @@ def main() -> int:
         print("RW GNU_STACK was rewritten", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory() as td:
-        pt2 = Path(td) / "elja.pt2"
+        pt2 = Path(td) / "traced.pt2"
         with zipfile.ZipFile(pt2, "w") as z:
             info = zipfile.ZipInfo("model/foo.wrapper.so")
             info.compress_type = zipfile.ZIP_STORED
