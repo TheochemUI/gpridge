@@ -557,6 +557,36 @@ linkcell_dep = dependency(
     ],
 )
 gpr_optim_deps += linkcell_dep
+# rgpot 3.8 links no linkcell. Its neighbour search opens liblinkcell at
+# run time, first from RGPOT_LINKCELL_LIBRARY and then beside the library
+# that holds rgpot, which is libgpr_optim (or the extension module in a
+# wheel). Put the shared library the wrap built there: in the build tree,
+# in libdir, and in the package directory of a wheel, the same places as
+# librgsaddle.
+if linkcell_dep.type_name() == 'internal'
+    _linkcell_name = host_machine.system() == 'darwin' ? 'liblinkcell.dylib' : (host_machine.system() == 'windows' ? 'linkcell.dll' : 'liblinkcell.so')
+    linkcell_beside_install = get_option('do_install')
+    linkcell_beside_dir = get_option('libdir')
+    if get_option('with_python') and not get_option('do_install')
+        linkcell_beside_install = true
+        linkcell_beside_dir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
+    endif
+    linkcell_beside_rgpot = custom_target(
+        'linkcell-beside-rgpot',
+        input: subproject('linkcell').get_variable('linkcell_cargo')[0],
+        output: _linkcell_name,
+        command: [
+            find_program('python3'),
+            '-c',
+            'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
+            '@INPUT@',
+            '@OUTPUT@',
+        ],
+        build_by_default: true,
+        install: linkcell_beside_install,
+        install_dir: linkcell_beside_dir,
+    )
+endif
 
 # Version-script path for UMA+OpenBLAS. Empty unless that pair is on.
 # link_depends so a map edit relinks libgpr_optim / gprn / gprd.
