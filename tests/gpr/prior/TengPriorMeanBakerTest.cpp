@@ -18,16 +18,13 @@
 
 // This test binary links readcon only when the build sets
 // -Duse_readcon=true, which defines USE_READCON. No second .con parser.
-#ifdef USE_READCON
 #include "../../../managers/io/ReadConLoader.h"
 #include "../../../managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
 
 namespace gpr {
 namespace tests {
 
-#ifdef USE_READCON
 namespace {
 
 struct BakerHcn {
@@ -223,8 +220,6 @@ TEST(TengPriorMeanBaker, ResidualVarianceOnHcnBandIsNotWorseThanZeroMean)
     EXPECT_GE(zero_var, 0.0);
     EXPECT_GE(ff_var, 0.0);
 }
-
-#endif  // USE_READCON
 
 }  // namespace tests
 }  // namespace gpr

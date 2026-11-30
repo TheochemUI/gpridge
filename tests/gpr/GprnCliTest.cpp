@@ -357,12 +357,9 @@ TEST(GprnCliTest, MaxForceAcquisitionMatchesTomlAndPython)
 TEST(GprnCliTest, BooleanOptionsRejectUnknownValues)
 {
     std::array<char*, 7> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--gp-nonperiodic"),
+        const_cast<char*>("gprn"),    const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),   const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),   const_cast<char*>("--gp-nonperiodic"),
         const_cast<char*>("perhaps"),
     };
     try {
@@ -767,9 +764,9 @@ TEST(GprnCliTest, HelpTableContainsNoStaleUnitsFormatsOrUnsourcedNumbers)
         help += '\n';
     }
     for (const char* stale:
-         {"threaded BLAS", "outer iterations. Default 50", "spec-v2",
-          "con-v2", "about 91%", "about five points", "112 vs 29",
-          "112 of 136", "falls back to extended"}) {
+         {"threaded BLAS", "outer iterations. Default 50", "spec-v2", "con-v2",
+          "about 91%", "about five points", "112 vs 29", "112 of 136",
+          "falls back to extended"}) {
         EXPECT_EQ(help.find(stale), std::string::npos) << stale;
     }
     EXPECT_NE(help.find("appended training rows. Default 50"),
@@ -807,7 +804,6 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
     const auto cli = parseCli(argv.size(), argv.data());
     ASSERT_TRUE(cli.gp_nonperiodic);
     EXPECT_FALSE(parseCli(5, argv.data()).gp_nonperiodic);
-#ifdef USE_READCON
     LoadedFrame reactant;
     reactant.has_cell = true;
     for (const int i: {0, 4, 8})
@@ -821,10 +817,8 @@ TEST(GprnCliTest, MolecularBoundaryReachesTheBandConfiguration)
     periodic.gp_nonperiodic = false;
     applyCliToNebConfig(periodic, reactant, reactant, config);
     EXPECT_DOUBLE_EQ(config.cell[0], 30.0);
-#endif
 }
 
-#ifdef USE_READCON
 TEST(GprnCliTest, MolecularRigidMotionPolicyRespectsThePhysicalFrame)
 {
     std::array<char*, 5> argv = {
@@ -885,9 +879,7 @@ TEST(GprnCliTest, ChemicalTypesPreserveTheSelectedChartAndHeatComponents)
     EXPECT_TRUE(config.attach_manifold_chart);
     EXPECT_TRUE(config.use_geodesic_prior);
 }
-#endif
 
-#ifdef USE_READCON
 TEST(GprnCliTest, InitialLogMoveIsSelectableAndReachesTheConfig)
 {
     std::array<char*, 7> argv = {
@@ -925,7 +917,6 @@ TEST(GprnCliTest, InitialLogMoveScopeSelectsTheFirstStepOnly)
                         config);
     EXPECT_FALSE(config.rgmin_initial_log_move_whole_session);
 }
-#endif
 
 TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
@@ -1120,7 +1111,6 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
     EXPECT_STREQ(first.product_file, "output-a.con");
 }
 
-#ifdef USE_READCON
 TEST(GprnCliTest, FrozenSelectionControlsReachLoadedEnvironmentAndFitParameters)
 {
     NebConfigFixture fixture;
@@ -1233,7 +1223,6 @@ TEST(GprnCliTest, ExplicitFileGpValuesReachTheInitializationCallback)
     EXPECT_EQ(atoms.positions.cols(), 9);
 }
 #endif
-#endif
 
 TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 {
@@ -1241,10 +1230,8 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     // select INLA. That Newton Hessian is the stall on the larger cells.
     // The omission is rgmin L-BFGS.
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
         const_cast<char*>("p.con"),
     };
     const auto cli = parseCli(argv.size(), argv.data());
@@ -1298,7 +1285,8 @@ std::map<std::string, std::vector<std::string>> canonicalArgvSections()
         }
         std::istringstream words(line);
         std::string word;
-        while (words >> word) sections[section].push_back(word);
+        while (words >> word)
+            sections[section].push_back(word);
     }
     return sections;
 }
@@ -1334,12 +1322,9 @@ TEST(GprnCliTest, IrcCertificateIsOnUnlessSkipped)
                     .irc_certificate);
 
     std::array<char*, 7> off = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--irc-certificate"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--irc-certificate"),
         const_cast<char*>("off"),
     };
     EXPECT_FALSE(
@@ -1362,12 +1347,9 @@ TEST(GprnCliTest, IrcSaddleHessianDefaultsToMeasured)
               "measured");
 
     std::array<char*, 7> chosen = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--irc-saddle-hessian"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--irc-saddle-hessian"),
         const_cast<char*>("model"),
     };
     EXPECT_EQ(parseCli(static_cast<int>(chosen.size()), chosen.data())

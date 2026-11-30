@@ -72,8 +72,9 @@ EndpointAlignResult alignProductToReactant(
     const std::vector<int>& product_types, double kmax_factor = 1.8);
 
 //! Rigid (rotation + translation) alignment of the product endpoint onto
-//! the reactant frame using the identity atom correspondence (Kabsch /
-//! Wahba SVD over flat 3N xyzxyz coordinates).
+//! the reactant frame using the identity atom correspondence (rgmin's
+//! rgmin_rigid_align, the Horn quaternion solution of the Wahba problem,
+//! over flat 3N xyzxyz coordinates).
 //!
 //! Unlike alignProductToReactant this never permutes atoms. A reaction
 //! whose endpoints are written in a rotated or translated frame (e.g. a
@@ -91,6 +92,12 @@ EndpointAlignResult alignProductToReactant(
 Eigen::VectorXd kabschAlignProductToReactant(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions);
+
+//! RMSD after the same rigid alignment, sqrt(sum_i |R m_i + t - r_i|^2 /
+//! n_atoms) in the given atom order. NaN on a size mismatch, an empty or
+//! non-multiple-of-three input, or a non-finite coordinate.
+double rigidAlignedRmsd(const Eigen::VectorXd& reference,
+                        const Eigen::VectorXd& mobile);
 
 //! Endpoint correspondence by minimum total displacement, computed
 //! consistently.

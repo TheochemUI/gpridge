@@ -52,7 +52,6 @@ jobs:
             -Duse_hdf5=false \
             -Duse_highway=disabled \
             -Duse_lammps=disabled \
-            -Duse_readcon=false \
             -Duse_stdpar=disabled \
             -Dwith_fuzzers=true \
             -Dwith_ira=false \

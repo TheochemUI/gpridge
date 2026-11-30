@@ -77,7 +77,6 @@ configure_build() {
         "${extra_args[@]}" \
         -Duse_hdf5=false \
         -Duse_capnp=false \
-        -Duse_readcon=false \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \

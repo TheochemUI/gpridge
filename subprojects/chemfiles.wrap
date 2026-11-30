@@ -1,7 +1,0 @@
-[wrap-git]
-url = https://github.com/HaoZeke/chemfiles.git
-revision = faefdb51c50e2f051d4842129c4acc55f01f25f7
-depth = 1
-
-[provide]
-dependency_names = chemfiles

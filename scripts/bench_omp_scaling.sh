@@ -80,7 +80,6 @@ configure_build() {
         -Dwith_tests=true \
         -Duse_hdf5=false \
         -Duse_capnp=false \
-        -Duse_readcon=false \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \

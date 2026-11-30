@@ -9,25 +9,13 @@
 #include <limits>
 
 #include "../../../gpr/dimer/Dimer.h"
-#include "../../../gpr/optimization/LBFGS.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
+#include "../../../gpr/optimization/RgminStep.h"
 #include "../../../structures/Structures.h"
 
 namespace {
 
 constexpr double kSep = 0.01;
-// In-tree Fourier one-step on E = -1/2 x^2 + 1/2 y^2, seed (0.2, 0.7)
-// unit, empty L-BFGS (H0 = 0.01). Independent replica of
-// rotateForce / estimateRotationalAngle / calculateRotationAngle.
-constexpr double kInTreeFRotX = 1.0159498314695494;
-constexpr double kInTreeFRotY = -0.29027138041987055;
-// Fourier one-step on this well already lands on the downhill axis.
-// Measured on the rg-enabled terra binary via optimizeRotationAngle.
-constexpr double kInTreeOrientX = 1.0;
-constexpr double kInTreeOrientY = 0.0;
-constexpr double kInTreeCurv = -1.0;
-constexpr double kInTreeTol = 1e-12;
-
 // Matlab rotateForce table from the original DimerTest fixture
 // (sep = 0.01, 6-D G01/orient).
 constexpr double kMatlabFRot[6] = {
@@ -39,8 +27,6 @@ gpr::LBFGSInfo emptyRotInfo()
 {
     gpr::LBFGSInfo info;
     info.num_lbfgs_iter = 5;
-    info.deltaOrient.resize(0, 0);
-    info.deltaF.resize(0, 0);
     return info;
 }
 
@@ -86,14 +72,12 @@ void quadraticFixture(gpr::Coord& R, gpr::Coord& orient, gpr::Coord& G01)
     G01.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
 }
 
-void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
+void runQuadraticRotate(dimer::Dimer& dimer, gpr::Coord& orient_new,
                         double& curv, gpr::Coord& f_rot)
 {
     gpr::Coord R, orient, G01;
     quadraticFixture(R, orient, G01);
     dimer.rotateForce(G01, orient, f_rot);
-    dimer.setUseRgminRotation(dest);
-    ASSERT_EQ(dimer.usesRgminRotation(), dest);
     gpr::LBFGSInfo rot = emptyRotInfo();
     gpr::Observation image1;
     auto eval = [](gpr::Observation& cand) {
@@ -108,37 +92,7 @@ void runQuadraticRotate(dimer::Dimer& dimer, bool dest, gpr::Coord& orient_new,
 
 }  // namespace
 
-TEST(RgDimerRotationTest, ParallelRotationStepHasNoOrientedForce)
-{
-    dimer::Dimer dimer(kSep, true);
-    gpr::Coord orient(1, 3);
-    orient << 1.0, 0.0, 0.0;
-    Eigen::VectorXd along(3);
-    along << 2.0, 0.0, 0.0;
-    Eigen::VectorXd across(3);
-    across << 0.0, 1.0, 0.0;
-    gpr::Coord F_rot(1, 3);
-    F_rot << 0.0, 2.0, 0.0;
-    gpr::Coord G01 = gpr::Coord::Zero(2, 3);
-    gpr::Coord oriented;
-
-    dimer.calculateOrientedRotationalForce(orient, along, F_rot, G01, oriented);
-    ASSERT_EQ(oriented.rows(), 1);
-    ASSERT_EQ(oriented.cols(), 3);
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_TRUE(std::isfinite(oriented(0, i))) << i;
-        EXPECT_EQ(oriented(0, i), 0.0) << i;
-    }
-
-    dimer.calculateOrientedRotationalForce(orient, across, F_rot, G01,
-                                           oriented);
-    ASSERT_EQ(oriented.cols(), 3);
-    EXPECT_NEAR(oriented(0, 0), 0.0, 1e-15);
-    EXPECT_NEAR(oriented(0, 1), 2.0, 1e-15);
-    EXPECT_NEAR(oriented(0, 2), 0.0, 1e-15);
-}
-
-TEST(RgDimerRotationTest, InTreeGoldenRotateForceMatlab)
+TEST(RgDimerRotationTest, RotateForceMatchesMatlabReference)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord G01(2, 6);
@@ -158,43 +112,13 @@ TEST(RgDimerRotationTest, InTreeGoldenRotateForceMatlab)
     }
 }
 
-TEST(RgDimerRotationTest, InTreeGoldenQuadraticOneStep)
-{
-    dimer::Dimer dimer(kSep, true);
-    dimer.setUseRgminRotation(false);
-    ASSERT_FALSE(dimer.usesRgminRotation());
-    gpr::Coord R, orient, G01, f_rot, orient_new;
-    quadraticFixture(R, orient, G01);
-    dimer.rotateForce(G01, orient, f_rot);
-    EXPECT_NEAR(f_rot(0, 0), kInTreeFRotX, kInTreeTol);
-    EXPECT_NEAR(f_rot(0, 1), kInTreeFRotY, kInTreeTol);
-    gpr::optim::LBFGS lbfgs;
-    gpr::LBFGSInfo rot = emptyRotInfo();
-    Eigen::VectorXd r;
-    lbfgs.execute(f_rot, rot, r);
-    gpr::Observation image1;
-    auto eval = [](gpr::Observation& cand) {
-        if (cand.R.rows() != 1 || cand.R.cols() != 2) return false;
-        fillQuadraticG(cand);
-        return true;
-    };
-    double curv = 0.0;
-    const auto rc = dimer.optimizeRotationAngle(
-        R, orient, G01, 1e-8, true, r, f_rot, eval, orient_new, curv, image1);
-    ASSERT_EQ(rc, dimer::Dimer::RotationStepResult::Updated);
-    ASSERT_EQ(orient_new.cols(), 2);
-    EXPECT_NEAR(orient_new(0, 0), kInTreeOrientX, kInTreeTol);
-    EXPECT_NEAR(orient_new(0, 1), kInTreeOrientY, kInTreeTol);
-    EXPECT_NEAR(curv, kInTreeCurv, kInTreeTol);
-}
-
 TEST(RgDimerRotationTest, RgGoldenQuadraticEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
     gpr::Coord orient_new;
     gpr::Coord f_rot;
     double curv = 0.0;
-    runQuadraticRotate(dimer, true, orient_new, curv, f_rot);
+    runQuadraticRotate(dimer, orient_new, curv, f_rot);
     ASSERT_EQ(orient_new.cols(), 2);
     EXPECT_NEAR(std::abs(orient_new(0, 0)), 1.0, 1e-12);
     EXPECT_NEAR(orient_new(0, 1), 0.0, 1e-12);
@@ -204,7 +128,6 @@ TEST(RgDimerRotationTest, RgGoldenQuadraticEigenpair)
 TEST(RgDimerRotationTest, RotatedImageUsesTheQueriedSurfaceEnergyAndGradient)
 {
     dimer::Dimer dimer(kSep, true);
-    dimer.setUseRgminRotation(true);
     gpr::Coord R, orient, G01;
     quadraticFixture(R, orient, G01);
     const auto fill = [](gpr::Observation& image) {
@@ -289,7 +212,6 @@ TEST(RgDimerRotationTest, AnalyticHessianRotationQueriesOnlyItsEndpoint)
 TEST(RgDimerRotationTest, RgGoldenGapped3dEigenpair)
 {
     dimer::Dimer dimer(kSep, true);
-    dimer.setUseRgminRotation(true);
     gpr::Coord R(1, 3);
     R << 0.0, 0.0, 0.0;
     gpr::Coord orient(1, 3);
@@ -337,7 +259,6 @@ TEST(RgDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
     const auto solve = [&](bool retain_history) {
         Result result;
         dimer::Dimer dimer(kSep, true);
-        dimer.setUseRgminRotation(true);
         const gpr::Coord center = gpr::Coord::Zero(1, diagonal.size());
         gpr::Coord orientation = gpr::Coord::Ones(1, diagonal.size());
         orientation /= orientation.norm();
@@ -382,25 +303,6 @@ TEST(RgDimerRotationTest, RetainedHistoryResolvesStiffModesWithFewerQueries)
     EXPECT_NEAR(warm.curvature, diagonal.minCoeff(), 1e-8);
     EXPECT_LT(warm.queries, cold.queries)
         << "warm " << warm.queries << " cold " << cold.queries;
-}
-
-TEST(RgDimerRotationTest, AfterRgInTreeGoldenStillHolds)
-{
-    dimer::Dimer dimer(kSep, true);
-    gpr::Coord in_tree;
-    gpr::Coord dest;
-    gpr::Coord f_rot;
-    double curv_in = 0.0;
-    double curv_dest = 0.0;
-    runQuadraticRotate(dimer, false, in_tree, curv_in, f_rot);
-    runQuadraticRotate(dimer, true, dest, curv_dest, f_rot);
-    EXPECT_NEAR(std::abs(in_tree(0, 0)), 1.0, kInTreeTol);
-    EXPECT_NEAR(in_tree(0, 1), 0.0, kInTreeTol);
-    EXPECT_NEAR(curv_in, -1.0, kInTreeTol);
-    EXPECT_NEAR(std::abs(dest(0, 0)), 1.0, 1e-12);
-    EXPECT_NEAR(dest(0, 1), 0.0, 1e-12);
-    EXPECT_NEAR(curv_dest, -1.0, 1e-10);
-    EXPECT_NEAR(std::abs(in_tree(0, 0) * dest(0, 0)), 1.0, 1e-12);
 }
 
 TEST(RgDimerRotationTest, SphereRotationHonorsThePhysicalSubspace)
@@ -511,4 +413,110 @@ TEST(RgDimerRotationTest, RigidZeroModesPreserveTheMinimumWithEitherSpace)
         EXPECT_NEAR(curvature, spectrum.minCoeff(), 1e-8);
         EXPECT_LT(residual, 1e-6);
     }
+}
+
+namespace {
+
+// E = -x^2/2 + x^4/4 + y^2 + z^2 + 0.3 y z. The origin is the only saddle:
+// the gradient vanishes there and the Hessian diag(-1) (+) [[2, 0.3], [0.3,
+// 2]] has eigenvalues -1, 1.7 and 2.3. The minima sit at x = +-1.
+void fillQuarticSaddle(gpr::Observation& image)
+{
+    const double x = image.R(0, 0);
+    const double y = image.R(0, 1);
+    const double z = image.R(0, 2);
+    image.E.resize(1, 1);
+    image.E(0, 0) =
+        -0.5 * x * x + 0.25 * x * x * x * x + y * y + z * z + 0.3 * y * z;
+    image.G.resize(1, 3);
+    image.G(0, 0) = -x + x * x * x;
+    image.G(0, 1) = 2.0 * y + 0.3 * z;
+    image.G(0, 2) = 2.0 * z + 0.3 * y;
+}
+
+}  // namespace
+
+// The rgmin rotation and translation are the only dimer path. Walked from
+// a displaced start they must reach the analytic saddle, and the converged
+// curvature must be the lowest eigenvalue of a Hessian built independently
+// by central differences of the gradient. The third derivatives vanish at
+// the saddle, so the forward dimer difference is second order in the
+// separation: |c - lambda_min| is O(kSep^2) = 1e-4, checked at 1e-3.
+TEST(RgDimerRotationTest, RgminWalkConvergesToTheAnalyticSaddle)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::optim::RgminStep session;
+    dimer.bindRgminTranslation(&session);
+    gpr::TransitionParameters translation{0.05, 0.1, 0.0};
+    gpr::Observation midpoint;
+    midpoint.R.resize(1, 3);
+    midpoint.R << 0.2, 0.15, -0.1;
+    gpr::Coord orient(1, 3);
+    orient << 1.0, 0.4, 0.3;
+    orient /= orient.norm();
+    const auto evaluate = [](gpr::Observation& image) {
+        if (image.R.rows() != 1 || image.R.cols() != 3) return false;
+        fillQuarticSaddle(image);
+        return true;
+    };
+    double curvature = 0.0;
+    bool converged = false;
+    for (int outer = 0; outer < 200 && !converged; ++outer) {
+        ASSERT_TRUE(evaluate(midpoint));
+        if (midpoint.G.norm() < 1e-9) {
+            converged = true;
+            break;
+        }
+        gpr::LBFGSInfo history = emptyRotInfo();
+        for (int inner = 0; inner < 10; ++inner) {
+            gpr::Observation image;
+            image.R = midpoint.R + kSep * orient;
+            ASSERT_TRUE(evaluate(image));
+            gpr::Coord gradients = midpoint.G;
+            gpr::field::appendRows(gradients, image.G);
+            gpr::Coord rotated;
+            gpr::Observation endpoint;
+            ASSERT_EQ(dimer.rotateWithImage1Evaluator(
+                          midpoint.R, orient, gradients, 0.0, true, evaluate,
+                          history, rotated, curvature, endpoint),
+                      dimer::Dimer::RotationStepResult::Updated);
+            const double turned =
+                1.0 - std::abs(gpr::field::flatDot(rotated, orient));
+            orient = rotated;
+            if (turned < 1e-12) break;
+        }
+        gpr::Coord moved;
+        gpr::LBFGSInfo unused;
+        dimer.translate(midpoint.R, orient, -midpoint.G, curvature, translation,
+                        unused, moved);
+        ASSERT_TRUE(moved.allFinite());
+        midpoint.R = moved;
+    }
+    ASSERT_TRUE(converged) << "gradient " << midpoint.G.norm();
+    EXPECT_LT(midpoint.R.norm(), 1e-8);
+
+    Eigen::Matrix3d hessian;
+    const double step = 1e-5;
+    for (int column = 0; column < 3; ++column) {
+        gpr::Observation plus;
+        gpr::Observation minus;
+        plus.R = midpoint.R;
+        minus.R = midpoint.R;
+        plus.R(0, column) += step;
+        minus.R(0, column) -= step;
+        fillQuarticSaddle(plus);
+        fillQuarticSaddle(minus);
+        hessian.col(column) =
+            (plus.G.row(0) - minus.G.row(0)).transpose() / (2.0 * step);
+    }
+    hessian = (0.5 * (hessian + hessian.transpose())).eval();
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> spectrum(hessian);
+    const double lowest = spectrum.eigenvalues()(0);
+    EXPECT_NEAR(lowest, -1.0, 1e-8);
+    EXPECT_LT(curvature, 0.0);
+    EXPECT_NEAR(curvature, lowest, 1e-3);
+    EXPECT_NEAR(
+        std::abs(gpr::field::flatDot(
+            orient, gpr::Coord(spectrum.eigenvectors().col(0).transpose()))),
+        1.0, 1e-3);
 }

@@ -108,7 +108,9 @@ zstd_pc = dependency('libzstd', required: false)
 # a toolchain without them is an error. Rust is required: rgmin, minimage
 # and linkcell call cargo.
 if not add_languages('rust', native: false, required: false)
-    error('gpridge requires Rust 1.88 or newer, with rustc and cargo on PATH, to build rgmin')
+    error(
+        'gpridge requires Rust 1.88 or newer, with rustc and cargo on PATH, to build rgmin',
+    )
 endif
 if add_languages('rust', native: false, required: false)
     _rust_sysroot = run_command(
@@ -540,7 +542,9 @@ if torch_in_process
         # An EasyBuild toolchain names its OpenBLAS installation; its static
         # archive is the one to take before any host copy.
         _eb_openblas = run_command(
-            'printenv', 'EBROOTOPENBLAS', check: false,
+            'printenv',
+            'EBROOTOPENBLAS',
+            check: false,
         ).stdout().strip()
         if _eb_openblas != ''
             _ob_search_dirs += [_eb_openblas / 'lib', _eb_openblas / 'lib64']
@@ -1425,221 +1429,182 @@ if get_option('use_mkl')
     )
 endif
 
+# readcon-core is the structure reader and writer. It reads the non-CON
+# formats through rkr_read_chemfiles_first when it is built with its
+# chemfiles cargo feature, which the subproject call below turns on.
 if get_option('use_chemfiles')
-    gpr_optim_args += ['-DUSE_CHEMFILES=TRUE']
-
-    # Try finding system-installed chemfiles first
-    chemfiles_dep = dependency('chemfiles', method: 'cmake', required: false)
-
-    if not chemfiles_dep.found()
-        # Fallback: build chemfiles from subproject source using cmake directly
-        # (meson's cmake module can't handle per-file compile flags in molfile plugins)
-        chemfiles_src = meson.project_source_root() / 'subprojects' / 'chemfiles'
-        chemfiles_build = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_build'
-        chemfiles_prefix = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_install'
-
-        run_command(
-            'cmake',
-            '-S',
-            chemfiles_src,
-            '-B',
-            chemfiles_build,
-            '-DCMAKE_BUILD_TYPE=Release',
-            '-DBUILD_SHARED_LIBS=OFF',
-            '-DCHFL_BUILD_TESTS=OFF',
-            '-DCHFL_BUILD_DOCUMENTATION=OFF',
-            '-DCMAKE_INSTALL_PREFIX=' + chemfiles_prefix,
-            '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
-            check: true,
-        )
-
-        run_command(
-            'cmake',
-            '--build',
-            chemfiles_build,
-            '--parallel',
-            check: true,
-        )
-
-        run_command('cmake', '--install', chemfiles_build, check: true)
-
-        # Find the installed library and headers
-        chemfiles_lib = meson.get_compiler('cpp').find_library(
-            'chemfiles',
-            dirs: [chemfiles_prefix / 'lib'],
-        )
-        chemfiles_dep = declare_dependency(
-            dependencies: chemfiles_lib,
-            compile_args: ['-isystem', chemfiles_prefix / 'include'],
-        )
-    endif
-endif
-
-if get_option('use_readcon')
-    gpr_optim_args += ['-DUSE_READCON']
-    readcon_proj = subproject(
-        'readcon-core',
-        default_options: [
-            'with_tests=false',
-            'with_examples=false',
-        ],
+    error(
+        'use_chemfiles was removed: readcon-core reads the non-CON formats; build it with -Dreadcon-core:cargo_features=chemfiles',
     )
-    readcon_dep = readcon_proj.get_variable('readcon_dep')
-    gpr_optim_deps += readcon_dep
 endif
+if not get_option('use_readcon')
+    error(
+        'readcon-core is a required dependency of gpridge for structure I/O; -Duse_readcon=false is not a supported build',
+    )
+endif
+gpr_optim_args += ['-DUSE_READCON']
+readcon_proj = subproject(
+    'readcon-core',
+    default_options: [
+        'with_tests=false',
+        'with_examples=false',
+        # The chemfiles feature reads the non-CON formats (XYZ, PDB, ...).
+        'cargo_features=chemfiles',
+    ],
+)
+readcon_dep = readcon_proj.get_variable('readcon_dep')
+gpr_optim_deps += readcon_dep
 
 readcon_db_opt = get_option('use_readcon_db')
 use_readcon_db = false
 readcon_db_built_here = false
 if not readcon_db_opt.disabled()
-    if not get_option('use_readcon')
-        if readcon_db_opt.enabled()
-            error('use_readcon_db=enabled requires use_readcon=true')
+    # auto resolves through the wrap as the option says: a dependency
+    # that is not required does not fall back to a subproject unless
+    # asked to, and a build without the archive leaves gprn refusing its
+    # default --gp-observation-archive.
+    readcon_db_dep = dependency(
+        'readcon-db',
+        version: '>=0.1.8',
+        required: readcon_db_opt.enabled(),
+        allow_fallback: true,
+    )
+    if readcon_db_dep.found()
+        gpr_optim_args += ['-DUSE_READCON_DB']
+        gpr_optim_deps += readcon_db_dep
+        if readcon_db_dep.type_name() == 'internal'
+            readcon_db_built_here = true
         endif
-    else
-        # auto resolves through the wrap as the option says: a dependency
-        # that is not required does not fall back to a subproject unless
-        # asked to, and a use_readcon build without the archive leaves gprn
-        # refusing its default --gp-observation-archive.
-        readcon_db_dep = dependency(
-            'readcon-db',
-            version: '>=0.1.8',
-            required: readcon_db_opt.enabled(),
-            allow_fallback: true,
-        )
-        if readcon_db_dep.found()
-            gpr_optim_args += ['-DUSE_READCON_DB']
-            gpr_optim_deps += readcon_db_dep
-            if readcon_db_dep.type_name() == 'internal'
-                readcon_db_built_here = true
-            endif
-            use_readcon_db = true
-        endif
+        use_readcon_db = true
     endif
 endif
 
 rgmin_opt = get_option('use_rgmin')
 if rgmin_opt.disabled()
-    error('rgmin is a required dependency of gpridge. -Duse_rgmin=disabled is not a supported build; leave use_rgmin enabled (the default).')
+    error(
+        'rgmin is a required dependency of gpridge. -Duse_rgmin=disabled is not a supported build; leave use_rgmin enabled (the default).',
+    )
 endif
 # required: false so a missing rgmin raises the message below. allow_fallback
 # builds the wrap when no installed rgmin provides the dependency name.
 rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
-    error('rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.')
+    error(
+        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.',
+    )
 endif
 rgmin_link_dep = []
 if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
-        # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
-        # in gpr/ml/RgminAbi.h.
-        # The header is read through the dependency: its own include
-        # directories for the subproject, the dependency for an installed
-        # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
-        # other provider.
-        rgmin_cpp = meson.get_compiler('cpp')
-        rgmin_abi_prefix = '#include <rgmin.h>'
-        rgmin_abi_major = ''
-        rgmin_abi_minor = ''
-        if rgmin_dep.type_name() == 'internal'
-            rgmin_sub = subproject('rgmin', required: false)
-            if rgmin_sub.found()
-                rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
-                rgmin_abi_major = rgmin_cpp.get_define(
-                    'RGMIN_ABI_VERSION_MAJOR',
-                    prefix: rgmin_abi_prefix,
-                    include_directories: rgmin_incdir,
-                )
-                rgmin_abi_minor = rgmin_cpp.get_define(
-                    'RGMIN_ABI_VERSION_MINOR',
-                    prefix: rgmin_abi_prefix,
-                    include_directories: rgmin_incdir,
-                )
-            else
-                message(
-                    'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
-                )
-                rgmin_abi_major = '1'
-                rgmin_abi_minor = '43'
-            endif
-        else
+    # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
+    # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
+    # in gpr/ml/RgminAbi.h.
+    # The header is read through the dependency: its own include
+    # directories for the subproject, the dependency for an installed
+    # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
+    # other provider.
+    rgmin_cpp = meson.get_compiler('cpp')
+    rgmin_abi_prefix = '#include <rgmin.h>'
+    rgmin_abi_major = ''
+    rgmin_abi_minor = ''
+    if rgmin_dep.type_name() == 'internal'
+        rgmin_sub = subproject('rgmin', required: false)
+        if rgmin_sub.found()
+            rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
             rgmin_abi_major = rgmin_cpp.get_define(
                 'RGMIN_ABI_VERSION_MAJOR',
                 prefix: rgmin_abi_prefix,
-                dependencies: rgmin_dep,
+                include_directories: rgmin_incdir,
             )
             rgmin_abi_minor = rgmin_cpp.get_define(
                 'RGMIN_ABI_VERSION_MINOR',
                 prefix: rgmin_abi_prefix,
-                dependencies: rgmin_dep,
+                include_directories: rgmin_incdir,
             )
-        endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
-            error(
-                'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
-                    rgmin_abi_major,
-                    rgmin_abi_minor,
-                ),
-            )
-        endif
-        gpr_optim_args += ['-DUSE_RGMIN']
-        # Headers and -DUSE_RGMIN stay on every target. The static
-        # archive is linked into libgpr_optim, which exports rgmin_*.
-        rgmin_link_dep = [rgmin_dep]
-        gpr_optim_deps += rgmin_dep.partial_dependency(
-            includes: true,
-            compile_args: true,
-        )
-        gpr_optim_deps += dependency('threads')
-        # bfgs_hessian_update is not in the pinned C header. The guard
-        # turns the call on only after a pin exports it. An internal
-        # dependency cannot be passed to has_header_symbol.
-        has_bfgs_export = false
-        if rgmin_dep.type_name() == 'internal'
-            if is_variable('rgmin_incdir')
-                has_bfgs_export = cpp_compiler.has_header_symbol(
-                    'rgmin.h',
-                    'rgmin_bfgs_hessian_update',
-                    prefix: '#include <stdint.h>',
-                    include_directories: rgmin_incdir,
-                )
-            endif
         else
+            message(
+                'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
+            )
+            rgmin_abi_major = '1'
+            rgmin_abi_minor = '43'
+        endif
+    else
+        rgmin_abi_major = rgmin_cpp.get_define(
+            'RGMIN_ABI_VERSION_MAJOR',
+            prefix: rgmin_abi_prefix,
+            dependencies: rgmin_dep,
+        )
+        rgmin_abi_minor = rgmin_cpp.get_define(
+            'RGMIN_ABI_VERSION_MINOR',
+            prefix: rgmin_abi_prefix,
+            dependencies: rgmin_dep,
+        )
+    endif
+    if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
+        error(
+            'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
+                rgmin_abi_major,
+                rgmin_abi_minor,
+            ),
+        )
+    endif
+    gpr_optim_args += ['-DUSE_RGMIN']
+    # Headers and -DUSE_RGMIN stay on every target. The static
+    # archive is linked into libgpr_optim, which exports rgmin_*.
+    rgmin_link_dep = [rgmin_dep]
+    gpr_optim_deps += rgmin_dep.partial_dependency(
+        includes: true,
+        compile_args: true,
+    )
+    gpr_optim_deps += dependency('threads')
+    # bfgs_hessian_update is not in the pinned C header. The guard
+    # turns the call on only after a pin exports it. An internal
+    # dependency cannot be passed to has_header_symbol.
+    has_bfgs_export = false
+    if rgmin_dep.type_name() == 'internal'
+        if is_variable('rgmin_incdir')
             has_bfgs_export = cpp_compiler.has_header_symbol(
                 'rgmin.h',
                 'rgmin_bfgs_hessian_update',
                 prefix: '#include <stdint.h>',
-                dependencies: rgmin_dep,
+                include_directories: rgmin_incdir,
             )
         endif
-        if has_bfgs_export
-            gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
-        endif
-        # sr1_hessian_update is pub(crate) on the pin. The same patch
-        # exports it. The guard turns the call on only after the header
-        # declares the symbol.
-        has_sr1_export = false
-        if rgmin_dep.type_name() == 'internal'
-            if is_variable('rgmin_incdir')
-                has_sr1_export = cpp_compiler.has_header_symbol(
-                    'rgmin.h',
-                    'rgmin_sr1_hessian_update',
-                    prefix: '#include <stdint.h>',
-                    include_directories: rgmin_incdir,
-                )
-            endif
-        else
+    else
+        has_bfgs_export = cpp_compiler.has_header_symbol(
+            'rgmin.h',
+            'rgmin_bfgs_hessian_update',
+            prefix: '#include <stdint.h>',
+            dependencies: rgmin_dep,
+        )
+    endif
+    if has_bfgs_export
+        gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
+    endif
+    # sr1_hessian_update is pub(crate) on the pin. The same patch
+    # exports it. The guard turns the call on only after the header
+    # declares the symbol.
+    has_sr1_export = false
+    if rgmin_dep.type_name() == 'internal'
+        if is_variable('rgmin_incdir')
             has_sr1_export = cpp_compiler.has_header_symbol(
                 'rgmin.h',
                 'rgmin_sr1_hessian_update',
                 prefix: '#include <stdint.h>',
-                dependencies: rgmin_dep,
+                include_directories: rgmin_incdir,
             )
         endif
-        if has_sr1_export
-            gpr_optim_args += ['-DGPR_RGMIN_SR1_HESSIAN']
-        endif
+    else
+        has_sr1_export = cpp_compiler.has_header_symbol(
+            'rgmin.h',
+            'rgmin_sr1_hessian_update',
+            prefix: '#include <stdint.h>',
+            dependencies: rgmin_dep,
+        )
     endif
+    if has_sr1_export
+        gpr_optim_args += ['-DGPR_RGMIN_SR1_HESSIAN']
+    endif
+endif
 
 # Installed files no test links. The install consumer runs
 # `meson install --no-rebuild`, so these have to be in its depends or
@@ -1860,7 +1825,8 @@ endif
 # leaves no OpenMP flag or runtime on librgpot or its consumers.
 _rgpot_opts += [
     'use_openmp=' + (
-        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+        (get_option('use_openmp')
+        or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
     ),
 ]
 rgpot_engine_abi_stamp_source = files(
@@ -2107,9 +2073,6 @@ use_lammps_opt = get_option('use_lammps')
 build_lammps_engine = false
 if use_lammps_opt.enabled() and not get_option('use_capnp')
     error('use_lammps=enabled requires -Duse_capnp=true')
-endif
-if use_lammps_opt.enabled() and not get_option('use_readcon')
-    error('use_lammps=enabled requires -Duse_readcon=true')
 endif
 if use_lammps_opt.enabled() and not get_option('with_tests')
     error('use_lammps=enabled requires -Dwith_tests=true')
@@ -2439,7 +2402,7 @@ if sbom_enabled
         sbom_library_targets += _linkcell_lib
         sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
-    if get_option('use_readcon') and is_variable('readcon_proj')
+    if is_variable('readcon_proj')
         _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
         _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
         sbom_library_targets += _readcon_lib
@@ -2756,26 +2719,6 @@ endif
 
 if get_option('with_python')
     subdir('python')
-endif
-
-if get_option('use_chemfiles')
-    # Use partial_dependency to get only compile args/includes from chemfiles,
-    # avoiding cmake OBJECT library objects leaking into this static library.
-    # The actual chemfiles link objects are provided by executables via chemfiles_dep.
-    chemfiles_compile_dep = chemfiles_dep.partial_dependency(
-        compile_args: true,
-        includes: true,
-    )
-    # static_library, not library: the target deliberately carries no chemfiles
-    # link objects, and only a static archive may leave those symbols
-    # unresolved. Built shared, it fails at link on chemfiles::Trajectory.
-    chemfiles_io = static_library(
-        'chemfiles_io',
-        'managers/io/ChemfilesManager.cpp',
-        dependencies: [gpr_optim_deps, chemfiles_compile_dep, gpr_optim_dep],
-        cpp_args: gpr_optim_args,
-        install: get_option('do_install'),
-    )
 endif
 
 if get_option('use_capnp')
@@ -3110,9 +3053,7 @@ if build_drivers
         gprd_extra_deps += [capnp_rpc_dep]
         gprd_link_with += [capnp_fileloader]
     endif
-    if get_option('use_readcon')
-        gprd_extra_deps += [readcon_dep]
-    endif
+    gprd_extra_deps += [readcon_dep]
     gprd = executable(
         'gprd',
         'main.cpp',
@@ -3267,8 +3208,9 @@ if get_option('with_tests')
                     ]
                         if asan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3279,7 +3221,9 @@ if get_option('with_tests')
                 endif
                 if asan_runtime == ''
                     asan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libasan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libasan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(asan_runtime)
@@ -3299,8 +3243,9 @@ if get_option('with_tests')
                     ]
                         if ubsan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3311,7 +3256,9 @@ if get_option('with_tests')
                 endif
                 if ubsan_runtime == ''
                     ubsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libubsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libubsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(ubsan_runtime)
@@ -3331,8 +3278,9 @@ if get_option('with_tests')
                     ]
                         if tsan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3343,7 +3291,9 @@ if get_option('with_tests')
                 endif
                 if tsan_runtime == ''
                     tsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libtsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libtsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(tsan_runtime)
@@ -3363,8 +3313,9 @@ if get_option('with_tests')
                     ]
                         if msan_runtime == ''
                             _cand = run_command(
-                                cpp_compiler.cmd_array() +
-                                    ['-print-file-name=' + _rt],
+                                cpp_compiler.cmd_array() + [
+                                    '-print-file-name=' + _rt,
+                                ],
                                 check: false,
                             ).stdout().strip()
                             if fs.is_file(_cand)
@@ -3375,7 +3326,9 @@ if get_option('with_tests')
                 endif
                 if msan_runtime == ''
                     msan_runtime = run_command(
-                        cpp_compiler.cmd_array() + ['-print-file-name=libmsan.so'],
+                        cpp_compiler.cmd_array() + [
+                            '-print-file-name=libmsan.so',
+                        ],
                         check: false,
                     ).stdout().strip()
                     if not fs.is_file(msan_runtime)
@@ -3533,30 +3486,27 @@ if get_option('with_tests')
         workdir: meson.project_source_root(),
         env: test_env,
     )
-    # The searches hand gprn .con endpoints, which it reads through readcon;
-    # a build without readcon has a gprn that refuses every search.
-    if get_option('use_readcon')
-        gprn_lj_env = test_env
-        gprn_lj_env.set('GPRN_BIN', gprn.full_path())
-        gprn_lj_args = []
-        test(
+    # The searches hand gprn .con endpoints, which it reads through readcon.
+    gprn_lj_env = test_env
+    gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+    gprn_lj_args = []
+    test(
+        'test_gprn_lennard_jones',
+        executable(
             'test_gprn_lennard_jones',
-            executable(
-                'test_gprn_lennard_jones',
-                files('tests/gpr/GprnLennardJonesTest.cpp'),
-                cpp_args: gpr_optim_args,
-                dependencies: [test_deps],
-                override_options: ['cpp_std=c++20'],
-                link_language: 'cpp',
-            ),
-            args: gprn_lj_args,
-            workdir: meson.project_source_root(),
-            env: gprn_lj_env,
-            depends: [gprn],
-            timeout: 1800,
-        )
-    endif
-    if get_option('use_readcon') and host_machine.system() == 'linux'
+            files('tests/gpr/GprnLennardJonesTest.cpp'),
+            cpp_args: gpr_optim_args,
+            dependencies: [test_deps],
+            override_options: ['cpp_std=c++20'],
+            link_language: 'cpp',
+        ),
+        args: gprn_lj_args,
+        workdir: meson.project_source_root(),
+        env: gprn_lj_env,
+        depends: [gprn],
+        timeout: 1800,
+    )
+    if host_machine.system() == 'linux'
         shutdown_probe = shared_library(
             'native_shutdown_probe',
             'tests/gpr/NativeShutdownProbe.cpp',
@@ -3595,7 +3545,10 @@ if get_option('with_tests')
             doc_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
         if sanitizer_runtime_preload.length() > 0
-            doc_env.set('GPR_SANITIZER_PRELOAD', ':'.join(sanitizer_runtime_preload))
+            doc_env.set(
+                'GPR_SANITIZER_PRELOAD',
+                ':'.join(sanitizer_runtime_preload),
+            )
         endif
         test(
             'test_gprn_shutdown',
@@ -3759,7 +3712,9 @@ if get_option('with_tests')
         test(
             'bq_api_test_coverage',
             find_program('python3'),
-            args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
+            args: [
+                meson.project_source_root() / 'scripts/check_bq_test_coverage.py',
+            ],
             suite: 'docs',
         )
         test(
@@ -4054,11 +4009,9 @@ if get_option('do_install')
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
-            'AnalyticalPotentials.h',
             'GprMeanPotential.h',
             'OracleBatch.h',
             'PotentialWrapper.h',
-            'TersoffPotential.h',
             'gpr_engine_curvature.h',
             'rgpot_engine_c_abi.h',
         ],

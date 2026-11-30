@@ -29,7 +29,7 @@ meson setup builddir --prefix="$HOME/.local" --buildtype=release \
     -Dwith_tests=false -Dwith_drivers=disabled -Dwith_python=false \
     -Duse_hdf5=false -Duse_capnp=false -Duse_chemfiles=false \
     -Duse_highs=false -Duse_ceres=false -Duse_openblas=false \
-    -Duse_openmp=false -Duse_mpi=false -Duse_readcon=false \
+    -Duse_openmp=false -Duse_mpi=false \
     -Duse_readcon_db=disabled -Duse_anneal=disabled \
     -Duse_highway=disabled -Duse_featomic=disabled -Duse_stdpar=disabled
 meson compile -C builddir

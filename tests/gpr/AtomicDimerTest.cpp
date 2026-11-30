@@ -43,10 +43,7 @@
 #include "gpr/optimization/SpectralResidualStep.h"
 #include "gpr/optimization/SpectralTrustRegion.h"
 #include "gpr/optimization/StencilIndex.h"
-
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif
@@ -793,12 +790,10 @@ void AtomicDimerTest::verifyKappaSaddleRefinement()
     const gpr::Coord origin = dimer.atoms_config.positions;
 
     for (const bool periodic: {false, true}) {
-        for (const bool upstream: {false, true}) {
-            SCOPED_TRACE(::testing::Message()
-                         << "periodic=" << periodic << " rgmin=" << upstream);
+        {
+            SCOPED_TRACE(::testing::Message() << "periodic=" << periodic);
             for (int axis = 0; axis < 3; ++axis)
                 dimer.atoms_config.cell[4 * axis] = periodic ? 30.0 : 0.0;
-            dimer.setUseRgminTranslation(upstream);
             dimer.kappa_dimer_beta_ = 0.0;
             gpr::LBFGSInfo history;
             dimer.resetTranslationHistory(history);
@@ -3498,7 +3493,6 @@ void AtomicDimerTest::verifyOracleKeepsSurrogateEndpoint()
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.max_iter_new_pairs.outer = 1;
     dimer.divisor_stop_criteria_gpr = 1e-6;
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.R(0, 5) = 3.9;
@@ -3596,7 +3590,6 @@ void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.max_iter_new_pairs.outer = 1;
     dimer.divisor_stop_criteria_gpr = 1e-6;
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Constant(1, 1, -0.005);
@@ -3665,7 +3658,6 @@ void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue(
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.max_iter_new_pairs.outer = 1;
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Constant(1, 1, -0.005);
@@ -3762,7 +3754,6 @@ void AtomicDimerTest::verifyFinalCurvatureUsesMeasuredForces(
     }
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -3813,7 +3804,6 @@ void AtomicDimerTest::verifyMeasuredRotationRejectsConvergence(bool at_start)
     setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -3882,7 +3872,6 @@ void AtomicDimerTest::verifyExternalTerminalCertificateHandback(bool at_start)
     setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     dimer.setExternalTerminalCertificate(true);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
@@ -3953,7 +3942,6 @@ void AtomicDimerTest::verifyMeasuredRotationRefinesAtFixedMidpoint()
     dimer.markGPRModelOptimizedForObservedData();
     const auto rebuilds = dimer.gpr_model->fullDataRebuildsForTesting();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     const gpr::Coord fixed_midpoint = midpoint.R;
@@ -4005,7 +3993,6 @@ void AtomicDimerTest::verifyMeasuredRotationFromPositiveCurvature()
     dimer.markGPRModelOptimizedForObservedData();
     const auto rebuilds = dimer.gpr_model->fullDataRebuildsForTesting();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     const gpr::Coord fixed_midpoint = midpoint.R;
@@ -7754,7 +7741,6 @@ void AtomicDimerTest::verifyHigherIndexCannotConvergeAfterRecovery(
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
-    dimer.setUseRgminTranslation(false);
     dimer.max_iter_new_pairs.outer = 3;
     dimer.stop_citeria_dimer.force = 0.0514221;
     dimer.transition_param.max_step_length = 0.05;
@@ -9864,7 +9850,6 @@ void AtomicDimerTest::verifyFittedKernelRetainedUntilContradiction()
     dimer.preserveSeedKernel();
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     dimer.stop_citeria_dimer.force = 0.0514221;
     const double magnitude =
         dimer.getGPRModel()->getSexpAtCovarianceFunction().getMagnSigma2();
@@ -9945,7 +9930,6 @@ void AtomicDimerTest::verifyMeasuredRotationStopsAtResolution()
     setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -10193,7 +10177,6 @@ void AtomicDimerTest::verifyMeasuredRotationSurvivesResidualGrowth()
     setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation midpoint;
     midpoint.R = dimer.middle_point_init.R;
     midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
@@ -10248,7 +10231,6 @@ void AtomicDimerTest::verifyTerminalIndexSuppliesMeasuredMode(
     setObservedDataAndFitGPR(surface.stencilTraining(reference));
     dimer.markGPRModelOptimizedForObservedData();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     dimer.setUseHssvdAnalyticCurvature(true);
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.transition_param.rotrem_thresh = 0.0;
@@ -10458,7 +10440,6 @@ void AtomicDimerTest::verifyStationaryEnergyBoundHandback()
     initializeDimerForFirstStepTrustTest(dimer, 0.0514221);
     dimer.max_iter_new_pairs.outer = 8;
     dimer.setMeasuredEnergyCeiling(0.0);
-    dimer.setUseRgminTranslation(false);
     gpr::Observation training;
     for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
         gpr::Observation row;
@@ -10539,7 +10520,6 @@ void AtomicDimerTest::verifyHyperparameterPoolFollowsTheFootprint()
     dimer.markGPRModelOptimizedForObservedData();
     dimer.N_obs_init = seed.R.rows();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     dimer.stop_citeria_dimer.force = 0.0514221;
     gpr::Coord axis = gpr::Coord::Zero(1, reference.cols());
     axis(0, 3) = 1.0;
@@ -12033,7 +12013,6 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     setObservedDataAndFitGPR(surface.stencilTraining(reference));
     dimer.setRejectHigherIndexSurrogateConvergence(true);
     dimer.setUseHssvdAnalyticCurvature(false);
-    dimer.setUseRgminTranslation(true);
     dimer.transition_param.step_length = 0.1;
     dimer.transition_param.max_step_length = 0.05;
     gpr::Observation midpoint;
@@ -12064,7 +12043,6 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     // certificate only controls acceptance of a converged candidate.
     ::dimer::Dimer configured(dimer.dimer_sep, false);
     configured.setProjectRotations(true);
-    configured.setUseRgminTranslation(true);
     if (dimer.rgmin_trans_) dimer.rgmin_trans_->forget();
     configured.bindRgminTranslation(dimer.rgmin_trans_.get());
     gpr::LBFGSInfo expected_history;
@@ -12086,7 +12064,6 @@ void AtomicDimerTest::verifyTrustedDimerOvershootBacktracks()
     initializeRecoveryCommunicator();
     initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1.0, 0);
     dimer.setUseHssvdAnalyticCurvature(false);
-    dimer.setUseRgminTranslation(true);
     const auto observation = [](double z) {
         gpr::Observation row;
         row.R = gpr::Coord::Zero(1, 6);
@@ -12137,7 +12114,6 @@ void AtomicDimerTest::verifyLocalForceBasinUsesConfiguredNorm()
     initializeRecoveryCommunicator();
     initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 1.0, 0);
     dimer.setUseHssvdAnalyticCurvature(false);
-    dimer.setUseRgminTranslation(true);
     dimer.setConvergenceForceNorm(
         static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
     const auto observation = [](double distance) {
@@ -12225,7 +12201,6 @@ void AtomicDimerTest::verifyTrustedGlobalDimerStepCanIncreaseResidual(
     setObservedDataAndFitGPR(training);
     dimer.markGPRModelOptimizedForObservedData();
     dimer.setUseHssvdAnalyticCurvature(false);
-    dimer.setUseRgminTranslation(true);
     dimer.early_params._threshold = 1.0;
     dimer.stop_citeria_dimer.force = 1e-6;
     dimer.transition_param.max_step_length = 0.01;
@@ -12342,7 +12317,6 @@ void AtomicDimerTest::verifyFootprintRefitKeepsTheMeasuredCurvature()
     dimer.markGPRModelOptimizedForObservedData();
     dimer.N_obs_init = seed.R.rows();
     dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-    dimer.setUseRgminTranslation(false);
     dimer.stop_citeria_dimer.force = 0.0514221;
     // The search sits off the stationary point, where the forces it
     // measures are not small.
@@ -14330,7 +14304,6 @@ void AtomicDimerTest::verifyFailedRetractionRejectsCartesianTrial()
         orient(0, 10) = 1.0;
         dimer.initialize(params, init_obs, init_mid, orient, config);
         dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
-        dimer.setUseRgminTranslation(false);
         dimer.setUseHssvdAnalyticCurvature(false);
     };
 

@@ -224,7 +224,7 @@ test(
     timeout: 120,
 )
 
-if get_option('use_readcon') and host_machine.system() == 'linux'
+if host_machine.system() == 'linux'
     readcon_native = readcon_proj.get_variable('readcon_cargo')
     readcon_round_trip_test = executable(
         'test_readcon_repeated_round_trip',
@@ -701,19 +701,19 @@ if linalg_backend in ['scalapack', 'slate']
         '--ranks=4',
     ]
 endif
-    test(
-        'test_gp_neb_invariance',
-        find_program('python3'),
-        args: [
-            meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
-            '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
-            '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
-            '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
-        ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
-        env: test_env,
-        timeout: 1200,
-        is_parallel: false,
-    )
+test(
+    'test_gp_neb_invariance',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+        '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+    ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+    env: test_env,
+    timeout: 1200,
+    is_parallel: false,
+)
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',
@@ -1553,7 +1553,6 @@ test_array = [  #
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
-    ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_prior_free_inverse', files('gpr/ml/gp/PriorFreeInverseTest.cpp')],
     ['test_team_kernel_threads', files('gpr/linalg/TeamKernelThreadsTest.cpp')],
@@ -1714,7 +1713,12 @@ if linalg_backend == 'kokkos'
         cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
-    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    test(
+        'test_kokkos_posterior',
+        kokkos_posterior_test,
+        env: test_env,
+        timeout: 120,
+    )
     # glibc fills recycled allocations with this byte, so a refreshed
     # target view that was freed cannot reproduce the host objective.
     malloc_perturb_env = environment(test_thread_env)
@@ -2258,16 +2262,6 @@ if linalg_backend in ['scalapack', 'slate']
         )
     endif
 endif
-
-executable(
-    'rg_dimer_bench',
-    files('gpr/dimer/rg_dimer_bench.cpp'),
-    dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
-    cpp_args: test_args,
-    link_language: 'cpp',
-)
 
 mpfr_dep = dependency('mpfr', required: false)
 predict_residual_cpp_args = test_args
@@ -3274,23 +3268,6 @@ if catch2_dep.found()
     )
 endif
 
-if get_option('use_chemfiles')
-    test(
-        'test_chemfiles',
-        executable(
-            'test_chemfiles',
-            sources: [files('managers/io/ChemfilesManagerTest.cpp')],
-            dependencies: [test_deps, chemfiles_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, chemfiles_io],
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
-endif
-
 if get_option('use_hdf5')
     test(
         'test_h5_dump',
@@ -3516,17 +3493,15 @@ if get_option('with_fuzzers')
             link_language: 'cpp',
         )
     endforeach
-    if get_option('use_readcon')
-        executable(
-            'fuzz_readcon_frame',
-            sources: files('fuzz/ReadConFrameFuzz.cpp'),
-            dependencies: gpr_optim_dep,
-            include_directories: gpr_optim_incdirs,
-            cpp_args: fuzzer_cpp_args,
-            link_args: fuzzer_link_args,
-            link_language: 'cpp',
-        )
-    endif
+    executable(
+        'fuzz_readcon_frame',
+        sources: files('fuzz/ReadConFrameFuzz.cpp'),
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: fuzzer_cpp_args,
+        link_args: fuzzer_link_args,
+        link_language: 'cpp',
+    )
 
     foreach checked_fuzzer : [
         ['fuzz_capi_train_checked', '0'],
@@ -3551,17 +3526,15 @@ if get_option('with_fuzzers')
         )
     endforeach
 
-    if get_option('use_readcon')
-        executable(
-            'fuzz_structure_con',
-            sources: [files('fuzz/StructureParserFuzz.cpp')],
-            dependencies: [gpr_optim_dep],
-            include_directories: gpr_optim_incdirs,
-            cpp_args: fuzzer_cpp_args,
-            link_args: fuzzer_link_args,
-            link_language: 'cpp',
-        )
-    endif
+    executable(
+        'fuzz_structure_con',
+        sources: [files('fuzz/StructureParserFuzz.cpp')],
+        dependencies: [gpr_optim_dep],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: fuzzer_cpp_args,
+        link_args: fuzzer_link_args,
+        link_language: 'cpp',
+    )
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

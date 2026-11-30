@@ -21,10 +21,8 @@
 #include <mpi.h>
 #endif
 
-#include "ml/RgminAbi.h"
-#ifdef USE_READCON
 #include "managers/io/ReadconAbi.h"
-#endif
+#include "ml/RgminAbi.h"
 #ifdef USE_READCON_DB
 #include "managers/io/ReadconDbAbi.h"
 #endif
@@ -67,16 +65,12 @@ struct LibraryStatus {
     out.push_back({"rgmin", rgmin_abi::describe(rgmin_abi::headerStamp()),
                    rgmin_abi::describe(rgmin_abi::libraryStamp()),
                    rgmin_abi::linkedLibraryMismatch().empty()});
-#ifdef USE_READCON
     out.push_back({"readcon-core",
                    readcon_abi::describe(readcon_abi::headerStamp()),
                    readcon_abi::describe(readcon_abi::libraryStamp()),
                    readcon_abi::mismatch(readcon_abi::headerStamp(),
                                          readcon_abi::libraryStamp())
                        .empty()});
-#else
-    out.push_back({"readcon-core", "not built", "not loaded", false});
-#endif
 #ifdef USE_READCON_DB
     out.push_back({"readcon-db",
                    readcon_db_abi::describe(readcon_db_abi::headerStamp()),
@@ -118,9 +112,7 @@ inline void requireAll()
     optim_abi::requireResultLayout();
     optim::requireMinimizationLayout();
     rgmin_abi::requireCompatibleLibrary();
-#ifdef USE_READCON
     readcon_abi::requireCompatibleLibrary();
-#endif
 #ifdef USE_READCON_DB
     readcon_db_abi::requireCompatibleLibrary();
 #endif

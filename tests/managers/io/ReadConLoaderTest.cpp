@@ -13,9 +13,8 @@
 #include <set>
 #include <unordered_map>
 #include <vector>
-#ifdef USE_READCON
+
 #include "readcon-core.hpp"
-#endif
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif
@@ -25,11 +24,8 @@
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/ReadConLoader.h"
-
-#ifdef USE_READCON
 #include "../../../managers/io/ReadconAbi.h"
 #include "readcon-core.h"
-#endif
 
 namespace {
 
@@ -420,7 +416,6 @@ TEST(ReadConLoaderTest, ElementAtomTypesNumberElementsInOrderOfFirstAppearance)
     EXPECT_TRUE(gpr::io::elementAtomTypes<int>(atomic_nrs, 0).empty());
 }
 
-#ifdef USE_READCON
 TEST(ReadConLoaderTest, TypesAFrameByElementInOrderOfFirstAppearance)
 {
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(
@@ -493,7 +488,6 @@ TEST(ReadConLoaderTest, BakerVacuumBoxStaysOffMicCell)
         EXPECT_EQ(atoms_config.cell[i], 0.0) << "cell[" << i << "]";
     }
 }
-#endif
 
 }  // namespace
 
@@ -628,7 +622,6 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
     EXPECT_EQ(config.type.sum(), 0u);
 }
 
-#ifdef USE_READCON
 TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
 {
     const auto header = gpr::readcon_abi::headerStamp();
@@ -670,14 +663,14 @@ TEST(ReadConLoaderTest, ForcesRoundTripAndTheBandIsRereadByTrajectory)
     const double cell[3] = {12.0, 12.0, 12.0};
     const double angles[3] = {90.0, 90.0, 90.0};
     const double force[3] = {0.1, -0.2, 0.3};
-    readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
-        cell, angles, "round trip", nullptr, "", "");
+    readcon::RKRConFrameBuilder* builder =
+        readcon::rkr_frame_new(cell, angles, "round trip", nullptr, "", "");
     ASSERT_NE(builder, nullptr);
     ASSERT_EQ(readcon::rkr_frame_builder_set_energy(builder, -1.25), 0);
     ASSERT_EQ(readcon::rkr_frame_builder_set_neb_band(builder, 0), 0);
     ASSERT_EQ(readcon::rkr_frame_builder_set_neb_bead(builder, 1), 0);
     ASSERT_EQ(readcon::rkr_frame_builder_set_string_metadata(builder, "role",
-                                                            "intermediate"),
+                                                             "intermediate"),
               0);
     ASSERT_EQ(readcon::rkr_frame_builder_set_scalar_metadata(
                   builder, "fmax", gpr::io::maxAtomicForce(force, 1)),
@@ -704,7 +697,8 @@ TEST(ReadConLoaderTest, ForcesRoundTripAndTheBandIsRereadByTrajectory)
     EXPECT_EQ(frame.neb_band(), 0u);
     readcon::CFrame* parsed = readcon::rkr_frame_to_c_frame(frame.get_handle());
     ASSERT_NE(parsed, nullptr);
-    const auto measured = gpr::io::frameEnergyForces(frame.get_handle(), *parsed);
+    const auto measured =
+        gpr::io::frameEnergyForces(frame.get_handle(), *parsed);
     readcon::free_c_frame(parsed);
     ASSERT_TRUE(measured.complete);
     EXPECT_NEAR(measured.forces[0], 0.1, 1e-12);
@@ -727,8 +721,8 @@ TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
         const double cell[3] = {10.0, 10.0, 10.0};
         const double angles[3] = {90.0, 90.0, 90.0};
         const double force[3] = {0.0, 0.0, 0.1};
-        readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
-            cell, angles, "ingest", nullptr, "", "");
+        readcon::RKRConFrameBuilder* builder =
+            readcon::rkr_frame_new(cell, angles, "ingest", nullptr, "", "");
         ASSERT_NE(builder, nullptr);
         ASSERT_EQ(readcon::rkr_frame_builder_set_energy(builder, -0.5), 0);
         ASSERT_EQ(gpr::io::addAtomWithOptionalForce(builder, symbol, 0.0, 0.0,
@@ -752,23 +746,22 @@ TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
     char formula[64];
     ASSERT_EQ(rkrdb_frame_formula(db.id(), 1, 0, formula, sizeof formula),
               RKRDB_OK);
-    ASSERT_EQ(rkrdb_select_campaign(
-                  db.id(), -1, nullptr, 0, std::numeric_limits<std::uint32_t>::max(),
-                  formula,
-                                   0.0, 0.0, 0, 0.0, 0.0, 0, nullptr, 0, 0, 1,
-                                   0),
+    ASSERT_EQ(rkrdb_select_campaign(db.id(), -1, nullptr, 0,
+                                    std::numeric_limits<std::uint32_t>::max(),
+                                    formula, 0.0, 0.0, 0, 0.0, 0.0, 0, nullptr,
+                                    0, 0, 1, 0),
               RKRDB_OK);
     EXPECT_EQ(rkrdb_result_count(db.id()), 1);
-    const auto baker = std::filesystem::path("bench_data/baker/endpoints-irc/01_hcn");
+    const auto baker =
+        std::filesystem::path("bench_data/baker/endpoints-irc/01_hcn");
     if (std::filesystem::is_directory(baker)) {
         const auto baker_corpus = dir / "baker";
-        EXPECT_GE(gpr::io::ingestConDirectory(baker_corpus.string(),
-                                              baker.string()),
-                  2u);
+        EXPECT_GE(
+            gpr::io::ingestConDirectory(baker_corpus.string(), baker.string()),
+            2u);
     }
     std::filesystem::remove_all(dir);
 }
-#endif
 #endif
 
 }  // namespace
