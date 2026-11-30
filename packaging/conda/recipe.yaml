@@ -39,7 +39,7 @@ requirements:
     - python >=3.11,<3.14
     - nanobind >=2.0
     - numpy
-    - eigen
+    - eigen >=3.4,<4
     - openblas
     - liblapacke
     - libgomp

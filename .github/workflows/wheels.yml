@@ -28,7 +28,7 @@ jobs:
         env:
           LIBCLANG_PATH: /usr/lib/llvm-18/lib
         run: |
-          python -m pip install build twine
+          python -m pip install build twine 'meson>=1.8' 'nanobind>=2.0' 'license-expression>=30,<31'
           python scripts/vendor_sdist_deps.py
           python -m build --sdist
           twine check dist/*

@@ -15,7 +15,7 @@ jobs:
       - name: Build the Lean development
         uses: leanprover/lean-action@v1
         with:
-          build-dir: formal/lean
+          lake-package-directory: formal/lean
 
       - name: Reject unfinished proofs
         run: |
