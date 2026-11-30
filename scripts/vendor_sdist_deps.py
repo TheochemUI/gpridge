@@ -689,12 +689,55 @@ def fetch_wheel_crates() -> int:
             if not any(vendor.iterdir()):
                 shutil.rmtree(vendor)
         print(f"fetched {crate.relative_to(ROOT)}", flush=True)
+    vendor_git_packages(home, roots, env)
     prune_cargo_home(home, roots)
     extracted = home / "registry" / "src"
     if extracted.is_dir():
         shutil.rmtree(extracted)
     print(f"cargo home {home.relative_to(ROOT)}", flush=True)
     return len(roots)
+
+
+def vendor_git_packages(home: Path, roots: list[Path], env: dict[str, str]) -> None:
+    """Keep Cargo's checksummed source copies of the pinned Git packages."""
+    manifests: list[Path] = []
+    packages: set[str] = set()
+    for root in sorted(roots):
+        lockfile = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+        git_packages = {
+            f"{package['name']}-{package['version']}"
+            for package in lockfile["package"]
+            if package.get("source", "").startswith("git+")
+        }
+        if git_packages:
+            manifests.append(root / "Cargo.toml")
+            packages.update(git_packages)
+    if not manifests:
+        return
+
+    directory = home / "git-vendor"
+    cmd = ["cargo", "vendor", "--offline", "--locked", "--versioned-dirs"]
+    cmd.extend(["--manifest-path", str(manifests[0])])
+    for manifest in manifests[1:]:
+        cmd.extend(["--sync", str(manifest)])
+    cmd.append(str(directory))
+    print("+", " ".join(cmd), flush=True)
+    output = subprocess.check_output(cmd, cwd=manifests[0].parent, env=env, text=True)
+    sources = tomllib.loads(output)["source"]
+    git_sources = {name: values for name, values in sources.items() if "git" in values}
+    for replacement in {source["replace-with"] for source in git_sources.values()}:
+        # Cargo resolves config paths relative to the parent of CARGO_HOME.
+        git_sources[replacement] = {"directory": f"{home.name}/{directory.name}"}
+    config = []
+    for name, values in sorted(git_sources.items()):
+        config.append(f"[source.{json.dumps(name)}]")
+        config.extend(f"{key} = {json.dumps(value)}" for key, value in values.items())
+        config.append("")
+    (home / "config.toml").write_text("\n".join(config), encoding="utf-8")
+    # Registry packages use the compressed registry cache instead.
+    for path in directory.iterdir():
+        if path.name not in packages:
+            shutil.rmtree(path)
 
 
 def _wheel_features(crate: Path, cargo_options: dict[str, str]) -> str:

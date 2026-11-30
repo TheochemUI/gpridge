@@ -121,14 +121,16 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertTrue(archive.is_file())
         self.assertFalse(unused.exists())
 
-    def test_dist_packs_cargo_inputs_without_generated_checkouts(self):
+    def test_dist_packs_cargo_inputs_without_git_repository_data(self):
         cached = (
             "registry/cache/index/chemfiles-0.10.41.crate",
             "registry/index/index/.cache/ch/em/chemfiles",
-            "git/db/dependency/objects/pack/dependency.pack",
+            "git-vendor/dependency-1.0.0/Cargo.toml",
+            "config.toml",
         )
         generated = (
             "registry/src/index/chemfiles-0.10.41/Cargo.toml",
+            "git/db/dependency/objects/pack/dependency.pack",
             "git/checkouts/dependency/revision/Cargo.toml",
         )
         for relative in (*cached, *generated):
