@@ -10,6 +10,15 @@ sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
 from cxx_compiler import cxx_command  # noqa: E402
 
+import re  # noqa: E402
+
+FLOOR = int(
+    re.search(
+        r"#define GPR_RGMIN_ABI_MIN_MINOR (\d+)",
+        (PROJECT_ROOT / "gpr" / "ml" / "RgminAbi.h").read_text(encoding="utf-8"),
+    ).group(1)
+)
+
 
 def compile_with_rgmin_minor(tmp_path: Path, minor: int) -> subprocess.CompletedProcess:
     mock_include = tmp_path / f"rgmin-{minor}"
@@ -53,11 +62,11 @@ static inline int rgmin_abi_compatible(const rgmin_abi_stamp_t *) {{ return 1; }
 
 
 def test_rgmin_abi_floor_rejects_older_header(tmp_path: Path) -> None:
-    older = compile_with_rgmin_minor(tmp_path, 42)
-    assert older.returncode != 0, "rgmin ABI 1.42 unexpectedly passed the guard"
+    older = compile_with_rgmin_minor(tmp_path, FLOOR - 1)
+    assert older.returncode != 0, f"rgmin ABI 1.{FLOOR - 1} unexpectedly passed the guard"
     assert "static assertion failed" in older.stderr
 
 
 def test_rgmin_abi_floor_accepts_boundary_header(tmp_path: Path) -> None:
-    boundary = compile_with_rgmin_minor(tmp_path, 43)
+    boundary = compile_with_rgmin_minor(tmp_path, FLOOR)
     assert boundary.returncode == 0, boundary.stderr
