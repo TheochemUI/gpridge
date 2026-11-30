@@ -99,6 +99,7 @@ libraries have no Python probe.
 
 #+begin_src python
 import shutil
+import subprocess
 
 import gpr_optim
 
@@ -106,17 +107,25 @@ backend = gpr_optim.backend_name()
 assert backend in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
+has_nvidia_smi = shutil.which("nvidia-smi") is not None
+shell_lookup = subprocess.run(
+    ["sh", "-c", "command -v nvidia-smi"],
+    stdout=subprocess.DEVNULL,
+    check=False,
+)
+assert has_nvidia_smi == (shell_lookup.returncode == 0)
 print("linalg backend:", backend)
-print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
+print("nvidia-smi on PATH:", has_nvidia_smi)
 #+end_src
 
-The output depends on the build and the host. On a CPU host without
-=nvidia-smi=:
+The backend depends on the build. The second line reports whether the
+driver tool is on the host's =PATH=. Use =nvidia-smi -L= to list the
+devices visible to your process.
 
 #+DOC_OUTPUT:
 #+begin_example
 linalg backend: <reason>
-nvidia-smi on PATH: False
+nvidia-smi on PATH: <bool>
 #+end_example
 
 Both drivers list the GPU switches in their help text. The block asserts

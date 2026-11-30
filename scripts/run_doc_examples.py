@@ -63,7 +63,7 @@ for any run of lines, and ANSI colour codes are ignored. A number must agree
 to the precision it prints: exactly for an integer, within one unit of its
 last printed decimal otherwise. A value that depends on the machine or the
 build is written as a placeholder: ``<s>`` or ``<p>`` (a real number),
-``<n>`` (an integer), ``<positive integer>``, ``<version>``, ``<reason>``
+``<n>`` (an integer), ``<positive integer>``, ``<bool>``, ``<version>``, ``<reason>``
 and ``X.Y.Z``. ``#+DOC_OUTPUT: since-last`` checks against the output of all
 blocks since the previous listing.
 
@@ -925,6 +925,7 @@ PLACEHOLDERS = {
     "<p>": REAL,
     "<n>": r"[+-]?\d+",
     "<positive-integer>": r"[1-9]\d*",
+    "<bool>": r"(?:True|False)",
     "<version>": r"\d+\.\d+\.\d+[\w.+-]*",
     "<reason>": r"[\w-]+",
     "X.Y.Z": r"\d+\.\d+\.\d+[\w.+-]*",
