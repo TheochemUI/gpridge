@@ -45,4 +45,18 @@ Upload `docs/source/_static/og-image.png` (`1200x630` PNG generated from `assets
 
 ## Pages and deployment variable
 
-Once the repository is public and GitHub Pages is configured to deploy from **GitHub Actions**, set the repository variable `DOCS_DEPLOY=true` so `.github/workflows/docbuilder.yml` publishes `docs/build` from `main` to `https://gpridge.rgoswami.me/`.
+1. Verify `gpridge.rgoswami.me` in the TheochemUI organization's Pages settings.
+   GitHub supplies a TXT record for the hostname. Add it to DNS and keep it in
+   place after verification.
+2. Select **GitHub Actions** as the repository's Pages source and set the
+   custom domain to `gpridge.rgoswami.me`.
+3. Set the DNS CNAME for `gpridge.rgoswami.me` to `theochemui.github.io`.
+   GitHub Actions deployments take the custom domain from the Pages settings.
+4. Set the repository variable `DOCS_DEPLOY=true`. The docs workflow
+   publishes the HTML from `main` after the docs checks and examples.
+5. Enable **Enforce HTTPS** in Pages settings when the certificate is
+   available. Check the homepage, a tutorial, and the Python and C++ API
+   pages over HTTPS.
+
+[GitHub Pages domain verification](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages)
+describes the organization settings and DNS record.

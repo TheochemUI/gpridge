@@ -5,9 +5,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The site publishes to https://gpridge.rgoswami.me/, the custom domain of
-# the TheochemUI Pages site. docs/source/_extra/CNAME carries the host into
-# the published tree, and its DNS CNAME record points at theochemui.github.io.
+# GitHub Pages uses the custom domain configured in repository settings.
+# See docs/maintainer/github-settings.md for verification and DNS setup.
 
 permissions:
   contents: read
