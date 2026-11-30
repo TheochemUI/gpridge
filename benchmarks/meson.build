@@ -1,4 +1,4 @@
-gbench_dep = dependency('benchmark', required: true)
+gbench_dep = dependency('benchmark', required: true, default_options: ['tests=disabled'])
 
 if linalg_backend not in ['scalapack', 'slate']
     executable(
