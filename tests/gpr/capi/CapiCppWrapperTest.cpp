@@ -87,8 +87,8 @@ TEST(CapiCppWrapper, AbiAndIntrospection)
     capi::check_abi();
     EXPECT_FALSE(capi::version().empty());
     const auto [maj, min, pat] = capi::version_components();
-    EXPECT_GE(maj, 0);
-    EXPECT_GE(min, 7);
+    EXPECT_TRUE(maj > 0 || (maj == 0 && min >= 7)) << maj << "." << min;
+    EXPECT_GE(min, 0);
     EXPECT_GE(pat, 0);
     const auto [abi_maj, abi_min] = capi::abi_version();
     EXPECT_EQ(abi_maj, capi::kAbiMajor);
