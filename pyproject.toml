@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-    "meson-python>=0.17", "meson>=1.8", "nanobind>=2.0",
+    "meson-python>=0.18", "meson>=1.8", "nanobind>=2.0",
     # The build SBOM checks license expressions against the SPDX list.
     "license-expression>=30,<31",
 ]
@@ -9,8 +9,8 @@ build-backend = "mesonpy"
 [project]
 name = "gpridge"
 # meson.project_version() in meson.build. meson-python writes it into the
-# sdist and the wheel; a second copy here would be free to drift.
-dynamic = ["version"]
+# sdist and the wheel. Meson also supplies the license file list.
+dynamic = ["version", "license-files"]
 authors = [
   { name = "Rohit Goswami", email = "rgoswami@ieee.org" },
   { name = "Maxim Masterov" },
@@ -20,11 +20,10 @@ description = "GPRidge: Gaussian-process accelerated NEB and dimer saddle search
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["numpy", "scipy>=1.10"]
-license = {text = "MIT"}
+license = "MIT AND SunPro"
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Natural Language :: English",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
@@ -155,7 +154,7 @@ environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PAT
 # (which rebuilds on import) finds its meson and ninja; the build itself runs
 # without isolation so those tools persist.
 dev = [
-    "meson-python>=0.17",
+    "meson-python>=0.18",
     "meson>=1.8",
     "ninja",
     "nanobind>=2.0",
