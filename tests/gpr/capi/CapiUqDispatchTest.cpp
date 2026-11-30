@@ -82,9 +82,9 @@ TEST(CapiUqDispatch, VersionMatchesMesonProjectVersion)
               expected);
     EXPECT_STREQ(gpr_version(), expected.c_str());
     // GPR_UQ_LAPLACE_SLICE and use_delta_method arrived in 0.3.0;
-    // callers gate on minor >= 3 for them.
-    EXPECT_EQ(major, 0);
-    EXPECT_GE(minor, 3);
+    // callers gate on a version of at least 0.3 for them.
+    EXPECT_TRUE(major > 0 || (major == 0 && minor >= 3))
+        << major << "." << minor;
 }
 
 TEST(CapiUqDispatch, DimerConfigDefaultsAreMapAndNoGate)
