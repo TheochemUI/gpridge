@@ -4051,18 +4051,24 @@ destination.write_text('{{"bomFormat":"CycloneDX"}}', encoding="utf-8")
     digest = tmp_path / "recipe.sha256"
     subprocess.run(
         [
-            sys.executable, str(ROOT / "scripts" / "gen_recipe_sbom.py"),
-            "--eb-stack", str(tool),
-            "--source", str(ROOT / "packaging/spack/packages/gpridge/package.py"),
-            "--output", str(output),
-            "--sha", str(digest),
+            sys.executable,
+            str(ROOT / "scripts" / "gen_recipe_sbom.py"),
+            "--eb-stack",
+            str(tool),
+            "--source",
+            str(ROOT / "packaging/spack/packages/gpridge/package.py"),
+            "--output",
+            str(output),
+            "--sha",
+            str(digest),
         ],
         check=True,
     )
     assert json.loads(output.read_text(encoding="utf-8")) == {"bomFormat": "CycloneDX"}
-    assert digest.read_text(encoding="utf-8").strip() == hashlib.sha256(
-        output.read_bytes()
-    ).hexdigest()
+    assert (
+        digest.read_text(encoding="utf-8").strip()
+        == hashlib.sha256(output.read_bytes()).hexdigest()
+    )
 
 
 def test_recipe_sbom_install_follows_do_install() -> None:

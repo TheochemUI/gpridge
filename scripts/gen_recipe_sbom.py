@@ -28,7 +28,9 @@ def inspect_output_option(tool: str) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--eb-stack", required=True)
-    parser.add_argument("--probe", action="store_true", help="Check for a supported inspect CLI")
+    parser.add_argument(
+        "--probe", action="store_true", help="Check for a supported inspect CLI"
+    )
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sha", type=Path)
