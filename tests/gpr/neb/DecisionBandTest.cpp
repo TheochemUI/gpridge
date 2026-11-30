@@ -15,8 +15,8 @@ namespace {
 
 int acquisitionIndex(double leading, double trailing)
 {
-    std::vector<double> scores{
-        -std::numeric_limits<double>::infinity(), leading, trailing};
+    std::vector<double> scores{-std::numeric_limits<double>::infinity(),
+                               leading, trailing};
     std::vector<char> eligible{0, 1, 1};
     std::vector<Eigen::VectorXd> positions(3);
     positions[1].resize(1);
@@ -56,10 +56,10 @@ TEST(DecisionBand, RelativeNoiseSnapsToTheSamePosterior)
 
 TEST(DecisionBand, TinyDriftDoesNotOpenATrustBreak)
 {
-    EXPECT_FALSE(gpr::neb::detail::cumulativeTrustTravelExceeded(
-        {1.0}, {1e-12}, 1.0));
-    EXPECT_TRUE(gpr::neb::detail::cumulativeTrustTravelExceeded(
-        {1.0}, {1e-6}, 1.0));
+    EXPECT_FALSE(
+        gpr::neb::detail::cumulativeTrustTravelExceeded({1.0}, {1e-12}, 1.0));
+    EXPECT_TRUE(
+        gpr::neb::detail::cumulativeTrustTravelExceeded({1.0}, {1e-6}, 1.0));
     EXPECT_TRUE(gpr::numerics::withinThreshold(1.0 + 1e-12, 1.0));
     EXPECT_FALSE(gpr::numerics::withinThreshold(1.0 + 1e-6, 1.0));
 }

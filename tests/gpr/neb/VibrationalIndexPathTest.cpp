@@ -64,7 +64,8 @@ struct Surface {
 gpr::AtomsConfiguration atomsFor(const Eigen::VectorXd& positions)
 {
     gpr::AtomsConfiguration cfg;
-    const gpr::Index_t n_atoms = static_cast<gpr::Index_t>(positions.size() / 3);
+    const gpr::Index_t n_atoms =
+        static_cast<gpr::Index_t>(positions.size() / 3);
     cfg.positions.resize(1, positions.size());
     cfg.positions.row(0) = positions.transpose();
     cfg.is_frozen.resize(1, n_atoms);
@@ -170,13 +171,19 @@ void report(const char* label, const gpr::neb::GPNEBResult& result, int calls)
 struct CoutCapture {
     std::stringstream buffer;
     std::streambuf* previous = nullptr;
-    CoutCapture() { previous = std::cout.rdbuf(buffer.rdbuf()); }
+    CoutCapture()
+    {
+        previous = std::cout.rdbuf(buffer.rdbuf());
+    }
     ~CoutCapture()
     {
         std::cout.rdbuf(previous);
         std::cout << buffer.str();
     }
-    std::string text() const { return buffer.str(); }
+    std::string text() const
+    {
+        return buffer.str();
+    }
 };
 
 void expectHigherOrderStopEscapesToFirstOrder(
@@ -289,7 +296,8 @@ TEST(VibrationalIndexPath, HandoffSeedsTheModeAndKeepsTheRows)
     EXPECT_EQ(gpr::neb::appendForceStopObservations(observations, *handed), 0);
     Eigen::VectorXd moved = result.force_stop_positions.col(0);
     moved(0) += 1.0;
-    EXPECT_FALSE(gpr::neb::readForceStopHandoff(dir.string(), moved).has_value());
+    EXPECT_FALSE(
+        gpr::neb::readForceStopHandoff(dir.string(), moved).has_value());
     std::filesystem::remove_all(dir);
 }
 
@@ -454,8 +462,8 @@ TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
     {
         CoutCapture capture;
         result = gpr::neb::runOCINEBRefined(
-            oci_oracle, surface.position(-1.0, 0.0),
-            surface.position(1.0, 0.0), 1, config, oci, session);
+            oci_oracle, surface.position(-1.0, 0.0), surface.position(1.0, 0.0),
+            1, config, oci, session);
         log = capture.text();
     }
     report("OCINEB unrequested", result.neb_result, oci_calls);
@@ -486,9 +494,9 @@ TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
     gpr::neb::OCINEBResult result;
     {
         CoutCapture capture;
-        result = gpr::neb::runOCINEBRefined(
-            oracle, surface.position(-1.0, 0.0), surface.position(1.0, 0.0),
-            1, config, oci, session);
+        result = gpr::neb::runOCINEBRefined(oracle, surface.position(-1.0, 0.0),
+                                            surface.position(1.0, 0.0), 1,
+                                            config, oci, session);
         log = capture.text();
     }
     report("OCINEB", result.neb_result, calls);

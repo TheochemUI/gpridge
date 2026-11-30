@@ -137,14 +137,10 @@ class Surrogate:
         ``laplace_slice``, or a fraction outside [0, 1).
         """
         if isinstance(n_features, bool):
-            raise ValueError(
-                "rff features must be a non-negative int or 'auto'"
-            )
+            raise ValueError("rff features must be a non-negative int or 'auto'")
         automatic = n_features == "auto"
         if not automatic and isinstance(n_features, str):
-            raise ValueError(
-                "rff features must be a non-negative int or 'auto'"
-            )
+            raise ValueError("rff features must be a non-negative int or 'auto'")
         count = -1 if automatic else int(n_features)
         if not automatic and count < 0:
             raise ValueError(f"rff features must be >= 0, got {count}")
@@ -153,12 +149,9 @@ class Surrogate:
         fraction = float(force_tol_fraction)
         if not 0.0 <= fraction < 1.0:
             raise ValueError(
-                "rff_force_tol_fraction must be in [0, 1), "
-                f"got {force_tol_fraction}"
+                f"rff_force_tol_fraction must be in [0, 1), got {force_tol_fraction}"
             )
-        return replace(
-            self, rff_features=count, rff_force_tol_fraction=fraction
-        )
+        return replace(self, rff_features=count, rff_force_tol_fraction=fraction)
 
     def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
         """Select the hyperparameter optimiser, ``"scg"`` or ``"inla"``.

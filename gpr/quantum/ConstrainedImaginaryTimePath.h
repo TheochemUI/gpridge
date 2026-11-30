@@ -75,8 +75,7 @@ inline IsoenergyTurningPointRefinement refineIsoenergyTurningPoints(
                     "Native turning-point gradient has the wrong shape");
             const double norm2 = value.gradient.squaredNorm();
             if (!(norm2 > 0) || !std::isfinite(norm2))
-                throw std::domain_error(
-                    "Turning contour has no finite normal");
+                throw std::domain_error("Turning contour has no finite normal");
             V step = (-residual / norm2) * value.gradient;
             if (step.norm() > maximumStepBohr)
                 step *= maximumStepBohr / step.norm();
@@ -119,7 +118,8 @@ private:
     std::vector<V> second_;
 
 public:
-    explicit CartesianNaturalCubicPath(const std::vector<V>& path) : values_(path)
+    explicit CartesianNaturalCubicPath(const std::vector<V>& path)
+        : values_(path)
     {
         if (path.size() < 3)
             throw std::invalid_argument(
@@ -138,7 +138,8 @@ public:
         }
         const double total = knots_.back();
         if (!(total > 0) || !std::isfinite(total))
-            throw std::invalid_argument("Finite Cartesian path length required");
+            throw std::invalid_argument(
+                "Finite Cartesian path length required");
         for (double& knot: knots_)
             knot /= total;
         second_.assign(path.size(), V::Zero(path.front().size()));
@@ -206,8 +207,9 @@ public:
     }
 };
 
-// Integrates constrained Newton motion on the natural cubic Cartesian spline under
-// the inverted physical potential. Coordinates and masses use atomic units.
+// Integrates constrained Newton motion on the natural cubic Cartesian spline
+// under the inverted physical potential. Coordinates and masses use atomic
+// units.
 template <class NativeEvaluate, class NativeEnergy>
 inline ConstrainedImaginaryTimeTrajectory integrateConstrainedImaginaryTimePath(
     const std::vector<Eigen::VectorXd>& cartesianPath,
@@ -257,8 +259,7 @@ inline ConstrainedImaginaryTimeTrajectory integrateConstrainedImaginaryTimePath(
     };
     auto advance = [&](const State& y, double dt) {
         const State k1 = rhs(y), k2 = rhs(add(y, k1, .5 * dt));
-        const State k3 = rhs(add(y, k2, .5 * dt)),
-                    k4 = rhs(add(y, k3, dt));
+        const State k3 = rhs(add(y, k2, .5 * dt)), k4 = rhs(add(y, k3, dt));
         return State{y.r + dt * (k1.r + 2 * k2.r + 2 * k3.r + k4.r) / 6.,
                      y.v + dt * (k1.v + 2 * k2.v + 2 * k3.v + k4.v) / 6.};
     };
@@ -288,7 +289,8 @@ inline ConstrainedImaginaryTimeTrajectory integrateConstrainedImaginaryTimePath(
             result.turningPointCoordinateCorrection = std::abs(next.r - 1.);
             if (result.turningPointCoordinateCorrection > endTolerance)
                 throw std::runtime_error(
-                    "Imaginary-time velocity reversal lies away from the opposite turning point");
+                    "Imaginary-time velocity reversal lies away from the "
+                    "opposite turning point");
             next.r = 1.;
             next.v = 0.;
             result.turningPointEvent = "velocity-reversal";
@@ -307,7 +309,8 @@ inline ConstrainedImaginaryTimeTrajectory integrateConstrainedImaginaryTimePath(
     }
     if (!reachedTurningPoint)
         throw std::runtime_error(
-            "Imaginary-time trajectory did not reach the opposite turning point");
+            "Imaginary-time trajectory did not reach the opposite turning "
+            "point");
     result.halfPeriod = time;
     result.period = 2 * time;
     result.temperature = 1. / (boltzmann * result.period);

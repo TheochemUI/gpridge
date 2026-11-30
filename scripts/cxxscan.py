@@ -195,11 +195,15 @@ def _add_member(members, stmt: str, cond) -> None:
     stmt = " ".join(stmt.split())
     if not stmt or "(" in stmt.split("=")[0] and "=" not in stmt:
         return
-    m = re.match(r"(?P<type>.+?)\s+\**&?(?P<name>[A-Za-z_]\w*)\s*(?:=\s*(?P<init>.+))?$", stmt)
+    m = re.match(
+        r"(?P<type>.+?)\s+\**&?(?P<name>[A-Za-z_]\w*)\s*(?:=\s*(?P<init>.+))?$", stmt
+    )
     if not m:
         return
     type_ = m.group("type").strip()
-    if type_.startswith(("using", "typedef", "struct", "enum", "friend", "static_assert")):
+    if type_.startswith(
+        ("using", "typedef", "struct", "enum", "friend", "static_assert")
+    ):
         return
     init = m.group("init")
     members.setdefault(m.group("name"), []).append(

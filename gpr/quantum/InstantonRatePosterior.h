@@ -41,7 +41,8 @@ struct Ring {
 };
 
 // Returns grad_q tr(A grad^2 V(q)) for a symmetric A.
-using CurvatureTraceGradient = std::function<Vector(const Vector&, const Matrix&)>;
+using CurvatureTraceGradient =
+    std::function<Vector(const Vector&, const Matrix&)>;
 
 struct Weights {
     // Sites are the N beads followed by the reactant when one is supplied; an
@@ -50,8 +51,9 @@ struct Weights {
     Vector channels;
     // d ln k also contains sum_s tr(curvature[s] grad^2 v(site s)).
     std::vector<Matrix> curvature;
-    Eigen::Index phaseMode = -1;  // index in the spectrum without excluded modes
-    Vector phaseVector;           // phase eigenvector over all bead coordinates
+    Eigen::Index phaseMode =
+        -1;              // index in the spectrum without excluded modes
+    Vector phaseVector;  // phase eigenvector over all bead coordinates
     double negativeEigenvalue = 0;
     double phaseEigenvalue = 0;
     double phaseTangentOverlap = 0;
@@ -59,41 +61,58 @@ struct Weights {
     Matrix pseudoInverse;  // H^+ with the phase mode removed
 };
 
-inline Eigen::Index siteChannel(Eigen::Index sites, Eigen::Index site, Eigen::Index component)
+inline Eigen::Index siteChannel(Eigen::Index sites, Eigen::Index site,
+                                Eigen::Index component)
 {
     return sites * (component + 1) + site;
 }
 
-inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& traceGradient)
+inline Weights logRateWeights(const Ring& ring,
+                              const CurvatureTraceGradient& traceGradient)
 {
     const auto N = static_cast<Eigen::Index>(ring.beads.size());
-    if (N < 4 || !(ring.betaN > 0) || !std::isfinite(ring.betaN) || !traceGradient)
-        throw std::invalid_argument("At least four beads, positive beta_N and a curvature derivative required");
+    if (N < 4 || !(ring.betaN > 0) || !std::isfinite(ring.betaN) ||
+        !traceGradient)
+        throw std::invalid_argument(
+            "At least four beads, positive beta_N and a curvature derivative "
+            "required");
     const Eigen::Index d = ring.beads.front().size();
     const bool hasReactant = ring.reactantHessian.size() != 0;
-    if (d == 0 || ring.hessian.rows() != N * d || ring.hessian.cols() != N * d ||
+    if (d == 0 || ring.hessian.rows() != N * d ||
+        ring.hessian.cols() != N * d ||
         (hasReactant &&
          (ring.reactant.size() != d || ring.reactantHessian.rows() != N * d ||
-          ring.reactantHessian.cols() != N * d || ring.reactantCurvature.rows() != d ||
+          ring.reactantHessian.cols() != N * d ||
+          ring.reactantCurvature.rows() != d ||
           ring.reactantCurvature.cols() != d)))
-        throw std::invalid_argument("Ring, reactant and Hessian dimensions must match");
+        throw std::invalid_argument(
+            "Ring, reactant and Hessian dimensions must match");
     if (ring.excludedModes.size() != 0 &&
-        (ring.excludedModes.rows() != N * d || ring.excludedModes.cols() >= N * d - 2 ||
+        (ring.excludedModes.rows() != N * d ||
+         ring.excludedModes.cols() >= N * d - 2 ||
          !ring.excludedModes.allFinite() ||
          !(ring.excludedModes.transpose() * ring.excludedModes)
-              .isApprox(Matrix::Identity(ring.excludedModes.cols(), ring.excludedModes.cols()), 1e-10)))
-        throw std::invalid_argument("Excluded ring modes must be orthonormal columns");
+              .isApprox(Matrix::Identity(ring.excludedModes.cols(),
+                                         ring.excludedModes.cols()),
+                        1e-10)))
+        throw std::invalid_argument(
+            "Excluded ring modes must be orthonormal columns");
     if (ring.logFactorGradient.size() != 0 &&
-        (ring.logFactorGradient.size() != N * d || !ring.logFactorGradient.allFinite()))
-        throw std::invalid_argument("A finite log-factor gradient over all bead coordinates is required");
-    for (const auto& q : ring.beads)
+        (ring.logFactorGradient.size() != N * d ||
+         !ring.logFactorGradient.allFinite()))
+        throw std::invalid_argument(
+            "A finite log-factor gradient over all bead coordinates is "
+            "required");
+    for (const auto& q: ring.beads)
         if (q.size() != d || !q.allFinite())
-            throw std::invalid_argument("Finite beads of one dimension required");
+            throw std::invalid_argument(
+                "Finite beads of one dimension required");
     if (!ring.hessian.allFinite() || !ring.reactantHessian.allFinite() ||
         !ring.reactantCurvature.allFinite() || !ring.reactant.allFinite())
         throw std::invalid_argument("Finite ring data required");
     const double scale = std::max(1., ring.hessian.cwiseAbs().maxCoeff());
-    if ((ring.hessian - ring.hessian.transpose()).cwiseAbs().maxCoeff() > 1e-10 * scale)
+    if ((ring.hessian - ring.hessian.transpose()).cwiseAbs().maxCoeff() >
+        1e-10 * scale)
         throw std::invalid_argument("Symmetric ring Hessian required");
 
     Weights result;
@@ -105,20 +124,26 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
         Q = full.rightCols(N * d - ring.excludedModes.cols());
     }
     const Eigen::Index m = Q.cols();
-    const Matrix reduced = Q.transpose() * (.5 * (ring.hessian + ring.hessian.transpose())) * Q;
+    const Matrix reduced =
+        Q.transpose() * (.5 * (ring.hessian + ring.hessian.transpose())) * Q;
     Eigen::SelfAdjointEigenSolver<Matrix> spectrum(reduced);
-    if (spectrum.info() != Eigen::Success) throw std::runtime_error("Ring Hessian spectrum failed");
+    if (spectrum.info() != Eigen::Success)
+        throw std::runtime_error("Ring Hessian spectrum failed");
     const Vector& lambda = spectrum.eigenvalues();
     const Matrix U = Q * spectrum.eigenvectors();
     // The phase mode is the mode closest to the cyclic orbit tangent. Its
     // eigenvalue is near zero at finite N and may round to either sign.
     Vector tangent(N * d);
     for (Eigen::Index j = 0; j < N; ++j)
-        tangent.segment(j * d, d) = ring.beads[(j + 1) % N] - ring.beads[(j + N - 1) % N];
-    if (!(tangent.norm() > 0)) throw std::domain_error("A nonconstant orbit is required");
+        tangent.segment(j * d, d) =
+            ring.beads[(j + 1) % N] - ring.beads[(j + N - 1) % N];
+    if (!(tangent.norm() > 0))
+        throw std::domain_error("A nonconstant orbit is required");
     if (ring.excludedModes.size() != 0)
-        tangent -= ring.excludedModes * (ring.excludedModes.transpose() * tangent);
-    if (!(tangent.norm() > 0)) throw std::domain_error("The orbit tangent lies in the excluded modes");
+        tangent -=
+            ring.excludedModes * (ring.excludedModes.transpose() * tangent);
+    if (!(tangent.norm() > 0))
+        throw std::domain_error("The orbit tangent lies in the excluded modes");
     tangent.normalize();
     for (Eigen::Index k = 0; k < m; ++k) {
         const double overlap = std::abs(U.col(k).dot(tangent));
@@ -140,15 +165,18 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
     const double spectralScale = lambda.cwiseAbs().maxCoeff();
     for (Eigen::Index k = unstable + 1; k < m; ++k) {
         if (k == result.phaseMode) continue;
-        if (lambda(k) < 0) throw std::domain_error("A ring Hessian of index one is required");
+        if (lambda(k) < 0)
+            throw std::domain_error("A ring Hessian of index one is required");
         if (!(lambda(k) > 1e-10 * spectralScale))
-            throw std::domain_error("An unresolved zero mode must be supplied as an excluded mode");
+            throw std::domain_error(
+                "An unresolved zero mode must be supplied as an excluded mode");
     }
 
     result.pseudoInverse = Matrix::Zero(N * d, N * d);
     for (Eigen::Index k = 0; k < m; ++k)
         if (k != result.phaseMode)
-            result.pseudoInverse.noalias() += U.col(k) * U.col(k).transpose() / lambda(k);
+            result.pseudoInverse.noalias() +=
+                U.col(k) * U.col(k).transpose() / lambda(k);
 
     // Linear coefficient of d ln k in the bead displacement dq.
     Vector dqCoefficient = Vector::Zero(N * d);
@@ -162,12 +190,15 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
         const Vector link = ring.beads[(j + 1) % N] - ring.beads[j];
         const Vector previous = ring.beads[j] - ring.beads[(j + N - 1) % N];
         dqCoefficient.segment(j * d, d) +=
-            (previous / previous.norm() - link / link.norm()) / result.orbitLength;
+            (previous / previous.norm() - link / link.norm()) /
+            result.orbitLength;
         const Matrix block = result.pseudoInverse.block(j * d, j * d, d, d);
-        dqCoefficient.segment(j * d, d) -= .5 * traceGradient(ring.beads[j], block);
+        dqCoefficient.segment(j * d, d) -=
+            .5 * traceGradient(ring.beads[j], block);
     }
 
-    if (ring.logFactorGradient.size() != 0) dqCoefficient += ring.logFactorGradient;
+    if (ring.logFactorGradient.size() != 0)
+        dqCoefficient += ring.logFactorGradient;
 
     // The reactant ring is collapsed at r; each bead shifts by -K^-1 grad v(r).
     Matrix reactantBlock = Matrix::Zero(d, d);
@@ -175,12 +206,16 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
     if (hasReactant) {
         Eigen::LLT<Matrix> reactantRing(ring.reactantHessian);
         Eigen::LLT<Matrix> reactantPoint(ring.reactantCurvature);
-        if (reactantRing.info() != Eigen::Success || reactantPoint.info() != Eigen::Success)
-            throw std::domain_error("A positive reactant curvature is required");
-        const Matrix reactantInverse = reactantRing.solve(Matrix::Identity(N * d, N * d));
+        if (reactantRing.info() != Eigen::Success ||
+            reactantPoint.info() != Eigen::Success)
+            throw std::domain_error(
+                "A positive reactant curvature is required");
+        const Matrix reactantInverse =
+            reactantRing.solve(Matrix::Identity(N * d, N * d));
         for (Eigen::Index j = 0; j < N; ++j)
             reactantBlock += reactantInverse.block(j * d, j * d, d, d);
-        reactantGradient = -.5 * reactantPoint.solve(traceGradient(ring.reactant, reactantBlock));
+        reactantGradient = -.5 * reactantPoint.solve(traceGradient(
+                                     ring.reactant, reactantBlock));
     }
 
     const Eigen::Index sites = hasReactant ? N + 1 : N;
@@ -191,28 +226,34 @@ inline Weights logRateWeights(const Ring& ring, const CurvatureTraceGradient& tr
     for (Eigen::Index k = 0; k < d; ++k) {
         for (Eigen::Index j = 0; j < N; ++j)
             result.channels(siteChannel(sites, j, k)) = beadGradient(j * d + k);
-        if (hasReactant) result.channels(siteChannel(sites, N, k)) = reactantGradient(k);
+        if (hasReactant)
+            result.channels(siteChannel(sites, N, k)) = reactantGradient(k);
     }
     result.curvature.reserve(sites);
     for (Eigen::Index j = 0; j < N; ++j)
-        result.curvature.push_back(-.5 * result.pseudoInverse.block(j * d, j * d, d, d));
+        result.curvature.push_back(
+            -.5 * result.pseudoInverse.block(j * d, j * d, d, d));
     if (hasReactant) result.curvature.push_back(.5 * reactantBlock);
     return result;
 }
 
 // Packs energies and gradients of a perturbation at the N beads and the
 // reactant into the channel layout of Weights::channels.
-inline Vector packChannels(const Vector& energies, const std::vector<Vector>& gradients)
+inline Vector packChannels(const Vector& energies,
+                           const std::vector<Vector>& gradients)
 {
     const Eigen::Index sites = energies.size();
     if (sites == 0 || gradients.size() != static_cast<std::size_t>(sites))
-        throw std::invalid_argument("One energy and gradient per site required");
+        throw std::invalid_argument(
+            "One energy and gradient per site required");
     const Eigen::Index d = gradients.front().size();
     Vector packed(sites * (d + 1));
     packed.head(sites) = energies;
     for (Eigen::Index s = 0; s < sites; ++s) {
-        if (gradients[s].size() != d) throw std::invalid_argument("Gradients of one dimension required");
-        for (Eigen::Index k = 0; k < d; ++k) packed(siteChannel(sites, s, k)) = gradients[s](k);
+        if (gradients[s].size() != d)
+            throw std::invalid_argument("Gradients of one dimension required");
+        for (Eigen::Index k = 0; k < d; ++k)
+            packed(siteChannel(sites, s, k)) = gradients[s](k);
     }
     return packed;
 }
@@ -221,7 +262,8 @@ inline double firstOrder(const Weights& w, const Vector& channels,
                          const std::vector<Matrix>& curvatures = {})
 {
     if (channels.size() != w.channels.size() || !channels.allFinite())
-        throw std::invalid_argument("Perturbation channels must match the weights");
+        throw std::invalid_argument(
+            "Perturbation channels must match the weights");
     double value = w.channels.dot(channels);
     if (!curvatures.empty()) {
         if (curvatures.size() != w.curvature.size())
@@ -236,25 +278,29 @@ inline double firstOrder(const Weights& w, const Vector& channels,
 // covariance in the channel layout above.
 inline double variance(const Weights& w, const Matrix& covariance)
 {
-    if (covariance.rows() != w.channels.size() || covariance.cols() != w.channels.size() ||
-        !covariance.allFinite())
-        throw std::invalid_argument("Covariance must match the weight channels");
+    if (covariance.rows() != w.channels.size() ||
+        covariance.cols() != w.channels.size() || !covariance.allFinite())
+        throw std::invalid_argument(
+            "Covariance must match the weight channels");
     return std::max(0., w.channels.dot(covariance * w.channels));
 }
 
 // Second-order change of -beta_N U* from the bead gradients g_j of v:
 // U* moves by -g^T H^+ g / 2, so ln k moves by +beta_N g^T H^+ g / 2.
-inline double secondOrderExponent(const Weights& w, double betaN, const std::vector<Vector>& beadGradients)
+inline double secondOrderExponent(const Weights& w, double betaN,
+                                  const std::vector<Vector>& beadGradients)
 {
     const Eigen::Index n = w.pseudoInverse.rows();
     Vector g(n);
     Eigen::Index offset = 0;
-    for (const auto& gj : beadGradients) {
-        if (offset + gj.size() > n) throw std::invalid_argument("Bead gradients exceed the ring");
+    for (const auto& gj: beadGradients) {
+        if (offset + gj.size() > n)
+            throw std::invalid_argument("Bead gradients exceed the ring");
         g.segment(offset, gj.size()) = gj;
         offset += gj.size();
     }
-    if (offset != n) throw std::invalid_argument("One gradient per bead required");
+    if (offset != n)
+        throw std::invalid_argument("One gradient per bead required");
     return .5 * betaN * g.dot(w.pseudoInverse * g);
 }
 }  // namespace gpr::quantum::ratepost

@@ -88,8 +88,8 @@ public:
         const gpr::AtomsConfiguration& conf_info,
         const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims,
         uint8_t calc_options,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt);
 
     /// Same radius convention as Distance::setFarFieldRadius.
     /// @param radius Far-field radius.
@@ -128,8 +128,8 @@ public:
         const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims1,
         const gpr::FieldMatrixIdx& dims2, const uint8_t calc_options,
         const uint8_t direction_x2,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt);
 
 private:
     double far_field_radius_ = 0.0;
@@ -235,7 +235,7 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt,
         std::vector<double>& invr2_scratch,
         std::vector<double>& deriv2_scratch);
 
@@ -266,7 +266,7 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt,
         std::vector<double>& invr2_scratch,
         std::vector<double>& deriv2_scratch);
 

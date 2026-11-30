@@ -89,7 +89,7 @@ inline bool curvatureResolvedByStencil(double measured,
 /// bound that error: `φ(t) = t - 100 t³` at `step = 0.2` has even residual 0
 /// and a central quotient of `-3`, while the true curvature is `+1`.
 inline bool curvatureResolvedByThirdDerivative(double measured, double third,
-                                              double step) noexcept
+                                               double step) noexcept
 {
     if (!std::isfinite(measured) || !std::isfinite(third) || !(third >= 0.0) ||
         !(step > 0.0) || !std::isfinite(step))

@@ -22,8 +22,7 @@ public:
     };
     LineIntegralGPModel(const InputParameters& parameters,
                         AtomsConfiguration configuration, MassMetric metric,
-                        bool pairLocalDirectional = true,
-                        bool useHssvd = true)
+                        bool pairLocalDirectional = true, bool useHssvd = true)
         : configuration_(std::move(configuration)),
           metric_(std::move(metric)),
           box_(configuration_.cell)
@@ -306,16 +305,20 @@ public:
         std::size_t maximumAddedSites)
     {
         if (!fitted_)
-            throw std::logic_error("Fit a native background before archive conditioning");
+            throw std::logic_error(
+                "Fit a native background before archive conditioning");
         if (targets.empty())
-            throw std::invalid_argument("Nonempty archive conditioning targets required");
+            throw std::invalid_argument(
+                "Nonempty archive conditioning targets required");
         std::vector<Eigen::VectorXd> physical;
         for (const auto& target: targets) {
             if (target.size() != metric_.dimension() || !target.allFinite())
-                throw std::invalid_argument("Finite matching archive targets required");
+                throw std::invalid_argument(
+                    "Finite matching archive targets required");
             physical.push_back(metric_.physical(target));
             if (!physical.back().allFinite())
-                throw std::overflow_error("Archive target exceeds physical coordinate range");
+                throw std::overflow_error(
+                    "Archive target exceeds physical coordinate range");
         }
         if (maximumAddedSites == 0) return 0;
         using Neighbour = std::pair<double, Eigen::Index>;
@@ -323,8 +326,10 @@ public:
         for (Eigen::Index row = 0; row < archive_.R.rows(); ++row) {
             const Eigen::VectorXd site = archive_.R.row(row).transpose();
             bool present = false;
-            for (Eigen::Index fitted = 0; fitted < observations_.R.rows(); ++fitted)
-                if (samePhysical(site, observations_.R.row(fitted).transpose())) {
+            for (Eigen::Index fitted = 0; fitted < observations_.R.rows();
+                 ++fitted)
+                if (samePhysical(site,
+                                 observations_.R.row(fitted).transpose())) {
                     present = true;
                     break;
                 }
@@ -332,10 +337,15 @@ public:
             double nearest = std::numeric_limits<double>::infinity();
             std::size_t region = 0;
             for (std::size_t j = 0; j < physical.size(); ++j) {
-                const auto delta = geometry::flatMinimumImageDisplacement(&box_, site, physical[j]);
-                const double distance = (delta.array() * metric_.roots().array()).matrix().squaredNorm();
+                const auto delta = geometry::flatMinimumImageDisplacement(
+                    &box_, site, physical[j]);
+                const double distance =
+                    (delta.array() * metric_.roots().array())
+                        .matrix()
+                        .squaredNorm();
                 if (!std::isfinite(distance))
-                    throw std::overflow_error("Archive neighbourhood distance exceeds range");
+                    throw std::overflow_error(
+                        "Archive neighbourhood distance exceeds range");
                 if (distance < nearest) {
                     nearest = distance;
                     region = j;
@@ -344,14 +354,16 @@ public:
             regions[region].emplace_back(nearest, row);
         }
         for (auto& region: regions)
-            std::stable_sort(region.begin(), region.end(),
+            std::stable_sort(
+                region.begin(), region.end(),
                 [](const auto& a, const auto& b) { return a.first < b.first; });
         std::vector<Eigen::Index> selected;
         std::vector<std::size_t> next(regions.size(), 0);
         bool added = true;
         while (selected.size() < maximumAddedSites && added) {
             added = false;
-            for (std::size_t j = 0; j < regions.size() && selected.size() < maximumAddedSites; ++j)
+            for (std::size_t j = 0;
+                 j < regions.size() && selected.size() < maximumAddedSites; ++j)
                 if (next[j] < regions[j].size()) {
                     selected.push_back(regions[j][next[j]++].second);
                     added = true;
@@ -370,15 +382,21 @@ public:
         if (!gp_.conditionActivePosterior(candidate)) {
             const Coord added = candidate.R.bottomRows(selected.size());
             Eigen::MatrixXd covariance;
-            gp_.calculateObservationPosteriorCovariance(added, covariance, false);
-            covariance.diagonal() += gp_.calculateObservationNoiseDiagonal(added);
-            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(covariance, Eigen::EigenvaluesOnly);
+            gp_.calculateObservationPosteriorCovariance(added, covariance,
+                                                        false);
+            covariance.diagonal() +=
+                gp_.calculateObservationNoiseDiagonal(added);
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+                covariance, Eigen::EigenvaluesOnly);
             std::ostringstream error;
             error.precision(17);
-            error << "Archived native Gaussian conditioning failed; channels=" << covariance.rows();
+            error << "Archived native Gaussian conditioning failed; channels="
+                  << covariance.rows();
             if (spectrum.info() == Eigen::Success)
-                error << "; minimum_eigenvalue=" << spectrum.eigenvalues().minCoeff()
-                      << "; maximum_eigenvalue=" << spectrum.eigenvalues().maxCoeff();
+                error << "; minimum_eigenvalue="
+                      << spectrum.eigenvalues().minCoeff()
+                      << "; maximum_eigenvalue="
+                      << spectrum.eigenvalues().maxCoeff();
             error << "; minimum_diagonal=" << covariance.diagonal().minCoeff()
                   << "; maximum_entry=" << covariance.cwiseAbs().maxCoeff();
             throw std::runtime_error(error.str());
@@ -394,10 +412,11 @@ public:
                               const std::vector<PotentialEvaluation>& values)
     {
         if (!fitted_)
-            throw std::logic_error("Fit native observations before conditioning");
+            throw std::logic_error(
+                "Fit native observations before conditioning");
         auto candidate = observations_;
         addObservations(q, values);
-        for (const auto& point : q) {
+        for (const auto& point: q) {
             const Eigen::VectorXd x = metric_.physical(point);
             bool present = false;
             for (Eigen::Index row = 0; row < candidate.R.rows(); ++row)
@@ -408,7 +427,8 @@ public:
             if (present) continue;
             const auto row = findPhysicalObservation(x);
             if (row < 0)
-                throw std::logic_error("Native measurement is absent from its archive");
+                throw std::logic_error(
+                    "Native measurement is absent from its archive");
             Observation one;
             one.R = archive_.R.middleRows(row, 1);
             one.G = archive_.G.middleRows(row, 1);
@@ -493,7 +513,8 @@ public:
         if (q.empty()) return {};
         if (!fitted_)
             throw std::logic_error(
-                "Native GP observations require fitting before uncertainty prediction");
+                "Native GP observations require fitting before uncertainty "
+                "prediction");
         std::vector<Observation> storage(q.size());
         std::vector<Observation*> queries;
         queries.reserve(q.size());
@@ -535,30 +556,37 @@ public:
         }
         return result;
     }
-    // Joint latent energies precede one query block per mass-gradient coordinate.
-    // Measurement noise uses the same mass transformation as latent gradients.
+    // Joint latent energies precede one query block per mass-gradient
+    // coordinate. Measurement noise uses the same mass transformation as latent
+    // gradients.
     Eigen::VectorXd observationNoiseDiagonal(
         const std::vector<Eigen::VectorXd>& q) const
     {
         if (q.empty()) return Eigen::VectorXd(0);
         if (!fitted_)
-            throw std::logic_error("Fit native observations before noise prediction");
+            throw std::logic_error(
+                "Fit native observations before noise prediction");
         const Eigen::Index dimension = metric_.dimension();
         const auto count = static_cast<Eigen::Index>(q.size());
-        if (std::cmp_greater(q.size(), static_cast<std::size_t>(
-                std::numeric_limits<Eigen::Index>::max() / (dimension + 1))))
+        if (std::cmp_greater(q.size(),
+                             static_cast<std::size_t>(
+                                 std::numeric_limits<Eigen::Index>::max() /
+                                 (dimension + 1))))
             throw std::invalid_argument("GP noise channel count is too large");
         Coord positions(count, dimension);
         for (Eigen::Index j = 0; j < count; ++j) {
             if (q[j].size() != dimension || !q[j].allFinite())
-                throw std::invalid_argument("Finite matching measurement sites required");
+                throw std::invalid_argument(
+                    "Finite matching measurement sites required");
             positions.row(j) = metric_.physical(q[j]).transpose();
         }
-        Eigen::VectorXd noise = gp_.calculateObservationNoiseDiagonal(positions);
+        Eigen::VectorXd noise =
+            gp_.calculateObservationNoiseDiagonal(positions);
         if (noise.size() != count * (dimension + 1))
             throw std::runtime_error("GP noise channel count differs");
         for (Eigen::Index k = 0; k < dimension; ++k)
-            noise.segment(count * (k + 1), count) /= metric_.roots()[k] * metric_.roots()[k];
+            noise.segment(count * (k + 1), count) /=
+                metric_.roots()[k] * metric_.roots()[k];
         return noise;
     }
 
@@ -567,7 +595,8 @@ public:
     {
         if (q.empty()) return Eigen::MatrixXd(0, 0);
         if (!fitted_)
-            throw std::logic_error("Fit native observations before joint uncertainty prediction");
+            throw std::logic_error(
+                "Fit native observations before joint uncertainty prediction");
         const Eigen::Index dimension = metric_.dimension();
         const auto maximumCount = static_cast<std::size_t>(
             std::numeric_limits<Eigen::Index>::max() / (dimension + 1));
@@ -577,21 +606,28 @@ public:
         Coord positions(count, dimension);
         for (Eigen::Index j = 0; j < count; ++j) {
             if (q[j].size() != dimension || !q[j].allFinite())
-                throw std::invalid_argument("Finite matching mass-coordinate uncertainty sites required");
+                throw std::invalid_argument(
+                    "Finite matching mass-coordinate uncertainty sites "
+                    "required");
             positions.row(j) = metric_.physical(q[j]).transpose();
         }
         Eigen::MatrixXd covariance;
-        gp_.calculateObservationPosteriorCovariance(positions, covariance, false);
+        gp_.calculateObservationPosteriorCovariance(positions, covariance,
+                                                    false);
         const Eigen::Index channels = count * (dimension + 1);
         if (covariance.rows() != channels || covariance.cols() != channels ||
             !covariance.allFinite())
-            throw std::runtime_error("Joint GP covariance dimensions or values differ");
+            throw std::runtime_error(
+                "Joint GP covariance dimensions or values differ");
         Eigen::VectorXd scales = Eigen::VectorXd::Ones(channels);
         for (Eigen::Index k = 0; k < dimension; ++k)
-            scales.segment(count * (k + 1), count).setConstant(1 / metric_.roots()[k]);
-        covariance = (scales.asDiagonal() * covariance * scales.asDiagonal()).eval();
+            scales.segment(count * (k + 1), count)
+                .setConstant(1 / metric_.roots()[k]);
+        covariance =
+            (scales.asDiagonal() * covariance * scales.asDiagonal()).eval();
         if (!covariance.allFinite())
-            throw std::runtime_error("Mass-coordinate GP covariance is nonfinite");
+            throw std::runtime_error(
+                "Mass-coordinate GP covariance is nonfinite");
         return covariance;
     }
 
@@ -608,10 +644,12 @@ public:
         if (q.empty()) return 0.;
         if (!fitted_)
             throw std::logic_error(
-                "Native GP observations require fitting before uncertainty prediction");
+                "Native GP observations require fitting before uncertainty "
+                "prediction");
         const Eigen::Index dimension = metric_.dimension();
-        if (q.size() > static_cast<std::size_t>(
-                std::numeric_limits<Eigen::Index>::max() / (dimension + 1)))
+        if (q.size() >
+            static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() /
+                                     (dimension + 1)))
             throw std::invalid_argument(
                 "GP energy-functional channel count is too large");
         const auto count = static_cast<Eigen::Index>(q.size());
@@ -622,14 +660,13 @@ public:
                     "Finite mass-coordinate GP uncertainty sites required");
             positions.row(j) = metric_.physical(q[j]).transpose();
         }
-        Eigen::VectorXd weights = Eigen::VectorXd::Zero(
-            count * (dimension + 1));
+        Eigen::VectorXd weights =
+            Eigen::VectorXd::Zero(count * (dimension + 1));
         weights.head(count) = energyWeights;
         const double variance =
             gp_.calculateObservationFunctionalVariance(positions, weights);
         if (!std::isfinite(variance))
-            throw std::runtime_error(
-                "Nonfinite GP energy-functional variance");
+            throw std::runtime_error("Nonfinite GP energy-functional variance");
         return variance;
     }
     // H_q v = M^(-1/2) H_x M^(-1/2) v. The prepared physical
@@ -718,18 +755,21 @@ public:
                     if (pair < 0 ||
                         (lengths.size() != 1 && pair >= lengths.size()))
                         continue;
-                    const double length = lengths.size() == 1
-                        ? lengths.data()[0] : lengths(pair);
-                    const double left = box_.displacement(
-                        site.segment<3>(3 * i),
-                        site.segment<3>(3 * j)).norm();
-                    const double right = box_.displacement(
-                        point.segment<3>(3 * i),
-                        point.segment<3>(3 * j)).norm();
+                    const double length =
+                        lengths.size() == 1 ? lengths.data()[0] : lengths(pair);
+                    const double left =
+                        box_.displacement(site.segment<3>(3 * i),
+                                          site.segment<3>(3 * j))
+                            .norm();
+                    const double right =
+                        box_.displacement(point.segment<3>(3 * i),
+                                          point.segment<3>(3 * j))
+                            .norm();
                     if (!(length > 0.) || !std::isfinite(length) ||
                         !(left > 0.) || !(right > 0.))
                         throw std::domain_error(
-                            "The GP trust metric requires finite nonzero pair distances");
+                            "The GP trust metric requires finite nonzero pair "
+                            "distances");
                     const double delta = (1. / left - 1. / right) / length;
                     squared += delta * delta;
                 }
@@ -738,7 +778,7 @@ public:
         double squared = std::numeric_limits<double>::infinity();
         for (Eigen::Index row = 0; row < archive_.R.rows(); ++row)
             squared = std::min(squared, squaredFeatureDistance(
-                archive_.R.row(row).transpose()));
+                                            archive_.R.row(row).transpose()));
         return std::sqrt(squared);
     }
     bool nativeObservation(const Eigen::VectorXd& q,

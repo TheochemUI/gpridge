@@ -91,14 +91,20 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    libmpi = next((path for name, path in libraries.items() if name.startswith("libmpi")), None)
+    libmpi = next(
+        (path for name, path in libraries.items() if name.startswith("libmpi")), None
+    )
 
     if libmpi is None:
         print(f"{binary}: no libmpi NEEDED; skip")
         return 0
     if not conda_prefix:
         openblas = next(
-            (path for name, path in libraries.items() if name.startswith("libopenblas")),
+            (
+                path
+                for name, path in libraries.items()
+                if name.startswith("libopenblas")
+            ),
             None,
         )
         suffix = f", OpenBLAS -> {openblas}" if openblas is not None else ""

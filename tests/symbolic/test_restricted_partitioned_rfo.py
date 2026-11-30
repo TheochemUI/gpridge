@@ -40,8 +40,12 @@ def test_exact_regular_boundary_partition():
 
 
 def test_cartesian_constraint_retains_the_mass_metric():
-    rotation = sp.Matrix([[sp.Rational(3, 5), sp.Rational(-4, 5)],
-                          [sp.Rational(4, 5), sp.Rational(3, 5)]])
+    rotation = sp.Matrix(
+        [
+            [sp.Rational(3, 5), sp.Rational(-4, 5)],
+            [sp.Rational(4, 5), sp.Rational(3, 5)],
+        ]
+    )
     root_mass = sp.diag(1, 4)
     cartesian_modes = root_mass.inv() * rotation
     modal = sp.Matrix([sp.Rational(3, 5), sp.Rational(4, 5)])

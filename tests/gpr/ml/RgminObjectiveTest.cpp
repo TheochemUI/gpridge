@@ -627,8 +627,7 @@ struct Rosenbrock {
         const double a = 1.0 - x;
         const double b = y - x * x;
         result.energy = a * a + 100.0 * b * b;
-        result.gradient =
-            Eigen::Vector2d(-2.0 * a - 400.0 * x * b, 200.0 * b);
+        result.gradient = Eigen::Vector2d(-2.0 * a - 400.0 * x * b, 200.0 * b);
     }
 };
 

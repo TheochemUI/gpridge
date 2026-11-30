@@ -13,7 +13,8 @@ inline double surrogatePathResidualMerit(const PotentialPathResult& result)
 {
     const auto& gradient = result.fullGradient;
     if (gradient.empty() || gradient.size() % 2 || gradient.front().size() == 0)
-        throw std::invalid_argument("Nonempty even reflected residuals required");
+        throw std::invalid_argument(
+            "Nonempty even reflected residuals required");
     const auto dimension = gradient.front().size();
     double merit = 0;
     for (const auto& value: gradient) {
@@ -43,9 +44,10 @@ inline SurrogatePathTrustDecision assessSurrogatePathTrust(
     for (double merit: {nativeCurrentMerit, nativeTrialMerit, modelCurrentMerit,
                         modelTrialMerit})
         if (!(merit >= 0) || !std::isfinite(merit))
-            throw std::invalid_argument("Finite nonnegative trust merits required");
-    if (!(radius > 0) || !std::isfinite(radius) ||
-        !(maximumRadius >= radius) || !std::isfinite(maximumRadius))
+            throw std::invalid_argument(
+                "Finite nonnegative trust merits required");
+    if (!(radius > 0) || !std::isfinite(radius) || !(maximumRadius >= radius) ||
+        !std::isfinite(maximumRadius))
         throw std::invalid_argument(
             "Finite positive trust radius within its maximum required");
     SurrogatePathTrustDecision decision;
@@ -85,6 +87,6 @@ inline SurrogatePathTrustDecision assessSurrogatePathTrust(
             throw std::invalid_argument(
                 "Matching native and model reflected residual shapes required");
     return assessSurrogatePathTrust(nc, nt, mc, mt, radius, maximumRadius,
-                                   boundary, feasible);
+                                    boundary, feasible);
 }
 }  // namespace gpr::quantum

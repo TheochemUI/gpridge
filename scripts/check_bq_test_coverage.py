@@ -12,6 +12,7 @@ to end an object's lifetime explicitly.
 
 Exit status is 0 with no output problems, 1 otherwise.
 """
+
 from __future__ import annotations
 
 import re
@@ -98,7 +99,7 @@ RENAMES = {
 
 
 def stem_of(name: str) -> str:
-    stem = name[len("gpr_bq_"):]
+    stem = name[len("gpr_bq_") :]
     return stem[: -len("_checked")] if stem.endswith("_checked") else stem
 
 
@@ -106,7 +107,7 @@ def pattern(binding: str, stem: str) -> str:
     renames = RENAMES[binding]
     if stem in renames:
         return renames[stem]
-    plain = stem[len("get_"):] if stem.startswith("get_") else stem
+    plain = stem[len("get_") :] if stem.startswith("get_") else stem
     if binding == "r":
         return rf'"{stem}"|"{plain}"|bq_{stem}\('
     if binding == "julia":
@@ -127,9 +128,7 @@ def read(paths: list[Path]) -> str:
 def main() -> int:
     symbols = (ROOT / "abi/gpr_optim_c.symbols").read_text(encoding="utf-8")
     names = [
-        line.strip()
-        for line in symbols.splitlines()
-        if line.startswith("gpr_bq_")
+        line.strip() for line in symbols.splitlines() if line.startswith("gpr_bq_")
     ]
     problems: list[str] = []
     c_text = read(C_TESTS)

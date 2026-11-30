@@ -122,7 +122,9 @@ def derived_types(lines, public):
                 elif c.lower() == "contains":
                     in_contains = True
                 elif in_contains:
-                    b = re.match(r"procedure\s*(,[^:]*)?::\s*(\w+)\s*=>\s*(\w+)", c, re.I)
+                    b = re.match(
+                        r"procedure\s*(,[^:]*)?::\s*(\w+)\s*=>\s*(\w+)", c, re.I
+                    )
                     if b and "private" not in (b.group(1) or "").lower():
                         bindings.append((b.group(2), b.group(3)))
                 elif "::" in c and not private:
@@ -170,9 +172,7 @@ def procedures(lines):
                 elif c.lower().startswith("procedure(") and "::" in c:
                     decls.append(c)
                 j += 1
-            procs.setdefault(
-                name, (kind, args, result, decls, comment, prefix)
-            )
+            procs.setdefault(name, (kind, args, result, decls, comment, prefix))
             i = j
         i += 1
     return procs
@@ -298,8 +298,11 @@ def render(text: str) -> str:
             out.append(f"| ~{name}~ | {value} |")
         out.append("")
     missing = [
-        n for n in public
-        if n not in procs and n not in type_names and n not in callbacks
+        n
+        for n in public
+        if n not in procs
+        and n not in type_names
+        and n not in callbacks
         and not n.startswith("GPR_")
         and not re.search(rf"parameter,\s*public\s*::\s*{n}\b", text)
     ]
@@ -311,14 +314,23 @@ def render(text: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--write", action="store_true", help="rewrite the page (the default)")
-    mode.add_argument("--check", action="store_true", help="fail instead of writing when the page is stale")
+    mode.add_argument(
+        "--write", action="store_true", help="rewrite the page (the default)"
+    )
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="fail instead of writing when the page is stale",
+    )
     args = ap.parse_args()
     page = render(SOURCE.read_text())
     if args.check:
         if not PAGE.exists() or PAGE.read_text() != page:
-            print(f"{PAGE.relative_to(ROOT)} is stale; run "
-                  "python scripts/gen_fortran_reference.py --write", file=sys.stderr)
+            print(
+                f"{PAGE.relative_to(ROOT)} is stale; run "
+                "python scripts/gen_fortran_reference.py --write",
+                file=sys.stderr,
+            )
             return 1
         print("Fortran API page matches fortran/gpr_optim.f90")
         return 0

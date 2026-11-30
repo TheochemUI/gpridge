@@ -104,7 +104,8 @@ double relative(long double a, long double b)
 }
 void compareCumulants(const Result& a, const Result& b, Checks& checks)
 {
-    near(checks, "analytic_GK_full", relative(a.firstCumulant, b.firstCumulant), 5e-10);
+    near(checks, "analytic_GK_full", relative(a.firstCumulant, b.firstCumulant),
+         5e-10);
     near(checks, "analytic_GK_reference",
          relative(a.referenceFirstCumulant, b.referenceFirstCumulant), 5e-10);
     near(checks, "analytic_GK_excess",
@@ -115,18 +116,22 @@ void compareTimeOutputs(const Result& a, const Result& b, Checks& checks)
     near(checks, "analytic_GK_duration",
          relative(a.durationDerivative, b.durationDerivative), 5e-10);
     near(checks, "analytic_GK_reference_duration",
-         relative(a.referenceDurationDerivative, b.referenceDurationDerivative), 5e-10);
+         relative(a.referenceDurationDerivative, b.referenceDurationDerivative),
+         5e-10);
     near(checks, "analytic_GK_excess_duration",
-         relative(a.excessDurationDerivative, b.excessDurationDerivative), 5e-10);
+         relative(a.excessDurationDerivative, b.excessDurationDerivative),
+         5e-10);
 }
 void compareSpatialMethods(const Result& a, const Result& b, Checks& checks)
 {
     near(checks, "analytic_GK_gradient",
          (a.endpointGradient - b.endpointGradient).cwiseAbs().maxCoeff() /
-         (1. + a.endpointGradient.cwiseAbs().maxCoeff()), 5e-10);
+             (1. + a.endpointGradient.cwiseAbs().maxCoeff()),
+         5e-10);
     near(checks, "analytic_GK_Hessian",
          (a.endpointHessian - b.endpointHessian).cwiseAbs().maxCoeff() /
-         (1. + a.endpointHessian.cwiseAbs().maxCoeff()), 5e-10);
+             (1. + a.endpointHessian.cwiseAbs().maxCoeff()),
+         5e-10);
 }
 void checkHessianBlocks(const Result& a, Checks& checks)
 {
@@ -134,11 +139,13 @@ void checkHessianBlocks(const Result& a, Checks& checks)
          (a.endpointHessian - a.endpointHessian.transpose()).norm(), 1e-12);
     const Matrix lr = a.endpointHessian.block(0, 2, 2, 2);
     const Matrix rl = a.endpointHessian.block(2, 0, 2, 2);
-    near(checks, "opposite_cross_block_transpose", (lr - rl.transpose()).norm(), 1e-12);
+    near(checks, "opposite_cross_block_transpose", (lr - rl.transpose()).norm(),
+         1e-12);
     const double skew = (lr - lr.transpose()).norm();
     checks.metrics.emplace_back("mixed_LR_nonsymmetry", skew);
     verify(checks, skew > 1e-6,
-           "The unequal-endpoint mixed left/right block was incorrectly symmetrized");
+           "The unequal-endpoint mixed left/right block was incorrectly "
+           "symmetrized");
 }
 struct DifferenceJet {
     Vector gradient;
@@ -161,8 +168,8 @@ void diagonalDifference(const Case& c, const Vector& z, long double f0,
     result.gradient[i] = double((fp - fm) / (2.L * hi));
     result.hessian(i, i) = double((fp - 2.L * f0 + fm) / (hi * hi));
 }
-double mixedDifference(const Case& c, const Vector& z,
-                       Eigen::Index i, Eigen::Index j)
+double mixedDifference(const Case& c, const Vector& z, Eigen::Index i,
+                       Eigen::Index j)
 {
     const double hi = 2e-4 * (1. + std::abs(z[i]));
     const double hj = 2e-4 * (1. + std::abs(z[j]));
@@ -218,15 +225,18 @@ void compareTimeDerivative(const Case& c, Checks& checks)
     const auto minus = evaluate(c, z, c.duration - dt, accurate(false));
     near(checks, "fixed_endpoint_FD_duration",
          relative(a.durationDerivative,
-                  (plus.firstCumulant - minus.firstCumulant) / (2.L * dt)), 3e-7);
+                  (plus.firstCumulant - minus.firstCumulant) / (2.L * dt)),
+         3e-7);
     near(checks, "fixed_endpoint_FD_reference_duration",
          relative(a.referenceDurationDerivative,
                   (plus.referenceFirstCumulant - minus.referenceFirstCumulant) /
-                  (2.L * dt)), 3e-7);
+                      (2.L * dt)),
+         3e-7);
     near(checks, "fixed_endpoint_FD_excess_duration",
          relative(a.excessDurationDerivative,
                   (plus.excessFirstCumulant - minus.excessFirstCumulant) /
-                  (2.L * dt)), 3e-7);
+                      (2.L * dt)),
+         3e-7);
 }
 long double normalMoment(unsigned power, long double mean, long double variance)
 {
@@ -239,8 +249,9 @@ long double normalMoment(unsigned power, long double mean, long double variance)
     }
     return current;
 }
-std::array<long double, 3> independentIntegrand(
-    const Case& c, long double duration, long double time)
+std::array<long double, 3> independentIntegrand(const Case& c,
+                                                long double duration,
+                                                long double time)
 {
     std::array<long double, 3> result;
     result.fill(0.L);
@@ -251,9 +262,10 @@ std::array<long double, 3> independentIntegrand(
             const long double denominator = std::sinh(w * duration);
             const long double left = std::sinh(w * (duration - time));
             const long double right = std::sinh(w * time);
-            const long double mean = (left * c.left[i] + right * c.right[i]) /
-                                     denominator;
-            const long double covariance = c.hbar * left * right / (w * denominator);
+            const long double mean =
+                (left * c.left[i] + right * c.right[i]) / denominator;
+            const long double covariance =
+                c.hbar * left * right / (w * denominator);
             full *= normalMoment(term.powers[i], mean, covariance);
             reference *= normalMoment(term.powers[i], 0.L, covariance);
         }
@@ -263,32 +275,37 @@ std::array<long double, 3> independentIntegrand(
     }
     return result;
 }
-std::array<long double, 3> independentSimpson(
-    const Case& c, long double duration, unsigned intervals)
+std::array<long double, 3> independentSimpson(const Case& c,
+                                              long double duration,
+                                              unsigned intervals)
 {
     std::array<long double, 3> result;
     result.fill(0.L);
     for (unsigned i = 0; i <= intervals; ++i) {
-        const auto point = independentIntegrand(
-            c, duration, duration * i / intervals);
-        const unsigned weight = (i == 0 || i == intervals) ? 1 : (i % 2 ? 4 : 2);
+        const auto point =
+            independentIntegrand(c, duration, duration * i / intervals);
+        const unsigned weight =
+            (i == 0 || i == intervals) ? 1 : (i % 2 ? 4 : 2);
         for (std::size_t j = 0; j < result.size(); ++j)
             result[j] += weight * point[j];
     }
-    for (auto& value: result) value *= duration / (3.L * intervals);
+    for (auto& value: result)
+        value *= duration / (3.L * intervals);
     return result;
 }
 void shortDuration(const Case& c, Checks& checks)
 {
     const double duration = .12;
     const auto value = evaluate(c, endpoints(c), duration, accurate(false));
-    verify(checks, !value.analytic, "Short duration did not exercise quadrature");
+    verify(checks, !value.analytic,
+           "Short duration did not exercise quadrature");
     const auto coarse = independentSimpson(c, duration, 1024);
     const auto fine = independentSimpson(c, duration, 2048);
     for (std::size_t i = 0; i < fine.size(); ++i)
         near(checks, "independent_Simpson_convergence",
              relative(fine[i], coarse[i]), 1e-10);
-    near(checks, "short_GK_full", relative(fine[0], value.firstCumulant), 5e-10);
+    near(checks, "short_GK_full", relative(fine[0], value.firstCumulant),
+         5e-10);
     near(checks, "short_GK_reference",
          relative(fine[1], value.referenceFirstCumulant), 5e-10);
     near(checks, "short_GK_mixed_excess",
@@ -298,13 +315,14 @@ void longDuration(const Case& c, Checks& checks)
 {
     const double duration = 45. / c.frequencies.minCoeff();
     const auto value = evaluate(c, endpoints(c), duration, accurate(false));
-    verify(checks, value.analytic, "Long duration did not exercise analytic integration");
+    verify(checks, value.analytic,
+           "Long duration did not exercise analytic integration");
     long double bulk = 0.L;
     for (const auto& term: c.terms) {
         long double expected = term.coefficient;
         for (Eigen::Index i = 0; i < 2; ++i)
             expected *= normalMoment(term.powers[i], 0.L,
-                                      c.hbar / (2.L * c.frequencies[i]));
+                                     c.hbar / (2.L * c.frequencies[i]));
         bulk += expected;
     }
     near(checks, "long_reference_bulk_energy",
@@ -315,7 +333,8 @@ void longDuration(const Case& c, Checks& checks)
          double(std::abs(value.excessDurationDerivative)), 5e-10);
     near(checks, "long_cumulant_decomposition",
          relative(value.firstCumulant,
-                  value.referenceFirstCumulant + value.excessFirstCumulant), 5e-12);
+                  value.referenceFirstCumulant + value.excessFirstCumulant),
+         5e-12);
 }
 Matrix oscillatorCoordinate(const Case& c, unsigned mode, Eigen::Index basis)
 {
@@ -326,16 +345,17 @@ Matrix oscillatorCoordinate(const Case& c, unsigned mode, Eigen::Index basis)
             const Eigen::Index n = mode == 0 ? i : j;
             if (n + 1 == basis) continue;
             const Eigen::Index source = i * basis + j;
-            const Eigen::Index target = mode == 0 ? (i + 1) * basis + j :
-                                                   i * basis + j + 1;
-            const double element = std::sqrt(c.hbar * double(n + 1) /
-                                             (2. * c.frequencies[mode]));
+            const Eigen::Index target =
+                mode == 0 ? (i + 1) * basis + j : i * basis + j + 1;
+            const double element =
+                std::sqrt(c.hbar * double(n + 1) / (2. * c.frequencies[mode]));
             result(source, target) = result(target, source) = element;
         }
     }
     return result;
 }
-Matrix polynomialOperator(const Case& c, const std::array<Matrix, 2>& coordinate)
+Matrix polynomialOperator(const Case& c,
+                          const std::array<Matrix, 2>& coordinate)
 {
     const Eigen::Index total = coordinate[0].rows();
     Matrix residual = Matrix::Zero(total, total);
@@ -348,15 +368,17 @@ Matrix polynomialOperator(const Case& c, const std::array<Matrix, 2>& coordinate
     }
     return residual;
 }
-Vector rayleighCorrection(const Case& c, const Matrix& residual, Eigen::Index basis)
+Vector rayleighCorrection(const Case& c, const Matrix& residual,
+                          Eigen::Index basis)
 {
     const Eigen::Index total = basis * basis;
     Vector correction = Vector::Zero(total);
     for (Eigen::Index n = 1; n < total; ++n) {
         const Eigen::Index i = n / basis;
         const Eigen::Index j = n % basis;
-        correction[n] = -residual(n, 0) /
-                        (c.hbar * (i * c.frequencies[0] + j * c.frequencies[1]));
+        correction[n] =
+            -residual(n, 0) /
+            (c.hbar * (i * c.frequencies[0] + j * c.frequencies[1]));
     }
     return correction;
 }

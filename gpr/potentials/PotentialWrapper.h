@@ -75,7 +75,10 @@ struct OracleEvaluationScope {
     {
         pushOracleEvaluations(evaluations);
     }
-    ~OracleEvaluationScope() { popOracleEvaluations(); }
+    ~OracleEvaluationScope()
+    {
+        popOracleEvaluations();
+    }
     OracleEvaluationScope(const OracleEvaluationScope&) = delete;
     OracleEvaluationScope& operator=(const OracleEvaluationScope&) = delete;
 };

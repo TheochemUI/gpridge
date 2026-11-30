@@ -1775,9 +1775,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     const Eigen::Index parameter_count = scalar_length ? 2 : 1 + n_pt;
     if (!valid_gradient_parameter_selection(parameter_indices, parameter_count))
         return fail();
-    const std::size_t n_blocks = parameter_indices != nullptr
-                                     ? parameter_indices->size()
-                                     : static_cast<std::size_t>(parameter_count);
+    const std::size_t n_blocks =
+        parameter_indices != nullptr
+            ? parameter_indices->size()
+            : static_cast<std::size_t>(parameter_count);
     if (!resize_geometry_gradient_blocks(DKff, n_blocks, rows, cols)) {
         return fail();
     }
@@ -1827,11 +1828,12 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
         if (scalar_length && n_pt > 1) {
             // One shared length varies every pairtype at once.
             FieldMatrixd distance = FieldMatrixd::Zero(rows, cols);
-            for (const auto& part: shared_distance_neg_per_pt) distance += part;
-            DKff[out] =
-                (shared_kernel.array() * d1_accum_neg.array() *
-                 (1.0 - 0.5 * numerics::exp(-2.0 * theta(1)) * distance.array()))
-                    .matrix();
+            for (const auto& part: shared_distance_neg_per_pt)
+                distance += part;
+            DKff[out] = (shared_kernel.array() * d1_accum_neg.array() *
+                         (1.0 - 0.5 * numerics::exp(-2.0 * theta(1)) *
+                                    distance.array()))
+                            .matrix();
             continue;
         }
         const Eigen::Index pt = parameter - 1;
@@ -1890,9 +1892,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
     const Eigen::Index parameter_count = scalar_length ? 2 : 1 + n_pt;
     if (!valid_gradient_parameter_selection(parameter_indices, parameter_count))
         return fail();
-    const std::size_t n_blocks = parameter_indices != nullptr
-                                     ? parameter_indices->size()
-                                     : static_cast<std::size_t>(parameter_count);
+    const std::size_t n_blocks =
+        parameter_indices != nullptr
+            ? parameter_indices->size()
+            : static_cast<std::size_t>(parameter_count);
     if (!resize_geometry_gradient_blocks(DKff, n_blocks, rows, cols)) {
         return fail();
     }
@@ -1946,14 +1949,14 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         if (scalar_length && n_pt > 1) {
             // One shared length varies every pairtype at once.
             FieldMatrixd distance = FieldMatrixd::Zero(rows, cols);
-            for (const auto& part: shared_distance_neg_per_pt) distance += part;
+            for (const auto& part: shared_distance_neg_per_pt)
+                distance += part;
             const FieldMatrixd q = numerics::exp(-2.0 * theta(1)) * distance;
-            DKff[out] =
-                (shared_kernel.array() *
-                 (d12_neg.array() - d1_neg.array() * d2_neg.array() +
-                  q.array() * (-0.5 * d12_neg.array() +
-                               0.25 * d1_neg.array() * d2_neg.array())))
-                    .matrix();
+            DKff[out] = (shared_kernel.array() *
+                         (d12_neg.array() - d1_neg.array() * d2_neg.array() +
+                          q.array() * (-0.5 * d12_neg.array() +
+                                       0.25 * d1_neg.array() * d2_neg.array())))
+                            .matrix();
             continue;
         }
         const Eigen::Index pt = parameter - 1;
@@ -2250,8 +2253,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // product made the one-thread train slower than the base process.
     // The local-oracle path still uses its own gate.
 #if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
-#pragma omp parallel for collapse(2) schedule(static) \
-    if (sexpat_local_oracle_active)
+#pragma omp parallel for collapse(2) \
+    schedule(static) if (sexpat_local_oracle_active)
 #endif
     for (Index_t n = 0; n < n_dims; ++n) {
         for (Index_t pt = 0; pt < n_pt; ++pt) {
@@ -2377,7 +2380,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
         DKff.push_back(std::move(DK));
     }
     if (lengthScale.size() == 1 && conf_info.n_pt > 1) {
-        for (std::size_t pt = 2; pt < DKff.size(); ++pt) DKff[1] += DKff[pt];
+        for (std::size_t pt = 2; pt < DKff.size(); ++pt)
+            DKff[1] += DKff[pt];
         DKff.resize(2);
     }
 }

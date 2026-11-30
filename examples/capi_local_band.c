@@ -64,8 +64,8 @@ int main(void)
            gpr_neb_result_n_images(path), report.oracle_calls,
            report.n_certificate_calls, report.index, report.certified);
     gpr_neb_result_destroy(path);
-    return report.oracle_calls >=
-                   report.oracle_calls_to_convergence + report.n_certificate_calls
+    return report.oracle_calls >= report.oracle_calls_to_convergence +
+                                      report.n_certificate_calls
                ? 0
                : 1;
 }

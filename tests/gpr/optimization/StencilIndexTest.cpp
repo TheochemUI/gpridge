@@ -671,11 +671,11 @@ TEST(FragmentRotations, AcyclicBondTurnsItsSmallerSideAndRingsTurnNothing)
     // Ethane-like: the carbon bond turns one methyl group; a C-H bond has a
     // single atom on its axis and turns nothing.
     Eigen::VectorXd ethane(24);
-    ethane << 0.0, 0.0, 0.0, 1.54, 0.0, 0.0,  //
+    ethane << 0.0, 0.0, 0.0, 1.54, 0.0, 0.0,                  //
         -0.5, 1.0, 0.0, -0.5, -0.5, 0.87, -0.5, -0.5, -0.87,  //
         2.04, 1.0, 0.0, 2.04, -0.5, 0.87, 2.04, -0.5, -0.87;
-    const std::vector<std::pair<int, int>> bonds{
-        {0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 5}, {1, 6}, {1, 7}};
+    const std::vector<std::pair<int, int>> bonds{{0, 1}, {0, 2}, {0, 3}, {0, 4},
+                                                 {1, 5}, {1, 6}, {1, 7}};
     const auto rotations =
         gpr::optim::fragmentRotationDirections(ethane, bonds);
     ASSERT_EQ(rotations.directions.cols(), 1);
@@ -696,8 +696,8 @@ TEST(FragmentRotations, AcyclicBondTurnsItsSmallerSideAndRingsTurnNothing)
     // Three carbons in a ring: every bond lies on the ring.
     Eigen::VectorXd ring(9);
     ring << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.75, 1.3, 0.0;
-    const auto none = gpr::optim::fragmentRotationDirections(
-        ring, {{0, 1}, {1, 2}, {2, 0}});
+    const auto none =
+        gpr::optim::fragmentRotationDirections(ring, {{0, 1}, {1, 2}, {2, 0}});
     EXPECT_EQ(none.directions.cols(), 0);
 }
 
@@ -1192,9 +1192,9 @@ TEST(ForceStopStencil, DimerCertifiesOnRequest)
                                         /*higher_order=*/true);
     EXPECT_TRUE(outcome.certified);
     EXPECT_EQ(outcome.soft_refinements, 1);
-    EXPECT_FALSE(certificateFor(gpr::optim::SaddleSearchFamily::Dimer, false,
-                                false)
-                     .certified);
+    EXPECT_FALSE(
+        certificateFor(gpr::optim::SaddleSearchFamily::Dimer, false, false)
+            .certified);
 }
 
 TEST(ForceStopStencil, MinModeCertifiesOnRequest)
@@ -1208,8 +1208,8 @@ TEST(ForceStopStencil, MinModeCertifiesOnRequest)
 
 TEST(ForceStopStencil, NebCertifiesOnRequest)
 {
-    const auto outcome = certificateFor(gpr::optim::SaddleSearchFamily::Neb,
-                                        false, true);
+    const auto outcome =
+        certificateFor(gpr::optim::SaddleSearchFamily::Neb, false, true);
     EXPECT_TRUE(outcome.certified);
     EXPECT_FALSE(outcome.resume_force_loop);
 }
@@ -1363,12 +1363,14 @@ TEST(StencilIndex, MeasuredIndexRefinesInsideTheResolution)
     int negative = 0;
     for (Eigen::Index i = 0; i < coarse.curvatures.size(); ++i) {
         const double value = coarse.curvatures(i);
-        if (value < -coarse.resolution) ++negative;
-        else if (!(value > coarse.resolution)) ++unresolved;
+        if (value < -coarse.resolution)
+            ++negative;
+        else if (!(value > coarse.resolution))
+            ++unresolved;
     }
     EXPECT_EQ(negative, 1);
-    EXPECT_GT(unresolved, 0) << coarse.curvatures.transpose()
-                             << " resolution " << coarse.resolution;
+    EXPECT_GT(unresolved, 0)
+        << coarse.curvatures.transpose() << " resolution " << coarse.resolution;
     const auto gradients = [&](const Eigen::MatrixXd& points) {
         Eigen::MatrixXd rows(points.cols(), points.rows());
         for (Eigen::Index i = 0; i < points.cols(); ++i)
@@ -1377,8 +1379,8 @@ TEST(StencilIndex, MeasuredIndexRefinesInsideTheResolution)
     };
     const auto decided = gpr::optim::decideMeasuredIndex(
         columns, soft.reference, soft.masses, step, gradients);
-    EXPECT_TRUE(decided.first_order) << decided.negative << " "
-                                     << decided.unresolved;
+    EXPECT_TRUE(decided.first_order)
+        << decided.negative << " " << decided.unresolved;
     EXPECT_FALSE(decided.higher_order);
     EXPECT_EQ(decided.negative, 1);
     EXPECT_EQ(decided.unresolved, 0);
@@ -1401,9 +1403,9 @@ TEST(StencilIndex, MeasuredIndexRefinesInsideTheResolution)
             rows.row(i) = second.gradient(points.col(i)).transpose();
         return rows;
     };
-    const auto kept = gpr::optim::decideMeasuredIndex(
-        second_columns, second.reference, second.masses, step,
-        second_gradients);
+    const auto kept =
+        gpr::optim::decideMeasuredIndex(second_columns, second.reference,
+                                        second.masses, step, second_gradients);
     EXPECT_FALSE(kept.first_order);
     EXPECT_TRUE(kept.higher_order);
     EXPECT_GE(kept.negative, 2);
@@ -1417,9 +1419,9 @@ TEST(ForceStopStencil, OciNebCertifiesOnRequest)
     EXPECT_EQ(dimer.measure_stencil, oci.measure_stencil);
     EXPECT_EQ(dimer.resume_force_loop, oci.resume_force_loop);
     EXPECT_EQ(dimer.refine_soft_modes, oci.refine_soft_modes);
-    EXPECT_TRUE(certificateFor(gpr::optim::SaddleSearchFamily::OciNeb, false,
-                               true)
-                    .certified);
+    EXPECT_TRUE(
+        certificateFor(gpr::optim::SaddleSearchFamily::OciNeb, false, true)
+            .certified);
 }
 
 TEST(StencilIndex, NoiseFloorKeepsAModeInsideTheOracleNoiseUncertified)

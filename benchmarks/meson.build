@@ -1,4 +1,8 @@
-gbench_dep = dependency('benchmark', required: true, default_options: ['tests=disabled'])
+gbench_dep = dependency(
+    'benchmark',
+    required: true,
+    default_options: ['tests=disabled'],
+)
 
 if linalg_backend not in ['scalapack', 'slate']
     executable(
@@ -16,7 +20,9 @@ executable(
     'bench_training_product.cpp',
     dependencies: [gpr_optim_deps, gpr_optim_dep],
     cpp_args: gpr_optim_args,
-    link_args: 'bench_training_product' in quadmath_link_targets ? ['-lquadmath'] : [],
+    link_args: 'bench_training_product' in quadmath_link_targets ? [
+        '-lquadmath',
+    ] : [],
     link_language: 'cpp',
     install: false,
 )
@@ -156,12 +162,14 @@ if linalg_backend == 'kokkos'
         ] + kokkos_full_deps
     endif
     executable(
-        'bench_molecular_posterior', molecular_bench_source,
+        'bench_molecular_posterior',
+        molecular_bench_source,
         dependencies: molecular_bench_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: gpr_optim_args,
         cuda_args: gpr_optim_cuda_args,
-        link_language: 'cpp', install: false,
+        link_language: 'cpp',
+        install: false,
     )
 endif
 

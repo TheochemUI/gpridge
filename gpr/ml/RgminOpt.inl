@@ -5,7 +5,6 @@
 #ifndef GPR_ML_RGMIN_OPT_INL_
 #define GPR_ML_RGMIN_OPT_INL_
 
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -176,8 +175,8 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
                                      gradient.data() + gradient.size());
                     const double norm = gradient.norm();
                     if (initial_log_move > 0.0 &&
-                        initial_log_move_whole_session &&
-                        std::isfinite(norm) && norm > 0.0)
+                        initial_log_move_whole_session && std::isfinite(norm) &&
+                        norm > 0.0)
                         ctrl.istep =
                             std::min(ctrl.istep, initial_log_move / norm);
                 }
@@ -542,6 +541,5 @@ void RgminOpt::optimizeImpl(const gpr::EigenMatrix& x,
 }
 
 }  // namespace funcmin
-
 
 #endif  // GPR_ML_RGMIN_OPT_INL_

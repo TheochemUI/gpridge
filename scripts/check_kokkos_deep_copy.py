@@ -89,8 +89,7 @@ def main() -> int:
         return 1
     if found:
         print(
-            f"{len(found)} Kokkos copies bypass audited_deep_copy "
-            f"({ALLOWED})",
+            f"{len(found)} Kokkos copies bypass audited_deep_copy ({ALLOWED})",
             file=sys.stderr,
         )
         return 1

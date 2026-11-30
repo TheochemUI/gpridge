@@ -9,7 +9,6 @@
  */
 
 #include <gpr/capi/gpr_optim_c.h>
-
 #include <stdio.h>
 
 #define N_ATOMS 2
@@ -73,8 +72,8 @@ int main(void)
     band.steps = 40;
     band.convergence_norm = GPR_NORM_L2;
 
-    path = gpr_neb_search_periodic(oracle, NULL, atoms, kCell, reactant, product,
-                                   N_COORDS, N_IMAGES, &band, NULL);
+    path = gpr_neb_search_periodic(oracle, NULL, atoms, kCell, reactant,
+                                   product, N_COORDS, N_IMAGES, &band, NULL);
     if (!path) {
         fprintf(stderr, "periodic band failed (%s): %s\n",
                 gpr_status_name(gpr_last_status()), gpr_last_error_message());
@@ -108,11 +107,12 @@ int main(void)
             return 1;
         }
     }
-    printf("converged %d oracle %ld certificate %ld index %d certified %d "
-           "barrier %.4f\n",
-           gpr_neb_result_converged(path), report.oracle_calls,
-           report.n_certificate_calls, report.index, report.certified,
-           report.barrier);
+    printf(
+        "converged %d oracle %ld certificate %ld index %d certified %d "
+        "barrier %.4f\n",
+        gpr_neb_result_converged(path), report.oracle_calls,
+        report.n_certificate_calls, report.index, report.certified,
+        report.barrier);
     gpr_neb_result_destroy(path);
     gpr_atoms_destroy(atoms);
     /* The search was not asked to certify. */

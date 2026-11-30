@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <limits>
+
 #include "ArcTailAction.h"
 #include "GaussianTwistedRestriction.h"
-#include <limits>
 
 namespace gpr::quantum {
 struct IndexTargetedArcKernel {
@@ -25,16 +26,17 @@ inline IndexTargetedArcKernel indexOneArcKernel(
     const auto d = segments.front().A.rows();
     if (d < 1 || normal.rows() != Eigen::Index(segments.size()) * d ||
         normal.cols() < 1 || !normal.allFinite())
-        throw std::invalid_argument("Matching finite arc phase normals required");
+        throw std::invalid_argument(
+            "Matching finite arc phase normals required");
     IndexTargetedArcKernel result;
     double scale = 1.;
-    for (const auto& link : segments)
+    for (const auto& link: segments)
         scale = std::max(scale, link.A.cwiseAbs().maxCoeff() +
-                                   link.rightEndpoint().cwiseAbs().maxCoeff() +
-                                   2 * link.L.cwiseAbs().maxCoeff());
+                                    link.rightEndpoint().cwiseAbs().maxCoeff() +
+                                    2 * link.L.cwiseAbs().maxCoeff());
     auto assess = [&](double shift) {
         result.segments = segments;
-        for (auto& link : result.segments) {
+        for (auto& link: result.segments) {
             const M right = link.rightEndpoint();
             link.rightA = right;
             link.A.diagonal().array() += shift;
@@ -43,7 +45,8 @@ inline IndexTargetedArcKernel indexOneArcKernel(
         const auto spectrum = gaussian::restrictedTraceDeterminant(
             result.segments, M::Identity(d, d), normal);
         if (spectrum.inertia.zero || spectrum.unresolvedBorderEigenvalues)
-            throw std::runtime_error("Arc shift lies on an unresolved eigenvalue");
+            throw std::runtime_error(
+                "Arc shift lies on an unresolved eigenvalue");
         result.shift = shift;
         return spectrum.inertia.negative;
     };
@@ -80,26 +83,31 @@ inline IndexTargetedArcKernel indexOneArcKernel(
             negative = assess(adjacent);
         }
         if (negative == 1) return result;
-        if (negative > 1) low = result.shift;
-        else high = result.shift;
+        if (negative > 1)
+            low = result.shift;
+        else
+            high = result.shift;
     }
     throw std::runtime_error("No resolved index-one arc shift interval exists");
 }
 
-inline double quadraticArcActionChange(const ArcTailEvaluation& state,
+inline double quadraticArcActionChange(
+    const ArcTailEvaluation& state,
     const std::vector<Eigen::VectorXd>& displacement)
 {
     if (displacement.size() != state.gradient.size() ||
         displacement.size() != state.fluctuationSegments.size())
-        throw std::invalid_argument("Matching arc quadratic displacement required");
+        throw std::invalid_argument(
+            "Matching arc quadratic displacement required");
     double result = 0;
     for (std::size_t j = 0; j < displacement.size(); ++j) {
         const auto next = (j + 1) % displacement.size();
         const auto& link = state.fluctuationSegments[j];
         result += state.gradient[j].dot(displacement[j]) +
-            .5 * displacement[j].dot(link.A * displacement[j]) +
-            .5 * displacement[next].dot(link.rightEndpoint() * displacement[next]) -
-            displacement[j].dot(link.L * displacement[next]);
+                  .5 * displacement[j].dot(link.A * displacement[j]) +
+                  .5 * displacement[next].dot(link.rightEndpoint() *
+                                              displacement[next]) -
+                  displacement[j].dot(link.L * displacement[next]);
     }
     return result;
 }
@@ -110,8 +118,8 @@ inline double quadraticArcActionChange(const ArcTailEvaluation& state,
 inline bool arcActionChangeAgrees(double actual, double predicted, double scale)
 {
     return std::isfinite(actual) && std::isfinite(predicted) &&
-        std::abs(predicted) > 128 * std::numeric_limits<double>::epsilon() *
-                                  std::max(1., std::abs(scale)) &&
-        std::abs(actual - predicted) <= .5 * std::abs(predicted);
+           std::abs(predicted) > 128 * std::numeric_limits<double>::epsilon() *
+                                     std::max(1., std::abs(scale)) &&
+           std::abs(actual - predicted) <= .5 * std::abs(predicted);
 }
-} // namespace gpr::quantum
+}  // namespace gpr::quantum

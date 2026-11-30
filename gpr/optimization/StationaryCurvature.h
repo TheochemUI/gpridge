@@ -62,8 +62,8 @@ inline double axisStencilDirectionalCubic(
 /// discriminant is negative (no stationary point of the model along the
 /// mode) leaves the sign undetermined and widens both bounds. The bounds
 /// are the one-spread quantiles the certificate uses everywhere. The force
-/// target is the force magnitude at which the discriminant c^2 - 2 b f exceeds zero by
-/// its own one-spread error under the same Gaussian errors, to first
+/// target is the force magnitude at which the discriminant c^2 - 2 b f exceeds
+/// zero by its own one-spread error under the same Gaussian errors, to first
 /// order sqrt((2 c s_c)^2 + (2 b s_f)^2 + (2 f s_b)^2), evaluated at the
 /// target force itself: there the sign becomes decidable at one spread.
 /// A target below the stencil's own

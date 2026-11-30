@@ -5146,8 +5146,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
     const double band_scale = neb_config.band_certificate_force_scale;
     int active_n_images = n_images;
     for (int refinement = 0; refinement < max_refinements; ++refinement) {
-        if (result.neb_result.stop_reason ==
-            GPNEBStopReason::WallClockLimit)
+        if (result.neb_result.stop_reason == GPNEBStopReason::WallClockLimit)
             break;
         const bool converged = result.dimer_ran ? result.dimer_converged
                                                 : result.neb_result.converged;
@@ -5338,9 +5337,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
     // A deferred force stop belongs to the saddle. Another true stencil
     // here is the band measurement the hand-off just declined.
-    if (neb_config.force_stop_certificate && claims &&
-        result.neb_result.path && !result.neb_result.index_refused &&
-        !result.neb_result.index_checked &&
+    if (neb_config.force_stop_certificate && claims && result.neb_result.path &&
+        !result.neb_result.index_refused && !result.neb_result.index_checked &&
         !result.neb_result.force_stop_hand_off) {
         const int image = result.neb_result.max_energy_image;
         NEBPath& path = *result.neb_result.path;
@@ -5348,8 +5346,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double move = neb_config.lbfgs_max_move > 0.0
                                     ? neb_config.lbfgs_max_move
                                     : neb_config.ci_stencil_step;
-            const int budget = vibrationalIndexOuterBudget(
-                neb_config, path.numImages());
+            const int budget =
+                vibrationalIndexOuterBudget(neb_config, path.numImages());
             const auto decision = decideVibrationalIndex(
                 path.image(image).positions, path.image(image).gradient,
                 &session.atoms_config, &session.gp,
@@ -5370,13 +5368,13 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 warm.initial_rest_lengths.clear();
                 warm.outer_budget_per_image = false;
                 warm.band_refinement_max = 0;
-                warm.max_outer_iter = std::max(
-                    1, budget - result.neb_result.outer_iterations);
+                warm.max_outer_iter =
+                    std::max(1, budget - result.neb_result.outer_iterations);
                 const int kept_calls = result.neb_result.oracle_calls;
                 const int kept_outers = result.neb_result.outer_iterations;
-                auto resumed = runOCINEB(oracle, initial, final_state,
-                                         active_n_images, warm, oci_config,
-                                         session);
+                auto resumed =
+                    runOCINEB(oracle, initial, final_state, active_n_images,
+                              warm, oci_config, session);
                 resumed.neb_result.oracle_calls += kept_calls;
                 resumed.neb_result.oracle_calls_outer += kept_calls;
                 resumed.neb_result.outer_iterations += kept_outers;
@@ -5672,8 +5670,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 result.neb_result.converged = false;
                 result.neb_result.convergence_status =
                     GPNEBConvergenceStatus::NotConverged;
-                result.neb_result.stop_reason =
-                    GPNEBStopReason::WallClockLimit;
+                result.neb_result.stop_reason = GPNEBStopReason::WallClockLimit;
                 return;
             }
             if (esc.converged &&

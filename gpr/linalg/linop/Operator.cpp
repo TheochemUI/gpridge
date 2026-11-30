@@ -107,8 +107,7 @@ Eigen::Index CallbackOperator::order() const
     return order_;
 }
 
-void CallbackOperator::apply(const Eigen::MatrixXd& X,
-                             Eigen::MatrixXd& Y) const
+void CallbackOperator::apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const
 {
     apply_(X, Y);
 }

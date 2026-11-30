@@ -29,8 +29,8 @@ int main()
     try {
         constexpr Eigen::Index kAtoms = 100;
         constexpr Eigen::Index kConfigurations = 10;
-        const auto system =
-            gpr::tests::makeSyntheticPeriodicDerivative(kAtoms, kConfigurations);
+        const auto system = gpr::tests::makeSyntheticPeriodicDerivative(
+            kAtoms, kConfigurations);
         if (system.dof < 300 || system.n_conf != 10 ||
             system.configuration.pair_cutoff != 0.0 ||
             system.configuration.atoms_mov.type.size() != kAtoms ||

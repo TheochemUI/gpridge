@@ -714,7 +714,10 @@ class GaussianProcess(_CALC_BASE):
         for atoms in items:
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
-            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+            [
+                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                for a in items
+            ]
         )
         lower, upper = self._gp.predict_energy_variance_interval(pos_matrix)
         return (

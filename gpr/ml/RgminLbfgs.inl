@@ -5,7 +5,6 @@
 #ifndef GPR_ML_RGMIN_LBFGS_INL_
 #define GPR_ML_RGMIN_LBFGS_INL_
 
-
 #include <cmath>
 #include <cstdint>
 #include <limits>

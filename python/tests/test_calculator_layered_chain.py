@@ -232,9 +232,7 @@ def test_rff_feature_selection_is_opt_in():
     assert config.rff_features == -1
     assert config.rff_force_tol_fraction == pytest.approx(0.1)
 
-    calc = GPRCalculator(
-        object(), rff_features="auto", rff_force_tol_fraction=0.2
-    )
+    calc = GPRCalculator(object(), rff_features="auto", rff_force_tol_fraction=0.2)
     assert calc.rff_features == -1
     assert calc.rff_force_tol_fraction == pytest.approx(0.2)
     calc_gp = GaussianProcessRegression()

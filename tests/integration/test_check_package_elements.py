@@ -26,7 +26,9 @@ def _cells() -> list[str]:
 
 def _listed_elements() -> list[tuple[str, list[str]]]:
     rows = []
-    for line in (ROOT / "bench" / "determinism" / "cell_elements.txt").read_text().splitlines():
+    for line in (
+        (ROOT / "bench" / "determinism" / "cell_elements.txt").read_text().splitlines()
+    ):
         cell, *symbols = line.split()
         rows.append((cell, symbols))
     return rows

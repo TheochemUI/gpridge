@@ -211,13 +211,17 @@ def write_atoms(path: Any, images: Any, *, append: bool = False) -> None:
     readcon.write_con(os.fspath(path), frames, append=append)
 
 
-def write_readcon_con(filename: Any, images: Any, append: bool = False, **kwargs: Any) -> None:
+def write_readcon_con(
+    filename: Any, images: Any, append: bool = False, **kwargs: Any
+) -> None:
     """ASE hook for ``format='readcon-con'``. Energy and forces are kept."""
     del kwargs
     write_atoms(filename, images, append=append)
 
 
-def select_endpoint_frames(directory: Any, formula: str | None = None) -> list[tuple[Path, Any]]:
+def select_endpoint_frames(
+    directory: Any, formula: str | None = None
+) -> list[tuple[Path, Any]]:
     """Ingest a directory of endpoint frames and select one exact composition.
 
     ``formula`` is readcon's composition string, for example ``Cu:2``.

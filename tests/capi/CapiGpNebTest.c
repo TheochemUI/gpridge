@@ -119,7 +119,8 @@ static void full_force(long n_atoms, const double* x, const int* atomic_nrs,
     ++state->calls;
     system_energy(x, e, f);
     if (!isfinite(*e)) ++state->nonfinite;
-    for (k = 0; k < 3 * n_atoms; ++k) f[k] = -f[k];
+    for (k = 0; k < 3 * n_atoms; ++k)
+        f[k] = -f[k];
     if (variance) *variance = 0.0;
     digest_doubles(&state->trace, x, 3 * n_atoms);
     digest_doubles(&state->trace, e, 1);
@@ -163,7 +164,8 @@ static gpr_atoms_t make_atoms(void)
     int is_frozen[N_ATOMS];
     gpr_atoms_config_t config = gpr_atoms_config_defaults();
     int i;
-    for (i = 0; i < N_ATOMS; ++i) is_frozen[i] = i < N_FROZEN ? 1 : 0;
+    for (i = 0; i < N_ATOMS; ++i)
+        is_frozen[i] = i < N_FROZEN ? 1 : 0;
     config.n_atoms_total = N_ATOMS;
     config.is_frozen = is_frozen;
     return gpr_atoms_create(&config);
@@ -315,8 +317,8 @@ int main(void)
     CHECK(report.gp_used == 0);
     CHECK(report.callback_calls == plain_calls);
     gpr_neb_result_destroy(plain);
-    printf("plain CI-NEB: barrier %.4f after %d oracle calls\n",
-           plain_barrier, plain_calls);
+    printf("plain CI-NEB: barrier %.4f after %d oracle calls\n", plain_barrier,
+           plain_calls);
     CHECK(fabs(plain_saddle[0] - 2.0 * kSpacing) < 0.05);
 
     atoms = make_atoms();

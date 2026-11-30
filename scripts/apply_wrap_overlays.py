@@ -23,7 +23,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,9 +82,7 @@ def _parse_wrap(path: Path) -> WrapOverlay | None:
     if "patch_directory" in values and "patch_filename" in values:
         _fail(f"{path} sets both patch_directory and patch_filename")
     diff_files = tuple(
-        item.strip()
-        for item in values.get("diff_files", "").split(",")
-        if item.strip()
+        item.strip() for item in values.get("diff_files", "").split(",") if item.strip()
     )
     patch_directory = values.get("patch_directory", "").strip() or None
     if not diff_files and patch_directory is None:
@@ -378,7 +375,9 @@ def main() -> None:
         _fail("MESON_DIST_ROOT is not set")
     source = os.environ.get("MESON_SOURCE_ROOT")
     if source and Path(source).resolve() == dist_root:
-        _fail("refusing to edit the source tree; MESON_DIST_ROOT must be the staging dir")
+        _fail(
+            "refusing to edit the source tree; MESON_DIST_ROOT must be the staging dir"
+        )
     entries = apply_overlays(dist_root)
     manifest = dist_root / "subprojects" / "wrap-overlay-manifest.txt"
     manifest.parent.mkdir(parents=True, exist_ok=True)

@@ -123,8 +123,8 @@ def pic_variant(text: str, cuda_arch: str | None = None) -> str:
             "# have; the compiler on PATH of that build is its own wrapper.\n"
             "postinstallcmds = [\n"
             "    \"sed -i 's#/[^ ;]*/rpath_wrappers/gxx_wrapper/g++#g++#g' \"\n"
-            "    \"%(installdir)s/lib*/cmake/Kokkos/KokkosConfigCommon.cmake \"\n"
-            "    \"%(installdir)s/bin/kokkos_launch_compiler\",\n"
+            '    "%(installdir)s/lib*/cmake/Kokkos/KokkosConfigCommon.cmake "\n'
+            '    "%(installdir)s/bin/kokkos_launch_compiler",\n'
             "]\n"
         )
     return text
@@ -153,9 +153,7 @@ def main() -> None:
             _one(_NAME, text, "name line")["value"] == "Kokkos"
             and "CUDA" in source.name
         )
-        target.write_text(
-            pic_variant(text, args.cuda_arch if device_core else None)
-        )
+        target.write_text(pic_variant(text, args.cuda_arch if device_core else None))
         print(target)
 
 

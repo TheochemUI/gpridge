@@ -23,7 +23,6 @@
 #define GPR_LINALG_CANONICAL_EIGEN_H_
 
 #include <Eigen/Core>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -36,9 +35,8 @@ namespace gpr::linalg {
 inline double symmetricBackwardError(Eigen::Index n, double scale) noexcept
 {
     if (!(scale > 0.0) || !std::isfinite(scale)) scale = 1.0;
-    const double neps =
-        static_cast<double>(std::max<Eigen::Index>(1, n)) *
-        std::numeric_limits<double>::epsilon();
+    const double neps = static_cast<double>(std::max<Eigen::Index>(1, n)) *
+                        std::numeric_limits<double>::epsilon();
     if (!(neps > 0.0) || !(neps < 1.0)) return 0.0;
     return (neps / (1.0 - neps)) * scale;
 }
@@ -49,8 +47,7 @@ inline double symmetricBackwardError(Eigen::Index n, double scale) noexcept
 inline bool curvatureIsNegative(double lambda, double scale,
                                 Eigen::Index n) noexcept
 {
-    return std::isfinite(lambda) &&
-           lambda < -symmetricBackwardError(n, scale);
+    return std::isfinite(lambda) && lambda < -symmetricBackwardError(n, scale);
 }
 
 inline void canonicalizeEigenvectorSign(Eigen::Ref<Eigen::VectorXd> vector,
@@ -81,8 +78,9 @@ inline void canonicalizeEigenvectorSign(Eigen::Ref<Eigen::VectorXd> vector,
     }
 }
 
-inline bool signedEigenvectorLess(const Eigen::Ref<const Eigen::VectorXd>& left,
-                                  const Eigen::Ref<const Eigen::VectorXd>& right)
+inline bool signedEigenvectorLess(
+    const Eigen::Ref<const Eigen::VectorXd>& left,
+    const Eigen::Ref<const Eigen::VectorXd>& right)
 {
     const Eigen::Index n = std::min(left.size(), right.size());
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -113,13 +111,12 @@ inline void canonicalizeEigenpairs(Eigen::Ref<Eigen::VectorXd> evals,
     std::vector<Eigen::Index> order(static_cast<std::size_t>(n));
     for (Eigen::Index i = 0; i < n; ++i)
         order[static_cast<std::size_t>(i)] = i;
-    std::sort(order.begin(), order.end(),
-              [&](Eigen::Index left, Eigen::Index right) {
-                  if (evals(left) < evals(right)) return true;
-                  if (evals(left) > evals(right)) return false;
-                  return signedEigenvectorLess(evecs.col(left),
-                                               evecs.col(right));
-              });
+    std::sort(
+        order.begin(), order.end(), [&](Eigen::Index left, Eigen::Index right) {
+            if (evals(left) < evals(right)) return true;
+            if (evals(left) > evals(right)) return false;
+            return signedEigenvectorLess(evecs.col(left), evecs.col(right));
+        });
 
     const Eigen::VectorXd saved_evals = evals;
     const Eigen::MatrixXd saved_evecs = evecs.leftCols(n);
@@ -139,16 +136,15 @@ inline Eigen::Index resolvedSingularRank(const Eigen::VectorXd& singular,
                                          double cutoff)
 {
     Eigen::Index rank = 0;
-    while (rank < singular.size() && singular(rank) > cutoff) ++rank;
+    while (rank < singular.size() && singular(rank) > cutoff)
+        ++rank;
     if (rank == 0) return 0;
 
-    const double scale =
-        std::max(std::abs(singular(0)), std::abs(cutoff));
+    const double scale = std::max(std::abs(singular(0)), std::abs(cutoff));
     const double tolerance = symmetricBackwardError(singular.size(), scale);
     // The last kept value sits on the cutoff, or the cutoff splits a pair
     // the backward error cannot tell apart.
-    const bool on_cutoff =
-        std::abs(singular(rank - 1) - cutoff) <= tolerance;
+    const bool on_cutoff = std::abs(singular(rank - 1) - cutoff) <= tolerance;
     const bool split =
         rank < singular.size() &&
         std::abs(singular(rank - 1) - singular(rank)) <= tolerance;

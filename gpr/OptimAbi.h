@@ -66,13 +66,11 @@ struct ResultLayoutStamp {
 [[nodiscard]] inline std::string resultLayoutMismatch(
     const ResultLayoutStamp& driver, const ResultLayoutStamp& library)
 {
-    if (driver == library)
-        return {};
+    if (driver == library) return {};
     return "libgpr_optim result layout mismatch: this program was built "
            "against layout " +
            std::to_string(driver.version) + " (GPNEBResult " +
-           std::to_string(driver.gpneb_result_bytes) +
-           " bytes, OCINEBResult " +
+           std::to_string(driver.gpneb_result_bytes) + " bytes, OCINEBResult " +
            std::to_string(driver.ocineb_result_bytes) +
            " bytes) but the loaded library reports layout " +
            std::to_string(library.version) + " (GPNEBResult " +
@@ -88,14 +86,12 @@ inline void refuseMismatchedResultLayout(const ResultLayoutStamp& driver,
                                          const ResultLayoutStamp& library)
 {
     const std::string message = resultLayoutMismatch(driver, library);
-    if (!message.empty())
-        throw std::runtime_error(message);
+    if (!message.empty()) throw std::runtime_error(message);
 }
 
 inline void requireResultLayout()
 {
-    refuseMismatchedResultLayout(compiledResultLayout(),
-                                 libraryResultLayout());
+    refuseMismatchedResultLayout(compiledResultLayout(), libraryResultLayout());
 }
 
-} // namespace gpr::optim_abi
+}  // namespace gpr::optim_abi

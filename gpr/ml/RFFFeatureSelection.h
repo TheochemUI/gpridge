@@ -85,7 +85,7 @@ struct RFFFeatureSelection {
 /// Raised when no admissible count meets the tolerance or the cap cannot
 /// hold an overdetermined fit. The report is the measurement that failed.
 class RFFFeatureSelectionError : public std::runtime_error {
- public:
+public:
     explicit RFFFeatureSelectionError(RFFFeatureSelection report)
         : std::runtime_error(report.detail.empty()
                                  ? std::string("RFF feature selection failed")
@@ -99,7 +99,7 @@ class RFFFeatureSelectionError : public std::runtime_error {
         return report_;
     }
 
- private:
+private:
     RFFFeatureSelection report_;
 };
 

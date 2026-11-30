@@ -37,10 +37,10 @@ std::vector<CutoffPair> cutoffNeighbors(const double* positions,
     // mesh the library refuses; doubling the edge keeps the same pairs
     // and stops once one bin covers the longest axis.
     const auto query = [&](double hint) {
-        return open ? linkcell::pairs_open(positions, count, cutoff, hint)
-                    : linkcell::pairs_within_pbc(positions, count, box,
-                                                 periodic, cutoff, nullptr,
-                                                 hint, true);
+        return open
+                   ? linkcell::pairs_open(positions, count, cutoff, hint)
+                   : linkcell::pairs_within_pbc(positions, count, box, periodic,
+                                                cutoff, nullptr, hint, true);
     };
     double hint = 0.0;
     std::vector<linkcell::ShiftedPair> neighbors;

@@ -109,9 +109,7 @@ def run() -> tuple[int, float, str]:
     params["report_level"] = 0
 
     dimer = AtomicDimer()
-    dimer.initialize(
-        params, empty, middle, orient, _configuration(positions)
-    )
+    dimer.initialize(params, empty, middle, orient, _configuration(positions))
     dimer.set_max_oracle_calls(16)
     dimer.execute(PotentialWrapper(potential))
     calls = int(dimer.get_total_force_calls())

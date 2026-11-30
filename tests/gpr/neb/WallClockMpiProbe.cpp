@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
-#include "gpr/neb/GPNEB.h"
-#include "managers/MpiLifetime.h"
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <string>
+
+#include "gpr/neb/GPNEB.h"
+#include "managers/MpiLifetime.h"
 
 int main(int argc, char** argv)
 {
@@ -18,9 +18,10 @@ int main(int argc, char** argv)
     int calls = 0;
     int ticks = 0;
     const auto epoch = gpr::WallClockLimit::Clock::time_point{};
-    auto limit = std::make_shared<gpr::WallClockLimit>(
-        early ? 0.005 : 0.025, [&] {
-            return epoch + std::chrono::milliseconds(10 * (early ? ticks : calls));
+    auto limit =
+        std::make_shared<gpr::WallClockLimit>(early ? 0.005 : 0.025, [&] {
+            return epoch +
+                   std::chrono::milliseconds(10 * (early ? ticks : calls));
         });
     if (early) ticks = 1;
     Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
@@ -42,7 +43,8 @@ int main(int argc, char** argv)
     const auto oracle = [&](const Eigen::VectorXd& position)
         -> std::pair<double, Eigen::VectorXd> {
         ++calls;
-        const Eigen::Vector3d separation = position.tail<3>() - position.head<3>();
+        const Eigen::Vector3d separation =
+            position.tail<3>() - position.head<3>();
         Eigen::VectorXd gradient(6);
         gradient.head<3>() = -separation;
         gradient.tail<3>() = separation;
@@ -52,8 +54,9 @@ int main(int argc, char** argv)
     try {
         const auto result =
             gpr::neb::gpNEB(oracle, initial, final_state, 3, config);
-        passed = !result.converged && result.path && calls <= 3 &&
-                 result.stop_reason == gpr::neb::GPNEBStopReason::WallClockLimit;
+        passed =
+            !result.converged && result.path && calls <= 3 &&
+            result.stop_reason == gpr::neb::GPNEBStopReason::WallClockLimit;
         if (early)
             passed = passed && calls == 0 && std::isnan(result.barrier_energy);
         else

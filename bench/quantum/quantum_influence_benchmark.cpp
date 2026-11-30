@@ -6,10 +6,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <nlohmann/json.hpp>
 
 #include "gpr/quantum/QuantumBridgeResidual.h"
 
@@ -37,8 +37,7 @@ WaveJet oscillatorWave(const Vector& coefficients, double x,
     const Eigen::Index count = coefficients.size();
     Vector phi(count + 2);
     const double pi = std::acos(-1.), xi = std::sqrt(p.omega / p.hbar) * x;
-    phi[0] = std::pow(p.omega / (pi * p.hbar), .25) *
-             std::exp(-.5 * xi * xi);
+    phi[0] = std::pow(p.omega / (pi * p.hbar), .25) * std::exp(-.5 * xi * xi);
     phi[1] = std::sqrt(2.) * xi * phi[0];
     for (Eigen::Index n = 1; n + 1 < phi.size(); ++n)
         phi[n + 1] = std::sqrt(2. / double(n + 1)) * xi * phi[n] -
@@ -47,14 +46,14 @@ WaveJet oscillatorWave(const Vector& coefficients, double x,
     WaveJet result;
     for (Eigen::Index n = 0; n < count; ++n) {
         const double lower = n > 0 ? std::sqrt(double(n)) * phi[n - 1] : 0.;
-        const double lower2 = n > 1 ?
-            std::sqrt(double(n * (n - 1))) * phi[n - 2] : 0.;
+        const double lower2 =
+            n > 1 ? std::sqrt(double(n * (n - 1))) * phi[n - 2] : 0.;
         result.value += coefficients[n] * phi[n];
         result.first += coefficients[n] * scale *
                         (lower - std::sqrt(double(n + 1)) * phi[n + 1]);
         result.second += coefficients[n] * scale * scale *
-            (lower2 - double(2 * n + 1) * phi[n] +
-             std::sqrt(double((n + 1) * (n + 2))) * phi[n + 2]);
+                         (lower2 - double(2 * n + 1) * phi[n] +
+                          std::sqrt(double((n + 1) * (n + 2))) * phi[n + 2]);
     }
     return result;
 }
@@ -75,7 +74,7 @@ Reference diagonalize(Eigen::Index basis, double epsilon, const Parameters& p)
             std::sqrt(p.hbar * double(n) / (2. * p.omega));
     const Matrix x2 = x * x, x3 = x2 * x, x4 = x2 * x2;
     Matrix h = epsilon * (p.cubic * x3.topLeftCorner(basis, basis) +
-                         .25 * p.quartic * x4.topLeftCorner(basis, basis));
+                          .25 * p.quartic * x4.topLeftCorner(basis, basis));
     for (Eigen::Index n = 0; n < basis; ++n)
         h(n, n) += p.hbar * p.omega * (double(n) + .5);
     Eigen::SelfAdjointEigenSolver<Matrix> eigen(h);
@@ -84,17 +83,17 @@ Reference diagonalize(Eigen::Index basis, double epsilon, const Parameters& p)
     Reference result;
     result.energy = eigen.eigenvalues()[0];
     result.ground = eigen.eigenvectors().col(0);
-    result.mean = result.ground.dot(
-        x.topLeftCorner(basis, basis) * result.ground);
-    const double second = result.ground.dot(
-        x2.topLeftCorner(basis, basis) * result.ground);
+    result.mean =
+        result.ground.dot(x.topLeftCorner(basis, basis) * result.ground);
+    const double second =
+        result.ground.dot(x2.topLeftCorner(basis, basis) * result.ground);
     result.variance = second - result.mean * result.mean;
     require(result.variance > 0. && result.ground.allFinite(),
             "Independent ground-state moments are invalid");
     return result;
 }
-std::array<double, 3> groundActionJet(
-    const Reference& state, double x, const Parameters& p)
+std::array<double, 3> groundActionJet(const Reference& state, double x,
+                                      const Parameters& p)
 {
     const auto value = oscillatorWave(state.ground, x, p);
     const auto origin = oscillatorWave(state.ground, 0., p);
@@ -108,16 +107,14 @@ std::array<double, 3> groundActionJet(
 }
 double phi(double x, const Parameters& p)
 {
-    return p.cubic * (x * x * x / (3. * p.omega) +
-                     p.hbar * x / (p.omega * p.omega)) +
+    return p.cubic *
+               (x * x * x / (3. * p.omega) + p.hbar * x / (p.omega * p.omega)) +
            p.quartic * (std::pow(x, 4) / (16. * p.omega) +
-                        3. * p.hbar * x * x /
-                        (16. * p.omega * p.omega));
+                        3. * p.hbar * x * x / (16. * p.omega * p.omega));
 }
 double phiFirst(double x, const Parameters& p)
 {
-    return p.cubic * (x * x / p.omega +
-                     p.hbar / (p.omega * p.omega)) +
+    return p.cubic * (x * x / p.omega + p.hbar / (p.omega * p.omega)) +
            p.quartic * (x * x * x / (4. * p.omega) +
                         3. * p.hbar * x / (8. * p.omega * p.omega));
 }
@@ -130,7 +127,8 @@ double phiSecond(double x, const Parameters& p)
 double rms(const std::vector<double>& values)
 {
     double sum = 0.;
-    for (double value: values) sum += value * value;
+    for (double value: values)
+        sum += value * value;
     return std::sqrt(sum / double(values.size()));
 }
 }  // namespace
@@ -158,30 +156,30 @@ int main(int argc, char** argv)
         const auto moments = quantumbridge::firstOrderGroundStateMoments(
             frequencies, p.hbar, terms);
         require(moments.meanCorrection.size() == 1 &&
-                moments.referenceCovariance.rows() == 1 &&
-                moments.referenceCovariance.cols() == 1 &&
-                moments.covarianceCorrection.rows() == 1 &&
-                moments.covarianceCorrection.cols() == 1,
+                    moments.referenceCovariance.rows() == 1 &&
+                    moments.referenceCovariance.cols() == 1 &&
+                    moments.covarianceCorrection.rows() == 1 &&
+                    moments.covarianceCorrection.cols() == 1,
                 "The proposed moment correction has the wrong dimension");
         const double energyCorrection =
-            3. * p.quartic * p.hbar * p.hbar /
-            (16. * p.omega * p.omega);
+            3. * p.quartic * p.hbar * p.hbar / (16. * p.omega * p.omega);
         const double meanCorrection =
             -3. * p.cubic * p.hbar / (2. * std::pow(p.omega, 3));
         const double varianceCorrection =
-            -3. * p.quartic * p.hbar * p.hbar /
-            (8. * std::pow(p.omega, 4));
+            -3. * p.quartic * p.hbar * p.hbar / (8. * std::pow(p.omega, 4));
         const double referenceVariance = p.hbar / (2. * p.omega);
         require(std::abs(double(bulk.referenceDurationDerivative) -
                          energyCorrection) < 1e-9 &&
-                std::abs(double(bulk.excessDurationDerivative)) < 1e-11,
+                    std::abs(double(bulk.excessDurationDerivative)) < 1e-11,
                 "Reference bulk energy or normalized time cancellation fails");
-        require(std::abs(moments.referenceCovariance(0, 0) -
-                         referenceVariance) < 1e-12 &&
+        require(
+            std::abs(moments.referenceCovariance(0, 0) - referenceVariance) <
+                    1e-12 &&
                 std::abs(moments.meanCorrection[0] - meanCorrection) < 1e-12 &&
                 std::abs(moments.covarianceCorrection(0, 0) -
                          varianceCorrection) < 1e-12,
-                "Physical first-order ground moments disagree with Schrodinger theory");
+            "Physical first-order ground moments disagree with Schrodinger "
+            "theory");
 
         const double length = std::sqrt(p.hbar / p.omega);
         std::array<double, 6> sites;
@@ -198,26 +196,30 @@ int main(int argc, char** argv)
             const auto result = quantumbridge::integrateQuantumBridgeResidual(
                 frequencies, p.hbar, duration, left, origin, terms, options);
             require(result.integrationConverged &&
-                    result.endpointGradient.size() == 2 &&
-                    result.endpointHessian.rows() == 2 &&
-                    result.endpointHessian.cols() == 2,
+                        result.endpointGradient.size() == 2 &&
+                        result.endpointHessian.rows() == 2 &&
+                        result.endpointHessian.cols() == 2,
                     "The proposed endpoint bridge integration is unresolved");
             require(std::abs(double(result.excessFirstCumulant) -
                              (phi(x, p) - phi(0., p))) < 1e-9 &&
-                    std::abs(result.endpointGradient[0] - phiFirst(x, p)) < 1e-9 &&
-                    std::abs(result.endpointHessian(0, 0) - phiSecond(x, p)) < 1e-9,
-                    "Normalized cubic/quartic quantum-tail action derivatives fail");
-            maximumExcessTimeDerivative = std::max(
-                maximumExcessTimeDerivative,
-                std::abs(double(result.excessDurationDerivative)));
+                        std::abs(result.endpointGradient[0] - phiFirst(x, p)) <
+                            1e-9 &&
+                        std::abs(result.endpointHessian(0, 0) -
+                                 phiSecond(x, p)) < 1e-9,
+                    "Normalized cubic/quartic quantum-tail action derivatives "
+                    "fail");
+            maximumExcessTimeDerivative =
+                std::max(maximumExcessTimeDerivative,
+                         std::abs(double(result.excessDurationDerivative)));
             std::array<double, 3> jet;
             jet[0] = double(result.excessFirstCumulant);
             jet[1] = result.endpointGradient[0];
             jet[2] = result.endpointHessian(0, 0);
             bridgeJets.push_back(jet);
         }
-        require(maximumExcessTimeDerivative < 1e-8,
-                "The normalized endpoint action retains a bulk time derivative");
+        require(
+            maximumExcessTimeDerivative < 1e-8,
+            "The normalized endpoint action retains a bulk time derivative");
 
         std::array<double, 5> epsilons;
         epsilons[0] = .08;
@@ -239,8 +241,8 @@ int main(int argc, char** argv)
             const auto coarse = diagonalize(64, epsilon, p);
             const auto exact = diagonalize(96, epsilon, p);
             double basisDifference = std::abs(coarse.energy - exact.energy);
-            basisDifference = std::max(
-                basisDifference, std::abs(coarse.mean - exact.mean));
+            basisDifference =
+                std::max(basisDifference, std::abs(coarse.mean - exact.mean));
             basisDifference = std::max(
                 basisDifference, std::abs(coarse.variance - exact.variance));
             std::vector<double> actionErrors, gradientErrors, hessianErrors;
@@ -268,13 +270,14 @@ int main(int argc, char** argv)
             }
             require(basisDifference < 1e-9,
                     "Independent 64/96 oscillator basis convergence fails");
-            maximumBasisDifference = std::max(
-                maximumBasisDifference, basisDifference);
-            const double predictedEnergy = .5 * p.hbar * p.omega +
+            maximumBasisDifference =
+                std::max(maximumBasisDifference, basisDifference);
+            const double predictedEnergy =
+                .5 * p.hbar * p.omega +
                 epsilon * double(bulk.referenceDurationDerivative);
-            const double predictedMean =
-                epsilon * moments.meanCorrection[0];
-            const double predictedVariance = moments.referenceCovariance(0, 0) +
+            const double predictedMean = epsilon * moments.meanCorrection[0];
+            const double predictedVariance =
+                moments.referenceCovariance(0, 0) +
                 epsilon * moments.covarianceCorrection(0, 0);
             std::array<double, 6> row;
             row[0] = std::abs(predictedEnergy - exact.energy);
@@ -307,12 +310,14 @@ int main(int argc, char** argv)
             order["epsilon_fine"] = epsilons[i];
             for (std::size_t j = 0; j < names.size(); ++j) {
                 require(errors[i - 1][j] > 1e-13 && errors[i][j] > 1e-13,
-                        "A claimed perturbation order is below the reference resolution");
+                        "A claimed perturbation order is below the reference "
+                        "resolution");
                 const double value = std::log(errors[i - 1][j] / errors[i][j]) /
                                      std::log(epsilons[i - 1] / epsilons[i]);
                 order[names[j]] = value;
-                require(value > 1.75 && value < 2.25,
-                        "First-order error does not approach quadratic order for " +
+                require(
+                    value > 1.75 && value < 2.25,
+                    "First-order error does not approach quadratic order for " +
                         names[j]);
             }
             orders.push_back(order);
@@ -342,7 +347,8 @@ int main(int argc, char** argv)
         output["results"] = rows;
         output["observed_error_orders"] = orders;
         output["rate_claim"] = false;
-        output["scope"] = "first-order open-kernel and ground-state verification";
+        output["scope"] =
+            "first-order open-kernel and ground-state verification";
         if (argc == 2) {
             require(!std::filesystem::exists(argv[1]),
                     "The output path must be new");

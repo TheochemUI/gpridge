@@ -122,7 +122,8 @@ gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
         const Eigen::Vector3d base = position(order[0]);
         const Eigen::Vector3d u = box.displacement(base, position(order[1]));
         for (gpr::Index_t j = 2; j < n; ++j) {
-            const Eigen::Vector3d v = box.displacement(base, position(order[j]));
+            const Eigen::Vector3d v =
+                box.displacement(base, position(order[j]));
             if (u.cross(v).norm() > 1e-6 * u.norm() * v.norm()) return true;
         }
         return false;

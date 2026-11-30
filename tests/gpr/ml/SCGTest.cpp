@@ -2111,32 +2111,31 @@ TEST_F(SCGTest, PosteriorResolvedStepIsForceSigmaOverCurvature)
     EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, -4.0), 0.125);
     EXPECT_DOUBLE_EQ(atmd::posteriorResolvedStep(0.5, 4.0), 0.125);
     EXPECT_EQ(atmd::posteriorResolvedStep(0.0, -4.0), 0.0);
-    EXPECT_EQ(
-        atmd::posteriorResolvedStep(0.5, std::numeric_limits<double>::quiet_NaN()),
-        0.0);
+    EXPECT_EQ(atmd::posteriorResolvedStep(
+                  0.5, std::numeric_limits<double>::quiet_NaN()),
+              0.0);
     // Error inside the posterior and the resolution inside the failed step:
     // undo the shrink up to the resolution. Error past the posterior undoes
     // only the fraction sigma/error.
-    EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.20, 0.40, -4.0, 0.20), 0.10);
-    EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.10), 0.05);
-    EXPECT_DOUBLE_EQ(
-        atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.40), 0.04);
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.20, 0.40, -4.0, 0.20),
+                     0.10);
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.10),
+                     0.05);
+    EXPECT_DOUBLE_EQ(atmd::rejectedTrialRadius(0.03, 0.20, 0.20, -4.0, 0.40),
+                     0.04);
     // Resolution beyond the step, and the curvature does not cover the
     // worsening: the shrink stands. A near-zero curvature does not reopen
     // the failed displacement either.
     EXPECT_DOUBLE_EQ(
         atmd::rejectedTrialRadius(0.03, 0.10, 0.40, -1.0, 0.20, 0.50), 0.03);
-    EXPECT_NEAR(
-        atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8, 1.0, 0.2), 0.03,
-        1e-9);
+    EXPECT_NEAR(atmd::rejectedTrialRadius(0.03, 0.10, 4.0, -1e-8, 1.0, 0.2),
+                0.03, 1e-9);
     // Worsening inside one sigma and |curvature| * displacement covers it,
     // and the step carried its own residual: put the radius back.
     // 0.033, 0.067, sigma 1.5, curvature -14, error 3, increase 0.74.
-    EXPECT_NEAR(atmd::rejectedTrialRadius(0.033, 0.067, 1.5, -14.0, 3.0, 0.74,
-                                          false),
-                0.067, 1e-12);
+    EXPECT_NEAR(
+        atmd::rejectedTrialRadius(0.033, 0.067, 1.5, -14.0, 3.0, 0.74, false),
+        0.067, 1e-12);
     // The same coverage on a step that left a larger residual on a
     // transverse mode than on the modes it moved: the radius did not bound
     // that residual, so the shrink stands. 0.0125, 0.025, sigma 0.207,
@@ -2176,8 +2175,8 @@ TEST_F(SCGTest, HermiteCartesianActionCancelsOppositeWeights)
     // desc = -2 * residual + 4 * residual for a unit Jacobian and unit
     // residuals. The bound is one ulp of the cancelled scale per row.
     const double expected = 2.0 * residual;
-    const double ulp =
-        std::numeric_limits<double>::epsilon() * cancelled * static_cast<double>(n);
+    const double ulp = std::numeric_limits<double>::epsilon() * cancelled *
+                       static_cast<double>(n);
     ASSERT_EQ(action.size(), 1);
     EXPECT_NEAR(action(0, 0), expected, ulp);
 }
@@ -2706,7 +2705,8 @@ TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
     base = (0.5 * (base + base.transpose())).eval();
 
     Eigen::VectorXd border(n + 1);
-    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * normal(rng);
+    for (Eigen::Index i = 0; i < n + 1; ++i)
+        border(i) = 0.1 * normal(rng);
     Eigen::MatrixXd grown = Eigen::MatrixXd::Zero(n + 1, n + 1);
     grown.topLeftCorner(n, n) = base;
     grown.col(n) = border;
@@ -2729,8 +2729,9 @@ TEST(ArrowheadSpectrum, BorderedKernelMatchesAFreshSolve)
     const double scale = grown.cwiseAbs().maxCoeff();
     const double tol = 1024.0 * std::sqrt(static_cast<double>(n + 1)) *
                        gpr::linalg::symmetricBackwardError(n + 1, scale);
-    const double sv_diff =
-        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const double sv_diff = (prefix.singularValues() - fresh.singularValues())
+                               .cwiseAbs()
+                               .maxCoeff();
     const Eigen::MatrixXd prefix_proj =
         prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
     const Eigen::MatrixXd fresh_proj =

@@ -126,9 +126,7 @@ def cargo_roots() -> list[Path]:
             "anneal",
             "linkcell",
             "minimage",
-        } and not crate.name.startswith(
-            ("readcon-core", "readcon-db", "rgsaddle")
-        ):
+        } and not crate.name.startswith(("readcon-core", "readcon-db", "rgsaddle")):
             continue
         if (crate / "meson.build").is_file():
             roots.append(crate)
@@ -443,7 +441,9 @@ def remove_vendor_tree(path: Path) -> None:
     for relative in KEEP_TEST_INPUTS:
         source = ROOT / "subprojects" / relative
         if source.is_relative_to(path) and source.is_file():
-            retained.append((source, source.read_bytes(), source.stat().st_mode & 0o777))
+            retained.append(
+                (source, source.read_bytes(), source.stat().st_mode & 0o777)
+            )
     shutil.rmtree(path)
     for source, data, mode in retained:
         source.parent.mkdir(parents=True, exist_ok=True)

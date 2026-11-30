@@ -15,7 +15,6 @@
 #define GPR_ML_GP_ARROWHEAD_SPECTRUM_H_
 
 #include <Eigen/Core>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -63,23 +62,21 @@ namespace gpr {
     for (Eigen::Index i = 0; i < n; ++i) {
         d(i) = diagonal(order[static_cast<std::size_t>(i)]);
         u(i) = spike(order[static_cast<std::size_t>(i)]);
-        if (std::abs(u(i)) > gap * spike_scale)
-            active.push_back(i);
+        if (std::abs(u(i)) > gap * spike_scale) active.push_back(i);
     }
 
     const auto secular = [&](double lambda) {
         long double sum = static_cast<long double>(corner - lambda);
         for (const Eigen::Index i: active) {
-            const long double denom =
-                static_cast<long double>(d(i)) - static_cast<long double>(lambda);
-            sum -= static_cast<long double>(u(i)) * static_cast<long double>(u(i)) /
-                   denom;
+            const long double denom = static_cast<long double>(d(i)) -
+                                      static_cast<long double>(lambda);
+            sum -= static_cast<long double>(u(i)) *
+                   static_cast<long double>(u(i)) / denom;
         }
         return static_cast<double>(sum);
     };
 
-    const double reach =
-        spike.norm() + std::abs(corner) + scale + 1.0;
+    const double reach = spike.norm() + std::abs(corner) + scale + 1.0;
     std::vector<std::pair<double, double>> brackets;
     brackets.reserve(static_cast<std::size_t>(active.size() + 2));
     if (!active.empty()) {
@@ -94,7 +91,8 @@ namespace gpr {
     const auto isolate = [&](double left, double right, double& root) {
         const double width = right - left;
         if (!(width > gap)) return false;
-        const double pad = std::max(gap, width * std::numeric_limits<double>::epsilon());
+        const double pad =
+            std::max(gap, width * std::numeric_limits<double>::epsilon());
         double lo = left + pad;
         double hi = right - pad;
         if (!(lo < hi)) return false;
@@ -125,7 +123,8 @@ namespace gpr {
         if (!isolate(bracket.first, bracket.second, root)) return false;
         roots.push_back(root);
     }
-    if (static_cast<Eigen::Index>(roots.size() + (n - static_cast<Eigen::Index>(active.size()))) !=
+    if (static_cast<Eigen::Index>(
+            roots.size() + (n - static_cast<Eigen::Index>(active.size()))) !=
         n + 1)
         return false;
 
@@ -204,8 +203,7 @@ namespace gpr {
         1024.0 * std::sqrt(static_cast<double>(n)) *
         linalg::symmetricBackwardError(n, std::max(scale, 1.0));
     for (Eigen::Index j = 0; j < d.size(); ++j) {
-        const double residual =
-            (grown * q.col(j) - d(j) * q.col(j)).norm();
+        const double residual = (grown * q.col(j) - d(j) * q.col(j)).norm();
         if (!std::isfinite(residual) || residual > residual_tol) return false;
     }
     evals = std::move(d);

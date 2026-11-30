@@ -455,7 +455,8 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
     const LineIntegralNEBOptions& options = {},
     const std::function<void(const LineIntegralNEBResult&)>& retain = {},
     LineIntegralFIREState* fireState = nullptr,
-    const std::function<bool(const std::vector<Eigen::VectorXd>&)>& earlyStop = {})
+    const std::function<bool(const std::vector<Eigen::VectorXd>&)>& earlyStop =
+        {})
 {
     if (!potential || initial.size() < 3 || !(options.timeStep > 0) ||
         !(options.maximumTimeStep >= options.timeStep) ||

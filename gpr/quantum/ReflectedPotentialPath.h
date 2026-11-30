@@ -220,9 +220,8 @@ inline PotentialPathResult assessReflectedPotentialPath(
     const std::size_t m = halfMassPath.size();
     const Eigen::Index d = metric.dimension(), nd = m * d,
                        k = gauge.target.size();
-    if (m < 2 || physicalValues.size() != m ||
-        !(options.duration > 0) || !std::isfinite(options.duration) ||
-        !(options.forceTolerance > 0) ||
+    if (m < 2 || physicalValues.size() != m || !(options.duration > 0) ||
+        !std::isfinite(options.duration) || !(options.forceTolerance > 0) ||
         !std::isfinite(options.forceTolerance) || !(options.maximumStep > 0) ||
         !std::isfinite(options.maximumStep) || !options.maximumBacktracks ||
         !(options.hbar > 0) || !std::isfinite(options.hbar) ||
@@ -266,10 +265,8 @@ inline PotentialPathResult assessReflectedPotentialPath(
     PotentialPathResult result;
     for (std::size_t j = 0; j < m; ++j) {
         V g = metric.gradient(physicalValues[j].gradient);
-        if (j)
-            g += spring * (halfMassPath[j] - halfMassPath[j - 1]);
-        if (j + 1 < m)
-            g += spring * (halfMassPath[j] - halfMassPath[j + 1]);
+        if (j) g += spring * (halfMassPath[j] - halfMassPath[j - 1]);
+        if (j + 1 < m) g += spring * (halfMassPath[j] - halfMassPath[j + 1]);
         gradient.segment(j * d, d) = g;
         result.fullForce = std::max(result.fullForce, g.norm());
         result.action +=
@@ -283,7 +280,8 @@ inline PotentialPathResult assessReflectedPotentialPath(
         (normals.transpose() * path - gauge.target).norm();
     result.normalForces = normals.transpose() * gradient;
     if (!gradient.allFinite() || !std::isfinite(result.fullForce) ||
-        !std::isfinite(result.action) || !std::isfinite(result.actionOverHbar) ||
+        !std::isfinite(result.action) ||
+        !std::isfinite(result.actionOverHbar) ||
         !std::isfinite(result.constraintResidual) ||
         !result.normalForces.allFinite())
         throw std::runtime_error("Nonfinite reflected path assessment");
@@ -294,7 +292,8 @@ inline PotentialPathResult assessReflectedPotentialPath(
     result.conditionalForce = result.fullForce;
     if (!result.converged)
         result.failure =
-            "Supplied reflected path does not satisfy force and gauge tolerances";
+            "Supplied reflected path does not satisfy force and gauge "
+            "tolerances";
     for (std::size_t j = 0; j < 2 * m; ++j) {
         const auto index = j < m ? j : 2 * m - 1 - j;
         result.path.push_back(halfMassPath[index]);

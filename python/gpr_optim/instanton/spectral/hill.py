@@ -510,10 +510,12 @@ def hill_log_ratio(
         # The imaginary parts are rounding; dropping them decouples the blocks.
         real = _real_hill_matrix(w_hat.real, beta, modes, band)
         cos, sin = _parity_indices(d, modes)
-        lam = np.concatenate((
-            np.linalg.eigvalsh(real[np.ix_(cos, cos)]),
-            np.linalg.eigvalsh(real[np.ix_(sin, sin)]),
-        ))
+        lam = np.concatenate(
+            (
+                np.linalg.eigvalsh(real[np.ix_(cos, cos)]),
+                np.linalg.eigvalsh(real[np.ix_(sin, sin)]),
+            )
+        )
         logdet_inst, n_neg, drop_abs = _primed_from_eigh(lam, n_remove)
         solver = "real-eigh-parity"
     else:

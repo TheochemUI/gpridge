@@ -52,9 +52,18 @@ public:
     PivotedCholeskyPreconditioner(Eigen::MatrixXd factor,
                                   Eigen::VectorXd shift);
 
-    [[nodiscard]] Eigen::Index order() const noexcept { return shift_.size(); }
-    [[nodiscard]] Eigen::Index rank() const noexcept { return factor_.cols(); }
-    [[nodiscard]] bool valid() const noexcept { return valid_; }
+    [[nodiscard]] Eigen::Index order() const noexcept
+    {
+        return shift_.size();
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept
+    {
+        return factor_.cols();
+    }
+    [[nodiscard]] bool valid() const noexcept
+    {
+        return valid_;
+    }
 
     /// P^{-1} X by Woodbury.
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const;

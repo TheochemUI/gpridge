@@ -65,7 +65,8 @@ Frame frameFor(const Eigen::VectorXd& positions,
             frame.anchored = true;
         } else if (atoms->atomic_masses.size() == n_here) {
             frame.masses = atoms->atomic_masses;
-        } else if (n_total == n_here && atoms->atomic_masses.size() == n_total) {
+        } else if (n_total == n_here &&
+                   atoms->atomic_masses.size() == n_total) {
             frame.masses = atoms->atomic_masses;
         }
     } catch (const std::invalid_argument&) {
@@ -107,9 +108,9 @@ double energyVariance(gpr::GaussianProcessRegression& gp,
                               : std::numeric_limits<double>::infinity();
 }
 
-VibrationalIndexDecision fromMeasurement(const VibrationalIndexMeasurement& measured,
-                                         const char* source, int true_calls,
-                                         double variance, double threshold)
+VibrationalIndexDecision fromMeasurement(
+    const VibrationalIndexMeasurement& measured, const char* source,
+    int true_calls, double variance, double threshold)
 {
     VibrationalIndexDecision decision;
     decision.checked = measured.measured;
@@ -150,7 +151,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     if (!frame.usable) return decision;
     const Eigen::VectorXd* gradient_ptr =
         gradient.size() == positions.size() && gradient.allFinite() ? &gradient
-                                                                   : nullptr;
+                                                                    : nullptr;
     auto classify = [&](const Eigen::MatrixXd& columns, const char* source,
                         int true_calls,
                         const Eigen::MatrixXd* measured = nullptr) {
@@ -174,13 +175,12 @@ VibrationalIndexDecision decideVibrationalIndex(
     // derivative channel then indexes past it. Skip the surrogate and
     // screen on the true surface instead of throwing.
     const bool surrogate_geometry =
-        gp != nullptr && atoms != nullptr &&
-        atoms->atoms_mov.type.size() > 0 &&
+        gp != nullptr && atoms != nullptr && atoms->atoms_mov.type.size() > 0 &&
         3 * atoms->atoms_mov.type.size() == positions.size();
     if (surrogate_geometry) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
-        const bool uncertain = !std::isfinite(variance) ||
-                               variance > variance_threshold;
+        const bool uncertain =
+            !std::isfinite(variance) || variance > variance_threshold;
         const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
         if (hessian.rows() == positions.size() && hessian.allFinite()) {
             auto surrogate = classify(hessian, "surrogate", 0);
@@ -189,10 +189,8 @@ VibrationalIndexDecision decideVibrationalIndex(
                       << " unresolved=" << surrogate.unresolved
                       << " resolution=" << surrogate.resolution
                       << " variance=" << variance
-                      << " threshold=" << variance_threshold
-                      << " true_calls=0"
-                      << " pass=" << (surrogate.accept ? "yes" : "no")
-                      << "\n";
+                      << " threshold=" << variance_threshold << " true_calls=0"
+                      << " pass=" << (surrogate.accept ? "yes" : "no") << "\n";
             if (surrogate.checked && !uncertain && surrogate.unresolved == 0 &&
                 surrogate.negative <= 2) {
                 // A resolved index-1 surrogate is the decision. Zero, one,
@@ -252,8 +250,7 @@ VibrationalIndexDecision decideVibrationalIndex(
               << " unresolved=" << truth.unresolved
               << " resolution=" << truth.resolution
               << " true_calls=" << truth.true_calls
-              << " pass=" << (truth.accept ? "yes" : "no")
-              << " eigenvalues=[";
+              << " pass=" << (truth.accept ? "yes" : "no") << " eigenvalues=[";
     for (Eigen::Index i = 0; i < measured.curvatures.size(); ++i) {
         if (i > 0) std::cout << ",";
         std::cout << measured.curvatures(i);
@@ -280,11 +277,10 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
     const int image = result.max_energy_image;
     auto& path = *result.path;
     const bool interior = image > 0 && image < path.numImages() - 1;
-    const bool budget_left = result.outer_iterations < outer_budget &&
-                             interior &&
-                             decision.step.size() ==
-                                 path.image(image).positions.size() &&
-                             decision.step.allFinite();
+    const bool budget_left =
+        result.outer_iterations < outer_budget && interior &&
+        decision.step.size() == path.image(image).positions.size() &&
+        decision.step.allFinite();
     result.converged = false;
     result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     if (!budget_left) {
@@ -333,7 +329,10 @@ std::string geometryKey(const Eigen::VectorXd& center,
 
 }  // namespace
 
-void resetForceStopStencilCache() { stencil_cache.clear(); }
+void resetForceStopStencilCache()
+{
+    stencil_cache.clear();
+}
 
 void writeForceStopHandoff(const std::string& archive_dir,
                            const GPNEBResult& result)
@@ -347,9 +346,10 @@ void writeForceStopHandoff(const std::string& archive_dir,
     const int magic = 0x46534832;
     const int dof = static_cast<int>(result.force_stop_positions.rows());
     const int npts = static_cast<int>(result.force_stop_positions.cols());
-    const int nmodes = result.force_stop_modes.rows() == result.force_stop_positions.rows()
-                           ? static_cast<int>(result.force_stop_modes.cols())
-                           : 0;
+    const int nmodes =
+        result.force_stop_modes.rows() == result.force_stop_positions.rows()
+            ? static_cast<int>(result.force_stop_modes.cols())
+            : 0;
     int flags = 0;
     if (!result.force_stop_deferred && !result.force_stop_inconclusive &&
         !result.force_stop_certified)
@@ -364,16 +364,19 @@ void writeForceStopHandoff(const std::string& archive_dir,
               sizeof result.force_stop_displacement);
     out.write(reinterpret_cast<const char*>(&flags), sizeof flags);
     if (npts > 0 && dof > 0) {
-        out.write(reinterpret_cast<const char*>(result.force_stop_positions.data()),
-                  sizeof(double) * result.force_stop_positions.size());
-        out.write(reinterpret_cast<const char*>(result.force_stop_gradients.data()),
-                  sizeof(double) * result.force_stop_gradients.size());
+        out.write(
+            reinterpret_cast<const char*>(result.force_stop_positions.data()),
+            sizeof(double) * result.force_stop_positions.size());
+        out.write(
+            reinterpret_cast<const char*>(result.force_stop_gradients.data()),
+            sizeof(double) * result.force_stop_gradients.size());
     }
     const int nenergy = static_cast<int>(result.force_stop_energies.size());
     out.write(reinterpret_cast<const char*>(&nenergy), sizeof nenergy);
     if (nenergy > 0)
-        out.write(reinterpret_cast<const char*>(result.force_stop_energies.data()),
-                  sizeof(double) * nenergy);
+        out.write(
+            reinterpret_cast<const char*>(result.force_stop_energies.data()),
+            sizeof(double) * nenergy);
     if (nmodes > 0)
         out.write(reinterpret_cast<const char*>(result.force_stop_modes.data()),
                   sizeof(double) * static_cast<std::size_t>(dof * nmodes));
@@ -485,8 +488,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     NEBPath& path = *result.path;
     if (image <= 0 || image >= path.numImages() - 1) return;
     auto& climbing = path.image(image);
-    if (!climbing.evaluated ||
-        !std::isfinite(path.saddleForce(image)) ||
+    if (!climbing.evaluated || !std::isfinite(path.saddleForce(image)) ||
         !(path.saddleForce(image) < config.conv_tol))
         return;
     const double step =
@@ -555,11 +557,10 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 center, step, directions, oracle, &config.batch_oracle,
                 config.oracle_batch_chunk);
         }
-        measured.calls =
-            stencil.complete()
-                ? static_cast<int>(stencil.positions.cols() -
-                                   (stencil.center_reused ? 1 : 0))
-                : 0;
+        measured.calls = stencil.complete()
+                             ? static_cast<int>(stencil.positions.cols() -
+                                                (stencil.center_reused ? 1 : 0))
+                             : 0;
         const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
         if (columns.rows() == center.size() && frame.usable) {
             const Eigen::VectorXd* gradient =
@@ -635,16 +636,17 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             latest.step.size() == climbing.positions.size() && length > 0.0
                 ? latest.step / length
                 : Eigen::VectorXd();
-        for (int escape = 0;
-             outcome.needs_min_mode_escape &&
-             escape < gpr::optim::forceStopMinModeEscapes() &&
-             direction.size() == climbing.positions.size();
+        for (int escape = 0; outcome.needs_min_mode_escape &&
+                             escape < gpr::optim::forceStopMinModeEscapes() &&
+                             direction.size() == climbing.positions.size();
              ++escape) {
             length *= 2.0;
-            const Eigen::VectorXd trial = climbing.positions + length * direction;
+            const Eigen::VectorXd trial =
+                climbing.positions + length * direction;
             const auto sample = oracle(trial);
             if (!std::isfinite(sample.first) ||
-                sample.second.size() != trial.size() || !sample.second.allFinite())
+                sample.second.size() != trial.size() ||
+                !sample.second.allFinite())
                 break;
             climbing.positions = trial;
             climbing.energy = sample.first;
@@ -660,11 +662,13 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                                   !measured.higher_order;
             outcome.certified = gpr::optim::forceStopStencilCertifies(
                 measured.measured, outcome.first_order);
-            outcome.needs_min_mode_escape =
-                measured.measured && measured.higher_order && !outcome.certified;
+            outcome.needs_min_mode_escape = measured.measured &&
+                                            measured.higher_order &&
+                                            !outcome.certified;
             // Keep the grown length. The new stencil's step is one finite
             // difference, and resetting to it walks in place.
-            if (latest.step.size() == direction.size() && latest.step.norm() > 0.0)
+            if (latest.step.size() == direction.size() &&
+                latest.step.norm() > 0.0)
                 direction = latest.step / latest.step.norm();
         }
     }
@@ -797,8 +801,8 @@ int vibrationalIndexOuterBudget(const GPNEBConfig& config, int n_images)
 {
     if (config.outer_budget_per_image && n_images > 0) {
         const long cap = static_cast<long>(config.max_outer_iter) * n_images;
-        return static_cast<int>(std::min<long>(
-            cap, std::numeric_limits<int>::max()));
+        return static_cast<int>(
+            std::min<long>(cap, std::numeric_limits<int>::max()));
     }
     return config.max_outer_iter;
 }

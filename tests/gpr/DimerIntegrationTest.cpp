@@ -297,7 +297,8 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtMinimumIsNotASaddle)
     // The force is under tolerance at the first call; the index stencil
     // there measures no negative mode, so the stop is not a saddle.
 
-    EXPECT_EQ(dimer.getTotalForceCalls(), 1 + dimer.getForceStopCertificateCalls());
+    EXPECT_EQ(dimer.getTotalForceCalls(),
+              1 + dimer.getForceStopCertificateCalls());
     EXPECT_GT(dimer.getForceStopCertificateCalls(), 0);
     EXPECT_FALSE(dimer.getForceStopCertified());
     EXPECT_FALSE(dimer.getConverged());
@@ -352,7 +353,8 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtSaddleIsCertifiedByCurvature)
     EXPECT_TRUE(dimer.getConverged());
     EXPECT_TRUE(dimer.getForceStopCertified());
     EXPECT_GT(dimer.getForceStopCertificateCalls(), 0);
-    EXPECT_EQ(dimer.getTotalForceCalls(), 1 + dimer.getForceStopCertificateCalls());
+    EXPECT_EQ(dimer.getTotalForceCalls(),
+              1 + dimer.getForceStopCertificateCalls());
 }
 
 TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)

@@ -29,8 +29,7 @@ inline Eigen::Index fullDimension(
 {
     if (fluctuations.dimension <= 0 || fluctuations.codimension <= 0 ||
         fluctuations.dimension >
-            std::numeric_limits<Eigen::Index>::max() -
-                fluctuations.codimension)
+            std::numeric_limits<Eigen::Index>::max() - fluctuations.codimension)
         throw std::invalid_argument(
             "Resolved positive constrained-band dimensions required");
     return fluctuations.dimension + fluctuations.codimension;
@@ -39,8 +38,7 @@ inline Eigen::Index fullDimension(
 inline void validateShape(const ConstrainedQuantumBandBranch& branch)
 {
     fullDimension(branch.fluctuations);
-    if (!std::isfinite(branch.action) ||
-        branch.physicalCodimension < 0 ||
+    if (!std::isfinite(branch.action) || branch.physicalCodimension < 0 ||
         branch.integratedChartDimensions < 0 ||
         branch.physicalCodimension > branch.fluctuations.codimension ||
         branch.integratedChartDimensions !=
@@ -62,8 +60,7 @@ inline double affineQuantumBandLogCoarea(
 {
     const auto rows = constraintGradients.rows(),
                columns = constraintGradients.cols();
-    if (columns <= 0 || rows < columns ||
-        !constraintGradients.allFinite())
+    if (columns <= 0 || rows < columns || !constraintGradients.allFinite())
         throw std::invalid_argument(
             "Finite independent full-band constraint covectors required");
     Eigen::MatrixXd scaled(rows, columns);
@@ -85,8 +82,7 @@ inline double affineQuantumBandLogCoarea(
         factor.matrixL().toDenseMatrix().diagonal();
     const double tolerance =
         std::sqrt(128. * std::numeric_limits<double>::epsilon() * columns);
-    if (!diagonal.allFinite() ||
-        (diagonal.array() <= tolerance).any())
+    if (!diagonal.allFinite() || (diagonal.array() <= tolerance).any())
         throw std::invalid_argument(
             "Numerically resolved independent constraint covectors required");
     const double result = -logScale - diagonal.array().log().sum();
@@ -100,9 +96,12 @@ inline ConstrainedQuantumBandBranch constrainedQuantumBandBranch(
     Eigen::Index physicalCodimension, Eigen::Index integratedChartDimensions,
     double quadratureWeight, double logCoareaJacobian)
 {
-    ConstrainedQuantumBandBranch result{
-        action, fluctuations, physicalCodimension, integratedChartDimensions,
-        quadratureWeight, logCoareaJacobian};
+    ConstrainedQuantumBandBranch result{action,
+                                        fluctuations,
+                                        physicalCodimension,
+                                        integratedChartDimensions,
+                                        quadratureWeight,
+                                        logCoareaJacobian};
     constrained_quantum_band_detail::validateShape(result);
     return result;
 }
@@ -128,8 +127,8 @@ inline ConstrainedQuantumBandBranch affineConstrainedQuantumBandBranch(
     const Eigen::VectorXd& constraintGradient, double quadratureWeight = 1.)
 {
     const Eigen::MatrixXd columns = constraintGradient;
-    return affineConstrainedQuantumBandBranch(
-        action, fluctuations, columns, quadratureWeight);
+    return affineConstrainedQuantumBandBranch(action, fluctuations, columns,
+                                              quadratureWeight);
 }
 
 // The action and restricted kernel describe the same finite imaginary-time
@@ -137,8 +136,8 @@ inline ConstrainedQuantumBandBranch affineConstrainedQuantumBandBranch(
 // branch coverage and integrated chart coarea are caller-owned evidence.
 // This positive weight contains no unstable-mode continuation or rate factor.
 inline double logConstrainedQuantumBandWeight(
-    const std::vector<ConstrainedQuantumBandBranch>& branches,
-    double beta, double hbar)
+    const std::vector<ConstrainedQuantumBandBranch>& branches, double beta,
+    double hbar)
 {
     if (branches.empty() || !(beta > 0.) || !std::isfinite(beta) ||
         !(hbar > 0.) || !std::isfinite(hbar))
@@ -149,9 +148,8 @@ inline double logConstrainedQuantumBandWeight(
     if (!(period > 0.) || !std::isfinite(period))
         throw std::invalid_argument(
             "Resolved finite imaginary-time period required");
-    const auto dimension =
-        constrained_quantum_band_detail::fullDimension(
-            branches.front().fluctuations);
+    const auto dimension = constrained_quantum_band_detail::fullDimension(
+        branches.front().fluctuations);
     const auto physical = branches.front().physicalCodimension;
     std::vector<double> logarithms;
     logarithms.reserve(branches.size());
@@ -184,8 +182,7 @@ inline double logConstrainedQuantumBandWeight(
     long double sum = 0.;
     for (const double value: logarithms)
         sum += std::exp(static_cast<long double>(value) - maximum);
-    const double result =
-        maximum + static_cast<double>(std::log(sum));
+    const double result = maximum + static_cast<double>(std::log(sum));
     if (!std::isfinite(result))
         throw std::overflow_error(
             "Unrepresentable positive constrained-band sum");

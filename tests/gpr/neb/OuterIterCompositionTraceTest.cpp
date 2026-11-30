@@ -521,8 +521,7 @@ TEST(UncertaintyAwareBand, RepeatedRunsAreDeterministic)
 TEST(OuterIterCompositionTraceGolden, FinalForceUsesTheMeasuredBand)
 {
     const std::vector<double> rest_length_scale = {0.5, 1.0, 1.5, 1.0};
-    auto result =
-        runHarmonicOie(false, /*bent_band=*/false, rest_length_scale);
+    auto result = runHarmonicOie(false, /*bent_band=*/false, rest_length_scale);
     ASSERT_NE(result.path, nullptr);
     ASSERT_FALSE(result.composition_trace.empty());
     auto& path = *result.path;

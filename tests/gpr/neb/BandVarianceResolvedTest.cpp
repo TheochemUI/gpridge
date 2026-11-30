@@ -188,8 +188,11 @@ TEST(BandVarianceResolved, TheCutIsAQuantileOfACalibratedPosterior)
 TEST(BandVarianceResolved, RefusedOrOffBandDriftIsNotRewound)
 {
     using gpr::neb::detail::keptDriftOutsidePosterior;
-    EXPECT_TRUE(keptDriftOutsidePosterior(true, true, 6.49795, 25.7976, 24, 0.0));
-    EXPECT_FALSE(keptDriftOutsidePosterior(false, true, 6.49795, 25.7976, 24, 0.0));
-    EXPECT_FALSE(keptDriftOutsidePosterior(true, false, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_TRUE(
+        keptDriftOutsidePosterior(true, true, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_FALSE(
+        keptDriftOutsidePosterior(false, true, 6.49795, 25.7976, 24, 0.0));
+    EXPECT_FALSE(
+        keptDriftOutsidePosterior(true, false, 6.49795, 25.7976, 24, 0.0));
     EXPECT_FALSE(keptDriftOutsidePosterior(true, true, 0.1, 0.04, 6, 0.0));
 }

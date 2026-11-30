@@ -20,12 +20,14 @@ from numpy.typing import NDArray
 
 class DistanceMetricType(Enum):
     """Distance metric for early stopping checks."""
+
     MAX_1D_LOG = 0
     RMSD = 1
     EMD = 2
 
 class FrozenAndMovingAtoms(IntEnum):
     """Atom mobility flags for is_frozen arrays."""
+
     MOVING_ATOM = 0
     FROZEN_ATOM = 1
 
@@ -34,6 +36,7 @@ class DebugLevels(IntEnum):
 
     DEBUG_L0: silent, DEBUG_L2: per outer loop, DEBUG_L3: per inner loop.
     """
+
     DEBUG_L0 = 0
     DEBUG_L1 = 1
     DEBUG_L2 = 2
@@ -41,6 +44,7 @@ class DebugLevels(IntEnum):
 
 class OptimizationAlgorithms(IntEnum):
     """Hyperparameter optimization algorithms."""
+
     SCG_opt = 0
     INLA_opt = 1
 
@@ -48,6 +52,7 @@ class UncertaintyMode(IntEnum):
     """Posterior estimator that GaussianProcessRegression dispatches
     calculate_potential / calculate_variance through.
     """
+
     MAP = 0
     LAPLACE = 2
     LAPLACE_SLICE = 5
@@ -57,29 +62,34 @@ class UncertaintyMode(IntEnum):
 
 class HyperparameterOptimizationMode(IntEnum):
     """Hyperparameter optimiser the GP runs to fit theta."""
+
     SCG = 0
     INLA = 1
     MAP_LBFGS = 2
 
 class HyperparameterObjectiveMode(IntEnum):
     """Hyperparameter objective used to score theta."""
+
     NLML = 0
     LOO = 1
     LOCAL_LOO = 2
 
 class GPModelProfile(IntEnum):
     """Coherent GP model family (prior, objective, solver contract)."""
+
     CHEMGP = 0
     GPRD_ZBL = 1
     EXTENDED = 2
 
 class LinalgMode(IntEnum):
     """Distributed factorization (gprn --linalg-mode)."""
+
     REPRODUCIBLE = 0
     LIBRARY = 1
 
 class NEBMode(IntEnum):
     """NEB execution branch in gpr::neb::gpNEB."""
+
     Standard = 0
     AIE = 1
     OIE = 2
@@ -95,12 +105,14 @@ class VibrationalStencil(IntEnum):
 
 class ConvergenceNorm(IntEnum):
     """Norm of the band force that the convergence test reads."""
+
     L2 = 0
     LINF = 1
     MAX_FORCE_ON_ATOM = 2
 
 class AcquisitionType(IntEnum):
     """OIE worst-image acquisition strategy."""
+
     MaxForce = 1
     MaxVariance = 0
     UCB = 2
@@ -115,6 +127,7 @@ class BQMeasure(IntEnum):
     """Integration measure. A uniform box is the Lebesgue integral divided by the
     volume.
     """
+
     LebesgueBox: int
     UniformBox: int
     Gaussian: int
@@ -124,6 +137,7 @@ class BQBasis(IntEnum):
     and of gpr_bq_set_basis(bq, -1), keeps the historical switch
     `use_prior_mean`: the constant basis when it is set, no basis otherwise.
     """
+
     FollowConfig = -1
     None_: int
     Constant: int
@@ -131,6 +145,7 @@ class BQBasis(IntEnum):
 
 class BQKernel(IntEnum):
     """Kernel family for scalar GP Bayesian quadrature (ABI 1.17)."""
+
     SE = 0
     Matern32Product = 1
     Matern52Product = 2
@@ -139,6 +154,7 @@ class BQKernel(IntEnum):
 
 class BQHyperMode(IntEnum):
     """Hyperparameter treatment for Bayesian quadrature (ABI 1.17)."""
+
     Fixed = 0
     ML = 1
     MAP = 2
@@ -147,6 +163,7 @@ class BQHyperMode(IntEnum):
 
 class BQConfig:
     """Scalar GP and Bayesian quadrature configuration (ABI 1.17)."""
+
     dimension: int
     kernel: BQKernel
     ard: int
@@ -174,6 +191,7 @@ class BQConfig:
 
 class BQIntegralReport:
     """Posterior decomposition for a Bayesian quadrature integral."""
+
     mean: float
     variance: float
     std_dev: float
@@ -193,6 +211,7 @@ class BQUncertainty:
     """Integral uncertainty split by source. `variance` is the historical report,
     including the leave-one-out factor.
     """
+
     mean: float
     variance: float
     gp_variance: float
@@ -218,22 +237,36 @@ class BayesianQuadrature:
     lengthscales: list[float]
     magn_sigma2: float
     extra_sigma2: float
-    def train(self, x: NDArray[np.float64], y: NDArray[np.float64],
-              noise_var: NDArray[np.float64]) -> None:
+    def train(
+        self,
+        x: NDArray[np.float64],
+        y: NDArray[np.float64],
+        noise_var: NDArray[np.float64],
+    ) -> None:
         """Train on n_obs points and infer the integration box from the training
         extrema.
         """
         ...
-    def train_bounded(self, x: NDArray[np.float64], y: NDArray[np.float64],
-                      noise_var: NDArray[np.float64], lower: NDArray[np.float64],
-                      upper: NDArray[np.float64]) -> None:
+    def train_bounded(
+        self,
+        x: NDArray[np.float64],
+        y: NDArray[np.float64],
+        noise_var: NDArray[np.float64],
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+    ) -> None:
         """Train and store an explicit integration box. Each lower[d] is finite
         and strictly below upper[d], and every training coordinate lies in the
         closed interval.
         """
         ...
-    def append(self, x: NDArray[np.float64], y: NDArray[np.float64],
-               noise_var: NDArray[np.float64], refit: bool = False) -> None:
+    def append(
+        self,
+        x: NDArray[np.float64],
+        y: NDArray[np.float64],
+        noise_var: NDArray[np.float64],
+        refit: bool = False,
+    ) -> None:
         """Append n_new observations to a trained model."""
         ...
     def fit_hyperparameters(self, mode: BQHyperMode) -> dict[str, Any]:
@@ -242,31 +275,55 @@ class BayesianQuadrature:
         fit report plus fitted length scales.
         """
         ...
-    def predict(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    def predict(
+        self, x: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Posterior mean and variance at n_queries points."""
         ...
-    def kernel_mean(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
-                    x: NDArray[np.float64]) -> NDArray[np.float64]:
+    def kernel_mean(
+        self,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        x: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
         """Kernel mean z_i = integral over the box [lower, upper] of k(x, X_i)
         dx at each row of x.
         """
         ...
-    def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float:
+    def kernel_double_integral(
+        self, lower: NDArray[np.float64], upper: NDArray[np.float64]
+    ) -> float:
         """Kernel double integral of k over the box (output unit squared times
         volume squared).
         """
         ...
-    def integrate(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> tuple[float, float]:
+    def integrate(
+        self, lower: NDArray[np.float64], upper: NDArray[np.float64]
+    ) -> tuple[float, float]:
         """Integral mean and variance over a box. Equivalent to
         gpr_bq_integrate_report_checked keeping only mean and variance.
         """
         ...
-    def integrate_measure(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> tuple[float, float, float]:
+    def integrate_measure(
+        self,
+        kind: BQMeasure,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        mean: NDArray[np.float64],
+        covariance: NDArray[np.float64],
+    ) -> tuple[float, float, float]:
         """Integrate against a Lebesgue box, the uniform probability on that box,
         or a Gaussian.
         """
         ...
-    def integrate_uncertainty(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> BQUncertainty:
+    def integrate_uncertainty(
+        self,
+        kind: BQMeasure,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        mean: NDArray[np.float64],
+        covariance: NDArray[np.float64],
+    ) -> BQUncertainty:
         """As gpr_bq_integrate_measure_checked, with the uncertainty split by
         source.
         """
@@ -283,29 +340,48 @@ class BayesianQuadrature:
         set).
         """
         ...
-    def integrate_report(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> BQIntegralReport:
+    def integrate_report(
+        self, lower: NDArray[np.float64], upper: NDArray[np.float64]
+    ) -> BQIntegralReport:
         """Integral over a box with the full decomposition of the variance."""
         ...
-    def integrate_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    def integrate_cumulative(
+        self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Joint posterior of the integrals over [lower, upper_limits[j]] for
         n_limits nested upper limits.
         """
         ...
-    def sample_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64],
-                          n_draws: int, seed: int = 0) -> NDArray[np.float64]:
+    def sample_cumulative(
+        self,
+        lower: NDArray[np.float64],
+        upper_limits: NDArray[np.float64],
+        n_draws: int,
+        seed: int = 0,
+    ) -> NDArray[np.float64]:
         """Draw n_draws joint samples of the cumulative integrals, deterministic
         in `seed`.
         """
         ...
-    def candidate_variance_reduction(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
-                                     candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None = None) -> NDArray[np.float64]:
+    def candidate_variance_reduction(
+        self,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        candidates: NDArray[np.float64],
+        noise_var: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
         """Variance reduction of the integral from one extra observation at each
         candidate.
         """
         ...
-    def select_batch_candidates(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
-                                candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None,
-                                batch_size: int) -> tuple[list[int], list[float]]:
+    def select_batch_candidates(
+        self,
+        lower: NDArray[np.float64],
+        upper: NDArray[np.float64],
+        candidates: NDArray[np.float64],
+        noise_var: NDArray[np.float64] | None,
+        batch_size: int,
+    ) -> tuple[list[int], list[float]]:
         """Greedily choose batch_size candidates, each conditioned on the ones
         chosen before it.
         """
@@ -316,7 +392,9 @@ class BayesianQuadrature:
         model.
         """
         ...
-    def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]:
+    def calibrate_loo_scores(
+        self, nominal_probability: float
+    ) -> tuple[float, list[float]]:
         """As gpr_bq_calibrate_loo_checked, and also write every standardized
         leave-one-out score.
         """
@@ -328,6 +406,7 @@ class FESConfig:
     `kernel` is the kernel family; only the squared exponential is supported.
     `ard` is 1 for one length scale per coordinate and 0 for one shared scale.
     """
+
     struct_size: int
     kernel: BQKernel
     ard: int
@@ -343,6 +422,7 @@ class FESRateConfig:
     `saddle_tolerance` stops the search when the scaled gradient of the
     posterior mean is at most that fraction of the signal standard deviation.
     """
+
     struct_size: int
     posterior_samples: int
     seed: int
@@ -362,6 +442,7 @@ class FESRateReport:
     posterior mean at the saddle, the ratio the search compares against
     `saddle_tolerance`.
     """
+
     struct_size: int
     barrier_mean: float
     barrier_std: float
@@ -377,8 +458,9 @@ class FESRateReport:
     samples_accepted: int
     saddle_gradient_norm: float
 
-def fes_noise_from_weights(weights: NDArray[np.float64], reference_variance: float,
-                           min_relative_weight: float) -> NDArray[np.float64]:
+def fes_noise_from_weights(
+    weights: NDArray[np.float64], reference_variance: float, min_relative_weight: float
+) -> NDArray[np.float64]:
     """Noise variances inversely proportional to relative sample weights.
 
     Each variance is reference_variance times max(w), divided by the larger
@@ -395,12 +477,20 @@ class FreeEnergySurrogate:
     of the scaled distance around the mean of the observed F. F must be a
     free energy, not a bias potential or an unreweighted biased histogram.
     """
-    def __init__(self, dimension: int, config: FESConfig = ..., *,
-                 sigma2: float | None = None, jitter_sigma2: float | None = None,
-                 magn_sigma2: float | None = None, max_iter: int | None = None,
-                 tol_func: float | None = None, tol_sol: float | None = None,
-                 report_level: int | None = None,
-                 grad_noise_var: NDArray[np.float64] | None = None) -> None: ...
+    def __init__(
+        self,
+        dimension: int,
+        config: FESConfig = ...,
+        *,
+        sigma2: float | None = None,
+        jitter_sigma2: float | None = None,
+        magn_sigma2: float | None = None,
+        max_iter: int | None = None,
+        tol_func: float | None = None,
+        tol_sol: float | None = None,
+        report_level: int | None = None,
+        grad_noise_var: NDArray[np.float64] | None = None,
+    ) -> None: ...
     @property
     def dimension(self) -> int:
         """Collective-variable dimension."""
@@ -409,11 +499,15 @@ class FreeEnergySurrogate:
     def n_observations(self) -> int:
         """Number of training points, or 0 before training."""
         ...
-    def train(self, s: NDArray[np.float64], F: NDArray[np.float64],
-              F_noise_var: NDArray[np.float64] | None = None,
-              grad_F: NDArray[np.float64] | None = None,
-              grad_noise_var: NDArray[np.float64] | None = None,
-              grad_present: NDArray[np.uint8] | None = None) -> None:
+    def train(
+        self,
+        s: NDArray[np.float64],
+        F: NDArray[np.float64],
+        F_noise_var: NDArray[np.float64] | None = None,
+        grad_F: NDArray[np.float64] | None = None,
+        grad_noise_var: NDArray[np.float64] | None = None,
+        grad_present: NDArray[np.uint8] | None = None,
+    ) -> None:
         """Replace the training data and fit the hyperparameters.
 
         ``s`` is one row per point and ``F`` the free energies.
@@ -423,17 +517,28 @@ class FreeEnergySurrogate:
         A failed train keeps the previous posterior.
         """
         ...
-    def predict(self, s: NDArray[np.float64], with_gradient: bool = False,
-                with_variance: bool = False) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None]:
+    def predict(
+        self,
+        s: NDArray[np.float64],
+        with_gradient: bool = False,
+        with_variance: bool = False,
+    ) -> tuple[
+        NDArray[np.float64], NDArray[np.float64] | None, NDArray[np.float64] | None
+    ]:
         """Posterior mean of F at each query.
 
         The gradient of the mean and the latent variance of F (no observation
         noise) are included when requested, and are None otherwise.
         """
         ...
-    def rate_path(self, path: NDArray[np.float64], reactant_index: int,
-                  product_index: int, diffusion: NDArray[np.float64],
-                  config: FESRateConfig) -> FESRateReport:
+    def rate_path(
+        self,
+        path: NDArray[np.float64],
+        reactant_index: int,
+        product_index: int,
+        diffusion: NDArray[np.float64],
+        config: FESRateConfig,
+    ) -> FESRateReport:
         """Overdamped Kramers-Langer rate from reactant_index to product_index.
 
         The saddle is the index-one stationary point of the posterior mean of
@@ -527,9 +632,7 @@ class NEBPath:
     def intermediate_positions(self) -> NDArray[np.float64]:
         """Matrix (n_intermediate, n_coords) of interior image positions."""
         ...
-    def set_from_observation(
-        self, obs: "Observation", start_image: int = 1
-    ) -> None:
+    def set_from_observation(self, obs: "Observation", start_image: int = 1) -> None:
         """Step: load energies/gradients from an Observation into images."""
         ...
     def set_spring_bounds(self, k_max: float, k_min: float) -> None:
@@ -687,21 +790,32 @@ class PriorBase:
 
 class PriorGaussian(PriorBase):
     """Gaussian prior: log p(x) = -0.5 * sum_j [log(2*pi*s2) + (x_j-mu)^2/s2]"""
+
     ...
+
 class PriorLogNormal(PriorBase):
     """Log-normal prior on exp(x)."""
+
     ...
+
 class PriorT(PriorBase):
     """Student's t prior with nu degrees of freedom."""
+
     ...
+
 class PriorSqrtt(PriorBase):
     """Prior on sqrt(exp(x)) with Student's t distribution."""
+
     ...
+
 class PriorUnif(PriorBase):
     """Uniform (uninformative) prior: log p(x) = 0."""
+
     ...
+
 class PriorLogUnif(PriorBase):
     """Log-uniform prior on exp(x)."""
+
     ...
 
 # ---------- Potential plumbing --------------------------------------
@@ -834,6 +948,7 @@ class RFFFeatureSelection:
 
 class ARDSearchResult:
     """Result of ARD grid search."""
+
     best_lengthscales: list[float]
     best_noise: float
     best_likelihood: float
@@ -877,6 +992,7 @@ class ARDGridSearch:
 
 class BMAPrediction:
     """Prediction result from Bayesian model averaging."""
+
     mean: NDArray[np.float64]
     variance: NDArray[np.float64]
     n_models: int
@@ -946,6 +1062,7 @@ class LengthUnit(IntEnum):
 
 class DerivativeStatus(Enum):
     """Outcome of a posterior-derivative call."""
+
     OK = 0
     INVALID_ARGUMENT = 1
     NOT_TRAINED = 2
@@ -985,17 +1102,20 @@ class DerivativeReport:
 
 class HtstMode(IntEnum):
     """How an HTST half obtains its Hessian."""
+
     REFINED = 0
     MEASURED = 1
     SURROGATE = 2
 
 class HtstKind(IntEnum):
     """Stationary point of a half (ABI 1.20)."""
+
     MINIMUM = 0
     SADDLE = 1
 
 class HtstStatus(IntEnum):
     """Outcome of a half (ABI 1.20)."""
+
     OK = 0
     NOT_CONVERGED = 1
     WRONG_INDEX = 2
@@ -1003,6 +1123,7 @@ class HtstStatus(IntEnum):
 
 class HtstSource(IntEnum):
     """Where a half's Hessian came from (ABI 1.20)."""
+
     REFINED = 0
     MEASURED = 1
     STENCIL = 2
@@ -1011,6 +1132,7 @@ class HtstSource(IntEnum):
 
 class HtstPoint(IntEnum):
     """Which stationary point of a search a half belongs to."""
+
     REACTANT = 0
     TRANSITION = 1
     PRODUCT = 2
@@ -1077,9 +1199,7 @@ class GaussianProcessRegression:
     def optimize(self, observations: Observation) -> None:
         """Optimize hyperparameters. Releases the GIL during computation."""
         ...
-    def train_marginal_likelihood(
-        self, observations: Observation
-    ) -> dict[str, Any]:
+    def train_marginal_likelihood(self, observations: Observation) -> dict[str, Any]:
         """Fit by prior-free Gaussian marginal likelihood and return the fit
         report plus fitted length scales.
         """
@@ -1332,9 +1452,7 @@ class GaussianProcessRegression:
         wall-clock limit, non-finite marginal likelihood, or unset.
         """
         ...
-    def predict_hessian(
-        self, positions: NDArray[np.float64]
-    ) -> NDArray[np.float64]:
+    def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
         """Symmetric posterior-mean Hessian (n_coords x n_coords) at positions. A
         prepared HS-SVD block that does not apply raises UnsupportedError and
         returns no matrix.
@@ -2016,12 +2134,14 @@ class HssvdBackend(IntEnum):
 
 class PeriodicBandInitial(IntEnum):
     """Initial path construction for periodic local bands."""
+
     Linear = 0
     Idpp = 1
     Sidpp = 2
 
 class LocalBandConfig:
     """Local-band configuration mirroring gpr_local_band_config_t."""
+
     fraction: float
     radius: float
     window: int
@@ -2057,6 +2177,7 @@ class LocalBandConfig:
 
 class PeriodicBandConfig:
     """Periodic local-band configuration mirroring gpr_periodic_band_config_t."""
+
     fmax: float
     spring_constant: float
     max_move: float
@@ -2109,6 +2230,7 @@ def neb_search_potential(
 ) -> GPNEBResult:
     """Run gpr_neb_search_potential through a PotentialWrapper."""
     ...
+
 def neb_search_gp_potential(
     potential: PotentialWrapper,
     atoms_config: AtomsConfiguration,
@@ -2121,6 +2243,7 @@ def neb_search_gp_potential(
 ) -> GPNEBResult:
     """Run gpr_neb_search_gp_potential through a PotentialWrapper."""
     ...
+
 def neb_search_local(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -2137,6 +2260,7 @@ def neb_search_local(
     LocalBandConfig. ``gp`` and ``init_data`` seed the search.
     """
     ...
+
 def neb_search_local_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -2150,6 +2274,7 @@ def neb_search_local_potential(
 ) -> GPNEBResult:
     """Run gpr_neb_search_local_potential through a PotentialWrapper."""
     ...
+
 def neb_search_periodic(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -2167,6 +2292,7 @@ def neb_search_periodic(
     the search.
     """
     ...
+
 def neb_search_periodic_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -2180,6 +2306,7 @@ def neb_search_periodic_potential(
 ) -> GPNEBResult:
     """Run gpr_neb_search_periodic_potential through a PotentialWrapper."""
     ...
+
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],

@@ -163,24 +163,32 @@ def build_sexpat_kernel_and_grads(Q, J, w):
     K_EG = (K_EE[:, :, None] * c * dQ_J2).transpose(0, 2, 1).reshape(N, N * D)
     K_GE = K_EG.T
     K_GG = (
-        K_EE[:, :, None, None] * c * (J1_J2 - c * outer_dQ)
-    ).transpose(2, 0, 3, 1).reshape(N * D, N * D)
+        (K_EE[:, :, None, None] * c * (J1_J2 - c * outer_dQ))
+        .transpose(2, 0, 3, 1)
+        .reshape(N * D, N * D)
+    )
     K = np.block([[K_EE, K_EG], [K_GE, K_GG]])
 
     dK0 = K.copy()
     dK1_EE = 2.0 * s * K_EE
     dK1_EG = (
-        (2.0 * s[:, :, None] - 2.0) * K_EE[:, :, None] * c * dQ_J2
-    ).transpose(0, 2, 1).reshape(N, N * D)
+        ((2.0 * s[:, :, None] - 2.0) * K_EE[:, :, None] * c * dQ_J2)
+        .transpose(0, 2, 1)
+        .reshape(N, N * D)
+    )
     dK1_GE = dK1_EG.T
     dK1_GG = (
-        K_EE[:, :, None, None]
-        * c
-        * (
-            (2.0 * s[:, :, None, None] - 2.0) * J1_J2
-            - (2.0 * s[:, :, None, None] - 4.0) * c * outer_dQ
+        (
+            K_EE[:, :, None, None]
+            * c
+            * (
+                (2.0 * s[:, :, None, None] - 2.0) * J1_J2
+                - (2.0 * s[:, :, None, None] - 4.0) * c * outer_dQ
+            )
         )
-    ).transpose(2, 0, 3, 1).reshape(N * D, N * D)
+        .transpose(2, 0, 3, 1)
+        .reshape(N * D, N * D)
+    )
     dK1 = np.block([[dK1_EE, dK1_EG], [dK1_GE, dK1_GG]])
     return K, dK0, dK1
 
@@ -388,8 +396,8 @@ def solve_lj_hssvd_eigenvalues():
         bond = x[3:6] - x[0:3]
         d2 = float(np.dot(bond, bond))
         inv2 = 1.0 / d2
-        inv6 = inv2 ** 3
-        inv12 = inv6 ** 2
+        inv6 = inv2**3
+        inv12 = inv6**2
         e = 4.0 * (inv12 - inv6)
         dedr_over_r = (-48.0 * inv12 + 24.0 * inv6) * inv2
         g = np.zeros(6, dtype=float)
@@ -530,7 +538,7 @@ def main():
         dtype=float,
     )
     E_2d = np.array(
-        [-x * x + 2.0 * y * y + 0.5 * (x ** 3 + y ** 3) for x, y in pts_2d],
+        [-x * x + 2.0 * y * y + 0.5 * (x**3 + y**3) for x, y in pts_2d],
         dtype=float,
     )
     G_2d = np.array(
@@ -550,7 +558,7 @@ def main():
     )
 
     pts_1d = np.array([[0.0], [0.02], [-0.02], [0.04], [0.4]], dtype=float)
-    E_1d = np.array([-x[0] ** 2 + 2.0 * x[0] ** 3 for x in pts_1d], dtype=float)
+    E_1d = np.array([-(x[0] ** 2) + 2.0 * x[0] ** 3 for x in pts_1d], dtype=float)
     G_1d = np.array([[-2.0 * x[0] + 6.0 * x[0] ** 2] for x in pts_1d], dtype=float)
     H_1d, w_1d, f_1d = solve_embedded_residual_gp(
         pts_1d,

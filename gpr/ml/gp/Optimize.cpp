@@ -4570,13 +4570,14 @@ bool GaussianProcessRegression::observationBandInfluence(
         } else {
 #endif
 #ifdef GPR_LINALG_SCALAPACK
-        const auto& signature = distributed_factor_signature_;
-        reuse_factor =
-            collective && signature.jitter == 0.0 &&
-            signature.configured_jitter == jitter_sigma2 &&
-            detail::sameSexpatGeometry(
-                signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
-                signature.far_field_radius, sexpat_cov_func->farFieldRadius());
+            const auto& signature = distributed_factor_signature_;
+            reuse_factor =
+                collective && signature.jitter == 0.0 &&
+                signature.configured_jitter == jitter_sigma2 &&
+                detail::sameSexpatGeometry(signature.kernel_configuration,
+                                           sexpat_cov_func->getConfInfo(),
+                                           signature.far_field_radius,
+                                           sexpat_cov_func->farFieldRadius());
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
@@ -4588,21 +4589,23 @@ bool GaussianProcessRegression::observationBandInfluence(
                 signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
                 signature.far_field_radius, sexpat_cov_func->farFieldRadius());
 #endif
-        reuse_factor =
-            reuse_factor && signature.valid &&
-            signature.nugget_coefficient == kernelNuggetCoefficient(order) &&
-            signature.theta == sexpat_cov_func->combineParameters() &&
-            signature.rows.rows() == order &&
-            signature.rows.cols() == ordered_rows.cols() &&
-            signature.rows == ordered_rows;
-        if (reuse_factor) {
-            const Eigen::VectorXd noise = permuteTrainingVector(
-                lik_gaussian->evaluateTrainingVariance(x));
-            const Eigen::VectorXd constant = permuteTrainingVector(
-                detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
             reuse_factor =
-                noise == signature.noise && constant == signature.constant;
-        }
+                reuse_factor && signature.valid &&
+                signature.nugget_coefficient ==
+                    kernelNuggetCoefficient(order) &&
+                signature.theta == sexpat_cov_func->combineParameters() &&
+                signature.rows.rows() == order &&
+                signature.rows.cols() == ordered_rows.cols() &&
+                signature.rows == ordered_rows;
+            if (reuse_factor) {
+                const Eigen::VectorXd noise = permuteTrainingVector(
+                    lik_gaussian->evaluateTrainingVariance(x));
+                const Eigen::VectorXd constant =
+                    permuteTrainingVector(detail::constantCovarianceUpdate(
+                        const_cov_fun.get(), x_ind));
+                reuse_factor =
+                    noise == signature.noise && constant == signature.constant;
+            }
 #ifdef GPR_LINALG_KOKKOS
         }
 #endif

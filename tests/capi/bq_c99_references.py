@@ -9,6 +9,7 @@ exponential kernel k(x, y) = s2 exp(-(x - y)^2 / (2 l^2)), Fixed
 hyperparameters, a diagonal of noise + s2 * jitter, and the integral over a box.
 Nothing here calls the library.
 """
+
 import mpmath as mp
 
 mp.mp.dps = 40
@@ -23,11 +24,15 @@ def kern(x, y, s2=S2, ls=LS):
 
 
 def kernel_mean(x, lo, hi, s2=S2, ls=LS):
-    return mp.quad(lambda t: kern(t, x, s2, ls), [lo, x, hi] if lo < x < hi else [lo, hi])
+    return mp.quad(
+        lambda t: kern(t, x, s2, ls), [lo, x, hi] if lo < x < hi else [lo, hi]
+    )
 
 
 def double_integral(lo1, hi1, lo2, hi2, s2=S2, ls=LS):
-    return mp.quad(lambda a: mp.quad(lambda b: kern(a, b, s2, ls), [lo2, hi2]), [lo1, hi1])
+    return mp.quad(
+        lambda a: mp.quad(lambda b: kern(a, b, s2, ls), [lo2, hi2]), [lo1, hi1]
+    )
 
 
 def gram(xs, noise, s2=S2, ls=LS):
@@ -66,7 +71,9 @@ class Posterior:
     def integral(self, lo, hi):
         z = self.z(lo, hi)
         mean = (z.T * self.alpha)[0]
-        var = double_integral(lo, hi, lo, hi, self.s2, self.ls) - (z.T * self.inv * z)[0]
+        var = (
+            double_integral(lo, hi, lo, hi, self.s2, self.ls) - (z.T * self.inv * z)[0]
+        )
         return mean, var
 
     def cumulative(self, lo, limits):
@@ -75,14 +82,18 @@ class Posterior:
         cov = mp.matrix(len(limits), len(limits))
         for i, ui in enumerate(limits):
             for j, uj in enumerate(limits):
-                cov[i, j] = double_integral(lo, ui, lo, uj, self.s2, self.ls) - (
-                    zs[i].T * self.inv * zs[j]
-                )[0]
+                cov[i, j] = (
+                    double_integral(lo, ui, lo, uj, self.s2, self.ls)
+                    - (zs[i].T * self.inv * zs[j])[0]
+                )
         return means, cov
 
     def reduction(self, lo, hi, xc, noise_c):
         kc = vec([kern(xc, x, self.s2, self.ls) for x in self.xs])
-        cov_ic = kernel_mean(xc, lo, hi, self.s2, self.ls) - (self.z(lo, hi).T * self.inv * kc)[0]
+        cov_ic = (
+            kernel_mean(xc, lo, hi, self.s2, self.ls)
+            - (self.z(lo, hi).T * self.inv * kc)[0]
+        )
         var_c = kern(xc, xc, self.s2, self.ls) - (kc.T * self.inv * kc)[0]
         return cov_ic**2 / (var_c + noise_c + self.s2 * JITTER)
 
@@ -103,7 +114,8 @@ class Posterior:
             "mean": sum(z) / n,
             "rms": rms,
             "coverage": mp.mpf(sum(1 for s in z if abs(s) <= quantile)) / n,
-            "calibrated_coverage": mp.mpf(sum(1 for s in z if abs(s) / rms <= quantile)) / n,
+            "calibrated_coverage": mp.mpf(sum(1 for s in z if abs(s) / rms <= quantile))
+            / n,
             "lpd": sum(lpd) / n,
         }
 
@@ -120,7 +132,12 @@ def fmt(value):
 
 def main():
     one = Posterior([mp.mpf("0.3")], [mp.mpf("1.5")], [mp.mpf(0)])
-    print("single kernel_mean", fmt(one.z(0, 1)[0]), "double", fmt(double_integral(0, 1, 0, 1)))
+    print(
+        "single kernel_mean",
+        fmt(one.z(0, 1)[0]),
+        "double",
+        fmt(double_integral(0, 1, 0, 1)),
+    )
     print("single integral", [fmt(v) for v in one.integral(0, 1)])
 
     xs = [mp.mpf(v) for v in ("0", "0.25", "0.5", "0.75", "1")]
@@ -169,33 +186,64 @@ def main():
     weights = five.inv * z
     aleatoric = sum(weights[i] ** 2 * noise[i] for i in range(5))
     print("aleatoric", fmt(aleatoric), "epistemic", fmt(var - aleatoric))
-    print("explained", fmt((z.T * five.inv * z)[0]), "prior", fmt(double_integral(0, 1, 0, 1)))
+    print(
+        "explained",
+        fmt((z.T * five.inv * z)[0]),
+        "prior",
+        fmt(double_integral(0, 1, 0, 1)),
+    )
 
     queries = [mp.mpf(v) for v in ("0.3", "0.9", "1.4")]
     print("kernel mean [0,1]", [fmt(kernel_mean(q, 0, 1)) for q in queries])
-    print("double integral [0.2,0.7]", fmt(double_integral(mp.mpf("0.2"), mp.mpf("0.7"), mp.mpf("0.2"), mp.mpf("0.7"))))
+    print(
+        "double integral [0.2,0.7]",
+        fmt(
+            double_integral(mp.mpf("0.2"), mp.mpf("0.7"), mp.mpf("0.2"), mp.mpf("0.7"))
+        ),
+    )
 
     variants = {
         "ls0.3": dict(s2=S2, ls=mp.mpf("0.3"), extra=0),
         "ls0.3 s2=3": dict(s2=mp.mpf(3), ls=mp.mpf("0.3"), extra=0),
-        "ls0.3 s2=3 extra=0.01": dict(s2=mp.mpf(3), ls=mp.mpf("0.3"), extra=mp.mpf("0.01")),
+        "ls0.3 s2=3 extra=0.01": dict(
+            s2=mp.mpf(3), ls=mp.mpf("0.3"), extra=mp.mpf("0.01")
+        ),
     }
     for name, kw in variants.items():
         post = Posterior(xs, ys, [n + kw["extra"] for n in noise], kw["s2"], kw["ls"])
-        print(name, "integral", [fmt(v) for v in post.integral(0, 1)],
-              "predict0.6", [fmt(v) for v in post.predict(mp.mpf("0.6"))])
+        print(
+            name,
+            "integral",
+            [fmt(v) for v in post.integral(0, 1)],
+            "predict0.6",
+            [fmt(v) for v in post.predict(mp.mpf("0.6"))],
+        )
 
-    reset = Posterior([mp.mpf("0.3")], [mp.mpf("1.5")], [mp.mpf(0)], mp.mpf(3), mp.mpf("0.4"))
-    print("reset single predict0.8", [fmt(v) for v in reset.predict(mp.mpf("0.8"))],
-          "integral", [fmt(v) for v in reset.integral(0, 1)])
+    reset = Posterior(
+        [mp.mpf("0.3")], [mp.mpf("1.5")], [mp.mpf(0)], mp.mpf(3), mp.mpf("0.4")
+    )
+    print(
+        "reset single predict0.8",
+        [fmt(v) for v in reset.predict(mp.mpf("0.8"))],
+        "integral",
+        [fmt(v) for v in reset.integral(0, 1)],
+    )
 
     def objective_at(ls):
         return Posterior(xs, ys, noise, S2, ls).objective()[0]
 
     best = mp.findroot(lambda t: mp.diff(objective_at, t), mp.mpf("1.3581564542652065"))
     _, logdet, quad = Posterior(xs, ys, noise, S2, best).objective()
-    print("ML optimum ls", fmt(best), "objective", fmt(objective_at(best)),
-          "logdet", fmt(logdet), "quad", fmt(quad))
+    print(
+        "ML optimum ls",
+        fmt(best),
+        "objective",
+        fmt(objective_at(best)),
+        "logdet",
+        fmt(logdet),
+        "quad",
+        fmt(quad),
+    )
 
 
 if __name__ == "__main__":

@@ -63,9 +63,9 @@ def test_energy_allowance_crossover_is_independent_of_the_curvature():
     half = sp.Rational(1, 2)
     cubic_error = sp.simplify(half * k * d**2 + c * d**3 / 6 - half * k * d**2)
     assert sp.simplify(cubic_error - c * d**3 / 6) == 0
-    assert sp.simplify(
-        (c * d**3 / 6 - tol * d) - (c * d / 6) * (d**2 - 6 * tol / c)
-    ) == 0
+    assert (
+        sp.simplify((c * d**3 / 6 - tol * d) - (c * d / 6) * (d**2 - 6 * tol / c)) == 0
+    )
     crossover = sp.sqrt(6 * tol / c)
     assert sp.simplify(c * crossover**3 / 6 - tol * crossover) == 0
     quartic_error = sp.simplify(half * k * d**2 + q * d**4 / 24 - half * k * d**2)

@@ -524,10 +524,12 @@ TEST(GprnLennardJones, RepeatedSearchWritesTheSameBand)
     const std::string argv =
         "--gp-model-profile chemgp --max-iterations 60 "
         "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1";
-    const auto first = runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
-                               conText(product, "39.948", "Ar"), argv);
-    const auto second = runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
-                                conText(product, "39.948", "Ar"), argv);
+    const auto first =
+        runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
+                conText(product, "39.948", "Ar"), argv);
+    const auto second =
+        runGprn("pentamer-repeat", conText(reactant, "39.948", "Ar"),
+                conText(product, "39.948", "Ar"), argv);
     ASSERT_EQ(first.status, 0) << first.output;
     ASSERT_EQ(second.status, 0) << second.output;
     ASSERT_FALSE(first.band_bytes.empty()) << first.output;
