@@ -112,9 +112,9 @@ If the file is missing, generation stops and names the dependency. It does
 not hash a system library of the same name, and it does not leave the hash
 out. A library Meson resolved as an external system library may be hashed
 from the system path. =gpridge:artifact-origin= is =in-tree= or =system=.
-SPDX 2.3 =fileName= values are relative paths. The SPDX 3
-=createdBy= IRI is the =SoftwareAgent= element =https://gpridge.org/tool/gpridge-sbom=
-in the same document.
+SPDX 2.3 =fileName= values are relative paths. In SPDX 3, =createdBy=
+identifies the =SoftwareAgent= for the =gpridge-sbom= generator within
+the same document.
 
 A system library is found the way GNU ld finds it. Every =-L= directory is
 searched first, then the directories the compiler that links reports with

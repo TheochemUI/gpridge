@@ -212,7 +212,7 @@ oracle evaluations or a complete dimer or NEB search.
 
 ** A100 measurement
 
-The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/kokkos-resident-a100-f6764d464][retained A100 data and reduction]] contain 1065 raw rows from 15 workloads,
+The retained A100 data and reduction contain 1065 raw rows from 15 workloads,
 including all factor-upload and query-transfer counts. The run uses one
 A100 PCIe 40 GB, CUDA 12.2.0, GCC 12.3.0, Kokkos and Kokkos Kernels 5.2.2.
 The CPU reference uses one Eigen thread on a Xeon Platinum 8358 with AVX2

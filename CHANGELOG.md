@@ -974,7 +974,7 @@ classic Cartesian joint [E,F] GP-OIE stack.
   derivative builds when a rank owns the entire observation set; bit-identical.
 
 
-## [0.2.0](https://github.com/TheochemUI/gpridge/tree/v0.2.0) - 2026-03-17
+## [0.2.0] - 2026-03-17
 
 ### Removed
 
