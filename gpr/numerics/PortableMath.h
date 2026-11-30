@@ -10,6 +10,8 @@ namespace gpr::numerics {
 double exp(double x) noexcept;
 double log(double x) noexcept;
 double lgamma(double x) noexcept;
+double erf(double x) noexcept;
+double erfc(double x) noexcept;
 }  // namespace gpr::numerics
 
 #endif

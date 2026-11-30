@@ -22,6 +22,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "gpr/numerics/PortableMath.h"
+
 namespace gpr {
 namespace bo {
 
@@ -227,7 +229,7 @@ inline double stableErfDifference(double lower, double upper,
                                   double interval_width)
 {
     if (lower <= 0.0 && upper >= 0.0) {
-        return std::erf(upper) + std::erf(-lower);
+        return numerics::erf(upper) + numerics::erf(-lower);
     }
     const double near = lower > 0.0 ? lower : -upper;
     const double width = interval_width;
@@ -259,7 +261,7 @@ inline double stableErfDifference(double lower, double upper,
         return static_cast<double>(2.0L / std::sqrt(std::acos(-1.0L)) *
                                    std::exp(-midpoint * midpoint) * integral);
     }
-    return std::erfc(near) - std::erfc(far);
+    return numerics::erfc(near) - numerics::erfc(far);
 }
 
 inline double matern32Primitive(double value)
@@ -374,7 +376,7 @@ inline double kernelDoubleIntegral1D(const SquaredExponential& radial,
                                                        squared / 17280.0))));
     } else {
         unit = 2.0 * (scaled_width * std::sqrt(std::acos(-1.0) / 2.0) *
-                          std::erf(scaled_width / std::sqrt(2.0)) +
+                          numerics::erf(scaled_width / std::sqrt(2.0)) +
                       std::expm1(-0.5 * scaled_width * scaled_width));
     }
     return radial.variance() * lengthscale * lengthscale * unit;

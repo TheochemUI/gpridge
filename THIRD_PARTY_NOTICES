@@ -23,6 +23,14 @@ Copyright: Copyright (c) 2019-2024, Daniil Goncharov
 License: MIT.  The complete license text is in
 thirdparty/LICENSE.magic_enum.
 
+fdlibm error-function coefficients
+----------------------------------
+
+File: thirdparty/fdlibm_erf_coefficients.h
+Source: https://netlib.org/fdlibm/s_erf.c
+Copyright: Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+License: SunPro. The file retains the upstream notice and permission grant.
+
 Atkinson Hyperlegible
 ---------------------
 
