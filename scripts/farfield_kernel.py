@@ -131,8 +131,8 @@ def main():
         print(
             f"R={radius:.1f} dipole_bound={dipole_relative_bound(delta_ends, radius):.3e}"
         )
-        for label, k, l in (("2-3", 2, 3), ("0-6", 0, 6)):
-            x, y = images[k], images[l]
+        for label, left, right in (("2-3", 2, 3), ("0-6", 0, 6)):
+            x, y = images[left], images[right]
             exact = 0.0
             split = 0.0
             far_exact = 0.0

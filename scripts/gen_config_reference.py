@@ -545,7 +545,7 @@ def generate() -> tuple[str, int, Problems]:
     keys = one_row_per_key(calls)
     check_allow_lists(keys, parse_allow_lists(loader_text), problems)
     rows = build_rows(keys, structs, loader_text, ov, problems)
-    return render(rows) + "\n", len(keys), problems
+    return render(rows), len(keys), problems
 
 
 def main() -> int:

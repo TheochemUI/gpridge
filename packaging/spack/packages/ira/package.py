@@ -4,7 +4,7 @@
 
 from spack_repo.builtin.build_systems.meson import MesonPackage
 
-from spack.package import *
+from spack.package import depends_on, maintainers, version
 
 
 class Ira(MesonPackage):

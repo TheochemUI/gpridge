@@ -68,7 +68,6 @@ def derive_chart_pullback() -> None:
     # Chain rule at fixed Jacobians. delta changes with x by J_L and with y
     # by -J_R, so dq/dx = 2 a d_L and dq/dy = -2 a d_R. The mixed derivative
     # of q is -2 a t because d(d_L)/dy = -t.
-    ee = rho(q)
     ge = sp.diff(rho(q), q) * (2 * a * dL)
     eg = sp.diff(rho(q), q) * (-2 * a * dR)
     gg = sp.diff(rho(q), q, 2) * (2 * a * dL) * (-2 * a * dR) + sp.diff(rho(q), q) * (
@@ -143,14 +142,14 @@ def derive_se_log_length_hessian() -> None:
 
 
 def derive_matern52_chart() -> None:
-    v, l = sp.symbols("v l", positive=True)
+    v, length = sp.symbols("v l", positive=True)
     zL = sp.Matrix(sp.symbols("p q"))
     zR = sp.Matrix(sp.symbols("r s"))
     delta = zL - zR
     radius = sp.sqrt(delta.dot(delta))
-    u = s5 * radius / l
+    u = s5 * radius / length
     k = v * (1 + u + u**2 / 3) * sp.exp(-u)
-    rho = s5 / l
+    rho = s5 / length
     phi = v * (rho**2 / 3) * (1 + u) * sp.exp(-u)
     outer = v * (rho**4 / 3) * sp.exp(-u)
     # Identity chart: d_L,i = delta_i and t_ij = delta_ij.
@@ -289,7 +288,6 @@ def derive_inverse_distance() -> None:
     dq = 2 * s * delta * dux
     d2q = 2 * s * (dux**2 + delta * d2u)
     same = sp.simplify(k * dq**2 - k * d2q)
-    direct = sp.diff(kk, x, 2)
     # Compare structures by substituting functions of x.
     ux_poly = sp.Function("ux")
     kk2 = m * sp.exp(-s * (ux_poly(x) - uy) ** 2)
@@ -320,7 +318,6 @@ def derive_additive_pair_weights() -> None:
     assert sp.simplify(sp.diff(k, delta) + s * delta * k) == 0
     # left coefficient of du_p is dk/du_p = dk/ddelta.
     assert sp.simplify(sp.diff(k, delta) - (-s * delta * k)) == 0
-    product = sp.diff(k, delta, 2) * -1  # d2k / du_p du_q = -d2k/ddelta^2
     # k depends on delta = u_p - u_q, so d2k/du_p du_q = -d2k/ddelta^2.
     assert sp.simplify(-sp.diff(k, delta, 2) - s * k * (1 - s * delta**2)) == 0
     # Log-length: s = exp(-2 v), dk/dv = k s delta^2.

@@ -131,8 +131,6 @@ ORG_SOURCES = [
     "docs/verification/*.org",
 ]
 MD_SOURCES = [
-    "README.md",
-    "AGENTS.md",
     "docs/*.md",
     "docs/design/*.md",
     "docs/dev/*.md",
@@ -462,9 +460,7 @@ def cpp_example_calls_rgpot(body: str) -> bool:
     evaluates through rgpot's builtin model, so the example links librgpot
     itself.
     """
-    return (
-        "muller_brown_energy_gradient" in body or "rgpot_builtin_model_" in body
-    )
+    return "muller_brown_energy_gradient" in body or "rgpot_builtin_model_" in body
 
 
 def compiler(name: str, fallback: str) -> str:
@@ -1196,6 +1192,9 @@ def source_pages() -> list[Path]:
     """Every page the runner reads: org pages, other org files with code and
     the Markdown pages."""
     pages = set(DOCS.rglob("*.org"))
+    pages.update(
+        path for path in ROOT.glob("*.md") if excluded_reason(shown(path)) is None
+    )
     for pattern in ORG_SOURCES + MD_SOURCES:
         pages.update(ROOT.glob(pattern))
     return sorted(p for p in pages if p.is_file())

@@ -162,7 +162,6 @@ def struct_members(text: str, header: str) -> dict[str, list[dict]]:
     members: dict[str, list[dict]] = {}
     stmt: list[str] = []
     depth = 0
-    cond_at_start: str | None = None
     lines = body_clean.split("\n")
     for ln, line in enumerate(lines):
         if re.match(r"\s*#", line):

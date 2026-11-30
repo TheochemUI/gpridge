@@ -3,9 +3,13 @@ repos:
   rev: v5.0.0
   hooks:
   - id: trailing-whitespace
-    exclude: ^(subprojects|bench_data|thirdparty|scripts/patches|tests/fuzz/corpus)/
+    # Keep patch context and the bytes of vendored or checksummed inputs.
+    exclude: >-
+      (^(subprojects|bench_data|thirdparty|scripts/patches|tests/fuzz/corpus|paper/jcim/records/periodic/inputs|tests/integration/sbom-schemas)/|^paper/jcim/fonts/OFL\.txt$|\.patch$)
   - id: end-of-file-fixer
-    exclude: ^(subprojects|bench_data|thirdparty|scripts/patches|tests/fuzz/corpus)/
+    # Keep patch context and the bytes of vendored or checksummed inputs.
+    exclude: >-
+      (^(subprojects|bench_data|thirdparty|scripts/patches|tests/fuzz/corpus|paper/jcim/records/periodic/inputs|tests/integration/sbom-schemas)/|^paper/jcim/fonts/OFL\.txt$|\.patch$)
   - id: check-yaml
   - id: check-added-large-files
 - repo: https://github.com/pre-commit/mirrors-clang-format

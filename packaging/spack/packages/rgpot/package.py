@@ -4,7 +4,14 @@
 
 from spack_repo.builtin.build_systems.meson import MesonPackage
 
-from spack.package import *
+from spack.package import (
+    depends_on,
+    join_path,
+    maintainers,
+    patch,
+    variant,
+    version,
+)
 
 
 class Rgpot(MesonPackage):

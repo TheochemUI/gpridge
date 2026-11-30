@@ -198,12 +198,14 @@ def interface_blocks(text: str, names: list[str]):
         )
         if m:
             body = [
-                l.rstrip()
-                for l in m.group(0).splitlines()
-                if not l.strip().lower().startswith("import")
+                line.rstrip()
+                for line in m.group(0).splitlines()
+                if not line.strip().lower().startswith("import")
             ]
-            indent = min(len(l) - len(l.lstrip()) for l in body if l.strip())
-            out.append((name, "\n".join(l[indent:] for l in body)))
+            indent = min(
+                len(line) - len(line.lstrip()) for line in body if line.strip()
+            )
+            out.append((name, "\n".join(line[indent:] for line in body)))
     return out
 
 

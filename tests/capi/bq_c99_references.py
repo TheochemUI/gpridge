@@ -121,7 +121,7 @@ class Posterior:
 
     def objective(self):
         n = len(self.xs)
-        sign, logdet = 1, mp.log(mp.det(self.k))
+        logdet = mp.log(mp.det(self.k))
         quad = (vec(self.ys).T * self.alpha)[0]
         return (n * mp.log(2 * mp.pi) + logdet + quad) / 2, logdet, quad
 
