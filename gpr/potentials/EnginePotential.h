@@ -93,6 +93,7 @@ public:
     ///     libtorch_cuda runtime next to the libtorch_cpu the engine brought
     ///     in before the engine is created. A torch engine links libtorch_cpu
     ///     only, and the CUDA hooks register when libtorch_cuda is loaded.
+    /// @param oracle_threads Evaluation thread count; at least one.
     static std::unique_ptr<EnginePotential> open(
         const std::string& library, const std::vector<unsigned char>& config,
         std::string& err, bool torch_cuda = false, int oracle_threads = 1);

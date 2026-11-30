@@ -1724,6 +1724,7 @@ void gpr_bq_destroy(gpr_bq_t bq);
  * @brief Replace the configuration and drop every observation and any stored
  * integration box.
  * @param config Copied; NULL selects gpr_bq_config_defaults().
+ * @param bq Bayesian quadrature handle.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for an
  *         invalid configuration or GPR_ERR_UNSUPPORTED for an unsupported
  *         configuration (std::domain_error); either leaves the handle
@@ -1751,6 +1752,11 @@ int gpr_bq_n_lengthscales(gpr_bq_t bq);
  * @param noise_var  n_obs non-negative observation variances, or NULL with
  *                   noise_var_len 0 for zero noise.
  * @param n_dims     Must equal gpr_bq_dimension().
+ * @param bq Bayesian quadrature handle.
+ * @param X_len Length of `X` in elements.
+ * @param y_len Length of `y` in elements.
+ * @param noise_var_len Length of `noise_var` in elements.
+ * @param n_obs Number of training observations.
  * @return GPR_SUCCESS; GPR_ERR_INVALID_ARG for a short buffer, a non-finite
  *         value, a negative variance or a dimension mismatch;
  *         GPR_ERR_CHOLESKY when the covariance cannot be factored;
@@ -1768,6 +1774,17 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
  * as gpr_bq_train_checked does. The box is kept for later refits and for
  * appended rows.
  * @param lower,upper n_dims values each (lower_len, upper_len doubles).
+ * @param bq Bayesian quadrature handle.
+ * @param X Row-major training coordinates, one row per observation.
+ * @param X_len Length of `X` in elements.
+ * @param y Values at the training coordinates.
+ * @param y_len Length of `y` in elements.
+ * @param noise_var Observation variances, or NULL with length zero for zero noise.
+ * @param noise_var_len Length of `noise_var` in elements.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper_len Length of `upper` in elements.
+ * @param n_obs Number of training observations.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return As gpr_bq_train_checked. A short buffer, a non-finite value, or a
  *         point outside the box returns GPR_ERR_INVALID_ARG and leaves the
  *         model unchanged. A null handle returns GPR_ERR_NULL_HANDLE.
@@ -1784,6 +1801,15 @@ int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
  * @param refit Nonzero re-infers the hyperparameters with the configured
  *              treatment; zero keeps the current length scales and signal
  *              variance.
+ * @param bq Bayesian quadrature handle.
+ * @param X_new Row-major coordinates of the observations to append.
+ * @param X_len Length of `X_new` in elements.
+ * @param y_new Values at the coordinates to append.
+ * @param y_len Length of `y_new` in elements.
+ * @param noise_var_new New observation variances, or NULL with length zero for zero noise.
+ * @param noise_var_len Length of `noise_var_new` in elements.
+ * @param n_new Number of observations to append.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return As gpr_bq_train_checked, plus GPR_ERR_NOT_TRAINED before a train.
  *         A stored box rejects a row outside it with GPR_ERR_INVALID_ARG.
  */
@@ -1799,6 +1825,9 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
  *                          gpr_bq_fit_report_t, including failed_trials.
  * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
  *                          (lengthscales_len doubles). NULL needs length 0.
+ * @param bq Bayesian quadrature handle.
+ * @param mode Hyperparameter treatment to use for the fit.
+ * @param lengthscales_len Length of `lengthscales_out` in elements.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for an invalid treatment or output buffer;
  *         GPR_ERR_OPTIMIZER when the fit does not produce a finite posterior
@@ -1816,6 +1845,8 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
  * @brief Copy the current length scales out.
  * @param out gpr_bq_n_lengthscales() doubles (out_len doubles). Before a
  *            train these are the configured values.
+ * @param bq Bayesian quadrature handle.
+ * @param out_len Length of `out` in elements.
  */
 int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len);
 
@@ -1825,6 +1856,8 @@ int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len);
  * configured hyperparameter treatment stay unchanged.
  * @param values gpr_bq_n_lengthscales() positive finite doubles
  *               (values_len doubles).
+ * @param bq Bayesian quadrature handle.
+ * @param values_len Length of `values` in elements.
  * @return GPR_SUCCESS; GPR_ERR_INVALID_ARG for a wrong count or a value
  *         that is not positive and finite; another negative status when
  *         the rebuild fails. A failed call leaves the model unchanged.
@@ -1865,6 +1898,12 @@ int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value);
  * @param mean_out  n_queries doubles (mean_len).
  * @param var_out   n_queries doubles (var_len), or NULL with var_len 0 to
  *                  skip the variance. Variances are of the latent function.
+ * @param bq Bayesian quadrature handle.
+ * @param X_len Length of `X_queries` in elements.
+ * @param mean_len Length of `mean_out` in elements.
+ * @param var_len Length of `var_out` in elements.
+ * @param n_queries Number of query points.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG.
  */
 int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
@@ -1879,6 +1918,15 @@ int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
  *                 NULL with X_len 0 to use the stored training points
  *                 (n_points must then equal gpr_bq_n_observations()).
  * @param z_out    n_points doubles (z_len).
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param X_len Length of `X` in elements.
+ * @param n_points Number of points at which to evaluate the kernel mean.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
+ * @param z_len Length of `z_out` in elements.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED when the model has neither
  *         observations nor positive configured hyperparameters;
  *         GPR_ERR_INVALID_ARG.
@@ -1903,6 +1951,12 @@ int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
  * @brief Integral mean and variance over a box. Equivalent to
  * gpr_bq_integrate_report_checked keeping only mean and variance.
  * @param mean_out,var_out One double each.
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG;
  *         GPR_ERR_INTERNAL for another integration exception.
  */
@@ -1913,6 +1967,12 @@ int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
 /**
  * @brief Integral over a box with the full decomposition of the variance.
  * @param report One struct written on success.
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return As gpr_bq_integrate_checked.
  */
 int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
@@ -1931,6 +1991,12 @@ int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
  *                    positive definite values; ignored for a box.
  * @param mean_out,var_out,mass_out One double each. mass_out receives the
  *                    measure mass: the volume, one, or one.
+ * @param bq Bayesian quadrature handle.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper_len Length of `upper` in elements.
+ * @param mean_len Length of `mean` in elements.
+ * @param covariance_len Length of `covariance` in elements.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG (including a
  *         covariance that is not positive definite); GPR_ERR_UNSUPPORTED for a
  *         product Matern kernel under a non-diagonal covariance in more than
@@ -1948,6 +2014,17 @@ int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
  * @brief As gpr_bq_integrate_measure_checked, with the uncertainty split by
  * source. Same measure arguments and failures.
  * @param report One struct written on success.
+ * @param bq Bayesian quadrature handle.
+ * @param kind Integration measure, a gpr_bq_measure_kind_t value.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param mean Gaussian mean, one value per coordinate; ignored for a box.
+ * @param mean_len Length of `mean` in elements.
+ * @param covariance Row-major Gaussian covariance; ignored for a box.
+ * @param covariance_len Length of `covariance` in elements.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
  */
 int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
                                          const double* lower, size_t lower_len,
@@ -1983,6 +2060,14 @@ int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out);
  *                        symmetric positive semidefinite, its diagonal the
  *                        marginal variances of gpr_bq_integrate_checked to
  *                        roundoff.
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper_limits_len Length of `upper_limits` in elements.
+ * @param n_limits Number of nested upper limits.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
+ * @param mean_len Length of `mean_out` in elements.
+ * @param covariance_len Length of `covariance_out` in elements.
  */
 int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
                                         size_t lower_len,
@@ -1996,6 +2081,16 @@ int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
  * @brief Draw n_draws joint samples of the cumulative integrals,
  * deterministic in `seed`.
  * @param draws_out n_draws * n_limits row-major (draws_len doubles).
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper_limits Row-major array of nested upper bounds, one row per limit.
+ * @param upper_limits_len Length of `upper_limits` in elements.
+ * @param n_limits Number of nested upper limits.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
+ * @param n_draws Number of joint posterior draws.
+ * @param seed Seed for the reproducible random stream.
+ * @param draws_len Length of `draws_out` in elements.
  * @return As gpr_bq_integrate_cumulative_checked; GPR_ERR_INVALID_ARG for a
  *         non-positive n_draws.
  */
@@ -2013,6 +2108,16 @@ int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
  * @param cand_noise_var n_candidates non-negative variances, or NULL with
  *                       length 0 for the configured candidate noise.
  * @param delta_var_out  n_candidates doubles (delta_var_len).
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param X_cand_len Length of `X_candidates` in elements.
+ * @param cand_noise_len Length of `cand_noise_var` in elements.
+ * @param n_candidates Number of candidate points.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
+ * @param delta_var_len Length of `delta_var_out` in elements.
  */
 int gpr_bq_candidate_variance_reduction_checked(
     gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
@@ -2025,6 +2130,20 @@ int gpr_bq_candidate_variance_reduction_checked(
  * ones chosen before it.
  * @param selected_indices_out batch_size candidate indices.
  * @param step_reductions_out  batch_size variance reductions, one per step.
+ * @param bq Bayesian quadrature handle.
+ * @param lower Lower integration bounds, one per coordinate.
+ * @param lower_len Length of `lower` in elements.
+ * @param upper Upper integration bounds, one per coordinate.
+ * @param upper_len Length of `upper` in elements.
+ * @param X_candidates Row-major candidate coordinates, one row per candidate.
+ * @param X_cand_len Length of `X_candidates` in elements.
+ * @param cand_noise_var Candidate variances; NULL with length zero uses the configured noise.
+ * @param cand_noise_len Length of `cand_noise_var` in elements.
+ * @param n_candidates Number of candidate points.
+ * @param n_dims Number of coordinates per point; equals the handle dimension.
+ * @param batch_size Number of candidates to choose, at most n_candidates.
+ * @param selected_indices_len Length of `selected_indices_out` in elements.
+ * @param step_reductions_len Length of `step_reductions_out` in elements.
  * @return GPR_ERR_NOT_TRAINED before a train; GPR_ERR_INVALID_ARG unless
  *         0 < batch_size <= n_candidates; GPR_ERR_INTERNAL for another
  *         selection exception.
@@ -2042,6 +2161,8 @@ int gpr_bq_select_batch_candidates_checked(
  * probability in (0, 1). It makes no oracle call and does not change the
  * model.
  * @param report One struct written on success.
+ * @param bq Bayesian quadrature handle.
+ * @param nominal_probability Central interval probability, strictly between zero and one.
  */
 int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
                                  gpr_calibration_report_t* report);
@@ -2050,6 +2171,10 @@ int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
  * @brief As gpr_bq_calibrate_loo_checked, and also write every standardized
  * leave-one-out score.
  * @param z_scores_out gpr_bq_n_observations() doubles (z_scores_len).
+ * @param bq Bayesian quadrature handle.
+ * @param nominal_probability Central interval probability, strictly between zero and one.
+ * @param report Calibration summary written on success.
+ * @param z_scores_len Length of `z_scores_out` in elements.
  */
 int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
                                         gpr_bq_loo_report_t* report,
@@ -2716,6 +2841,8 @@ int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
  *        selects (sigma2 + jitter_sigma2) / spread_k^2 at each train, with
  *        spread_k the standard deviation of the training points along k, so
  *        rescaling a coordinate rescales its gradient noise with it.
+ * @param dimension Number of collective variables; must be positive.
+ * @param grad_noise_var_len Length of `grad_noise_var` in elements.
  * @return A new handle owned by the caller, or NULL with the status in
  *         gpr_last_status(): GPR_ERR_INVALID_ARG for a non-positive
  *         dimension, an invalid field or a grad_noise_var whose length is
@@ -2759,6 +2886,9 @@ int gpr_fes_n_observations(gpr_fes_t fes);
  * @param reference_variance Noise variance at the largest weight; positive.
  * @param min_relative_weight In (0, 1].
  * @param noise_var_out n_obs variances, written only on success.
+ * @param weights_len Length of `weights` in elements.
+ * @param noise_var_len Length of `noise_var_out` in elements.
+ * @param n_obs Number of weights and noise variances.
  * @return GPR_SUCCESS, or GPR_ERR_INVALID_ARG for an invalid argument or a
  *         variance that overflows a double.
  */
@@ -2783,6 +2913,15 @@ int gpr_fes_noise_from_weights_checked(const double* weights,
  *        and 0 where it is not; the gradient entries of a 0 row are not
  *        read. grad_F, grad_noise_var and grad_present are all NULL with
  *        length 0 (values only) or all given.
+ * @param fes Free-energy surrogate handle.
+ * @param s_len Length of `s` in elements.
+ * @param F_len Length of `F` in elements.
+ * @param F_noise_var_len Length of `F_noise_var` in elements.
+ * @param grad_F_len Length of `grad_F` in elements.
+ * @param grad_noise_var_len Length of `grad_noise_var` in elements.
+ * @param grad_present_len Length of `grad_present` in elements.
+ * @param n_obs Number of training observations.
+ * @param dimension Number of collective variables; equals the handle dimension.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
  *         buffer, a dimension that differs from the handle, a non-finite
  *         value, a negative variance, a flag other than 0 or 1, points with
@@ -2811,6 +2950,13 @@ int gpr_fes_train_checked(gpr_fes_t fes, const double* s, size_t s_len,
  *        with length 0.
  * @param var_F_out n_queries variances of the latent F (no observation
  *        noise), or NULL with length 0.
+ * @param fes Free-energy surrogate handle.
+ * @param s_query_len Length of `s_query` in elements.
+ * @param F_len Length of `F_out` in elements.
+ * @param grad_F_len Length of `grad_F_out` in elements.
+ * @param var_F_len Length of `var_F_out` in elements.
+ * @param n_queries Number of query points.
+ * @param dimension Number of collective variables; equals the handle dimension.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for a short buffer, a dimension that differs
  *         from the handle or a non-finite query.
@@ -2899,6 +3045,13 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * @param config Read up to config->struct_size; required.
  * @param report Written up to min(report->struct_size, sizeof) only on
  *        success, with struct_size set to that count.
+ * @param fes Free-energy surrogate handle.
+ * @param path_len Length of `path` in elements.
+ * @param n_path Number of path points; at least three.
+ * @param dimension Number of collective variables; equals the handle dimension.
+ * @param reactant_index Zero-based index of the reactant along the path.
+ * @param product_index Zero-based index of the product along the path.
+ * @param diffusion_len Length of `diffusion` in elements.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for a short path, out-of-range or adjacent
  *         indices, a diffusion whose length is not dimension or that holds

@@ -204,6 +204,10 @@ namespace optim {
 /**
  * @brief GP-accelerated geometry minimization with a training policy.
  *
+ * @param oracle Energy and gradient evaluator.
+ * @param x_init Starting Cartesian coordinates, flattened in atom order.
+ * @param atoms_config Atomic configuration for the GP kernel.
+ * @param config Surrogate and minimization settings.
  * @param policy Training policy. Null keeps the engine's decisions.
  * @param seed Observations already paid for. A row at x_init is reused
  *        and is not an oracle call. Null starts from the oracle.

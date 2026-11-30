@@ -689,6 +689,7 @@ public:
      * @param serial_per_rank Assemble a complete local matrix without a
      *                        collective reduction
      * @param include_constant Include the constant covariance component
+     * @param include_noise Add observation noise to the diagonal
      */
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
