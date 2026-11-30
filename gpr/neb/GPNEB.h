@@ -699,8 +699,9 @@ struct GPNEBConfig {
     // Default ON: Karvonen–Oates (NLML ill-posed on noiseless stationary
     // kernels) + Baker trajectory audit (kappa thrash without prior).
     // Selects the post-convergence index test on the linked librgsaddle.
-    // CLI --rgsaddle-library and RGSADDLE_LIBRARY fill this string.
-    // An empty string keeps the index test idle.
+    // CLI --rgsaddle-library and RGSADDLE_LIBRARY store this selection.
+    // An empty string keeps the index test idle. RgsaddleClient::load
+    // checks the ABI stamp of the linked library.
     std::string rgsaddle_library;
     /// Refine the converged band maximum with order-1 P-RFO on
     /// the true surface. The linked rgsaddle library runs it.

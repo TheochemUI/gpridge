@@ -1057,11 +1057,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
      "an NLCG rule. When the flag is omitted, classic profiles default "
      "to scg and every other profile defaults to rgmin:lbfgs."},
-    {"GP model", "--rgsaddle-library <FILE>",
-     "Selects the index test. librgsaddle is linked (ABI minor 71). "
-     "When set, the converged saddle is tested for index 1 by a "
-     "lowest-mode session on the true surface and the curvature is "
-     "reported. Unset leaves the test off."},
+    {"GP model", "--rgsaddle-library <TEXT>",
+     "Selects the index test on the linked librgsaddle (ABI minor 71). "
+     "A non-empty value is the selection and turns the test on. "
+     "RgsaddleClient::load checks the ABI stamp of that linked library. "
+     "When the selection is set, the converged saddle is tested for "
+     "index 1 by a lowest-mode session on the true surface and the "
+     "curvature is reported. An omitted flag leaves the test off. "
+     "RGSADDLE_LIBRARY fills the same selection when the flag is "
+     "omitted."},
     {"GP model", "--index-test <kind>",
      "Lowest-mode kind for the rgsaddle index test: lanczos or dimer. "
      "dimer is RgMinMode Jónsson/Heyden plane rotation. Default "
@@ -4438,8 +4442,8 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         config.rgsaddle_library = cli.rgsaddle_library;
     } else if (const char* env = std::getenv("RGSADDLE_LIBRARY");
                env != nullptr && *env != 0) {
-        // The reproducer exports the packaged library here; the band
-        // engines and the index test read it.
+        // A non-empty RGSADDLE_LIBRARY is the index-test selection when
+        // the flag is omitted. The linked library runs the test.
         config.rgsaddle_library = env;
     }
     // Bofill reads this before its first call. The update is the linked

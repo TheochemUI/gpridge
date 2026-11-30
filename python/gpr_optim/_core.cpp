@@ -4095,7 +4095,8 @@ NB_MODULE(_core, m) {
               "the linked rgsaddle library.")
       .def_rw("rgsaddle_library", &gpr::neb::GPNEBConfig::rgsaddle_library,
               "Selects the post-convergence index test on the linked "
-              "librgsaddle. An empty string keeps the index test idle.")
+              "librgsaddle. The stored text is the selection. An empty "
+              "string keeps the index test idle.")
       .def_rw("lbfgs_inverse_curvature",
               &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
       .def_rw("lbfgs_finite_difference",
