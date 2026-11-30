@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 import gpr_optim._core  # noqa: E402,F401
+
 pytest.importorskip("ase")
 
 from ase import Atoms
@@ -71,9 +72,7 @@ def fake_loops(monkeypatch):
         calls["gp_neb"] = n_intermediate
         return FakeResult(n_intermediate + 2)
 
-    def run_ocineb(
-        oracle, r0, r1, n_intermediate, *args, gp=None, init_data=None
-    ):
+    def run_ocineb(oracle, r0, r1, n_intermediate, *args, gp=None, init_data=None):
         del gp, init_data
         calls["run_ocineb"] = n_intermediate
         return types.SimpleNamespace(

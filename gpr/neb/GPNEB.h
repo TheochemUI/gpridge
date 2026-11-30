@@ -3610,9 +3610,10 @@ struct MeasuredBandProposalAssessment {
 /// exceeds posteriorSquaredErrorBound, or when that expected error is zero
 /// and the residual is not. A ratio of one is the mean of a calibrated
 /// posterior, which half of its own steps exceed, so one is not the cut.
-[[nodiscard]] bool driftAdvanceOutsidePosterior(
-    double force_error, double reported_force_variance, Eigen::Index dof,
-    double noise_variance);
+[[nodiscard]] bool driftAdvanceOutsidePosterior(double force_error,
+                                                double reported_force_variance,
+                                                Eigen::Index dof,
+                                                double noise_variance);
 
 /// Restore the outer's starting band only when that outer kept a certified
 /// drift, the contradicting oracle row is that band geometry, and the

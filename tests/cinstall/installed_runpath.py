@@ -149,7 +149,9 @@ def main(argv: list[str]) -> int:
     bindir = build_option(build, "bindir") or "bin"
     libdir = build_option(build, "libdir")
     if libdir != MULTIARCH_LIBDIR:
-        print(f"{build}: libdir is {libdir!r}, want {MULTIARCH_LIBDIR}", file=sys.stderr)
+        print(
+            f"{build}: libdir is {libdir!r}, want {MULTIARCH_LIBDIR}", file=sys.stderr
+        )
         return 1
     destdir = Path(tempfile.mkdtemp(prefix="gpr-inst-"))
     run([meson, "install", "-C", str(build), "--destdir", str(destdir)])

@@ -364,8 +364,7 @@ TEST(RgsaddleClientTest, CliReferenceNamesRgRgsaddle)
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("`--neb-band-engine <kind>`"), std::string::npos);
-    EXPECT_NE(src.find("rg-saddle (rgsaddle BandSession"),
-              std::string::npos);
+    EXPECT_NE(src.find("rg-saddle (rgsaddle BandSession"), std::string::npos);
     EXPECT_NE(src.find("`--rgsaddle-refine <bool>`"), std::string::npos);
     EXPECT_NE(src.find("`--sella-min <bool>`"), std::string::npos);
     EXPECT_NE(src.find("settle with rgsaddle SellaMin"), std::string::npos);

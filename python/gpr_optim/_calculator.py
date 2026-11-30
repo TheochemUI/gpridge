@@ -107,9 +107,7 @@ class GPRCalculator(_CALC_BASE):
             raise ValueError("rff_features must be a non-negative int or 'auto'")
         if isinstance(rff_features, str):
             if rff_features != "auto":
-                raise ValueError(
-                    "rff_features must be a non-negative int or 'auto'"
-                )
+                raise ValueError("rff_features must be a non-negative int or 'auto'")
             self.rff_features = -1
         else:
             self.rff_features = int(rff_features)

@@ -10,51 +10,48 @@ GPRidge
 :Author: `Rohit Goswami <https://rgoswami.me>`_, Maxim Masterov, Satish Kamath
 #+end_export
 
-* Overview
-A reaction rate, a diffusion barrier or a catalytic step comes from the
-first-order saddle point that connects two minima on a potential energy
-surface, or from the minimum-energy path through it. Each energy and
-gradient evaluation on that surface is a quantum-chemical calculation, and
-a conventional search spends most of its budget on them.
+* Find reaction paths and saddle points
 
-GPRidge is a C++ library for Gaussian-process-accelerated minimum-energy
-paths and first-order saddle searches. Each evaluation of the true
-potential, the oracle, adds an energy and its gradient to a Gaussian
-process (GP) training set, and the search moves on the GP surrogate
-between oracle calls. A GP-NEB path search and a GP-dimer refinement can
-share one set of observations, so the oracle calls that place the band
-also train the saddle search. The Python distribution and import name is
-=gpr_optim=; the C library is =libgpr_optim=.
+GPRidge uses Gaussian processes to reduce the number of energy and
+force evaluations in minimum-energy path and first-order saddle point
+searches. Use =gprn= to find a path between two structures and =gprd= to
+refine a saddle. The two searches can share their energy and force
+observations, so evaluations that place the band also train the saddle
+search.
 
-The current preprint is
-[[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
-(*physics.chem-ph*; submitted 16 Nov 2026); [[file:reference/citing.org][Citing GPRidge]]
-gives the entry to use.
+- [[file:getting-started/installation.org][Install GPRidge]]
+- [[file:getting-started/quickstart.org][Run your first path search]]
+- [[file:tutorials/first_gp_dimer.org][Refine a saddle with Python and ASE]]
+- [[https://arxiv.org/abs/2611.20591][Read the paper]] ·
+  [[file:howto/reproducing.org][Reproduce the calculations]] ·
+  [[https://github.com/TheochemUI/gpridge][Browse the source]]
 
-** Start here
+#+begin_export rst
+.. figure:: ../orgmode/_static/gprn_lj5_profile.png
+   :alt: The energy rises from the reactant to a 0.623 eV barrier, then returns to the reactant energy at the product.
+   :width: 560px
 
-Choose the entry point that matches your task:
+   Minimum-energy path for the Lennard-Jones pentamer. The points are
+   images along the band.
+#+end_export
 
-- To build the drivers and watch a band run, follow
-  [[file:getting-started/installation.org][Installation]] and then the
-  [[file:getting-started/quickstart.org][quickstart]]. It runs a five-atom
-  cluster band with the built-in Lennard-Jones model, which needs no
-  model file, and shows how to read the output.
-- To check that the Python module works, build it and run
-  =python -m gpr_optim.wheel_smoke=. It runs a short GP-dimer on the
-  Muller-Brown surface, needs only NumPy and the compiled module, and
-  prints the number of oracle calls, the final energy and the stop
-  reason.
-- To run a saddle search from Python with ASE, follow
-  [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].
-  It defines its own two-atom potential and needs no input files.
-- To run a band with a machine-learned potential, follow
-  [[file:tutorials/uma_band.org][the UMA band tutorial]]. It needs the UMA
-  engine build and a model file, which the page describes.
-- To see how the method works before running it, read
-  [[file:explanation/method.org][How GPRidge finds a saddle]].
+** Choose a tutorial
 
-** Interfaces
+- The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom
+  cluster using the built-in Lennard-Jones potential. It explains the
+  barrier, convergence status, and output files.
+- The [[file:tutorials/first_gp_dimer.org][Python dimer tutorial]] refines a saddle
+  on an analytical two-atom potential using ASE.
+- The [[file:tutorials/pt111_morse.org][Pt(111) tutorial]] finds a diffusion path
+  on a periodic slab with a Morse potential.
+- The [[file:tutorials/uma_band.org][UMA band tutorial]] uses a machine-learned
+  potential to calculate a molecular reaction path.
+
+[[file:explanation/method.org][How GPRidge finds a saddle]] explains where the
+surrogate saves evaluations and where the search calls the underlying
+potential.
+
+** Interfaces and API reference
 
 | Interface | Entry point                                          | Guide                                          |
 |-----------+------------------------------------------------------+------------------------------------------------|
@@ -66,11 +63,10 @@ Choose the entry point that matches your task:
 | Rust      | =rust/gpr_optim-sys=                                 | [[file:reference/bindings/rust.org][Rust bindings]]                                |
 | C++       | headers under =gpr/=                                 | [[file:reference/cpp_api.org][C++ API]]                                      |
 
-An installed prefix provides =gpr_optim.pc= for pkg-config and a CMake
-package for =find_package(gpr_optim)=. The R, Julia, Fortran and Rust
-interfaces call the C API and link the installed library. No release is on
-a package registry yet; [[file:getting-started/installation.org][Installation]] lists the routes that build
-today and what each needs.
+The Python distribution is =gpridge= and the import name is =gpr_optim=.
+The installed C library is =libgpr_optim=, with =gpr_optim.pc= for pkg-config
+and a CMake package for =find_package(gpr_optim)=. The R, Julia, Fortran
+and Rust bindings use the C API.
 
 GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
 it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit

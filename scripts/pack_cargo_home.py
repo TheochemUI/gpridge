@@ -25,10 +25,15 @@ def main() -> None:
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    for name in ("registry", "git"):
-        cache = src / name
+    # Cargo reconstructs registry/src from the cache. The Git source
+    # replacements are standalone packages, so no Git cache is required.
+    for relative in ("registry/cache", "registry/index", "git-vendor"):
+        cache = src / relative
         if cache.is_dir():
-            shutil.copytree(cache, dest / name)
+            shutil.copytree(cache, dest / relative)
+    config = src / "config.toml"
+    if config.is_file():
+        shutil.copy2(config, dest / config.name)
     print(f"pack_cargo_home: copied {src} -> {dest}")
 
 

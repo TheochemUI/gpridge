@@ -18,6 +18,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install reference BLAS and LAPACK
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -119,12 +122,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install reference BLAS and LAPACK
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
           activate-environment: true
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Install cbindgen
+        run: bash scripts/install_cbindgen_pixi.sh
 
       - name: Configure the reference and the candidate build
         run: |
@@ -168,6 +177,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install reference BLAS and LAPACK
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -175,6 +187,9 @@ jobs:
           activate-environment: python
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Install cbindgen
+        run: bash scripts/install_cbindgen_pixi.sh
 
       - name: Run sanitizer matrix and fuzzers
         env:

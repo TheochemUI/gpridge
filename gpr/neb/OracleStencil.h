@@ -243,9 +243,8 @@ inline void writeCartesianOracleStencil(
         std::filesystem::create_directories(destination.parent_path(),
                                             mkdir_error);
         if (mkdir_error)
-            throw std::runtime_error(
-                "cannot write Cartesian oracle stencil: " + path + ": " +
-                mkdir_error.message());
+            throw std::runtime_error("cannot write Cartesian oracle stencil: " +
+                                     path + ": " + mkdir_error.message());
     }
     std::ofstream output(path);
     output << std::setprecision(17);
@@ -303,7 +302,7 @@ inline void writeCartesianOracleStencil(
         output << ",\"gradients_eV_per_A\":";
         write_rows(refinement->gradients);
         const char* index = stencilIndexLabel(refinement->first_order,
-                                               refinement->higher_order);
+                                              refinement->higher_order);
         // A bound the refinement did not establish is infinite, and JSON
         // has no token for that: it is written as null.
         const auto write_bound = [&](const char* key, double value) {

@@ -11,7 +11,7 @@ potential energy surfaces
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml)
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml)
 
-GPRidge is a C++ library, command-line suite and Python package (`gpr_optim`)
+GPRidge is a C++ library, command-line suite and Python package (`gpridge`, imported as `gpr_optim`)
 that uses Gaussian process regression to reduce the number of energy and
 gradient evaluations in a minimum energy path or first-order saddle point
 search on a potential energy surface. Each evaluation by an
@@ -63,9 +63,8 @@ has the dated record.
 
 # Install
 
-No release is on PyPI, conda-forge or another package registry, so every
-route builds from a clone of this repository. On Linux x86-64 with pixi, and
-with Rust 1.88 or newer and libclang on the host, the drivers build with:
+To build the command-line drivers from source on Linux x86-64, install
+Pixi, Rust 1.88 or newer, and libclang:
 
     git clone --branch develop https://github.com/TheochemUI/gpridge.git
     cd gpridge
@@ -139,4 +138,3 @@ checks to run before a pull request, and
 # License
 
 [MIT](https://spdx.org/licenses/MIT.html). See `LICENSE`.
-

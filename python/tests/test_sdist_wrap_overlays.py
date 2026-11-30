@@ -161,7 +161,9 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "diff_files = absent/missing-from-archive.patch\n",
                 encoding="utf-8",
             )
-            absent_patch = sub / "packagefiles" / "absent" / "missing-from-archive.patch"
+            absent_patch = (
+                sub / "packagefiles" / "absent" / "missing-from-archive.patch"
+            )
             absent_patch.parent.mkdir(parents=True)
             absent_patch.write_text(
                 "--- a/meson.build\n+++ b/meson.build\n@@ -0,0 +1 @@\n+project('absent')\n",
@@ -349,7 +351,9 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "def localize_rust_runtime(",
             )
 
-    def _archive_and_apply(self, checkout, wrap_name, package_name, marker_file, marker):
+    def _archive_and_apply(
+        self, checkout, wrap_name, package_name, marker_file, marker
+    ):
         # The returned root has to outlive this call. A TemporaryDirectory
         # context manager deletes the tree as the function returns.
         temporary = tempfile.TemporaryDirectory()
@@ -366,9 +370,11 @@ class SdistWrapOverlayTest(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(raw.stdout), mode="r:") as archive:
             extract = {"filter": "data"} if sys.version_info >= (3, 12) else {}
             archive.extractall(archived, **extract)
-        before = (archived / marker_file).read_text(encoding="utf-8") if (
-            archived / marker_file
-        ).is_file() else ""
+        before = (
+            (archived / marker_file).read_text(encoding="utf-8")
+            if (archived / marker_file).is_file()
+            else ""
+        )
         if checkout.name != "gpulite":
             self.assertNotIn(marker, before)
         else:

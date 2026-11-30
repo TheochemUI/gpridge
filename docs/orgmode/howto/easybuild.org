@@ -6,8 +6,8 @@ repository carries a generator instead: =easybuild/generate_easyconfig.py=
 checks a source archive against a release tag of your clone and writes an
 easyconfig for that tag. This page shows how to generate the recipe, how to
 build it with EasyBuild inside a compute allocation, and what the recipe
-runs. The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/releases/native-cuda-rc13][native CUDA installation record]] retains a successful Snellius build
-and all 384 native test results for =v0.7.0-rc.13=.
+runs. The native CUDA installation record reports a successful build
+and 384 native test results for =v0.7.0-rc.13=.
 
 * What you need
 

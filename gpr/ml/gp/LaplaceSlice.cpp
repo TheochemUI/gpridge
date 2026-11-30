@@ -785,8 +785,7 @@ void GaussianProcessRegression::captureFittedHyperparameterDensity(
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::NLML ||
         use_hssvd_backend_ || use_correction_ || robust_nu_ > 0.0 ||
         use_chem_factorized_hyper_ || rff_features_requested_ > 0 ||
-        rff_auto_ ||
-        sexpat_cov_func->usesManifoldChart() ||
+        rff_auto_ || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->geodesicHeatKernel() != nullptr ||
         atoms_config.pair_cutoff > 0.0 ||
         !funcmin::mapParametersInDomain(theta, penalty)) {
@@ -877,8 +876,7 @@ bool GaussianProcessRegression::fittedHyperparameterInformation(
     if (current.size() != density.posterior_theta.size() ||
         !current.allFinite() || use_hssvd_backend_ || use_correction_ ||
         robust_nu_ > 0.0 || rff_features_requested_ > 0 || rff_auto_ ||
-        active_posterior_ ||
-        sexpat_cov_func->usesManifoldChart() ||
+        active_posterior_ || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         model_profile_ != density.model_profile ||
         principled_nugget_ != density.principled_nugget ||

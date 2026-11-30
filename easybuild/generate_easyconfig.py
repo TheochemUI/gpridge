@@ -147,15 +147,15 @@ def sha256(path: Path) -> str:
 # path. No percent sign: EasyBuild expands templates in these strings.
 CUDA_TEST_DRIVER = (
     "local_cuda_test_driver = (\n"
-    "    'export LD_LIBRARY_PATH=\"$(echo \"$LD_LIBRARY_PATH\" '\n"
-    "    '| tr \":\" \"\\n\" | grep -v \"/stubs$\" | paste -sd: -)\"; '\n"
+    '    \'export LD_LIBRARY_PATH="$(echo "$LD_LIBRARY_PATH" \'\n'
+    '    \'| tr ":" "\\n" | grep -v "/stubs$" | paste -sd: -)"; \'\n'
     "    'gpr_driver=\"$(/sbin/ldconfig -p 2>/dev/null '\n"
-    "    '| grep -m1 \"libcuda.so.1 \" | sed \"s/.* => //\")\"; '\n"
-    "    'if [ -n \"$gpr_driver\" ]; then mkdir -p \"$TMPDIR/gpr-cuda-driver\"; '\n"
-    "    'for gpr_lib in \"$(dirname \"$gpr_driver\")\"/libcuda.so* '\n"
-    "    '\"$(dirname \"$gpr_driver\")\"/libnvidia*.so*; do '\n"
+    '    \'| grep -m1 "libcuda.so.1 " | sed "s/.* => //")"; \'\n'
+    '    \'if [ -n "$gpr_driver" ]; then mkdir -p "$TMPDIR/gpr-cuda-driver"; \'\n'
+    '    \'for gpr_lib in "$(dirname "$gpr_driver")"/libcuda.so* \'\n'
+    '    \'"$(dirname "$gpr_driver")"/libnvidia*.so*; do \'\n'
     "    'if [ -e \"$gpr_lib\" ]; then '\n"
-    "    'ln -sf \"$gpr_lib\" \"$TMPDIR/gpr-cuda-driver/\"; fi; done; '\n"
+    '    \'ln -sf "$gpr_lib" "$TMPDIR/gpr-cuda-driver/"; fi; done; \'\n'
     "    'export LD_LIBRARY_PATH=\"$TMPDIR/gpr-cuda-driver:$LD_LIBRARY_PATH\"; fi; '\n"
     ")\n"
 )
@@ -255,7 +255,9 @@ def render_recipe(
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         ).replace("CUDA_TEST_DRIVER", "local_cuda_test_driver")
         template = template.replace(
-            "local_cuda_native_file = (", CUDA_TEST_DRIVER + "local_cuda_native_file = (", 1
+            "local_cuda_native_file = (",
+            CUDA_TEST_DRIVER + "local_cuda_native_file = (",
+            1,
         )
         template += RUNPATH_NOTE
     elif cuda is not None:
@@ -288,7 +290,7 @@ def render_recipe(
         released = "versionsuffix = "
         start = template.index(released)
         end = template.index("\n", start)
-        current = template[start + len(released):end]
+        current = template[start + len(released) : end]
         template = (
             template[:start]
             + released
@@ -310,9 +312,7 @@ def render_recipe(
                 "\n# The UMA oracle: an engine plugin that links torch and reads its\n"
                 "# configuration as a Cap'n Proto message. Torch is the PyTorch module\n"
                 "# of the stack; the rgpot build takes it from the module's Python\n"
-                "# package directory.\n"
-                + blas_note
-                + "dependencies += [\n"
+                "# package directory.\n" + blas_note + "dependencies += [\n"
                 f"    ('PyTorch', {PYTORCH_MODULE_VERSION!r}, {device!r}),\n"
                 f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
                 "]\n"
@@ -322,7 +322,7 @@ def render_recipe(
                 "# on it, every link records that directory as a run path, so the\n"
                 "# drivers find libtorch.so when the package is loaded.\n"
                 "local_uma_torch = (\n"
-                "    'export RGPOT_TORCH_ROOT=\"$(ls -d \"$EBROOTPYTORCH\"'\n"
+                '    \'export RGPOT_TORCH_ROOT="$(ls -d "$EBROOTPYTORCH"\'\n'
                 "    '/lib/python*/site-packages/torch)\"; '\n"
                 "    'test -f \"$RGPOT_TORCH_ROOT/version.py\"; '\n"
                 "    'export LIBRARY_PATH=\"$RGPOT_TORCH_ROOT/lib${LIBRARY_PATH:+:$LIBRARY_PATH}\"; '\n"

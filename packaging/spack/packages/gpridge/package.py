@@ -9,7 +9,32 @@ from spack_repo.builtin.build_systems.cuda import CudaPackage
 from spack_repo.builtin.build_systems.meson import MesonPackage
 from spack_repo.builtin.build_systems.rocm import ROCmPackage
 
-from spack.package import *
+from spack.package import (
+    Executable,
+    InstallError,
+    SkipTest,
+    cache_extra_test_sources,
+    check_outputs,
+    conflicts,
+    depends_on,
+    dso_suffix,
+    extends,
+    find_headers,
+    find_libraries,
+    install,
+    join_path,
+    maintainers,
+    make_jobs,
+    mkdirp,
+    requires,
+    run_after,
+    run_before,
+    spack_cxx,
+    spack_fc,
+    variant,
+    version,
+    which,
+)
 
 
 class Gpridge(MesonPackage, CudaPackage, ROCmPackage):

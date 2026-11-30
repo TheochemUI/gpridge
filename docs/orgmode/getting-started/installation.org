@@ -3,23 +3,17 @@
 
 GPRidge is a C++20 library (=libgpr_optim=) with two command-line drivers,
 =gprn= for nudged-elastic-band searches and =gprd= for dimer searches, and a
-Python module (=gpr_optim=). No release is on a package registry yet, so every
-route below builds from a checkout of the source repository. This page lists
-the routes, what each one needs, the commands, and how to check the result.
-Each route states whether its commands were run or only read from the build
-files.
+Python module (=gpr_optim=) distributed as =gpridge=. Use the table to
+pick an installation route and check what it provides.
 
 * Choose a route
-
-The registry status is from probes on 2026-11-17 (an HTTP request for the
-project page of each registry).
 
 | Route                                        | What it builds                                                         | Platform                                                          | Status                                                                                       |
 |----------------------------------------------+------------------------------------------------------------------------+-------------------------------------------------------------------+----------------------------------------------------------------------------------------------|
 | Pixi environment and Meson                | =gprn=, =gprd=, =libgpr_optim=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
 | Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
 | pip from a source checkout                 | Python module =gpr_optim=, no drivers                                  | Linux and macOS (the platforms of the wheel job)                  | Configured in =pyproject.toml=; the =install_sdist= job of =wheels.yml= installs an sdist this way |
-| Prebuilt wheel                               | Python module =gpr_optim=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by CI, not published: PyPI returns 404 for =gpr_optim=                                 |
+| Prebuilt wheel                               | Python module =gpr_optim=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by the wheel workflow for stable releases; see [[https://pypi.org/project/gpridge/][PyPI]] for available versions                                 |
 | Conda recipe                               | =libgpr_optim=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
 | [[file:../howto/eessi_overlay.org][EESSI overlay]]                              | the library and drivers against the EESSI software stack               | Linux x86-64 with =/cvmfs/software.eessi.io= (the overlay manifest declares =linux-64=) | In the tree; no CI job                                                                       |
@@ -212,8 +206,7 @@ followed by =python -m build --sdist=. The script downloads the wraps and the
 crates that the wheel configuration resolves, so that the sdist installs
 without access to crates.io. The =install_sdist= job installs it on an Ubuntu
 runner after =apt-get install build-essential gfortran cmake ninja-build
-pkg-config libopenblas-dev liblapacke-dev libclang-dev=. The sdist is not
-published either.
+pkg-config libopenblas-dev liblapacke-dev libclang-dev=.
 
 Checked: not run for this page, because it is a full source build. The
 =install_sdist= job of =.github/workflows/wheels.yml= installs an sdist and
@@ -228,9 +221,9 @@ x86-64). Windows wheels are not built. The =publish= job uploads to PyPI only
 when the repository is public and the ref is a stable =v*= tag (no hyphen).
 The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in
 =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
-The PyPI distribution is named =gpridge=, so a published stable release
-installs with =python -m pip install gpridge=; the import package stays
-=gpr_optim=.
+Check [[https://pypi.org/project/gpridge/][PyPI]] for available releases.
+Install with =python -m pip install 'gpridge>=1.0.0'= to exclude the
+=0.0.0= name reservation, then import =gpr_optim=.
 
 * Conda recipe
 

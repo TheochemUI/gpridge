@@ -38,7 +38,7 @@ def literal_block(docstring, marker="Example::"):
     lines = docstring.splitlines()
     start = next(i for i, line in enumerate(lines) if line.strip() == marker)
     body = []
-    for line in lines[start + 1:]:
+    for line in lines[start + 1 :]:
         if line.strip() and not line.startswith((" ", "\t")):
             break
         body.append(line)

@@ -12,4 +12,4 @@ ResultLayoutStamp libraryResultLayout()
     return compiledResultLayout();
 }
 
-} // namespace gpr::optim_abi
+}  // namespace gpr::optim_abi

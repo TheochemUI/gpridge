@@ -147,7 +147,11 @@ def parse_schema(text: str) -> dict[str, dict[str, tuple[str, str, str]]]:
         if m:
             owner = next((s for s in reversed(stack) if s), None)
             if owner:
-                structs[owner][m.group(1)] = (m.group(2), (m.group(3) or "").strip(), comment)
+                structs[owner][m.group(1)] = (
+                    m.group(2),
+                    (m.group(3) or "").strip(),
+                    comment,
+                )
     return structs
 
 
@@ -179,7 +183,9 @@ def one_row_per_key(keys: list[Key]) -> list[Key]:
     for path in order:
         calls = grouped[path]
         owners = [
-            call for call in calls if call.field and schema_field_key(call.field) == call.name
+            call
+            for call in calls
+            if call.field and schema_field_key(call.field) == call.name
         ]
         chosen.append(owners[0] if owners else calls[0])
     return chosen
@@ -204,7 +210,9 @@ def parse_set_if_present(text: str, structs) -> list[Key]:
             builders = dict(ROOT_BUILDERS)
         elif m.group("tvar"):
             parent = tables[m.group("tparent")]
-            tables[m.group("tvar")] = f"{parent}.{m.group('tkey')}" if parent else m.group("tkey")
+            tables[m.group("tvar")] = (
+                f"{parent}.{m.group('tkey')}" if parent else m.group("tkey")
+            )
         elif m.group("bvar"):
             parent = builders.get(m.group("bparent"))
             name = m.group("bfield")
@@ -217,7 +225,15 @@ def parse_set_if_present(text: str, structs) -> list[Key]:
             if setter:
                 struct = builders.get(setter.group(1))
                 field = setter.group(2)[0].lower() + setter.group(2)[1:]
-            keys.append(Key(tables[m.group("svar")], m.group("skey"), m.group("type"), field, struct))
+            keys.append(
+                Key(
+                    tables[m.group("svar")],
+                    m.group("skey"),
+                    m.group("type"),
+                    field,
+                    struct,
+                )
+            )
     return keys
 
 
@@ -267,12 +283,12 @@ def schema_flag(key: Key, structs) -> str | None:
 
 
 def squash(token: str) -> str:
-    return re.sub(r"[-_\s]", "", token.strip("`\" ")).lower()
+    return re.sub(r"[-_\s]", "", token.strip('`" ')).lower()
 
 
 def same_default(a: str, b: str) -> bool:
     """Whether two default spellings (schema and flag) denote the same value."""
-    a, b = a.strip("`\" "), b.strip("`\" ")
+    a, b = a.strip('`" '), b.strip('`" ')
     if a.lower() in UNSET_WORDS and b.lower() in UNSET_WORDS:
         return True
     try:
@@ -287,7 +303,9 @@ def toml_default(key: Key, entry, values: list[str]) -> tuple[str | None, str | 
         return None, "no schema field"
     ctype, default, _ = entry
     if not default:
-        default = ZERO_DEFAULTS.get(ctype, "0" if re.match(r"U?Int|Float", ctype) else "")
+        default = ZERO_DEFAULTS.get(
+            ctype, "0" if re.match(r"U?Int|Float", ctype) else ""
+        )
         if not default:
             return None, f"the schema field of type {ctype} has no default"
     if default.startswith('"'):
@@ -314,7 +332,9 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
     paths = {k.path for k in keys}
     for path in ov_keys:
         if path not in paths:
-            problems.add(f"{cli.OVERRIDES.name}: [config.key.\"{path}\"] names a key that the loader no longer reads")
+            problems.add(
+                f'{cli.OVERRIDES.name}: [config.key."{path}"] names a key that the loader no longer reads'
+            )
     cli_problems: list[str] = []
     gprn_rows, _ = cli.build_gprn(ov, cli_problems)
     problems.extend(f"gen_cli_reference: {p}" for p in cli_problems)
@@ -327,7 +347,9 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
         flags: tuple[str, ...]
         if key.path in FLAG_OVERRIDES:
             raw = FLAG_OVERRIDES[key.path]
-            flags = () if raw is None else ((raw,) if isinstance(raw, str) else tuple(raw))
+            flags = (
+                () if raw is None else ((raw,) if isinstance(raw, str) else tuple(raw))
+            )
         else:
             guess = schema_flag(key, structs)
             flags = (guess,) if guess else ()
@@ -354,16 +376,22 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
         elif schema_value is None:
             problems.add(
                 f"{key.path}: {why}; add default = ... and reason = ... to "
-                f"[config.key.\"{key.path}\"] in {cli.OVERRIDES.relative_to(ROOT)}"
+                f'[config.key."{key.path}"] in {cli.OVERRIDES.relative_to(ROOT)}'
             )
             continue
         else:
-            default = code(schema_value) if schema_value.lower() not in UNSET_WORDS else "unset"
-            if flag_default is not None and not same_default(schema_value, flag_default):
+            default = (
+                code(schema_value)
+                if schema_value.lower() not in UNSET_WORDS
+                else "unset"
+            )
+            if flag_default is not None and not same_default(
+                schema_value, flag_default
+            ):
                 problems.add(
                     f"{key.path}: the schema default {schema_value!r} differs from the default {flag_default!r} of "
                     f"{flags[0]}. Record the effective default and the reason in "
-                    f"[config.key.\"{key.path}\"] in {cli.OVERRIDES.relative_to(ROOT)}"
+                    f'[config.key."{key.path}"] in {cli.OVERRIDES.relative_to(ROOT)}'
                 )
             if flag_default is not None and flag_default.lower() == "required":
                 default = "required"
@@ -380,7 +408,7 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
         else:
             problems.add(
                 f"{key.path}: no gprn flag and no meaning; add meaning = ... and reason = ... to "
-                f"[config.key.\"{key.path}\"] in {cli.OVERRIDES.relative_to(ROOT)}"
+                f'[config.key."{key.path}"] in {cli.OVERRIDES.relative_to(ROOT)}'
             )
             continue
         if "note" in entry_ov:
@@ -395,7 +423,9 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
             meaning = f"{meaning} The flag default is {code(flag_default)}."
 
         flag_cell = ", ".join(f"`{f}`" for f in flags) if flags else "none"
-        rows.setdefault(key.table, []).append((key.name, ttype, flag_cell, default, meaning))
+        rows.setdefault(key.table, []).append(
+            (key.name, ttype, flag_cell, default, meaning)
+        )
     return rows
 
 
@@ -411,12 +441,18 @@ def check_allow_lists(keys, allow: dict[str, set[str]], problems: Problems) -> N
             leaves = {"potential"}
         got = documented.get(table, set())
         if leaves - got:
-            problems.add(f"[{table}]: the loader allows {sorted(leaves - got)} but the parser found no setIfPresent for them")
+            problems.add(
+                f"[{table}]: the loader allows {sorted(leaves - got)} but the parser found no setIfPresent for them"
+            )
         if got - leaves:
-            problems.add(f"[{table}]: setIfPresent reads {sorted(got - leaves)} but the allow-list omits them")
+            problems.add(
+                f"[{table}]: setIfPresent reads {sorted(got - leaves)} but the allow-list omits them"
+            )
     for table in documented:
         if table not in allow:
-            problems.add(f"[{table}]: no rejectUnknownKeys allow-list found for this table")
+            problems.add(
+                f"[{table}]: no rejectUnknownKeys allow-list found for this table"
+            )
 
 
 def doc_link(match: re.Match) -> str:
@@ -482,7 +518,13 @@ def render(rows) -> str:
         out.append("| Key | Type | gprn flag | Default | Meaning |")
         out.append("|-----+------+-----------+---------+---------|")
         for name, ttype, flag, default, desc in entries:
-            cells = [f"~{name}~", org_cell(ttype), org_cell(flag), org_cell(default), org_cell(desc)]
+            cells = [
+                f"~{name}~",
+                org_cell(ttype),
+                org_cell(flag),
+                org_cell(default),
+                org_cell(desc),
+            ]
             out.append("| " + " | ".join(cells) + " |")
         out.append("")
     return "\n".join(out)
@@ -503,19 +545,28 @@ def generate() -> tuple[str, int, Problems]:
     keys = one_row_per_key(calls)
     check_allow_lists(keys, parse_allow_lists(loader_text), problems)
     rows = build_rows(keys, structs, loader_text, ov, problems)
-    return render(rows) + "\n", len(keys), problems
+    return render(rows), len(keys), problems
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--write", action="store_true", help="rewrite the page (the default)")
-    mode.add_argument("--check", action="store_true", help="fail instead of writing when the page is stale")
+    mode.add_argument(
+        "--write", action="store_true", help="rewrite the page (the default)"
+    )
+    mode.add_argument(
+        "--check",
+        action="store_true",
+        help="fail instead of writing when the page is stale",
+    )
     args = ap.parse_args()
 
     page, n_keys, problems = generate()
     if problems:
-        print("gen_config_reference: the sources and the overrides disagree:", file=sys.stderr)
+        print(
+            "gen_config_reference: the sources and the overrides disagree:",
+            file=sys.stderr,
+        )
         print("\n".join(f"  {p}" for p in problems), file=sys.stderr)
         return 1
     if args.check:

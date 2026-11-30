@@ -70,10 +70,12 @@ struct FitTrace {
     std::size_t highestIteration = 0;
     std::size_t objectiveEvaluations = 0;
 };
-void require(bool condition, const std::string& message) {
+void require(bool condition, const std::string& message)
+{
     if (!condition) throw std::runtime_error(message);
 }
-gpr::AtomsConfiguration configuration() {
+gpr::AtomsConfiguration configuration()
+{
     gpr::AtomsConfiguration result;
     result.atoms_mov.type.resize(1, 2);
     result.atoms_mov.type.setZero();
@@ -82,10 +84,12 @@ gpr::AtomsConfiguration configuration() {
     result.pairtype.resize(1, 1);
     result.pairtype.setZero();
     result.n_pt = 1;
-    for (int i = 0; i < 9; ++i) result.cell[i] = i % 4 == 0 ? 100. : 0.;
+    for (int i = 0; i < 9; ++i)
+        result.cell[i] = i % 4 == 0 ? 100. : 0.;
     return result;
 }
-gpr::Observation observations() {
+gpr::Observation observations()
+{
     gpr::Observation result;
     result.R = gpr::Coord::Zero(6, 6);
     result.G = gpr::Coord::Zero(6, 6);
@@ -93,19 +97,23 @@ gpr::Observation observations() {
     for (Eigen::Index row = 0; row < 6; ++row) {
         const double distance = .75 + .22 * row;
         const double displacement = distance - 1.15;
-        const double derivative = 4 * std::pow(displacement, 3) + .4 * displacement;
+        const double derivative =
+            4 * std::pow(displacement, 3) + .4 * displacement;
         result.R(row, 3) = distance;
-        result.E(row, 0) = std::pow(displacement, 4) + .2 * displacement * displacement;
+        result.E(row, 0) =
+            std::pow(displacement, 4) + .2 * displacement * displacement;
         result.G(row, 0) = -derivative;
         result.G(row, 3) = derivative;
     }
     return result;
 }
-FitTrace parseTrace(const std::string& log, const std::string& backend) {
+FitTrace parseTrace(const std::string& log, const std::string& backend)
+{
     FitTrace result;
     result.log = log;
     result.backend = backend;
-    const std::string marker = backend == "rgmin" ? "[map-rgmin] step=" : "SCG iteration: ";
+    const std::string marker =
+        backend == "rgmin" ? "[map-rgmin] step=" : "SCG iteration: ";
     std::size_t offset = 0;
     while ((offset = log.find(marker, offset)) != std::string::npos) {
         offset += marker.size();
@@ -121,7 +129,8 @@ FitTrace parseTrace(const std::string& log, const std::string& backend) {
     }
     return result;
 }
-FitTrace fit(int limit) {
+FitTrace fit(int limit)
+{
     const auto atoms = configuration();
     const auto full = observations();
     gpr::Observation background;
@@ -145,31 +154,51 @@ FitTrace fit(int limit) {
     model.setAdditivePairResiduals(false);
     model.setHyperparameters(background, atoms);
     model.optimize(background);
-    require(model.isDecomposedSuccessfully(), "Background GP factorization failed");
+    require(model.isDecomposedSuccessfully(),
+            "Background GP factorization failed");
     CaptureLog capture;
-    const bool fitted = model.fitActivePosterior(full, std::vector<bool>(1, true), false);
-    require(fitted && model.hasActivePosterior(), "Active correction was not conditioned\n" + capture.text());
-    require(model.activePosteriorObservationCount() == 3, "Appended active observations were not retained");
-    FitTrace result = parseTrace(capture.text(), model.getHyperparameterOptimizerBackend());
+    const bool fitted =
+        model.fitActivePosterior(full, std::vector<bool>(1, true), false);
+    require(fitted && model.hasActivePosterior(),
+            "Active correction was not conditioned\n" + capture.text());
+    require(model.activePosteriorObservationCount() == 3,
+            "Appended active observations were not retained");
+    FitTrace result =
+        parseTrace(capture.text(), model.getHyperparameterOptimizerBackend());
     const auto& evidence = model.activeKernelEvidence();
-    require(evidence.size() == 1, "The pair-only fixture executed an unexpected component fit");
+    require(evidence.size() == 1,
+            "The pair-only fixture executed an unexpected component fit");
     result.objectiveEvaluations = evidence.front().objective_evaluations;
-    require(result.objectiveEvaluations > 0, "Active fitting performed no objective evaluation");
+    require(result.objectiveEvaluations > 0,
+            "Active fitting performed no objective evaluation");
     return result;
 }
-void checkBudgets(const FitTrace& one, const FitTrace& two, const FitTrace& unlimited) {
-    require(one.iterations == 1 && one.highestIteration == 0, "Active fit ignored its one-iteration budget\n" + one.log);
-    require(two.iterations == 2 && two.highestIteration == 1, "Active fit ignored its two-iteration budget\n" + two.log);
-    require(unlimited.iterations > 2 && unlimited.highestIteration > 1, "Explicit zero did not permit an unlimited active fit\n" + unlimited.log);
-    require(one.backend == two.backend && two.backend == unlimited.backend, "Active fit backend changed across budgets");
+void checkBudgets(const FitTrace& one, const FitTrace& two,
+                  const FitTrace& unlimited)
+{
+    require(one.iterations == 1 && one.highestIteration == 0,
+            "Active fit ignored its one-iteration budget\n" + one.log);
+    require(two.iterations == 2 && two.highestIteration == 1,
+            "Active fit ignored its two-iteration budget\n" + two.log);
+    require(unlimited.iterations > 2 && unlimited.highestIteration > 1,
+            "Explicit zero did not permit an unlimited active fit\n" +
+                unlimited.log);
+    require(one.backend == two.backend && two.backend == unlimited.backend,
+            "Active fit backend changed across budgets");
 }
-void printTrace(const FitTrace& one, const FitTrace& two, const FitTrace& unlimited) {
-    std::printf("active backend=%s limits=1,2,0 iterations=%zu,%zu,%zu objective_evaluations=%zu,%zu,%zu\n",
-        one.backend.c_str(), one.iterations, two.iterations, unlimited.iterations,
-        one.objectiveEvaluations, two.objectiveEvaluations, unlimited.objectiveEvaluations);
+void printTrace(const FitTrace& one, const FitTrace& two,
+                const FitTrace& unlimited)
+{
+    std::printf(
+        "active backend=%s limits=1,2,0 iterations=%zu,%zu,%zu "
+        "objective_evaluations=%zu,%zu,%zu\n",
+        one.backend.c_str(), one.iterations, two.iterations,
+        unlimited.iterations, one.objectiveEvaluations,
+        two.objectiveEvaluations, unlimited.objectiveEvaluations);
 }
-} // namespace
-int main() {
+}  // namespace
+int main()
+{
     try {
         const auto one = fit(1);
         const auto two = fit(2);

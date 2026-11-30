@@ -64,8 +64,8 @@ TEST(PtMorseToml, LoadsThePublishedSectionAndEvaluatesOneForce)
     pot::RgpotRequest request;
     request.potential = params.getPotential().cStr();
     request.config.assign(bytes.begin(), bytes.end());
-    auto potential = pot::PotentialWrapper::from_rgpot(
-        pot::makeRgpotPotential(request));
+    auto potential =
+        pot::PotentialWrapper::from_rgpot(pot::makeRgpotPotential(request));
 
     constexpr double de = 0.7102;
     constexpr double a = 1.6047;

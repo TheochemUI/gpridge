@@ -19,7 +19,7 @@ namespace dimer {
 
 /// A persistent orientation solve at one measured midpoint. The objective
 /// is [E(R+h v)-E(reference)-g(R).(R+h v-reference)]/h^2 on v=Q u,
-/// |u|=1. Its gradient is Q^T [g(R+h v)-g(R)]/h.
+/// where u is a unit vector. Its gradient is Q^T [g(R+h v)-g(R)]/h.
 class SphereRotation {
 public:
     using Evaluator = std::function<bool(gpr::Observation&)>;

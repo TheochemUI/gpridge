@@ -5,9 +5,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The site publishes to https://gpridge.rgoswami.me/, the custom domain of
-# the TheochemUI Pages site. docs/source/_extra/CNAME carries the host into
-# the published tree, and its DNS CNAME record points at theochemui.github.io.
+# GitHub Pages uses the custom domain configured in repository settings.
+# See docs/maintainer/github-settings.md for verification and DNS setup.
 
 permissions:
   contents: read
@@ -55,6 +54,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install reference BLAS and LAPACK
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -63,7 +65,7 @@ jobs:
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
       - name: Install cbindgen for the anneal subproject
-        run: bash scripts/install_cbindgen_pixi.sh
+        run: pixi run --locked -e python install-cbindgen
 
       - name: Build gprn, gprd and libgpr_optim
         run: |

@@ -222,8 +222,12 @@ concept LocalDenseBackend =
              const typename BackendTraits<B>::matrix_type& b,
              typename BackendTraits<B>::matrix_type& out,
              const typename BackendTraits<B>::vector_type& v) {
-        { cholesky(a, out) } -> std::same_as<bool>;
-        { cholesky_rank_update(out, v) } -> std::same_as<bool>;
+        {
+            cholesky(a, out)
+        } -> std::same_as<bool>;
+        {
+            cholesky_rank_update(out, v)
+        } -> std::same_as<bool>;
         {
             forward_solve(a, v)
         } -> std::same_as<typename BackendTraits<B>::vector_type>;
@@ -242,8 +246,12 @@ concept LocalDenseBackend =
         {
             cholesky_inverse(a)
         } -> std::same_as<typename BackendTraits<B>::matrix_type>;
-        { trace_product(a, b) } -> std::same_as<double>;
-        { log_det_cholesky(a) } -> std::same_as<double>;
+        {
+            trace_product(a, b)
+        } -> std::same_as<double>;
+        {
+            log_det_cholesky(a)
+        } -> std::same_as<double>;
     };
 
 static_assert(LocalDenseBackend<ActiveBackend>,

@@ -751,10 +751,10 @@ int main(int argc, char** argv)
                              {"GP_refits", optimized.refits},
                              {"GP_selective_native_queries",
                               optimized.selectiveNativeQueries},
-                             {"GP_native_trust_radius",
-                              gp.nativeTrustRadius},
+                             {"GP_native_trust_radius", gp.nativeTrustRadius},
                              {"GP_native_trust_metric",
-                              "minimum fitted-length-scale-normalized inverse-distance feature distance"},
+                              "minimum fitted-length-scale-normalized "
+                              "inverse-distance feature distance"},
                              {"GP_inner_trust_region_exits",
                               optimized.innerTrustRegionExits},
                              {"GP_full_band_validations",

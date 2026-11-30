@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Check that source pruning retains inputs consumed by dependency tests."""
 
+import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pack_cargo_home
 import vendor_sdist_deps as vendor
 
 
@@ -46,6 +50,39 @@ class DependencyTestInputs(unittest.TestCase):
         for path in unused:
             self.assertFalse(path.exists(), path)
 
+    def test_pruning_retains_a_patched_dependency_changelog(self):
+        content = b"## Changes\n\nRetain frame energies in packed writes.\n"
+        changelog = self.write("readcon-core-pinned/CHANGELOG.md", content)
+        notes = self.write("readcon-core-pinned/NOTES.md")
+        vendor.prune_unneeded_trees()
+        self.assertEqual(changelog.read_bytes(), content)
+        self.assertFalse(notes.exists())
+
+    def test_pruning_retains_files_touched_by_active_wrap_diffs(self):
+        path = "docs/orgmode/howto/c-abi.org"
+        content = b"patched interface description\n"
+        patched = self.write(f"rgsaddle/{path}", content)
+        unused = self.write("rgsaddle/docs/unused.org")
+        self.write(
+            "rgsaddle.wrap",
+            b"[wrap-git]\ndirectory = rgsaddle\ndiff_files = rgsaddle/interface.patch\n",
+        )
+        self.write(
+            "packagefiles/rgsaddle/interface.patch",
+            (
+                f"diff --git a/{path} b/{path}\n"
+                f"--- a/{path}\n"
+                f"+++ b/{path}\n"
+                "@@ -1 +1 @@\n"
+                "-original interface description\n"
+                "+patched interface description\n"
+            ).encode(),
+        )
+
+        vendor.prune_unneeded_trees()
+        self.assertEqual(patched.read_bytes(), content)
+        self.assertFalse(unused.exists())
+
     def test_dropping_rgpot_test_trees_keeps_the_registry_meson_reads(self):
         content = b"abi_symbols | core posix | custom |\n"
         registry = self.write("rgpot/CppCore/tests/registry.txt", content)
@@ -54,8 +91,73 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertEqual(registry.read_bytes(), content)
         self.assertFalse(fixture.exists(), fixture)
 
+    def test_cargo_roots_include_the_rust_version_dependent_pair_list(self):
+        pair_list = self.write("rgpot/CppCore/rgpot/nlist/fastnlist/Cargo.lock").parent
+        self.write("rgpot/meson.build")
+        self.write("rgpot/Cargo.lock")
+
+        self.assertEqual(vendor.cargo_roots(), [pair_list])
+
+    def test_offline_cache_keeps_crates_for_configured_readcon_features(self):
+        build = self.root / "wheel"
+        meson_info = build / "meson-info"
+        meson_info.mkdir(parents=True)
+        (meson_info / "intro-buildoptions.json").write_text(
+            '[{"name": "readcon-core:cargo_features", "value": "chemfiles"}]',
+            encoding="utf-8",
+        )
+        archive = self.write("cargo-home/registry/cache/index/chemfiles-0.10.41.crate")
+        unused = self.write("cargo-home/registry/cache/index/unused-1.0.0.crate")
+        crate = self.sub / "readcon-core-pinned"
+
+        def resolve(command, **kwargs):
+            features = command[command.index("--features") + 1].split(",")
+            packages = []
+            if "chemfiles" in features:
+                packages.append({"name": "chemfiles", "version": "0.10.41"})
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"packages": packages}), ""
+            )
+
+        with (
+            patch.object(vendor, "BUILD", build),
+            patch.object(vendor.subprocess, "run", side_effect=resolve),
+        ):
+            vendor.prune_cargo_home(self.sub / "cargo-home", [crate])
+
+        self.assertTrue(archive.is_file())
+        self.assertFalse(unused.exists())
+
+    def test_dist_packs_cargo_inputs_without_git_repository_data(self):
+        cached = (
+            "registry/cache/index/chemfiles-0.10.41.crate",
+            "registry/index/index/.cache/ch/em/chemfiles",
+            "git-vendor/dependency-1.0.0/Cargo.toml",
+            "config.toml",
+        )
+        generated = (
+            "registry/src/index/chemfiles-0.10.41/Cargo.toml",
+            "git/db/dependency/objects/pack/dependency.pack",
+            "git/checkouts/dependency/revision/Cargo.toml",
+        )
+        for relative in (*cached, *generated):
+            self.write(f"cargo-home/{relative}", relative.encode())
+        dist = self.root / "dist"
+        with patch.dict(
+            os.environ, MESON_SOURCE_ROOT=str(self.root), MESON_DIST_ROOT=str(dist)
+        ):
+            pack_cargo_home.main()
+
+        packed = dist / "subprojects" / "cargo-home"
+        for relative in cached:
+            self.assertEqual((packed / relative).read_bytes(), relative.encode())
+        for relative in generated:
+            self.assertFalse((packed / relative).exists())
+
     def test_matching_stamp_with_missing_test_input_refreshes_wrap(self):
-        self.write("anneal.wrap", b"[wrap-git]\ndirectory = anneal\nrevision = pinned\n")
+        self.write(
+            "anneal.wrap", b"[wrap-git]\ndirectory = anneal\nrevision = pinned\n"
+        )
         checkout = self.write("anneal/.gpridge-wrap-revision", b"pinned\n").parent
         with patch.object(vendor, "remove_stale_wrap_redirects") as redirects:
             vendor.refresh_stale_wraps()

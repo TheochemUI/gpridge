@@ -1014,9 +1014,11 @@ struct Counts {
 }  // namespace detail
 }  // namespace gpr::linalg::kokkos_joint
 
+namespace Kokkos {
+
 // Sum reduction identity for detail::Counts.
 template <>
-struct Kokkos::reduction_identity<gpr::linalg::kokkos_joint::detail::Counts> {
+struct reduction_identity<gpr::linalg::kokkos_joint::detail::Counts> {
     KOKKOS_FORCEINLINE_FUNCTION static gpr::linalg::kokkos_joint::detail::Counts
     sum()
     {
@@ -1024,6 +1026,8 @@ struct Kokkos::reduction_identity<gpr::linalg::kokkos_joint::detail::Counts> {
             {0, 0, 0, 0, 0, 0, 0, 0}};
     }
 };
+
+}  // namespace Kokkos
 
 namespace gpr::linalg::kokkos_joint {
 namespace detail {

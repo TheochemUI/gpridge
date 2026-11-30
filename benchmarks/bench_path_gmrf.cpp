@@ -49,7 +49,8 @@ struct Clock {
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     double seconds() const
     {
-        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                             t0)
             .count();
     }
 };
@@ -57,7 +58,8 @@ struct Clock {
 double logdet_spd(const Eigen::MatrixXd& a)
 {
     Eigen::LLT<Eigen::MatrixXd> llt(a);
-    if (llt.info() != Eigen::Success) return std::numeric_limits<double>::infinity();
+    if (llt.info() != Eigen::Success)
+        return std::numeric_limits<double>::infinity();
     const Eigen::MatrixXd factor = llt.matrixL();
     return 2.0 * factor.diagonal().array().log().sum();
 }
@@ -72,9 +74,11 @@ struct Gmrf {
     bool ok = false;
 };
 
-Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& energy,
-                    const Eigen::MatrixXd& gradient, const Eigen::VectorXd& axis,
-                    double noise, double energy_variance)
+Gmrf fit_path_field(const std::vector<double>& s_in,
+                    const Eigen::VectorXd& energy,
+                    const Eigen::MatrixXd& gradient,
+                    const Eigen::VectorXd& axis, double noise,
+                    double energy_variance)
 {
     Gmrf out;
     const int n0 = static_cast<int>(s_in.size());
@@ -82,9 +86,10 @@ Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& ener
 
     std::vector<int> order(static_cast<std::size_t>(n0));
     std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(),
-              [&](int a, int b) { return s_in[static_cast<std::size_t>(a)] <
-                                         s_in[static_cast<std::size_t>(b)]; });
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        return s_in[static_cast<std::size_t>(a)] <
+               s_in[static_cast<std::size_t>(b)];
+    });
 
     std::vector<double> s;
     std::vector<std::vector<int>> members;
@@ -110,15 +115,16 @@ Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& ener
             y(node) += energy(raw);
             parallel(node) += gradient.col(raw).dot(axis);
         }
-        const double c = static_cast<double>(members[static_cast<std::size_t>(node)].size());
+        const double c =
+            static_cast<double>(members[static_cast<std::size_t>(node)].size());
         y(node) /= c;
         parallel(node) /= c;
     }
 
     std::vector<double> h(static_cast<std::size_t>(n - 1));
     for (int i = 0; i < n - 1; ++i) {
-        h[static_cast<std::size_t>(i)] = s[static_cast<std::size_t>(i + 1)] -
-                                         s[static_cast<std::size_t>(i)];
+        h[static_cast<std::size_t>(i)] =
+            s[static_cast<std::size_t>(i + 1)] - s[static_cast<std::size_t>(i)];
         if (!(h[static_cast<std::size_t>(i)] > 0.0)) return out;
     }
     Eigen::VectorXd mass = Eigen::VectorXd::Zero(n);
@@ -126,7 +132,9 @@ Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& ener
     mass(0) = h[0] / 2.0;
     mass(n - 1) = h[static_cast<std::size_t>(n - 2)] / 2.0;
     for (int i = 1; i < n - 1; ++i)
-        mass(i) = (h[static_cast<std::size_t>(i - 1)] + h[static_cast<std::size_t>(i)]) / 2.0;
+        mass(i) = (h[static_cast<std::size_t>(i - 1)] +
+                   h[static_cast<std::size_t>(i)]) /
+                  2.0;
     for (int i = 0; i < n - 1; ++i) {
         const double inv = 1.0 / h[static_cast<std::size_t>(i)];
         stiff(i, i) += inv;
@@ -137,36 +145,42 @@ Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& ener
 
     const double pi = std::acos(-1.0);
     const double s_noise = 1.0 / noise;
-    auto field = [&](double kappa, Eigen::MatrixXd& precision, double& loglik) -> bool {
-        const Eigen::MatrixXd fem = kappa * kappa * mass.asDiagonal().toDenseMatrix() + stiff;
+    auto field = [&](double kappa, Eigen::MatrixXd& precision,
+                     double& loglik) -> bool {
+        const Eigen::MatrixXd fem =
+            kappa * kappa * mass.asDiagonal().toDenseMatrix() + stiff;
         Eigen::MatrixXd unit = Eigen::MatrixXd::Zero(n, n);
         for (int k = 0; k < n; ++k) {
             unit += (fem.col(k) / mass(k)) * fem.row(k);
         }
         Eigen::LLT<Eigen::MatrixXd> unit_llt(unit);
         if (unit_llt.info() != Eigen::Success) return false;
-        const Eigen::MatrixXd unit_inv = unit_llt.solve(Eigen::MatrixXd::Identity(n, n));
+        const Eigen::MatrixXd unit_inv =
+            unit_llt.solve(Eigen::MatrixXd::Identity(n, n));
         const double mean_var = unit_inv.diagonal().mean();
         if (!(mean_var > 0.0)) return false;
         const double tau2 = mean_var / energy_variance;
         precision = tau2 * unit;
         const double logdet_q = std::log(tau2) * n + logdet_spd(unit);
-        const Eigen::MatrixXd posterior = precision + s_noise * Eigen::MatrixXd::Identity(n, n);
+        const Eigen::MatrixXd posterior =
+            precision + s_noise * Eigen::MatrixXd::Identity(n, n);
         const double logdet_p = logdet_spd(posterior);
         if (!std::isfinite(logdet_q) || !std::isfinite(logdet_p)) return false;
         Eigen::LLT<Eigen::MatrixXd> post_llt(posterior);
         if (post_llt.info() != Eigen::Success) return false;
         const Eigen::VectorXd solved = post_llt.solve(y);
         // C = Q^{-1} + noise I, logdet C = n log noise + logdet P - logdet Q.
-        const double quad = s_noise * y.squaredNorm() - s_noise * s_noise * y.dot(solved);
-        loglik = -0.5 * (n * std::log(2.0 * pi) + n * std::log(noise) + logdet_p -
-                         logdet_q + quad);
+        const double quad =
+            s_noise * y.squaredNorm() - s_noise * s_noise * y.dot(solved);
+        loglik = -0.5 * (n * std::log(2.0 * pi) + n * std::log(noise) +
+                         logdet_p - logdet_q + quad);
         return std::isfinite(loglik);
     };
 
     std::vector<double> kappas;
     kappas.push_back(std::sqrt(12.0) / (s.back() - s.front()));
-    for (double hi: h) kappas.push_back(std::sqrt(12.0) / hi);
+    for (double hi: h)
+        kappas.push_back(std::sqrt(12.0) / hi);
     std::sort(kappas.begin(), kappas.end());
     kappas.erase(std::unique(kappas.begin(), kappas.end()), kappas.end());
 
@@ -235,7 +249,8 @@ Gmrf fit_path_field(const std::vector<double>& s_in, const Eigen::VectorXd& ener
 int main(int argc, char** argv)
 {
     if (argc != 4) {
-        std::fprintf(stderr, "usage: %s REACTANT.con ARCHIVE_DIR TYPES\n", argv[0]);
+        std::fprintf(stderr, "usage: %s REACTANT.con ARCHIVE_DIR TYPES\n",
+                     argv[0]);
         return 2;
     }
     const std::string archive_dir = argv[2];
@@ -253,7 +268,8 @@ int main(int argc, char** argv)
     gpr::InputParameters parameters;
     {
         std::ifstream kernel(archive_dir + "/kernel.txt");
-        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, parameters);
+        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init,
+                                                 parameters);
         if (types != "-")
             gpr::io::loadEnvironmentAtomTypes(types, atoms, parameters);
         else if (kernel)
@@ -279,13 +295,16 @@ int main(int argc, char** argv)
             std::istringstream row(line);
             std::string key;
             row >> key;
-            if (key == "magnSigma2") row >> magnitude;
-            else if (key == "sigma2") row >> noise;
+            if (key == "magnSigma2")
+                row >> magnitude;
+            else if (key == "sigma2")
+                row >> noise;
             else if (key == "lengthScale") {
                 std::size_t count = 0;
                 row >> count;
                 lengths.resize(count);
-                for (auto& l: lengths) row >> l;
+                for (auto& l: lengths)
+                    row >> l;
             }
         }
     }
@@ -293,9 +312,11 @@ int main(int argc, char** argv)
     auto& scales = covariance.getLengthScaleRef();
     if (!(magnitude > 0.0) || !(noise >= 0.0) ||
         static_cast<Eigen::Index>(lengths.size()) != scales.size()) {
-        std::fprintf(stderr, "%s/kernel.txt: %zu length scales for a model of %lld pair types\n",
-                     archive_dir.c_str(), lengths.size(),
-                     static_cast<long long>(scales.size()));
+        std::fprintf(
+            stderr,
+            "%s/kernel.txt: %zu length scales for a model of %lld pair types\n",
+            archive_dir.c_str(), lengths.size(),
+            static_cast<long long>(scales.size()));
         return 1;
     }
     covariance.setMagnSigma2(magnitude);
@@ -308,10 +329,12 @@ int main(int argc, char** argv)
     const Eigen::Index D = R_init.cols();
     const Eigen::Index n = static_cast<Eigen::Index>(rows.size());
     if (n < 3 || rows.front().positions.size() != D) {
-        std::fprintf(stderr, "archive has %lld rows of %lld coordinates; frame has %lld\n",
-                     static_cast<long long>(n),
-                     static_cast<long long>(n ? rows.front().positions.size() : 0),
-                     static_cast<long long>(D));
+        std::fprintf(
+            stderr,
+            "archive has %lld rows of %lld coordinates; frame has %lld\n",
+            static_cast<long long>(n),
+            static_cast<long long>(n ? rows.front().positions.size() : 0),
+            static_cast<long long>(D));
         return 1;
     }
     const Eigen::Index block = 1 + D;
@@ -328,7 +351,8 @@ int main(int argc, char** argv)
     }
     mean_energy /= static_cast<double>(n);
     energy.array() -= mean_energy;
-    const double energy_variance = energy.squaredNorm() / static_cast<double>(n);
+    const double energy_variance =
+        energy.squaredNorm() / static_cast<double>(n);
 
     const Eigen::VectorXd centre = positions.rowwise().mean();
     Eigen::MatrixXd centered = positions.colwise() - centre;
@@ -349,9 +373,11 @@ int main(int argc, char** argv)
         const double de = pred - energy(c);
         constant_sq += de * de;
     }
-    const double constant_rmse = std::sqrt(constant_sq / static_cast<double>(n));
+    const double constant_rmse =
+        std::sqrt(constant_sq / static_cast<double>(n));
 
-    const Gmrf gmrf = fit_path_field(path, energy, gradient, axis, noise, energy_variance);
+    const Gmrf gmrf =
+        fit_path_field(path, energy, gradient, axis, noise, energy_variance);
 
     Clock assemble;
     gpr::EigenMatrix X(n * block, D);
@@ -378,7 +404,8 @@ int main(int argc, char** argv)
         return 1;
     }
     const Eigen::VectorXd alpha = llt.solve(y);
-    const Eigen::MatrixXd inverse = llt.solve(Eigen::MatrixXd::Identity(K.rows(), K.cols()));
+    const Eigen::MatrixXd inverse =
+        llt.solve(Eigen::MatrixXd::Identity(K.rows(), K.cols()));
     const double factor_s = factor.seconds();
 
     double energy_sq = 0.0, force_sq = 0.0;
@@ -390,30 +417,33 @@ int main(int argc, char** argv)
             std::fprintf(stderr, "leave-one-out block failed\n");
             return 1;
         }
-        const Eigen::VectorXd residual = block_llt.solve(alpha.segment(b, block));
+        const Eigen::VectorXd residual =
+            block_llt.solve(alpha.segment(b, block));
         const Eigen::VectorXd predicted = y.segment(b, block) - residual;
         const double de = predicted(0) - energy(c);
         energy_sq += de * de;
         force_sq += (predicted.tail(D) - gradient.col(c)).squaredNorm();
     }
     const double dense_energy = std::sqrt(energy_sq / static_cast<double>(n));
-    const double dense_force =
-        std::sqrt(force_sq / static_cast<double>(n * D));
+    const double dense_force = std::sqrt(force_sq / static_cast<double>(n * D));
 
     std::printf(
         "archive %s\n"
         "configurations %lld coordinates %lld\n"
         "constant_energy_rmse %.6e\n"
-        "dense_energy_rmse %.6e dense_force_rmse %.6e assemble_s %.4f factor_s %.4f\n",
-        archive_dir.c_str(), static_cast<long long>(n), static_cast<long long>(D),
-        constant_rmse, dense_energy, dense_force, assemble_s, factor_s);
+        "dense_energy_rmse %.6e dense_force_rmse %.6e assemble_s %.4f factor_s "
+        "%.4f\n",
+        archive_dir.c_str(), static_cast<long long>(n),
+        static_cast<long long>(D), constant_rmse, dense_energy, dense_force,
+        assemble_s, factor_s);
     if (!gmrf.ok) {
         std::printf("path_gmrf failed\n");
         return 0;
     }
     std::printf(
         "path_kappa %.6e path_loglik %.6e path_energy_rmse %.6e "
-        "path_parallel_force_rmse %.6e path_full_force_rmse %.6e path_factor_s %.4f\n",
+        "path_parallel_force_rmse %.6e path_full_force_rmse %.6e path_factor_s "
+        "%.4f\n",
         gmrf.kappa, gmrf.loglik, gmrf.energy_rmse, gmrf.parallel_force_rmse,
         gmrf.full_force_rmse, gmrf.factor_s);
     return 0;

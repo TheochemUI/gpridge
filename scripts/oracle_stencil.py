@@ -180,10 +180,7 @@ class OracleStencilCalculator(Calculator):
                         "stored refinement does not contain the requested probe"
                     )
                 chosen = gradients[matches]
-                if (
-                    len(matches) > 1
-                    and np.max(np.abs(chosen - chosen[:1])) > tolerance
-                ):
+                if len(matches) > 1 and np.max(np.abs(chosen - chosen[:1])) > tolerance:
                     raise ValueError(
                         "stored refinement probes disagree at one geometry"
                     )

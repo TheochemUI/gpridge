@@ -26,18 +26,22 @@ struct Correction {
 inline Correction harmonic(double u, int beads)
 {
     if (!(u > 0) || !std::isfinite(u) || beads < 1)
-        throw std::invalid_argument("Positive finite u and at least one bead required");
+        throw std::invalid_argument(
+            "Positive finite u and at least one bead required");
     const double N = beads;
     Correction c;
     const double phase = N * std::asinh(u / (2 * N));
     c.phaseDeficit = u / 2 - phase;
     // ln sinh(a) = a + log1p(-exp(-2a)) - ln 2, stable for large a.
-    const auto logSinh = [](double a) { return a + std::log1p(-std::exp(-2 * a)) - std::log(2.); };
+    const auto logSinh = [](double a) {
+        return a + std::log1p(-std::exp(-2 * a)) - std::log(2.);
+    };
     c.logPartitionCorrection = logSinh(phase) - logSinh(u / 2);
     c.certifiedRegime = u / N <= .5;
     if (c.certifiedRegime) {
         c.deficitUpper = u * u * u / (48 * N * N);
-        c.deficitLower = c.deficitUpper - 3 * std::pow(u, 5) / (1280 * std::pow(N, 4));
+        c.deficitLower =
+            c.deficitUpper - 3 * std::pow(u, 5) / (1280 * std::pow(N, 4));
     }
     return c;
 }

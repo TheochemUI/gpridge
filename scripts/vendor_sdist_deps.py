@@ -27,6 +27,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from apply_wrap_overlays import diff_targets
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "wheel-vendor"
 
@@ -65,6 +67,8 @@ def cargo_env() -> dict[str, str]:
     ]
     env["PATH"] = os.pathsep.join([*prefixes, env.get("PATH", "")])
     env.pop("CARGO_NET_OFFLINE", None)
+    # Use the same Git transport configuration for wraps and Cargo pins.
+    env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     env.setdefault("LIBCLANG_PATH", "/usr/lib/llvm-18/lib")
     # This image's `c++` is clang without a libstdc++ link. The wheel
     # configure uses the same gcc the manylinux image uses.
@@ -114,21 +118,24 @@ def cargo_roots() -> list[Path]:
     base = ROOT / "subprojects"
     if not base.is_dir():
         return roots
+    fast_pair_list = base / "rgpot/CppCore/rgpot/nlist/fastnlist"
     for lock in base.rglob("Cargo.lock"):
         if any(part in {"vendor", "target", "packagecache"} for part in lock.parts):
             continue
         crate = lock.parent
-        # The wheel's cargo custom targets. rgpot's Rust cores and the
-        # papers and fuzz targets inside a wrap are not compiled.
+        # rgpot enables this standalone static library on Rust 1.89 and newer,
+        # regardless of the compiler that prepared the source distribution.
+        if crate == fast_pair_list:
+            roots.append(crate)
+            continue
+        # The other wheel Cargo targets have their own Meson projects.
         if crate.name not in {
             "rgmin",
             "rgsaddle",
             "anneal",
             "linkcell",
             "minimage",
-        } and not crate.name.startswith(
-            ("readcon-core", "readcon-db", "rgsaddle")
-        ):
+        } and not crate.name.startswith(("readcon-core", "readcon-db", "rgsaddle")):
             continue
         if (crate / "meson.build").is_file():
             roots.append(crate)
@@ -437,13 +444,21 @@ def prune_core_math() -> None:
     print("pruned core-math to exp, log and lgamma", flush=True)
 
 
-def remove_vendor_tree(path: Path) -> None:
-    """Remove an unused tree while retaining dependency self-test inputs."""
+def retained_vendor_inputs(subprojects: Path) -> set[Path]:
+    return set(KEEP_TEST_INPUTS) | {
+        path.relative_to(subprojects) for path in diff_targets(ROOT)
+    }
+
+
+def remove_vendor_tree(path: Path, retained_inputs: set[Path]) -> None:
+    """Remove an unused tree while keeping test and wrap patch inputs."""
     retained = []
-    for relative in KEEP_TEST_INPUTS:
+    for relative in retained_inputs:
         source = ROOT / "subprojects" / relative
         if source.is_relative_to(path) and source.is_file():
-            retained.append((source, source.read_bytes(), source.stat().st_mode & 0o777))
+            retained.append(
+                (source, source.read_bytes(), source.stat().st_mode & 0o777)
+            )
     shutil.rmtree(path)
     for source, data, mode in retained:
         source.parent.mkdir(parents=True, exist_ok=True)
@@ -452,10 +467,11 @@ def remove_vendor_tree(path: Path) -> None:
 
 
 def prune_unneeded_trees() -> None:
-    """Remove unused vendor material and retain registered test inputs."""
+    """Remove unused vendor material and retain test and wrap patch inputs."""
     sub = ROOT / "subprojects"
     if not sub.is_dir():
         return
+    retained_inputs = retained_vendor_inputs(sub)
     cache = sub / "packagecache"
     if cache.is_dir():
         print(f"removing {cache.relative_to(ROOT)}", flush=True)
@@ -471,10 +487,11 @@ def prune_unneeded_trees() -> None:
             for name in filenames:
                 if (
                     name.endswith(".md")
-                    and rel_dir / name not in KEEP_TEST_INPUTS
+                    and rel_dir / name not in retained_inputs
                     and not name.upper().startswith(
                         (
                             "README",
+                            "CHANGELOG",  # Wrap patches can update release notes.
                             "LICENSE",
                             "COPYING",
                             "NOTICE",
@@ -498,7 +515,7 @@ def prune_unneeded_trees() -> None:
                 continue
             path = Path(dirpath) / name
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            remove_vendor_tree(path)
+            remove_vendor_tree(path, retained_inputs)
             dirnames.remove(name)
 
 
@@ -677,6 +694,7 @@ def fetch_wheel_crates() -> int:
             if not any(vendor.iterdir()):
                 shutil.rmtree(vendor)
         print(f"fetched {crate.relative_to(ROOT)}", flush=True)
+    vendor_git_packages(home, roots, env)
     prune_cargo_home(home, roots)
     extracted = home / "registry" / "src"
     if extracted.is_dir():
@@ -685,11 +703,56 @@ def fetch_wheel_crates() -> int:
     return len(roots)
 
 
-def _wheel_features(crate: Path) -> str:
-    # Defaults the wraps pass to ``cargo rustc`` for a wheel. rgmin's
-    # option is capi,highs; readcon's cdylib build adds local_dynamic_tls.
-    if crate.name.startswith("readcon-"):
-        return "local_dynamic_tls"
+def vendor_git_packages(home: Path, roots: list[Path], env: dict[str, str]) -> None:
+    """Keep Cargo's checksummed source copies of the pinned Git packages."""
+    manifests: list[Path] = []
+    packages: set[str] = set()
+    for root in sorted(roots):
+        lockfile = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+        git_packages = {
+            f"{package['name']}-{package['version']}"
+            for package in lockfile["package"]
+            if package.get("source", "").startswith("git+")
+        }
+        if git_packages:
+            manifests.append(root / "Cargo.toml")
+            packages.update(git_packages)
+    if not manifests:
+        return
+
+    directory = home / "git-vendor"
+    cmd = ["cargo", "vendor", "--offline", "--locked", "--versioned-dirs"]
+    cmd.extend(["--manifest-path", str(manifests[0])])
+    for manifest in manifests[1:]:
+        cmd.extend(["--sync", str(manifest)])
+    cmd.append(str(directory))
+    print("+", " ".join(cmd), flush=True)
+    output = subprocess.check_output(cmd, cwd=manifests[0].parent, env=env, text=True)
+    sources = tomllib.loads(output)["source"]
+    git_sources = {name: values for name, values in sources.items() if "git" in values}
+    for replacement in {source["replace-with"] for source in git_sources.values()}:
+        # Cargo resolves config paths relative to the parent of CARGO_HOME.
+        git_sources[replacement] = {"directory": f"{home.name}/{directory.name}"}
+    config = []
+    for name, values in sorted(git_sources.items()):
+        config.append(f"[source.{json.dumps(name)}]")
+        config.extend(f"{key} = {json.dumps(value)}" for key, value in values.items())
+        config.append("")
+    (home / "config.toml").write_text("\n".join(config), encoding="utf-8")
+    # Registry packages use the compressed registry cache instead.
+    for path in directory.iterdir():
+        if path.name not in packages:
+            shutil.rmtree(path)
+
+
+def _wheel_features(crate: Path, cargo_options: dict[str, str]) -> str:
+    # readcon's cdylib adds local_dynamic_tls to its Meson cargo_features.
+    for project in ("readcon-core", "readcon-db"):
+        if crate.name == project or crate.name.startswith(f"{project}-"):
+            configured = cargo_options[f"{project}:cargo_features"]
+            return (
+                f"{configured},local_dynamic_tls" if configured else "local_dynamic_tls"
+            )
     if crate.name == "rgmin" or crate.name.startswith("rgmin-"):
         return "capi,highs"
     # The capi cdylib is what the default build compiles. The checkout
@@ -709,9 +772,15 @@ def prune_cargo_home(home: Path, roots: list[Path]) -> None:
     env = cargo_env()
     env["CARGO_NET_OFFLINE"] = "true"
     env["CARGO_HOME"] = str(home)
+    meson_options = BUILD / "meson-info" / "intro-buildoptions.json"
+    cargo_options = {
+        option["name"]: option["value"]
+        for option in json.loads(meson_options.read_text(encoding="utf-8"))
+        if option["name"].endswith(":cargo_features")
+    }
     needed: set[str] = set()
     for crate in roots:
-        features = _wheel_features(crate)
+        features = _wheel_features(crate, cargo_options)
         for platform in WHEEL_PLATFORMS:
             cmd = [
                 "cargo",
@@ -789,7 +858,9 @@ def stub_windows_import_libs() -> None:
 
 
 def drop_cpp_test_trees() -> None:
-    """Retain the test registry and the schema self-test, not C++ fixtures."""
+    """Retain test and wrap patch inputs within the unused C++ fixture trees."""
+    sub = ROOT / "subprojects"
+    retained_inputs = retained_vendor_inputs(sub)
     for rel in (
         "rgpot/CppCore/tests",
         "rgpot/CppCore/examples",
@@ -798,7 +869,7 @@ def drop_cpp_test_trees() -> None:
         path = ROOT / "subprojects" / rel
         if path.is_dir():
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            remove_vendor_tree(path)
+            remove_vendor_tree(path, retained_inputs)
 
 
 def prune_unused_crates() -> None:

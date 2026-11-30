@@ -689,9 +689,7 @@ def test_marginal_likelihood_optimizer_restarts():
     # The probe's stop reason is rgmin's "library". A restart of the same
     # five-row fit at max_iter 15 then takes 38 steps.
     probe_reason = probe_gp.fit_stop_reason()
-    assert probe_reason in _FIT_BY_STOP_REASON, (
-        f"unpinned stop reason {probe_reason!r}"
-    )
+    assert probe_reason in _FIT_BY_STOP_REASON, f"unpinned stop reason {probe_reason!r}"
     assert probe_gp.fit_iterations() == _FIT_BY_STOP_REASON[probe_reason]["map"]
     assert probe_gp.fit_restarts() == 0
 

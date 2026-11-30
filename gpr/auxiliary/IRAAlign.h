@@ -93,7 +93,7 @@ Eigen::VectorXd kabschAlignProductToReactant(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions);
 
-//! RMSD after the same rigid alignment, sqrt(sum_i |R m_i + t - r_i|^2 /
+//! RMSD after the same rigid alignment, sqrt(sum_i norm(R m_i + t - r_i)^2 /
 //! n_atoms) in the given atom order. NaN on a size mismatch, an empty or
 //! non-multiple-of-three input, or a non-finite coordinate.
 double rigidAlignedRmsd(const Eigen::VectorXd& reference,

@@ -43,7 +43,7 @@ inline void requireValues(const std::vector<V> &points,
 // Native gradient differences pass through ownedEvaluate, which owns their
 // observation and evaluation accounting. The physical callback supplies H_V*v;
 // searchHessians is never used to establish this derivative.
-template<class Action>
+template <class Action>
 inline ArcTailForceGradientData prepareArcTailForceGradient(
     const Action &action, const std::vector<Eigen::VectorXd> &points,
     double duration, const std::vector<PotentialEvaluation> &native,
@@ -53,9 +53,11 @@ inline ArcTailForceGradientData prepareArcTailForceGradient(
 {
     using namespace arc_force_gradient_detail;
     ArcTailForceGradientData data;
-    if constexpr(requires{action.positiveQuadrature();})
-        if(action.positiveQuadrature()&&options.referenceForceGradient)
-            throw std::invalid_argument("Positive primitive quadrature requires a separately specified force-gradient scheme");
+    if constexpr (requires { action.positiveQuadrature(); })
+        if (action.positiveQuadrature() && options.referenceForceGradient)
+            throw std::invalid_argument(
+                "Positive primitive quadrature requires a separately specified "
+                "force-gradient scheme");
     if (!options.referenceForceGradient) return data;
     const auto &well = action.wellCurvature();
     const auto dimension = well.rows();
@@ -167,7 +169,7 @@ inline ArcTailForceGradientData prepareArcTailForceGradient(
 // open-cut arc. The corrected gradient uses physical Hessian actions. Optional
 // curvature blocks and third-derivative contractions belong to the search
 // model. They cannot establish a physical fluctuation prefactor.
-template<class Action>
+template <class Action>
 inline ArcTailEvaluation evaluateArcTailForceGradient(
     const Action &action, const std::vector<Eigen::VectorXd> &points,
     const std::vector<PotentialEvaluation> &native, double duration,

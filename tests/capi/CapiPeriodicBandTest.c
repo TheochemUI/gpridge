@@ -3,14 +3,13 @@
  * Python test runs. Counts, energies and the barrier match that path.
  */
 
-#include "periodic_case.h"
-
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
+#include "periodic_case.h"
 
 static int failures = 0;
 
@@ -110,8 +109,8 @@ int main(void)
     fixed_moved = 0;
     for (i = 0; i < gpr_neb_result_n_images(path); ++i) {
         int atom;
-        CHECK(gpr_neb_result_image_positions(path, i, image,
-                                             3 * system.n_atoms) == GPR_SUCCESS);
+        CHECK(gpr_neb_result_image_positions(
+                  path, i, image, 3 * system.n_atoms) == GPR_SUCCESS);
         for (atom = 0; atom < system.n_atoms; ++atom) {
             if (!system.is_fixed[atom]) continue;
             if (image[3 * atom] != system.reactant[3 * atom] ||
@@ -122,11 +121,10 @@ int main(void)
     }
     CHECK(fixed_moved == 0);
 
-    if (periodic_matches_python(energies, gpr_neb_result_n_images(path),
-                                gpr_neb_result_barrier(path),
-                                gpr_neb_result_oracle_calls(path),
-                                gpr_neb_result_max_energy_image(path), why,
-                                (int)sizeof why) != 0) {
+    if (periodic_matches_python(
+            energies, gpr_neb_result_n_images(path),
+            gpr_neb_result_barrier(path), gpr_neb_result_oracle_calls(path),
+            gpr_neb_result_max_energy_image(path), why, (int)sizeof why) != 0) {
         fprintf(stderr, "python path: %s\n", why);
         fprintf(stderr, "calls %d barrier %.12g image %d\n",
                 gpr_neb_result_oracle_calls(path), gpr_neb_result_barrier(path),

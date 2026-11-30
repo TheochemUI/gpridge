@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """One fresh process per cell. Kinds alternate inside each repetition."""
+
 import argparse
 import math
 import subprocess
@@ -80,11 +81,23 @@ def host_lines():
     lscpu = subprocess.run(["lscpu"], text=True, capture_output=True)
     if lscpu.returncode == 0:
         for raw in lscpu.stdout.splitlines():
-            if any(key in raw for key in (
-                "Model name", "Vendor ID", "CPU family", "Model:", "Stepping",
-                "CPU(s):", "Thread(s) per core", "Core(s) per socket",
-                "Socket(s)", "CPU max MHz", "CPU min MHz", "L3",
-            )):
+            if any(
+                key in raw
+                for key in (
+                    "Model name",
+                    "Vendor ID",
+                    "CPU family",
+                    "Model:",
+                    "Stepping",
+                    "CPU(s):",
+                    "Thread(s) per core",
+                    "Core(s) per socket",
+                    "Socket(s)",
+                    "CPU max MHz",
+                    "CPU min MHz",
+                    "L3",
+                )
+            ):
                 lines.append("lscpu " + " ".join(raw.split()))
     else:
         lines.append("lscpu missing")
@@ -115,17 +128,22 @@ def main():
     sizes = [int(x) for x in args.sizes.split(",") if x]
     threads = [int(x) for x in args.threads.split(",") if x]
     root = Path(__file__).resolve().parents[2]
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
     tree = subprocess.check_output(
-        ["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True).strip()
+        ["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True
+    ).strip()
     campaign = "python3 bench/omp/run_scale.py " + " ".join(sys.argv[1:])
     err_path = root / args.stderr_log
     err_path.parent.mkdir(parents=True, exist_ok=True)
     err = err_path.open("w")
+
     def emit(line, also_out=True):
         if also_out:
             print(line)
         print(line, file=err)
+
     emit(f"HEAD {head}")
     emit(f"TREE {tree}")
     emit(f"CMD {campaign}")
@@ -143,15 +161,35 @@ def main():
     ops = []
     for ladder, order in ladders:
         for rep in range(-1, args.reps):
-            shift = order[rep % len(order):] + order[: rep % len(order)] if rep >= 0 else order
+            shift = (
+                order[rep % len(order) :] + order[: rep % len(order)]
+                if rep >= 0
+                else order
+            )
             for kind, n, t in shift:
                 if kind == "base":
-                    cell_cmd = [str(root / args.base_cell), "--n", str(n), "--seed", str(args.seed)]
+                    cell_cmd = [
+                        str(root / args.base_cell),
+                        "--n",
+                        str(n),
+                        "--seed",
+                        str(args.seed),
+                    ]
                 else:
-                    cell_cmd = [str(root / args.cell), "--n", str(n), "--threads", str(t),
-                                "--library", "1" if kind == "library" else "0",
-                                "--seed", str(args.seed)]
-                proc = subprocess.run(cell_cmd, cwd=root, text=True, capture_output=True)
+                    cell_cmd = [
+                        str(root / args.cell),
+                        "--n",
+                        str(n),
+                        "--threads",
+                        str(t),
+                        "--library",
+                        "1" if kind == "library" else "0",
+                        "--seed",
+                        str(args.seed),
+                    ]
+                proc = subprocess.run(
+                    cell_cmd, cwd=root, text=True, capture_output=True
+                )
                 line = status_line(proc.stdout)
                 bad = proc.returncode != 0 or not line or "status 1" in line
                 if bad:
@@ -165,12 +203,16 @@ def main():
                     parsed = parse_pred(line) if line else None
                     if parsed is None or parsed in ("dim", "nonfinite"):
                         failures += 1
-                        print(f"pred_reject kind {kind} n {n} threads {t} cause {parsed}")
+                        print(
+                            f"pred_reject kind {kind} n {n} threads {t} cause {parsed}"
+                        )
                     else:
                         preds.append((kind, n, t, parsed))
                     if line and "operation" in line.split() and ladder == "strong":
                         toks = line.split()
-                        ops.append((kind, n, t, float(toks[toks.index("operation") + 1])))
+                        ops.append(
+                            (kind, n, t, float(toks[toks.index("operation") + 1]))
+                        )
                 err.write(proc.stderr)
     base = {}
     for kind, n, t, pred in preds:
@@ -216,6 +258,7 @@ def median6(vals):
 
 def write_summary(path, head, tree, campaign, ops, code, hostname):
     from collections import defaultdict
+
     clocks = defaultdict(list)
     for kind, n, threads, operation in ops:
         clocks[(kind, n, threads)].append(operation)

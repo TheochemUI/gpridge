@@ -1,1 +1,0 @@
-Rewrote `AGENTS.md` with the verified build and test commands, the repository layout, the C API and ABI rules, and the binding trees. `scripts/gen_llms_txt.py --validate` now fails when a prose page linked from `llms.txt` is absent from `llms-full.txt`.

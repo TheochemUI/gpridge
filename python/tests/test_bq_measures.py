@@ -27,11 +27,13 @@ def test_uniform_box_is_the_lebesgue_integral_over_its_volume():
     empty = np.zeros(0)
     covariance = np.zeros((0, 0))
     mean, variance, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, covariance)
+        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, covariance
+    )
     assert abs(mass - 1.0) < 1e-15
     assert abs(mean - 3.0) < 1e-8
     uniform_mean, uniform_variance, uniform_mass = model.integrate_measure(
-        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, covariance)
+        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, covariance
+    )
     assert abs(uniform_mass - 1.0) < 1e-15
     assert abs(uniform_mean - mean / mass) < 1e-12
     assert abs(uniform_variance - variance / (mass * mass)) < 1e-12
@@ -47,14 +49,17 @@ def test_uncertainty_keeps_loo_below_one_for_a_constant():
         np.zeros((0, 0)),
     )
     assert report.loo_predictive_scale < 1.0
-    assert abs(
-        report.variance_model
-        - (
-            report.observation_noise_variance
-            + report.gp_variance
-            + report.hyperparameter_variance
+    assert (
+        abs(
+            report.variance_model
+            - (
+                report.observation_noise_variance
+                + report.gp_variance
+                + report.hyperparameter_variance
+            )
         )
-    ) < 1e-12
+        < 1e-12
+    )
     assert abs(report.mean - 3.0) < 1e-8
 
 
@@ -106,8 +111,7 @@ def test_default_append_preserves_ard_hyperparameters_exactly():
     config.extra_sigma2 = 2e-5
     model = gpr_optim.BayesianQuadrature(config)
     x = np.array(
-        [[0.05, 0.1], [0.2, 0.8], [0.35, 0.3],
-         [0.55, 0.95], [0.75, 0.45], [0.95, 0.7]]
+        [[0.05, 0.1], [0.2, 0.8], [0.35, 0.3], [0.55, 0.95], [0.75, 0.45], [0.95, 0.7]]
     )
     y = np.sin(3.0 * x[:, 0]) + 0.2 * x[:, 1]
     model.train(x, y, np.full(6, 1e-5))
@@ -147,12 +151,24 @@ def test_runtime_integral_and_sample_shape_match_the_c_reference():
     assert draws.shape == (3, 4)
     reference_draws = np.array(
         [
-            [0.011793572578657029, 0.036262934735942817,
-             0.17268114691429148, 0.33107283105076507],
-            [0.0078152101282961579, 0.031999031457987458,
-             0.16181680117922043, 0.33719084200326394],
-            [0.0051005035037447726, 0.036773139046359538,
-             0.16950851442775566, 0.32635966793189652],
+            [
+                0.011793572578657029,
+                0.036262934735942817,
+                0.17268114691429148,
+                0.33107283105076507,
+            ],
+            [
+                0.0078152101282961579,
+                0.031999031457987458,
+                0.16181680117922043,
+                0.33719084200326394,
+            ],
+            [
+                0.0051005035037447726,
+                0.036773139046359538,
+                0.16950851442775566,
+                0.32635966793189652,
+            ],
         ]
     )
     np.testing.assert_allclose(draws, reference_draws, rtol=0.0, atol=tolerance)

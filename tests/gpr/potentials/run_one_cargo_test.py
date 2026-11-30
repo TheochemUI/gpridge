@@ -47,9 +47,7 @@ def main() -> int:
             existing = env.get("LD_PRELOAD", "").strip()
             combined = f"{preload}{os.pathsep}{existing}" if existing else preload
             runner_path.write_text(
-                "#!/bin/sh\n"
-                f"export LD_PRELOAD={shlex.quote(combined)}\n"
-                'exec "$@"\n'
+                f'#!/bin/sh\nexport LD_PRELOAD={shlex.quote(combined)}\nexec "$@"\n'
             )
             runner_path.chmod(runner_path.stat().st_mode | stat.S_IXUSR)
             env[runner_var] = str(runner_path)

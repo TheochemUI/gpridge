@@ -1087,8 +1087,7 @@ void NEBPath::computeNEBForces()
                     for (std::size_t n = 0; n < spring_coordinates_.size();
                          ++n) {
                         const auto k = spring_coordinates_[n];
-                        neb_forces_[i](k) +=
-                            scale * spring_weight(n) * tau(k);
+                        neb_forces_[i](k) += scale * spring_weight(n) * tau(k);
                     }
                 }
             } else {

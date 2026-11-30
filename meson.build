@@ -2531,10 +2531,11 @@ if sbom_enabled
     eb_stack_package_inspect = false
     if eb_stack.found()
         eb_stack_package_inspect = run_command(
-            eb_stack,
-            'package',
-            'inspect',
-            '--help',
+            _sbom_python,
+            files('scripts/gen_recipe_sbom.py'),
+            '--eb-stack',
+            eb_stack.full_path(),
+            '--probe',
             check: false,
         ).returncode() == 0
     endif

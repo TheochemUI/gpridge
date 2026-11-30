@@ -252,12 +252,11 @@ double LocalCartesianGP::negativeLogMarginalLikelihood() const
     return objective(Eigen::Vector2d(std::log(sf2_), std::log(ell_)), g);
 }
 
-double LocalCartesianGP::fit(
-    int max_iterations, const std::function<bool()>& stop_requested)
+double LocalCartesianGP::fit(int max_iterations,
+                             const std::function<bool()>& stop_requested)
 {
     const auto require_budget = [&] {
-        if (stop_requested && stop_requested())
-            throw WallClockLimitReached{};
+        if (stop_requested && stop_requested()) throw WallClockLimitReached{};
     };
     require_budget();
     if (obs_.size() < 2) {

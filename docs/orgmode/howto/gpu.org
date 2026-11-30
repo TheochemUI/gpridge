@@ -19,7 +19,7 @@ versions, hardware, inputs, numerical checks and timing boundaries.
 
 * Measured workloads
 
-The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/gp-backends-rtx5070-d821bd145][complete Cholesky GP-fit comparison]] uses identical energy and
+The complete Cholesky GP-fit comparison uses identical energy and
 Cartesian-gradient observations on Eigen and cuSOLVER. For 512 training
 geometries (6656 joint observation channels), an NVIDIA GeForce RTX 5070
 gives median complete-fit speedups of 2.319 with a one-thread host budget
@@ -27,7 +27,7 @@ and 1.440 with a four-thread budget. Smaller fits favor the CPU. These timings i
 assembly, L-BFGS fitting and device transfers; the record identifies the
 source revision, build correction and exact wheel artifacts.
 
-The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/gp-backend-search-a100-379dd07f0][matched A100 GP-backend comparison]] measures 36 complete searches
+The matched A100 GP-backend comparison measures 36 complete searches
 with Eigen or cuSOLVER at =v0.7.0-rc.12=, with the oracle on the CPU.
 All runs pass measured-force and independent first-order Hessian checks.
 At one host thread, Grignard's median pipeline time is 596.897 seconds
@@ -37,7 +37,7 @@ Hydrogen cyanide (HCN) favors Eigen; Diels-Alder favors cuSOLVER, with a
 smaller difference at four host threads. The record lists all repetitions,
 calls and timings.
 
-The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/schemeii-search-a100-7aeccc65a][A100 training-product comparison]] measures 54 complete molecular
+The A100 training-product comparison measures 54 complete molecular
 searches, including independent Hessian validation, at =v0.7.0-rc.9=.
 It changes the native or Scheme II product provider while holding the GP
 factorization backend fixed. Forced GPU products beat Scheme II's CPU
@@ -99,6 +99,7 @@ libraries have no Python probe.
 
 #+begin_src python
 import shutil
+import subprocess
 
 import gpr_optim
 
@@ -106,17 +107,25 @@ backend = gpr_optim.backend_name()
 assert backend in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
+has_nvidia_smi = shutil.which("nvidia-smi") is not None
+shell_lookup = subprocess.run(
+    ["sh", "-c", "command -v nvidia-smi"],
+    stdout=subprocess.DEVNULL,
+    check=False,
+)
+assert has_nvidia_smi == (shell_lookup.returncode == 0)
 print("linalg backend:", backend)
-print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
+print("nvidia-smi on PATH:", has_nvidia_smi)
 #+end_src
 
-The output depends on the build and the host. On a CPU host without
-=nvidia-smi=:
+The backend depends on the build. The second line reports whether the
+driver tool is on the host's =PATH=. Use =nvidia-smi -L= to list the
+devices visible to your process.
 
 #+DOC_OUTPUT:
 #+begin_example
 linalg backend: <reason>
-nvidia-smi on PATH: False
+nvidia-smi on PATH: <bool>
 #+end_example
 
 Both drivers list the GPU switches in their help text. The block asserts

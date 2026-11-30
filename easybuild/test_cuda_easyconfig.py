@@ -84,9 +84,7 @@ class KokkosRecipeTest(unittest.TestCase):
         self.assertEqual(values["versionsuffix"], "-kokkos-CUDA-13.3.0")
         self.assertIn(("CUDA", "13.3.0", "", values["SYSTEM"]), values["dependencies"])
         for name in ("Kokkos", "Kokkos-Kernels"):
-            self.assertIn(
-                (name, "5.1.1", "-CUDA-13.3.0-pic"), values["dependencies"]
-            )
+            self.assertIn((name, "5.1.1", "-CUDA-13.3.0-pic"), values["dependencies"])
         self.assertIs(values["check_readelf_rpath"], False)
 
     def test_device_recipe_writes_the_native_file_it_configures_with(self):
@@ -145,7 +143,6 @@ class KokkosRecipeTest(unittest.TestCase):
     def test_unsupported_toolkit_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported Kokkos CUDA toolkit"):
             self.recipe("12.9.1")
-
 
     def test_cuda_tests_drop_the_driver_stub_from_the_library_path(self):
         import subprocess

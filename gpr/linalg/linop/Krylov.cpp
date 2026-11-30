@@ -52,13 +52,14 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
     for (Eigen::Index j = 0; j < m; ++j)
         active[static_cast<std::size_t>(j)] =
             out.residual_norm(j) > settings.tolerance(j);
-    const double per_iteration = K.applyFlops(m) + P.solveFlops(m) +
-                                 10.0 * static_cast<double>(n * m);
+    const double per_iteration =
+        K.applyFlops(m) + P.solveFlops(m) + 10.0 * static_cast<double>(n * m);
     out.flops = P.solveFlops(m);
     Eigen::MatrixXd KD;
     for (;;) {
         bool any = false;
-        for (const bool a : active) any = any || a;
+        for (const bool a: active)
+            any = any || a;
         if (!any) {
             out.converged = true;
             break;
@@ -191,8 +192,8 @@ double conjugateGradientIterations(double kappa, double tolerance)
     if (!(kappa >= 1.0) || !(tolerance > 0.0) || !std::isfinite(kappa))
         return std::numeric_limits<double>::infinity();
     if (tolerance >= 1.0) return 1.0;
-    return std::max(1.0,
-                    std::ceil(0.5 * std::sqrt(kappa) * std::log(2.0 / tolerance)));
+    return std::max(
+        1.0, std::ceil(0.5 * std::sqrt(kappa) * std::log(2.0 / tolerance)));
 }
 
 LanczosVarianceCache::LanczosVarianceCache(const SymmetricOperator& K,

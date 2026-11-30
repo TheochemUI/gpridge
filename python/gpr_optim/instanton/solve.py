@@ -118,7 +118,9 @@ def _lift(coeff, k):
     return out
 
 
-def kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7, modes=None):
+def kappa_from_w(
+    coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7, modes=None
+):
     """kappa from the Hill grid samples. ``modes=None`` is the Hill default N // 4."""
     kinetic, b_int = kinetic_integrals(coeff, beta, masses)
     phase = 0.5 * np.log(2.0 * np.pi * b_int)
@@ -137,8 +139,20 @@ def kappa_from_w(coeff, beta, masses, w, x, energy, x_ts, e_ts, h_ts, n_remove=7
     return float(np.exp(logk)), float(logk), action, float(hill["raw"])
 
 
-def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_h=1e-6,
-              kappa_tol=1e-6, fluctuation_samples=None, max_fluctuation_samples=None):
+def solve_cbe(
+    raw,
+    masses,
+    temperature,
+    x_ts,
+    e_ts,
+    h_ts,
+    use_gp,
+    tau=1e-5,
+    tau_h=1e-6,
+    kappa_tol=1e-6,
+    fluctuation_samples=None,
+    max_fluctuation_samples=None,
+):
     """One spectral solve. ``use_gp`` selects the surrogate search.
 
     The Hill image count is chosen by the Richardson ladder of
@@ -175,7 +189,9 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
             _, _, hess = gate.pes(xs, 2)
             return gate.true_energies(xs), None, hess
 
-        grid = FluctuationGrid(coeff, beta, masses, hill_pes, dummy, revision=lambda: gate.fits)
+        grid = FluctuationGrid(
+            coeff, beta, masses, hill_pes, dummy, revision=lambda: gate.fits
+        )
     else:
         grid = FluctuationGrid(coeff, beta, masses, pes, dummy)
 
@@ -186,8 +202,15 @@ def solve_cbe(raw, masses, temperature, x_ts, e_ts, h_ts, use_gp, tau=1e-5, tau_
         )
         return {"kappa": kappa, "log_kappa": logk, "action": action, "raw": raw_term}
 
-    ladder = hill_ladder(score, coeff.shape[0], kappa_tol, fluctuation_samples,
-                         max_fluctuation_samples, stamp=grid.stamp, sections=True)
+    ladder = hill_ladder(
+        score,
+        coeff.shape[0],
+        kappa_tol,
+        fluctuation_samples,
+        max_fluctuation_samples,
+        stamp=grid.stamp,
+        sections=True,
+    )
     if use_gp:
         _, frames, _ = grid.samples(ladder["fluctuation_samples"])
         uniq, _, _ = _unique_fold(frames)

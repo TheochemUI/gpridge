@@ -34,9 +34,7 @@ def binary64(text: str) -> float:
 def same(left: float, right: float) -> bool:
     if math.isnan(left) and math.isnan(right):
         return True
-    return left == right and math.copysign(1.0, left) == math.copysign(
-        1.0, right
-    )
+    return left == right and math.copysign(1.0, left) == math.copysign(1.0, right)
 
 
 def mp_round(left: list[float], right: list[float]) -> float:
@@ -112,9 +110,7 @@ def main() -> int:
             status = "limit"
             if err(scheme) != 0.0:
                 limit_gaps += 1
-        mpfr_err = (
-            math.nan if mpfr_text == "absent" else err(binary64(mpfr_text))
-        )
+        mpfr_err = math.nan if mpfr_text == "absent" else err(binary64(mpfr_text))
         rounded_text = rounded.hex() if math.isfinite(rounded) else str(rounded)
         print(
             f"{case['id']},{case['role']},{case['scheme2']},{rounded_text},"
@@ -151,10 +147,8 @@ def main() -> int:
     if tie != 2.0**53:
         print("self-check,tie-even,FAIL", file=sys.stderr)
         faults += 1
-    residual = (
-        mp.mpf(1 + mp.power(2, -52)) * mp.mpf(1 - mp.power(2, -52)) - 1
-    )
-    if float(residual) != -2.0**-104:
+    residual = mp.mpf(1 + mp.power(2, -52)) * mp.mpf(1 - mp.power(2, -52)) - 1
+    if float(residual) != -(2.0**-104):
         print("self-check,fma-residual,FAIL", file=sys.stderr)
         faults += 1
     print(

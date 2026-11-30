@@ -139,14 +139,6 @@ commits (and =rgpot= carries more patches) than the Meson subprojects use.
 subprojects directly rather than skipping local wrap patches through an external
 =pkg-config= match.
 
-While the GitHub repository remains private, unauthenticated Spack fetches of
-a tagged release receive HTTP 404. Stage the tag archive locally and
-register a filesystem mirror before running =spack install=:
-
-#+begin_src bash :eval no :why requires-github-auth-and-mirror
-spack mirror add local_gpridge file:///tmp/spack-mirror
-#+end_src
-
 * Verification status
 
 Checked on Ubuntu 24.04.5 LTS (=linux-ubuntu24.04-icelake=) with Spack

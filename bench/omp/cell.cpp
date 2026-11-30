@@ -58,8 +58,8 @@ double meanCpuMhz()
     return n ? sum / n : 0;
 }
 
-void makeData(int n, unsigned seed, std::vector<double>& R, std::vector<double>& E,
-              std::vector<double>& G)
+void makeData(int n, unsigned seed, std::vector<double>& R,
+              std::vector<double>& E, std::vector<double>& G)
 {
     const int coords = 6;
     R.assign(static_cast<std::size_t>(n) * coords, 0);
@@ -111,7 +111,8 @@ int main(int argc, char** argv)
     const int library = argInt(argc, argv, "--library", 0);
     const int seed = argInt(argc, argv, "--seed", 2183);
     const int steps = argInt(argc, argv, "--steps", -1);
-    const bool converged = steps < 0 || argInt(argc, argv, "--converged", 0) != 0;
+    const bool converged =
+        steps < 0 || argInt(argc, argv, "--converged", 0) != 0;
     const int coords = 6;
     const auto op0 = std::chrono::steady_clock::now();
 
@@ -122,7 +123,8 @@ int main(int argc, char** argv)
         return 1;
     }
     const int blas_now = openblas_get_num_threads();
-    std::fprintf(stderr, "blas_set requested %d measured %d\n", threads, blas_now);
+    std::fprintf(stderr, "blas_set requested %d measured %d\n", threads,
+                 blas_now);
     if (blas_now != threads) {
         std::printf("status 1 fail blas\n");
         return 1;
@@ -177,8 +179,10 @@ int main(int argc, char** argv)
             for (int c = 0; c < coords; ++c)
                 mean[static_cast<std::size_t>(c)] +=
                     R[static_cast<std::size_t>(i) * coords + c];
-        for (double& v : mean) v /= n;
-        predict_ok = gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords);
+        for (double& v: mean)
+            v /= n;
+        predict_ok =
+            gpr_model_predict(model, mean.data(), &pred_e, pred_g, coords);
         const double ferr = forceError(mean.data(), pred_g);
         const int finite = std::isfinite(pred_e);
         const int status = (trained == 0 && predict_ok == 0 && finite) ? 0 : 1;
@@ -188,9 +192,9 @@ int main(int argc, char** argv)
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                 .count() -
             train;
-        const double operation =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - op0)
-                .count();
+        const double operation = std::chrono::duration<double>(
+                                     std::chrono::steady_clock::now() - op0)
+                                     .count();
         std::printf(
             "status %d n %d threads %d library %d converged %d "
             "operation %.9f init %.9f train %.9f predict %.9f "
@@ -204,14 +208,17 @@ int main(int argc, char** argv)
             energy_s, schedule, setup, cache, descriptor, posterior, subset,
             coverage, iters, reason != nullptr ? reason : "unset",
             openblas_get_num_threads(), affinityCpus(), pred_e);
-        for (double v : pred_g) std::printf(" %.17g", v);
+        for (double v: pred_g)
+            std::printf(" %.17g", v);
         std::printf(" q");
-        for (double v : mean) std::printf(" %.17g", v);
+        for (double v: mean)
+            std::printf(" %.17g", v);
         std::printf(" force_err %.9e mhz %.3f\n", ferr, meanCpuMhz());
     } else {
-        std::printf("status 1 n %d threads %d library %d converged %d train %.9f "
-                    "fail train\n",
-                    n, threads, library, converged ? 1 : 0, train);
+        std::printf(
+            "status 1 n %d threads %d library %d converged %d train %.9f "
+            "fail train\n",
+            n, threads, library, converged ? 1 : 0, train);
     }
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

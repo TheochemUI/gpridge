@@ -4707,11 +4707,10 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EigenMatrix query_rows;
     Eigen::VectorXd query_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        probes.x.topRows(probes.n_conf).leftCols(9), query_rows,
-        query_indices);
+        probes.x.topRows(probes.n_conf).leftCols(9), query_rows, query_indices);
     gpr::EigenMatrix reference;
-    this->evaluateCovarianceMatrix(this->R_matrix, query_rows,
-                                   this->R_indices, query_indices, reference);
+    this->evaluateCovarianceMatrix(this->R_matrix, query_rows, this->R_indices,
+                                   query_indices, reference);
     reference = this->permuteTrainingRows(reference);
     gpr::EigenMatrix placed;
     ASSERT_TRUE(this->evaluateTrainingCrossCovarianceInFactorOrder(

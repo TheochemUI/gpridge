@@ -4,7 +4,6 @@
 #include "TeamEigen.h"
 
 #include <Eigen/Eigenvalues>
-
 #include <limits>
 
 namespace gpr::linalg {

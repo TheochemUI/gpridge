@@ -6,7 +6,18 @@ import os
 
 from spack_repo.builtin.build_systems.generic import Package
 
-from spack.package import *
+from spack.package import (
+    InstallError,
+    depends_on,
+    install,
+    install_tree,
+    join_path,
+    maintainers,
+    make_jobs,
+    mkdirp,
+    version,
+    which,
+)
 
 
 class RgsaddleHeaders(Package):

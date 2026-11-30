@@ -66,7 +66,17 @@ REF_SPECTRAL = 726.29898562
 
 def _finite_kappa(coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, modes=None):
     kappa, logk, action, raw_term = kappa_from_w(
-        coeff, beta, masses, w, frames, energy, x_ts, e_ts, h_ts, n_remove=7, modes=modes
+        coeff,
+        beta,
+        masses,
+        w,
+        frames,
+        energy,
+        x_ts,
+        e_ts,
+        h_ts,
+        n_remove=7,
+        modes=modes,
     )
     if not np.isfinite(kappa):
         kappa = None
@@ -103,8 +113,19 @@ def _args():
     return ap.parse_args()
 
 
-def _hill_ladder(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, kappa_tol,
-                 fluctuation_samples, max_fluctuation_samples):
+def _hill_ladder(
+    coeff,
+    beta,
+    masses,
+    pes,
+    counter,
+    x_ts,
+    e_ts,
+    h_ts,
+    kappa_tol,
+    fluctuation_samples,
+    max_fluctuation_samples,
+):
     """Score ln kappa on nested Hill grids and keep the samples of the finest rung."""
     grid = FluctuationGrid(coeff, beta, masses, pes, counter)
 
@@ -141,9 +162,23 @@ def _hill_ladder(coeff, beta, masses, pes, counter, x_ts, e_ts, h_ts, kappa_tol,
     )
 
 
-def _gp_solve(raw, pes, x_ts, e_ts, h_ts, masses, beta, coeff, ks, clock, t0,
-              kappa_tol=1e-6, fluctuation_samples=None, max_fluctuation_samples=None,
-              accuracy=1.0):
+def _gp_solve(
+    raw,
+    pes,
+    x_ts,
+    e_ts,
+    h_ts,
+    masses,
+    beta,
+    coeff,
+    ks,
+    clock,
+    t0,
+    kappa_tol=1e-6,
+    fluctuation_samples=None,
+    max_fluctuation_samples=None,
+    accuracy=1.0,
+):
     """Gradient search, one Hessian polish if needed, true Hill grid."""
     stages = []
     for i, k in enumerate(ks):

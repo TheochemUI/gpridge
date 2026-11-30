@@ -133,7 +133,10 @@ def resolve_child(argv: list[str]) -> int:
         print(f"resolver opened the cwd decoy {decoy}", file=sys.stderr)
         return 1
     if got_path.resolve() != expected:
-        print(f"resolver returned {got_path.resolve()} ; expected {expected}", file=sys.stderr)
+        print(
+            f"resolver returned {got_path.resolve()} ; expected {expected}",
+            file=sys.stderr,
+        )
         return 1
     import ctypes
 
@@ -159,7 +162,9 @@ def _explain_import(source: Path) -> None:
             print(line, file=sys.stderr)
 
 
-def spawn(source: Path, expected: Path, core: Path | None, pythonpath: str | None) -> None:
+def spawn(
+    source: Path, expected: Path, core: Path | None, pythonpath: str | None
+) -> None:
     decoy_dir = Path(tempfile.mkdtemp(prefix="gpr-rgsaddle-decoy-"))
     env = os.environ.copy()
     for name in ("LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "RGSADDLE_LIBRARY"):

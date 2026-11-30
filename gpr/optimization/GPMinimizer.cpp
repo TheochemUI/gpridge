@@ -428,9 +428,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 std::to_string(d) + ")");
         if (!seeded_x.allFinite() || !std::isfinite(seeded_energy) ||
             seeded_gradient.size() != d || !seeded_gradient.allFinite())
-            throw std::runtime_error(
-                "gp-state.npz seed row " + std::to_string(row) +
-                " is non-finite");
+            throw std::runtime_error("gp-state.npz seed row " +
+                                     std::to_string(row) + " is non-finite");
         raw_oracle_obs.push_back({seeded_x, seeded_energy, seeded_gradient});
     }
 

@@ -121,13 +121,10 @@ inline OwnedImageState allreduceOwnedImageState(
 /// participate in the same collective: a column whose value is not finite
 /// is invalid, and an exception leaves every column of its call invalid.
 template <typename Oracle, typename BatchOracle>
-OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
-                                             const Oracle& oracle,
-                                             const BatchOracle* batch_oracle,
-                                             Eigen::Index batch_chunk,
-                                             const std::pair<double,
-                                                             Eigen::VectorXd>*
-                                                 measured_center = nullptr)
+OwnedImageState evaluateOwnedOraclePositions(
+    const Eigen::MatrixXd& positions, const Oracle& oracle,
+    const BatchOracle* batch_oracle, Eigen::Index batch_chunk,
+    const std::pair<double, Eigen::VectorXd>* measured_center = nullptr)
 {
     const Eigen::Index count = positions.cols();
     const Eigen::Index dimension = positions.rows();

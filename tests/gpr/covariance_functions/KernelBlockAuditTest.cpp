@@ -71,8 +71,7 @@ Dual2 operator/(Dual2 a, Dual2 b)
 {
     const double inv = 1.0 / b.v;
     const double d = (a.d * b.v - a.v * b.d) * inv * inv;
-    const double h =
-        (a.h * b.v - a.v * b.h) * inv * inv - 2.0 * b.d * inv * d;
+    const double h = (a.h * b.v - a.v * b.h) * inv * inv - 2.0 * b.d * inv * d;
     return {a.v * inv, d, h};
 }
 Dual2 dual_exp(Dual2 a)
@@ -215,7 +214,8 @@ Eigen::MatrixXd inverse_distance_joint(const Eigen::VectorXd& left,
     Eigen::MatrixXd block(dof + 1, dof + 1);
     block(0, 0) = static_cast<double>(kernel);
     for (Eigen::Index a = 0; a < dof; ++a) {
-        block(a + 1, 0) = static_cast<double>(-2.0L * kernel * left_projection(a));
+        block(a + 1, 0) =
+            static_cast<double>(-2.0L * kernel * left_projection(a));
         block(0, a + 1) =
             static_cast<double>(2.0L * kernel * right_projection(a));
         for (Eigen::Index b = 0; b < dof; ++b) {
@@ -268,9 +268,8 @@ TEST(KernelBlockAudit, Matern52RadialDerivatives)
         const double variance = variance_draw(rng);
         const double squared = sample == 0 ? 0.0 : distance_draw(rng);
         const gpr::bo::Matern52 radial(variance);
-        expect_relative(
-            radial(squared),
-            kernel_block_reference::matern52_value(variance, squared));
+        expect_relative(radial(squared), kernel_block_reference::matern52_value(
+                                             variance, squared));
         expect_relative(
             radial.derivative(squared),
             kernel_block_reference::matern52_derivative(variance, squared));
@@ -323,8 +322,8 @@ TEST(KernelBlockAudit, ChartBlocksMatchAtRandomPoints)
             const gpr::StationaryChartKernel<gpr::bo::SquaredExponential>
                 stationary_se(chart, length,
                               gpr::bo::SquaredExponential(variance));
-            const gpr::StationaryChartKernel<gpr::bo::Matern52> stationary_matern(
-                chart, length, gpr::bo::Matern52(variance));
+            const gpr::StationaryChartKernel<gpr::bo::Matern52>
+                stationary_matern(chart, length, gpr::bo::Matern52(variance));
             const Eigen::Index dimension = chart->anchor().size();
             for (Eigen::Index left_channel = -1; left_channel < dimension;
                  ++left_channel) {
@@ -347,11 +346,10 @@ TEST(KernelBlockAudit, ChartBlocksMatchAtRandomPoints)
                         const auto derivative =
                             mode == 0 ? gpr::ManifoldEnergyForceKernel::
                                             Derivative::Value
-                            : mode == 1
-                                ? gpr::ManifoldEnergyForceKernel::Derivative::
-                                      LogLengthScale
-                                : gpr::ManifoldEnergyForceKernel::Derivative::
-                                      LogLengthScale2;
+                            : mode == 1 ? gpr::ManifoldEnergyForceKernel::
+                                              Derivative::LogLengthScale
+                                        : gpr::ManifoldEnergyForceKernel::
+                                              Derivative::LogLengthScale2;
                         squared.setDerivative(derivative);
                         expect_relative(
                             squared.covarianceBlock(left, right, left_channel,
@@ -439,8 +437,8 @@ TEST(KernelBlockAudit, PeriodicPhaseKernels)
                 gpr::quantum::bench::PeriodicHessianKernel::PeriodizedMatern32),
             "periodized dual value");
         expect_relative(
-            phase.h, kernel_block_reference::periodized_matern32_d2phase(
-                         delta, length),
+            phase.h,
+            kernel_block_reference::periodized_matern32_d2phase(delta, length),
             "periodized phase hessian");
 
         const auto se = [&](double phase_a) {
@@ -458,9 +456,10 @@ TEST(KernelBlockAudit, PeriodicPhaseKernels)
         // squared-exponential and chordal Matern 3/2. The periodized second
         // derivative is an identity in the derivation script: a double
         // stencil of this kernel does not reach 1e-12.
-        expect_relative(stencil_first(se, a),
-                        kernel_block_reference::periodic_se_dphase(a, b, length),
-                        "periodic se dphase");
+        expect_relative(
+            stencil_first(se, a),
+            kernel_block_reference::periodic_se_dphase(a, b, length),
+            "periodic se dphase");
         expect_relative(
             stencil_first(matern, a),
             kernel_block_reference::periodic_matern32_dphase(a, b, length),
@@ -491,8 +490,9 @@ TEST(KernelBlockAudit, InverseDistanceDescriptorAndSexpatPullback)
         Eigen::MatrixXd jacobian;
         Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.4, 0.7);
         Eigen::MatrixXd directional;
-        gpr::InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
-            row, configuration, direction, phi, jacobian, directional);
+        gpr::InverseDistanceDescriptor::
+            computeWithJacobianAndDirectionalHessian(
+                row, configuration, direction, phi, jacobian, directional);
         ASSERT_EQ(phi.size(), 1);
         const Eigen::Vector3d d = left.head<3>() - left.tail<3>();
         double value = 0.0;
@@ -632,10 +632,8 @@ TEST(KernelBlockAudit, AdditivePairAndEnvironmentBlocks)
     const double env_a = 1.0 / (env_length * env_length);
     const double env_s = env_a * delta_phi.squaredNorm();
     const double env_k = env_magnitude * std::exp(-0.5 * env_s);
-    const Eigen::VectorXd d_l =
-        environments_left.jacobians[0] * delta_phi;
-    const Eigen::VectorXd d_r =
-        environments_right.jacobians[0] * delta_phi;
+    const Eigen::VectorXd d_l = environments_left.jacobians[0] * delta_phi;
+    const Eigen::VectorXd d_r = environments_right.jacobians[0] * delta_phi;
     const Eigen::MatrixXd tangent = environments_left.jacobians[0] *
                                     environments_right.jacobians[0].transpose();
     auto expected_block = [&](bool derivative) {
@@ -652,12 +650,12 @@ TEST(KernelBlockAudit, AdditivePairAndEnvironmentBlocks)
         return block;
     };
     const gpr::SpeciesEnvironmentKernel::LengthScales scales{{8, env_length}};
-    expect_matrix_relative(gpr::SpeciesEnvironmentKernel::energyGradientBlock(
-                               environments_left, environments_right, scales,
-                               env_magnitude, 0),
-                           expected_block(false));
-    expect_matrix_relative(gpr::SpeciesEnvironmentKernel::energyGradientBlock(
-                               environments_left, environments_right, scales,
-                               env_magnitude, 8),
-                           expected_block(true));
+    expect_matrix_relative(
+        gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            environments_left, environments_right, scales, env_magnitude, 0),
+        expected_block(false));
+    expect_matrix_relative(
+        gpr::SpeciesEnvironmentKernel::energyGradientBlock(
+            environments_left, environments_right, scales, env_magnitude, 8),
+        expected_block(true));
 }

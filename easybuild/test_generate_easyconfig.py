@@ -164,7 +164,6 @@ class NativeRecipeTest(unittest.TestCase):
             GEN.render_recipe("v1.2.3", "source'; exit.tar.gz", "a" * 64, "eigen")
 
 
-
 class UmaRecipeTest(unittest.TestCase):
     def values(self, **kwargs):
         text = GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, **kwargs)
@@ -185,7 +184,9 @@ class UmaRecipeTest(unittest.TestCase):
     def test_device_oracle_names_its_libtorch_variant(self):
         uma = self.values(backend="kokkos", cuda="13.3.0", uma="cu128")
         self.assertTrue(uma["versionsuffix"].endswith("-uma-cu128"))
-        self.assertIn(("libtorch", "2.8.0", "-cu128", uma["SYSTEM"]), uma["dependencies"])
+        self.assertIn(
+            ("libtorch", "2.8.0", "-cu128", uma["SYSTEM"]), uma["dependencies"]
+        )
         with self.assertRaises(ValueError):
             GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "eigen", uma="gpu")
 

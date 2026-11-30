@@ -903,33 +903,29 @@ TEST_F(SexpAtTest, IsotropicForceGradientsSumAllPairTypes)
         gpr::Coord right = x1;
         gpr::FieldMatrixIdx left_dim = dim1, right_dim = dim2;
         if (mode == 0)
-            sexpat.calculateGradOfCovMatrixWithDerivatives(
-                x1, right, left_dim, live);
+            sexpat.calculateGradOfCovMatrixWithDerivatives(x1, right, left_dim,
+                                                           live);
         else
-            sexpat.calculateGradOfCovMatrixWithDerivatives2(
-                x1, right, left_dim, right_dim, live);
+            sexpat.calculateGradOfCovMatrixWithDerivatives2(x1, right, left_dim,
+                                                            right_dim, live);
 
         gpr::SexpatCF::CrossBlockGeometry geometry;
-        const uint8_t options =
-            mode == 0 ? OptionsForGradCalculation::D1
-                      : OptionsForGradCalculation::D1 |
-                            OptionsForGradCalculation::D2 |
-                            OptionsForGradCalculation::D12;
-        ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
-            x1, x1, options, dim1, dim2, geometry));
-        const auto geometry_at =
-            [&](const std::vector<Eigen::Index>* parameters,
-                std::vector<gpr::FieldMatrixd>& blocks) {
-                if (mode == 0)
-                    return sexpat
-                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                            geometry, kernel, distances, theta, blocks,
-                            parameters);
+        const uint8_t options = mode == 0 ? OptionsForGradCalculation::D1
+                                          : OptionsForGradCalculation::D1 |
+                                                OptionsForGradCalculation::D2 |
+                                                OptionsForGradCalculation::D12;
+        ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(x1, x1, options, dim1,
+                                                          dim2, geometry));
+        const auto geometry_at = [&](const std::vector<Eigen::Index>*
+                                         parameters,
+                                     std::vector<gpr::FieldMatrixd>& blocks) {
+            if (mode == 0)
                 return sexpat
-                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                        geometry, kernel, distances, theta, blocks,
-                        parameters);
-            };
+                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                        geometry, kernel, distances, theta, blocks, parameters);
+            return sexpat.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                geometry, kernel, distances, theta, blocks, parameters);
+        };
         std::vector<gpr::FieldMatrixd> full, selected;
         ASSERT_TRUE(geometry_at(nullptr, full));
         const std::vector<Eigen::Index> reordered{1, 0};

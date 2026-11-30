@@ -38,11 +38,11 @@ class QuadraticMeanGPModel {
         validatePoint(point);
         const V delta = point - reference_;
         PotentialEvaluation value{
-            energy_ + gradient_.dot(delta) +
-                .5 * delta.dot(hessian_ * delta),
+            energy_ + gradient_.dot(delta) + .5 * delta.dot(hessian_ * delta),
             V(gradient_ + hessian_ * delta)};
         if (!std::isfinite(value.energy) || !value.gradient.allFinite())
-            throw std::invalid_argument("Finite quadratic mean values required");
+            throw std::invalid_argument(
+                "Finite quadratic mean values required");
         return value;
     }
     std::vector<PotentialEvaluation> residualValues(
@@ -50,7 +50,8 @@ class QuadraticMeanGPModel {
         const std::vector<PotentialEvaluation>& values) const
     {
         if (points.size() != values.size())
-            throw std::invalid_argument("Matching native mean observations required");
+            throw std::invalid_argument(
+                "Matching native mean observations required");
         std::vector<PotentialEvaluation> result;
         result.reserve(values.size());
         for (std::size_t j = 0; j < points.size(); ++j) {
@@ -60,9 +61,8 @@ class QuadraticMeanGPModel {
                 !values[j].gradient.allFinite())
                 throw std::invalid_argument(
                     "Finite matching native energy and gradient required");
-            result.push_back(
-                {values[j].energy - background.energy,
-                 V(values[j].gradient - background.gradient)});
+            result.push_back({values[j].energy - background.energy,
+                              V(values[j].gradient - background.gradient)});
             if (!std::isfinite(result.back().energy) ||
                 !result.back().gradient.allFinite())
                 throw std::invalid_argument("Finite residual targets required");
@@ -88,8 +88,10 @@ public:
 
     QuadraticMeanGPModel(Model& residual, V reference, double energy,
                          V gradient, M hessian)
-        : residual_(residual), reference_(std::move(reference)),
-          gradient_(std::move(gradient)), energy_(energy),
+        : residual_(residual),
+          reference_(std::move(reference)),
+          gradient_(std::move(gradient)),
+          energy_(energy),
           hessian_(std::move(hessian))
     {
         const auto d = reference_.size();
@@ -100,7 +102,8 @@ public:
             (hessian_ - hessian_.transpose()).norm() >
                 1e-12 * std::max(1., hessian_.norm()))
             throw std::invalid_argument(
-                "Finite matching mean reference, gradient and symmetric Hessian required");
+                "Finite matching mean reference, gradient and symmetric "
+                "Hessian required");
         if constexpr (requires { residual_.observations(); })
             if (residual_.observations() != 0)
                 throw std::invalid_argument(
@@ -142,13 +145,16 @@ public:
             model.refitArchivedLocal(targets, required, maximumSites);
         }
     {
-        for (const auto& point: targets) validatePoint(point);
-        for (const auto& point: required) validatePoint(point);
+        for (const auto& point: targets)
+            validatePoint(point);
+        for (const auto& point: required)
+            validatePoint(point);
         residual_.refitArchivedLocal(targets, required, maximumSites);
     }
     std::vector<PotentialEvaluation> evaluate(const std::vector<V>& points)
     {
-        for (const auto& point: points) validatePoint(point);
+        for (const auto& point: points)
+            validatePoint(point);
         auto result = residual_.evaluate(points);
         if (result.size() != points.size())
             throw std::runtime_error("Residual prediction count differs");
@@ -184,12 +190,16 @@ public:
         };
     }
     auto posteriorPointVariance(const std::vector<V>& points)
-        requires requires(Model& model) { model.posteriorPointVariance(points); }
+        requires requires(Model& model) {
+            model.posteriorPointVariance(points);
+        }
     {
-        for (const auto& point: points) validatePoint(point);
+        for (const auto& point: points)
+            validatePoint(point);
         if constexpr (requires { residual_.fittedObservations(); })
             if (!points.empty() && residual_.fittedObservations() == 0)
-                throw std::logic_error("Fit residual observations before variance prediction");
+                throw std::logic_error(
+                    "Fit residual observations before variance prediction");
         return residual_.posteriorPointVariance(points);
     }
     bool nativeObservation(const V& point, PotentialEvaluation& value) const
@@ -220,24 +230,32 @@ public:
         return residual_.fittedObservations();
     }
     auto observationIdentityComparisons() const
-        requires requires(const Model& model) { model.observationIdentityComparisons(); }
+        requires requires(const Model& model) {
+            model.observationIdentityComparisons();
+        }
     {
         return residual_.observationIdentityComparisons();
     }
     bool hasFittedObservation(const V& point) const
-        requires requires(const Model& model) { model.hasFittedObservation(point); }
+        requires requires(const Model& model) {
+            model.hasFittedObservation(point);
+        }
     {
         validatePoint(point);
         return residual_.hasFittedObservation(point);
     }
     double nearestNativeDistance(const V& point) const
-        requires requires(const Model& model) { model.nearestNativeDistance(point); }
+        requires requires(const Model& model) {
+            model.nearestNativeDistance(point);
+        }
     {
         validatePoint(point);
         return residual_.nearestNativeDistance(point);
     }
     bool hyperparametersConverged() const
-        requires requires(const Model& model) { model.hyperparametersConverged(); }
+        requires requires(const Model& model) {
+            model.hyperparametersConverged();
+        }
     {
         return residual_.hyperparametersConverged();
     }
@@ -247,7 +265,9 @@ public:
         return residual_.directionalPairTiles();
     }
     bool hasConditionedResidual() const
-        requires requires(const Model& model) { model.hasConditionedResidual(); }
+        requires requires(const Model& model) {
+            model.hasConditionedResidual();
+        }
     {
         return residual_.hasConditionedResidual();
     }

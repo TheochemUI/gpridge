@@ -165,7 +165,8 @@ public:
         // A schema arm that does not carry this key keeps the caller's
         // fallback. e75577bd's MetatomicParams has no length unit, charge,
         // spin, or task name.
-        KJ_IF_MAYBE (found, values_.getSchema().findFieldByName(field.c_str())) {
+        KJ_IF_MAYBE (found,
+                     values_.getSchema().findFieldByName(field.c_str())) {
             (void)found;
         } else {
             return fallback;
@@ -794,8 +795,8 @@ void applyRgpotConfig(RgpotRequest& request)
                 if (!request.overrides.contains(key)) return;
                 // e75577bd's MetatomicParams has no charge, spin, or task
                 // name. Skip an override the pinned schema cannot store.
-                KJ_IF_MAYBE (found, native.getSchema().findFieldByName(
-                                        field_name)) {
+                KJ_IF_MAYBE (found,
+                             native.getSchema().findFieldByName(field_name)) {
                     native.set(*found, value);
                 }
             };

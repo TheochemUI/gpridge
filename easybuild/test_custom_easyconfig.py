@@ -17,9 +17,7 @@ TAG = "v" + GEN.VERSION.search((GEN.ROOT / "meson.build").read_text()).group(1)
 
 class CustomEasyconfigTest(unittest.TestCase):
     def test_custom_block_keeps_source_and_full_test_command(self):
-        text = GEN.render_recipe(
-            TAG, "release.tar.gz", "a" * 64, "eigen", "EB_gpridge"
-        )
+        text = GEN.render_recipe(TAG, "release.tar.gz", "a" * 64, "eigen", "EB_gpridge")
         values = {}
         exec(compile(text, "generated.eb", "exec"), values)
         self.assertEqual(values["easyblock"], "EB_gpridge")

@@ -33,14 +33,14 @@ int main()
         configuration.pairtype.resize(2, 2);
         configuration.pairtype << -1, 0, 0, -1;
         configuration.n_pt = 1;
-        for (auto& value: configuration.cell) value = 0.;
+        for (auto& value: configuration.cell)
+            value = 0.;
         const MassMetric metric(V::Constant(3, 2.), V::Zero(3));
         auto native = [&](const V& point) {
             double energy = 0;
             V gradient = V::Zero(3);
             for (double fixed: {-3., 3.}) {
-                const V delta =
-                    point - (V(3) << fixed, 0., 0.).finished();
+                const V delta = point - (V(3) << fixed, 0., 0.).finished();
                 const double radius = delta.norm();
                 energy += 1 / radius;
                 gradient -= delta / (radius * radius * radius);
@@ -93,15 +93,19 @@ int main()
         const auto first = model.posteriorPointVariance({qa, qc});
         check(first.size() == 2,
               "Fitted uncertainty must preserve the query count");
-        check(finiteVariances(first),
-              "Fitted variances must be finite, nonnegative and mass consistent");
+        check(
+            finiteVariances(first),
+            "Fitted variances must be finite, nonnegative and mass consistent");
         check(model.addObservations({qc}, {native(c)}) == 1 &&
                   model.fittedObservations() == 0,
               "A new native site must invalidate the fitted posterior");
         check(model.posteriorPointVariance({}).empty(),
               "An empty invalidated-model uncertainty query must be empty");
-        rejects([&] { model.posteriorPointVariance({qa, qc}); },
-                "Appended native data require refitting before uncertainty");
+        rejects(
+            [&] {
+                model.posteriorPointVariance({qa, qc});
+            },
+            "Appended native data require refitting before uncertainty");
         const std::vector<V> all{qa, qb, qc};
         model.refitArchivedLocal(all, all, 3);
         check(model.fittedObservations() == 3,
@@ -113,8 +117,9 @@ int main()
               "Refitted uncertainty must preserve every query");
         check(finiteVariances(refitted),
               "Refitted variances must remain nonnegative and mass consistent");
-        std::cout << checks
-                  << " native GP variance fitting and mass-coordinate checks pass\n";
+        std::cout
+            << checks
+            << " native GP variance fitting and mass-coordinate checks pass\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

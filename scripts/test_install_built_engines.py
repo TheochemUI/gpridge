@@ -30,8 +30,10 @@ def main() -> int:
     from install_built_engines import installed_run_path
 
     trees = ("/build", "/src")
-    assert installed_run_path("/build/sub:/opt/torch/lib:/src/x:rel:/opt/torch/lib", trees) \
+    assert (
+        installed_run_path("/build/sub:/opt/torch/lib:/src/x:rel:/opt/torch/lib", trees)
         == "$ORIGIN:/opt/torch/lib"
+    )
     assert installed_run_path("", trees, "$ORIGIN/../lib") == "$ORIGIN/../lib"
     if shutil.which("patchelf") is None or shutil.which("readelf") is None:
         print("test_install_built_engines: no patchelf; relocation not exercised")
@@ -48,14 +50,20 @@ def main() -> int:
         _donor(uma / "libuma_engine.so", f"{build}/subprojects/rgpot:{outside}")
         _donor(engines / "liblj_engine.so", f"{source}/x:{outside}")
         _donor(engines.parent / "rgpot-lj", f"{build}/subprojects/rgpot")
-        env = dict(os.environ, MESON_INSTALL_DESTDIR_PREFIX=str(prefix),
-                   MESON_BUILD_ROOT=str(build), MESON_SOURCE_ROOT=str(source))
+        env = dict(
+            os.environ,
+            MESON_INSTALL_DESTDIR_PREFIX=str(prefix),
+            MESON_BUILD_ROOT=str(build),
+            MESON_SOURCE_ROOT=str(source),
+        )
         env.pop("MESON_INSTALL_DRY_RUN", None)
         proc = _run([sys.executable, str(SCRIPT), "lib", "bin"], env)
         assert proc.returncode == 0, proc
-        for name, want in (("lib/libuma_engine.so", f"$ORIGIN:{outside}"),
-                           ("lib/liblj_engine.so", f"$ORIGIN:{outside}"),
-                           ("bin/rgpot-lj", "$ORIGIN/../lib")):
+        for name, want in (
+            ("lib/libuma_engine.so", f"$ORIGIN:{outside}"),
+            ("lib/liblj_engine.so", f"$ORIGIN:{outside}"),
+            ("bin/rgpot-lj", "$ORIGIN/../lib"),
+        ):
             target = prefix / name
             assert target.is_file(), name
             got = _run(["patchelf", "--print-rpath", str(target)]).stdout.strip()

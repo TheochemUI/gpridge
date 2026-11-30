@@ -6,7 +6,6 @@
 #define GPR_NUMERICS_DECISION_BAND_H_
 
 #include <Eigen/Core>
-
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -105,8 +104,7 @@ inline void perturbPosterior(double& energy, Eigen::VectorXd& gradient)
     };
     if (std::isfinite(energy)) energy *= 1.0 + amplitude * sign();
     for (Eigen::Index i = 0; i < gradient.size(); ++i) {
-        if (std::isfinite(gradient(i)))
-            gradient(i) *= 1.0 + amplitude * sign();
+        if (std::isfinite(gradient(i))) gradient(i) *= 1.0 + amplitude * sign();
     }
     energy = quantizeToPosteriorBand(energy);
     for (Eigen::Index i = 0; i < gradient.size(); ++i)

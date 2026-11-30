@@ -9,6 +9,7 @@ vacancy. A Cartesian product minus reactant on a supercell is a
 translation by almost the box length, and the dipole is then applied to
 that long step while the exact sum still uses the minimum image.
 """
+
 import time
 
 import numpy as np
@@ -33,16 +34,14 @@ def mic(d, box):
 
 
 def supercell(n):
-    cells = np.array(
-        [[i, j, k] for i in range(n) for j in range(n) for k in range(n)]
-    )
+    cells = np.array([[i, j, k] for i in range(n) for j in range(n) for k in range(n)])
     pos = (cells[:, None, :] + BASIS[None, :, :]).reshape(-1, 3) * A
     return pos, np.full(3, n * A)
 
 
 def tensor_from_vectors(r):
     d2 = np.einsum("fa,fa->f", r, r)
-    d6 = d2 ** 3
+    d6 = d2**3
     return np.einsum("fa,fb->ab", r, r / d6[:, None])
 
 
@@ -95,7 +94,7 @@ def jacobians(x, frozen, box):
     """d(1/r)/d(x) = (f - x) / r^3, one row per frozen atom."""
     delta = mic(frozen - x, box)
     r2 = np.einsum("fa,fa->f", delta, delta)
-    inv_r3 = r2 ** -1.5
+    inv_r3 = r2**-1.5
     return delta * inv_r3[:, None]
 
 
@@ -117,9 +116,7 @@ def main():
         hop = mic(pos[vacancy] - pos[hopper], box)
         product = lattice.copy()
         product[index[hopper]] = pos[hopper] + hop
-        images = [
-            reactant + t * (product - reactant) for t in np.linspace(0.0, 1.0, 7)
-        ]
+        images = [reactant + t * (product - reactant) for t in np.linspace(0.0, 1.0, 7)]
         delta_ends = np.linalg.norm(hop)
         print(
             f"\nN={len(lattice)} box={box[0]:.3f} hop={delta_ends:.6f} "
@@ -127,13 +124,15 @@ def main():
         )
         # Largest step on the path sets the dipole bound.
         radius = 6.0
-        while dipole_relative_bound(delta_ends, radius) > 1.0e-2 and radius < box[0] / 2:
+        while (
+            dipole_relative_bound(delta_ends, radius) > 1.0e-2 and radius < box[0] / 2
+        ):
             radius += 1.0
         print(
             f"R={radius:.1f} dipole_bound={dipole_relative_bound(delta_ends, radius):.3e}"
         )
-        for label, k, l in (("2-3", 2, 3), ("0-6", 0, 6)):
-            x, y = images[k], images[l]
+        for label, left, right in (("2-3", 2, 3), ("0-6", 0, 6)):
+            x, y = images[left], images[right]
             exact = 0.0
             split = 0.0
             far_exact = 0.0
@@ -192,10 +191,12 @@ def main():
                 M0 = tensor_from_vectors(c0 - sources)
                 fast += float(delta @ M0 @ delta)
                 s = np.linalg.norm(c0 - sources, axis=1)
-                moment += np.sum(s ** -5)
+                moment += np.sum(s**-5)
             t3 = time.perf_counter()
             shift = 0.5 * delta_ends if label == "0-6" else delta_ends / 6.0
-            m_bound = mean_value_M_bound(delta_ends if label == "0-6" else delta_ends / 6.0, shift, radius)
+            m_bound = mean_value_M_bound(
+                delta_ends if label == "0-6" else delta_ends / 6.0, shift, radius
+            )
             m_bound *= moment
             step = float(np.max(np.linalg.norm(x[moving] - y[moving], axis=1)))
             rel = abs(split - exact) / exact

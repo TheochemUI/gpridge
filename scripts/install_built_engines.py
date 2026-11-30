@@ -27,9 +27,16 @@ import subprocess
 import sys
 
 TORCH_ENGINES = (
-    os.path.join("subprojects", "rgpot", "CppCore", "rgpot", "UmaPot", "libuma_engine.so"),
     os.path.join(
-        "subprojects", "rgpot", "CppCore", "rgpot", "MetatomicPot", "libmetatomic_engine.so"
+        "subprojects", "rgpot", "CppCore", "rgpot", "UmaPot", "libuma_engine.so"
+    ),
+    os.path.join(
+        "subprojects",
+        "rgpot",
+        "CppCore",
+        "rgpot",
+        "MetatomicPot",
+        "libmetatomic_engine.so",
     ),
 )
 
@@ -41,7 +48,9 @@ def destination(prefix: str, path: str) -> str:
     return os.path.join(prefix, path)
 
 
-def installed_run_path(current: str, trees: tuple[str, ...], origin: str = "$ORIGIN") -> str:
+def installed_run_path(
+    current: str, trees: tuple[str, ...], origin: str = "$ORIGIN"
+) -> str:
     """``origin``, then the absolute entries of ``current`` outside ``trees``."""
     kept = [origin]
     for entry in current.split(":"):
@@ -57,17 +66,29 @@ def installed_run_path(current: str, trees: tuple[str, ...], origin: str = "$ORI
 def relocate(path: str, trees: tuple[str, ...], origin: str) -> None:
     patchelf = shutil.which("patchelf")
     if patchelf is None:
-        print(f"install_built_engines: no patchelf; {path} keeps the build's run path",
-              file=sys.stderr)
+        print(
+            f"install_built_engines: no patchelf; {path} keeps the build's run path",
+            file=sys.stderr,
+        )
         return
-    current = subprocess.run([patchelf, "--print-rpath", path], check=True,
-                             capture_output=True, text=True).stdout.strip()
-    subprocess.run([patchelf, "--force-rpath", "--set-rpath",
-                    installed_run_path(current, trees, origin), path], check=True)
+    current = subprocess.run(
+        [patchelf, "--print-rpath", path], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    subprocess.run(
+        [
+            patchelf,
+            "--force-rpath",
+            "--set-rpath",
+            installed_run_path(current, trees, origin),
+            path,
+        ],
+        check=True,
+    )
 
 
-def copy_if_present(src: str, destdir: str, trees: tuple[str, ...] = (),
-                    origin: str = "$ORIGIN") -> None:
+def copy_if_present(
+    src: str, destdir: str, trees: tuple[str, ...] = (), origin: str = "$ORIGIN"
+) -> None:
     if not os.path.isfile(src):
         return
     if os.environ.get("MESON_INSTALL_DRY_RUN"):
@@ -86,8 +107,11 @@ def main() -> int:
         return 2
     prefix = os.environ["MESON_INSTALL_DESTDIR_PREFIX"]
     build = os.environ["MESON_BUILD_ROOT"]
-    trees = tuple(os.path.realpath(os.environ[name])
-                  for name in ("MESON_BUILD_ROOT", "MESON_SOURCE_ROOT") if os.environ.get(name))
+    trees = tuple(
+        os.path.realpath(os.environ[name])
+        for name in ("MESON_BUILD_ROOT", "MESON_SOURCE_ROOT")
+        if os.environ.get(name)
+    )
     libdir = destination(prefix, sys.argv[1])
     bindir = destination(prefix, sys.argv[2])
     for name in ("liblammps_engine.so", "libcpmd_engine.so", "libcp2k_engine.so"):

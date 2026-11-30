@@ -26,7 +26,9 @@ def _load_libtorch_beside_the_engine() -> None:
         for line in maps:
             path = line.split()[-1]
             if path.endswith("/libtorch_cpu.so"):
-                ctypes.CDLL(str(Path(path).with_name("libtorch.so")), mode=ctypes.RTLD_GLOBAL)
+                ctypes.CDLL(
+                    str(Path(path).with_name("libtorch.so")), mode=ctypes.RTLD_GLOBAL
+                )
                 return
     raise RuntimeError("the UMA engine did not load libtorch_cpu.so")
 

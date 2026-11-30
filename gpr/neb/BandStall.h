@@ -5,11 +5,11 @@
 #ifndef GPR_NEB_BAND_STALL_H_
 #define GPR_NEB_BAND_STALL_H_
 
-#include "NEBPath.h"
-
 #include <algorithm>
 #include <limits>
 #include <vector>
+
+#include "NEBPath.h"
 
 namespace gpr::neb {
 
@@ -48,7 +48,7 @@ inline int bandStallWindow(int n_images, int polished_dofs) noexcept
 /// climb already kept. The whole band is stored so a later restore climbs
 /// that image in the geometry that certified it.
 inline void noteLowestCertifiedClimb(BandForceStall& stall, const NEBPath& path,
-                                    int image)
+                                     int image)
 {
     if (image <= 0 || image >= path.numImages() - 1) return;
     const Image& img = path.image(image);
@@ -67,7 +67,8 @@ inline void noteLowestCertifiedClimb(BandForceStall& stall, const NEBPath& path,
     stall.energy = img.energy;
     stall.band.clear();
     stall.band.reserve(static_cast<std::size_t>(path.numImages()));
-    for (int i = 0; i < path.numImages(); ++i) stall.band.push_back(path.image(i));
+    for (int i = 0; i < path.numImages(); ++i)
+        stall.band.push_back(path.image(i));
 }
 
 /// `max_force` is the max NEB force on the band. Progress is a drop of one
@@ -76,8 +77,9 @@ inline void noteLowestCertifiedClimb(BandForceStall& stall, const NEBPath& path,
 /// leaves the certified climb in place. When that climb's force is still
 /// above the tolerance the band driver sets the session stagnation
 /// handoff so the dimer, not another capped band step, continues it.
-inline BandStallAction observeMaxBandForce(BandForceStall& stall, double max_force,
-                                          double force_tolerance, int window)
+inline BandStallAction observeMaxBandForce(BandForceStall& stall,
+                                           double max_force,
+                                           double force_tolerance, int window)
 {
     if (!(force_tolerance > 0.0) || window < 1 || !std::isfinite(max_force)) {
         return BandStallAction::Continue;
@@ -98,8 +100,10 @@ inline BandStallAction observeMaxBandForce(BandForceStall& stall, double max_for
 inline void restoreCertifiedClimb(NEBPath& path, const BandForceStall& stall)
 {
     if (!stall.have) return;
-    const int n = std::min(path.numImages(), static_cast<int>(stall.band.size()));
-    for (int i = 0; i < n; ++i) path.image(i) = stall.band[static_cast<std::size_t>(i)];
+    const int n =
+        std::min(path.numImages(), static_cast<int>(stall.band.size()));
+    for (int i = 0; i < n; ++i)
+        path.image(i) = stall.band[static_cast<std::size_t>(i)];
     path.computeNEBForces();
     path.enableClimbingImage();
 }

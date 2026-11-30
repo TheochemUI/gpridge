@@ -25,7 +25,7 @@ jobs:
       - name: Build LAMMPS
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libopenmpi-dev openmpi-bin
+          sudo apt-get install -y cmake g++ libblas-dev liblapack-dev libcmocka-dev libopenmpi-dev openmpi-bin
           git clone --depth 1 --branch stable_22Jul2025 https://github.com/lammps/lammps.git "$RUNNER_TEMP/lammps"
           cmake -S "$RUNNER_TEMP/lammps/cmake" -B "$RUNNER_TEMP/lammps/build" \
             -D BUILD_MPI=yes \

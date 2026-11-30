@@ -63,7 +63,7 @@ for any run of lines, and ANSI colour codes are ignored. A number must agree
 to the precision it prints: exactly for an integer, within one unit of its
 last printed decimal otherwise. A value that depends on the machine or the
 build is written as a placeholder: ``<s>`` or ``<p>`` (a real number),
-``<n>`` (an integer), ``<positive integer>``, ``<version>``, ``<reason>``
+``<n>`` (an integer), ``<positive integer>``, ``<bool>``, ``<version>``, ``<reason>``
 and ``X.Y.Z``. ``#+DOC_OUTPUT: since-last`` checks against the output of all
 blocks since the previous listing.
 
@@ -131,8 +131,6 @@ ORG_SOURCES = [
     "docs/verification/*.org",
 ]
 MD_SOURCES = [
-    "README.md",
-    "AGENTS.md",
     "docs/*.md",
     "docs/design/*.md",
     "docs/dev/*.md",
@@ -462,9 +460,7 @@ def cpp_example_calls_rgpot(body: str) -> bool:
     evaluates through rgpot's builtin model, so the example links librgpot
     itself.
     """
-    return (
-        "muller_brown_energy_gradient" in body or "rgpot_builtin_model_" in body
-    )
+    return "muller_brown_energy_gradient" in body or "rgpot_builtin_model_" in body
 
 
 def compiler(name: str, fallback: str) -> str:
@@ -567,10 +563,14 @@ class Session:
         self.env["PATH"] = f"{bindir}{os.pathsep}{self.env.get('PATH', '')}"
         self.env["GPRIDGE_ROOT"] = str(ROOT)
         self.env["PYTHONUNBUFFERED"] = "1"
+        library_path = self.env.get("LD_LIBRARY_PATH", "")
+        library_dirs = [library_path] if library_path else []
+        if toolchain_prefix := self.env.get("CONDA_PREFIX"):
+            # The build's shared libraries can depend on runtimes supplied
+            # by the active toolchain outside the build tree.
+            library_dirs.append(str(Path(toolchain_prefix) / "lib"))
         if build is not None:
-            self.env["LD_LIBRARY_PATH"] = (
-                f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
-            )
+            library_dirs.insert(0, str(build))
             self.env["GPRIDGE_BUILD_DIR"] = str(build)
         if not self.env.get("GPR_SANITIZER_PRELOAD"):
             runtimes = build_sanitizer_runtimes(build)
@@ -586,10 +586,9 @@ class Session:
             self.env["PKG_CONFIG_PATH"] = (
                 f"{self.pc_dir}{os.pathsep}{self.env.get('PKG_CONFIG_PATH', '')}"
             )
-            self.env["LD_LIBRARY_PATH"] = (
-                f"{self.pkg_config('--variable=libdir').strip()}"
-                f"{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
-            )
+            library_dirs.insert(0, self.pkg_config("--variable=libdir").strip())
+        if library_dirs:
+            self.env["LD_LIBRARY_PATH"] = os.pathsep.join(library_dirs)
         self.py = None
         self.py_out = None
         self.sh = None
@@ -926,6 +925,7 @@ PLACEHOLDERS = {
     "<p>": REAL,
     "<n>": r"[+-]?\d+",
     "<positive-integer>": r"[1-9]\d*",
+    "<bool>": r"(?:True|False)",
     "<version>": r"\d+\.\d+\.\d+[\w.+-]*",
     "<reason>": r"[\w-]+",
     "X.Y.Z": r"\d+\.\d+\.\d+[\w.+-]*",
@@ -1196,6 +1196,9 @@ def source_pages() -> list[Path]:
     """Every page the runner reads: org pages, other org files with code and
     the Markdown pages."""
     pages = set(DOCS.rglob("*.org"))
+    pages.update(
+        path for path in ROOT.glob("*.md") if excluded_reason(shown(path)) is None
+    )
     for pattern in ORG_SOURCES + MD_SOURCES:
         pages.update(ROOT.glob(pattern))
     return sorted(p for p in pages if p.is_file())

@@ -15,12 +15,11 @@
 #include <unistd.h>
 
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <iterator>
 
 #include "gpr/potentials/RgpotFactory.h"
 #include "managers/io/TomlConfigLoader.h"

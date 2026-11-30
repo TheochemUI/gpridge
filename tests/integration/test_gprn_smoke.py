@@ -365,9 +365,9 @@ def test_gprn_max_iterations_zero_setup_only_exits_zero(
         "expected exit 0 for --max-iterations 0:\n"
         f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     )
-    assert (
-        "setup only (max-iterations 0): band built, not relaxed" in proc.stdout
-    ), proc.stdout
+    assert "setup only (max-iterations 0): band built, not relaxed" in proc.stdout, (
+        proc.stdout
+    )
     assert "Converged: no" not in proc.stdout, proc.stdout
     assert "Converged: yes" not in proc.stdout, proc.stdout
     assert con_out.exists() and con_out.stat().st_size > 0
@@ -376,9 +376,9 @@ def test_gprn_max_iterations_zero_setup_only_exits_zero(
     assert not list(tmp_path.rglob("irc_certificate.txt"))
     saddle_oracled = "Saddle oracled: yes" in proc.stdout
     assert saddle_oracled or "Saddle oracled: no" in proc.stdout, proc.stdout
-    assert (
-        "setup only; saddle image not evaluated" in proc.stdout
-    ) == (not saddle_oracled), proc.stdout
+    assert ("setup only; saddle image not evaluated" in proc.stdout) == (
+        not saddle_oracled
+    ), proc.stdout
     breakdown = re.search(
         r"\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), "
         r"certificate=(\d+), transition=(\d+)\)",
@@ -442,14 +442,13 @@ def test_gprn_nonzero_max_iterations_unconverged_exits_two(
     )
     assert "Converged: no" in proc.stdout, proc.stdout
     assert (
-        "setup only (max-iterations 0): band built, not relaxed"
-        not in proc.stdout
+        "setup only (max-iterations 0): band built, not relaxed" not in proc.stdout
     ), proc.stdout
     # The IRC certificate walks from a converged saddle. An unconverged
     # search has none, so the walk and its measured Hessian must not start.
-    assert (
-        "IRC certificate skipped: the search did not converge" in proc.stdout
-    ), proc.stdout
+    assert "IRC certificate skipped: the search did not converge" in proc.stdout, (
+        proc.stdout
+    )
     assert "\nIRC time: 0s\n" in proc.stdout, proc.stdout
     assert not list(tmp_path.rglob("irc_certificate.txt"))
 
@@ -497,9 +496,7 @@ def test_gprn_each_seeding_flag_selects_its_initializer(tmp_path: Path) -> None:
         tmp_path, "sidpp-gated", ["--idpp", "true", "--sidpp", "true"]
     )
     default_variant = _seeded_band(tmp_path, "idpp-default", ["--idpp", "true"])
-    classic = _seeded_band(
-        tmp_path, "classic", ["--idpp", "true", "--sidpp", "false"]
-    )
+    classic = _seeded_band(tmp_path, "classic", ["--idpp", "true", "--sidpp", "false"])
     geodesic = _seeded_band(tmp_path, "geodesic", ["--sidpp-geodesic", "true"])
     geodesic_gated = _seeded_band(
         tmp_path,

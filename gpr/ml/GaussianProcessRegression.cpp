@@ -1934,11 +1934,10 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
     for (auto it = variance_solve_cache_.rbegin();
          it != variance_solve_cache_.rend(); ++it) {
         const auto& cached = *it;
-        const double sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2()
-                                                      : 0.0;
+        const double sigma2 =
+            lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
         const std::uint64_t noise_revision =
-            lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision()
-                                    : 0;
+            lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision() : 0;
         if (cached.epoch != factor_epoch_ ||
             cached.active != static_cast<bool>(active_posterior_) ||
             cached.hssvd != use_hssvd_backend_ ||
@@ -1994,8 +1993,8 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
     cached.energy = query.E;
     cached.gradient = query.G;
     variance_solve_cache_.push_back(std::move(cached));
-    if (variance_solve_cache_.size() > 8) variance_solve_cache_.erase(
-        variance_solve_cache_.begin());
+    if (variance_solve_cache_.size() > 8)
+        variance_solve_cache_.erase(variance_solve_cache_.begin());
 }
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)

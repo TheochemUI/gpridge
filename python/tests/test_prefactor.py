@@ -220,7 +220,9 @@ def test_saddle_index_and_vineyard_ratio():
     )
     assert saddle.status == HtstStatus.OK
     assert (saddle.n_negative, saddle.n_modes) == (1, 2)
-    assert saddle.imaginary_frequency == pytest.approx(math.sqrt(2.0) / TWO_PI, abs=1e-15)
+    assert saddle.imaginary_frequency == pytest.approx(
+        math.sqrt(2.0) / TWO_PI, abs=1e-15
+    )
     assert saddle.frequencies[0] == pytest.approx(-math.sqrt(2.0) / TWO_PI, abs=1e-15)
     ln_nu, ln_nu_std = htst_ln_prefactor(minimum, saddle)
     assert ln_nu == pytest.approx(math.log(1.0 / TWO_PI), abs=1e-14)
@@ -287,7 +289,9 @@ def _diagonal_half(eigenvalues, omega_scale, kind=HtstKind.MINIMUM):
         ([3e-320, 5e-320, 7e-320], 1.0, HtstKind.MINIMUM, "subnormal"),
     ],
 )
-def test_unrepresentable_spectra_are_unavailable(eigenvalues, omega_scale, kind, reason):
+def test_unrepresentable_spectra_are_unavailable(
+    eigenvalues, omega_scale, kind, reason
+):
     half = _diagonal_half(eigenvalues, omega_scale, kind)
     assert half.status == HtstStatus.UNAVAILABLE
     assert reason in half.message
@@ -332,7 +336,11 @@ def test_options_defaults_and_argument_errors():
     assert options.mode == HtstMode.REFINED
     assert options.project_translation and options.project_rotation
     assert options.max_measured == 0
-    assert (options.omega_scale, options.tolerance, options.fd_step) == (1.0, 1e-3, 1e-3)
+    assert (options.omega_scale, options.tolerance, options.fd_step) == (
+        1.0,
+        1e-3,
+        1e-3,
+    )
     assert options.variance_step == 0.0
     derivative = DerivativeOptions()
     assert derivative.energy_unit == EnergyUnit.NATIVE
@@ -357,7 +365,9 @@ def test_options_defaults_and_argument_errors():
         htst_half(x, HtstKind.MINIMUM, options=surrogate)
     with pytest.raises(NotTrainedError):
         htst_half(
-            x, HtstKind.MINIMUM, model=gpr_optim.GaussianProcessRegression(),
+            x,
+            HtstKind.MINIMUM,
+            model=gpr_optim.GaussianProcessRegression(),
             options=surrogate,
         )
     with pytest.raises(InvalidArgumentError):
@@ -418,7 +428,9 @@ def test_an_oracle_failure_is_an_oracle_error():
         htst_half(x, HtstKind.SADDLE, oracle=raising, options=options)
     with pytest.raises(OracleError):
         htst_half(
-            x, HtstKind.SADDLE, oracle=lambda _: (0.0, np.full(9, np.nan)),
+            x,
+            HtstKind.SADDLE,
+            oracle=lambda _: (0.0, np.full(9, np.nan)),
             options=options,
         )
 
@@ -499,7 +511,9 @@ def test_out_of_support_points_fail_closed(eckart_model):
     gp, _, points = eckart_model
     # A rigid translation is not far for an inverse-distance kernel; a
     # stretched triangle is.
-    queries = np.array([points[0], triatomic(ECKART_OFFSET, np.array([1.5, 1.0, -0.8]))])
+    queries = np.array(
+        [points[0], triatomic(ECKART_OFFSET, np.array([1.5, 1.0, -0.8]))]
+    )
     var_e, _, report = gp.posterior_variance_batch(queries)
     near_std, far_std = np.sqrt(var_e)
     assert report.max_energy_std_point == 1
@@ -690,7 +704,9 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
         assert half.imaginary_frequency == pytest.approx(
             exact_eckart.imaginary_frequency, abs=1e-14
         )
-        np.testing.assert_allclose(half.frequencies, exact_eckart.frequencies, atol=1e-14)
+        np.testing.assert_allclose(
+            half.frequencies, exact_eckart.frequencies, atol=1e-14
+        )
 
     gp_hvp.set_noise_sigma2(2e-3)
     after_noise = htst_half(x_eckart, HtstKind.SADDLE, model=gp_hvp)
@@ -730,7 +746,9 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
     h_mb_sad = jac_sad.T @ _sympy_muller_brown_internal_hessian(MB_SADDLE) @ jac_sad
 
     gp_min.condition_fixed(obs_min, obs_add_min, x_min[None, :], hessian=h_mb_min)
-    gp_sad.condition_fixed(obs_sad, obs_add_sad, x_sad[None, :], hvp=lambda v: h_mb_sad @ v)
+    gp_sad.condition_fixed(
+        obs_sad, obs_add_sad, x_sad[None, :], hvp=lambda v: h_mb_sad @ v
+    )
 
     half_min = htst_half(x_min, HtstKind.MINIMUM, model=gp_min)
     half_sad = htst_half(x_sad, HtstKind.SADDLE, model=gp_sad)
@@ -983,9 +1001,7 @@ def test_soft_positive_mode_and_absolute_hz_units():
     diatomic = htst_half_from_hessian(
         h2, x2, HtstKind.MINIMUM, options=si, masses=np.array([m1, m2])
     )
-    expected_hz = (
-        math.sqrt(k / mu) * gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU / TWO_PI
-    )
+    expected_hz = math.sqrt(k / mu) * gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU / TWO_PI
     assert diatomic.status == HtstStatus.OK
     assert diatomic.n_modes == 1
     assert diatomic.frequencies[0] == pytest.approx(expected_hz, rel=1e-11)

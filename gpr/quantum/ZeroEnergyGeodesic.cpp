@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "ZeroEnergyGeodesic.h"
-#include "GeodesicMeshProjection.h"
-#include "SphereEnergyProjection.h"
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+
+#include "GeodesicMeshProjection.h"
+#include "SphereEnergyProjection.h"
 
 namespace gpr::quantum {
 namespace {
@@ -357,7 +358,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
         // Momentum and radius have separate physical tolerances. Their merit
         // uses each trial's tangent frame so a rotated angular residual cannot
         // acquire the radial constraint's units or tolerance.
-        auto frameNorm = [&](const ZeroEnergyGeodesicResult& point, bool includeTurningEnergy = true) {
+        auto frameNorm = [&](const ZeroEnergyGeodesicResult& point,
+                             bool includeTurningEnergy = true) {
             const auto& q = point.path;
             const auto& e = point.evaluation;
             double norm =
@@ -385,22 +387,23 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
             norm =
                 std::hypot(norm, (e.residual.back() - along * tangent).norm() /
                                      options.forceTolerance);
-            return includeTurningEnergy ? std::hypot(norm,
-                along * chord.norm() / options.energyTolerance) : norm;
+            return includeTurningEnergy
+                       ? std::hypot(norm, along * chord.norm() /
+                                              options.energyTolerance)
+                       : norm;
         };
         const double initialFrameNorm = frameNorm(state);
-        const V initialMesh = geodesicMeshConstraints(state.path, options.meshWeights);
+        const V initialMesh =
+            geodesicMeshConstraints(state.path, options.meshWeights);
         double trialStepLimit = options.maximumStep;
         auto attempt = [&](const std::vector<V>& step,
-                           std::size_t maximumBacktracks,
-                           const V& meshChange,
+                           std::size_t maximumBacktracks, const V& meshChange,
                            bool returnAfterObservation = false) {
             double maximum = 0;
             for (const auto& value: step)
                 maximum = std::max(maximum, value.norm());
-            double scale = maximum > trialStepLimit
-                               ? trialStepLimit / maximum
-                               : 1.;
+            double scale =
+                maximum > trialStepLimit ? trialStepLimit / maximum : 1.;
             for (std::size_t trial = 0; trial < maximumBacktracks;
                  ++trial, scale *= .5) {
                 auto q = state.path;
@@ -411,7 +414,8 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 q.front() *= radius / rawRadius;
                 try {
                     q = retractGeodesicMesh(q, options.meshWeights,
-                        options.meshTolerance / 16., initialMesh + scale * meshChange);
+                                            options.meshTolerance / 16.,
+                                            initialMesh + scale * meshChange);
                 } catch (const std::domain_error&) {
                     continue;
                 }
@@ -424,14 +428,19 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                 try {
                     auto next = measure(q, &observed);
                     if (options.restoreTurningEnergy &&
-                        next.evaluation.turningEnergyResidual > options.energyTolerance &&
+                        next.evaluation.turningEnergyResidual >
+                            options.energyTolerance &&
                         frameNorm(next, false) < initialFrameNorm) {
                         std::vector<ZeroEnergyGeodesicResult> contours;
-                        projectSphereEnergy(next.path[next.path.size()-2], next.path.back(),
+                        projectSphereEnergy(
+                            next.path[next.path.size() - 2], next.path.back(),
                             next.native.back(), 0., options.energyTolerance,
                             [&](const V& point) {
-                                if ((point-state.path.back()).norm() > options.maximumStep*(1+1e-12))
-                                    throw std::domain_error("Native contour restoration exceeds the displacement bound");
+                                if ((point - state.path.back()).norm() >
+                                    options.maximumStep * (1 + 1e-12))
+                                    throw std::domain_error(
+                                        "Native contour restoration exceeds "
+                                        "the displacement bound");
                                 auto restored = next.path;
                                 restored.back() = point;
                                 contours.push_back(measure(restored));
@@ -439,9 +448,13 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                             });
                         for (auto& contour: contours) {
                             const auto& e = contour.evaluation;
-                            if ((state.evaluation.tailPointsOutward && !e.tailPointsOutward) ||
-                                (state.evaluation.turningPointsInward && !e.turningPointsInward)) continue;
-                            if (frameNorm(contour) < frameNorm(next)) next = std::move(contour);
+                            if ((state.evaluation.tailPointsOutward &&
+                                 !e.tailPointsOutward) ||
+                                (state.evaluation.turningPointsInward &&
+                                 !e.turningPointsInward))
+                                continue;
+                            if (frameNorm(contour) < frameNorm(next))
+                                next = std::move(contour);
                         }
                     }
                     if ((state.evaluation.tailPointsOutward &&
@@ -492,19 +505,26 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         ++proposals;
                         try {
                             auto endpoint = proposed;
-                            const double endpointRadius = endpoint.front().norm();
-                            if (!(endpointRadius > 0) || !std::isfinite(endpointRadius))
-                                throw std::domain_error("Finite model matching cut required");
+                            const double endpointRadius =
+                                endpoint.front().norm();
+                            if (!(endpointRadius > 0) ||
+                                !std::isfinite(endpointRadius))
+                                throw std::domain_error(
+                                    "Finite model matching cut required");
                             endpoint.front() *= radius / endpointRadius;
                             const V meshChange =
-                                geodesicMeshConstraints(endpoint, options.meshWeights) - initialMesh;
-                            accepted = attempt(step, options.maximumBacktracks, meshChange, true);
+                                geodesicMeshConstraints(endpoint,
+                                                        options.meshWeights) -
+                                initialMesh;
+                            accepted = attempt(step, options.maximumBacktracks,
+                                               meshChange, true);
                         } catch (const std::domain_error&) {
                             accepted = false;
                         }
                         if (!accepted) {
                             ++rejectedProposals;
-                            trialStepLimit = .5 * std::min(trialStepLimit, maximum);
+                            trialStepLimit =
+                                .5 * std::min(trialStepLimit, maximum);
                         }
                     } else
                         break;
