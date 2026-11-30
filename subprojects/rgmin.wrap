@@ -1,17 +1,12 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-# develop. It carries what the earlier side-branch pin added (the HiGHS
-# callback wrapper, the caller-rho pair push, the SCG plateau stop) and
-# computes the FIRE fill step cap with iterators, which is what the
-# scale-cap patch this wrap used to apply worked around.
-revision = 2e77a578a9967d1ca28b9951c6c957229863d5ab
-# The pin does not export bfgs_hessian_update or sr1_hessian_update.
-# This patch adds both C symbols. It does not change the ABI minor.
-# The revision stays the pin. Pin 2e77a578 does not declare
-# RGMIN_HESSIAN_UPDATE_SKIPPED. Upstream reserves 7 for
-# RGMIN_NOT_CONVERGED, so the patch supplies the skipped name at 8.
-diff_files = rgmin/hessian-export.patch
+# v0.9.1 (ABI 1.76, layout revision 7). It carries the HiGHS callback
+# wrapper, the caller-rho pair push and the SCG plateau stop, computes the
+# FIRE fill step cap with iterators, and exports rgmin_bfgs_hessian_update
+# (minor 73) and rgmin_sr1_hessian_update (minor 75) with
+# RGMIN_HESSIAN_UPDATE_SKIPPED at 8, so the wrap applies no patch.
+revision = 28b3687ad6f70a58383d0f411f75977f2588b17a
 
 [provide]
 dependency_names = rgmin
