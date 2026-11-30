@@ -132,7 +132,7 @@ class DependencyTestInputs(unittest.TestCase):
         cached = (
             "registry/cache/index/chemfiles-0.10.41.crate",
             "registry/index/index/.cache/ch/em/chemfiles",
-            "git-vendor/dependency-1.0.0/Cargo.toml",
+            "git-vendor/dependency-0.4.2/Cargo.toml",
             "config.toml",
         )
         generated = (
