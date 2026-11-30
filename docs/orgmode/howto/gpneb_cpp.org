@@ -65,7 +65,11 @@ int main()
 
 The documentation test compiles the program with the include paths and
 macros that the build tree gives =gpr/neb/GPNEB.cpp=, read from
-=compile_commands.json=, and links it with =-lgpr_optim=. =GPNEB.h= includes
+=compile_commands.json=, and links it with =-lgpr_optim= and the build's
+=librgpot= (=subprojects/rgpot/CppCore/librgpot.so=).
+=muller_brown_energy_gradient= is inline in
+=gpr/potentials/AnalyticalPotentials.h= and calls rgpot's builtin model, so
+the example's link line names that library. =GPNEB.h= includes
 headers of the subprojects (=minimage.h=, =linkcell=, =readcon-core=, =rgmin=
 and others), so a program of your own needs the same include flags; with an
 installed prefix the headers are =<gpr_optim/GPNEB.h>= and

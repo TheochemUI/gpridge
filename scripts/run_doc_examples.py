@@ -442,6 +442,31 @@ def build_dependency_libs(build: Path, name: str) -> list[str]:
     return next((list(d["link_args"]) for d in deps if d["name"] == name), [])
 
 
+def rgpot_shared_library(build: Path) -> Path | None:
+    """librgpot.so from this build tree, when configure produced one."""
+    direct = build / "subprojects" / "rgpot" / "CppCore" / "librgpot.so"
+    if direct.is_file():
+        return direct
+    found = sorted(
+        path
+        for path in (build / "subprojects").glob("rgpot*/CppCore/librgpot.so")
+        if path.is_file()
+    )
+    return found[0] if found else None
+
+
+def cpp_example_calls_rgpot(body: str) -> bool:
+    """True when the example's own object file calls into librgpot.
+
+    muller_brown_energy_gradient is inline in AnalyticalPotentials.h and
+    evaluates through rgpot's builtin model, so the example links librgpot
+    itself.
+    """
+    return (
+        "muller_brown_energy_gradient" in body or "rgpot_builtin_model_" in body
+    )
+
+
 def compiler(name: str, fallback: str) -> str:
     found = find_binary(name, [])
     return str(found) if found else fallback
@@ -818,6 +843,15 @@ class Session:
             eigen = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
             if eigen is not None:
                 flags += ["-I", str(eigen)]
+        if (
+            b.kind == "cpp"
+            and not installed
+            and self.build is not None
+            and cpp_example_calls_rgpot(b.body)
+        ):
+            rgpot = rgpot_shared_library(self.build)
+            if rgpot is not None:
+                link += [str(rgpot), f"-Wl,-rpath,{rgpot.parent}"]
         cmd = cc + flags + [str(src), "-o", str(exe)] + link
         r = subprocess.run(
             cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True
