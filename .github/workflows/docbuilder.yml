@@ -62,7 +62,7 @@ jobs:
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
       - name: Install cbindgen for the anneal subproject
-        run: bash scripts/install_cbindgen_pixi.sh
+        run: pixi run --locked -e python install-cbindgen
 
       - name: Build gprn, gprd and libgpr_optim
         run: |
