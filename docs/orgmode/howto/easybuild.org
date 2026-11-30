@@ -193,7 +193,7 @@ expects =RPATH=.
 
 ** Verified native installation
 
-The =v0.7.0-rc.13= cuSOLVER recipe builds and installs on Snellius with
+The =v0.7.0-rc.13= cuSOLVER recipe builds and installs on a GPU cluster with
 =foss/2026.1=, =CUDA/12.9.1= and =eb-local/2.4.0= on EESSI 2026.06.
 Slurm job =29398530= requests one A100, eight host CPUs and 64 GiB.
 All 384 native test programs pass, including factorization and solve
