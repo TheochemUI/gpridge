@@ -54,6 +54,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install reference BLAS and LAPACK
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
