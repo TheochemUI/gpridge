@@ -69,11 +69,12 @@ macros that the build tree gives =gpr/neb/GPNEB.cpp=, read from
 =librgpot= (=subprojects/rgpot/CppCore/librgpot.so=).
 =muller_brown_energy_gradient= is inline in
 =gpr/potentials/AnalyticalPotentials.h= and calls rgpot's builtin model, so
-the example's link line names that library. =GPNEB.h= includes
-headers of the subprojects (=minimage.h=, =linkcell=, =readcon-core=, =rgmin=
-and others), so a program of your own needs the same include flags; with an
-installed prefix the headers are =<gpr_optim/GPNEB.h>= and
-=<gpr_optim/AnalyticalPotentials.h>=. The program prints:
+the example's link line names that library. That header is part of the
+library sources. =GPNEB.h= includes headers of the subprojects
+(=minimage.h=, =linkcell=, =readcon-core=, =rgmin= and others), so a
+program of your own needs the same include flags. With an installed prefix
+the NEB header is =<gpr_optim/GPNEB.h>=. The installed library evaluates
+this surface through =gpr_potential_muller_brown=. The program prints:
 
 #+DOC_OUTPUT:
 #+begin_example
