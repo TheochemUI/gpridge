@@ -27,7 +27,7 @@ fi
 # rgmin is required. anneal's meson file requires cbindgen >= 0.29 at
 # configure time. auto follows rgmin and requires the wrap, so a missing
 # cbindgen fails configure instead of dropping the stage.
-/root/.cargo/bin/cargo install cbindgen --version 0.29.4
+CARGO_NET_OFFLINE=false /root/.cargo/bin/cargo install cbindgen --locked --version 0.29.4
 
 install -d /usr/local/bin
 ln -sfn /root/.cargo/bin/cbindgen /usr/local/bin/cbindgen

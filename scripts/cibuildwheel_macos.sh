@@ -40,7 +40,7 @@ EOF
 chmod 755 "${HOME}/.local/bin/cargo"
 export PATH="${HOME}/.cargo/bin:${PATH}"
 # anneal's meson file requires cbindgen >= 0.29 at configure time.
-cargo install cbindgen --version 0.29.4
+CARGO_NET_OFFLINE=false cargo install cbindgen --locked --version 0.29.4
 cargo --version
 rustc --version
 cbindgen --version
