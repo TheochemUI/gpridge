@@ -15,9 +15,7 @@
 #include <cstdlib>
 
 #include "../../data_types/EigenHelpers.h"
-#ifdef USE_READCON
 #include "readcon-core.h"
-#endif
 
 namespace gpr {
 namespace io {
@@ -233,7 +231,6 @@ void FileManager::readInputFile(const std::string file_name,
 bool FileManager::writeXYZFile(const std::string file_name,
                                const gpr::Coord& field, std::ios::openmode mode)
 {
-#ifdef USE_READCON
     const gpr::Index_t n = gpr::coord::numPoints(field);
     const double cell[3] = {25.0, 25.0, 25.0};
     const double angles[3] = {90.0, 90.0, 90.0};
@@ -264,24 +261,6 @@ bool FileManager::writeXYZFile(const std::string file_name,
     readcon::free_rkr_writer(writer);
     readcon::free_rkr_frame(frame);
     return status == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
-#else
-    std::ofstream out_stream;
-
-    out_stream.open(file_name, mode);
-
-    if (out_stream.is_open()) {
-        for (gpr::Index_t n = 0; n < gpr::coord::numPoints(field); ++n) {
-            Eigen::Vector3d v = gpr::coord::at(field, 0, n);
-            out_stream << v(0) << " " << v(1) << " " << v(2) << "\n";
-        }
-        out_stream.close();
-        return EXIT_SUCCESS;
-    } else {
-        io::ErrorManager err;
-        err << "Error! Can't create file '" << file_name << "'!";
-        return EXIT_FAILURE;
-    }
-#endif
 }
 
 } /* namespace io */

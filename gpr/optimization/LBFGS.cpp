@@ -134,39 +134,5 @@ Eigen::VectorXd twoLoopRecursion(
     return direction;
 }
 
-LBFGS::LBFGS()
-{
-    default_scaling = 0.01;
-}
-
-LBFGS::~LBFGS() { }
-
-void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
-                    Eigen::VectorXd& rot_orient)
-{
-    // Adapt the LBFGSInfo row-major matrices to the deque kernel
-    // signature. The dimer convention stores y_k = -deltaF.row(k)
-    // (sign-flip because deltaF tracks the NEB-force change but the
-    // kernel expects the gradient change). rho_k = 1/(y_k . s_k).
-    const Index_t m = info.deltaOrient.rows();
-    std::deque<Eigen::VectorXd> s_hist;
-    std::deque<Eigen::VectorXd> y_hist;
-    std::deque<double> rho_hist;
-    double H0 = default_scaling;
-    for (Index_t i = 0; i < m; ++i) {
-        Eigen::VectorXd s = info.deltaOrient.row(i);
-        Eigen::VectorXd y = -info.deltaF.row(i);
-        const double sy = s.dot(y);
-        if (!(sy > 0.0) || !std::isfinite(sy)) continue;
-        H0 = barzilaiBorweinInverseScale(s, y, default_scaling);
-        s_hist.push_back(std::move(s));
-        y_hist.push_back(std::move(y));
-        rho_hist.push_back(1.0 / sy);
-    }
-    const Eigen::VectorXd force =
-        Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
-    rot_orient = twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0);
-}
-
 } /* namespace optim */
 } /* namespace gpr */

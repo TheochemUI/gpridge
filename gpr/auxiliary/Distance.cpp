@@ -13,6 +13,7 @@
 #include "Distance.h"
 
 #include "FarField.h"
+#include "IRAAlign.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
 #ifdef USE_HIGHWAY
@@ -281,48 +282,14 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix)
 
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
 {
-    // Assumes P and Q are single configurations (e.g., 1xN*3 vectors or Nx3
-    // matrices)
-    const Eigen::Index num_atoms = P.cols() / 3;
-    if (num_atoms != Q.cols() / 3) {
-        // Handle error: structures must have the same number of atoms
+    // P and Q are single configurations, 1 x 3N rows.
+    if (P.cols() != Q.cols() || P.rows() < 1 || Q.rows() < 1) {
+        // Structures must have the same number of atoms.
         return std::numeric_limits<double>::max();
     }
-
-    // Convert to a more convenient format, e.g., Eigen::MatrixX3d
-    Eigen::MatrixX3d P_mat(num_atoms, 3);
-    Eigen::MatrixX3d Q_mat(num_atoms, 3);
-    for (Eigen::Index i = 0; i < num_atoms; ++i) {
-        P_mat.row(i) << P(0, 3 * i), P(0, 3 * i + 1), P(0, 3 * i + 2);
-        Q_mat.row(i) << Q(0, 3 * i), Q(0, 3 * i + 1), Q(0, 3 * i + 2);
-    }
-
-    // 1. Center the coordinates
-    Eigen::RowVector3d p_centroid = P_mat.colwise().mean();
-    Eigen::RowVector3d q_centroid = Q_mat.colwise().mean();
-    P_mat.rowwise() -= p_centroid;
-    Q_mat.rowwise() -= q_centroid;
-
-    // 2. Calculate the covariance matrix H = P_centered^T * Q_centered
-    Eigen::Matrix3d H = P_mat.transpose() * Q_mat;
-
-    // 3. Compute SVD of H
-    Eigen::JacobiSVD<Eigen::Matrix3d> svd(
-        H, Eigen::ComputeFullU | Eigen::ComputeFullV);
-    Eigen::Matrix3d V = svd.matrixV();
-    Eigen::Matrix3d U = svd.matrixU();
-
-    // 4. Umeyama proper rotation: S = diag(1, 1, sign(det(V U^T))).
-    double d = (V * U.transpose()).determinant();
-    Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
-    D(2, 2) = (d < 0.0) ? -1.0 : 1.0;
-    Eigen::Matrix3d R = V * D * U.transpose();
-
-    // 5. Apply rotation to P and calculate RMSD
-    P_mat = (R * P_mat.transpose()).transpose();
-
-    double sum_sq_dist = (P_mat - Q_mat).squaredNorm();
-    return std::sqrt(sum_sq_dist / num_atoms);
+    const Eigen::VectorXd p = P.row(0).transpose();
+    const Eigen::VectorXd q = Q.row(0).transpose();
+    return rigidAlignedRmsd(q, p);
 }
 
 Distance::Distance() { }
@@ -659,8 +626,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
     // the radial list only when that list was requested. The direct
     // loop, including the dipole outside the radius, is the default.
     if (selectsRadialFarField(conf_info)) {
-        if (radial_far_field_list_)
-            ++radial_list_entries_;
+        if (radial_far_field_list_) ++radial_list_entries_;
         dist = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
         for (const auto& part: gpr::radialPairSquaredDistances(
                  x1, x2, conf_info, lengthscale, far_field_radius_))
@@ -731,7 +697,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -791,7 +758,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -831,8 +799,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
     if (selectsRadialFarField(conf_info)) {
-        if (radial_far_field_list_)
-            ++radial_list_entries_;
+        if (radial_far_field_list_) ++radial_list_entries_;
         dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
                                                far_field_radius_);
         for (auto& part: dist)
@@ -894,7 +861,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -951,7 +919,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                         n1, scratch_invr1_.data(), box);
                 const double* const invr1 = scratch_invr1_.data();
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     const double invr_ij_1 = invr1[n];
@@ -1220,7 +1189,8 @@ void Distance::accumulateCachedSquaredDistances(
         const double* ir2 = cache_.invr_x2[p].data();
 
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(static) if (n1 >= 4096 && omp_get_max_threads() > 1)
+#pragma omp parallel for schedule(static) if (n1 >= 4096 && \
+                                                  omp_get_max_threads() > 1)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double invr_ij_1 = ir1[n];

@@ -977,13 +977,6 @@ struct AtomsConfiguration {
 struct LBFGSInfo {
     /// A copied history starts an independent sphere solve when written.
     std::shared_ptr<dimer::SphereRotation> sphere_rotation;
-    FieldMatrixd deltaOrient;  //!< Change of orientation in m previous
-                               //!< iterations
-    FieldMatrixd deltaF;       //!< Change of rotational force in m
-                               //!< previous iterations excluding
-                               //!< the last one
-
-    Coord F_old;  //!< Force from the previous iteration
 
     Index_t num_cg_iter;     //!< Maximum number of conjugate gradient
                              //!< iterations before resetting the
@@ -994,9 +987,6 @@ struct LBFGSInfo {
     void clear()
     {
         sphere_rotation.reset();
-        deltaOrient.resize(0, 0);
-        deltaF.resize(0, 0);
-        F_old.resize(0, 0);
         num_cg_iter = 0;
         num_lbfgs_iter = 0;
     }
@@ -1006,9 +996,6 @@ struct LBFGSInfo {
     {
         io::LogManager log_man;
 
-        log_man << "deltaOrient: \n" << deltaOrient << "\n";
-        log_man << "deltaF: \n" << deltaF << "\n";
-        log_man << "F_old: \n" << F_old << "\n";
         log_man << "num_cg_iter: " << num_cg_iter << "\n";
         log_man << "num_lbfgs_iter: " << num_lbfgs_iter << "\n";
     }

@@ -35,7 +35,7 @@ revision.
 | `managers/io/ReadConLoader.cpp:loadAtomsConfigurationFromFrame` | readcon-core | Replaced. Positions, masses, ids, and the cell come from `CFrame`. |
 | `main.cpp` and `main_neb.cpp:loadCon` | readcon-core `rkr_read_first_frame` | Replaced. There is no second CON parser. |
 | `main_neb.cpp` CON writers | readcon-core `rkr_writer_extend` | Replaced. |
-| `managers/io/ChemfilesManager.cpp` | readcon-core | Kept. chemfiles reads and writes the non-CON formats. readcon-core is the CON path. |
+| `managers/io/ChemfilesManager.cpp` | readcon-core | Removed. readcon-core is the structure I/O path, and reads the non-CON formats with its chemfiles feature. |
 | `gpr/ml/GaussianProcessRegression.cpp:selectHyperparameterOptimizer` | rgmin `RgminScg`, `RgminOpt` | Replaced. SCG selects rgmin SCG. MAP_LBFGS selects rgmin L-BFGS. |
 | `gpr/ml/gp/INLA.cpp` mode search | rgmin | Replaced. |
 | `gpr/ml/gp/Optimize.cpp:annealMapStage` | anneal | Replaced when the anneal stage is enabled. anneal is not reimplemented here. |

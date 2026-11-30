@@ -14,7 +14,7 @@
 #include "gpr/bo/ScalarGaussianProcess.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/neb/GPNEB.h"
-#include "gpr/potentials/TersoffPotential.h"
+#include "tests/support/TersoffPotential.h"
 
 namespace {
 

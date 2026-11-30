@@ -24,9 +24,7 @@
 #ifdef GPR_LINALG_SLATE
 #undef GPR_LINALG_SLATE
 #endif
-#ifdef USE_READCON
 #undef USE_READCON
-#endif
 #ifdef USE_READCON_DB
 #undef USE_READCON_DB
 #endif

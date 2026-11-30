@@ -6,16 +6,22 @@
  * @file AnalyticalPotentials.h
  * @brief Analytical test potentials for benchmarking GP-accelerated methods.
  *
- * LJ (Lennard-Jones), Muller-Brown (2D), and LEPS (collinear A+BC reaction)
- * potentials with exact energy and gradient. Ported from ChemGP potentials.rs.
+ * LJ (Lennard-Jones) and LEPS (collinear A+BC reaction) potentials with
+ * exact energy and gradient, ported from ChemGP potentials.rs, and the
+ * Muller-Brown surface from rgpot's built-in models. rgpot's Lennard-Jones
+ * is shifted at a cutoff and its LEPS presets are fitted to H + H2, H + Cl2
+ * and F + H2, so neither is the model here. This header is not installed.
  */
 
 #ifndef GPR_POTENTIALS_ANALYTICALPOTENTIALS_H_
 #define GPR_POTENTIALS_ANALYTICALPOTENTIALS_H_
 
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
+
+#include "rgpot/Models/ModelCapi.h"
 
 namespace gpr {
 namespace potentials {
@@ -66,36 +72,34 @@ inline std::pair<double, std::vector<double>> lj_energy_gradient(
  * @brief Muller-Brown 2D potential.
  *
  * Three minima and two saddle points on a 2D surface. Classic benchmark
- * for NEB and dimer methods.
+ * for NEB and dimer methods. Evaluated by rgpot's built-in model with the
+ * published parameters (K. Muller and L. D. Brown, Theoret. Chim. Acta 53,
+ * 75 (1979)).
  *
  * @param xy 2-element vector [x, y]
- * @return (energy, gradient) pair
+ * @return (energy, gradient) pair; a failed evaluation is a NaN energy
  */
 inline std::pair<double, std::vector<double>> muller_brown_energy_gradient(
     const std::vector<double>& xy)
 {
-    constexpr double A[] = {-200.0, -100.0, -170.0, 15.0};
-    constexpr double AA[] = {-1.0, -1.0, -6.5, 0.7};
-    constexpr double B[] = {0.0, 0.0, 11.0, 0.6};
-    constexpr double CC[] = {-10.0, -10.0, -6.5, 0.7};
-    constexpr double X0[] = {1.0, 0.0, -0.5, -1.0};
-    constexpr double Y0[] = {0.0, 0.5, 1.5, 1.0};
-
-    double x = xy[0], y = xy[1];
-    double e = 0.0, dedx = 0.0, dedy = 0.0;
-
-    for (int k = 0; k < 4; ++k) {
-        double dx = x - X0[k];
-        double dy = y - Y0[k];
-        double exponent = AA[k] * dx * dx + B[k] * dx * dy + CC[k] * dy * dy;
-        double term = A[k] * std::exp(exponent);
-
-        e += term;
-        dedx += term * (2.0 * AA[k] * dx + B[k] * dy);
-        dedy += term * (B[k] * dx + 2.0 * CC[k] * dy);
-    }
-
-    return {e, {dedx, dedy}};
+    // One model per thread: the handle carries rgpot's evaluation state.
+    struct Model {
+        rgpot_builtin_model* handle =
+            rgpot_builtin_model_new(RGPOT_BUILTIN_MULLER_BROWN);
+        ~Model()
+        {
+            rgpot_builtin_model_free(handle);
+        }
+    };
+    thread_local Model model;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    double energy = nan;
+    double force[2] = {nan, nan};
+    if (model.handle == nullptr || xy.size() < 2 ||
+        rgpot_builtin_model_calculate(model.handle, 1, xy.data(), &energy,
+                                      force) != 0)
+        return {nan, {nan, nan}};
+    return {energy, {-force[0], -force[1]}};
 }
 
 // Known stationary points of Muller-Brown
