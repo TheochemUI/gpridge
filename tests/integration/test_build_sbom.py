@@ -4020,6 +4020,51 @@ def test_combined_license_headers_keep_their_grouping(
     assert module._normalise_license(headers) == expected
 
 
+@pytest.mark.parametrize("output_option", ["--sbom-out", "--out-dir"])
+def test_recipe_sbom_uses_supported_inspect_output(
+    tmp_path: Path, output_option: str
+) -> None:
+    tool = tmp_path / "eb-stack"
+    tool.write_text(
+        f"""#!{sys.executable}
+import argparse
+from pathlib import Path
+import sys
+
+assert sys.argv[1:3] == ["package", "inspect"]
+parser = argparse.ArgumentParser()
+parser.add_argument("--source", type=Path, required=True)
+parser.add_argument({output_option!r}, type=Path, dest="output", required=True)
+if {output_option!r} == "--out-dir":
+    parser.add_argument("--toolchain", choices=["system"], required=True)
+args = parser.parse_args(sys.argv[3:])
+assert args.source.is_file()
+destination = args.output
+if {output_option!r} == "--out-dir":
+    destination = destination / "package.sbom.cdx.json"
+destination.write_text('{{"bomFormat":"CycloneDX"}}', encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    tool.chmod(0o700)
+    output = tmp_path / "recipe.cdx.json"
+    digest = tmp_path / "recipe.sha256"
+    subprocess.run(
+        [
+            sys.executable, str(ROOT / "scripts" / "gen_recipe_sbom.py"),
+            "--eb-stack", str(tool),
+            "--source", str(ROOT / "packaging/spack/packages/gpridge/package.py"),
+            "--output", str(output),
+            "--sha", str(digest),
+        ],
+        check=True,
+    )
+    assert json.loads(output.read_text(encoding="utf-8")) == {"bomFormat": "CycloneDX"}
+    assert digest.read_text(encoding="utf-8").strip() == hashlib.sha256(
+        output.read_bytes()
+    ).hexdigest()
+
+
 def test_recipe_sbom_install_follows_do_install() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     start = build.index("'gpridge-recipe-sbom'")
