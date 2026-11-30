@@ -564,7 +564,12 @@ gpr_optim_deps += linkcell_dep
 # in libdir, and in the package directory of a wheel, the same places as
 # librgsaddle.
 if linkcell_dep.type_name() == 'internal'
-    _linkcell_name = host_machine.system() == 'darwin' ? 'liblinkcell.dylib' : (host_machine.system() == 'windows' ? 'linkcell.dll' : 'liblinkcell.so')
+    _linkcell_name = 'liblinkcell.so'
+    if host_machine.system() == 'darwin'
+        _linkcell_name = 'liblinkcell.dylib'
+    elif host_machine.system() == 'windows'
+        _linkcell_name = 'linkcell.dll'
+    endif
     linkcell_beside_install = get_option('do_install')
     linkcell_beside_dir = get_option('libdir')
     if get_option('with_python') and not get_option('do_install')
