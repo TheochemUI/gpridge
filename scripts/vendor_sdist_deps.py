@@ -697,11 +697,14 @@ def fetch_wheel_crates() -> int:
     return len(roots)
 
 
-def _wheel_features(crate: Path) -> str:
-    # Defaults the wraps pass to ``cargo rustc`` for a wheel. rgmin's
-    # option is capi,highs; readcon's cdylib build adds local_dynamic_tls.
-    if crate.name.startswith("readcon-"):
-        return "local_dynamic_tls"
+def _wheel_features(crate: Path, cargo_options: dict[str, str]) -> str:
+    # readcon's cdylib adds local_dynamic_tls to its Meson cargo_features.
+    for project in ("readcon-core", "readcon-db"):
+        if crate.name == project or crate.name.startswith(f"{project}-"):
+            configured = cargo_options[f"{project}:cargo_features"]
+            return (
+                f"{configured},local_dynamic_tls" if configured else "local_dynamic_tls"
+            )
     if crate.name == "rgmin" or crate.name.startswith("rgmin-"):
         return "capi,highs"
     # The capi cdylib is what the default build compiles. The checkout
@@ -721,9 +724,15 @@ def prune_cargo_home(home: Path, roots: list[Path]) -> None:
     env = cargo_env()
     env["CARGO_NET_OFFLINE"] = "true"
     env["CARGO_HOME"] = str(home)
+    meson_options = BUILD / "meson-info" / "intro-buildoptions.json"
+    cargo_options = {
+        option["name"]: option["value"]
+        for option in json.loads(meson_options.read_text(encoding="utf-8"))
+        if option["name"].endswith(":cargo_features")
+    }
     needed: set[str] = set()
     for crate in roots:
-        features = _wheel_features(crate)
+        features = _wheel_features(crate, cargo_options)
         for platform in WHEEL_PLATFORMS:
             cmd = [
                 "cargo",

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check that source pruning retains inputs consumed by dependency tests."""
 
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +88,36 @@ class DependencyTestInputs(unittest.TestCase):
         vendor.drop_cpp_test_trees()
         self.assertEqual(registry.read_bytes(), content)
         self.assertFalse(fixture.exists(), fixture)
+
+    def test_offline_cache_keeps_crates_for_configured_readcon_features(self):
+        build = self.root / "wheel"
+        meson_info = build / "meson-info"
+        meson_info.mkdir(parents=True)
+        (meson_info / "intro-buildoptions.json").write_text(
+            '[{"name": "readcon-core:cargo_features", "value": "chemfiles"}]',
+            encoding="utf-8",
+        )
+        archive = self.write("cargo-home/registry/cache/index/chemfiles-0.10.41.crate")
+        unused = self.write("cargo-home/registry/cache/index/unused-1.0.0.crate")
+        crate = self.sub / "readcon-core-pinned"
+
+        def resolve(command, **kwargs):
+            features = command[command.index("--features") + 1].split(",")
+            packages = []
+            if "chemfiles" in features:
+                packages.append({"name": "chemfiles", "version": "0.10.41"})
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"packages": packages}), ""
+            )
+
+        with (
+            patch.object(vendor, "BUILD", build),
+            patch.object(vendor.subprocess, "run", side_effect=resolve),
+        ):
+            vendor.prune_cargo_home(self.sub / "cargo-home", [crate])
+
+        self.assertTrue(archive.is_file())
+        self.assertFalse(unused.exists())
 
     def test_matching_stamp_with_missing_test_input_refreshes_wrap(self):
         self.write(
