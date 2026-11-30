@@ -54,6 +54,31 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertEqual(changelog.read_bytes(), content)
         self.assertFalse(notes.exists())
 
+    def test_pruning_retains_files_touched_by_active_wrap_diffs(self):
+        path = "docs/orgmode/howto/c-abi.org"
+        content = b"patched interface description\n"
+        patched = self.write(f"rgsaddle/{path}", content)
+        unused = self.write("rgsaddle/docs/unused.org")
+        self.write(
+            "rgsaddle.wrap",
+            b"[wrap-git]\ndirectory = rgsaddle\ndiff_files = rgsaddle/interface.patch\n",
+        )
+        self.write(
+            "packagefiles/rgsaddle/interface.patch",
+            (
+                f"diff --git a/{path} b/{path}\n"
+                f"--- a/{path}\n"
+                f"+++ b/{path}\n"
+                "@@ -1 +1 @@\n"
+                "-original interface description\n"
+                "+patched interface description\n"
+            ).encode(),
+        )
+
+        vendor.prune_unneeded_trees()
+        self.assertEqual(patched.read_bytes(), content)
+        self.assertFalse(unused.exists())
+
     def test_dropping_rgpot_test_trees_keeps_the_registry_meson_reads(self):
         content = b"abi_symbols | core posix | custom |\n"
         registry = self.write("rgpot/CppCore/tests/registry.txt", content)

@@ -152,6 +152,29 @@ def manifest_entries(root: Path) -> list[str]:
     return unique
 
 
+def diff_targets(root: Path) -> set[Path]:
+    """Paths in the staged subprojects that the active wrap diffs modify."""
+    targets = set()
+    for overlay in overlays(root):
+        checkout = overlay.subproject_dir()
+        if not checkout.is_dir():
+            continue
+        for name in overlay.diff_files:
+            patch_file = overlay.package_root() / _overlay_path(name)
+            records = subprocess.check_output(
+                ["git", "apply", "--numstat", "-z", "--", str(patch_file)],
+                cwd=root,
+            )
+            for record in records.rstrip(b"\0").split(b"\0"):
+                if record:
+                    relative = _reject_lexical_escape(
+                        os.fsdecode(record.split(b"\t", 2)[2]),
+                        "diff target escapes checkout",
+                    )
+                    targets.add(checkout / relative)
+    return targets
+
+
 def _copy_patch_directory(source: Path, destination: Path) -> None:
     for path in sorted(item for item in source.rglob("*") if item.is_file()):
         target = destination / path.relative_to(source)

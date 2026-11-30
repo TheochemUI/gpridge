@@ -27,6 +27,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from apply_wrap_overlays import diff_targets
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "wheel-vendor"
 
@@ -437,10 +439,16 @@ def prune_core_math() -> None:
     print("pruned core-math to exp, log and lgamma", flush=True)
 
 
-def remove_vendor_tree(path: Path) -> None:
-    """Remove an unused tree while retaining dependency self-test inputs."""
+def retained_vendor_inputs(subprojects: Path) -> set[Path]:
+    return set(KEEP_TEST_INPUTS) | {
+        path.relative_to(subprojects) for path in diff_targets(ROOT)
+    }
+
+
+def remove_vendor_tree(path: Path, retained_inputs: set[Path]) -> None:
+    """Remove an unused tree while keeping test and wrap patch inputs."""
     retained = []
-    for relative in KEEP_TEST_INPUTS:
+    for relative in retained_inputs:
         source = ROOT / "subprojects" / relative
         if source.is_relative_to(path) and source.is_file():
             retained.append(
@@ -454,10 +462,11 @@ def remove_vendor_tree(path: Path) -> None:
 
 
 def prune_unneeded_trees() -> None:
-    """Remove unused vendor material and retain registered test inputs."""
+    """Remove unused vendor material and retain test and wrap patch inputs."""
     sub = ROOT / "subprojects"
     if not sub.is_dir():
         return
+    retained_inputs = retained_vendor_inputs(sub)
     cache = sub / "packagecache"
     if cache.is_dir():
         print(f"removing {cache.relative_to(ROOT)}", flush=True)
@@ -473,7 +482,7 @@ def prune_unneeded_trees() -> None:
             for name in filenames:
                 if (
                     name.endswith(".md")
-                    and rel_dir / name not in KEEP_TEST_INPUTS
+                    and rel_dir / name not in retained_inputs
                     and not name.upper().startswith(
                         (
                             "README",
@@ -501,7 +510,7 @@ def prune_unneeded_trees() -> None:
                 continue
             path = Path(dirpath) / name
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            remove_vendor_tree(path)
+            remove_vendor_tree(path, retained_inputs)
             dirnames.remove(name)
 
 
@@ -792,7 +801,9 @@ def stub_windows_import_libs() -> None:
 
 
 def drop_cpp_test_trees() -> None:
-    """Retain the test registry and the schema self-test, not C++ fixtures."""
+    """Retain test and wrap patch inputs within the unused C++ fixture trees."""
+    sub = ROOT / "subprojects"
+    retained_inputs = retained_vendor_inputs(sub)
     for rel in (
         "rgpot/CppCore/tests",
         "rgpot/CppCore/examples",
@@ -801,7 +812,7 @@ def drop_cpp_test_trees() -> None:
         path = ROOT / "subprojects" / rel
         if path.is_dir():
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            remove_vendor_tree(path)
+            remove_vendor_tree(path, retained_inputs)
 
 
 def prune_unused_crates() -> None:
