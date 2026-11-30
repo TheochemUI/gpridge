@@ -78,6 +78,7 @@ def main() -> int:
     subprojects_dir = build_dir / "subprojects"
     if subprojects_dir.is_dir():
         lib_dirs.extend(sorted(subprojects_dir.glob("readcon-core-*")))
+        lib_dirs.extend(sorted(subprojects_dir.glob("readcon-db-*")))
     _prepend_env_path(env, "LD_LIBRARY_PATH", lib_dirs)
 
     built_core = _find_built_core(build_dir)
