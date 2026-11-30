@@ -113,8 +113,10 @@ The block below compares the defaults of the table with the =gprn= on your path.
 
 #+begin_src bash :expect "^ok$"
 fail=0
+help=$(gprn --help) || { echo "gprn --help failed"; exit 1; }
 while IFS='|' read -r flag text; do
-  gprn --help | grep -E -- "^ +$flag " | grep -q -- "$text" || { echo "mismatch: $flag"; fail=1; }
+  lines=$(printf '%s\n' "$help" | grep -E -- "^ +$flag " || true)
+  printf '%s\n' "$lines" | grep -- "$text" >/dev/null || { echo "mismatch: $flag"; fail=1; }
 done <<'EOF'
 --gp-local-fraction|Default 0.1.
 --gp-local-radius|Default 0 (
