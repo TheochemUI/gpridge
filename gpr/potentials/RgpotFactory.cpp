@@ -83,6 +83,7 @@
 #if __has_include("rgpot/ORCACPot/ORCACPot.hpp")
 #define GPR_FACTORY_ORCA 1
 #include "rgpot/ORCACPot/ORCACPot.hpp"
+#include "rgpot/PotentialFactory.hpp"
 #endif
 #endif
 
@@ -608,18 +609,16 @@ const std::vector<Entry>& entries()
         {"orca",
          {},
          [](const RgpotRequest&, Parameters& p) -> Instance {
-             // liborcac reads the whole PotentialConfig, so the orca arm
-             // goes over as written; it writes the ORCA input itself.
+             // rgpot lowers the orca arm onto ORCACConfig (method, basis,
+             // keywords, blocks and the run settings) and opens liborcac.
              if (!p.configured())
                  throw std::invalid_argument(
                      "orca requires PotentialConfig.orca (method, basis, ...)");
-             rgpot::ORCACConfig c;
-             c.message = serializeConfig(p.root());
-             c.potential_config = true;
-             auto result = std::make_unique<rgpot::ORCACPot>(std::move(c));
-             if (!result->available())
+             auto result = rgpot::makePotential(p.root());
+             const auto& orca = static_cast<const rgpot::ORCACPot&>(*result);
+             if (!orca.available())
                  throw std::runtime_error(
-                     "ORCA unavailable: " + result->loadError() +
+                     "ORCA unavailable: " + orca.loadError() +
                      "; set ORCAC_LIBRARY to liborcac.so");
              return result;
          },
