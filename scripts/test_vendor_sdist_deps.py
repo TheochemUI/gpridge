@@ -91,6 +91,13 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertEqual(registry.read_bytes(), content)
         self.assertFalse(fixture.exists(), fixture)
 
+    def test_cargo_roots_include_the_rust_version_dependent_pair_list(self):
+        pair_list = self.write("rgpot/CppCore/rgpot/nlist/fastnlist/Cargo.lock").parent
+        self.write("rgpot/meson.build")
+        self.write("rgpot/Cargo.lock")
+
+        self.assertEqual(vendor.cargo_roots(), [pair_list])
+
     def test_offline_cache_keeps_crates_for_configured_readcon_features(self):
         build = self.root / "wheel"
         meson_info = build / "meson-info"

@@ -118,12 +118,17 @@ def cargo_roots() -> list[Path]:
     base = ROOT / "subprojects"
     if not base.is_dir():
         return roots
+    fast_pair_list = base / "rgpot/CppCore/rgpot/nlist/fastnlist"
     for lock in base.rglob("Cargo.lock"):
         if any(part in {"vendor", "target", "packagecache"} for part in lock.parts):
             continue
         crate = lock.parent
-        # The wheel's cargo custom targets. rgpot's Rust cores and the
-        # papers and fuzz targets inside a wrap are not compiled.
+        # rgpot enables this standalone static library on Rust 1.89 and newer,
+        # regardless of the compiler that prepared the source distribution.
+        if crate == fast_pair_list:
+            roots.append(crate)
+            continue
+        # The other wheel Cargo targets have their own Meson projects.
         if crate.name not in {
             "rgmin",
             "rgsaddle",
