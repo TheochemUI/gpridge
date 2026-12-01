@@ -190,3 +190,25 @@ class TestGPRCalculator:
         f = simple_system.get_forces()
         assert f.shape == (2, 3)
         assert np.any(f != 0.0)
+
+    def test_ase_applies_hookean_energy_and_forces_once(self, simple_system):
+        from ase.constraints import Hookean
+        from gpridge import GPRCalculator
+
+        atoms = simple_system
+        atoms.set_constraint(Hookean(a1=0, a2=1, k=3.0, rt=1.8))
+        raw_energy = atoms.get_potential_energy(apply_constraint=False)
+        raw_forces = atoms.get_forces(apply_constraint=False)
+        energy = atoms.get_potential_energy()
+        forces = atoms.get_forces()
+        assert energy > raw_energy
+
+        wrapped = GPRCalculator(inner_calc=atoms.calc)
+        atoms.calc = wrapped
+        assert atoms.get_potential_energy() == pytest.approx(energy)
+        np.testing.assert_allclose(atoms.get_forces(), forces)
+        assert atoms.get_potential_energy(apply_constraint=False) == pytest.approx(
+            raw_energy
+        )
+        np.testing.assert_allclose(atoms.get_forces(apply_constraint=False), raw_forces)
+        assert atoms.calc is wrapped

@@ -219,10 +219,9 @@ class GPRCalculator(_CALC_BASE):
             }
             return
 
-        atoms.calc = self.inner_calc
-        energy = atoms.get_potential_energy()
-        forces = atoms.get_forces().copy()
-        atoms.calc = self
+        # ASE applies constraints when the caller reads energy or forces from Atoms.
+        energy = self.inner_calc.get_potential_energy(atoms)
+        forces = self.inner_calc.get_forces(atoms).copy()
         self._inner_calls += 1
         self.results = {"energy": energy, "forces": forces}
 
