@@ -6531,6 +6531,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     };
     const bool periodic = gpr::geometry::cellIsMicLattice(atoms_config.cell);
     gpr::neb::VibrationalIndexMeasurement latest;
+    double measured_curvature = curvature_final;
     const auto measure = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
@@ -6583,6 +6584,14 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         latest = gpr::neb::indexFromCartesianColumns(columns, center, masses,
                                                      step, nullptr, nullptr,
                                                      anchored, &directions);
+        if (latest.pass && orient_final.rows() == 1 &&
+            orient_final.cols() == dof) {
+            const Eigen::VectorXd direction = orient_final.row(0).transpose();
+            const double norm_squared = direction.squaredNorm();
+            if (norm_squared > 0.0 && std::isfinite(norm_squared))
+                measured_curvature =
+                    direction.dot(columns * direction) / norm_squared;
+        }
         log_man << "Force-stop certificate: " << latest.negative
                 << " negative, " << latest.unresolved << " unresolved, "
                 << latest.positive << " positive modes (resolution "
@@ -6630,8 +6639,14 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                 direction = latest.step / latest.step.norm();
         }
     }
-    return outcome.certified && forceNormForConvergence(middle_point_final) <
-                                    stop_citeria_dimer.force;
+    const bool certified =
+        outcome.certified &&
+        forceNormForConvergence(middle_point_final) < stop_citeria_dimer.force;
+    if (certified) {
+        curvature_final = measured_curvature;
+        latest_mode_curvature_ = measured_curvature;
+    }
+    return certified;
 }
 
 bool AtomicDimer::requireOracleBudget(Eigen::Index rows)
