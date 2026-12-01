@@ -31,7 +31,6 @@ REQUIRED = (
     "subprojects/packagefiles/nlohmann_json/meson.build",
     "subprojects/packagefiles/readcon-core/frame-energy.patch",
     "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
-    "subprojects/packagefiles/readcon-db/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/rgpot/fastnlist-local-runtime.patch",
 )
 
