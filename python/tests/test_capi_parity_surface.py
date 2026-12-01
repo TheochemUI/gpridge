@@ -52,6 +52,7 @@ from gpridge import (
     version_components,
 )
 from gpridge.errors import InvalidArgumentError, NotTrainedError, OracleError
+from gpridge.wheel_smoke import run as run_wheel_smoke
 
 # Optimizer iterations of the five-row Lennard-Jones fits. rgmin reports
 # "library": SCG steps plus the L-BFGS fallback steps. "map" and
@@ -67,6 +68,12 @@ _FIT_BY_STOP_REASON = {
         "high_level": 17,
     },
 }
+
+
+def test_wheel_smoke_measures_the_muller_brown_saddle():
+    calls, energy, _ = run_wheel_smoke()
+    assert 0 < calls <= 16
+    assert energy == pytest.approx(-72.2489, abs=2e-3)
 
 
 def _fit_pins(gp):
