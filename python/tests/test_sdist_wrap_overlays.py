@@ -343,7 +343,7 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "project(",
             )
         if (rgpot / ".git").exists():
-            self._apply_clean_file(
+            self._archive_and_apply(
                 rgpot,
                 "rgpot.wrap",
                 "rgpot",
@@ -393,34 +393,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
         self.hook.apply_overlays(root)
         self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
         return root
-
-    def _apply_clean_file(self, checkout, wrap_name, package_name, relative, marker):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            dest = root / "subprojects" / checkout.name / relative
-            dest.parent.mkdir(parents=True)
-            show = subprocess.run(
-                ["git", "show", f"HEAD:{relative}"],
-                cwd=checkout,
-                check=True,
-                capture_output=True,
-            )
-            dest.write_bytes(show.stdout)
-            self.assertNotIn(marker, dest.read_text(encoding="utf-8"))
-            shutil.copy(
-                ROOT / "subprojects" / wrap_name,
-                root / "subprojects" / wrap_name,
-            )
-            shutil.copytree(
-                ROOT / "subprojects" / "packagefiles" / package_name,
-                root / "subprojects" / "packagefiles" / package_name,
-            )
-            self.hook.apply_overlays(root)
-            text = dest.read_text(encoding="utf-8")
-            self.assertIn(marker, text)
-            self.hook.apply_overlays(root)
-            self.assertEqual(dest.read_text(encoding="utf-8"), text)
-
 
 if __name__ == "__main__":
     unittest.main()
