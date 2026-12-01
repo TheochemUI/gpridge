@@ -97,6 +97,29 @@ def download_wraps() -> None:
     )
 
 
+def isolate_vesin_header() -> None:
+    rgpot = ROOT / "subprojects" / "rgpot"
+    vesin = rgpot / "third_party" / "vesin"
+    # On case-insensitive filesystems, vesin's VERSION shadows C++ <version>
+    # when the vendor directory itself is on the compiler's include path.
+    include = vesin / "include"
+    include.mkdir(exist_ok=True)
+    shutil.copyfile(vesin / "vesin.h", include / "vesin.h")
+
+    include_paths = {
+        "meson.build": "include_directories('third_party/vesin')",
+        "CMakeLists.txt": "/third_party/vesin>",
+    }
+    for filename, original in include_paths.items():
+        build_file = rgpot / filename
+        source = build_file.read_text(encoding="utf-8")
+        isolated = original.replace("third_party/vesin", "third_party/vesin/include")
+        if source.count(original) == 1 and isolated not in source:
+            build_file.write_text(source.replace(original, isolated), encoding="utf-8")
+        elif original in source or source.count(isolated) != 1:
+            raise RuntimeError(f"unexpected vesin include path in {build_file}")
+
+
 def setup_wheel_build() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     setup_args = list(pyproject["tool"]["meson-python"]["args"]["setup"])
@@ -902,6 +925,7 @@ def main() -> int:
     refresh_stale_wraps()
     download_wraps()
     stamp_wrap_revisions()
+    isolate_vesin_header()
     setup_wheel_build()
     # A configure can pull a wrap that was not on disk yet.
     download_wraps()
