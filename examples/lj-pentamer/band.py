@@ -39,7 +39,7 @@ for name, mode, iterations in (
     band = neb_search_potential(potential, numbers, cell, *endpoints, 7, config)
     energies = band.image_energies()
     positions = np.stack([band.image_positions(i) for i in range(len(energies))])
-    barrier = float(energies.max() - energies[0])
+    barrier = band.barrier_energy
     if not band.converged or len(energies) != 9 or abs(barrier - 0.6232) > 0.001:
         raise SystemExit(f"{name}: unexpected band or barrier {barrier:.6f} eV")
     np.savetxt(f"{name}.dat", np.column_stack((energies, positions)))

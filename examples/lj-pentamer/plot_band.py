@@ -50,10 +50,11 @@ def main():
     fig, ax = plt.subplots(figsize=(5.5, 3.6), layout="constrained")
     plot_energy_path(ax, length, energies, None, color, 1, 2, method="none")
     ax.set(xlabel="Distance along the band (Å)", ylabel="Energy above reactant (eV)")
+    ax.margins(y=0.12)
     ax.annotate(
         f"{energies[saddle]:.4f} eV",
         (length[saddle], energies[saddle]),
-        xytext=(0, -19),
+        xytext=(0, 9),
         textcoords="offset points",
         ha="center",
     )
@@ -78,13 +79,19 @@ def main():
     ax.set(xlabel="Atom 0–1 distance (Å)", ylabel="Atom 3–4 distance (Å)")
     ax.set_aspect("equal")
     ax.margins(0.17)
-    for i, name in [(0, "Reactant"), (saddle, "Saddle"), (-1, "Product")]:
+    labels = [
+        (0, "Reactant", (0, -16)),
+        (saddle, "Saddle", (19, 9)),
+        (-1, "Product", (0, 8)),
+    ]
+    for i, name, offset in labels:
         ax.annotate(
             name,
             (axial_reactant[i], axial_product[i]),
-            xytext=(0, 8),
+            xytext=offset,
             textcoords="offset points",
             ha="center",
+            zorder=50,
         )
     fig.savefig(args.output / "path-2d.png", dpi=200)
     plt.close(fig)

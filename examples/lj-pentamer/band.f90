@@ -2,7 +2,7 @@
 module pentamer_oracle
   use, intrinsic :: iso_c_binding
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-  use gpridge, only: gpr_lj_energy
+  use gpridge, only: gpr_lj_energy, GPR_SUCCESS
   implicit none
 contains
   subroutine lj(n_atoms, positions, numbers, forces, energy, noise, cell, data) bind(C)
@@ -19,7 +19,7 @@ contains
       energy_noise = 0.0_c_double
     end if
     call gpr_lj_energy(positions, int(n_atoms), 1.0_c_double, 1.0_c_double, energy, forces, stat)
-    if (stat /= 0) then
+    if (stat /= GPR_SUCCESS) then
       energy = ieee_value(energy, ieee_quiet_nan)
       return
     end if
@@ -42,7 +42,7 @@ program pentamer_band
   read (input_unit, *) reactant
   read (input_unit, *) product
   call gpr_check_abi(stat, message)
-  if (stat /= 0) error stop trim(message)
+  if (stat /= GPR_SUCCESS) error stop trim(message)
   standard = run(GPR_NEB_STANDARD, 2000, 'standard')
   gp = run(GPR_NEB_GP_OIE, 200, 'gp')
   if (gp >= standard) error stop 'GP band did not reduce oracle calls'
@@ -64,16 +64,16 @@ contains
     config%max_outer_iter = iterations
     config%verbose = 0
     call gpr_neb_search_potential(lj, numbers, reactant, product, 7, config, band, stat, message)
-    if (stat /= 0) error stop trim(message)
+    if (stat /= GPR_SUCCESS) error stop trim(message)
     if (.not. band%converged() .or. band%n_images() /= 9) error stop 'unexpected band'
     call band%energies(energies, stat, message)
-    if (stat /= 0) error stop trim(message)
-    barrier = maxval(energies) - energies(1)
+    if (stat /= GPR_SUCCESS) error stop trim(message)
+    barrier = band%barrier()
     if (abs(barrier - 0.6232_c_double) > 0.001_c_double) error stop 'unexpected barrier'
     open (newunit=unit, file=name // '.dat', status='replace')
     do i = 1, band%n_images()
       call band%image_positions(i - 1, x, n_coords, stat)
-      if (stat /= 0) error stop 'cannot read image positions'
+      if (stat /= GPR_SUCCESS) error stop 'cannot read image positions'
       write (unit, '(es25.16,15(1x,es25.16))') energies(i), x
     end do
     close (unit)

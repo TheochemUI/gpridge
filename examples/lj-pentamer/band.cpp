@@ -43,8 +43,7 @@ int run(const gpr::capi::Potential& potential, const Positions& reactant,
     const auto energies = band.all_energies();
     if (!band.converged() || energies.size() != 9)
         throw std::runtime_error(name + " band did not converge");
-    const double barrier =
-        energies.at(band.max_energy_image()) - energies.front();
+    const double barrier = band.barrier();
     if (std::abs(barrier - 0.6232) > 0.001)
         throw std::runtime_error(name + " barrier outside tolerance");
     std::ofstream output(name + ".dat");

@@ -43,8 +43,7 @@ static int run(gpr_potential_t potential, const double* reactant,
     if (gpr_neb_result_converged(band) &&
         gpr_neb_result_n_images(band) == images &&
         gpr_neb_result_all_energies(band, energies, images) == GPR_SUCCESS) {
-        const double barrier =
-            energies[gpr_neb_result_max_energy_image(band)] - energies[0];
+        const double barrier = gpr_neb_result_barrier(band);
         if (fabs(barrier - 0.6232) <= 0.001) {
             FILE* output = fopen(filename, "w");
             if (output) {
