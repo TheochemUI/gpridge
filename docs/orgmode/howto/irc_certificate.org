@@ -20,7 +20,7 @@ each verdict other than =connected=. The reasoning behind the check is in
 
 The commands below call =gprn= from =PATH=. Work in a scratch directory.
 
-* Step 1: write the endpoints and run the search
+* Step 1: copy the endpoints and run the search
 
 The reactant and the product are the two trigonal-bipyramid minima of a
 Lennard-Jones pentamer that a Berry pseudorotation connects. The files
@@ -29,27 +29,8 @@ label the atoms Ne, as the
 the label changes the search, and that page gives the numbers.
 
 #+begin_src bash
-cat > make_endpoints.py <<'EOF'
-r_ax, r_eq = 0.912939, 0.648996        # relaxed LJ bipyramid, Angstrom
-c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
-reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
-product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
-
-
-def write_con(name, atoms):
-    lines = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
-             "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
-             "20.180", "Ne", "Coordinates of Component 1"]
-    for k, (x, y, z) in enumerate(atoms):
-        lines.append(f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}")
-    with open(name, "w") as out:
-        out.write("\n".join(lines) + "\n")
-
-
-write_con("reactant.con", reactant)
-write_con("product.con", product)
-EOF
-python3 make_endpoints.py
+examples="$GPRIDGE_ROOT/examples/lj-pentamer"
+cp "$examples/reactant.con" "$examples/product.con" .
 test -s reactant.con -a -s product.con
 #+end_src
 

@@ -290,20 +290,24 @@ repository also keeps the band it wrote,
 of every frame of a band file, prints the barriers, and asserts the
 recorded ones.
 
-#+begin_src bash :expect "forward barrier 2\.03374 eV"
+#+begin_src bash :needs-bin uv :expect "forward barrier 2\.03374 eV"
 cat > barrier.py <<'EOF'
-import json
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["readcon-chemfiles>=0.23.2,<0.24"]
+# ///
 import sys
 
-energies = [json.loads(line)["energy"] for line in open(sys.argv[1])
-            if line.startswith("{")]
+import readcon
+
+energies = [frame.energy for frame in readcon.read_con(sys.argv[1])]
 top = max(range(len(energies)), key=energies.__getitem__)
 print(f"{len(energies)} frames, highest frame {top}")
 print(f"forward barrier {energies[top] - energies[0]:.5f} eV")
 print(f"reverse barrier {energies[top] - energies[-1]:.5f} eV")
 print(f"reaction energy {energies[-1] - energies[0]:.5f} eV")
 EOF
-python3 barrier.py "$GPRIDGE_ROOT/paper/jcim/records/band/hcn/band.con"
+uv run --script barrier.py "$GPRIDGE_ROOT/paper/jcim/records/band/hcn/band.con"
 #+end_src
 
 #+DOC_OUTPUT:
@@ -318,8 +322,8 @@ Run the same script on your =band.con=. Compare its barrier with
 2.03374 eV. Both runs use the same potential and the same endpoints, so a
 difference measures how well each run located the saddle.
 
-#+begin_src bash :needs-env GPRIDGE_UMA_MODEL
-python3 barrier.py band.con
+#+begin_src bash :needs-bin uv :needs-env GPRIDGE_UMA_MODEL
+uv run --script barrier.py band.con
 #+end_src
 
 The UMA energies are total energies, about -2542 eV for this molecule,

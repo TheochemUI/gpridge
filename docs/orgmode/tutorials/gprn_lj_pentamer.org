@@ -16,6 +16,8 @@ Oracle call counts and timings can vary with the build and machine.
 
 * What you need
 
+Set =GPRIDGE_ROOT= to the path of your source checkout.
+
 - A built =gprn=. The documentation CI builds it with
   =bash scripts/install_cbindgen_pixi.sh=, then
   =meson setup builddir -Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled --buildtype=release=
@@ -30,9 +32,8 @@ Oracle call counts and timings can vary with the build and machine.
   =--gp-observation-archive requested but this build has no readcon-db=
   and exits with status 2. Add =--gp-observation-archive off= to every
   command if your build lacks it.
-- Python 3 for the endpoint script, and matplotlib for the plot in
-  step 5. The =analysis= and =python= pixi environments include
-  matplotlib.
+- [[https://docs.astral.sh/uv/][uv]] for the Python binding example and
+  the plots. The scripts declare their dependencies inline.
 - Some familiarity with =gprn=. The
   [[file:../getting-started/quickstart.org][quickstart]] explains the log
   lines using the same cluster and prepared endpoint files.
@@ -54,7 +55,7 @@ The command prints one row, =lj= with the backend =compiled=, when this
 binary has the Lennard-Jones oracle built in. If the shell reports that
 =gprn= is not found, put the build directory on =PATH=.
 
-* Step 2: write the two endpoints
+* Step 2: use the two supplied endpoints
 
 The reactant is the relaxed bipyramid with its axis along \(z\); the
 product is the same bipyramid with its axis along \(y\), after atoms 0
@@ -73,56 +74,14 @@ belong to Ne labels. Labelling the same atoms Ar also converges
 this page, Ar labels gave a barrier of 0.623209 eV and took 28 oracle
 calls instead of 17.
 
+The repository includes both endpoints as CON files. GPRidge reads them
+through ReadCon. The 30 Å cell gives the cluster room on every side, and
+all five atoms can move.
+
 #+begin_src bash
-cat > make_endpoints.py <<'EOF'
-r_ax, r_eq = 0.912939, 0.648996        # relaxed LJ bipyramid, Angstrom
-c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
-reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
-product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
-
-
-def write(name, atoms):
-    lines = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
-             "90.0 90.0 90.0", "0 0", "0 0 0", "1", str(len(atoms)),
-             "20.180", "Ne", "Coordinates of Component 1"]
-    for k, (x, y, z) in enumerate(atoms):
-        lines.append(f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}")
-    with open(name, "w") as out:
-        out.write("\n".join(lines) + "\n")
-
-
-write("reactant.con", reactant)
-write("product.con", product)
-EOF
-python3 make_endpoints.py
-cat reactant.con
+examples="$GPRIDGE_ROOT/examples/lj-pentamer"
+cp "$examples/reactant.con" "$examples/product.con" .
 #+end_src
-
-#+DOC_OUTPUT:
-#+begin_example
-LJ5
-Berry pseudorotation endpoint
-30.0 30.0 30.0
-90.0 90.0 90.0
-0 0
-0 0 0
-1
-5
-20.180
-Ne
-Coordinates of Component 1
-15.000000 15.000000 15.912939 0 0
-15.000000 15.000000 14.087061 0 1
-15.648996 15.000000 15.000000 0 2
-14.675502 15.562047 15.000000 0 3
-14.675502 14.437953 15.000000 0 4
-#+end_example
-
-The first two lines are comments, then come the cell lengths and angles
-(a 30 Angstrom cube, so the cluster sits in vacuum), two unused header
-lines, the number of element blocks, the atom count and mass of each
-block, and the block itself. The last two columns of each atom row are the
-frozen flag (0: free) and the atom index.
 
 * Step 3: run the GP-accelerated band
 
@@ -247,14 +206,27 @@ Lennard-Jones function, with gradients converted to forces at the oracle
 boundary. The CLI uses a cutoff with a constant energy shift. All ten
 pairs stay within that cutoff, so the shift cancels in the barrier.
 
-Set =GPRIDGE_ROOT= to the source checkout. From your working directory,
-extract the coordinates from the two supplied one-component endpoint
-files. Each line of =endpoints.dat= contains one
-atom's \(x\), \(y\) and \(z\) coordinates in Å.
+The Python tab opens both CON files with ReadCon. For the native
+examples, use the same ReadCon reader to prepare a coordinate stream.
+Each output line contains one atom's coordinate triplet in Å.
 
-#+begin_src bash
-examples="$GPRIDGE_ROOT/examples/lj-pentamer"
-awk 'FNR > 11 {print $1, $2, $3}' "$examples/reactant.con" "$examples/product.con" > endpoints.dat
+#+begin_src bash :needs-bin uv
+uv run --script - "$GPRIDGE_ROOT/examples/lj-pentamer" > endpoints.dat <<'PY'
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy", "readcon-chemfiles>=0.23.2,<0.24"]
+# ///
+import sys
+from pathlib import Path
+
+import numpy as np
+import readcon
+
+examples = Path(sys.argv[1])
+for name in ("reactant.con", "product.con"):
+    frame = readcon.read_first_frame(str(examples / name))
+    np.savetxt(sys.stdout, frame.coords_array().reshape(-1, 3))
+PY
 #+end_src
 
 The Python tab uses =uv= to install the Python package for the script.
@@ -274,7 +246,8 @@ The source files are in [[https://github.com/TheochemUI/gpridge/tree/HEAD/exampl
 
       .. code-block:: bash
 
-         uv run --script "$GPRIDGE_ROOT/examples/lj-pentamer/band.py" < endpoints.dat
+         sample="$GPRIDGE_ROOT/examples/lj-pentamer"
+         uv run --script "$sample/band.py" "$sample/reactant.con" "$sample/product.con"
 
       .. literalinclude:: ../../../examples/lj-pentamer/band.py
          :language: python
@@ -349,25 +322,23 @@ The script writes =profile.png= and =path-2d.png=.
 [[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
 
 The endpoints and climbing image carry oracle energies in the GP band.
-The other six are the surrogate's estimates. The following check reads
-the stored frames with ReadCon and computes the shifted Lennard-Jones
-energy directly for the three oracle-evaluated images.
+The other six are the surrogate's estimates. ReadCon supplies the
+geometries to ASE, which independently evaluates the three oracle
+energies with the same shifted Lennard-Jones potential.
 
 #+begin_src python :requires readcon :expect "climbing"
-from itertools import combinations
-from math import dist
-
 import readcon
+from ase.calculators.lj import LennardJones
 
-cutoff = 15.0
-shift = 4 * (cutoff ** -12 - cutoff ** -6)
+calculator = LennardJones(epsilon=1.0, sigma=1.0, rc=15.0)
 
 for frame in readcon.read_con("lj-pentamer/gp/band.con"):
     role = frame.metadata["role"]
     if role in ("reactant", "climbing", "product"):
-        pairs = combinations(frame.coords_array().reshape(5, 3), 2)
-        distances = (dist(a, b) for a, b in pairs)
-        direct = sum(4 * (r ** -12 - r ** -6) - shift for r in distances)
+        atoms = frame.to_ase()
+        atoms.pbc = False
+        atoms.calc = calculator
+        direct = atoms.get_potential_energy()
         print(f"{role:9s} stored {frame.energy:.6f}  direct {direct:.6f} eV")
         assert abs(frame.energy - direct) < 1e-6
 #+end_src

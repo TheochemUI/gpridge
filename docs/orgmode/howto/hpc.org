@@ -186,21 +186,8 @@ The block shows it on the pentamer. A run limited to three outer iterations
 stands in for a job that ran out of time:
 
 #+begin_src bash :expect "Converged: no"
-cat > make_endpoints.py <<'EOF'
-r_ax, r_eq = 0.912939, 0.648996
-c, s = r_eq / 2, r_eq * 3 ** 0.5 / 2
-reactant = [(0, 0, r_ax), (0, 0, -r_ax), (r_eq, 0, 0), (-c, s, 0), (-c, -s, 0)]
-product = [(-c, 0, s), (-c, 0, -s), (r_eq, 0, 0), (0, r_ax, 0), (0, -r_ax, 0)]
-header = ["LJ5", "Berry pseudorotation endpoint", "30.0 30.0 30.0",
-          "90.0 90.0 90.0", "0 0", "0 0 0", "1", "5", "20.180", "Ne",
-          "Coordinates of Component 1"]
-for name, atoms in (("reactant", reactant), ("product", product)):
-    rows = [f"{15 + x:.6f} {15 + y:.6f} {15 + z:.6f} 0 {k}"
-            for k, (x, y, z) in enumerate(atoms)]
-    with open(f"{name}.con", "w") as out:
-        out.write("\n".join(header + rows) + "\n")
-EOF
-python3 make_endpoints.py
+examples="$GPRIDGE_ROOT/examples/lj-pentamer"
+cp "$examples/reactant.con" "$examples/product.con" .
 status=0
 gprn --reactant reactant.con --product product.con \
      --potential lj --nimages 7 --gp-model-profile gprd_zbl \

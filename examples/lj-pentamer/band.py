@@ -1,12 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["gpridge", "numpy"]
+# dependencies = ["ase", "gpridge", "numpy", "readcon-chemfiles>=0.23.2,<0.24"]
 # ///
-"""Run the LJ pentamer GP and standard bands from flat endpoint coordinates."""
+"""Run the LJ pentamer GP and standard bands from two CON files."""
 
-import sys
+import argparse
 
 import numpy as np
+import readcon
 
 from gpridge import (
     GPNEBConfig,
@@ -23,9 +24,18 @@ def forces(positions, atomic_numbers, cell):
 
 
 def main():
-    endpoints = np.loadtxt(sys.stdin).reshape(2, 15)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reactant")
+    parser.add_argument("product")
+    args = parser.parse_args()
+    reactant = readcon.read_first_frame(args.reactant).to_ase()
+    product = readcon.read_first_frame(args.product).to_ase()
+    numbers = reactant.numbers.astype(np.int32)
+    if len(numbers) != 5 or not np.array_equal(numbers, product.numbers):
+        parser.error("use the supplied five-atom endpoints with matching atom order")
+    endpoints = reactant.positions.ravel(), product.positions.ravel()
     potential = PotentialWrapper.from_rgpot(forces)
-    numbers = np.full(5, 10, dtype=np.int32)
+    # The search is isolated, regardless of the storage cell in the CON files.
     cell = np.zeros((3, 3))
     calls = {}
     for name, mode, iterations in (
