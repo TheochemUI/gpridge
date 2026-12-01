@@ -13,11 +13,28 @@ dnf install -y \
     cmake \
     ninja-build \
     pkgconf-pkg-config \
-    libzstd-devel \
     clang-devel \
     curl \
     ca-certificates \
     gcc-toolset-14-libtsan-devel
+
+# Both Rust archives link the same shared zstd. Build it from the crate
+# carried by the sdist so the C library exports the symbols the crate uses.
+project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+shopt -s nullglob
+zstd_crates=("$project"/subprojects/cargo-home/registry/cache/*/zstd-sys-*.crate)
+if [ "${#zstd_crates[@]}" -ne 1 ]; then
+    printf 'Expected one vendored zstd-sys crate, found %s\n' "${#zstd_crates[@]}" >&2
+    exit 1
+fi
+zstd_build=$(mktemp -d)
+tar -xzf "${zstd_crates[0]}" -C "$zstd_build" --strip-components=1
+cmake -S "$zstd_build/zstd/build/cmake" -B "$zstd_build/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/zstd \
+    -DCMAKE_INSTALL_LIBDIR=lib -DZSTD_BUILD_SHARED=ON -DZSTD_BUILD_STATIC=OFF \
+    -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF
+cmake --build "$zstd_build/build" --parallel
+cmake --install "$zstd_build/build"
 
 if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
