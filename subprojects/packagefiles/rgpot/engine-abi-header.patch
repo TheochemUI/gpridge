@@ -1,0 +1,11 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -1397,6 +1397,7 @@ endif
+ # --------------------- Projects
+ _incdirs += [include_directories('CppCore'), include_directories('include')]
++engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')
+ # One implementation of the generic engine ABI identity. Every engine plugin
+ # adds this source through its target's source list.
+ engine_abi_stamp_source = files('CppCore/rgpot/engine/EngineAbiStamp.cc')
+ subdir('CppCore')

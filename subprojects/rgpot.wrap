@@ -14,4 +14,4 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # runtime inside the static pair-list object local, so it links beside rgmin.
 # The file overlay preserves Cap’n Proto ownership in the factory.
 patch_directory = rgpot/capnp-overlay
-diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/fastnlist-cargo-color.patch
+diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/fastnlist-cargo-color.patch, rgpot/engine-abi-header.patch
