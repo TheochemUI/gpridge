@@ -25,14 +25,18 @@ from rgpycrumbs.geom.analysis import analyze_structure
 def read_band(path):
     if path.suffix == ".con":
         frames = readcon.read_con(str(path))
-        energies = np.array([frame.energy for frame in frames])
+        energies = np.array([frame.energy for frame in frames], dtype=float)
         positions = np.array([frame.coords_array() for frame in frames]).reshape(
             len(frames), 5, 3
         )
     else:
-        data = np.loadtxt(path)
+        data = np.loadtxt(path, ndmin=2)
+        if data.shape[1] != 16:
+            raise ValueError("each band row needs an energy and 15 coordinates")
         energies = data[:, 0]
         positions = data[:, 1:].reshape(len(data), 5, 3)
+    if len(energies) < 2 or not np.isfinite(energies).all():
+        raise ValueError("use a GPRidge band with at least two stored image energies")
     return energies - energies[0], positions
 
 
@@ -41,8 +45,11 @@ def main():
     parser.add_argument("band", type=Path)
     parser.add_argument("--output", type=Path, default=Path("."))
     args = parser.parse_args()
+    try:
+        energies, positions = read_band(args.band)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     args.output.mkdir(parents=True, exist_ok=True)
-    energies, positions = read_band(args.band)
     flattened = positions.reshape(len(positions), -1)
     length = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(flattened, axis=0), axis=1))]
     saddle = int(np.argmax(energies))
