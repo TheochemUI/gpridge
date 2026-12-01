@@ -55,8 +55,7 @@ Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson introduced that s
 
 ## Python package
 
-No release of `gpr_optim` is on a package index yet, so install from a checkout.
-From the repository root, `pip install '.[instanton]'` builds the package and adds the optional numerical dependency (SciPy 1.10 or later).
+Install the GPRidge package with `python -m pip install 'gpridge[instanton]'` to include the optional numerical dependency (SciPy 1.10 or later).
 The installed package exposes `gpr_optim.instanton.solve.TruePotential`,
 `gpr_optim.instanton.gate.Gate`, the bead solvers under `gpr_optim.instanton.bead`,
 and the spectral solvers under `gpr_optim.instanton.spectral`.
