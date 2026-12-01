@@ -529,6 +529,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   dependency checkouts it refreshes, allowing vendoring from a configured
   tree. Project-tracked redirects and redirects to other checkouts remain
   intact.
+- Squared exponential derivative blocks requested for several coordinates each hold only that coordinate.
 - Squared-exponential Bayesian quadrature uses a fixed error-function evaluation order, so changes in the system math library do not shift the pinned one-dimensional posterior variances.
 - Stable affine energy variance evaluates the unrepresented part of the residual kernel directly, preserving finite near-span variances with double-double arithmetic.
 - The Bayesian-model-averaging grid builds each hyperparameter point's
