@@ -97,9 +97,6 @@ markers = [
     "slow: expensive stress tests excluded from the regular Meson test target",
 ]
 
-[tool.coverage.run]
-patch = ["subprocess"]
-
 [tool.meson-python.args]
 # sbom=auto (the default) writes the in-tree build SBOM. A compatible
 # eb-stack on PATH additionally writes the recipe-level companion document.
