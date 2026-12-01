@@ -4,6 +4,8 @@
 
 """Training-policy recipes and callback failures."""
 
+from types import SimpleNamespace
+
 import gpridge
 import numpy as np
 import pytest
@@ -77,6 +79,62 @@ def test_farthest_point_order_and_ties():
     rows = [np.array([0.0]), np.array([0.2]), np.array([1.0]), np.array([1.0])]
     assert farthest_point_indices(rows, 2) == [0, 2]
     assert SizeCapPolicy(2).retain_training_rows(rows) == [0, 2]
+
+
+def test_farthest_point_retention_handles_empty_and_undersized_sets():
+    row = SimpleNamespace(positions=np.array([0.0, 1.0, 2.0]))
+    assert farthest_point_indices([], 2) == []
+    assert farthest_point_indices([row], 2) == [0]
+    assert farthest_point_indices([row], 0) == []
+    assert DefaultPolicy().retain_training_rows([row]) == [0]
+
+
+@pytest.mark.parametrize(
+    ("policy", "value", "error", "parameter"),
+    [
+        (SizeCapPolicy, True, TypeError, "max_size"),
+        (SizeCapPolicy, 0, ValueError, "max_size"),
+        (DistanceDedupPolicy, 0.0, ValueError, "min_distance"),
+        (DistanceDedupPolicy, np.inf, ValueError, "min_distance"),
+        (VarianceThresholdPolicy, -1.0, ValueError, "variance_threshold"),
+        (VarianceThresholdPolicy, np.nan, ValueError, "variance_threshold"),
+        (FreezeHyperparametersPolicy, 0.5, TypeError, "freeze_after_oracle_calls"),
+        (FreezeHyperparametersPolicy, -1, ValueError, "freeze_after_oracle_calls"),
+    ],
+)
+def test_training_policy_rejects_invalid_settings(policy, value, error, parameter):
+    with pytest.raises(error, match=parameter):
+        policy(value)
+
+
+def test_training_policy_defers_to_the_engine_before_a_posterior_exists():
+    state = SimpleNamespace(
+        engine_would_call_oracle=False,
+        engine_would_retrain=False,
+        posterior_variance=np.nan,
+        oracle_calls=0,
+    )
+    variance_policy = VarianceThresholdPolicy(1.0)
+    assert not variance_policy.should_call_oracle(state)
+    state.engine_would_call_oracle = True
+    assert variance_policy.should_call_oracle(state)
+    state.posterior_variance = 1.0
+    assert not variance_policy.should_call_oracle(state)
+
+    freeze_policy = FreezeHyperparametersPolicy(1)
+    assert not freeze_policy.should_retrain_hyperparameters(state)
+    state.engine_would_retrain = True
+    assert freeze_policy.should_retrain_hyperparameters(state)
+    state.oracle_calls = 1
+    assert not freeze_policy.should_retrain_hyperparameters(state)
+
+
+def test_distance_dedup_compares_rows_with_compatible_coordinates():
+    policy = DistanceDedupPolicy(0.5)
+    assert policy.select_training_points(
+        [SimpleNamespace(positions=np.array([0.25, 0.25, 0.25]))],
+        [np.array([0.0])],
+    ) == [0]
 
 
 def test_distance_keeps_a_point_at_the_boundary():
