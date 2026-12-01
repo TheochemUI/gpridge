@@ -331,7 +331,3 @@ def _self_test():
     far = model.marginal(0.05)
     assert near > far, (near, far)
     return {"energy": err_e, "gradient": err_g, "hessian": err_h, "std": s0.tolist()}
-
-
-if __name__ == "__main__":
-    print(_self_test())

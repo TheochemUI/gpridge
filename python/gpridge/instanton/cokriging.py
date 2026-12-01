@@ -13,17 +13,6 @@ import numpy as np
 from scipy.linalg import cho_factor, cho_solve
 
 
-def _se_cov_quadratic_forms(dl, dr, u, v, p, q):
-    """cov(u^T H(left) v, p^T H(right) q) / k for the unit SE in w-space.
-
-    delta = w_left - w_right is applied by the caller through the dots below.
-    ``dl`` is delta·left-vectors packed as a dict of dots, computed here
-    from vectors and delta.
-    """
-    # Kept as an explicit contraction so the SymPy test can call the same code.
-    raise NotImplementedError
-
-
 def cov_hh_form(delta, u, v, p, q):
     """cov(uᵀ H_w(left) v, pᵀ H_w(right) q) for k = exp(-½‖δ‖²).
 
@@ -607,10 +596,3 @@ def check_posterior_mean(step=1e-6):
                 pred_energy(pp) - pred_energy(pm) - pred_energy(mp_) + pred_energy(mm)
             )[0] / (4 * step * step)
     return float(np.max(np.abs(fd - Hp)))
-
-
-if __name__ == "__main__":
-    info = check_fourth_order()
-    print("fourth", info)
-    err = check_posterior_mean()
-    print("posterior_fd", err)
