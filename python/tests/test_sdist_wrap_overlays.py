@@ -27,7 +27,6 @@ REQUIRED = (
     "subprojects/packagefiles/core-math/meson.build",
     "subprojects/packagefiles/gpulite/meson.build",
     "subprojects/packagefiles/highway/meson.build",
-    "subprojects/packagefiles/linkcell/openmp-dependency.patch",
     "subprojects/packagefiles/minimage/install-as-subproject.patch",
     "subprojects/packagefiles/nlohmann_json/meson.build",
     "subprojects/packagefiles/readcon-core/frame-energy.patch",
@@ -41,7 +40,7 @@ def load_hook():
     if not HOOK.is_file():
         raise AssertionError(
             "scripts/apply_wrap_overlays.py is missing, so a git archive "
-            "of linkcell drops diff_files and linkcell:use_openmp"
+            "of a dependency drops its diff_files and patch_directory"
         )
     spec = importlib.util.spec_from_file_location("apply_wrap_overlays", HOOK)
     module = importlib.util.module_from_spec(spec)
@@ -319,13 +318,10 @@ class SdistWrapOverlayTest(unittest.TestCase):
         if not any(path.exists() for path in (linkcell, minimage, gpulite, rgpot)):
             self.skipTest("wrap checkouts are not present")
         if (linkcell / ".git").exists():
-            self._archive_and_apply(
-                linkcell,
-                "linkcell.wrap",
-                "linkcell",
-                "meson_options.txt",
-                "option('use_openmp'",
+            options = subprocess.check_output(
+                ["git", "show", "HEAD:meson_options.txt"], cwd=linkcell, text=True
             )
+            self.assertIn("option('use_openmp'", options)
         if (minimage / ".git").exists():
             self._archive_and_apply(
                 minimage,

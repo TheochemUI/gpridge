@@ -7,7 +7,7 @@ revisions are the wraps in `subprojects/`.
 
 ## minimage
 
-No gap. The pin is `af5ae544` (`subprojects/minimage.wrap`). It provides
+No gap. The pin is `a65d6ff7` (`subprojects/minimage.wrap`). It provides
 `minimage_cell_from_con_box_exact` and `minimage_unique_image_radius`, which gpridge
 calls from `managers/io/ReadConLoader.cpp` and `gpr/auxiliary/MinImage.h`.
 `subprojects/packagefiles/minimage/install-as-subproject.patch` turns
@@ -25,7 +25,7 @@ the C ABI (`minimage_pbc_cell_from_ase`, `minimage_displacement_euclidean_pbc`).
 
 ## linkcell
 
-The cutoff list is on the pinned linkcell `36ae8eb7`
+The cutoff list is on the pinned linkcell `216df974`
 (`subprojects/linkcell.wrap`), main after PR #38. That revision is the
 merge of PR #39, and `f345776` is the merge of PR #38.
 A fully open cell calls `pairs_open` (`lc_pairs_open`). A periodicity mask calls

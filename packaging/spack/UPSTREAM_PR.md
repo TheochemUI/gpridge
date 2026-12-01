@@ -82,8 +82,8 @@ These projects are not in `spack-packages` yet. This commit adds companion recip
 
 - `anneal@0.12.0` (`ace7218b814953965e311371d32afe4011691aa9`; the archive sha256 is checked, `spack install` has not been re-run since the bump from `071a501b6`)
 - `ira@2.2.0` (`4bfee92d9cb3e5fced982549646cd2d2a04dac97`, `Apache-2.0 OR GPL-3.0-or-later`)
-- `linkcell@0.4.3` (recipe `f345776edab1259a6cd6401da4ed1ca5d75ccb03`; wrap `36ae8eb7ec071bcbaa2f70990c9ebe418169a5a1`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
-- `minimage@0.2.0` (recipe `78246fa3e9bdd1c392560674125189de790eaa1a`; wrap `af5ae544a5016a5fe14f5fb09fa8d3de8a81b6fb`)
+- `linkcell@0.4.3` (recipe `f345776edab1259a6cd6401da4ed1ca5d75ccb03`; wrap `216df974b3da24b1adfbb75971521dfbb52aac82`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
+- `minimage@0.2.0` (recipe `78246fa3e9bdd1c392560674125189de790eaa1a`; wrap `a65d6ff7963abb1332b3b06b79c461b1da64865b`)
 - `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`)
 - `readcon-db@0.2.1` (`8c09078ef55210d5272bb0ca812c3d2ad25be2c8` + `local-dynamic-staticlib.patch`)
 - `rgmin@0.6.0` (`2e77a578a9967d1ca28b9951c6c957229863d5ab`; the archive sha256 is checked, `spack install` has not been re-run since the revision bump from `4ee5151f437380ae0f47ea18d289e9e9d0117157`)

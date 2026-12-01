@@ -89,7 +89,7 @@ meson.add_dist_script('scripts/pack_cargo_home.py')
 meson.add_dist_script('scripts/dist_sbom.py')
 
 # git archive of a wrap-git pin omits diff_files and patch_directory.
-# Those overlays add options such as linkcell:use_openmp. The unpacked
+# The overlays adjust the subprojects' build and install rules. The unpacked
 # sdist already contains the subproject, so meson does not apply the wrap
 # again. This puts the overlays back before the tarball is packed.
 meson.add_dist_script('scripts/apply_wrap_overlays.py')

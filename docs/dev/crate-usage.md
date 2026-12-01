@@ -59,7 +59,7 @@ in `PairBoxPeriodicity.TriclinicTiltedAndSmallCellsMatchEnumeration`.
 `ReadConLoaderTest.TriclinicLengthsMatchMinimageAndTheOldExpansion`
 requires the CON matrix to match `minimage_cell_from_con_box_exact` bit for bit
 and the previous expansion within 1e-14, for the 4×5×6 Å, 90/100/110
-degree box. The pinned minimage is `af5ae544` (`subprojects/minimage.wrap`).
+degree box. The pinned minimage is `a65d6ff7` (`subprojects/minimage.wrap`).
 
 Published gprn counts are the runs whose argv is
 `results/gpridge-0.5.0-*/<set>/<cell>/<stage>/gprn.argv.json` in the
