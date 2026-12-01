@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "../auxiliary/CorderoRadii.h"
 #include "PriorMeanHessian.h"
 #include "PriorPairFrame.h"
 
@@ -61,9 +62,8 @@ public:
     /// Cordero single-bond covalent radius (Angstrom) of atomic number Z.
     [[nodiscard]] static double covalentRadius(int Z) noexcept
     {
-        return (Z > 0 && Z < static_cast<int>(kCovalentRadius.size()))
-                   ? kCovalentRadius[static_cast<std::size_t>(Z)]
-                   : kDefaultCovalentRadius;
+        if (Z < 1 || Z > kLastCorderoElement) return kDefaultCovalentRadius;
+        return geometry::kCorderoRadiusPm[static_cast<std::size_t>(Z)] / 100.0;
     }
 
     /// Pair distance below which the switched repulsion is nonzero: the
@@ -187,13 +187,7 @@ private:
     // Quintic switch bounds as fractions of the pair covalent-radii sum.
     static constexpr double kSwitchOnFactor = 0.55;
     static constexpr double kSwitchOffFactor = 0.75;
-    // Cordero et al. 2008 single-bond covalent radii (Angstrom), Z = 1..36;
-    // heavier elements fall back to kDefaultCovalentRadius.
-    static constexpr std::array<double, 37> kCovalentRadius = {
-        0.0,  0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57,
-        0.58, 1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06, 2.03,
-        1.76, 1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32,
-        1.22, 1.22, 1.20, 1.19, 1.20, 1.20, 1.16};
+    static constexpr int kLastCorderoElement = 36;
     static constexpr double kDefaultCovalentRadius = 1.50;
 
     [[nodiscard]] bool hasActivePair() const noexcept

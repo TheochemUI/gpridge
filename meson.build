@@ -3850,6 +3850,7 @@ if get_option('do_install')
             'AdditionalFunctionality.h',
             'PairDistanceDomain.h',
             'AdditionalFunctionality.inl',
+            'CorderoRadii.h',
             'CutoffNeighbors.h',
             'Distance.h',
             'ElementPairContactFloor.h',
