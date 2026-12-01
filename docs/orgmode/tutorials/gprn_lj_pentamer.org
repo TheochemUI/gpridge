@@ -5,8 +5,8 @@ Run a Gaussian-process nudged elastic band (GP-NEB) for five atoms bound by a Le
 The trigonal bipyramid exchanges its two axial atoms with two equatorial ones through a square-pyramidal saddle, a Berry pseudorotation.
 You write the two endpoints, run one GP-accelerated band and one band on the oracle alone, compare the barrier and the number of oracle calls, and check the energies against the potential.
 
-#+CAPTION: Energy along the band that gprn returns for the pentamer. The endpoints and the climbing image carry oracle energies, the other images the surrogate's.
-[[file:../../orgmode/_static/gprn_lj5_profile.png]]
+#+CAPTION: The white band crosses the square-pyramidal climbing image (SP). The black dots are the separate Lennard-Jones evaluations used to draw the contours. The three structures are the reactant (R), climbing image (SP), and product (P).
+[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
 
 Oracle call counts and timings can vary with the build and machine.
 
@@ -262,15 +262,15 @@ The plot script declares its dependencies inline.
 =uv= resolves them when the script runs, including the =readcon= import supplied by =readcon-chemfiles=.
 
 #+begin_src bash :needs-bin uv :expect "9 images, barrier 0\\.62"
-MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/lj-pentamer/plot_band.py" gp/band.con --output figures
+MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band.con --output figures
 #+end_src
 
 From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.
 To plot the standard band, pass =standard.dat= or =standard/band.con= and give it a different output directory.
 The script writes =profile.png= and =path-2d.png=.
 
-#+CAPTION: The white band crosses the square-pyramidal climbing image (SP). The black dots are the separate Lennard-Jones evaluations used to draw the contours. The three structures are the reactant (R), climbing image (SP), and product (P).
-[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
+#+CAPTION: Energy along the band that gprn returns for the pentamer. The endpoints and the climbing image carry oracle energies, the other images the surrogate's.
+[[file:../../orgmode/_static/gprn_lj5_profile.png]]
 
 The endpoints and climbing image carry oracle energies in the GP band.
 The other six are the surrogate's estimates.
