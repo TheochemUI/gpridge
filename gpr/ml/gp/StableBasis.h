@@ -1040,8 +1040,7 @@ private:
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
-    // Working-precision prior diagonal. Rounding it to binary64 before the
-    // design-variance comparison puts an on-span row below its design norm.
+    // Working-precision span prior and omitted affine residual mass.
     using AffinePriorDiagonal =
         Eigen::Matrix<gpr::extended::WorkingReal, Eigen::Dynamic, 1>;
     void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
@@ -1051,8 +1050,8 @@ private:
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
     Eigen::VectorXd rangeVarianceFromDesign(
-        const Eigen::MatrixXd& A_E, const AffinePriorDiagonal& kself_exact,
-        bool has_exact_kself, double sigma2) const;
+        const Eigen::MatrixXd& A_E, double sigma2,
+        const AffinePriorDiagonal* unrepresented_prior = nullptr) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.

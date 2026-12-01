@@ -2590,25 +2590,8 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
     Eigen::MatrixXd Phi_s =
         Phi.array().rowwise() * sqrt_lam_.transpose().array();
     if (kself_exact) {
-        // Exact prior diagonal of the represented kernel: the residual
-        // factor exp(-(r_x - r_y)^2)-style terms equal 1 on the diagonal, so
-        // k(x*,x*) = k_span(u*,u*) = ||Phi_s(u*)||^2 (Mercer-accurate). The
-        // DESIGN row norm instead carries exp(-2||r||^2)(1 + 2||r||^2 + ...)
-        // -- a first-order residual expansion whose Parseval mass UNDERSTATES
-        // the diagonal off-span, making the posterior overconfident exactly
-        // at extrapolation.
-        //
-        // The design variance compares this diagonal with ||A_E row||^2 in
-        // the working type. ExactSum::value() rounds that sum to the nearest
-        // binary64, and the rounded value lies below the working norm of an
-        // on-span row, so the comparison throws. Rounding the sum upward
-        // would keep the inequality, but it is still a binary64 perturbation
-        // of a cancellation this path forms in the working type: the same
-        // perturbation of the cross covariance moves the variance by far
-        // more than the final rounding. The unrounded working squared norm
-        // is the value the comparison already computes for the design row,
-        // so an on-span row matches it and the residual mass stays exact in
-        // that type.
+        // The residual kernel is one on the diagonal. The prior diagonal
+        // therefore equals the span feature norm in the working type.
         kself_exact->resize(m);
         using Work = gpr::extended::WorkingReal;
         if (linalg::stablePosteriorVarianceEnabled()) {
@@ -4611,11 +4594,33 @@ namespace {
 // The type the design variance accumulates in. It must carry more than
 // binary64, so it follows the working type, not the native long double.
 using DesignVarianceReal = gpr::extended::WorkingReal;
+
+double affineResidualTail(double squared_radius)
+{
+    // The residual expansion retains mass exp(-x) * (1 + x), with
+    // x = 2 * |r|^2. The missing fraction is the integral of t * exp(-t)
+    // from zero to x.
+    const double x = 2.0 * squared_radius;
+    if (x >= 48.0) return 1.0;
+    if (x >= 1.0 / 16.0)
+        return std::fma(-x, std::exp(-x), -std::expm1(-x));
+
+    // Integrate the exponential series through degree eight. For this
+    // interval the first omitted term is below binary64 unit roundoff
+    // relative to the tail.
+    double term = 0.5;
+    double sum = term;
+    for (int k = 1; k <= 8; ++k) {
+        term *= -x * (k + 1) / (k * (k + 2));
+        sum += term;
+    }
+    return x * x * sum;
+}
 }  // namespace
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
-    const Eigen::MatrixXd& A_E, const AffinePriorDiagonal& kself_exact,
-    bool has_exact_kself, double sigma2) const
+    const Eigen::MatrixXd& A_E, double sigma2,
+    const AffinePriorDiagonal* unrepresented_prior) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index m = A_E.rows();
@@ -4623,9 +4628,9 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         throw BorderedVarianceError(
             "design variance requires a strictly positive noise variance");
     }
-    if (has_exact_kself && kself_exact.size() != m) {
+    if (unrepresented_prior && unrepresented_prior->size() != m) {
         throw BorderedVarianceError(
-            "exact prior diagonal size mismatch in design variance");
+            "unrepresented prior diagonal size mismatch in design variance");
     }
     using Extended = DesignVarianceReal;
     using ExtendedMatrix =
@@ -4654,7 +4659,6 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     Eigen::VectorXd var(m);
     for (Eigen::Index i = 0; i < m; ++i) {
         const ExtendedVector a_star = A_E.row(i).transpose().cast<Extended>();
-        const Extended a_norm2 = a_star.squaredNorm();
         const ExtendedVector ks = A_train_ext * a_star;
         ExtendedVector w = ks;
         R_m.transpose().template triangularView<Eigen::Lower>().solveInPlace(w);
@@ -4662,14 +4666,13 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         R_m.template triangularView<Eigen::Upper>().solveInPlace(u);
         const ExtendedVector res = a_star - A_train_ext.transpose() * u;
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
-        if (has_exact_kself) {
-            const Extended kself = kself_exact(i);
-            if (!(kself >= a_norm2)) {
+        if (unrepresented_prior) {
+            const Extended missing = (*unrepresented_prior)(i);
+            if (!(missing >= Extended(0)) || !workingIsFinite(missing)) {
                 throw BorderedVarianceError(
-                    "affine prior diagonal is smaller than its truncated "
-                    "design norm");
+                    "unrepresented prior variance is negative or nonfinite");
             }
-            value += kself - a_norm2;
+            value += missing;
         }
         var(i) = gpr::extended::roundUpToDouble(value);
     }
@@ -4682,8 +4685,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    AffinePriorDiagonal unused;
-    return rangeVarianceFromDesign(A_E, unused, false, sigma2);
+    return rangeVarianceFromDesign(A_E, sigma2);
 }
 
 Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
@@ -4691,9 +4693,14 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     double sigma2) const
 {
     Eigen::MatrixXd A_E;
-    AffinePriorDiagonal kself;
-    designAtAffineEnergy(Ustar, residuals, A_E, &kself);
-    return rangeVarianceFromDesign(A_E, kself, true, sigma2);
+    AffinePriorDiagonal unrepresented_prior;
+    designAtAffineEnergy(Ustar, residuals, A_E, &unrepresented_prior);
+    // Form the missing mass independently of the binary64 design entries.
+    // Their rounded squared norm can exceed the prior for near-span queries.
+    for (Eigen::Index i = 0; i < unrepresented_prior.size(); ++i)
+        unrepresented_prior(i) *=
+            DesignVarianceReal(affineResidualTail(residuals.row(i).squaredNorm()));
+    return rangeVarianceFromDesign(A_E, sigma2, &unrepresented_prior);
 }
 
 double StableBasisND::conditionNumber() const
@@ -4787,8 +4794,7 @@ int StableBasisND::designVarianceWorkingDigitsForTesting() noexcept
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesignForTesting(
     const Eigen::MatrixXd& A_E, double sigma2) const
 {
-    AffinePriorDiagonal unused;
-    return rangeVarianceFromDesign(A_E, unused, false, sigma2);
+    return rangeVarianceFromDesign(A_E, sigma2);
 }
 
 void StableBasisND::borderedEpsKForTesting(double& hi, double& lo,

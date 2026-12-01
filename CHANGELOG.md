@@ -528,6 +528,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   tree. Project-tracked redirects and redirects to other checkouts remain
   intact.
 - Squared-exponential Bayesian quadrature uses a fixed error-function evaluation order, so changes in the system math library do not shift the pinned one-dimensional posterior variances.
+- Stable affine energy variance evaluates the unrepresented part of the residual kernel directly, preserving finite near-span variances with double-double arithmetic.
 - The Bayesian-model-averaging grid builds each hyperparameter point's
   kernel one at a time. The grid fit ran those builds from an OpenMP loop
   while they set the model's length scale and noise, which raced under
