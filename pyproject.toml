@@ -70,7 +70,9 @@ keywords = [
 ase = ["ase>=3.23"]
 test = [
     "pytest>=7", "hypothesis>=6", "ase>=3.23", "sympy", "readcon-chemfiles>=0.23.2,<0.24",
-    "readcon_db", "scipy>=1.10",
+    # readcon-db 0.2 pulls in the base readcon wheel, which shares the
+    # module with readcon-chemfiles and can mask its Chemfiles extension.
+    "readcon-db>=0.1.6,<0.2", "scipy>=1.10",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
     "jsonschema>=4,<5", "spdx-tools>=0.8,<0.9",
     "license-expression>=30,<31",
@@ -123,7 +125,7 @@ dist = ['--include-subprojects']
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* pp* *_i686"
 test-command = "python -m gpridge.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
-test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db", "PyYAML>=6,<7"]
+test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon-chemfiles>=0.23.2,<0.24", "readcon-db>=0.1.6,<0.2", "PyYAML>=6,<7"]
 
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="
