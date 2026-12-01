@@ -140,6 +140,35 @@ def test_failed_train_keeps_the_previous_posterior(grid, trained):
     np.testing.assert_array_equal(trained.predict(PATH)[0], before)
 
 
+def test_energy_only_training_rejects_unmatched_gradient_metadata(grid):
+    fes = FreeEnergySurrogate(2)
+    values = well(grid)
+    fes.train(grid, values, F_noise_var=np.full(len(grid), 1e-6))
+    assert fes.n_observations == len(grid)
+    before, _, _ = fes.predict(grid)
+    np.testing.assert_allclose(before, values, atol=2e-2)
+
+    noise = np.full(grid.shape, 1e-6)
+    for options, message in (
+        ({"grad_noise_var": noise}, "need grad_F"),
+        (
+            {"grad_F": well_gradient(grid[:-1]), "grad_noise_var": noise},
+            "one row per point",
+        ),
+        (
+            {
+                "grad_F": well_gradient(grid),
+                "grad_noise_var": noise,
+                "grad_present": np.ones((len(grid), 1), dtype=bool),
+            },
+            "grad_present must have shape",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            fes.train(grid, values, **options)
+        np.testing.assert_array_equal(fes.predict(grid)[0], before)
+
+
 def test_rate_report_brackets_the_kramers_langer_rate(trained):
     report = trained.rate_path(
         PATH, 0, 8, beta=4.0, diffusion=[1.0, 1.0], posterior_samples=512, seed=5
@@ -203,6 +232,11 @@ def test_noise_from_weights_scales_as_the_inverse_weight():
     )
     with pytest.raises(InvalidArgumentError):
         noise_from_weights([1.0, -1.0], 0.01, 0.1)
+
+
+def test_noise_from_weights_rejects_a_weight_matrix():
+    with pytest.raises(ValueError, match="weights must be one-dimensional"):
+        noise_from_weights([[0.25, 0.75]], 0.01, 0.1)
 
 
 def test_gradient_noise_follows_the_unit_of_each_variable(grid):
