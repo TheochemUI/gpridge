@@ -2,7 +2,7 @@
 # Copyright (c) gpridge developers
 # See LICENSE for details.
 
-"""Continue a quartic-barrier instanton across its analytic crossover."""
+"""Check bead and spectral instantons on a quartic barrier."""
 
 import numpy as np
 import pytest
@@ -13,6 +13,8 @@ from gpridge.instanton.bead.continuation import (
     run_temperature_curve,
 )
 from gpridge.instanton.bead.ring import GRAD_TOL, KB
+from gpridge.instanton.spectral.cc_galerkin import newton_cc, potential_integral
+from gpridge.instanton.spectral.spectral import CallCounter, kinetic_integrals
 
 
 class QuarticBarrier:
@@ -63,3 +65,31 @@ def test_quartic_temperature_curve_certifies_both_branches():
     theta = 1.0 / (2.0 * KB * temperatures[0])
     assert classical["certificate"]["native_rate_computed"]
     assert classical["kappa"] == pytest.approx(theta / np.sin(theta))
+
+
+def test_quartic_spectral_instanton_recovers_the_one_mode_stationary_action():
+    # For x = A cos(ωτ), the first cosine projection of V'(x) is
+    # 3 A³/4 − A. Balancing the kinetic term gives A² = 4(1 − ω²)/3.
+    omega = 0.8
+    beta = 2.0 * np.pi / omega
+    amplitude = np.sqrt(4.0 * (1.0 - omega**2) / 3.0)
+    masses = np.ones(1)
+    potential = QuarticBarrier()
+
+    def evaluate(positions, derivative_order):
+        return potential.eval(positions, hessian=derivative_order == 2)
+
+    evaluations = CallCounter()
+    seed = np.array([[0.03], [1.1 * amplitude]])
+    coefficients, history = newton_cc(
+        seed, beta, masses, evaluate, evaluations, tol=1e-12, max_iter=16, cap=0.2
+    )
+    np.testing.assert_allclose(coefficients[:, 0], [0.0, amplitude], atol=1e-12, rtol=0)
+    assert history[-1]["residual"] < 1e-12
+
+    kinetic, _ = kinetic_integrals(coefficients, beta, masses)
+    action = kinetic + potential_integral(
+        coefficients, beta, evaluate, evaluations, e_ts=0.25, M=4
+    )
+    expected = beta * ((omega**2 - 1.0) * amplitude**2 / 4.0 + 3.0 * amplitude**4 / 32.0)
+    assert action == pytest.approx(expected, rel=1e-12)
