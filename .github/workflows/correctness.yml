@@ -177,8 +177,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install reference BLAS and LAPACK
-        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev
+      - name: Install reference BLAS, LAPACK, and host Fortran
+        run: sudo apt-get update && sudo apt-get install -y libblas-dev liblapack-dev gfortran
 
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
@@ -195,4 +195,5 @@ jobs:
         env:
           CC: clang
           CXX: clang++
+          FC: /usr/bin/gfortran
         run: scripts/run_sanitizer_matrix.sh
