@@ -53,6 +53,15 @@ One Lennard-Jones atom (\(\epsilon = \sigma = 1\), reduced units) hops between t
 The layer spacing is the pair minimum, \(2^{1/6}\), and the energies are relative to the layer alone.
 The same system is the C API's own test of these entries (=test_capi_gp_neb=).
 
+#+CAPTION: Energy of the adatom at the starting height of 0.8 Lennard–Jones length units. The slice shows the two hollows and the intervening bridge in the frozen square layer. The NEB calculation also relaxes the height.
+[[file:../../orgmode/_static/frozen-layer.png]]
+
+From the repository root, draw this slice with ChemParsePlot.
+
+#+begin_src bash :eval no :why regenerates the published figure
+uv run --script examples/plot_tutorial_surfaces.py frozen-layer frozen-layer.png
+#+end_src
+
 The plain CI-NEB oracle takes only the adatom's three coordinates and holds the layer fixed.
 The GP searches take all 21 atoms, with the layer marked frozen in a =gpr_atoms_t=: frozen atoms stay at their =R_initial= positions, and the kernel sees the ones within =actdist_fro= of the moving atom.
 
