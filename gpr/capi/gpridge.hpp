@@ -280,8 +280,11 @@ using HvpFn = gpr_hvp_fn;
 
 /// One HTST half with its per-mode frequencies and measured flags.
 struct HtstHalf {
-    HtstHalfInfo info{};
-    info.struct_size = sizeof info;
+    HtstHalfInfo info = [] {
+        HtstHalfInfo value{};
+        value.struct_size = sizeof value;
+        return value;
+    }();
     std::vector<double> frequencies;
     std::vector<int> measured;
 };
