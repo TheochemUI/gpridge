@@ -33,6 +33,18 @@ The two searches can share their energy and force observations, so evaluations t
    The structures show the reactant, climbing image, and product.
 #+end_export
 
+** Compare true-potential calls
+
+| Example | Standard CI-NEB | GP-accelerated NEB | Call reduction |
+|---------+-----------------+--------------------+----------------|
+| [[file:tutorials/gprn_lj_pentamer.org::#compare-oracle-calls][Lennard-Jones pentamer CLI run]] | 93 | 17 | 5.5× |
+| [[file:tutorials/pt111_morse.org::#compare-oracle-calls-pt111][Pt(111) heptamer campaign record]] | 442 | 20 | 22.1× |
+
+One call evaluates the underlying potential's energy and forces at one geometry.
+Follow the examples to reproduce the pentamer comparison or check the matched Pt(111) campaign records.
+These ratios measure calls.
+Runtime also includes surrogate fitting and relaxation.
+
 ** Choose a tutorial
 
 - The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom cluster using the built-in Lennard-Jones potential.
