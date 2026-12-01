@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["ase", "numpy"]
+# dependencies = ["ase", "minimage>=0.3.0", "numpy"]
 # ///
 """Far-field inverse-distance kernel: fixed hop, bounds, cost, gradients.
 
@@ -14,19 +14,18 @@ import time
 
 import numpy as np
 from ase.build import bulk
-from ase.geometry import find_mic
+from minimage import Cell
 
 A = 5.431
 
 
 def mic(d, box):
-    vectors, _ = find_mic(d, np.diag(box))
-    return vectors
+    return box.wrap_many(np.atleast_2d(d)).reshape(d.shape)
 
 
 def supercell(n):
     atoms = bulk("Si", "diamond", a=A, cubic=True).repeat((n, n, n))
-    return atoms.get_positions(), atoms.cell.lengths()
+    return atoms.get_positions(), atoms.cell
 
 
 def tensor_from_vectors(r):
@@ -92,7 +91,9 @@ def main():
     sizes = [3, 4, 6, 8, 11]
     print("hop_fix nn_distance", 0.25 * np.sqrt(3.0) * A)
     for n in sizes:
-        pos, box = supercell(n)
+        pos, cell = supercell(n)
+        box = Cell.from_ase(cell.array)
+        side_length = cell.lengths()[0]
         vacancy = 0
         dist = np.linalg.norm(mic(pos - pos[vacancy], box), axis=1)
         shell = np.argsort(dist)[1:5]
@@ -109,13 +110,14 @@ def main():
         images = [reactant + t * (product - reactant) for t in np.linspace(0.0, 1.0, 7)]
         delta_ends = np.linalg.norm(hop)
         print(
-            f"\nN={len(lattice)} box={box[0]:.3f} hop={delta_ends:.6f} "
+            f"\nN={len(lattice)} box={side_length:.3f} hop={delta_ends:.6f} "
             f"moving={len(moving)} frozen={len(frozen_index)}"
         )
         # Largest step on the path sets the dipole bound.
         radius = 6.0
         while (
-            dipole_relative_bound(delta_ends, radius) > 1.0e-2 and radius < box[0] / 2
+            dipole_relative_bound(delta_ends, radius) > 1.0e-2
+            and radius < side_length / 2
         ):
             radius += 1.0
         print(
