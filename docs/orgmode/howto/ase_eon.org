@@ -42,25 +42,10 @@ with a calculator as the oracle, see [[file:python_usage.org][Python usage]] and
 
 * Read and write =.con= files from ASE
 
-The drivers read and write the =.con= format. Two readers reach ASE
-=Atoms=, and both read the multi-frame files written by =gprn=:
-
-| Reader                                    | Periodic boundary conditions |
-|-------------------------------------------+------------------------------|
-| =readcon.ConTrajectory(path)[i].to_ase()= | =True= on all axes           |
-| ASE format =readcon-con=                  | =True= on all axes           |
-
-The =readcon-con= format comes from the separate =ase-readcon= plugin,
-which was not installed in the pixi =python= environment used for this
-page. There an =ase.io= call with =format="readcon-con"= raises
-=UnknownFileTypeError= until you call =ensure_readcon_format()= from
-=scripts/con_io.py= in a source checkout, which registers the format with
-a fallback reader. The block below does that. ASE's own =eon= reader is
-not used in this documentation: it sets no periodic flags and stops at the
-=Forces= block of a =gprn= band, and the test suite
-(=python/tests/test_ase_io_guard.py=) rejects it. A =.con= file carries no
-periodic flags, so set them yourself after any reader: for an isolated
-cluster use =atoms.pbc = False=.
+ReadCon opens multi-frame CON trajectories and converts each frame to
+ASE =Atoms=, preserving cell, fixed atoms, and stored forces. A CON
+file carries no periodicity flags. Set =atoms.pbc = False= for an
+isolated cluster before passing it to a search.
 
 Copy the supplied [[file:../tutorials/gprn_lj_pentamer.org][pentamer endpoints]], then run =gprn= on them. GPRidge opens the CON files through ReadCon.
 
@@ -83,32 +68,19 @@ Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, c
 Converged: yes
 #+end_example
 
-=band.con= holds the two endpoints and the seven images in readcon spec
-v3. Line 2 of each frame is a JSON record with the frame's energy, its
-largest force, its role and its band position, and a =Forces= block
-follows the coordinates. ASE's own =eon= reader stops at that block
-(=ValueError: could not convert string to float: 'Forces'= with ASE 3.28),
-so read the band with readcon, either directly or through the
-=readcon-con= format. Writing =band.con= also creates
-=band.con.rcidx= and, from =gprn=, =band.con.corpus= beside it. This page
-did not look up what they hold.
+=band.con= holds the two endpoints and the seven images. ReadCon
+exposes the frame roles and energies from the metadata and reads the
+forces stored after the coordinates. =ConTrajectory= creates an
+optional =band.con.rcidx= sidecar to support random access.
 
 #+begin_src python :requires readcon :needs-build
-import os
-import sys
-
-import ase.io
 import numpy as np
 import readcon
 
-sys.path.insert(0, os.path.join(os.environ["GPRIDGE_ROOT"], "scripts"))
-import con_io
-
-con_io.ensure_readcon_format()
-frames = ase.io.read("band.con", index=":", format="readcon-con")
+band = readcon.ConTrajectory("band.con")
+frames = [frame.to_ase() for frame in band]
 assert len(frames) == 9 and frames[0].pbc.all()
 
-band = readcon.ConTrajectory("band.con")
 roles = [frame.metadata["role"] for frame in band]
 energies = np.array([frame.energy for frame in band])
 print(len(band), "frames:", roles[0], "...", roles[4], "...", roles[-1])
