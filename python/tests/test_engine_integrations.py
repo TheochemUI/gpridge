@@ -150,6 +150,50 @@ class OracleContractTest(unittest.TestCase):
         with self.assertRaises(GeometryError):
             oracle.evaluate(np.array([[0.0, 1.25], [0.0, 0.0], [0.0, 0.0]]))
 
+    def test_write_oracle_matches_the_harmonic_energy_and_gradient(self):
+        oracle = build_oracle()
+        positions = oracle.reference_positions_A.reshape(-1)
+        energy = np.full(1, np.nan)
+        gradient = np.full(6, np.nan)
+        oracle.write_oracle(6, positions, energy, gradient)
+        np.testing.assert_array_equal(energy, [0.0625])
+        np.testing.assert_array_equal(gradient, [0.0, 0.0, 0.0, 0.5, 0.0, 0.0])
+        self.assertIsNone(oracle.last_failure)
+
+        read_only = gradient.copy()
+        read_only.flags.writeable = False
+        for buffer, message in (
+            (np.zeros((2, 1)), "shape"),
+            (np.zeros(6, dtype=np.int32), "floating-point"),
+            (read_only, "not writable"),
+        ):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(GeometryError, message):
+                    oracle.write_oracle(6, positions, energy, buffer)
+                np.testing.assert_array_equal(energy, [0.0625])
+        with self.assertRaisesRegex(GeometryError, "n_coords is 3"):
+            oracle.write_oracle(3, positions, energy, gradient)
+
+    def test_inconsistent_geometry_is_rejected_before_an_engine_call(self):
+        valid = {
+            "atomic_numbers": (1,),
+            "reference_positions_A": [[0.0, 0.0, 0.0]],
+        }
+        cases = [
+            ({"reference_positions_A": [1.0, 2.0]}, r"expected \(N, 3\)"),
+            ({"atomic_numbers": (1, 1)}, "atomic_numbers"),
+            ({"atomic_numbers": (0,)}, "positive integers"),
+            ({"fixed": np.ones(3, dtype=bool)}, "fixed"),
+            ({"fixed": (1,)}, "outside 0..0"),
+            ({"cell_A": np.full((3, 3), np.nan)}, "non-finite"),
+            ({"pbc": (True,)}, "pbc has three flags"),
+            ({"pbc": (True, False, False)}, "periodic flags require a cell"),
+        ]
+        for overrides, message in cases:
+            with self.subTest(options=overrides):
+                with self.assertRaisesRegex(GeometryError, message):
+                    Oracle(None, **(valid | overrides))
+
     def test_fixed_atom_is_restored_and_caller_buffer_is_kept(self):
         seen = {}
 
