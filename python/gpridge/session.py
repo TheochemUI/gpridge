@@ -618,6 +618,7 @@ class GPNEBSession(ObservableDriver):
             NEBMode,
             OCINEBConfig,
             VibrationalStencil,
+            canonical_dimer_parameters,
         )
 
         n_atoms = len(self.images[0])
@@ -674,6 +675,9 @@ class GPNEBSession(ObservableDriver):
         self.gp.chain._apply_to_neb_config(cfg)
 
         gp_params = default_gpr_parameters()
+        if fixed.any():
+            # Frozen neighbors still provide the moving atoms' distance features.
+            gp_params["actdist_fro"] = canonical_dimer_parameters(0)["actdist_fro"]
         ac = make_atoms_configuration(
             template, gp_params=gp_params, frozen_indices=np.flatnonzero(fixed)
         )
