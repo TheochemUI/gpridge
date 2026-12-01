@@ -4,6 +4,8 @@
 
 #include "SecantHessian.h"
 
+#include "../ml/RgminAbi.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -63,8 +65,11 @@ bool SecantHessian::updateBfgs(Eigen::MatrixXd& matrix,
     const auto applied = rgmin_bfgs_hessian_update(
         static_cast<std::int64_t>(matrix.rows()), packed.data(), step.data(),
         gradient_change.data());
-    // A skip leaves the Hessian and, through observe, the reference.
-    if (applied == RGMIN_HESSIAN_UPDATE_SKIPPED) return false;
+    // ABI 1.77 reports an accepted BFGS update with identical entries as
+    // SKIPPED and reports curvature refusal separately. An accepted pair
+    // advances the reference even when the matrix entries are identical.
+    if (applied == RGMIN_HESSIAN_UPDATE_SKIPPED)
+        return rgmin_abi::libraryStamp().minor >= 77;
     if (applied != RGMIN_SUCCESS) return false;
     return finiteRowMajor(matrix, packed);
 }
