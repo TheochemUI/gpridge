@@ -22,6 +22,7 @@ pytest.importorskip("ase")
 
 from ase import Atoms
 from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms, FixCartesian
 
 import gpridge._core as core
 from gpridge.ase_bridge import images_from_endpoints
@@ -102,6 +103,51 @@ def test_prepare_passes_a_band_engine_to_the_configuration():
     engine = core.GPNEBConfig().band_engine
     prepared = _session().prepare(0.5, 2, band_engine=engine)
     assert prepared.gpneb_config.band_engine == engine
+
+
+def test_prepare_carries_ase_fixatoms_into_the_native_neb_mask():
+    session = _session()
+    for image in session.images:
+        image.set_constraint(FixAtoms(indices=[0]))
+    prepared = session.prepare(0.5, 2)
+    assert list(prepared.gpneb_config.moving_atoms) == [False, True]
+    assert list(prepared.atoms_config.is_frozen[0]) == [
+        int(core.FrozenAndMovingAtoms.FROZEN_ATOM),
+        int(core.FrozenAndMovingAtoms.MOVING_ATOM),
+    ]
+
+
+@pytest.mark.parametrize("use_ocineb", [False, True])
+def test_native_neb_keeps_ase_fixed_atoms_at_their_reference_positions(use_ocineb):
+    session = _session(verbose=False)
+    for image in session.images:
+        image.set_constraint(FixAtoms(indices=[0]))
+    session.compute(0.5, 2, use_ocineb=use_ocineb, fit_gp=False)
+    assert session.result.oracle_calls >= 2
+    for i, atoms in enumerate(session.images):
+        positions = np.asarray(session.result.neb_result.image_positions(i)).reshape(
+            -1, 3
+        )
+        np.testing.assert_array_equal(positions[0], [0, 0, 0])
+        np.testing.assert_array_equal(atoms.positions, positions)
+
+
+@pytest.mark.parametrize("mismatch", ["membership", "positions", "partial"])
+def test_prepare_refuses_inconsistent_ase_constraints(mismatch):
+    session = _session()
+    for image in session.images:
+        image.set_constraint(FixAtoms(indices=[0]))
+    if mismatch == "membership":
+        session.images[1].set_constraint(FixAtoms(indices=[1]))
+        message = "same FixAtoms"
+    elif mismatch == "positions":
+        session.images[-1].positions[0, 1] = 0.1
+        message = "positions of fixed atoms"
+    else:
+        session.images[1].set_constraint(FixCartesian(0, mask=(True, False, False)))
+        message = "FixCartesian.*FixAtoms"
+    with pytest.raises(ValueError, match=message):
+        session.prepare(0.5, 2)
 
 
 def test_compute_runs_the_plain_loop_without_ocineb(fake_loops):

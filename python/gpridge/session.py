@@ -156,6 +156,28 @@ def _seed_path_method(path_method: Optional[str], use_idpp: Optional[bool]) -> s
     return path_method
 
 
+def _band_fixed_mask(images, path: np.ndarray) -> np.ndarray:
+    from gpridge.integrations import GeometryError, fixed_mask_from_constraints
+
+    n_atoms = len(images[0])
+    try:
+        masks = [
+            fixed_mask_from_constraints(getattr(image, "constraints", ()), n_atoms)
+            for image in images
+        ]
+    except GeometryError as error:
+        raise ValueError(str(error)) from error
+    fixed = masks[0]
+    if any(not np.array_equal(mask, fixed) for mask in masks[1:]):
+        raise ValueError("every NEB image must have the same FixAtoms constraint")
+    if fixed.all():
+        raise ValueError("NEB requires at least one moving atom")
+    positions = path.reshape(len(images), n_atoms, 3)[:, fixed]
+    if not np.allclose(positions, positions[0], rtol=0.0, atol=1e-12):
+        raise ValueError("positions of fixed atoms must match in every NEB image")
+    return fixed
+
+
 @dataclass
 class GPNEBSessionResult:
     """Post-compute summary (high-level fields + raw C++ results)."""
@@ -625,7 +647,11 @@ class GPNEBSession(ObservableDriver):
         cfg.spring_constant = self.spring_constant
         cfg.climbing_image = self.climb
         cfg.has_initial_path = True
-        cfg.initial_path = self.path_matrix()
+        initial_path = self.path_matrix()
+        fixed = _band_fixed_mask(self.images, initial_path)
+        cfg.initial_path = initial_path
+        if fixed.any():
+            cfg.moving_atoms = (~fixed).tolist()
         cfg.use_idpp = False
         cfg.use_sidpp = self.use_sidpp
         cfg.sidpp_alpha = self.sidpp_alpha
@@ -648,7 +674,9 @@ class GPNEBSession(ObservableDriver):
         self.gp.chain._apply_to_neb_config(cfg)
 
         gp_params = default_gpr_parameters()
-        ac = make_atoms_configuration(template, gp_params=gp_params)
+        ac = make_atoms_configuration(
+            template, gp_params=gp_params, frozen_indices=np.flatnonzero(fixed)
+        )
 
         oci_cfg = OCINEBConfig()
         oci_cfg.use_mmf = bool(self.use_mmf)

@@ -51,6 +51,7 @@
 #include "../ml/PhaseTimers.h"
 #include "../ml/PosteriorDerivatives.h"
 #include "../ml/StudentTProcessRegression.h"
+#include "../neb/BandLayout.h"
 #include "../neb/GPNEB.h"
 #include "../neb/LazyPotentialOracle.h"
 #include "../neb/OCINEBController.h"
@@ -328,46 +329,7 @@ struct gpr_atoms_s {
     bool has_atomic_nrs = false;
 };
 
-// The moving atoms of a full coordinate vector. An empty index keeps every
-// atom, so the band and the caller share one layout.
-struct BandLayout {
-    std::vector<int> moving_index;
-    Eigen::VectorXd full_template;
-
-    bool packed() const
-    {
-        return !moving_index.empty();
-    }
-
-    Eigen::VectorXd pack(const Eigen::VectorXd& full) const
-    {
-        if (!packed()) return full;
-        if (full.size() != full_template.size()) {
-            throw std::invalid_argument(
-                "GP NEB layout pack expects a full-size coordinate vector");
-        }
-        Eigen::VectorXd out(3 * static_cast<Eigen::Index>(moving_index.size()));
-        for (std::size_t k = 0; k < moving_index.size(); ++k)
-            out.segment<3>(3 * static_cast<Eigen::Index>(k)) =
-                full.segment<3>(3 * moving_index[k]);
-        return out;
-    }
-
-    Eigen::VectorXd unpack(const Eigen::VectorXd& moving) const
-    {
-        if (!packed()) return moving;
-        if (moving.size() !=
-            3 * static_cast<Eigen::Index>(moving_index.size())) {
-            throw std::invalid_argument(
-                "GP NEB layout unpack expects moving-atom coordinates only");
-        }
-        Eigen::VectorXd out = full_template;
-        for (std::size_t k = 0; k < moving_index.size(); ++k)
-            out.segment<3>(3 * moving_index[k]) =
-                moving.segment<3>(3 * static_cast<Eigen::Index>(k));
-        return out;
-    }
-};
+using gpr::neb::BandLayout;
 
 // One computed prefactor half with its per-mode arrays (n_coords each).
 struct StoredHalf {
