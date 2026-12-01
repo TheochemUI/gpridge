@@ -179,10 +179,7 @@ class Gate:
         """True energy and gradient, then a refit. Used for the seed design."""
         x = np.asarray(x, dtype=np.float64).reshape(-1, self.x_s.size)
         if deriv < 1:
-            energy, _, _ = self.raw(x, 0)
-            self.energy += len(energy)
-            self.true_batches += 1
-            return energy, None
+            return self.true_energies(x), None
         energy, grad = self._true_gradient(x)
         self._append(x, energy, grad)
         self._fit()
@@ -269,10 +266,7 @@ class Gate:
         x = np.asarray(x, dtype=np.float64).reshape(-1, self.x_s.size)
         if self.model.n == 0 or not self.model._ready:
             if deriv < 1:
-                energy, _, _ = self.raw(x, 0)
-                self.energy += len(energy)
-                self.true_batches += 1
-                return energy, None, None
+                return self.true_energies(x), None, None
             energy, grad = self._true_gradient(x)
             self._append(x, energy, grad)
             self._fit()
@@ -284,11 +278,8 @@ class Gate:
             energy, _, _, _, energy_std = self._from_model(x, 0, variance=True)
             unsure = energy_std > self.tau_e
             if np.any(unsure):
-                et, _, _ = self.raw(x[unsure], 0)
-                self.energy += int(np.sum(unsure))
-                self.true_batches += 1
                 energy = energy.copy()
-                energy[unsure] = et
+                energy[unsure] = self.true_energies(x[unsure])
             return energy, None, None
 
         energy, grad, hess, std, _ = self._from_model(x, max(deriv, 1), variance=True)
