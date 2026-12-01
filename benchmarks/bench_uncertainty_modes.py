@@ -68,10 +68,10 @@ PETMAD_DIR = REPO_ROOT / "bench_data" / "petmad"
 
 def _gprd_binary() -> Path:
     """Locate the gprd binary, preferring an explicit env override."""
-    override = os.environ.get("GPR_OPTIM_GPRD")
+    override = os.environ.get("GPRIDGE_GPRD")
     if override:
         return Path(override)
-    return Path(os.environ.get("GPR_OPTIM_BUILD_DIR", DEFAULT_BUILD_DIR)) / "gprd"
+    return Path(os.environ.get("GPRIDGE_BUILD_DIR", DEFAULT_BUILD_DIR)) / "gprd"
 
 
 def _resolve_lib_dirs() -> str:
@@ -164,7 +164,7 @@ def _run_gprd(system: str, mode: str, np: int, cwd: Path) -> dict:
     gprd = _gprd_binary()
     if not gprd.exists():
         raise FileNotFoundError(
-            f"gprd not found at {gprd}; build the project first or set GPR_OPTIM_GPRD"
+            f"gprd not found at {gprd}; build the project first or set GPRIDGE_GPRD"
         )
     args = _cuh2_args() if system == "cuh2" else _petmad_args()
     cmd = _mpi_cmd(np) + [str(gprd), *args, "--uncertainty-mode", mode]

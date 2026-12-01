@@ -6,7 +6,7 @@
 \alias{gpridge-package}
 \title{Gaussian process saddle searches}
 \description{
-Calls the installed `libgpr_optim` C library. The solvers stay in that
+Calls the installed `libgpridge` C library. The solvers stay in that
 library. The exported wrappers cover C ABI 1.26. A failed library call
 raises a condition of class
 `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
@@ -15,7 +15,7 @@ and whose `status` and `status_name` elements are the C status.
 \details{
 The shared library and `librgpot` have to be visible to the dynamic
 loader. Put the directory reported by
-`pkg-config --define-prefix --variable=libdir gpr_optim` on
+`pkg-config --define-prefix --variable=libdir gpridge` on
 `LD_LIBRARY_PATH` before loading this package. `configure` finds the
 headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 }

@@ -86,14 +86,14 @@ def main():
     if min(*args.sizes, args.threads, args.repetitions) <= 0:
         parser.error("sizes, threads and repetitions must be positive")
 
-    import gpr_optim
-    from gpr_optim import _core as core
+    import gpridge
+    from gpridge import _core as core
 
     backend = core.backend_name().lower()
     if backend != args.expected_backend.lower():
         raise RuntimeError(f"expected {args.expected_backend}, loaded {backend}")
     core.set_linalg_threads(args.threads)
-    parameters = gpr_optim.default_gpr_parameters()
+    parameters = gpridge.default_gpr_parameters()
     parameters.update(
         optimization_alg="MAP_LBFGS_opt",
         cell_dimensions=np.zeros(9),
@@ -104,8 +104,8 @@ def main():
     record = {
         "schema": 1,
         "backend": backend,
-        "package_version": gpr_optim.__version__,
-        "package_path": str(Path(gpr_optim.__file__).resolve()),
+        "package_version": gpridge.__version__,
+        "package_path": str(Path(gpridge.__file__).resolve()),
         "python": platform.python_version(),
         "host": platform.node(),
         "threads": args.threads,

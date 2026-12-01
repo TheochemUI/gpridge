@@ -13,7 +13,7 @@ pytest.importorskip("ase")
 
 from ase.calculators.emt import EMT
 
-from gpr_optim import ase_active_gp
+from gpridge import ase_active_gp
 
 
 class _Engine:

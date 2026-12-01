@@ -7,7 +7,7 @@
 last_status()
 }
 \value{
-The integer status from the last `libgpr_optim` call.
+The integer status from the last `libgpridge` call.
 }
 \description{
 Last C status code

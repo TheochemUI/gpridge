@@ -307,7 +307,7 @@ protected:
         orient /= orient.norm();
 
         atmd::AtomicDimer dimer;
-        dimer.setHdf5TracePath("gpr_optim_scalapack_mpi_test_out.h5");
+        dimer.setHdf5TracePath("gpridge_scalapack_mpi_test_out.h5");
         dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
         dimer.execute(pot);
 

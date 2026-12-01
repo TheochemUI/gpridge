@@ -220,7 +220,7 @@ class PackageAndReadmeMetadataTest(unittest.TestCase):
         self.assertGreaterEqual(len(fpm["categories"]), 2)
 
         cargo = tomllib.loads(
-            (ROOT / "rust" / "gpr_optim-sys" / "Cargo.toml").read_text(encoding="utf-8")
+            (ROOT / "rust" / "gpridge-sys" / "Cargo.toml").read_text(encoding="utf-8")
         )["package"]
         self.assertTrue(cargo["homepage"].startswith("https://"))
         self.assertTrue(cargo["documentation"].startswith("https://"))

@@ -9,10 +9,10 @@ Authors@R: c(
     person("Maxim", "Masterov", role = "aut"),
     person("Satish", "Kamath", role = "aut"),
     person("gpridge developers", role = "cph"))
-Description: Calls the installed 'libgpr_optim' C library to train a Gaussian
+Description: Calls the installed 'libgpridge' C library to train a Gaussian
     process on energies and gradients and to run nudged elastic band
     minimum-energy path and dimer saddle point searches. The solvers stay in
-    'libgpr_optim'. This package passes arguments across the C API and returns
+    'libgpridge'. This package passes arguments across the C API and returns
     the library's results, including the thread-local error text as an R
     condition. Methods are described in Goswami et al. (2026)
     <https://arxiv.org/abs/2611.20591>.
@@ -21,7 +21,7 @@ URL: https://gpridge.rgoswami.me/,
     https://github.com/TheochemUI/gpridge
 BugReports: https://github.com/TheochemUI/gpridge/issues
 Encoding: UTF-8
-SystemRequirements: pkg-config, libgpr_optim (>= 0.6.0)
+SystemRequirements: pkg-config, libgpridge (>= 0.6.0)
 NeedsCompilation: yes
 Depends: R (>= 4.0.0)
 Suggests:

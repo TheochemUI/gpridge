@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The installed Python extension must load libgpr_optim from libdir.
+"""The installed Python extension must load libgpridge from libdir.
 
 A prefix install (``do_install`` true, so ``gpr_wheel_rpath`` is empty)
-puts ``gpr_optim/_core*.so`` in platlib. The project DT_RUNPATH is the
+puts ``gpridge/_core*.so`` in platlib. The project DT_RUNPATH is the
 path from bindir to libdir. From platlib that does not reach
-``<prefix>/<libdir>``, ``ldd`` reports ``libgpr_optim.so => not found``,
-and ``import gpr_optim._core`` raises ImportError.
+``<prefix>/<libdir>``, ``ldd`` reports ``libgpridge.so => not found``,
+and ``import gpridge._core`` raises ImportError.
 
 Exit 77 when ``python3`` or ``readelf`` is missing, or this build was
 not configured with ``with_python``.
@@ -137,11 +137,11 @@ def main(argv: list[str]) -> int:
     destdir = Path(tempfile.mkdtemp(prefix="gpr-inst-py-"))
     run([meson, "install", "-C", str(build), "--destdir", str(destdir)])
     cores = sorted(
-        path for path in destdir.rglob("_core*.so") if path.parent.name == "gpr_optim"
+        path for path in destdir.rglob("_core*.so") if path.parent.name == "gpridge"
     )
     if len(cores) != 1:
         print(
-            f"expected one installed gpr_optim/_core*.so, found {cores}",
+            f"expected one installed gpridge/_core*.so, found {cores}",
             file=sys.stderr,
         )
         return 1
@@ -166,19 +166,19 @@ def main(argv: list[str]) -> int:
             )
             failed = True
     loaded = ldd_entries(core)
-    optim = [path for name, path in loaded if name == "libgpr_optim.so"]
+    optim = [path for name, path in loaded if name == "libgpridge.so"]
     saddle = [path for name, path in loaded if name == "librgsaddle.so"]
     if len(optim) != 1 or not optim[0]:
-        print(f"_core: libgpr_optim.so did not resolve ({optim})", file=sys.stderr)
+        print(f"_core: libgpridge.so did not resolve ({optim})", file=sys.stderr)
         failed = True
     else:
-        print(f"_core: libgpr_optim.so => {optim[0]}")
+        print(f"_core: libgpridge.so => {optim[0]}")
         if optim[0].startswith(build_root + os.sep) or optim[0] == build_root:
-            print("_core: libgpr_optim.so loaded from the build tree", file=sys.stderr)
+            print("_core: libgpridge.so loaded from the build tree", file=sys.stderr)
             failed = True
         elif not optim[0].startswith(stage_root + os.sep):
             print(
-                "_core: libgpr_optim.so resolved outside the destdir", file=sys.stderr
+                "_core: libgpridge.so resolved outside the destdir", file=sys.stderr
             )
             failed = True
     if len(saddle) != 1 or not saddle[0]:
@@ -203,13 +203,13 @@ def main(argv: list[str]) -> int:
     env.pop("LD_PRELOAD", None)
     env["PYTHONPATH"] = str(platlib)
     proc = subprocess.run(
-        [python, "-c", "import gpr_optim._core"],
+        [python, "-c", "import gpridge._core"],
         check=False,
         capture_output=True,
         text=True,
         env=env,
     )
-    print(f"import gpr_optim._core exit {proc.returncode} (PYTHONPATH={platlib})")
+    print(f"import gpridge._core exit {proc.returncode} (PYTHONPATH={platlib})")
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
         failed = True

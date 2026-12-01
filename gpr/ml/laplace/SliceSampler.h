@@ -37,7 +37,7 @@ namespace laplace {
 /// Options for the doubling slice sampler. Defaults are tuned for p=4
 /// hyperparameters with a unimodal log-concave NLML target (the Gaussian
 /// likelihood + non-degenerate kernel + bounded-prior regime in
-/// `gpr_optim`).
+/// `gpridge`).
 struct SliceSamplerOptions {
     /// Total number of posterior samples to retain after burn-in.
     /// At p = 4 the marginal posterior is sharply peaked once SCG

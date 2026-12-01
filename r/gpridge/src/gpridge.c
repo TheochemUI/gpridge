@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT
- * .Call wrappers for the gpr_optim C API. The solvers stay in libgpr_optim.
+ * .Call wrappers for the gpridge C API. The solvers stay in libgpridge.
  */
 #define R_NO_REMAP
 #include <R.h>
 #include <R_ext/Rdynload.h>
 #include <Rinternals.h>
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <limits.h>
 #include <math.h>
 #include <string.h>
@@ -4356,7 +4356,7 @@ static void fes_model_config_update(gpr_model_config_t* c, SEXP x)
     FES_DBL(c->prior_s2, x, "prior_s2");
     {
         SEXP v = list_elt(x, "optim_alg");
-        if (v != R_NilValue) c->optim_alg = (gpr_optim_alg_t)require_int(v);
+        if (v != R_NilValue) c->optim_alg = (gpridge_alg_t)require_int(v);
     }
     FES_INT(c->max_iter, x, "max_iter");
     FES_DBL(c->tol_func, x, "tol_func");

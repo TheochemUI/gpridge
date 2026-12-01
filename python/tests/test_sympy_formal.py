@@ -1,4 +1,4 @@
-"""Formal verification of gpr_optim mathematical foundations.
+"""Formal verification of gpridge mathematical foundations.
 
 Tangled from docs/verification/formal_verification.org.
 Each test corresponds to a numbered equation in the document.

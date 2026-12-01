@@ -21,7 +21,7 @@ end module
 
 program invalid_band_inputs
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use invalid_band_callbacks
   implicit none
   real(c_double) :: initial(6), final_state(6)

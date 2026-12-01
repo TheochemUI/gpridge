@@ -8,7 +8,7 @@
 #include <rgsaddle.h>
 
 #if RGSADDLE_ABI_MAJOR != 1 || RGSADDLE_ABI_MINOR < 71
-#error "gpr_optim requires the main rgsaddle C header from ABI 1.71 or later"
+#error "gpridge requires the main rgsaddle C header from ABI 1.71 or later"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.

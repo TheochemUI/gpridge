@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-import gpr_optim
+import gpridge
 
 
 # ---------------------------------------------------------------------------
@@ -24,7 +24,7 @@ INPUT_DIR = Path(__file__).resolve().parent.parent / "input"
 
 
 def _read_data_file(path):
-    """Parse a gpr_optim data file (name rows cols values...)."""
+    """Parse a gpridge data file (name rows cols values...)."""
     with open(path) as f:
         content = f.read()
     lines = [line.split("%")[0].strip() for line in content.split("\n")]
@@ -54,7 +54,7 @@ def _make_atoms_config():
     conf = _read_data_file(INPUT_DIR / "CuH2-init_PES_point.dat")["conf"]
     N_atoms = conf.shape[0]
 
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = conf[:, :3].flatten().reshape(1, -1)
     cfg.is_frozen = conf[:, 3].astype(np.uint8).reshape(1, -1)
     cfg.id = conf[:, 4].astype(np.uint32).reshape(1, -1)
@@ -84,12 +84,12 @@ def _make_potential(conf, N_atoms):
         pbc=True,
     )
     ase_atoms.calc = PyPotLibCalc(cpot.CuH2Pot())
-    return gpr_optim.ase_potential(ase_atoms)
+    return gpridge.ase_potential(ase_atoms)
 
 
 def _base_params():
     """Return parameter dict matching input/input.dat."""
-    params = gpr_optim.default_parameters()
+    params = gpridge.default_parameters()
     params.update(
         {
             "dimer_sep": 0.01,
@@ -159,17 +159,17 @@ class TimeDimerSearch:
 
     def time_search(self):
         cfg, atom_types = _make_atoms_config()[:2]
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             cfg, atom_types, self.R_init, actdist_fro=5.0, n_atom_types=2
         )
 
-        init_obs = gpr_optim.Observation()
+        init_obs = gpridge.Observation()
         init_obs.clear()
 
-        mid_obs = gpr_optim.Observation()
+        mid_obs = gpridge.Observation()
         mid_obs.R = self.R_init.copy()
 
-        gpr_optim.run_dimer(
+        gpridge.run_dimer(
             self.params,
             init_obs,
             mid_obs,
@@ -205,17 +205,17 @@ class TimeDimerSearchADAM:
 
     def time_search_adam(self):
         cfg, atom_types = _make_atoms_config()[:2]
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             cfg, atom_types, self.R_init, actdist_fro=5.0, n_atom_types=2
         )
 
-        init_obs = gpr_optim.Observation()
+        init_obs = gpridge.Observation()
         init_obs.clear()
 
-        mid_obs = gpr_optim.Observation()
+        mid_obs = gpridge.Observation()
         mid_obs.R = self.R_init.copy()
 
-        gpr_optim.run_dimer(
+        gpridge.run_dimer(
             self.params,
             init_obs,
             mid_obs,
@@ -246,17 +246,17 @@ class PeakRSSMemory:
 
     def peakmem_dimer_search(self):
         cfg, atom_types = _make_atoms_config()[:2]
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             cfg, atom_types, self.R_init, actdist_fro=5.0, n_atom_types=2
         )
 
-        init_obs = gpr_optim.Observation()
+        init_obs = gpridge.Observation()
         init_obs.clear()
 
-        mid_obs = gpr_optim.Observation()
+        mid_obs = gpridge.Observation()
         mid_obs.R = self.R_init.copy()
 
-        gpr_optim.run_dimer(
+        gpridge.run_dimer(
             self.params,
             init_obs,
             mid_obs,
@@ -371,14 +371,14 @@ class TimeGPTraining:
         # Generate MD frames
         R, E, G = _generate_md_frames(atoms, n_obs)
 
-        self.obs = gpr_optim.Observation()
+        self.obs = gpridge.Observation()
         self.obs.R = R
         self.obs.E = E
         self.obs.G = G
 
         # Build atoms config for GP
         self.cfg = cfg_data
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             self.cfg,
             atom_types,
             R[:1],  # R_init from first frame
@@ -386,7 +386,7 @@ class TimeGPTraining:
             n_atom_types=2,
         )
 
-        self.gpr_params = gpr_optim.default_gpr_parameters()
+        self.gpr_params = gpridge.default_gpr_parameters()
         self.gpr_params.update(
             {
                 "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
@@ -399,7 +399,7 @@ class TimeGPTraining:
         )
 
     def time_gp_train(self, n_obs):
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(self.gpr_params, self.cfg)
         gp.set_hyperparameters(self.obs, self.cfg)
         gp.optimize(self.obs)

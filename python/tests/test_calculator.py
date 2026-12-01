@@ -26,14 +26,14 @@ class TestGPRCalculator:
     def test_instantiation(self):
         pytest.importorskip("ase")
         from ase.calculators.emt import EMT
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         calc = GPRCalculator(inner_calc=EMT())
         assert calc.total_inner_calls == 0
         assert calc.total_gpr_calls == 0
 
     def test_from_rgpot_constructs_without_ase(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         def rgpot_style(positions, atomic_numbers, cell):
             pos = np.asarray(positions)
@@ -54,10 +54,10 @@ class TestGPRCalculator:
         monkeypatch.setattr(builtins, "__import__", import_without_ase)
 
         module_path = (
-            Path(__file__).resolve().parents[1] / "gpr_optim" / "_calculator.py"
+            Path(__file__).resolve().parents[1] / "gpridge" / "_calculator.py"
         )
         spec = importlib.util.spec_from_file_location(
-            "_gpr_optim_calculator_no_ase_test", module_path
+            "_gpridge_calculator_no_ase_test", module_path
         )
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -69,7 +69,7 @@ class TestGPRCalculator:
         assert calc.parameters == {}
 
     def test_calculate_requires_atoms_argument(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         calc = GPRCalculator(inner_calc=object())
 
@@ -77,7 +77,7 @@ class TestGPRCalculator:
             calc.calculate()
 
     def test_trained_calculate_uses_gp_when_variance_is_below_threshold(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         class _Atoms:
             def get_positions(self):
@@ -100,7 +100,7 @@ class TestGPRCalculator:
         np.testing.assert_allclose(calc.results["forces"], [[0.1, 0.2, 0.3]])
 
     def test_store_observation_trims_to_max_training_points(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         calc = GPRCalculator(inner_calc=object(), max_training_points=1)
         calc.results = {"energy": 1.0, "forces": np.array([[1.0, 2.0, 3.0]])}
@@ -113,7 +113,7 @@ class TestGPRCalculator:
         np.testing.assert_allclose(calc._forces_history, [[-4.0, -5.0, -6.0]])
 
     def test_calculator_rejects_unknown_hyperparameter_mode(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         class _CoreGP:
             def set_uncertainty_mode(self, value):
@@ -147,7 +147,7 @@ class TestGPRCalculator:
             calc._apply_layered_chain(_CoreGP())
 
     def test_predict_gpr_uses_dispatch_hooks_when_available(self):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
 
         class _DispatchModel:
             def _predict_mean_observation(self, obs):
@@ -170,7 +170,7 @@ class TestGPRCalculator:
         np.testing.assert_allclose(forces, [[-1.0, 2.0, -3.0]])
 
     def test_inner_calls_counted(self, simple_system):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
         from ase.calculators.emt import EMT
 
         calc = GPRCalculator(inner_calc=EMT(), retrain_interval=2)
@@ -182,7 +182,7 @@ class TestGPRCalculator:
         assert isinstance(e1, float)
 
     def test_forces_returned(self, simple_system):
-        from gpr_optim import GPRCalculator
+        from gpridge import GPRCalculator
         from ase.calculators.emt import EMT
 
         calc = GPRCalculator(inner_calc=EMT(), retrain_interval=2)

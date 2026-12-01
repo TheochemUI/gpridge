@@ -1,7 +1,7 @@
 #+TITLE: Python usage
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-Short recipes for the =gpr_optim= Python package: train and query the
+Short recipes for the =gpridge= Python package: train and query the
 Gaussian-process surrogate, limit and observe a search, recover from a failing
 oracle, hand a surrogate from a band to a saddle search, and use the low-level
 objects. Every block runs in the documentation test, in order, in one Python
@@ -28,8 +28,8 @@ from ase import Atoms
 from ase.calculators.calculator import Calculator, all_changes
 from ase.calculators.emt import EMT
 
-import gpr_optim
-from gpr_optim import (GaussianProcess, GPDimer, GPNEB, GPNEBSession,
+import gpridge
+from gpridge import (GaussianProcess, GPDimer, GPNEB, GPNEBSession,
                        GPRidgeError, Surrogate)
 
 
@@ -429,12 +429,12 @@ True 0.250 eV 5 5 3
 
 ** Use the board settings of the Baker runs
 
-=gpr_optim.baker_board.production_baker_high_level_kwargs()= returns the
+=gpridge.baker_board.production_baker_high_level_kwargs()= returns the
 =GPNEB= keyword arguments of the Baker-24 board: the =gprd_zbl= model profile,
 the =max_variance= acquisition and no minimum-mode following.
 
 #+begin_src python
-from gpr_optim.baker_board import production_baker_high_level_kwargs
+from gpridge.baker_board import production_baker_high_level_kwargs
 
 board = production_baker_high_level_kwargs()
 print(board)
@@ -454,16 +454,16 @@ Name the path with =interpolate("idpp")= or =interpolate("linear")=.
 
 * Tune the dimer trust gate
 
-The functional interface, =gpr_optim.run_dimer=, takes a parameter dictionary.
+The functional interface, =gpridge.run_dimer=, takes a parameter dictionary.
 The part of it that governs how far a surrogate step may go from measured
 geometries is the =es_*= group. =default_parameters()= holds these values:
 
 #+begin_src python
-params = gpr_optim.default_parameters()
+params = gpridge.default_parameters()
 gate = {key: params[key] for key in sorted(params) if key.startswith("es_")}
 print({key: str(value) for key, value in gate.items()})
 assert gate["es_threshold"] == 1.2 and gate["es_use_adaptive_threshold"] is False
-assert gate["es_dist_metric"] == gpr_optim.DistanceMetricType.EMD
+assert gate["es_dist_metric"] == gpridge.DistanceMetricType.EMD
 assert params["disp_max"] == 0.5
 #+end_src
 
@@ -528,7 +528,7 @@ objects, and it works with gradients, not forces. The block trains it on five
 points of the double well and predicts a sixth.
 
 #+begin_src python
-params = gpr_optim.default_gpr_parameters()
+params = gpridge.default_gpr_parameters()
 # This analytic pair data is noiseless; use a correspondingly low noise floor
 # so the force interpolation assertion tests the binding rather than the
 # production observation-noise model.
@@ -537,7 +537,7 @@ params["sigma2"] = 1e-8
 params["jitter_sigma2"] = 1e-5
 params["tolerance_func"] = 1e-4
 params["tolerance_sol"] = 1e-4
-atoms_config = gpr_optim.make_atoms_configuration(pair(1.0), gp_params=params)
+atoms_config = gpridge.make_atoms_configuration(pair(1.0), gp_params=params)
 
 distances = [1.1, 1.3, 1.5, 1.7, 1.9]
 R = np.zeros((len(distances), 6))
@@ -550,10 +550,10 @@ for row, distance in enumerate(distances):
     E[row, 0] = atoms.get_potential_energy()
     G[row] = -atoms.get_forces().reshape(-1)
 
-obs = gpr_optim.Observation()
+obs = gpridge.Observation()
 obs.R, obs.E, obs.G = R, E, G
 
-model = gpr_optim.GaussianProcessRegression()
+model = gpridge.GaussianProcessRegression()
 model.initialize(params, atoms_config)
 model.set_hyperparameters(obs, atoms_config)
 model.optimize(obs)

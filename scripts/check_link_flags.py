@@ -27,7 +27,7 @@ QUADMATH_API = re.compile(
 )
 
 OPENMP_EXPECTED = (
-    "gpr_optim",
+    "gpridge",
     "gpr_scheme2_product",
     "gpr_engine",
     "gprd",

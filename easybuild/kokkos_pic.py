@@ -4,7 +4,7 @@
 
 The Kokkos and Kokkos-Kernels easyconfigs of the foss/2026.1 generation
 install static archives compiled without -fPIC. A shared library cannot link
-them, and libgpr_optim.so is one. This script reads such an easyconfig and
+them, and libgpridge.so is one. This script reads such an easyconfig and
 writes the same recipe with ``'pic': True`` in its toolchain options and the
 version suffix ``-pic``, so both installations can exist side by side.
 

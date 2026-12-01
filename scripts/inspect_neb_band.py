@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["click>=8.1", "h5py>=3.10", "numpy>=1.26", "readcon>=0.23.2"]
 # ///
-"""Inspect a gpr_optim NEB HDF5 band without applying convergence thresholds."""
+"""Inspect a gpridge NEB HDF5 band without applying convergence thresholds."""
 
 from __future__ import annotations
 

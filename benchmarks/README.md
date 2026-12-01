@@ -1,4 +1,4 @@
-# gpr_optim benchmarks
+# gpridge benchmarks
 
 Two tracks:
 

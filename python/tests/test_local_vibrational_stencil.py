@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from gpr_optim import GPLocalBand, VibrationalStencil
+from gpridge import GPLocalBand, VibrationalStencil
 
 
 class _Cell:

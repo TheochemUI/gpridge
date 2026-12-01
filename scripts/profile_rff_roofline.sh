@@ -14,7 +14,7 @@
 #                   = 62.4 GFLOP/s
 #   peak DRAM BW   : 25.6 GB/s per channel reachable from a single core
 #                   under STREAM (~1/8 of socket peak 204.8 GB/s for
-#                   DDR4-3200 8-channel)
+#                   eight DDR4 channels at 3200 MT/s)
 #
 # Roofline ridge point ~ 2.4 FLOP/byte. Below that we are bandwidth
 # bound; above that we are compute bound.
@@ -102,7 +102,7 @@ profile_one() {
     local stat_file="${OUT_DIR}/perf_stat_${label}.txt"
     local stdout_log="${OUT_DIR}/run_${label}.log"
     # Each config gets its own working dir to avoid HDF5 file-lock
-    # contention with concurrent gprd runs; gpr_optim_out.h5 is
+    # contention with concurrent gprd runs; gpridge_out.h5 is
     # hard-coded to cwd.
     local work_dir="${OUT_DIR}/work_${label}"
     mkdir -p "${work_dir}"

@@ -1,4 +1,4 @@
-#+TITLE: Formal Verification of gpr_optim Mathematical Foundations
+#+TITLE: Formal Verification of gpridge Mathematical Foundations
 #+AUTHOR: Rohit Goswami
 #+OPTIONS: toc:t num:t
 #+PROPERTY: header-args:python :session gpr-verify :results output :exports both
@@ -8,7 +8,7 @@
 * Introduction
 
 This document provides a symbolic verification of the mathematical formulas
-implemented in =gpr_optim=, following the methodology of Goswami et al.,
+implemented in =gpridge=, following the methodology of Goswami et al.,
 "d-SEAMS 2.0: Modernized Ice Structure Analysis with Formal Verification"
 (/Computer Physics Communications/, in preparation). Each formula is:
 
@@ -50,7 +50,7 @@ where $\mathbf{b} = L^{-1}\mathbf{y}$.
 *** SymPy verification
 
 #+BEGIN_SRC python :tangle ../../python/tests/test_sympy_formal.py
-"""Formal verification of gpr_optim mathematical foundations.
+"""Formal verification of gpridge mathematical foundations.
 
 Tangled from docs/verification/formal_verification.org.
 Each test corresponds to a numbered equation in the document.

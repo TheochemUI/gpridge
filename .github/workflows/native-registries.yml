@@ -70,7 +70,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gpr-optim-prefix
+          name: gpridge-prefix
           path: builddir/cinstall-root
           if-no-files-found: error
 
@@ -93,19 +93,19 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: gpr-optim-prefix
+          name: gpridge-prefix
           path: cinstall-root
 
       - name: Build, test, and install the fpm package
         run: |
           set -eux
-          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          pc=$(find cinstall-root -name gpridge.pc -print -quit)
           test -n "${pc}"
-          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpr_optim)
+          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpridge)
           export LIBRARY_PATH="${libdir}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
           export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
           # Transitive run paths recorded in the staged library (OpenBLAS, gfortran).
-          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+          for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
             case ${dir} in
               /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
             esac
@@ -113,12 +113,12 @@ jobs:
           fpm build
           fpm test
           fpm install --prefix "${PWD}/fpm-prefix"
-          mod=$(find fpm-prefix -name 'gpr_optim.mod' -print -quit)
+          mod=$(find fpm-prefix -name 'gpridge.mod' -print -quit)
           test -n "${mod}"
           echo "installed ${mod}"
 
   rust-sys:
-    name: Rust gpr_optim-sys
+    name: Rust gpridge-sys
     runs-on: ubuntu-latest
     needs: c-cpp
     timeout-minutes: 45
@@ -132,19 +132,19 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: gpr-optim-prefix
+          name: gpridge-prefix
           path: cinstall-root
 
       - name: cargo test the sys crate
-        working-directory: rust/gpr_optim-sys
+        working-directory: rust/gpridge-sys
         run: |
           set -eux
-          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpr_optim.pc -print -quit)
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpridge.pc -print -quit)
           test -n "${pc}"
-          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpr_optim)
+          libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpridge)
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
           export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+          for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
             case ${dir} in
               /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
             esac
@@ -167,18 +167,18 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: gpr-optim-prefix
+          name: gpridge-prefix
           path: cinstall-root
 
       - name: R CMD build and R CMD check --as-cran
         run: |
           set -eux
-          pc=$(find cinstall-root -name gpr_optim.pc -print -quit)
+          pc=$(find cinstall-root -name gpridge.pc -print -quit)
           test -n "${pc}"
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
-          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          libdir=$(pkg-config --define-prefix --variable=libdir gpridge)
           export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+          for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
             case ${dir} in
               /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
             esac
@@ -211,19 +211,19 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: gpr-optim-prefix
+          name: gpridge-prefix
           path: cinstall-root
 
       - name: Pkg.test
         working-directory: julia/GPRidge.jl
         run: |
           set -eux
-          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpr_optim.pc -print -quit)
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpridge.pc -print -quit)
           test -n "${pc}"
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
-          libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+          libdir=$(pkg-config --define-prefix --variable=libdir gpridge)
           export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-          for dir in $(readelf -d "${libdir}"/libgpr_optim.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+          for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
             case ${dir} in
               /*) export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${dir}" ;;
             esac

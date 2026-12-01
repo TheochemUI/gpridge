@@ -7,7 +7,7 @@ R and Julia bindings
 #+end_export
 
 The packages in =r/gpridge= and =julia/GPRidge.jl= call the installed
-=libgpr_optim= through its [[file:c.org][C API]]. They implement no search
+=libgpridge= through its [[file:c.org][C API]]. They implement no search
 themselves: each function converts its arguments, calls the C entry point
 and converts the result. Both packages expose the ABI 1.26 binding surface
 summarized below. Neither is on a package registry; build the library,
@@ -25,7 +25,7 @@ are on the =PATH=; without an installed prefix the blocks are skipped.
 * Install and load
 
 #+begin_src bash :needs-install :needs-bin Rscript :expect "gpridge loaded, library [0-9.]+"
-gpr_libdir=$(pkg-config --define-prefix --variable=libdir gpr_optim)
+gpr_libdir=$(pkg-config --define-prefix --variable=libdir gpridge)
 export LD_LIBRARY_PATH="$gpr_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 R CMD build --no-build-vignettes --no-manual "$GPRIDGE_ROOT/r/gpridge"
 R CMD INSTALL --library="$R_LIBS_USER" gpridge_*.tar.gz
@@ -38,7 +38,7 @@ directory. =R CMD build= packs the package into =gpridge_X.Y.Z.tar.gz= in the
 working directory, so the install does not write =src/Makevars= or object
 files into the checkout.
 R 4.0.0 or later is required (=DESCRIPTION=). The package's =configure=
-script gets the compiler flags and libraries from =pkg-config gpr_optim=.
+script gets the compiler flags and libraries from =pkg-config gpridge=.
 Loading the package calls the ABI check (=.onLoad=), so a library whose ABI
 does not match the header the package was built with stops =library(gpridge)=.
 =gpr_version()= returns the version string of the loaded library.
@@ -53,9 +53,9 @@ package directory, and its only dependency is the standard library =Libdl=.
 =julia --project=julia/GPRidge.jl -e 'using Pkg; Pkg.test()'= runs the
 package tests.
 Julia 1.10 or later is required (=Project.toml=). =using GPRidge= finds the
-library in this order: the file named by =GPR_OPTIM_LIBRARY=, then the
-=libdir= that =pkg-config --define-prefix --variable=libdir gpr_optim=
-reports (=libgpr_optim.so=, =.dylib= or =gpr_optim.dll= in that directory).
+library in this order: the file named by =GPRIDGE_LIBRARY=, then the
+=libdir= that =pkg-config --define-prefix --variable=libdir gpridge=
+reports (=libgpridge.so=, =.dylib= or =gpridge.dll= in that directory).
 It loads =librgpot= from the same directory first, then the library, and then
 runs the ABI check. =GPRidge.jl/src/capi.jl= hard-codes the C ABI major and
 minor it was written against (=GPR_C_ABI_MAJOR=, =GPR_C_ABI_MINOR=). The

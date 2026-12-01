@@ -152,9 +152,9 @@ writable) and =box= (shape =(3, 3)=), writes the forces into =forces= and
 returns the energy. =PotentialWrapper.force= then returns
 =(energy, forces)=:
 
-#+begin_src python :requires gpr_optim,numpy
+#+begin_src python :requires gpridge,numpy
 import numpy as np
-from gpr_optim import PotentialWrapper
+from gpridge import PotentialWrapper
 
 def my_potential(positions, atomic_numbers, forces, box):
     forces[:] = -0.1 * positions
@@ -177,9 +177,9 @@ the same. =force_with_uncertainty= returns the four values, with 0.0 for a
 noise channel the callable did not give. It converts the energy variance to
 energy RMS:
 
-#+begin_src python :requires gpr_optim,numpy
+#+begin_src python :requires gpridge,numpy
 import numpy as np
-from gpr_optim import PotentialWrapper, from_rgpot
+from gpridge import PotentialWrapper, from_rgpot
 
 def rgpot_style(positions, atomic_numbers, cell):
     forces = -0.1 * np.asarray(positions)
@@ -194,17 +194,17 @@ energy, forces, energy_rms, force_rms = pot.force_with_uncertainty(
 assert energy_rms == np.sqrt(0.125) and force_rms == 0.0
 #+end_src
 
-=gpr_optim.ase_potential(atoms)= turns an ASE =Atoms= object that has a
+=gpridge.ase_potential(atoms)= turns an ASE =Atoms= object that has a
 calculator into a write-in-place callable. On every call it overwrites the
 positions of =atoms=, and the cell when the box passed in is not all zeros.
 It raises =ImportError= without ASE and =ValueError= for an =Atoms= object
 without a calculator.
 
-#+begin_src python :requires gpr_optim,numpy,ase
+#+begin_src python :requires gpridge,numpy,ase
 import numpy as np
 from ase.build import bulk
 from ase.calculators.emt import EMT
-from gpr_optim import PotentialWrapper, ase_potential
+from gpridge import PotentialWrapper, ase_potential
 
 atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
 atoms.calc = EMT()

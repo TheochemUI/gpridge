@@ -38,7 +38,7 @@ sys.path[:0] = [
         "..",
         "..",
         "python",
-        "gpr_optim",
+        "gpridge",
         "instanton",
         "spectral",
     ),
@@ -47,8 +47,8 @@ sys.path[:0] = [
     else os.path.dirname(__file__),
 ]
 
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2  # noqa: E402
+from gpridge.instanton.solve import TruePotential  # noqa: E402
 from run5_case import feature_jacobian, inverse_distance  # noqa: E402
 from run7_case import (  # noqa: E402
     ETA,
@@ -455,7 +455,7 @@ def search_direct(raw, coeff, beta, masses, step, tol, b_min, k_max):
 
 def _orbit_factors(coeff, beta, masses, frames, energy, x_ts, e_ts, h_ts):
     """Action, phase and rotation, shared by every Hill section on one sample."""
-    from gpr_optim.instanton.spectral.spectral import (
+    from gpridge.instanton.spectral.spectral import (
         _eckart_basis,
         _inertia,
         kinetic_integrals as _kin,
@@ -485,8 +485,8 @@ def _orbit_factors(coeff, beta, masses, frames, energy, x_ts, e_ts, h_ts):
 
 def sample_orbit(raw, coeff, beta, masses, step, nq, x_ts, e_ts, h_ts):
     """One quadrature of the Hessian. Every Hill section below reuses it."""
-    from gpr_optim.instanton.spectral.spectral import fluctuation_samples
-    from gpr_optim.instanton.spectral.spectral import CallCounter
+    from gpridge.instanton.spectral.spectral import fluctuation_samples
+    from gpridge.instanton.spectral.spectral import CallCounter
 
     misses = getattr(raw, "misses", 0)
     t0 = time.perf_counter()
@@ -512,7 +512,7 @@ def ln_kappa(sample, beta, modes):
     a different approximation, and on this orbit it stopped the differences
     from contracting.
     """
-    from gpr_optim.instanton.spectral.hill import hill_log_ratio
+    from gpridge.instanton.spectral.hill import hill_log_ratio
 
     t0 = time.perf_counter()
     # Seven eigenvalues of smallest magnitude: three translations, three

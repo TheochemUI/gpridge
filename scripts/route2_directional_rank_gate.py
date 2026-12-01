@@ -73,7 +73,7 @@ def numerical_rank(s, rtol=1e-10):
 
 def main():
     con = (
-        __import__("os").environ.get("GPR_OPTIM_ROOT", ".")
+        __import__("os").environ.get("GPRIDGE_ROOT", ".")
         + "/bench_data/petmad/d016_pos.con"
     )
     x0 = parse_con(con)
@@ -89,7 +89,7 @@ def main():
     # perturbations to mimic the late-phase training set (N_obs ~ 20 configs).
     rng = np.random.default_rng(0)
     direction_path = (
-        __import__("os").environ.get("GPR_OPTIM_ROOT", ".")
+        __import__("os").environ.get("GPRIDGE_ROOT", ".")
         + "/bench_data/petmad/d016_direction.dat"
     )
     try:

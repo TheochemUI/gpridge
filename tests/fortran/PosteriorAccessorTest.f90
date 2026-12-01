@@ -3,7 +3,7 @@
 
 program posterior_accessor_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
 
   integer, parameter :: n_obs = 2

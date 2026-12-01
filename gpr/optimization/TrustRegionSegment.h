@@ -18,8 +18,8 @@
  * between two disjoint balls and lands inside the second.
  */
 
-#ifndef GPR_OPTIMIZATION_TRUSTREGIONSEGMENT_H_
-#define GPR_OPTIMIZATION_TRUSTREGIONSEGMENT_H_
+#ifndef GPRIDGEIZATION_TRUSTREGIONSEGMENT_H_
+#define GPRIDGEIZATION_TRUSTREGIONSEGMENT_H_
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -119,4 +119,4 @@ double trustCoveredFraction(const Centers& centers, const Eigen::VectorXd& from,
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_TRUSTREGIONSEGMENT_H_
+#endif  // GPRIDGEIZATION_TRUSTREGIONSEGMENT_H_

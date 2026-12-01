@@ -83,7 +83,7 @@ const GPR_PSEARCH_AXIS_LOG = Cint(1)
 """C API constant `GPR_PSEARCH_AXIS_INTEGER`, value 2."""
 const GPR_PSEARCH_AXIS_INTEGER = Cint(2)
 
-# Optimization algorithms (gpr_optim_alg_t)
+# Optimization algorithms (gpridge_alg_t)
 """Scaled conjugate gradient (default)."""
 const GPR_OPT_SCG = Cint(0)
 """C API constant `GPR_OPT_FACTORIZED`, value 2."""
@@ -307,7 +307,7 @@ const DIMER_STOP_NAMES = (
     "uncertified_force_stop",
 )
 
-"""A failed `libgpr_optim` call. `message` is `gpr_last_error_message()`."""
+"""A failed `libgpridge` call. `message` is `gpr_last_error_message()`."""
 struct GPRidgeError <: Exception
     status::Cint
     status_name::String
@@ -334,7 +334,7 @@ function check_ptr(ptr::Ptr)
     throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
 end
 
-"""The `libgpr_optim` version string."""
+"""The `libgpridge` version string."""
 version() = unsafe_string(ccall((:gpr_version, lib[]), Ptr{Cchar}, ()))
 
 """Raise `GPRidgeError` unless the loaded library implements this ABI."""

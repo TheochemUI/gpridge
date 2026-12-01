@@ -69,7 +69,7 @@ def _stage(tmp_path: Path, soname: str | None) -> tuple[Path, Path]:
             "-shared",
             "-fPIC",
             "-o",
-            str(libdir / "libgpr_optim.so"),
+            str(libdir / "libgpridge.so"),
             str(tmp_path / "gpr.c"),
             f"-L{libdir}",
             "-l:librgpot.so.9",
@@ -78,7 +78,7 @@ def _stage(tmp_path: Path, soname: str | None) -> tuple[Path, Path]:
         check=True,
     )
     needed = subprocess.run(
-        ["readelf", "-d", str(libdir / "libgpr_optim.so")],
+        ["readelf", "-d", str(libdir / "libgpridge.so")],
         check=True,
         capture_output=True,
         text=True,
@@ -88,15 +88,15 @@ def _stage(tmp_path: Path, soname: str | None) -> tuple[Path, Path]:
     pc_dir = libdir / "pkgconfig"
     pc_dir.mkdir()
     variable = f"rgpot_soname={soname}\n" if soname else ""
-    (pc_dir / "gpr_optim.pc").write_text(
+    (pc_dir / "gpridge.pc").write_text(
         f"prefix={tmp_path}\n"
         f"libdir={libdir}\n"
         f"includedir={tmp_path / 'include'}\n"
         f"{variable}"
-        "Name: gpr_optim\n"
+        "Name: gpridge\n"
         "Description: test fixture\n"
         "Version: 0.0.0\n"
-        "Libs: -L${libdir} -lgpr_optim\n"
+        "Libs: -L${libdir} -lgpridge\n"
         "Cflags: -I${includedir}\n"
     )
     return libdir, pc_dir
@@ -145,11 +145,11 @@ def test_julia_open_library_loads_the_needed_soname(tmp_path):
     script.write_text(
         "using Libdl\n"
         "include(ARGS[1])\n"
-        'println(resolve_rgpot(dirname(ENV["GPR_OPTIM_LIBRARY"]), ENV["GPR_OPTIM_LIBRARY"]))\n'
+        'println(resolve_rgpot(dirname(ENV["GPRIDGE_LIBRARY"]), ENV["GPRIDGE_LIBRARY"]))\n'
         "println(open_library())\n"
     )
     env = _pkg_env(pc_dir)
-    env["GPR_OPTIM_LIBRARY"] = str(libdir / "libgpr_optim.so")
+    env["GPRIDGE_LIBRARY"] = str(libdir / "libgpridge.so")
     out = subprocess.run(
         [_julia(), "--startup-file=no", str(script), str(LIBRARY_JL)],
         check=True,
@@ -159,4 +159,4 @@ def test_julia_open_library_loads_the_needed_soname(tmp_path):
     )
     lines = out.stdout.splitlines()
     assert lines[0].endswith("librgpot.so.9")
-    assert lines[1].endswith("libgpr_optim.so")
+    assert lines[1].endswith("libgpridge.so")

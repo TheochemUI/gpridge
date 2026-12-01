@@ -4,10 +4,10 @@
 
 """Training-policy recipes and callback failures."""
 
-import gpr_optim
+import gpridge
 import numpy as np
 import pytest
-from gpr_optim import (
+from gpridge import (
     DefaultPolicy,
     DistanceDedupPolicy,
     FreezeHyperparametersPolicy,
@@ -19,11 +19,11 @@ from gpr_optim import (
     initialize_atoms_config,
     potential_lj,
 )
-from gpr_optim.policy import farthest_point_indices
+from gpridge.policy import farthest_point_indices
 
 
 def _atoms():
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
@@ -151,9 +151,9 @@ def test_policy_owner_is_dropped_without_the_gil():
                 released.append(object())
 
         try:
-            dimer = gpr_optim.AtomicDimer()
+            dimer = gpridge.AtomicDimer()
             dimer.set_training_policy(Probe())
-            gpr_optim._core._drop_training_policy_without_gil(dimer)
+            gpridge._core._drop_training_policy_without_gil(dimer)
             if not released:
                 errors.append("owner was not destroyed")
         except Exception as exc:  # noqa: BLE001
@@ -226,12 +226,12 @@ def test_policy_owner_survives_interpreter_shutdown():
         def __del__(self):
             released.append(1)
 
-    gpr_optim._core._stash_training_policy_for_atexit(LiveProbe())
+    gpridge._core._stash_training_policy_for_atexit(LiveProbe())
     assert released == []
-    gpr_optim._core._stash_training_policy_for_atexit(None)
+    gpridge._core._stash_training_policy_for_atexit(None)
     assert released == [1]
 
-    dimer = gpr_optim.AtomicDimer()
+    dimer = gpridge.AtomicDimer()
     dimer.set_training_policy(LiveProbe())
     assert released == [1]
     dimer.set_training_policy(None)
@@ -240,11 +240,11 @@ def test_policy_owner_survives_interpreter_shutdown():
     # Case 1: C++ static holder outlives Py_FinalizeEx(); ReleasePythonPolicy
     # runs at C++ atexit when Py_IsInitialized() == 0 and must not segfault.
     atexit_code = (
-        "import gpr_optim\n"
+        "import gpridge\n"
         "class Probe:\n"
         "    def should_call_oracle(self, state):\n"
         "        return True\n"
-        "gpr_optim._core._stash_training_policy_for_atexit(Probe())\n"
+        "gpridge._core._stash_training_policy_for_atexit(Probe())\n"
         "print('STASHED_OK')\n"
     )
     proc_atexit = subprocess.run(
@@ -260,13 +260,13 @@ def test_policy_owner_survives_interpreter_shutdown():
     # Case 2: Module-global AtomicDimer with a reference cycle through its
     # Python policy is collected during Py_FinalizeEx() teardown.
     finalizing_code = (
-        "import gpr_optim\n"
+        "import gpridge\n"
         "class CyclicProbe:\n"
         "    def __init__(self, dimer):\n"
         "        self.dimer = dimer\n"
         "    def retain_training_rows(self, rows):\n"
         "        return list(range(len(rows)))\n"
-        "GLOBAL_DIMER = gpr_optim.AtomicDimer()\n"
+        "GLOBAL_DIMER = gpridge.AtomicDimer()\n"
         "GLOBAL_DIMER.set_training_policy(CyclicProbe(GLOBAL_DIMER))\n"
         "print('GLOBAL_DIMER_OK')\n"
     )
@@ -309,7 +309,7 @@ def test_training_policy_howto_doc_examples_execute():
 
 
 def test_lj_cluster_retrains_at_most_post_design_oracle_calls():
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 9))
     cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
     cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
@@ -399,7 +399,7 @@ def test_lj_pair_and_trimer_converge_within_six_oracle_calls():
         assert res.oracle_calls <= 6
         assert res.total_iterations > res.oracle_calls
 
-    trimer_cfg = gpr_optim.AtomsConfiguration()
+    trimer_cfg = gpridge.AtomsConfiguration()
     trimer_cfg.positions = np.zeros((1, 9))
     trimer_cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
     trimer_cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
@@ -602,10 +602,10 @@ def test_minimization_config_max_inner_steps_override():
 
 
 def test_minimize_request_max_inner_steps_and_gp_minimize_clears_request():
-    import gpr_optim._core as core
-    from gpr_optim import minimize_request_max_inner_steps
+    import gpridge._core as core
+    from gpridge import minimize_request_max_inner_steps
 
-    assert "minimize_request_max_inner_steps" in gpr_optim.__all__
+    assert "minimize_request_max_inner_steps" in gpridge.__all__
     assert minimize_request_max_inner_steps is core.minimize_request_max_inner_steps
 
     with pytest.raises(InvalidArgumentError, match="max_inner_steps"):

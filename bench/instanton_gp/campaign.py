@@ -23,10 +23,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 
-from gpr_optim.instanton.cbe import REFERENCE, analytic_hessian, load  # noqa: E402
-from gpr_optim.instanton.solve import solve_cbe  # noqa: E402
+from gpridge.instanton.cbe import REFERENCE, analytic_hessian, load  # noqa: E402
+from gpridge.instanton.solve import solve_cbe  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 LIB = Path(__file__).resolve().parent / "libcbe.so"
@@ -56,7 +56,7 @@ def prepare():
     x_ts = np.loadtxt(DATA / "cbe_saddle_x.txt")
     e_ts = float(np.loadtxt(DATA / "cbe_saddle_e.txt"))
     h_ts = analytic_hessian(raw, x_ts)[0]
-    from gpr_optim.instanton.cbe import MASSES
+    from gpridge.instanton.cbe import MASSES
 
     return raw, MASSES, x_ts, e_ts, h_ts
 

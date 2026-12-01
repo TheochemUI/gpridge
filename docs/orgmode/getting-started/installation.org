@@ -1,27 +1,27 @@
 #+TITLE: Install GPRidge
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-GPRidge is a C++20 library (=libgpr_optim=) with two command-line drivers,
+GPRidge is a C++20 library (=libgpridge=) with two command-line drivers,
 =gprn= for nudged-elastic-band searches and =gprd= for dimer searches, and a
-Python module (=gpr_optim=) distributed as =gpridge=. Use the table to
+Python module (=gpridge=) distributed as =gpridge=. Use the table to
 pick an installation route and check what it provides.
 
 * Choose a route
 
 | Route                                        | What it builds                                                         | Platform                                                          | Status                                                                                       |
 |----------------------------------------------+------------------------------------------------------------------------+-------------------------------------------------------------------+----------------------------------------------------------------------------------------------|
-| Pixi environment and Meson                | =gprn=, =gprd=, =libgpr_optim=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
+| Pixi environment and Meson                | =gprn=, =gprd=, =libgpridge=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
 | Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
-| pip from a Git checkout                    | Python module =gpr_optim=, no drivers                                  | Linux                                                             | Configured in =pyproject.toml= and built by the Python bindings job                                           |
-| pip from the release source distribution   | Python module =gpr_optim=, no drivers                                  | Linux and macOS                                                   | The Linux source install and all wheel builds use this archive                                                |
-| Prebuilt wheel                               | Python module =gpr_optim=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by the wheel workflow for stable releases; see [[https://pypi.org/project/gpridge/][PyPI]] for available versions                                 |
-| Conda recipe                               | =libgpr_optim=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
+| pip from a Git checkout                    | Python module =gpridge=, no drivers                                  | Linux                                                             | Configured in =pyproject.toml= and built by the Python bindings job                                           |
+| pip from the release source distribution   | Python module =gpridge=, no drivers                                  | Linux and macOS                                                   | The Linux source install and all wheel builds use this archive                                                |
+| Prebuilt wheel                               | Python module =gpridge=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by the wheel workflow for stable releases; see [[https://pypi.org/project/gpridge/][PyPI]] for available versions                                 |
+| Conda recipe                               | =libgpridge=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
 | [[file:../howto/eessi_overlay.org][EESSI overlay]]                              | the library and drivers against the EESSI software stack               | Linux x86-64 with =/cvmfs/software.eessi.io= (the overlay manifest declares =linux-64=) | In the tree; no CI job                                                                       |
 | [[file:../howto/spack.org][Spack recipe]]                                 | the library, Fortran module, drivers, and optional Python module       | Linux                                                             | Recipe in =packaging/spack= (latest tag + =develop=); no CI job; no =gpridge= package in =spack-packages= (probed) |
 
 Other registries return 404 for the project as well: conda-forge, CRAN
-(=gpridge=), crates.io (=gpr_optim-sys=), and the Julia General registry and
+(=gpridge=), crates.io (=gpridge-sys=), and the Julia General registry and
 Yggdrasil (no =GPRidge= directory). The R, Julia, Fortran and Rust packages in
 this repository are built from checkout directories against an installed
 library; [[file:../howto/native_packages.org][Native packages and downstream bindings]] shows how.
@@ -51,7 +51,7 @@ table.
 | Python 3.11 or newer, NumPy, nanobind 2.0 or newer, meson-python 0.17 or newer | the Python module            | =requires-python= and =[build-system] requires= in =pyproject.toml=. NumPy has no declared floor.                                                                                       |
 | MPI and ScaLAPACK, or SLATE                         | =-Dlinalg_backend=scalapack= or =slate=     | The other backends and the libraries they need are in [[file:../reference/build_options.org][Build options]].                                                                          |
 | pixi 0.81 or newer                                  | the pixi routes                             | =requires-pixi= in =pixi.toml=.                                                                                                                                                         |
-| uv                                                  | contributors                                | The =dev= dependency group and =[tool.uv]= in =pyproject.toml= (build isolation off for =gpr_optim=) serve =uv sync=; =uvx prek= runs the pre-commit hooks; the wheel jobs install with =uv pip=. No route on this page requires it. |
+| uv                                                  | contributors                                | The =dev= dependency group and =[tool.uv]= in =pyproject.toml= (build isolation off for =gpridge=) serve =uv sync=; =uvx prek= runs the pre-commit hooks; the wheel jobs install with =uv pip=. No route on this page requires it. |
 
 The Python test extra and the pixi Python environment select the
 =readcon-chemfiles= distribution. It provides the =readcon= import,
@@ -114,7 +114,7 @@ pixi run -e python meson compile -C builddir gprn gprd
 0.29.4 into the environment (copied from the host if the version matches,
 otherwise =cargo install --locked --root $CONDA_PREFIX=, which needs Rust). The
 task exists in the =python= and =scalapack= environments only. The build writes =builddir/gprn=,
-=builddir/gprd= and =builddir/libgpr_optim.so=.
+=builddir/gprd= and =builddir/libgpridge.so=.
 The drivers read =.con= structure files through readcon-core, which
 =-Duse_readcon= (default =true=) enables, so the commands above need no
 extra flag for them.
@@ -170,10 +170,10 @@ meson compile -C builddir
 meson install -C builddir
 #+end_src
 
-The install writes =bin/gprn=, =bin/gprd=, =include/gpr/capi/gpr_optim_c.h=,
-=libgpr_optim.so=, the engine libraries (=libgpr_engine.so=,
+The install writes =bin/gprn=, =bin/gprd=, =include/gpr/capi/gpridge_c.h=,
+=libgpridge.so=, the engine libraries (=libgpr_engine.so=,
 =libgpr_canonical_tiles.so= and others), =libira.so=, =librgpot=,
-=pkgconfig/gpr_optim.pc= and =cmake/gpr_optim/gpr_optimConfig.cmake= under the
+=pkgconfig/gpridge.pc= and =cmake/gpridge/gpridgeConfig.cmake= under the
 library directory. That directory is Meson's =libdir=: =lib/x86_64-linux-gnu=
 on Debian and Ubuntu, =lib= or =lib64= elsewhere. Add =--libdir=lib= to
 =meson setup= for the plain layout.
@@ -228,7 +228,7 @@ The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in
 =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
 Check [[https://pypi.org/project/gpridge/][PyPI]] for available releases.
 Install with =python -m pip install 'gpridge>=1.0.0'= to exclude the
-=0.0.0= name reservation, then import =gpr_optim=.
+=0.0.0= name reservation, then import =gpridge=.
 
 * Conda recipe
 
@@ -272,8 +272,8 @@ spack test run gpridge
 #+end_src
 
 =spack test run gpridge= runs the seven stand-alone tests: C API pkg-config
-smoke and C99 consumer, CMake =find_package(gpr_optim)= consumer, Fortran
-2018 module consumer, Python =gpr_optim.wheel_smoke=, =gprd=/=gprn --help=, and
+smoke and C99 consumer, CMake =find_package(gpridge)= consumer, Fortran
+2018 module consumer, Python =gpridge.wheel_smoke=, =gprd=/=gprn --help=, and
 a seven-image Lennard-Jones pentamer band.
 
 Checked: on Ubuntu 24.04.5 LTS with Spack =1.3.0.dev0= and GCC 13.3.0 across
@@ -285,11 +285,11 @@ packages.
 
 Run these three checks after any route that builds the Python module or the
 drivers. The first runs a short dimer search on the Muller-Brown surface and
-needs no input files. It imports =gpr_optim=, so run it in the environment
+needs no input files. It imports =gpridge=, so run it in the environment
 where the module was installed (=pixi run -e python= for the pixi route).
 
-#+begin_src bash :requires gpr_optim :expect "Muller-Brown GP-dimer calls=[1-9][0-9]* energy=-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)? stop=[a-z_]+"
-python -m gpr_optim.wheel_smoke
+#+begin_src bash :requires gpridge :expect "Muller-Brown GP-dimer calls=[1-9][0-9]* energy=-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)? stop=[a-z_]+"
+python -m gpridge.wheel_smoke
 #+end_src
 
 The command checks imports, positive oracle calls and finite numerical
@@ -299,7 +299,7 @@ version.
 
 #+DOC_OUTPUT:
 #+begin_example
-gpr_optim <version>: Muller-Brown GP-dimer calls=<positive integer> energy=-72.2489 stop=<reason>
+gpridge <version>: Muller-Brown GP-dimer calls=<positive integer> energy=-72.2489 stop=<reason>
 #+end_example
 
 The drivers print their flag listings when the build works:
@@ -330,9 +330,9 @@ next.
 
 * CMake package
 
-=meson install= writes a CMake package (=gpr_optimConfig.cmake=), which is
+=meson install= writes a CMake package (=gpridgeConfig.cmake=), which is
 checked in CI: =packaging/native/cmake= builds a consumer against it. Use
-=find_package(gpr_optim CONFIG)= as shown in
+=find_package(gpridge CONFIG)= as shown in
 [[file:../howto/native_packages.org][Native packages and downstream bindings]].
 
 * Troubleshooting
@@ -352,9 +352,9 @@ was not provoked.
 | Configure stops at the =hdf5= dependency                                       | HDF5 development files are missing and =use_hdf5= is on.                                           | Install HDF5, point =CONDA_PREFIX= at an environment that has it, or pass =-Duse_hdf5=false=.                    | Read (=meson.build=)                                     |
 | =ERROR: Dependency lookup for hdf5 with method 'pkg-config' failed: Invalid version, need 'hdf5' ['>=1.12'] found '1.10.10'.= | The HDF5 found is older than 1.12, which lacks =H5Fis_accessible=. | Install HDF5 1.12 or newer, point =CONDA_PREFIX= at an environment that has it, or pass =-Duse_hdf5=false=. | Reproduced with =meson setup -Duse_hdf5=true= against the =libhdf5-dev= 1.10.10 of Ubuntu 24.04 |
 | =meson.build:1736:4: ERROR: Problem encountered: with_tests=true runs gprd and gprn; drop -Dwith_drivers=disabled= | The test suite needs the drivers and =with_drivers=disabled= was given. | Drop =-Dwith_drivers=disabled= or =-Dwith_tests=true=. | Reproduced with =meson setup -Dwith_tests=true -Dwith_drivers=disabled= |
-| =Could not find a package configuration file provided by "gpr_optim"= from =find_package(gpr_optim CONFIG)= | The install put the CMake package under =lib/x86_64-linux-gnu/cmake/gpr_optim=. CMake searches =lib/<triplet>= only when its toolchain reports a library architecture, and the pixi (conda) compiler does not. | Pass =-Dgpr_optim_DIR=<prefix>/lib/x86_64-linux-gnu/cmake/gpr_optim=, or install with =--libdir=lib=. | Reproduced with the =python= environment's CMake and compiler against a =meson install --destdir= tree |
+| =Could not find a package configuration file provided by "gpridge"= from =find_package(gpridge CONFIG)= | The install put the CMake package under =lib/x86_64-linux-gnu/cmake/gpridge=. CMake searches =lib/<triplet>= only when its toolchain reports a library architecture, and the pixi (conda) compiler does not. | Pass =-Dgpridge_DIR=<prefix>/lib/x86_64-linux-gnu/cmake/gpridge=, or install with =--libdir=lib=. | Reproduced with the =python= environment's CMake and compiler against a =meson install --destdir= tree |
 | Illegal instruction at start-up on an older x86-64 CPU                         | The default =-march=x86-64-v3= needs AVX2 and FMA.                                                  | Configure with =-Dsimd_baseline=x86-64-v2= or an empty value.                                                    | Read (=meson_options.txt=)                               |
-| =pixi run -e python python -c "import gpr_optim"= takes minutes after a source change | The editable install rebuilds the module on import.                                                | Wait for the rebuild, or set =MESONPY_EDITABLE_SKIP= to the build directory to skip it for one process (the import then fails unless the package is on =PYTHONPATH=). | Read (the meson-python editable loader)                  |
+| =pixi run -e python python -c "import gpridge"= takes minutes after a source change | The editable install rebuilds the module on import.                                                | Wait for the rebuild, or set =MESONPY_EDITABLE_SKIP= to the build directory to skip it for one process (the import then fails unless the package is on =PYTHONPATH=). | Read (the meson-python editable loader)                  |
 
 * Related pages
 

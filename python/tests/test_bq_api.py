@@ -9,17 +9,17 @@ pinned in the C, C++, Rust, R, Julia and Fortran tests.
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim.errors import InvalidArgumentError, NotTrainedError
+import gpridge
+from gpridge.errors import InvalidArgumentError, NotTrainedError
 
 CLOSED_FORM = 1e-10
 
 
 def _config(**changes):
-    config = gpr_optim.BQConfig()
+    config = gpridge.BQConfig()
     config.dimension = 1
-    config.kernel = gpr_optim.BQKernel.SE
-    config.hyper_mode = gpr_optim.BQHyperMode.Fixed
+    config.kernel = gpridge.BQKernel.SE
+    config.hyper_mode = gpridge.BQHyperMode.Fixed
     config.magn_sigma2 = 2.0
     config.lengthscale = 0.5
     config.use_prior_mean = False
@@ -29,7 +29,7 @@ def _config(**changes):
 
 
 def _scenario():
-    model = gpr_optim.BayesianQuadrature(_config())
+    model = gpridge.BayesianQuadrature(_config())
     model.train(np.array([[0.3]]), np.array([1.5]), np.array([0.0]))
     return model
 
@@ -41,18 +41,18 @@ def _predict(model, query):
 
 def test_construction_and_handle_queries():
     config = _config(dimension=3, ard=True)
-    model = gpr_optim.BayesianQuadrature(config)
+    model = gpridge.BayesianQuadrature(config)
     assert model.dimension == 3
     assert model.n_lengthscales == 3
     assert model.n_observations == 0
     config.ard = False
-    assert gpr_optim.BayesianQuadrature(config).n_lengthscales == 1
-    assert gpr_optim.BayesianQuadrature().dimension == 1
+    assert gpridge.BayesianQuadrature(config).n_lengthscales == 1
+    assert gpridge.BayesianQuadrature().dimension == 1
 
 
 def test_invalid_configuration_raises_invalid_argument_error():
     with pytest.raises(InvalidArgumentError):
-        gpr_optim.BayesianQuadrature(_config(dimension=0))
+        gpridge.BayesianQuadrature(_config(dimension=0))
 
 
 def test_prediction_matches_the_single_observation_closed_form():
@@ -110,9 +110,9 @@ def test_hyperparameter_setters_and_getters_keep_closed_form_values():
 
 
 def test_signal_variance_keeps_trained_ard_lengthscales():
-    config = _config(dimension=2, ard=True, hyper_mode=gpr_optim.BQHyperMode.ML)
+    config = _config(dimension=2, ard=True, hyper_mode=gpridge.BQHyperMode.ML)
     config.magn_sigma2 = 0.0
-    model = gpr_optim.BayesianQuadrature(config)
+    model = gpridge.BayesianQuadrature(config)
     points = np.array(
         [
             [0.10, 0.15],
@@ -150,43 +150,43 @@ def test_reset_drops_observations_and_applies_the_new_configuration():
 
 def test_basis_selection_round_trips_and_returns_the_enum():
     model = _scenario()
-    assert model.basis == gpr_optim.BQBasis.FollowConfig
+    assert model.basis == gpridge.BQBasis.FollowConfig
     for wanted in (
-        gpr_optim.BQBasis.Constant,
-        gpr_optim.BQBasis.None_,
-        gpr_optim.BQBasis.FollowConfig,
+        gpridge.BQBasis.Constant,
+        gpridge.BQBasis.None_,
+        gpridge.BQBasis.FollowConfig,
     ):
         model.set_basis(wanted)
-        assert isinstance(model.basis, gpr_optim.BQBasis)
+        assert isinstance(model.basis, gpridge.BQBasis)
         assert model.basis == wanted
     with pytest.raises(InvalidArgumentError):
-        model.set_basis(gpr_optim.BQBasis.Affine)
-    assert model.basis == gpr_optim.BQBasis.FollowConfig
+        model.set_basis(gpridge.BQBasis.Affine)
+    assert model.basis == gpridge.BQBasis.FollowConfig
 
 
 def test_measures_integrate_a_constant_exactly_with_the_constant_basis():
-    model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
+    model = gpridge.BayesianQuadrature(_config(use_prior_mean=True))
     model.train(np.array([[0.2], [0.5], [0.8]]), np.full(3, 3.7), np.zeros(3))
     lower, upper = np.array([0.0]), np.array([2.0])
     gaussian_mean, covariance = np.array([0.4]), np.array([[0.09]])
     empty = np.zeros(0)
     none = np.zeros((0, 0))
     mean, _, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
+        gpridge.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
     )
     assert mean == pytest.approx(3.7, abs=1e-12)
     assert mass == 1.0
     mean, _, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, none
+        gpridge.BQMeasure.LebesgueBox, lower, upper, empty, none
     )
     assert mean == pytest.approx(7.4, abs=1e-12)
     assert mass == 2.0
     mean, _, _ = model.integrate_measure(
-        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, none
+        gpridge.BQMeasure.UniformBox, lower, upper, empty, none
     )
     assert mean == pytest.approx(3.7, abs=1e-12)
     report = model.integrate_uncertainty(
-        gpr_optim.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
+        gpridge.BQMeasure.Gaussian, lower, upper, gaussian_mean, covariance
     )
     assert report.mean == pytest.approx(3.7, abs=1e-12)
     assert report.measure_mass == 1.0
@@ -194,11 +194,11 @@ def test_measures_integrate_a_constant_exactly_with_the_constant_basis():
 
 
 def test_affine_basis_integrates_an_affine_function_exactly():
-    model = gpr_optim.BayesianQuadrature(_config())
-    model.set_basis(gpr_optim.BQBasis.Affine)
+    model = gpridge.BayesianQuadrature(_config())
+    model.set_basis(gpridge.BQBasis.Affine)
     model.train(np.array([[0.1], [0.4], [0.9]]), np.array([1.3, 1.9, 2.9]), np.zeros(3))
     mean, variance, _ = model.integrate_measure(
-        gpr_optim.BQMeasure.Gaussian,
+        gpridge.BQMeasure.Gaussian,
         np.array([0.0]),
         np.array([1.0]),
         np.array([0.5]),
@@ -210,7 +210,7 @@ def test_affine_basis_integrates_an_affine_function_exactly():
 
 def test_append_and_fit_hyperparameters_report_their_results():
     config = _config(magn_sigma2=1.0, lengthscale=0.4)
-    model = gpr_optim.BayesianQuadrature(config)
+    model = gpridge.BayesianQuadrature(config)
     model.train(
         np.array([[0.0], [0.3], [0.6]]), np.array([0.0, 0.09, 0.36]), np.full(3, 1e-8)
     )
@@ -219,7 +219,7 @@ def test_append_and_fit_hyperparameters_report_their_results():
     assert model.lengthscales == [0.4]
     mean, _ = _predict(model, 1.0)
     assert mean == pytest.approx(1.0, abs=1e-5)
-    report = model.fit_hyperparameters(gpr_optim.BQHyperMode.ML)
+    report = model.fit_hyperparameters(gpridge.BQHyperMode.ML)
     assert report["n_lengthscales"] == 1
     assert report["failed_trials"] == 0
     assert report["lengthscales"] == model.lengthscales
@@ -233,7 +233,7 @@ def test_append_and_fit_hyperparameters_report_their_results():
 
 
 def test_batch_selection_agrees_with_candidate_reductions():
-    model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
+    model = gpridge.BayesianQuadrature(_config(use_prior_mean=True))
     model.train(np.array([[0.1], [0.9]]), np.array([0.2, 0.4]), np.full(2, 1e-6))
     lower, upper = np.array([0.0]), np.array([1.0])
     candidates = np.array([[0.15], [0.5], [0.52], [0.95]])
@@ -247,7 +247,7 @@ def test_batch_selection_agrees_with_candidate_reductions():
 
 
 def test_cumulative_loo_and_integrals_are_reachable():
-    model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
+    model = gpridge.BayesianQuadrature(_config(use_prior_mean=True))
     points = np.array([[0.0], [0.25], [0.5], [0.75], [1.0]])
     model.train(
         points,
@@ -285,7 +285,7 @@ def test_negative_sizes_raise_invalid_argument_error():
 
 
 def test_explicit_box_is_stored_and_checked_for_appended_rows():
-    model = gpr_optim.BayesianQuadrature(_config(use_prior_mean=True))
+    model = gpridge.BayesianQuadrature(_config(use_prior_mean=True))
     x = np.array([[0.2], [0.5], [0.8]])
     lower, upper = np.array([0.0]), np.array([2.0])
     model.train_bounded(x, np.full(3, 3.7), np.zeros(3), lower, upper)
@@ -302,7 +302,7 @@ def test_explicit_box_is_stored_and_checked_for_appended_rows():
 
 
 def test_handle_queries_and_lifetime():
-    model = gpr_optim.BayesianQuadrature(_config(dimension=3, ard=True))
+    model = gpridge.BayesianQuadrature(_config(dimension=3, ard=True))
     assert model.dimension == 3
     assert model.n_lengthscales == 3
     assert model.n_observations == 0

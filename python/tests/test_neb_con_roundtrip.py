@@ -8,7 +8,7 @@ from ase.calculators.calculator import Calculator
 from ase.constraints import FixAtoms, FixCartesian
 import readcon
 
-from gpr_optim.neb import GPNEB
+from gpridge.neb import GPNEB
 
 
 class CountingCalculator(Calculator):

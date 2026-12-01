@@ -6,7 +6,7 @@ Fortran module
 ==============
 #+end_export
 
-=fortran/gpr_optim.f90= is a Fortran 2018 module over the C API. It wraps
+=fortran/gpridge.f90= is a Fortran 2018 module over the C API. It wraps
 the handles in derived types with finalizers, mirrors the configuration
 structs as =bind(C)= types with the library defaults as initializers, and
 takes Fortran procedures as oracles.
@@ -18,14 +18,14 @@ The oracle is a =bind(C)= module procedure with the
 
 #+INCLUDE: "../../../../examples/fortran_neb_muller_brown.f90" src fortran
 
-#+begin_src bash :eval no :why needs an installed prefix with gpr_optim.pc; the suite builds and runs this program as example_fortran_neb_muller_brown
-gfortran fortran/gpr_optim.f90 examples/fortran_neb_muller_brown.f90 \
-    $(pkg-config --libs gpr_optim) -lstdc++
+#+begin_src bash :eval no :why needs an installed prefix with gpridge.pc; the suite builds and runs this program as example_fortran_neb_muller_brown
+gfortran fortran/gpridge.f90 examples/fortran_neb_muller_brown.f90 \
+    $(pkg-config --libs gpridge) -lstdc++
 ./a.out
 #+end_src
 
 #+begin_example
-gpr_optim X.Y.Z, linalg reproducible
+gpridge X.Y.Z, linalg reproducible
 image 0  E =  -146.700
 image 1  E =   -93.589
 image 2  E =   -40.665
@@ -202,6 +202,6 @@ request. On both periodic entry points a nonzero =step= of
 ** Module files
 
 A =.mod= file is specific to the compiler and its version. Compile
-=gpr_optim.f90= with the compiler that builds the program; the library
+=gpridge.f90= with the compiler that builds the program; the library
 itself has no Fortran dependency. The suite builds it with gfortran 15 and 16 and
 =-std=f2018=.

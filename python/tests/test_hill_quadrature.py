@@ -7,15 +7,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from gpr_optim.instanton.spectral.hill import hill_log_ratio
-from gpr_optim.instanton.spectral.quadrature import (
+from gpridge.instanton.spectral.hill import hill_log_ratio
+from gpridge.instanton.spectral.quadrature import (
     fixed_count,
     richardson_ladder,
     section_ladder,
     section_start,
     start_count,
 )
-from gpr_optim.instanton.spectral.spectral import (
+from gpridge.instanton.spectral.spectral import (
     CallCounter,
     FluctuationGrid,
     cosine_path,
@@ -383,8 +383,8 @@ def test_fixed_count_is_the_previous_driver():
 
 def test_kappa_from_w_default_modes_is_the_old_section():
     pytest.importorskip("scipy")
-    from gpr_optim.instanton.gfn2 import GFN2
-    from gpr_optim.instanton.solve import kappa_from_w
+    from gpridge.instanton.gfn2 import GFN2
+    from gpridge.instanton.solve import kappa_from_w
 
     data = ROOT / "bench" / "instanton_gp" / "data"
     x_ts = np.loadtxt(data / "malo_saddle_x.txt")
@@ -422,7 +422,7 @@ def test_solve_instanton_reports_fluctuation_samples():
 
 
 def test_driver_options():
-    from gpr_optim.instanton.solve import solve_cbe
+    from gpridge.instanton.solve import solve_cbe
 
     for fn in (solve_cbe, solve_instanton):
         params = inspect.signature(fn).parameters
@@ -432,7 +432,7 @@ def test_driver_options():
 
 
 def test_scf_accuracy_from_the_kappa_tolerance():
-    from gpr_optim.instanton.gfn2 import GFN2, TBLITE_ENERGY_CONVERGENCE, scf_accuracy
+    from gpridge.instanton.gfn2 import GFN2, TBLITE_ENERGY_CONVERGENCE, scf_accuracy
 
     beta = 1.0 / (3.1668152e-6 * 100.0)
     acc = scf_accuracy(1e-6, beta)

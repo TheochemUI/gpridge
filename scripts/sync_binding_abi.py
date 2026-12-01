@@ -10,10 +10,10 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
+HEADER = ROOT / "gpr" / "capi" / "gpridge_c.h"
 TARGETS = (
     (
-        ROOT / "fortran" / "gpr_optim.f90",
+        ROOT / "fortran" / "gpridge.f90",
         r"(?m)^(\s*integer\(c_int\), parameter, public :: GPR_C_ABI_MAJOR = )\d+"
         r"(\n\s*integer\(c_int\), parameter, public :: GPR_C_ABI_MINOR = )\d+",
         r"\g<1>{major}\g<2>{minor}",

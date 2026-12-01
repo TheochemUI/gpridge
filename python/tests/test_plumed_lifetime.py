@@ -6,8 +6,8 @@
 
 import unittest
 
-from gpr_optim.integrations import GeometryError, PlumedBias
-from gpr_optim.integrations.examples.harmonic_oracle import build_oracle
+from gpridge.integrations import GeometryError, PlumedBias
+from gpridge.integrations.examples.harmonic_oracle import build_oracle
 
 
 class Kernel:

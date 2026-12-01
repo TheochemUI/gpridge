@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: MIT
-! Fortran example: GP model training and prediction via gpr_optim module.
+! Fortran example: GP model training and prediction via gpridge module.
 !
 ! Demonstrates:
 !   1. Evaluate analytical potentials (Muller-Brown, LJ)
@@ -8,12 +8,12 @@
 !   4. Query hyperparameters and variance
 !
 ! Build:
-!   gfortran -c fortran/gpr_optim.f90 -o gpr_optim.o
-!   gfortran examples/fortran_gpr.f90 gpr_optim.o -L builddir -lgpr_optim \
+!   gfortran -c fortran/gpridge.f90 -o gpridge.o
+!   gfortran examples/fortran_gpr.f90 gpridge.o -L builddir -lgpridge \
 !            -lstdc++ -o fortran_gpr
 
 program fortran_gpr_example
-  use gpr_optim
+  use gpridge
   use, intrinsic :: iso_c_binding
   implicit none
 

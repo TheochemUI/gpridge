@@ -3,7 +3,7 @@
 // See LICENSE for details.
 #pragma once
 
-// One line per native library naming the ABI stamp of the header gpr_optim
+// One line per native library naming the ABI stamp of the header gpridge
 // was built against, the stamp of the library that is loaded, and whether
 // the two agree. A campaign record that keeps the program output or the
 // --dump-cli-args output therefore shows which libraries were verified and
@@ -56,7 +56,7 @@ struct LibraryStatus {
                 {"status", status.verified ? "verified" : "UNVERIFIED"}});
 }
 
-/// Every library gpr_optim checks, in a fixed order. A library that is not
+/// Every library gpridge checks, in a fixed order. A library that is not
 /// part of the build, or that ships no stamp in this configuration, is
 /// listed as unverified with the reason; none is skipped silently.
 [[nodiscard]] inline std::vector<LibraryStatus> libraries()
@@ -89,7 +89,7 @@ struct LibraryStatus {
                    false});
 #endif
     out.push_back(
-        {"gpr_optim", optim_abi::describe(optim_abi::compiledResultLayout()),
+        {"gpridge", optim_abi::describe(optim_abi::compiledResultLayout()),
          optim_abi::describe(optim_abi::libraryResultLayout()),
          optim_abi::resultLayoutMismatch(optim_abi::compiledResultLayout(),
                                          optim_abi::libraryResultLayout())
@@ -105,7 +105,7 @@ struct LibraryStatus {
     return lines;
 }
 
-/// Checks every library gpr_optim is built with. Throws std::runtime_error
+/// Checks every library gpridge is built with. Throws std::runtime_error
 /// naming both stamps on the first mismatch.
 inline void requireAll()
 {

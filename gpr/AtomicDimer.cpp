@@ -5795,10 +5795,10 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
     }
 #endif
     // The dimer trace is a debug artifact. An I/O failure on it -- a stale
-    // truncated gpr_optim_out.h5 left by an earlier crashed run, a locked
+    // truncated gpridge_out.h5 left by an earlier crashed run, a locked
     // file, a full disk -- must never abort the optimization: the burst
     // result is valid whether or not the trace was recorded. (Baker 02 at
-    // np16 aborted on 'H5Dump: failed to open/create gpr_optim_out.h5,
+    // np16 aborted on 'H5Dump: failed to open/create gpridge_out.h5,
     // File has been truncated'.)
     try {
         gpr::io::H5Dumper file(hdf5_trace_path_,

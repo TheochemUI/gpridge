@@ -19,7 +19,7 @@
 //    acc * alpha + entry.
 // Lanes never mix, so every entry takes the bits of Eigen's scalar kernel.
 // An explicit specialization must precede every use, so meson.build forces
-// this header ahead of each translation unit compiled with gpr_optim_args.
+// this header ahead of each translation unit compiled with gpridge_args.
 // tests/gpr/linalg/ScalarGebpKernelTest.cpp compares it with Eigen's kernel.
 
 #if defined(__cplusplus) && __has_include(<Eigen/Core>)

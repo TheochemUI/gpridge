@@ -17,7 +17,7 @@ namespace gpr {
 namespace io {
 
 // Minimal direct-HDF5 replacement for the narrow HighFive::H5Easy surface
-// that gpr_optim actually uses (1D and 2D double and 1D int32 dumps into
+// that gpridge actually uses (1D and 2D double and 1D int32 dumps into
 // nested groups, a root string attribute, two file-open modes). Keeps the
 // dependency chain at raw libhdf5, so the EESSI HDF5 module is usable without
 // the conda-forge HighFive SONAME pin dragging conda HDF5 along at link time.

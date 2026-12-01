@@ -1,5 +1,5 @@
 project(
-    'gpr_optim',
+    'gpridge',
     'cpp',
     'c',
     # The version comes from this line, which must keep this form:
@@ -31,18 +31,18 @@ project(
 
 cmake = import('cmake')
 
-gpr_optim_deps = []
-gpr_optim_args = []
+gpridge_deps = []
+gpridge_args = []
 # Shared objects are dlopened (the Python extension, after NumPy has
 # already mapped OpenBLAS). initial-exec TLS in those objects is taken
 # from glibc's static surplus and fails with "cannot allocate memory in
 # static TLS block". global-dynamic allocates TLS at load instead.
-gpr_optim_args += ['-ftls-model=global-dynamic']
+gpridge_args += ['-ftls-model=global-dynamic']
 # gpr_version() reports the project version, so the two cannot drift. A
 # header rather than a compile argument: a version change rebuilds one file.
 configure_file(
-    output: 'gpr_optim_version.h',
-    configuration: {'GPR_OPTIM_VERSION': '"' + meson.project_version() + '"'},
+    output: 'gpridge_version.h',
+    configuration: {'GPRIDGE_VERSION': '"' + meson.project_version() + '"'},
 )
 
 # Set before any target is declared, not beside the schema subdir further
@@ -51,18 +51,18 @@ configure_file(
 # capnp config path while everything else had it. A GprParams message
 # then came back rejected as an unknown config size.
 if get_option('use_capnp')
-    gpr_optim_args += ['-DUSE_CAPNP=TRUE']
+    gpridge_args += ['-DUSE_CAPNP=TRUE']
 endif
-gpr_optim_extra_sources = []
-gpr_optim_link_with = []
+gpridge_extra_sources = []
+gpridge_link_with = []
 # Static libraries whose every object belongs to the shared library, also
 # those no other object of it refers to.
-gpr_optim_link_whole = []
-gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
+gpridge_link_whole = []
+gpridge_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
-c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h'
+c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h'
 c_abi_major = ''
 c_abi_minor = ''
 foreach line : fs.read(c_abi_header).split('\n')
@@ -79,7 +79,7 @@ endif
 if get_option('enzyme') == 'auto'
     enzyme_dep = dependency('enzyme', required: false)
     if enzyme_dep.found()
-        gpr_optim_args += ['-DGPR_ENZYME_TOOLCHAIN_DETECTED']
+        gpridge_args += ['-DGPR_ENZYME_TOOLCHAIN_DETECTED']
     endif
 endif
 
@@ -193,8 +193,8 @@ if get_option('allocator') == 'mimalloc'
         },
     )
     mimalloc_project = cmake.subproject('mimalloc', options: mimalloc_options)
-    gpr_optim_deps += mimalloc_project.dependency('mimalloc')
-    gpr_optim_args += ['-DUSE_MIMALLOC']
+    gpridge_deps += mimalloc_project.dependency('mimalloc')
+    gpridge_args += ['-DUSE_MIMALLOC']
 endif
 
 # Meson compiles gpr/<module> only. A second tree at the repo root with the
@@ -239,7 +239,7 @@ if _rgsaddle_major != '1' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() <
         ),
     )
 endif
-gpr_optim_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
+gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 
 # Project link arguments must precede every build target. The linked
 # librgsaddle cdylib is built further down, so the run paths are set
@@ -247,7 +247,7 @@ gpr_optim_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 # is defined further down.
 # Every target that links the cdylib has to find it. DT_RUNPATH does not
 # inherit from the executable to a dependency, so the directory is on the
-# link line of each target, not only on libgpr_optim. Meson drops a
+# link line of each target, not only on libgpridge. Meson drops a
 # build_rpath at install and leaves a raw -Wl,-rpath in the installed
 # DT_RUNPATH, so the build directory must not be one of these entries.
 # With libdir lib/x86_64-linux-gnu, $ORIGIN/../lib is not that directory:
@@ -309,7 +309,7 @@ if not cpp_compiler.has_argument('-ffp-contract=off')
         'The C++ compiler rejects -ffp-contract=off, so products and sums would contract into fused multiply-adds on FMA targets and results would follow simd_baseline.',
     )
 endif
-gpr_optim_args += ['-ffp-contract=off']
+gpridge_args += ['-ffp-contract=off']
 
 # simd_baseline is the -march of every library translation unit. It sets
 # the instructions the compiler may use. The default scalar_eigen build
@@ -328,14 +328,14 @@ if simd_baseline != ''
             'The C++ compiler rejects ' + simd_arg + '. Set simd_baseline to a level it accepts, or to the empty string for the compiler default.',
         )
     endif
-    gpr_optim_args += [simd_arg]
+    gpridge_args += [simd_arg]
 endif
 # Name-only host DSOs. find_library() against a pixi/conda gcc returns
 # an absolute /usr/lib/libfoo.so because that compiler's default search
 # path is the conda sysroot, not the host. Meson then records /usr/lib
 # in DT_RPATH.
 if cpp_compiler.has_link_argument('-ldl')
-    gpr_optim_deps += declare_dependency(link_args: ['-ldl'])
+    gpridge_deps += declare_dependency(link_args: ['-ldl'])
 endif
 
 # rgpot ships its water and vesin potentials as Fortran static archives.
@@ -349,7 +349,7 @@ if env_libdir != ''
     _gfortran_link = ['-L' + env_libdir] + _gfortran_link
 endif
 if cpp_compiler.has_multi_link_arguments(_gfortran_link)
-    gpr_optim_deps += declare_dependency(link_args: _gfortran_link)
+    gpridge_deps += declare_dependency(link_args: _gfortran_link)
 endif
 
 # Handle Eigen dependencies gracefully
@@ -374,7 +374,7 @@ else
     eigen_consumer_include = 'eigen3'
 endif
 
-gpr_optim_deps += eigen_dep
+gpridge_deps += eigen_dep
 
 # Eigen sizes its packets from the ISA level: 2 doubles with SSE2, 4 with
 # AVX and 8 with AVX-512, and FMA targets fuse the multiply-add of every
@@ -394,13 +394,13 @@ _eigen_probe = '#include <Eigen/Core>'
 _eigen_heap_align = cpp_compiler.get_define(
     'EIGEN_MAX_ALIGN_BYTES',
     prefix: _eigen_probe,
-    args: gpr_optim_args,
+    args: gpridge_args,
     dependencies: eigen_dep,
 )
 _eigen_static_align = cpp_compiler.get_define(
     'EIGEN_MAX_STATIC_ALIGN_BYTES',
     prefix: _eigen_probe,
-    args: gpr_optim_args,
+    args: gpridge_args,
     dependencies: eigen_dep,
 )
 foreach _align : [_eigen_heap_align, _eigen_static_align]
@@ -418,7 +418,7 @@ eigen_policy_args = [
 if cpp_compiler.get_define(
     'EIGEN_VECTORIZE',
     prefix: _eigen_probe,
-    args: gpr_optim_args + eigen_policy_args,
+    args: gpridge_args + eigen_policy_args,
     dependencies: eigen_dep,
 ) != ''
     error('Eigen still vectorizes with EIGEN_DONT_VECTORIZE defined.')
@@ -433,13 +433,13 @@ foreach _eigen_type : [
     _vector_align = cpp_compiler.alignment(
         _eigen_type,
         prefix: _eigen_probe,
-        args: gpr_optim_args,
+        args: gpridge_args,
         dependencies: eigen_dep,
     )
     _scalar_align = cpp_compiler.alignment(
         _eigen_type,
         prefix: _eigen_probe,
-        args: gpr_optim_args + eigen_policy_args,
+        args: gpridge_args + eigen_policy_args,
         dependencies: eigen_dep,
     )
     if _vector_align != _scalar_align
@@ -455,14 +455,14 @@ endforeach
 # gebp header. test_scalar_gebp_kernel builds one binary from them and one
 # that also forces the header. The library applies that policy and the
 # header by default, matching develop. -Dscalar_eigen=false leaves both off.
-scalar_eigen_args = gpr_optim_args + eigen_policy_args
+scalar_eigen_args = gpridge_args + eigen_policy_args
 scalar_gebp_args = [
     '-include',
     meson.project_source_root() / 'gpr' / 'linalg' / 'ScalarGebpKernel.h',
 ]
 if get_option('scalar_eigen')
-    gpr_optim_args += eigen_policy_args + ['-DGPR_SCALAR_EIGEN']
-    gpr_optim_args += scalar_gebp_args
+    gpridge_args += eigen_policy_args + ['-DGPR_SCALAR_EIGEN']
+    gpridge_args += scalar_gebp_args
 endif
 
 featomic_dep = dependency(
@@ -473,8 +473,8 @@ featomic_dep = dependency(
     required: get_option('use_featomic'),
 )
 if featomic_dep.found()
-    gpr_optim_deps += featomic_dep
-    gpr_optim_args += ['-DGPR_USE_FEATOMIC']
+    gpridge_deps += featomic_dep
+    gpridge_args += ['-DGPR_USE_FEATOMIC']
 endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
@@ -491,11 +491,11 @@ minimage_dep = dependency(
         'with_examples=false',
     ],
 )
-gpr_optim_deps += minimage_dep
+gpridge_deps += minimage_dep
 # The public C++ headers include <minimage.h>. A system minimage is a
 # pkg-config Requires. The wrap installs its own headers and library into
 # this prefix (subprojects/packagefiles/minimage) and Libs names that
-# library, so a relocated gpr_optim.pc does not depend on minimage.pc's
+# library, so a relocated gpridge.pc does not depend on minimage.pc's
 # prefix. The header is not copied into this tree.
 minimage_pc_requires = ''
 minimage_pc_libs = ''
@@ -519,10 +519,10 @@ linkcell_dep = dependency(
         'use_openmp=' + (get_option('use_openmp') ? 'true' : 'false'),
     ],
 )
-gpr_optim_deps += linkcell_dep
+gpridge_deps += linkcell_dep
 
 # Version-script path for UMA+OpenBLAS. Empty unless that pair is on.
-# link_depends so a map edit relinks libgpr_optim / gprn / gprd.
+# link_depends so a map edit relinks libgpridge / gprn / gprd.
 openblas_uma_link_depends = []
 
 # Torch runs in this process with UMA or metatomic. Shared libopenblas
@@ -581,7 +581,7 @@ if torch_in_process
 endif
 # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/dgemm_ as
 # well, and those Fortran LAPACK symbols are referenced by
-# libgpr_optim.so. Hide only the CBLAS entries torch AOTI binds.
+# libgpridge.so. Hide only the CBLAS entries torch AOTI binds.
 openblas_static_dep = disabler()
 if openblas_archive != ''
     openblas_uma_link_depends = files('scripts/hide-openblas-cblas.map')
@@ -594,7 +594,7 @@ if openblas_archive != ''
 endif
 
 if get_option('use_openblas')
-    gpr_optim_args += ['-DGPR_HAVE_OPENBLAS']
+    gpridge_args += ['-DGPR_HAVE_OPENBLAS']
     # OpenBLAS stays linked for ScaLAPACK and for the thread count.
     # EIGEN_USE_BLAS / EIGEN_USE_LAPACKE are not set. That is the
     # fix/build-determinism result (d10772a42; it is not in develop
@@ -614,15 +614,15 @@ if get_option('use_openblas')
                 'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
             )
         endif
-        gpr_optim_deps += openblas_static_dep
+        gpridge_deps += openblas_static_dep
     else
         openblas_dep = dependency('openblas', required: true)
-        gpr_optim_deps += openblas_dep
+        gpridge_deps += openblas_dep
         # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
         # packages ship those in liblapacke rather than libopenblas.
         lapacke_dep = cpp_compiler.find_library('lapacke', required: false)
         if lapacke_dep.found()
-            gpr_optim_deps += lapacke_dep
+            gpridge_deps += lapacke_dep
         endif
     endif
 elif openblas_archive != ''
@@ -630,7 +630,7 @@ elif openblas_archive != ''
     # whatever liblapack.so the loader finds. With torch in the process
     # they come from the static archive, so no BLAS DSO is a DT_NEEDED of
     # the library.
-    gpr_optim_deps += openblas_static_dep
+    gpridge_deps += openblas_static_dep
 else
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
     # whatever liblapack.so the loader finds. A loaded FlexiBLAS provider
@@ -640,7 +640,7 @@ else
         _flexiblas = cpp_compiler.find_library('flexiblas', required: false)
     endif
     if _flexiblas.found()
-        gpr_optim_deps += _flexiblas
+        gpridge_deps += _flexiblas
     else
         _ref_lapack = cpp_compiler.find_library('lapack', required: false)
         _ref_blas = cpp_compiler.find_library('blas', required: false)
@@ -649,29 +649,29 @@ else
                 'use_openblas=false needs FlexiBLAS or reference LAPACK for dsyevr_ and dsbevd_.',
             )
         endif
-        gpr_optim_deps += _ref_lapack
+        gpridge_deps += _ref_lapack
         if _ref_blas.found()
-            gpr_optim_deps += _ref_blas
+            gpridge_deps += _ref_blas
         endif
     endif
 endif
 
 linalg_backend = get_option('linalg_backend')
-gpr_optim_cuda_args = []
+gpridge_cuda_args = []
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 if distributed_linalg_backend
     # MPI is found for C, so the deprecated C++ bindings mpi.h declares
     # would need a libmpi_cxx that is not linked.
-    gpr_optim_args += ['-DOMPI_SKIP_MPICXX', '-DMPICH_SKIP_MPICXX']
+    gpridge_args += ['-DOMPI_SKIP_MPICXX', '-DMPICH_SKIP_MPICXX']
 endif
 if linalg_backend == 'cusolver'
-    gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
+    gpridge_args += ['-DGPR_LINALG_CUSOLVER']
     # Runtime CUDA loading via gpulite: no link-time CUDA dependency.
     # libcudart, libcusolver, and libcublas are loaded via dlopen at runtime.
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
-    gpr_optim_deps += gpulite_dep
+    gpridge_deps += gpulite_dep
 elif linalg_backend == 'cholmod'
-    gpr_optim_args += ['-DGPR_LINALG_CHOLMOD']
+    gpridge_args += ['-DGPR_LINALG_CHOLMOD']
     cholmod_dep = dependency('CHOLMOD', method: 'pkg-config', required: false)
     if not cholmod_dep.found()
         cholmod_dep = dependency(
@@ -681,9 +681,9 @@ elif linalg_backend == 'cholmod'
             required: true,
         )
     endif
-    gpr_optim_deps += cholmod_dep
+    gpridge_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
-    gpr_optim_args += [
+    gpridge_args += [
         '-DGPR_LINALG_KOKKOS',
         '-DEIGEN_NO_CUDA',
         '-DEIGEN_NO_HIP',
@@ -732,7 +732,7 @@ elif linalg_backend == 'kokkos'
     elif 'OPENMP' in kokkos_devices or 'THREADS' in kokkos_devices or 'HPX' in kokkos_devices
         kokkos_execution = 'HostThreads'
     endif
-    gpr_optim_args += [
+    gpridge_args += [
         '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
         '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
     ]
@@ -769,7 +769,7 @@ elif linalg_backend == 'kokkos'
                 # Every device unit includes KokkosBackend.h, which takes the
                 # execution and memory kinds from the build: the library, its
                 # tests and the benchmarks alike.
-                gpr_optim_cuda_args += [
+                gpridge_cuda_args += [
                     '-std=c++20',
                     '-DGPR_LINALG_KOKKOS',
                     '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
@@ -782,19 +782,19 @@ elif linalg_backend == 'kokkos'
                     '-Xcompiler=-ffp-contract=off',
                 ]
                 if get_option('scalar_eigen')
-                    gpr_optim_cuda_args += eigen_policy_args + [
+                    gpridge_cuda_args += eigen_policy_args + [
                         '-DGPR_SCALAR_EIGEN',
                     ]
                 endif
                 if simd_baseline != ''
-                    gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
+                    gpridge_cuda_args += ['-Xcompiler=' + simd_arg]
                 endif
                 # A Kokkos installation with both OpenMP and CUDA refuses a
                 # translation unit compiled without OpenMP. Its CMake target
                 # carries the flag in a generator expression Meson does not
                 # evaluate, so the device units name it and link the runtime.
                 if 'OPENMP' in kokkos_devices
-                    gpr_optim_cuda_args += ['-Xcompiler=-fopenmp']
+                    gpridge_cuda_args += ['-Xcompiler=-fopenmp']
                     kokkos_deps += dependency('openmp', language: 'cpp')
                 endif
                 kokkos_deps += dependency(
@@ -847,35 +847,35 @@ elif linalg_backend == 'kokkos'
                 'gpr/covariance_functions/EnvironmentKokkosAssembly.cu',
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
-            include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args,
+            include_directories: gpridge_incdirs,
+            cuda_args: gpridge_cuda_args,
             pic: true,
             install: false,
         )
         # The environment assembly in this archive is called only by its
         # test, so a plain link would leave it out of the shared library.
-        gpr_optim_link_whole += kokkos_backend
+        gpridge_link_whole += kokkos_backend
     else
-        gpr_optim_extra_sources += files(
+        gpridge_extra_sources += files(
             'gpr/linalg/KokkosBackend.cpp',
             'gpr/linalg/KokkosMolecularPosterior.cpp',
             'gpr/covariance_functions/EnvironmentKokkosAssembly.cpp',
         )
         kokkos_deps = kokkos_full_deps + kokkos_deps
     endif
-    gpr_optim_deps += kokkos_deps
+    gpridge_deps += kokkos_deps
 elif linalg_backend == 'stdpar'
-    gpr_optim_args += ['-DGPR_LINALG_STDPAR']
+    gpridge_args += ['-DGPR_LINALG_STDPAR']
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
     # for std::execution::par_unseq (GCC libstdc++ parallel STL).
     if not get_option('use_openblas')
-        gpr_optim_deps += cpp_compiler.find_library('lapacke', required: true)
-        gpr_optim_deps += cpp_compiler.find_library('cblas', required: true)
+        gpridge_deps += cpp_compiler.find_library('lapacke', required: true)
+        gpridge_deps += cpp_compiler.find_library('cblas', required: true)
     endif
-    gpr_optim_deps += dependency('tbb', required: true)
+    gpridge_deps += dependency('tbb', required: true)
 elif linalg_backend == 'scalapack'
-    gpr_optim_args += ['-DGPR_LINALG_SCALAPACK']
-    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    gpridge_args += ['-DGPR_LINALG_SCALAPACK']
+    gpridge_deps += dependency('mpi', language: 'c', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
         # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
@@ -888,13 +888,13 @@ elif linalg_backend == 'scalapack'
         endif
         scalapack_dep = declare_dependency(link_args: _scalapack_link)
     endif
-    gpr_optim_deps += scalapack_dep
+    gpridge_deps += scalapack_dep
 elif linalg_backend == 'slate'
-    gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
+    gpridge_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
     slate_kernel_deps = []
     mpi_dep = dependency('mpi', language: 'c', required: true)
     slate_dep = dependency('slate', method: 'cmake', required: true)
-    gpr_optim_deps += [mpi_dep, slate_dep]
+    gpridge_deps += [mpi_dep, slate_dep]
     slate_kernel_deps += [mpi_dep, slate_dep]
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
@@ -907,7 +907,7 @@ elif linalg_backend == 'slate'
         endif
         scalapack_dep = declare_dependency(link_args: _scalapack_link)
     endif
-    gpr_optim_deps += scalapack_dep
+    gpridge_deps += scalapack_dep
     slate_kernel_deps += [
         eigen_dep,
         scalapack_dep,
@@ -917,11 +917,11 @@ endif
 
 if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
-    gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
+    gpridge_args += ['-DGPR_HAVE_CUTLASS']
     cuda_dep = dependency('cuda', version: '>=10', required: true, static: false)
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
-    gpr_optim_deps += gpulite_dep
-    gpr_optim_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
+    gpridge_deps += gpulite_dep
+    gpridge_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
     add_project_arguments('-DGPR_HAVE_CUTLASS', language: 'cuda')
     add_project_arguments('-std=c++20', language: 'cuda')
     add_project_arguments('--expt-relaxed-constexpr', language: 'cuda')
@@ -977,21 +977,21 @@ if get_option('use_mpi') and not distributed_linalg_backend
 endif
 
 if distributed_linalg_backend or get_option('use_mpi')
-    gpr_optim_args += ['-DGPR_HAVE_MPI']
+    gpridge_args += ['-DGPR_HAVE_MPI']
     if not distributed_linalg_backend
-        gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+        gpridge_deps += dependency('mpi', language: 'c', required: true)
     endif
 endif
 
 if not get_option('deterministic_reductions')
-    gpr_optim_args += ['-DGPR_NATIVE_REDUCTIONS']
+    gpridge_args += ['-DGPR_NATIVE_REDUCTIONS']
 endif
 
 if get_option('gp_predict_via_pcg')
-    gpr_optim_args += ['-DGPR_PREDICT_VIA_PCG']
+    gpridge_args += ['-DGPR_PREDICT_VIA_PCG']
 endif
 
-gpr_optim_sources = files(
+gpridge_sources = files(
     'gpr/bo/FreeEnergySurrogate.cpp',
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/bo/ScalarHyperparameterFit.cpp',
@@ -1078,7 +1078,7 @@ gpr_optim_sources = files(
     'gpr/linalg/TeamFactor.cpp',
     'gpr/linalg/TeamEigen.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',
-    'gpr/capi/gpr_optim_c.cpp',
+    'gpr/capi/gpridge_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
@@ -1159,13 +1159,13 @@ gpr_optim_sources = files(
     'managers/io/SeedKernel.cpp',
     'managers/io/GpState.cpp',
 )
-gpr_optim_sources += gpr_optim_extra_sources
+gpridge_sources += gpridge_extra_sources
 
 if distributed_linalg_backend
     # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
     # factor / solve kernels. The SLATE backend shares the BLACS buffer
     # ownership and swaps the factorization kernel under GPR_LINALG_SLATE.
-    gpr_optim_sources += files(
+    gpridge_sources += files(
         'gpr/linalg/ScalapackPDPotrfInverse.cpp',
     )
 endif
@@ -1174,20 +1174,20 @@ if linalg_backend == 'slate'
     slate_kernels_lib = static_library(
         'gpr_slate_kernels',
         files('gpr/linalg/SlateKernels.cpp'),
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         dependencies: slate_kernel_deps,
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         install: false,
     )
-    gpr_optim_link_with += slate_kernels_lib
+    gpridge_link_with += slate_kernels_lib
 endif
 
 hwy_feature = get_option('use_highway')
 hwy_dep = dependency('libhwy', method: 'pkg-config', required: hwy_feature)
 if hwy_dep.found()
-    gpr_optim_args += ['-DUSE_HIGHWAY']
-    gpr_optim_deps += hwy_dep
-    gpr_optim_sources += files(
+    gpridge_args += ['-DUSE_HIGHWAY']
+    gpridge_deps += hwy_dep
+    gpridge_sources += files(
         'gpr/auxiliary/DistanceHwy.cpp',
         'gpr/auxiliary/GradientHwy.cpp',
     )
@@ -1218,8 +1218,8 @@ int main() {
     )
 endif
 if stdpar_usable
-    gpr_optim_args += ['-DGPR_USE_STDPAR']
-    gpr_optim_deps += stdpar_dep
+    gpridge_args += ['-DGPR_USE_STDPAR']
+    gpridge_deps += stdpar_dep
 endif
 
 # Optional runtime hooks stay null unless the device library defines them.
@@ -1298,9 +1298,9 @@ if get_option('use_openmp')
             'use_openmp=true is incompatible with distributed linalg_backend. ' + 'Pick one: distributed factorisation parallelises the hot path via MPI ' + 'ranks (use bench-mpi-scaling), and OpenMP threading on top ' + 'oversubscribes the host. For OpenMP scaling benchmarks, build ' + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use ' + 'bench-omp-scaling. For per-rank gradient threading on top of ' + 'distributed MPI use -Duse_openmp_local_oracle=true.',
         )
     endif
-    gpr_optim_args += ['-DUSE_OPENMP']
+    gpridge_args += ['-DUSE_OPENMP']
     omp_dep = dependency('openmp', language: 'cpp', required: true)
-    gpr_optim_deps += omp_dep
+    gpridge_deps += omp_dep
 endif
 
 if get_option('use_openmp_local_oracle')
@@ -1321,22 +1321,22 @@ if get_option('use_openmp_local_oracle')
     # pdtrsm via the distributed assembly) keeps its single-threaded BLAS
     # behaviour. Only the local oracle regions, gated by both
     # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
-    gpr_optim_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
+    gpridge_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
     if not get_option('use_openmp')
         omp_local_dep = dependency('openmp', language: 'cpp', required: true)
-        gpr_optim_deps += omp_local_dep
+        gpridge_deps += omp_local_dep
     endif
 endif
 
 if get_option('use_highs')
-    gpr_optim_args += ['-DUSE_HIGHS=TRUE']
+    gpridge_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
-    gpr_optim_deps += highs_proj.get_variable('highs_dep')
-    gpr_optim_incdirs += highs_proj.get_variable('_incdirs')
+    gpridge_deps += highs_proj.get_variable('highs_dep')
+    gpridge_incdirs += highs_proj.get_variable('_incdirs')
 endif
 
 if get_option('use_ceres')
-    gpr_optim_args += ['-DUSE_CERES=TRUE']
+    gpridge_args += ['-DUSE_CERES=TRUE']
     ceres_dep = dependency(
         'Ceres',
         required: false,
@@ -1358,12 +1358,12 @@ if get_option('use_ceres')
         ceres = cmake.subproject('ceres-solver', options: ceres_opts)
         ceres_dep = ceres.dependency('ceres')
     endif
-    gpr_optim_deps += ceres_dep
-    gpr_optim_sources += files('gpr/ml/Ceres.cpp')
+    gpridge_deps += ceres_dep
+    gpridge_sources += files('gpr/ml/Ceres.cpp')
 endif
 
 if get_option('use_hdf5')
-    gpr_optim_args += ['-DWITH_HDF5']
+    gpridge_args += ['-DWITH_HDF5']
     # Direct HDF5 C API (via our thin managers/io/H5Dump wrapper). Replaces
     # HighFive: its CMake config hardcoded the HDF5::HDF5 target it was built
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
@@ -1419,15 +1419,15 @@ if get_option('use_hdf5')
             required: true,
         )
     endif
-    gpr_optim_deps += hdf5_dep
-    gpr_optim_sources += files('managers/io/H5Dump.cpp')
+    gpridge_deps += hdf5_dep
+    gpridge_sources += files('managers/io/H5Dump.cpp')
 endif
 
 
 if get_option('use_mkl')
     message('Be warned, MKL has not been tested extensively!')
     mkldep = dependency('mkl-dynamic-ilp64-iomp', required: true)
-    gpr_optim_args += ['-DEIGEN_USE_MKL_ALL']
+    gpridge_args += ['-DEIGEN_USE_MKL_ALL']
     add_project_link_arguments(
         '-lmkl_intel_lp64',
         '-lmkl_core',
@@ -1449,7 +1449,7 @@ if not get_option('use_readcon')
         'readcon-core is a required dependency of gpridge for structure I/O; -Duse_readcon=false is not a supported build',
     )
 endif
-gpr_optim_args += ['-DUSE_READCON']
+gpridge_args += ['-DUSE_READCON']
 readcon_proj = subproject(
     'readcon-core',
     default_options: [
@@ -1460,7 +1460,7 @@ readcon_proj = subproject(
     ],
 )
 readcon_dep = readcon_proj.get_variable('readcon_dep')
-gpr_optim_deps += readcon_dep
+gpridge_deps += readcon_dep
 
 readcon_db_opt = get_option('use_readcon_db')
 use_readcon_db = false
@@ -1477,8 +1477,8 @@ if not readcon_db_opt.disabled()
         allow_fallback: true,
     )
     if readcon_db_dep.found()
-        gpr_optim_args += ['-DUSE_READCON_DB']
-        gpr_optim_deps += readcon_db_dep
+        gpridge_args += ['-DUSE_READCON_DB']
+        gpridge_deps += readcon_db_dep
         if readcon_db_dep.type_name() == 'internal'
             readcon_db_built_here = true
         endif
@@ -1502,7 +1502,7 @@ if not rgmin_dep.found()
 endif
 rgmin_link_dep = []
 if rgmin_dep.found()
-    # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
+    # The C ABI gpridge calls: major 1, minor 43 or newer (43 adds
     # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
     # in gpr/ml/RgminAbi.h.
     # The header is read through the dependency: its own include
@@ -1554,15 +1554,15 @@ if rgmin_dep.found()
             ),
         )
     endif
-    gpr_optim_args += ['-DUSE_RGMIN']
+    gpridge_args += ['-DUSE_RGMIN']
     # Headers and -DUSE_RGMIN stay on every target. The static
-    # archive is linked into libgpr_optim, which exports rgmin_*.
+    # archive is linked into libgpridge, which exports rgmin_*.
     rgmin_link_dep = [rgmin_dep]
-    gpr_optim_deps += rgmin_dep.partial_dependency(
+    gpridge_deps += rgmin_dep.partial_dependency(
         includes: true,
         compile_args: true,
     )
-    gpr_optim_deps += dependency('threads')
+    gpridge_deps += dependency('threads')
     # bfgs_hessian_update is not in the pinned C header. The guard
     # turns the call on only after a pin exports it. An internal
     # dependency cannot be passed to has_header_symbol.
@@ -1585,7 +1585,7 @@ if rgmin_dep.found()
         )
     endif
     if has_bfgs_export
-        gpr_optim_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
+        gpridge_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
     endif
     # sr1_hessian_update is pub(crate) on the pin. The same patch
     # exports it. The guard turns the call on only after the header
@@ -1609,7 +1609,7 @@ if rgmin_dep.found()
         )
     endif
     if has_sr1_export
-        gpr_optim_args += ['-DGPR_RGMIN_SR1_HESSIAN']
+        gpridge_args += ['-DGPR_RGMIN_SR1_HESSIAN']
     endif
 endif
 
@@ -1646,7 +1646,7 @@ if anneal_opt.enabled() and rgmin_found
         ],
     )
     if anneal_dep.found()
-        gpr_optim_args += ['-DUSE_ANNEAL']
+        gpridge_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
         # cbindgen writes this header into the build tree. The pin also has
         # a target that writes include/anneal-core.h into the git checkout.
@@ -1679,7 +1679,7 @@ if anneal_opt.enabled() and rgmin_found
         # includes keeps dlpack on the search path. sources stays off so
         # the checkout header target is not built. link_args stays off so
         # the link uses the sealed archive rather than the cargo output.
-        gpr_optim_deps += anneal_dep.partial_dependency(
+        gpridge_deps += anneal_dep.partial_dependency(
             compile_args: true,
             includes: true,
             link_args: false,
@@ -1690,14 +1690,14 @@ if anneal_opt.enabled() and rgmin_found
         # Rust system libraries. Restore the ones the pin's dependency adds.
         if anneal_dep.type_name() == 'internal'
             anneal_built_here = true
-            gpr_optim_deps += dependency('threads')
+            gpridge_deps += dependency('threads')
             if host_machine.system() == 'linux'
-                gpr_optim_deps += [
+                gpridge_deps += [
                     cpp_compiler.find_library('dl', required: true),
                     cpp_compiler.find_library('m', required: true),
                 ]
             elif host_machine.system() == 'windows'
-                gpr_optim_deps += [
+                gpridge_deps += [
                     cpp_compiler.find_library('ws2_32', required: true),
                     cpp_compiler.find_library('userenv', required: true),
                     cpp_compiler.find_library('bcrypt', required: true),
@@ -1706,15 +1706,15 @@ if anneal_opt.enabled() and rgmin_found
             endif
         endif
         if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
-            # A static libgpr_optim is a thin archive, and ar refuses to
+            # A static libgpridge is a thin archive, and ar refuses to
             # absorb the cargo-built archive handed over as a source. The
             # archive stays a link argument; link_depends orders it.
-            gpr_optim_deps += declare_dependency(
+            gpridge_deps += declare_dependency(
                 sources: anneal_header,
                 link_args: [anneal_archive.full_path()],
             )
         else
-            gpr_optim_deps += declare_dependency(
+            gpridge_deps += declare_dependency(
                 sources: [anneal_header, anneal_archive],
                 link_args: [anneal_archive.full_path()],
             )
@@ -1771,7 +1771,7 @@ if anneal_built_here
 endif
 if zstd_archives.length() > 0
     if zstd_pc.found()
-        gpr_optim_deps += zstd_pc
+        gpridge_deps += zstd_pc
     elif zstd_archives.length() > 1
         error(
             'libzstd.pc was not found. @0@ each link zstd-sys. Install the libzstd development files (pkg-config name libzstd) so both archives use one system library. Without that, each archive embeds its own ZSTD objects and the shared library link fails with duplicate symbols.'.format(
@@ -1797,7 +1797,7 @@ if get_option('use_rgpot_xtb')
 endif
 if get_option('use_rgpot_mopac')
     # Frontend is rgpot::MOPACPot (dlopen libmopacc.so). No in-tree engine.
-    gpr_optim_args += ['-DGPRN_HAS_MOPAC']
+    gpridge_args += ['-DGPRN_HAS_MOPAC']
 endif
 if get_option('use_rgpot_metatomic')
     # The metatomic engine needs torch and the metatensor and metatomic
@@ -1895,7 +1895,7 @@ print(" ".join(flags))
 ).stdout().strip().split()
 foreach _arm : _rgpot_schema_arms
     if _arm != ''
-        gpr_optim_args += ['-DGPR_SCHEMA_HAS_' + _arm + '_CONFIG']
+        gpridge_args += ['-DGPR_SCHEMA_HAS_' + _arm + '_CONFIG']
     endif
 endforeach
 if get_option('use_capnp') and not rgpot_rpc_enabled
@@ -1955,7 +1955,7 @@ if get_option('do_install')
     # depend on them: a link that produced nothing must not fail install.
     if host_machine.system() == 'linux'
         # The rgpot subproject installs nothing when it is one, but
-        # libgpr_optim names librgpot in DT_NEEDED, so an installed prefix
+        # libgpridge names librgpot in DT_NEEDED, so an installed prefix
         # without it cannot link or load. Ship it under its SONAME, with the
         # calculator-group MPI library librgpot opens from its own directory.
         # A disabler inside a list disables the whole list, so the MPI
@@ -1991,7 +1991,7 @@ if get_option('do_install')
         endforeach
     endif
 endif
-# The rgpot-core C ABI gpr_optim is written against: major 1, minor 0 or a
+# The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
 # GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
 # Rust core ship no rgpot.h and no stamp.
@@ -2019,11 +2019,11 @@ else
         'rgpot ABI unverified in this configuration: subprojects/rgpot ships no rgpot-core header, so the rgpot-core stamp is neither asserted nor compared at run time; the run-time report lists it as UNVERIFIED',
     )
 endif
-gpr_optim_deps += rgpot_dep
+gpridge_deps += rgpot_dep
 # The native constructor registry compiles the metatomic frontend into the
 # library, so it takes the same headers and link dependencies as the drivers.
 if rgpot_proj.get_variable('has_metatomic')
-    gpr_optim_deps += [
+    gpridge_deps += [
         rgpot_proj.get_variable('torch_dep'),
         rgpot_proj.get_variable('mts_dep'),
         rgpot_proj.get_variable('mta_dep'),
@@ -2031,7 +2031,7 @@ if rgpot_proj.get_variable('has_metatomic')
 elif rgpot_proj.get_variable('has_uma')
     # The UMA oracle alone: the registry still sets torch's thread counts, so
     # the library links torch itself, without the metatomic libraries.
-    gpr_optim_deps += [rgpot_proj.get_variable('torch_dep')]
+    gpridge_deps += [rgpot_proj.get_variable('torch_dep')]
 endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
@@ -2053,7 +2053,7 @@ if get_option('use_capnp')
             rgpot_engine_abi_stamp_source,
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         install: false,
     )
 endif
@@ -2081,7 +2081,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
             rgpot_engine_abi_stamp_source,
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         install: false,
     )
 endif
@@ -2113,7 +2113,7 @@ if build_lammps_engine
             rgpot_rpc_headers,
             declare_dependency(link_args: ['-ldl']),
         ],
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         # enabled asks for the plugin, so the consumer builds it before
         # install. auto does not: a build that never produced the library
         # must still install.
@@ -2138,7 +2138,7 @@ if get_option('do_install')
     )
 endif
 # GP cutoff lists and potential frontends share rgpot's Vesin ABI.
-gpr_optim_deps += rgpot_proj.get_variable('vesin_dep')
+gpridge_deps += rgpot_proj.get_variable('vesin_dep')
 
 # Apply the selected architecture to the C math kernels as well as C++.
 core_math_c_args = get_option('c_args')
@@ -2160,7 +2160,7 @@ core_math_project = subproject(
 # A Python wheel (with_python, do_install=false) installs nothing into
 # libdir, yet _core and the ctypes engine both need shared libraries at
 # run time: libgpr_canonical_tiles (NEEDED by _core and the engine) and
-# libgpr_engine (dlopened by gpr_optim.engine). Those two go into the
+# libgpr_engine (dlopened by gpridge.engine). Those two go into the
 # package directory next to _core, found through an $ORIGIN RPATH.
 # meson-python packs the build-tree binaries without applying
 # install_rpath, so _core (built one directory below the libraries) also
@@ -2170,7 +2170,7 @@ gpr_wheel_libdir = get_option('libdir')
 gpr_wheel_origin = ''
 gpr_wheel_rpath = ''
 if gpr_wheel_libs
-    gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpr_optim'
+    gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpridge'
     gpr_wheel_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
     gpr_wheel_rpath = gpr_wheel_origin
     if env_libdir != ''
@@ -2182,11 +2182,11 @@ if gpr_wheel_libs
     # They are built with one rustc, so the duplicates are the same runtime.
     if host_machine.system() == 'darwin'
         # ld64 dropped -multiply_defined. ld-classic still honors it.
-        gpr_optim_deps += declare_dependency(
+        gpridge_deps += declare_dependency(
             link_args: ['-Wl,-ld_classic,-multiply_defined,suppress'],
         )
     else
-        gpr_optim_deps += declare_dependency(
+        gpridge_deps += declare_dependency(
             link_args: ['-Wl,--allow-multiple-definition'],
         )
     endif
@@ -2279,13 +2279,13 @@ if gpr_wheel_libs and gpr_wheel_rpath != ''
     rgsaddle_install_rpath = gpr_wheel_rpath
 endif
 # The cdylib keeps rgsaddle's own rgmin inside the shared object. Linking
-# the static archive as well would merge a second copy into libgpr_optim.
-gpr_optim_deps += declare_dependency(link_with: rgsaddle_cargo[0])
+# the static archive as well would merge a second copy into libgpridge.
+gpridge_deps += declare_dependency(link_with: rgsaddle_cargo[0])
 
 # Private Eigen instantiations keep canonical arithmetic independent of
 # BLAS dispatch without changing the application's other decompositions.
 canonical_tile_args = []
-foreach arg : gpr_optim_args
+foreach arg : gpridge_args
     if arg not in [
         '-DEIGEN_USE_BLAS',
         '-DEIGEN_USE_LAPACKE',
@@ -2309,7 +2309,7 @@ libgpr_canonical_tiles = shared_library(
     install_dir: gpr_wheel_libdir,
     install_rpath: gpr_wheel_rpath,
 )
-gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
+gpridge_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
 # Build provenance. The built-in generator always writes the primary build
 # SBOM; eb-stack adds a recipe-level companion when it is available.
@@ -2396,7 +2396,7 @@ if sbom_enabled
     if get_option('with_python')
         sbom_inputs += files('python/resolve_nanobind.py')
     endif
-    # libgpr_optim compiles the digest header this target writes, so the
+    # libgpridge compiles the digest header this target writes, so the
     # generator would otherwise race the libraries it hashes. depends: is
     # the link_with / cargo target for each in-tree library. A missing
     # file is an error in the generator; it does not hash a system copy.
@@ -2514,7 +2514,7 @@ if sbom_enabled
             '--meson-info',
             meson.project_build_root() / 'meson-info',
             '--name',
-            'gpr_optim',
+            'gpridge',
             '--version',
             meson.project_version(),
             '--cdx',
@@ -2532,7 +2532,7 @@ if sbom_enabled
             '--in-tree-manifest',
             sbom_in_tree_manifest,
         ] + sbom_extra_args,
-        # A wheel (do_install=false) carries the copy in gpr_optim/sbom only.
+        # A wheel (do_install=false) carries the copy in gpridge/sbom only.
         install: get_option('do_install'),
         install_dir: [
             get_option('datadir') / 'gpridge' / 'sbom',
@@ -2595,16 +2595,16 @@ else
         configuration: sbom_header,
     )
 endif
-gpr_optim_sources += gpr_sbom_digest_h
+gpridge_sources += gpr_sbom_digest_h
 
-libgpr_optim = library(
-    'gpr_optim',
-    gpr_optim_sources,
-    dependencies: gpr_optim_deps + rgmin_link_dep,
-    cpp_args: gpr_optim_args,
-    cuda_args: gpr_optim_cuda_args,
-    link_with: gpr_optim_link_with,
-    link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
+libgpridge = library(
+    'gpridge',
+    gpridge_sources,
+    dependencies: gpridge_deps + rgmin_link_dep,
+    cpp_args: gpridge_args,
+    cuda_args: gpridge_cuda_args,
+    link_with: gpridge_link_with,
+    link_whole: [core_math_project.get_variable('core_math_lib')] + gpridge_link_whole,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: rgsaddle_build_rpath,
@@ -2622,9 +2622,9 @@ libgpr_scheme2_product = shared_library(
         'gpr/linalg/schemeii/SchemeII.cpp',
         'gpr/linalg/schemeii/TrainingProductAbi.cpp',
     ),
-    dependencies: gpr_optim_deps,
-    cpp_args: gpr_optim_args,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_deps,
+    cpp_args: gpridge_args,
+    include_directories: gpridge_incdirs,
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
     install_rpath: env_libdir,
@@ -2689,28 +2689,28 @@ if get_option('scheme2_cuda')
     )
 endif
 
-gpr_optim_dep = declare_dependency(
-    link_with: libgpr_optim,
-    include_directories: gpr_optim_incdirs,
+gpridge_dep = declare_dependency(
+    link_with: libgpridge,
+    include_directories: gpridge_incdirs,
     # Public templates and Eigen objects share the library's configuration.
-    compile_args: gpr_optim_args,
-    dependencies: gpr_optim_deps,
+    compile_args: gpridge_args,
+    dependencies: gpridge_deps,
 )
 
 # libgpr_engine.so: the learning GP behind the generic rgpot engine C
 # ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
 # the surrogate as an ordinary potential.
 # The engine's PotentialSpec schema is carried by rgpot's dependency.
-gpr_engine_deps = gpr_optim_deps
+gpr_engine_deps = gpridge_deps
 
 libgpr_engine = shared_library(
     'gpr_engine',
     files('gpr/potentials/GprEngineAbi.cpp') + rgpot_engine_abi_stamp_source,
     dependencies: gpr_engine_deps,
-    cpp_args: gpr_optim_args,
+    cpp_args: gpridge_args,
     build_rpath: env_libdir,
     install_rpath: gpr_wheel_libs ? gpr_wheel_rpath : env_libdir,
-    link_with: [libgpr_optim] + gpr_optim_link_with,
+    link_with: [libgpridge] + gpridge_link_with,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     gnu_symbol_visibility: 'hidden',
@@ -2731,7 +2731,7 @@ if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         find_program('python3'),
         args: [
             meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
-            libgpr_optim,
+            libgpridge,
         ],
     )
 endif
@@ -2754,12 +2754,12 @@ if get_option('use_capnp')
         'managers/io/TomlConfigLoader.cpp',
         'managers/io/UnifiedConfigMessage.cpp',
         dependencies: [
-            gpr_optim_deps,
+            gpridge_deps,
             capnp_rpc_dep,
-            gpr_optim_dep,
+            gpridge_dep,
             tomlplusplus_dep,
         ],
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         link_with: param_capnp,
         link_language: 'cpp',
         install: get_option('do_install'),
@@ -2959,10 +2959,10 @@ if build_drivers
         endif
         ira_enabled = true
         # Campaign libira.so DT_NEEDs libopenblas.so.0. That maps
-        # cblas_sgemm_batch into gprn after libgpr_optim static-includes
+        # cblas_sgemm_batch into gprn after libgpridge static-includes
         # the archive, and torch AOTI SIGSEGVs at 0x160. Copy into the
         # build dir and drop that NEEDED; dgemm_ resolves from the
-        # static-included archive in libgpr_optim (cblas_* stay hidden).
+        # static-included archive in libgpridge (cblas_* stay hidden).
         if ira_needs_blas_isolation
             if not is_disabler(ira_native_library)
                 if not ira_native_library.full_path().endswith('.so')
@@ -3044,7 +3044,7 @@ if build_drivers
     # WITH_IRA the helper returns available=false and gprn skips
     # endpoint assignment with a warning. The sources compile directly
     # into each consumer (no intermediate static library: readcon's
-    # cargo-built archive in gpr_optim_deps breaks meson's thin-archive
+    # cargo-built archive in gpridge_deps breaks meson's thin-archive
     # ar invocation for static_library targets).
     ira_align_sources = files(
         'gpr/auxiliary/ChainRealign.cpp',
@@ -3076,9 +3076,9 @@ if build_drivers
     gprd = executable(
         'gprd',
         'main.cpp',
-        dependencies: [gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        dependencies: [gpridge_deps, gpridge_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         link_language: 'cpp',
         link_depends: openblas_uma_link_depends,
         build_rpath: env_libdir,
@@ -3106,9 +3106,9 @@ if build_drivers
     gprn = executable(
         'gprn',
         ['main_neb.cpp'] + ira_align_sources,
-        dependencies: [gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        dependencies: [gpridge_deps, gpridge_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
-        cpp_args: gpr_optim_args + ira_align_args,
+        cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
         link_depends: openblas_uma_link_depends,
@@ -3118,22 +3118,22 @@ if build_drivers
     )
 endif
 
-# C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpr_optim)
-# with #include <gpr/capi/gpr_optim_c.h>. scripts/gpr_optim_pc.py writes
+# C and Fortran consumers: cc app.c $(pkg-config --cflags --libs gpridge)
+# with #include <gpr/capi/gpridge_c.h>. scripts/gpridge_pc.py writes
 # the directories relative to the installed file, which keeps them right
 # under pkg-config --define-prefix on a lib/<triplet> libdir as well.
-# scripts/gpr_optim_cmake.py writes the matching CMake package config
-# under libdir/cmake/gpr_optim, also relative to the installed file, so
-# find_package(gpr_optim) follows a staged or relocated prefix.
-gpr_optim_pc = disabler()
-gpr_optim_cmake = disabler()
+# scripts/gpridge_cmake.py writes the matching CMake package config
+# under libdir/cmake/gpridge, also relative to the installed file, so
+# find_package(gpridge) follows a staged or relocated prefix.
+gpridge_pc = disabler()
+gpridge_cmake = disabler()
 if get_option('do_install')
-    gpr_optim_pc = custom_target(
-        'gpr_optim-pc',
-        output: 'gpr_optim.pc',
+    gpridge_pc = custom_target(
+        'gpridge-pc',
+        output: 'gpridge.pc',
         command: [
             find_program('python3'),
-            files('scripts/gpr_optim_pc.py'),
+            files('scripts/gpridge_pc.py'),
             '--prefix',
             get_option('prefix'),
             '--libdir',
@@ -3172,12 +3172,12 @@ if get_option('do_install')
         install_dir: get_option('libdir') / 'pkgconfig',
         build_by_default: true,
     )
-    gpr_optim_cmake = custom_target(
-        'gpr_optim-cmake',
-        output: ['gpr_optimConfig.cmake', 'gpr_optimConfigVersion.cmake'],
+    gpridge_cmake = custom_target(
+        'gpridge-cmake',
+        output: ['gpridgeConfig.cmake', 'gpridgeConfigVersion.cmake'],
         command: [
             find_program('python3'),
-            files('scripts/gpr_optim_cmake.py'),
+            files('scripts/gpridge_cmake.py'),
             '--prefix',
             get_option('prefix'),
             '--libdir',
@@ -3201,7 +3201,7 @@ if get_option('do_install')
             '@OUTPUT1@',
         ],
         install: true,
-        install_dir: get_option('libdir') / 'cmake' / 'gpr_optim',
+        install_dir: get_option('libdir') / 'cmake' / 'gpridge',
         build_by_default: true,
     )
 endif
@@ -3378,9 +3378,9 @@ if get_option('with_tests')
     gprd_cli_test = executable(
         'test_gprd_cli',
         files('tests/gpr/GprdCliTest.cpp'),
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
-        cpp_args: gpr_optim_args,
+        cpp_args: gpridge_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
     )
@@ -3413,9 +3413,9 @@ if get_option('with_tests')
             executable(
                 'test_lammps_oracle',
                 files('tests/gpr/potentials/LammpsOracleTest.cpp'),
-                dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+                dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps,
                 link_with: gprd_link_with,
-                cpp_args: gpr_optim_args + [
+                cpp_args: gpridge_args + [
                     '-DMESON_SOURCE_ROOT="' + meson.project_source_root() + '"',
                 ],
                 override_options: ['cpp_std=c++20'],
@@ -3441,10 +3441,10 @@ if get_option('with_tests')
         executable(
             'engine_parity',
             files('tests/gpr/potentials/EngineParityTool.cpp'),
-            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+            dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps,
             link_with: gprd_link_with,
             include_directories: include_directories('tests/gpr/potentials'),
-            cpp_args: gpr_optim_args,
+            cpp_args: gpridge_args,
             override_options: ['cpp_std=c++20'],
             link_language: 'cpp',
             link_depends: openblas_uma_link_depends,
@@ -3458,7 +3458,7 @@ if get_option('with_tests')
             meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
             gprn,
             gprd,
-            libgpr_optim,
+            libgpridge,
         ]
         if not is_disabler(ira_generated_library)
             _hidden_cblas_args += [ira_generated_library]
@@ -3475,9 +3475,9 @@ if get_option('with_tests')
     gprn_cli_test = executable(
         'test_gprn_cli',
         [files('tests/gpr/GprnCliTest.cpp')] + ira_align_sources,
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
-        cpp_args: gpr_optim_args + ira_align_args,
+        cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
         build_rpath: gprn_rpath,
@@ -3491,7 +3491,7 @@ if get_option('with_tests')
     # -Duse_rgmin=disabled is a configure error, so that solver is in every
     # build that configures.
     gprn_cli_exclude = []
-    if not gpr_optim_args.contains('-DUSE_ANNEAL')
+    if not gpridge_args.contains('-DUSE_ANNEAL')
         gprn_cli_exclude += ['GprnCliTest.AnnealStageIsCompiledByDefault']
     endif
     gprn_cli_args = []
@@ -3514,7 +3514,7 @@ if get_option('with_tests')
         executable(
             'test_gprn_lennard_jones',
             files('tests/gpr/GprnLennardJonesTest.cpp'),
-            cpp_args: gpr_optim_args,
+            cpp_args: gpridge_args,
             dependencies: [test_deps],
             override_options: ['cpp_std=c++20'],
             link_language: 'cpp',
@@ -3594,8 +3594,8 @@ if get_option('with_tests')
             'capi_shutdown_probe',
             'tests/gpr/CapiShutdownProbe.cpp',
             install: false,
-            dependencies: [gpr_optim_dep],
-            link_with: [libgpr_optim],
+            dependencies: [gpridge_dep],
+            link_with: [libgpridge],
         )
         test(
             'test_capi_shutdown',
@@ -3636,7 +3636,7 @@ if get_option('with_tests')
                     meson.project_build_root(),
                 ],
                 env: doc_env,
-                depends: [gprn, gprd, libgpr_optim],
+                depends: [gprn, gprd, libgpridge],
                 suite: 'docs',
                 timeout: 900,
             )
@@ -3669,7 +3669,7 @@ if get_option('with_tests')
                     meson.project_build_root(),
                 ],
                 env: test_env,
-                depends: [gprn, gprd, libgpr_optim, gpr_py_core],
+                depends: [gprn, gprd, libgpridge, gpr_py_core],
                 suite: 'docs',
                 timeout: 300,
             )
@@ -3694,7 +3694,7 @@ if get_option('with_tests')
                     meson.project_build_root(),
                 ],
                 env: test_env,
-                depends: [gprn, gprd, libgpr_optim],
+                depends: [gprn, gprd, libgpridge],
                 suite: 'docs',
                 timeout: 300,
             )
@@ -3758,18 +3758,18 @@ if get_option('with_tests')
 endif
 
 # Backward-compat aliases for eOn subproject consumption
-libgprd_dep = gpr_optim_dep
-gprd_deps = gpr_optim_deps
+libgprd_dep = gpridge_dep
+gprd_deps = gpridge_deps
 
 if get_option('do_install')
-    # Public API: flat namespace via #include <gpr_optim/AtomicDimer.h>
-    install_subdir('include/gpr_optim', install_dir: get_option('includedir'))
+    # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
+    install_subdir('include/gpridge', install_dir: get_option('includedir'))
 
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
     # relative includes (../gpr/AtomicDimer.h) from forwarding headers resolve.
-    # Every header reachable from include/gpr_optim/*.h, so an installed
-    # <gpr_optim/X.h> resolves against the install tree. Regenerate with
+    # Every header reachable from include/gpridge/*.h, so an installed
+    # <gpridge/X.h> resolves against the install tree. Regenerate with
     # scripts/check_install_closure.py, which the test suite also runs as a
     # gate -- the previous hand-maintained list was missing twenty headers.
     _impl_headers = {
@@ -3870,8 +3870,8 @@ if get_option('do_install')
             'StationaryKernel.h',
         ],
         'gpr/capi': [
-            'gpr_optim.hpp',
-            'gpr_optim_c.h',
+            'gpridge.hpp',
+            'gpridge_c.h',
         ],
         'gpr/covariance_functions': [
             'AdditivePairKernel.h',

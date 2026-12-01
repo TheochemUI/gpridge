@@ -64,7 +64,7 @@ end module periodic_case_iface
 
 program periodic_band_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use periodic_case_iface
   use periodic_oracle, only: morse_oracle
   implicit none

@@ -6,7 +6,7 @@ GP surface API
 ==============
 #+end_export
 
-The surface API belongs to =gpr_optim.gp.GaussianProcess=. A model must be
+The surface API belongs to =gpridge.gp.GaussianProcess=. A model must be
 fitted before prediction, inspection of fitted parameters, or adapter
 creation. Position arguments accept an ASE =Atoms= object or an array with
 shape =(N, 3)=. A flat array with =3N= values is also accepted and reshaped
@@ -91,7 +91,7 @@ periodic axes, and fixed periodic cell must still match the model's template.
 force-variance channel. The proposed generic interface is recorded in
 =docs/design/usability-audit-gp-surface.md=.
 
-The C++ header is =gpr_optim/GprMeanPotential.h=. Construct
+The C++ header is =gpridge/GprMeanPotential.h=. Construct
 =pot::GprMeanPotential= from a trained =GaussianProcessRegression&= and pass
 it wherever an =rgpot::PotentialBase&= is accepted. Its
 =hessianVectorImpl= supplies rgpot's analytic Hessian-action concept from the

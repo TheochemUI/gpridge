@@ -15,12 +15,12 @@ does not change.
 * Status
 
 The TP is a model for library users. Neither =gprd=, =gprn= nor
-=gpr_optim.GaussianProcess= can select it, and no TOML key names it. It is
+=gpridge.GaussianProcess= can select it, and no TOML key names it. It is
 reachable in these places:
 
-- the Python class =gpr_optim.StudentTProcessRegression=,
+- the Python class =gpridge.StudentTProcessRegression=,
 - the C++ class =gpr::StudentTProcessRegression=
-  (=include/gpr_optim/StudentTProcessRegression.h=),
+  (=include/gpridge/StudentTProcessRegression.h=),
 - the model type =GPR_MODEL_TP= of the C API (=gpr_model_create=), the
   Fortran =GPModel= wrapper, and the Julia and R bindings.
 
@@ -81,7 +81,7 @@ change instead.
 
 #+begin_src python
 import numpy as np
-from gpr_optim import (AtomsConfiguration, GaussianProcessRegression, Observation,
+from gpridge import (AtomsConfiguration, GaussianProcessRegression, Observation,
                        StudentTProcessRegression, default_gpr_parameters,
                        initialize_atoms_config)
 
@@ -231,7 +231,7 @@ prefactor is not positive.
 #include <stdio.h>
 #include <stdlib.h>
 
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 
 enum { N_OBS = 10, N_COORDS = 6 };
 
@@ -301,7 +301,7 @@ GP error 0.207 meV, TP error 0.051 meV, TP prefactor <p>
 with =GPR_ERR_INVALID_ARG= on a GP handle and with =GPR_ERR_NOT_TRAINED=
 before =gpr_model_train=. Variances from =gpr_model_predict_variance= and
 =gpr_model_predict_full= include it. Compile with the include directory
-=gpr/capi= and link =libgpr_optim=.
+=gpr/capi= and link =libgpridge=.
 
 * Where to read more
 

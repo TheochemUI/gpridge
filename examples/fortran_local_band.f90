@@ -1,8 +1,8 @@
 ! SPDX-License-Identifier: MIT
 ! A local band on a one-atom bowl through the Fortran module.
 !
-!   gfortran fortran/gpr_optim.f90 fortran_local_band.f90 \
-!       $(pkg-config --libs gpr_optim) -lstdc++
+!   gfortran fortran/gpridge.f90 fortran_local_band.f90 \
+!       $(pkg-config --libs gpridge) -lstdc++
 
 module bowl_oracle
   use, intrinsic :: iso_c_binding
@@ -25,7 +25,7 @@ end module bowl_oracle
 
 program fortran_local_band
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use bowl_oracle, only: oracle
   implicit none
 
@@ -42,7 +42,7 @@ program fortran_local_band
     write (0, '(a)') trim(message)
     error stop 1
   end if
-  print '(3a)', 'gpr_optim ', gpr_version_string(), ', local band'
+  print '(3a)', 'gpridge ', gpr_version_string(), ', local band'
 
   reactant = [0.4d0, 0.0d0, 0.0d0]
   product = [-0.2d0, 0.0d0, 0.0d0]

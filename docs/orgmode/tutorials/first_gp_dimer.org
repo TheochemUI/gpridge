@@ -14,7 +14,7 @@ model download or a GPU.
 
 * What you need
 
-- The Python bindings of =gpr_optim= and ASE 3.23 or newer. Build or install
+- The Python bindings of =gpridge= and ASE 3.23 or newer. Build or install
   them as described in [[file:../getting-started/installation.org][Installation]].
 - The =readcon= Python package for the trajectory step. It is the only
   optional piece, and that step is skipped when it is missing.
@@ -22,10 +22,10 @@ model download or a GPU.
 Check the build:
 
 #+begin_src bash :expect "Muller-Brown GP-dimer"
-python -m gpr_optim.wheel_smoke
+python -m gpridge.wheel_smoke
 #+end_src
 
-The command prints one line that starts with =gpr_optim= and the library
+The command prints one line that starts with =gpridge= and the library
 version. If it fails with an =ImportError=, the extension module has not been
 built for this Python; see Installation.
 
@@ -80,8 +80,8 @@ expects forces in eV/Å and energies in eV. The start geometry has the atoms
 * Step 2: run the search
 
 #+begin_src python
-from gpr_optim import GaussianProcess
-from gpr_optim.dimer import GPDimer
+from gpridge import GaussianProcess
+from gpridge.dimer import GPDimer
 
 gp = GaussianProcess(uncertainty="map")
 dimer = GPDimer(atoms, oracle=oracle, gp=gp, verbose=False)
@@ -212,7 +212,7 @@ until =interpolate= fills them. The band below runs from the starting hollow
 to the next one along \(x\), through seven images in total.
 
 #+begin_src python
-from gpr_optim.neb import GPNEB
+from gpridge.neb import GPNEB
 
 product = slab.copy()
 product.positions[-1, 0] += spacing
@@ -339,7 +339,7 @@ engines (for example LAMMPS or a Python callback) as oracles.
 
 - [[file:../howto/python_usage.org][Python usage]]: recipes for the drivers, observers and warm starts.
 - [[file:../howto/gp_settings.org][Tune the Gaussian-process surrogate]]: the options of =GaussianProcess=.
-- [[file:ase_functional_dimer.org][Python API: the functional dimer interface]]: the same search through =gpr_optim.run_dimer=.
+- [[file:ase_functional_dimer.org][Python API: the functional dimer interface]]: the same search through =gpridge.run_dimer=.
 - [[file:pt111_morse.org][A periodic Pt(111) Morse band]]: a band on a periodic slab, run through =GPLocalBand=.
 - [[file:../reference/bindings/python.org][Python bindings]]: the full public surface, error classes and termination reasons.
 - [[file:../explanation/surrogate_loop.org][The surrogate loop and derivative observations]] and

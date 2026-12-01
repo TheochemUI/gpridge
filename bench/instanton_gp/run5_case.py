@@ -29,14 +29,14 @@ from scipy.optimize import minimize, minimize_scalar
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 
-from gpr_optim.instanton.gate import Gate  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
-from gpr_optim.instanton.manifold_ef import ManifoldEnergyForce, _joint_unit  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
-from gpr_optim.instanton.spectral.cc_galerkin import dealias_M, newton_cc  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
+from gpridge.instanton.gate import Gate  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2  # noqa: E402
+from gpridge.instanton.manifold_ef import ManifoldEnergyForce, _joint_unit  # noqa: E402
+from gpridge.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import dealias_M, newton_cc  # noqa: E402
+from gpridge.instanton.spectral.spectral import (  # noqa: E402
     CallCounter,
     _unique_fold,
     fluctuation_samples,
@@ -1333,14 +1333,14 @@ def _self_test():
 
 
 def nodes_of(coeff, beta, quad_m):
-    from gpr_optim.instanton.spectral.cc_galerkin import cc_grid, cosine_at
+    from gpridge.instanton.spectral.cc_galerkin import cc_grid, cosine_at
 
     theta, _, _ = cc_grid(quad_m, beta)
     return cosine_at(coeff, theta)
 
 
 def projected_residual(coeff, beta, masses, raw, quad_m):
-    from gpr_optim.instanton.outer import _true_pes, projected_residual as _proj
+    from gpridge.instanton.outer import _true_pes, projected_residual as _proj
 
     return _proj(coeff, beta, masses, _true_pes(raw), quad_m)
 

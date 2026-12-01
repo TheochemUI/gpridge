@@ -69,7 +69,7 @@ resolution follows =analyzeMeasuredCurvature=. Both functions are in
 =gpr/optimization/MeasuredCurvatureSpectrum.h=.
 
 The finite-dimensional Lean statements are in
-=proofs/lean/GprOptim/KrylovIndex.lean=. They prove unchanged measured columns,
+=proofs/lean/GPRidge/KrylovIndex.lean=. They prove unchanged measured columns,
 preserved symmetry, arbitrary complementary curvature, and the two acquisition
 guard implications. Their assumptions appear in each theorem statement.
 
@@ -89,7 +89,7 @@ run the checks from the repository root:
 #+begin_src sh :eval no :why needs SymPy, Sollya and a pinned Lean toolchain; the script has its own pytest check
 python scripts/check_dimer_plane_covariance.py
 cd proofs/lean
-lake build GprOptim
+lake build GPRidge
 lake env lean Audit.lean
 #+end_src
 

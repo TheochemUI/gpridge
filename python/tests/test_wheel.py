@@ -5,7 +5,7 @@
 """The installed package carries working native code.
 
 The wheel workflow runs this file first. Checks that need the
-gpr_optim distribution skip when it is not installed. An installed
+gpridge distribution skip when it is not installed. An installed
 wheel without _core, without the libraries _core needs, or without the
 engine library fails instead of passing through ``importorskip``.
 """
@@ -23,12 +23,12 @@ import numpy as np
 
 import pytest
 
-import gpr_optim
-import gpr_optim._core as core
-from gpr_optim import engine as engine_module
+import gpridge
+import gpridge._core as core
+from gpridge import engine as engine_module
 
 
-def _installed_gpr_optim():
+def _installed_gpridge():
     try:
         importlib.metadata.version("gpridge")
     except importlib.metadata.PackageNotFoundError:
@@ -36,37 +36,37 @@ def _installed_gpr_optim():
     return True
 
 
-def _require_installed_gpr_optim():
-    if not _installed_gpr_optim():
-        pytest.skip("gpr_optim is not installed")
+def _require_installed_gpridge():
+    if not _installed_gpridge():
+        pytest.skip("gpridge is not installed")
 
 
 @pytest.mark.installed_distribution
 def test_instanton_imports_from_the_installed_package(tmp_path):
-    _require_installed_gpr_optim()
+    _require_installed_gpridge()
     script = """
 from importlib import import_module
 
 modules = (
-    'gpr_optim.instanton',
-    'gpr_optim.instanton.action_opt',
-    'gpr_optim.instanton.cbe',
-    'gpr_optim.instanton.circle_hess',
-    'gpr_optim.instanton.cokriging',
-    'gpr_optim.instanton.fdstep',
-    'gpr_optim.instanton.gate',
-    'gpr_optim.instanton.gfn2',
-    'gpr_optim.instanton.manifold_ef',
-    'gpr_optim.instanton.outer',
-    'gpr_optim.instanton.solve',
-    'gpr_optim.instanton.bead',
-    'gpr_optim.instanton.bead.banded',
-    'gpr_optim.instanton.bead.continuation',
-    'gpr_optim.instanton.bead.ring',
-    'gpr_optim.instanton.spectral',
-    'gpr_optim.instanton.spectral.cc_galerkin',
-    'gpr_optim.instanton.spectral.hill',
-    'gpr_optim.instanton.spectral.spectral',
+    'gpridge.instanton',
+    'gpridge.instanton.action_opt',
+    'gpridge.instanton.cbe',
+    'gpridge.instanton.circle_hess',
+    'gpridge.instanton.cokriging',
+    'gpridge.instanton.fdstep',
+    'gpridge.instanton.gate',
+    'gpridge.instanton.gfn2',
+    'gpridge.instanton.manifold_ef',
+    'gpridge.instanton.outer',
+    'gpridge.instanton.solve',
+    'gpridge.instanton.bead',
+    'gpridge.instanton.bead.banded',
+    'gpridge.instanton.bead.continuation',
+    'gpridge.instanton.bead.ring',
+    'gpridge.instanton.spectral',
+    'gpridge.instanton.spectral.cc_galerkin',
+    'gpridge.instanton.spectral.hill',
+    'gpridge.instanton.spectral.spectral',
 )
 for name in modules:
     assert import_module(name).__name__ == name
@@ -82,15 +82,15 @@ for name in modules:
 
 
 def test_core_imports_and_versions_agree():
-    _require_installed_gpr_optim()
-    assert gpr_optim._core_import_error is None
-    assert gpr_optim.__version__ == core.__version__
-    assert gpr_optim.__version__ == importlib.metadata.version("gpridge")
+    _require_installed_gpridge()
+    assert gpridge._core_import_error is None
+    assert gpridge.__version__ == core.__version__
+    assert gpridge.__version__ == importlib.metadata.version("gpridge")
 
 
 def test_engine_library_loads():
     path = engine_module._default_library_path()
-    if not os.environ.get("GPR_ENGINE_LIBRARY") and _installed_gpr_optim():
+    if not os.environ.get("GPR_ENGINE_LIBRARY") and _installed_gpridge():
         # An installed wheel resolves the copy inside the package.
         assert os.path.dirname(path) == engine_module._PACKAGE_DIR
     ctypes.CDLL(path)
@@ -128,8 +128,8 @@ def _cu2(bond):
 def test_dimer_runs_from_the_installed_package():
     from ase.calculators.emt import EMT
 
-    gp = gpr_optim.GaussianProcess(uncertainty="map")
-    dimer = gpr_optim.GPDimer(_cu2(2.4), oracle=EMT(), gp=gp, verbose=False)
+    gp = gpridge.GaussianProcess(uncertainty="map")
+    dimer = gpridge.GPDimer(_cu2(2.4), oracle=EMT(), gp=gp, verbose=False)
     dimer.run(fmax=0.05, steps=5)
     assert dimer.oracle_calls > 0
     assert dimer.nsteps == gp.n_observations > 0
@@ -139,8 +139,8 @@ def test_dimer_runs_from_the_installed_package():
 def test_neb_runs_from_the_installed_package():
     from ase.calculators.emt import EMT
 
-    gp = gpr_optim.GaussianProcess(uncertainty="map")
-    neb = gpr_optim.GPNEB.from_endpoints(
+    gp = gpridge.GaussianProcess(uncertainty="map")
+    neb = gpridge.GPNEB.from_endpoints(
         _cu2(2.4),
         _cu2(2.8),
         3,

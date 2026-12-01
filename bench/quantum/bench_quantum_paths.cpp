@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include <gpr_optim/QuantumGaussianSegments.h>
-#include <gpr_optim/QuantumGaussianTwistedRestriction.h>
-#include <gpr_optim/QuantumPotentialPath.h>
+#include <gpridge/QuantumGaussianSegments.h>
+#include <gpridge/QuantumGaussianTwistedRestriction.h>
+#include <gpridge/QuantumPotentialPath.h>
 #include <mpi.h>
 
 #include <algorithm>

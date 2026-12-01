@@ -834,7 +834,7 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(
         Option("--version").help("print version information").handler([&]() {
-            std::cout << colorizer.heading("gprd") << " (gpr_optim)\n";
+            std::cout << colorizer.heading("gprd") << " (gpridge)\n";
             std::exit(0);
         }));
 

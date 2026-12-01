@@ -1,6 +1,6 @@
 #' Gaussian process saddle searches
 #'
-#' Calls the installed `libgpr_optim` C library. The solvers stay in that
+#' Calls the installed `libgpridge` C library. The solvers stay in that
 #' library. The exported wrappers cover C ABI 1.26. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
@@ -8,7 +8,7 @@
 #'
 #' The shared library and `librgpot` have to be visible to the dynamic
 #' loader. Put the directory reported by
-#' `pkg-config --define-prefix --variable=libdir gpr_optim` on
+#' `pkg-config --define-prefix --variable=libdir gpridge` on
 #' `LD_LIBRARY_PATH` before loading this package. `configure` finds the
 #' headers and the library through pkg-config (`PKG_CONFIG_PATH`).
 #'
@@ -114,7 +114,7 @@ NULL
 
 #' Library version
 #'
-#' @return The `libgpr_optim` version string.
+#' @return The `libgpridge` version string.
 #' @export
 #' @examples
 #' gpr_version()
@@ -131,7 +131,7 @@ abi_check <- function() .Call("gpridge_abi_check", PACKAGE = "gpridge")
 
 #' Last C error message
 #'
-#' The thread-local text left by the last failing `libgpr_optim` call.
+#' The thread-local text left by the last failing `libgpridge` call.
 #' A failed call raises `gpridge_error` with this text; the function is
 #' also available on its own.
 #'
@@ -1018,7 +1018,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
         PACKAGE = "gpridge")
 }
 
-#' Enum constants of the gpr_optim C API
+#' Enum constants of the gpridge C API
 #'
 #' @return A named list of the C enum constants.
 #' @export
@@ -1191,7 +1191,7 @@ last_error_copy <- function(capacity = 256L) {
 
 #' Last C status code
 #'
-#' @return The integer status from the last `libgpr_optim` call.
+#' @return The integer status from the last `libgpridge` call.
 #' @export
 last_status <- function() .Call("gpridge_last_status", PACKAGE = "gpridge")
 

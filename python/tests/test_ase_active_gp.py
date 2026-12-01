@@ -26,7 +26,7 @@ from ase import Atoms  # noqa: E402
 from ase.calculators.emt import EMT  # noqa: E402
 from ase.optimize import BFGS  # noqa: E402
 
-from gpr_optim.ase_active_gp import ActiveGPCalculator  # noqa: E402
+from gpridge.ase_active_gp import ActiveGPCalculator  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("GPR_ENGINE_LIBRARY"),

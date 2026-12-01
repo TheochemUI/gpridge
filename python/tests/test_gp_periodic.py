@@ -5,7 +5,7 @@ import pytest
 from ase import Atoms
 from ase.calculators.lj import LennardJones
 
-from gpr_optim.gp import GaussianProcess
+from gpridge.gp import GaussianProcess
 
 
 def geometry(distance=1.3):

@@ -4,7 +4,7 @@
 
 """Tests for StudentTProcessRegression Python bindings."""
 
-import gpr_optim
+import gpridge
 import numpy as np
 import pytest
 
@@ -29,22 +29,22 @@ def _make_lj_problem():
         G[i, 3] = dE_dr_over_r * dx
         G[i, 4] = dE_dr_over_r * dy
 
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     obs.R = R
     obs.E = E
     obs.G = G
 
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = R[:1].copy()
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.arange(2, dtype=np.uint32).reshape(1, 2)
     cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
     cfg.atomic_masses = np.array([39.948, 39.948])
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.zeros(2, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["report_level"] = 0
 
     return cfg, obs, params
@@ -52,8 +52,8 @@ def _make_lj_problem():
 
 def _predict(model):
     q = np.array([[0.0, 0.0, 0.0, 1.07, 0.03, 0.0]], dtype=np.float64)
-    mean_obs = gpr_optim.Observation()
-    var_obs = gpr_optim.Observation()
+    mean_obs = gpridge.Observation()
+    var_obs = gpridge.Observation()
     for target in (mean_obs, var_obs):
         target.R = q.copy()
         target.E = np.zeros((1, 1), dtype=np.float64)
@@ -70,19 +70,19 @@ def _predict(model):
 
 class TestStudentTProcess:
     def test_construction(self):
-        tp = gpr_optim.StudentTProcessRegression()
+        tp = gpridge.StudentTProcessRegression()
         assert tp.get_hyperprior_a() == pytest.approx(1e-20)
         assert tp.get_hyperprior_b() == pytest.approx(1e-20)
 
     def test_hyperprior_params(self):
-        tp = gpr_optim.StudentTProcessRegression()
+        tp = gpridge.StudentTProcessRegression()
         tp.set_hyperprior_parameters(1.5, 2.5)
         assert tp.get_hyperprior_a() == pytest.approx(1.5)
         assert tp.get_hyperprior_b() == pytest.approx(2.5)
 
     def test_inherits_gp_methods(self):
         """TP should have all GP methods via inheritance."""
-        tp = gpr_optim.StudentTProcessRegression()
+        tp = gpridge.StudentTProcessRegression()
         assert hasattr(tp, "initialize")
         assert hasattr(tp, "optimize")
         assert hasattr(tp, "calculate_potential")
@@ -90,13 +90,13 @@ class TestStudentTProcess:
         assert hasattr(tp, "get_num_potential_calls")
 
     def test_prefactor_default(self):
-        tp = gpr_optim.StudentTProcessRegression()
+        tp = gpridge.StudentTProcessRegression()
         assert tp.get_tp_prefactor() == pytest.approx(1.0)
 
     def test_reinit_preserves_subtype_hyperpriors_state_and_predictions(self):
         cfg, obs, params = _make_lj_problem()
 
-        tp = gpr_optim.StudentTProcessRegression()
+        tp = gpridge.StudentTProcessRegression()
         tp.set_hyperprior_parameters(3.5, 2.5)
         tp.initialize(params, cfg)
         tp.set_hyperparameters(obs, cfg)
@@ -112,7 +112,7 @@ class TestStudentTProcess:
         params_reinit["max_iter"] = 25
         tp.initialize(params_reinit, cfg)
 
-        assert type(tp) is gpr_optim.StudentTProcessRegression
+        assert type(tp) is gpridge.StudentTProcessRegression
         assert tp.get_hyperprior_a() == pytest.approx(3.5)
         assert tp.get_hyperprior_b() == pytest.approx(2.5)
         assert tp.get_jitter() == pytest.approx(8.0e-4)
@@ -128,14 +128,14 @@ class TestStudentTProcess:
     def test_reinit_restores_hyperpriors_and_marginal_likelihood_effect(self):
         cfg, obs, params = _make_lj_problem()
 
-        flat = gpr_optim.StudentTProcessRegression()
+        flat = gpridge.StudentTProcessRegression()
         flat.set_hyperprior_parameters(1e-20, 1e-20)
         flat.initialize(params, cfg)
         flat.set_hyperparameters(obs, cfg)
         flat.optimize(obs)
         flat_preds = _predict(flat)
 
-        fresh = gpr_optim.StudentTProcessRegression()
+        fresh = gpridge.StudentTProcessRegression()
         fresh.set_hyperprior_parameters(1e-20, 1e-20)
         fresh.initialize(params, cfg)
         fresh.set_hyperparameters(obs, cfg)
@@ -149,7 +149,7 @@ class TestStudentTProcess:
         assert fresh.get_tp_prefactor() != flat.get_tp_prefactor()
         assert fresh_preds[2][0, 0] != flat_preds[2][0, 0]
 
-        reused = gpr_optim.StudentTProcessRegression()
+        reused = gpridge.StudentTProcessRegression()
         reused.set_hyperprior_parameters(3.5, 2.5)
         reused.initialize(params, cfg)
         reused.set_hyperparameters(obs, cfg)
@@ -165,7 +165,7 @@ class TestStudentTProcess:
         reused.set_hyperparameters(obs, cfg)
         reused.optimize(obs)
 
-        assert type(reused) is gpr_optim.StudentTProcessRegression
+        assert type(reused) is gpridge.StudentTProcessRegression
         assert reused.get_hyperprior_a() == pytest.approx(3.5)
         assert reused.get_hyperprior_b() == pytest.approx(2.5)
         assert reused.get_tp_prefactor() == fresh.get_tp_prefactor()

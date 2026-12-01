@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 
 static int failures = 0;
 

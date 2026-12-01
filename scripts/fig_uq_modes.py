@@ -4,7 +4,7 @@
 # See LICENSE for details.
 """
 Generate figures for the JCIM paper comparing uncertainty-quantification
-(UQ) modes in gpr_optim on PET-MAD d016:
+(UQ) modes in gpridge on PET-MAD d016:
 
   - MAP (point estimate, no posterior over hyperparameters)
   - LAPLACE-SLICE (CCD-INLA mixture; full Bayesian baseline)
@@ -198,7 +198,7 @@ def main() -> None:
         help=(
             "Directory to write paper-ready PDF figures. Default is the "
             "in-tree bench_data/inla_delta/figures/; the JCIM build copies "
-            "from there into TeX/gpr_optim_jcim/src/figures/ at paper-build "
+            "from there into TeX/gpridge_jcim/src/figures/ at paper-build "
             "time."
         ),
     )

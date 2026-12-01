@@ -1,5 +1,5 @@
 [workspace]
-name = "gpr_optim"
+name = "gpridge"
 # [[[cog
 # from project_version import project_version
 # cog.outl(f'version = "{project_version()}"')
@@ -146,7 +146,7 @@ description = "Export orgmode docs to RST"
 description = "Doxygen XML -> doxyrest RST"
 cwd = "docs/source"
 depends-on = ["patch-doxyrest"]
-cmd = "rm -rf xml api && doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
+cmd = "rm -rf xml api && doxygen Doxyfile_gpridge.cfg && doxyrest -c doxyrest-config.lua"
 
 [feature.docs.tasks.sphinxbld]
 description = "Sphinx HTML; nitpicky, and any warning fails the build"
@@ -162,7 +162,7 @@ description = "Regenerate the TOML key reference from TomlConfigLoader.cpp"
 cmd = "python scripts/gen_config_reference.py --write"
 
 [feature.docs.tasks.gen-fortran-reference]
-description = "Regenerate the Fortran API page from fortran/gpr_optim.f90"
+description = "Regenerate the Fortran API page from fortran/gpridge.f90"
 cmd = "python scripts/gen_fortran_reference.py --write"
 
 [feature.docs.tasks.gen-reference]
@@ -281,9 +281,9 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpridge --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
-# Needs a meson build tree with gprn, gprd and libgpr_optim in ./builddir
+# Needs a meson build tree with gprn, gprd and libgpridge in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.
 docs-examples = { cmd = "python scripts/run_doc_examples.py --strict", depends-on = ["build"] }
 docs-tests = { cmd = "bash scripts/ci_docs_tests.sh", depends-on = ["build"] }
@@ -365,12 +365,12 @@ ocaml = ">=5.2"
 opam-setup = { cmd = "opam repo set-url default https://opam.ocaml.org 2>/dev/null; opam update -y" }
 opam-switch = { cmd = "opam switch create gpr_proofs ocaml-base-compiler.5.2.1 -y 2>/dev/null || true", depends-on = ["opam-setup"] }
 opam-deps = { cmd = "eval $(opam env --switch=gpr_proofs) && opam install coq.8.19.2 coq-coquelicot.3.4.2 -y", depends-on = ["opam-switch"] }
-coq-kernel = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprKernel.v", depends-on = ["opam-deps"] }
-coq-deriv = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDerivative.v", depends-on = ["coq-kernel"] }
-coq-posterior = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprPosterior.v", depends-on = ["coq-kernel"] }
-coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprApproximation.v", depends-on = ["coq-kernel", "coq-posterior"] }
-coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
-coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
+coq-kernel = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprKernel.v", depends-on = ["opam-deps"] }
+coq-deriv = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprDerivative.v", depends-on = ["coq-kernel"] }
+coq-posterior = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprPosterior.v", depends-on = ["coq-kernel"] }
+coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprApproximation.v", depends-on = ["coq-kernel", "coq-posterior"] }
+coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
+coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GPRidge proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
 coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
 
 # Lean 4 / lake. Mirror of the install-mpip pattern: bash script
@@ -388,7 +388,7 @@ platforms = ["linux-build"]
 scripts = ["scripts/activate_bindgen.sh"]
 
 [feature.scalapack.tasks.build-slate-prefix]
-# Tagged SLATE release into ~/.cache/gpr_optim/slate/prefix-<tag>.
+# Tagged SLATE release into ~/.cache/gpridge/slate/prefix-<tag>.
 cmd = "python scripts/build_slate_prefix.py"
 
 [feature.scalapack.tasks.build-slate]
@@ -406,7 +406,7 @@ cmd = '''bash -c '
   # rustflags source exists. The conda compiler wrapper owns linker selection.
   export CARGO_ENCODED_RUSTFLAGS=
   python scripts/write_torch_native_file.py --require-metatomic .slate-native.ini
-  SLATE_ROOT=$(ls -d "$HOME"/.cache/gpr_optim/slate/prefix-v* | head -1)
+  SLATE_ROOT=$(ls -d "$HOME"/.cache/gpridge/slate/prefix-v* | head -1)
   TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
   export CMAKE_PREFIX_PATH="$SLATE_ROOT:$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
   MESON_SETUP_ARGS=()
@@ -496,13 +496,13 @@ python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
 make = ">=4.4,<5"
 libunwind = ">=1.8,<2"
-# ASE is needed by the gpr_optim.{neb,dimer} Python drivers for the
+# ASE is needed by the gpridge.{neb,dimer} Python drivers for the
 # Atoms-level read/write/copy that the GPNEB / GPDimer entry points
 # perform, and by metatomic.torch.ase_calculator (the PET-MAD oracle
 # wrapper). Same version range as feature.python.
 ase = ">=3.27.0,<4"
 # Python build deps so the scalapack env can `pip install -e .` the
-# gpr_optim package (its C++ extension is nanobind + meson-python).
+# gpridge package (its C++ extension is nanobind + meson-python).
 # Without this, the GPNEB / GPDimer Python drivers cannot be imported
 # from the scalapack env even after ase lands.
 nanobind = ">=2.10.2,<3"
@@ -539,7 +539,7 @@ pycapnp = "==2.1.0"
 fireworks = ">=2.1.3, <3"
 huggingface-hub = ">=0.26, <1"
 # upet 0.2.1+ depends on metatrain 2026.2 which requires vesin>=0.5.2,
-# clashing with this env's vesin<0.4 pin (gpr_optim's C++ binding is
+# clashing with this env's vesin<0.4 pin (gpridge's C++ binding is
 # linked against the older vesin ABI). Stage models from a sister
 # pixi env (feature.petmad_assets has upet 0.2.1) -- the FW prep
 # firetask now expects a pre-staged .pt at PETMAD_MODEL_DIR.

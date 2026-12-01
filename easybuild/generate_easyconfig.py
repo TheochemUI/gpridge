@@ -20,7 +20,7 @@ CUDA_VERSIONS = ("12.8.0", "12.9.1")
 # device variant is built with.
 KOKKOS_VERSION = "5.1.1"
 KOKKOS_CUDA_VERSIONS = ("13.3.0",)
-# libgpr_optim.so links the static Kokkos archives, so the recipe depends on
+# libgpridge.so links the static Kokkos archives, so the recipe depends on
 # their position-independent variants, which kokkos_pic.py derives.
 KOKKOS_SUFFIX = "-pic"
 # OpenMPI's compiler wrapper and the CUDA driver search both request

@@ -1,4 +1,4 @@
-# Layout of the C API structs in gpr/capi/gpr_optim_c.h on LP64.
+# Layout of the C API structs in gpr/capi/gpridge_c.h on LP64.
 # Field order is the header's. check_layout() compares offsets with the
 # values offsetof reports for that header, so a drifted struct fails before
 # any ccall.

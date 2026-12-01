@@ -902,7 +902,7 @@ end
 
         env_a = copy(ENV)
         env_a["JULIA_DEPOT_PATH"] = depot
-        env_a["GPR_OPTIM_LIBRARY"] = lib_a
+        env_a["GPRIDGE_LIBRARY"] = lib_a
         out_a = readchomp(setenv(
             `$julia_exe --startup-file=no --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension)'`,
             env_a,
@@ -914,7 +914,7 @@ end
 
         env_b = copy(ENV)
         env_b["JULIA_DEPOT_PATH"] = depot
-        env_b["GPR_OPTIM_LIBRARY"] = lib_b
+        env_b["GPRIDGE_LIBRARY"] = lib_b
         reuse = compiled_modules_reuse_flag()
         out_b = readchomp(setenv(
             `$julia_exe --startup-file=no $reuse --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension); GPRidge.neb_request_sidpp(false)'`,

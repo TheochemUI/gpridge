@@ -3,7 +3,7 @@
 
 *Status:* partially implemented. The invariants listed here hold in
 =gpr/neb/GPNEB.cpp=, which runs the GP-OIE outer loop for =NEBMode::GP_OIE=
-(=gprn --nebmode gp_oie=, the default, and the Python =gpr_optim.neb= driver). The object model
+(=gprn --nebmode gp_oie=, the default, and the Python =gpridge.neb= driver). The object model
 that an earlier draft of this page proposed (=OIEController=,
 =BandTransaction=, =SurrogateRelaxer=, =TrustPolicy=, a Cap'n Proto
 =GpOieConfig=, Python snapshot types) was not built. The section
@@ -183,7 +183,7 @@ reaches the same goals with free functions and local state inside
 | =PerImageModelBank= | =ActiveLearningSession= (=gpr/neb/Session.h=) and =LocalCartesianGP= (=gpr/neb/LocalGP.h=). |
 | =CollectiveOracle= and a distributed surrogate model | =parallelEvaluate= and =OieOracleConsensus.h=. |
 | =GpOieConfig= in =schema/params.capnp= | Not in the schema. GP-OIE keys live with the other NEB settings; see [[file:../../reference/configuration.org][the configuration reference]]. |
-| =OIEStateSnapshot= and =oie_trace= events in =gpr_optim.neb= | Not in the Python package. The traces above are available from C++. |
+| =OIEStateSnapshot= and =oie_trace= events in =gpridge.neb= | Not in the Python package. The traces above are available from C++. |
 
 If a future change builds the controller object model, this table is the
 list of what has to move out of =GPNEB.cpp=. The invariants in the section

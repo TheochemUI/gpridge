@@ -60,19 +60,19 @@ vector. The live model is not exposed.
 
 * Recipes
 
-=gpr_optim.SizeCapPolicy(max_size)=,
-=gpr_optim.DistanceDedupPolicy(min_distance)=,
-=gpr_optim.VarianceThresholdPolicy(variance_threshold)= and
-=gpr_optim.FreezeHyperparametersPolicy(freeze_after_oracle_calls)=
+=gpridge.SizeCapPolicy(max_size)=,
+=gpridge.DistanceDedupPolicy(min_distance)=,
+=gpridge.VarianceThresholdPolicy(variance_threshold)= and
+=gpridge.FreezeHyperparametersPolicy(freeze_after_oracle_calls)=
 implement the four recipes. The parameter names and the inequalities are
 in the [[file:../howto/training_policy.org][how-to]].
-=gpr_optim.DefaultPolicy= returns the engine flags and the identity index
+=gpridge.DefaultPolicy= returns the engine flags and the identity index
 lists.
 
 #+begin_src python
 import math
-from gpr_optim import VarianceThresholdPolicy
-from gpr_optim.policy import farthest_point_indices
+from gpridge import VarianceThresholdPolicy
+from gpridge.policy import farthest_point_indices
 
 class State:
     engine_would_call_oracle = True

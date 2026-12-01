@@ -47,7 +47,7 @@ These six files under =gpr/ml/gp/= each have a header of the same name and do no
 | =gp/DerivativeVecchia.cpp= | Derivative-aware Vecchia local conditioning                                 | =tests/gpr/ml/gp/DerivativeVecchiaTest.cpp=, =benchmarks/bench_vecchia_accuracy.cpp=     |
 | =gp/IterGP.cpp=            | IterGP posterior and computational uncertainty                              | =tests/gpr/ml/gp/IterGPTest.cpp= only                                                    |
 
-The last four are built into =libgpr_optim=, but no other source file includes their headers. Only their tests and benchmarks use them.
+The last four are built into =libgpridge=, but no other source file includes their headers. Only their tests and benchmarks use them.
 
 * Private headers
 

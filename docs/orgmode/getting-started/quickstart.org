@@ -41,8 +41,8 @@ them.
 If you installed the Python module, this check runs a short dimer search
 on the Muller-Brown surface and needs no input files:
 
-#+begin_src bash :requires gpr_optim :expect "gpr_optim"
-python -m gpr_optim.wheel_smoke
+#+begin_src bash :requires gpridge :expect "gpridge"
+python -m gpridge.wheel_smoke
 #+end_src
 
 * Step 2: the endpoints

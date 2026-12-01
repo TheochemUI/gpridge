@@ -19,9 +19,9 @@ The C++ classes have no version contract; the versioned boundary is the
   needs the include paths and macros that the build gives
   =gpr/neb/GPNEB.cpp=; take them from =compile_commands.json= in the build
   directory, add the source root and the build directory to the include
-  path, and link with =-lgpr_optim=. The documentation test builds the
+  path, and link with =-lgpridge=. The documentation test builds the
   program below that way. With an installed prefix the headers are under
-  =<gpr_optim/...>=; see [[file:../reference/cpp_api.org][C++ API]].
+  =<gpridge/...>=; see [[file:../reference/cpp_api.org][C++ API]].
 - A C++20 compiler.
 
 * The reaction

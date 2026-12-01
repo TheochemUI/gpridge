@@ -73,7 +73,7 @@ The cokriging comparison, with Hessian observations added to training, is in `CO
 
 ```
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-export PYTHONPATH=python:python/gpr_optim/instanton/spectral
+export PYTHONPATH=python:python/gpridge/instanton/spectral
 python3 bench/instanton_gp/malo_case.py bare 8,14
 python3 bench/instanton_gp/malo_case.py gp 8,14
 python3 bench/instanton_gp/malo_case.py bare 8,14,32,64

@@ -16,8 +16,8 @@ import numpy as np
 from ase import Atoms
 from ase.calculators.lj import LennardJones
 
-import gpr_optim
-from gpr_optim.gp import GaussianProcess
+import gpridge
+from gpridge.gp import GaussianProcess
 
 template = Atoms(
     "Ar2",
@@ -25,7 +25,7 @@ template = Atoms(
     cell=np.eye(3) * 8.0,
     pbc=True,
 )
-parameters = gpr_optim.default_gpr_parameters()
+parameters = gpridge.default_gpr_parameters()
 parameters["max_iter"] = 0
 gp = GaussianProcess(template_atoms=template, gpr_params=parameters)
 

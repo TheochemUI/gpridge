@@ -1,33 +1,33 @@
-# Locate libgpr_optim. GPR_OPTIM_LIBRARY names the shared library. Otherwise
-# pkg-config resolves gpr_optim, which also honours PKG_CONFIG_PATH.
+# Locate libgpridge. GPRIDGE_LIBRARY names the shared library. Otherwise
+# pkg-config resolves gpridge, which also honours PKG_CONFIG_PATH.
 
 function library_path()
-    if haskey(ENV, "GPR_OPTIM_LIBRARY")
-        path = ENV["GPR_OPTIM_LIBRARY"]
-        isfile(path) || error("GPR_OPTIM_LIBRARY does not name a file: $path")
+    if haskey(ENV, "GPRIDGE_LIBRARY")
+        path = ENV["GPRIDGE_LIBRARY"]
+        isfile(path) || error("GPRIDGE_LIBRARY does not name a file: $path")
         return abspath(path)
     end
     pkg = Sys.which("pkg-config")
     if pkg === nothing
-        error("Set GPR_OPTIM_LIBRARY to libgpr_optim, or install pkg-config so gpr_optim.pc can be found.")
+        error("Set GPRIDGE_LIBRARY to libgpridge, or install pkg-config so gpridge.pc can be found.")
     end
     libdir = try
-        readchomp(`$pkg --define-prefix --variable=libdir gpr_optim`)
+        readchomp(`$pkg --define-prefix --variable=libdir gpridge`)
     catch
-        error("pkg-config could not find gpr_optim. Set PKG_CONFIG_PATH or GPR_OPTIM_LIBRARY.")
+        error("pkg-config could not find gpridge. Set PKG_CONFIG_PATH or GPRIDGE_LIBRARY.")
     end
-    for name in ("libgpr_optim.so", "libgpr_optim.dylib", "gpr_optim.dll")
+    for name in ("libgpridge.so", "libgpridge.dylib", "gpridge.dll")
         path = joinpath(libdir, name)
         isfile(path) && return abspath(path)
     end
-    error("gpr_optim libdir $(libdir) has no libgpr_optim shared library")
+    error("gpridge libdir $(libdir) has no libgpridge shared library")
 end
 
 function pkgconfig_variable(name::AbstractString)
     pkg = Sys.which("pkg-config")
     pkg === nothing && return ""
     try
-        return readchomp(`$pkg --define-prefix --variable=$name gpr_optim`)
+        return readchomp(`$pkg --define-prefix --variable=$name gpridge`)
     catch
         return ""
     end
@@ -57,7 +57,7 @@ function needed_rgpot(library::AbstractString)
     return ""
 end
 
-# The installed SONAME, read from gpr_optim.pc or from the library itself.
+# The installed SONAME, read from gpridge.pc or from the library itself.
 function resolve_rgpot(dir::AbstractString, library::AbstractString)
     soname = pkgconfig_variable("rgpot_soname")
     if !isempty(soname)
@@ -89,7 +89,7 @@ function open_library()
     path = library_path()
     dir = dirname(path)
     flags = Libdl.RTLD_LAZY | Libdl.RTLD_GLOBAL
-    # libgpr_optim needs librgpot from the same directory. Loading that
+    # libgpridge needs librgpot from the same directory. Loading that
     # SONAME first resolves the dependency when the directory is not on the
     # loader path.
     dep = resolve_rgpot(dir, path)

@@ -76,12 +76,12 @@ proc purelibDir(python: string): string =
   runOrDie(&"""{python} -c "import sysconfig; print(sysconfig.get_paths()['purelib'])" """)
 
 proc syncPythonSources(repoDir, python: string) =
-  let pkgDir = purelibDir(python) / "gpr_optim"
+  let pkgDir = purelibDir(python) / "gpridge"
   for relPath in [
-    "python/gpr_optim/__init__.py",
-    "python/gpr_optim/_api.py",
-    "python/gpr_optim/_adapters.py",
-    "python/gpr_optim/_calculator.py",
+    "python/gpridge/__init__.py",
+    "python/gpridge/_api.py",
+    "python/gpridge/_adapters.py",
+    "python/gpridge/_calculator.py",
   ]:
     copyFile(repoDir / relPath, pkgDir / splitPath(relPath).tail)
 

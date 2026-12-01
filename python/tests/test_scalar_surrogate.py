@@ -7,9 +7,9 @@
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim import BQBasis, BQKernel, ParameterSearch, PsearchAxis, ScalarSurrogate
-from gpr_optim.errors import (
+import gpridge
+from gpridge import BQBasis, BQKernel, ParameterSearch, PsearchAxis, ScalarSurrogate
+from gpridge.errors import (
     InvalidArgumentError,
     NotTrainedError,
     UnsupportedError,
@@ -28,7 +28,7 @@ def rows():
 
 def test_names_are_exported():
     for name in ("ScalarSurrogate", "ParameterSearch", "PsearchAxis"):
-        assert name in gpr_optim.__all__
+        assert name in gpridge.__all__
     assert PsearchAxis.Linear.value == 0
     assert PsearchAxis.Log.value == 1
     assert PsearchAxis.Integer.value == 2

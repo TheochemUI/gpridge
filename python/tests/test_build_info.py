@@ -2,7 +2,7 @@
 # Copyright (c) gpridge developers
 # See LICENSE for details.
 
-"""Unit tests for gpr_optim.build_info covering every branch and fallback."""
+"""Unit tests for gpridge.build_info covering every branch and fallback."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-import gpr_optim
-from gpr_optim import _core, build_info
+import gpridge
+from gpridge import _core, build_info
 
 
 def _write_sbom_set(directory: Path, cyclonedx: dict[str, Any]) -> str:
@@ -36,23 +36,23 @@ def test_core_build_info_reads_extension_and_handles_invalid_modules(
     assert set(real.keys()) >= {"version", "sbom_sha256", "source_date_epoch"}
     assert real == {k: str(v) for k, v in _core.build_info().items()}
 
-    monkeypatch.setitem(sys.modules, "gpr_optim._core", None)
-    monkeypatch.delattr(gpr_optim, "_core", raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge._core", None)
+    monkeypatch.delattr(gpridge, "_core", raising=False)
     assert build_info._core_build_info() is None
 
     non_callable = types.SimpleNamespace(build_info="not-callable")
-    monkeypatch.setitem(sys.modules, "gpr_optim._core", non_callable)
-    monkeypatch.setattr(gpr_optim, "_core", non_callable, raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge._core", non_callable)
+    monkeypatch.setattr(gpridge, "_core", non_callable, raising=False)
     assert build_info._core_build_info() is None
 
     non_dict = types.SimpleNamespace(build_info=lambda: ["not", "a", "dict"])
-    monkeypatch.setitem(sys.modules, "gpr_optim._core", non_dict)
-    monkeypatch.setattr(gpr_optim, "_core", non_dict, raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge._core", non_dict)
+    monkeypatch.setattr(gpridge, "_core", non_dict, raising=False)
     assert build_info._core_build_info() is None
 
     with_none = types.SimpleNamespace(build_info=lambda: {"version": "1.2.3", 7: None})
-    monkeypatch.setitem(sys.modules, "gpr_optim._core", with_none)
-    monkeypatch.setattr(gpr_optim, "_core", with_none, raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge._core", with_none)
+    monkeypatch.setattr(gpridge, "_core", with_none, raising=False)
     assert build_info._core_build_info() == {"version": "1.2.3", "7": ""}
 
 
@@ -62,22 +62,22 @@ def test_runtime_components_reads_registry_and_handles_fallbacks(
     real = build_info._runtime_components()
     assert isinstance(real, list)
 
-    monkeypatch.setitem(sys.modules, "gpr_optim.provenance", None)
-    monkeypatch.delattr(gpr_optim, "provenance", raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge.provenance", None)
+    monkeypatch.delattr(gpridge, "provenance", raising=False)
     assert build_info._runtime_components() is None
 
     invalid_reg = types.SimpleNamespace(
         component_registry=lambda: {"components": "invalid"}
     )
-    monkeypatch.setitem(sys.modules, "gpr_optim.provenance", invalid_reg)
-    monkeypatch.setattr(gpr_optim, "provenance", invalid_reg, raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge.provenance", invalid_reg)
+    monkeypatch.setattr(gpridge, "provenance", invalid_reg, raising=False)
     assert build_info._runtime_components() == []
 
     mixed_reg = types.SimpleNamespace(
         component_registry=lambda: {"components": [{"name": "eigen"}, "bad"]}
     )
-    monkeypatch.setitem(sys.modules, "gpr_optim.provenance", mixed_reg)
-    monkeypatch.setattr(gpr_optim, "provenance", mixed_reg, raising=False)
+    monkeypatch.setitem(sys.modules, "gpridge.provenance", mixed_reg)
+    monkeypatch.setattr(gpridge, "provenance", mixed_reg, raising=False)
     assert build_info._runtime_components() == [{"name": "eigen"}]
 
 
@@ -166,7 +166,7 @@ def test_sbom_directories_deduplicates_and_handles_base_prefix(
     override = tmp_path / "prefix" / "share" / "gpridge" / "sbom"
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(override))
     monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "prefix"))
-    module_file = tmp_path / "prefix" / "lib" / "gpr_optim" / "build_info.py"
+    module_file = tmp_path / "prefix" / "lib" / "gpridge" / "build_info.py"
     dirs = build_info.sbom_directories(module_file)
     assert dirs[0] == override
     assert dirs.count(override) == 1

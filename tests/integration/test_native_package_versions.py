@@ -41,7 +41,7 @@ class NativePackageVersionsTest(unittest.TestCase):
             if name.endswith("Cargo.lock"):
                 text = (
                     '[[package]]\nname = "dependency"\nversion = "9.8.7"\n\n'
-                    f'[[package]]\nname = "gpr_optim-sys"\nversion = "{version}"\n'
+                    f'[[package]]\nname = "gpridge-sys"\nversion = "{version}"\n'
                 )
             elif name.endswith("DESCRIPTION"):
                 text = f"Package: gpridge\nVersion: {version}\nLicense: MIT\n"
@@ -67,9 +67,9 @@ class NativePackageVersionsTest(unittest.TestCase):
         self.write_versions("1.2.3")
         self.assertEqual(self.checker.native_package_errors("2.3.4", write=True), [])
         self.assertEqual(self.checker.native_package_errors("2.3.4"), [])
-        lock = (self.root / "rust/gpr_optim-sys/Cargo.lock").read_text()
+        lock = (self.root / "rust/gpridge-sys/Cargo.lock").read_text()
         self.assertIn('name = "dependency"\nversion = "9.8.7"', lock)
-        self.assertIn('name = "gpr_optim-sys"\nversion = "2.3.4"', lock)
+        self.assertIn('name = "gpridge-sys"\nversion = "2.3.4"', lock)
 
     def test_missing_package_record_fails(self):
         self.write_versions("2.3.4")

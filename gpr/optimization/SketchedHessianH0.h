@@ -50,8 +50,8 @@
  *     the chain Hessian before passing the HvP functor in.
  */
 
-#ifndef GPR_OPTIMIZATION_SKETCHEDHESSIANH0_H_
-#define GPR_OPTIMIZATION_SKETCHEDHESSIANH0_H_
+#ifndef GPRIDGEIZATION_SKETCHEDHESSIANH0_H_
+#define GPRIDGEIZATION_SKETCHEDHESSIANH0_H_
 
 #include <Eigen/Dense>
 #include <cstdint>
@@ -127,4 +127,4 @@ private:
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_SKETCHEDHESSIANH0_H_
+#endif  // GPRIDGEIZATION_SKETCHEDHESSIANH0_H_

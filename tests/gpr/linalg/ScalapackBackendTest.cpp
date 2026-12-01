@@ -15,7 +15,7 @@
 #include <dlfcn.h>
 #endif
 
-#include "../../../gpr/capi/gpr_optim_c.h"
+#include "../../../gpr/capi/gpridge_c.h"
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/BackendContext.h"
 #include "../../../gpr/linalg/DistributedState.h"

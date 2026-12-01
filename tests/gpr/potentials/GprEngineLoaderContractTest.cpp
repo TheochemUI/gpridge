@@ -39,7 +39,7 @@
 #include <utility>
 #include <vector>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/potentials/EnginePotential.h"
 #include "gpr/potentials/gpr_engine_curvature.h"
 #include "gpr/potentials/rgpot_engine_c_abi.h"

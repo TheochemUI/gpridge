@@ -19,8 +19,8 @@ import unittest
 
 import numpy as np
 
-from gpr_optim.integrations.openmm_oracle import OpenMMOracle
-from gpr_optim.integrations.units import KJ_NM, energy_to_eV, forces_to_eV_per_A
+from gpridge.integrations.openmm_oracle import OpenMMOracle
+from gpridge.integrations.units import KJ_NM, energy_to_eV, forces_to_eV_per_A
 
 _OFFSET_NM = np.array([0.5, 0.0, 0.0], dtype=np.float64)
 _PARENT_NM = 1.0

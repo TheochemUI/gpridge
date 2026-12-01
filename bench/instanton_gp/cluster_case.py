@@ -26,16 +26,16 @@ import numpy as np
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_ROOT, "python"))
-sys.path.insert(0, os.path.join(_ROOT, "python", "gpr_optim", "instanton", "spectral"))
+sys.path.insert(0, os.path.join(_ROOT, "python", "gpridge", "instanton", "spectral"))
 sys.path.insert(0, _ROOT)
 
-from gpr_optim.instanton.spectral.hill import hill_log_ratio  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
+from gpridge.instanton.spectral.hill import hill_log_ratio  # noqa: E402
+from gpridge.instanton.spectral.spectral import (  # noqa: E402
     kinetic_integrals,
 )
-from gpr_optim.instanton.gate import Gate  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential  # noqa: E402
+from gpridge.instanton.gate import Gate  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2  # noqa: E402
+from gpridge.instanton.solve import TruePotential  # noqa: E402
 from bench.instanton_gp.saddle_hco import build  # noqa: E402
 
 KB = 3.1668152e-6

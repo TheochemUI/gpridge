@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-import gpr_optim
+import gpridge
 
 
 # ---------------------------------------------------------------------------
@@ -22,7 +22,7 @@ def _set_threads(n_threads):
     """Set the library's process-wide numerical thread budget."""
     os.environ["OMP_NUM_THREADS"] = str(n_threads)
     os.environ["EIGEN_NUM_THREADS"] = str(n_threads)
-    gpr_optim.set_linalg_threads(n_threads)
+    gpridge.set_linalg_threads(n_threads)
 
 
 # ---------------------------------------------------------------------------
@@ -33,7 +33,7 @@ INPUT_DIR = Path(__file__).resolve().parent.parent / "input"
 
 
 def _read_data_file(path):
-    """Parse a gpr_optim data file (name rows cols values...)."""
+    """Parse a gpridge data file (name rows cols values...)."""
     with open(path) as f:
         content = f.read()
     lines = [line.split("%")[0].strip() for line in content.split("\n")]
@@ -63,7 +63,7 @@ def _make_cuh2_config():
     conf = _read_data_file(INPUT_DIR / "CuH2-init_PES_point.dat")["conf"]
     N_atoms = conf.shape[0]
 
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = conf[:, :3].flatten().reshape(1, -1)
     cfg.is_frozen = conf[:, 3].astype(np.uint8).reshape(1, -1)
     cfg.id = conf[:, 4].astype(np.uint32).reshape(1, -1)
@@ -132,13 +132,13 @@ class TimeHyperparameterFit:
         cfg, atom_types, N_atoms, conf = _make_cuh2_config()
         R, E, G = _generate_synthetic_obs(n_obs, n_dims=6)
 
-        self.obs = gpr_optim.Observation()
+        self.obs = gpridge.Observation()
         self.obs.R = R
         self.obs.E = E
         self.obs.G = G
 
         self.cfg = cfg
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             self.cfg,
             atom_types,
             R[:1],
@@ -146,7 +146,7 @@ class TimeHyperparameterFit:
             n_atom_types=2,
         )
 
-        self.gpr_params = gpr_optim.default_gpr_parameters()
+        self.gpr_params = gpridge.default_gpr_parameters()
         self.gpr_params.update(
             {
                 "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
@@ -159,11 +159,11 @@ class TimeHyperparameterFit:
     def time_hyperparameter_fit(self, n_obs, n_threads):
         """Time one independent MAP hyperparameter fit."""
         _set_threads(n_threads)
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(self.gpr_params, self.cfg)
-        gp.set_uncertainty_mode(gpr_optim.UncertaintyMode.MAP)
+        gp.set_uncertainty_mode(gpridge.UncertaintyMode.MAP)
         gp.set_hyperparameter_optimization_mode(
-            gpr_optim.HyperparameterOptimizationMode.MAP_LBFGS
+            gpridge.HyperparameterOptimizationMode.MAP_LBFGS
         )
         gp.set_hyperparameters(self.obs, self.cfg)
         gp.optimize(self.obs)
@@ -198,7 +198,7 @@ class TimeARDGridSearch:
     def time_grid_search(self, n_threads):
         """Time a 5x5 grid search."""
         _set_threads(n_threads)
-        searcher = gpr_optim.ARDGridSearch(
+        searcher = gpridge.ARDGridSearch(
             n_ls_per_dim=5,
             n_noise=5,
             n_refine=0,
@@ -239,7 +239,7 @@ class TimeBMAFit:
     def time_bma_fit(self, n_threads):
         """Time BMA fit over 5x5=25 model configurations."""
         _set_threads(n_threads)
-        self.bma = gpr_optim.BayesianModelAveraging()
+        self.bma = gpridge.BayesianModelAveraging()
         self.bma.set_grid(-1, 1, 5, -8, -4, 5)
         self.bma.fit(self.y, self.kernel_builder, use_tp=False)
 
@@ -264,17 +264,17 @@ class TrackHyperparameterFitScaling:
         cfg, atom_types, N_atoms, conf = _make_cuh2_config()
         R, E, G = _generate_synthetic_obs(20, n_dims=6)
 
-        self.obs = gpr_optim.Observation()
+        self.obs = gpridge.Observation()
         self.obs.R = R
         self.obs.E = E
         self.obs.G = G
 
         self.cfg = cfg
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             self.cfg, atom_types, R[:1], actdist_fro=5.0, n_atom_types=2
         )
 
-        self.gpr_params = gpr_optim.default_gpr_parameters()
+        self.gpr_params = gpridge.default_gpr_parameters()
         self.gpr_params.update(
             {
                 "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
@@ -290,11 +290,11 @@ class TrackHyperparameterFitScaling:
 
         _set_threads(n_threads)
         start = time.perf_counter()
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(self.gpr_params, self.cfg)
-        gp.set_uncertainty_mode(gpr_optim.UncertaintyMode.MAP)
+        gp.set_uncertainty_mode(gpridge.UncertaintyMode.MAP)
         gp.set_hyperparameter_optimization_mode(
-            gpr_optim.HyperparameterOptimizationMode.MAP_LBFGS
+            gpridge.HyperparameterOptimizationMode.MAP_LBFGS
         )
         gp.set_hyperparameters(self.obs, self.cfg)
 
@@ -336,7 +336,7 @@ class TimeDistanceComputation:
         self.R = rng.standard_normal((n_obs, n_atoms * 3))
 
         # Build minimal conf_info
-        self.cfg = gpr_optim.AtomsConfiguration()
+        self.cfg = gpridge.AtomsConfiguration()
         self.cfg.positions = self.R[0:1]
         self.cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
         self.cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
@@ -344,7 +344,7 @@ class TimeDistanceComputation:
 
         # All atoms moving, single type
         atom_types = np.zeros(n_atoms, dtype=np.uint32)
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             self.cfg, atom_types, self.R[:1], actdist_fro=5.0, n_atom_types=1
         )
 
@@ -353,7 +353,7 @@ class TimeDistanceComputation:
 
     def time_dist_at(self, n_obs, n_atoms):
         """Time dist_at computation."""
-        gpr_optim.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
+        gpridge.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
 
 
 class TrackDistanceScaling:
@@ -374,14 +374,14 @@ class TrackDistanceScaling:
 
         self.R = rng.standard_normal((n_obs, n_atoms * 3))
 
-        self.cfg = gpr_optim.AtomsConfiguration()
+        self.cfg = gpridge.AtomsConfiguration()
         self.cfg.positions = self.R[0:1]
         self.cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
         self.cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
         self.cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
 
         atom_types = np.zeros(n_atoms, dtype=np.uint32)
-        gpr_optim.initialize_atoms_config(
+        gpridge.initialize_atoms_config(
             self.cfg, atom_types, self.R[:1], actdist_fro=5.0, n_atom_types=1
         )
 
@@ -393,7 +393,7 @@ class TrackDistanceScaling:
         import time
 
         start = time.perf_counter()
-        gpr_optim.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
+        gpridge.pair_distance_matrix(self.R, self.R, self.cfg, self.lengthscale)
         elapsed = time.perf_counter() - start
 
         n_pairs = self.n_obs * self.n_obs

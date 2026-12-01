@@ -9,20 +9,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import gpr_optim._core  # noqa: E402,F401
+import gpridge._core  # noqa: E402,F401
 
 pytest.importorskip("ase")
 
 from ase import Atoms
 
-import gpr_optim
-from gpr_optim.ase_bridge import (
+import gpridge
+from gpridge.ase_bridge import (
     apply_path_matrix,
     images_from_endpoints,
     path_matrix_from_images,
     neb_oracle_from_calculator,
 )
-from gpr_optim.session import GPNEBSession, map_acquisition
+from gpridge.session import GPNEBSession, map_acquisition
 
 
 def _h2_endpoints(sep0=1.0, sep1=2.0):
@@ -39,7 +39,7 @@ def test_package_exports_overlay():
         "map_acquisition",
         "neb_oracle_from_calculator",
     ):
-        assert hasattr(gpr_optim, name), name
+        assert hasattr(gpridge, name), name
 
 
 def test_path_matrix_roundtrip():
@@ -60,7 +60,7 @@ def test_images_from_endpoints_idpp():
 
 
 def test_map_acquisition():
-    from gpr_optim import AcquisitionType
+    from gpridge import AcquisitionType
 
     assert map_acquisition("max_variance") == AcquisitionType.MaxVariance
     assert map_acquisition("ucb") == AcquisitionType.UCB
@@ -80,15 +80,15 @@ def test_neb_oracle_from_emt():
 def test_saddle_helper_forwards_model_profile():
     """GPNEB forwards model_profile onto GPNEBConfig, including the default."""
     from ase.calculators.emt import EMT
-    from gpr_optim import GPModelProfile
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge import GPModelProfile
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     r, p = _h2_endpoints()
     calc = EMT()
     images = images_from_endpoints(r, p, 2, path_method="linear")
     gp = GaussianProcess(uncertainty="map")
-    library_default = gpr_optim.GPNEBConfig().model_profile
+    library_default = gpridge.GPNEBConfig().model_profile
 
     default = GPNEB(images, oracle=calc, gp=gp, verbose=False)
     assert default.model_profile is None
@@ -128,7 +128,7 @@ def test_saddle_helper_forwards_model_profile():
 
 def test_session_prepare_shapes():
     from ase.calculators.emt import EMT
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     r, p = _h2_endpoints()
     calc = EMT()
@@ -146,8 +146,8 @@ def test_session_prepare_shapes():
 
 
 def test_gpneb_facade_uses_session():
-    from gpr_optim.neb import GPNEB
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.neb import GPNEB
+    from gpridge.gp import GaussianProcess
     from ase.calculators.emt import EMT
 
     r, p = _h2_endpoints()
@@ -161,7 +161,7 @@ def test_gpneb_facade_uses_session():
 
 
 def test_pyeon_bridge_duck_type_without_pyeonclient():
-    from gpr_optim.pyeon_bridge import (
+    from gpridge.pyeon_bridge import (
         matter_positions_flat,
         path_matrix_from_matters,
         pyeonclient_available,
@@ -184,7 +184,7 @@ def test_pyeon_bridge_duck_type_without_pyeonclient():
 
 def test_session_from_endpoints():
     from ase.calculators.emt import EMT
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     r, p = _h2_endpoints()
     sess = GPNEBSession.from_endpoints(
@@ -201,8 +201,8 @@ def test_session_from_endpoints():
 
 
 def test_resolve_model_profile_accepts_members_and_refuses_unknown_names():
-    from gpr_optim import GPModelProfile
-    from gpr_optim.baker_board import resolve_model_profile
+    from gpridge import GPModelProfile
+    from gpridge.baker_board import resolve_model_profile
 
     class NamedMember:
         name = "CHEMGP"

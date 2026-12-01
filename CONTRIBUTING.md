@@ -171,27 +171,27 @@ every test with its suite, and `--suite NAME` selects one.
 </thead>
 <tbody>
 <tr>
-<td class="org-left"><code>gpr_optim</code></td>
+<td class="org-left"><code>gpridge</code></td>
 <td class="org-left">The default suite: unit and integration tests of the library.</td>
 </tr>
 
 <tr>
-<td class="org-left"><code>gpr_optim:quantum</code></td>
+<td class="org-left"><code>gpridge:quantum</code></td>
 <td class="org-left">The quantum-path tests.</td>
 </tr>
 
 <tr>
-<td class="org-left"><code>gpr_optim:gp</code></td>
+<td class="org-left"><code>gpridge:gp</code></td>
 <td class="org-left">Five checks of pair-local directional curvature and GP iteration limits.</td>
 </tr>
 
 <tr>
-<td class="org-left"><code>gpr_optim:docs</code></td>
+<td class="org-left"><code>gpridge:docs</code></td>
 <td class="org-left">The documentation examples and their lint, see below.</td>
 </tr>
 
 <tr>
-<td class="org-left"><code>gpr_optim:install</code></td>
+<td class="org-left"><code>gpridge:install</code></td>
 <td class="org-left">Checks of an installed library.</td>
 </tr>
 
@@ -214,7 +214,7 @@ Run a single test by name, for example
 `build` runs `pip install --no-build-isolation -e .` and depends on
 `install-cbindgen`. `test` runs `pytest python/tests/ tests/integration/`.
 `test-coverage` runs the same tests with `pytest-cov` and fails below 100
-percent line coverage of `python/gpr_optim`.
+percent line coverage of `python/gpridge`.
 
 
 ### Optional features
@@ -521,7 +521,7 @@ requests unless the table says otherwise.
 
 <tr>
 <td class="org-left"><code>native-registries.yml</code></td>
-<td class="org-left">The pkg-config and CMake package, the Fortran fpm package, the Rust <code>gpr_optim-sys</code> crate, the R and Julia packages, and the conda recipe. Nothing is uploaded.</td>
+<td class="org-left">The pkg-config and CMake package, the Fortran fpm package, the Rust <code>gpridge-sys</code> crate, the R and Julia packages, and the conda recipe. Nothing is uploaded.</td>
 </tr>
 
 <tr>

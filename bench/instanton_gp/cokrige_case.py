@@ -19,16 +19,16 @@ os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 
 import numpy as np
 
-from gpr_optim.instanton.cokriging import (
+from gpridge.instanton.cokriging import (
     JointEFH,
     check_fourth_order,
     check_posterior_mean,
 )
-from gpr_optim.instanton.gate import Gate
-from gpr_optim.instanton.gfn2 import GFN2
-from gpr_optim.instanton.solve import TruePotential, kappa_from_w
-from gpr_optim.instanton.spectral.cc_galerkin import dealias_M, newton_cc
-from gpr_optim.instanton.spectral.spectral import (
+from gpridge.instanton.gate import Gate
+from gpridge.instanton.gfn2 import GFN2
+from gpridge.instanton.solve import TruePotential, kappa_from_w
+from gpridge.instanton.spectral.cc_galerkin import dealias_M, newton_cc
+from gpridge.instanton.spectral.spectral import (
     CallCounter,
     _unique_fold,
     fluctuation_samples,
@@ -292,7 +292,7 @@ def short_orbit(raw, x_ts, e_ts, h_ts, masses, beta, make_gate, tol=1e-4):
             quad,
             0.4 * b0,
         )
-        from gpr_optim.instanton.outer import projected_residual, _true_pes
+        from gpridge.instanton.outer import projected_residual, _true_pes
 
         true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad)
         _k, b_int = kinetic_integrals(coeff, beta, masses)

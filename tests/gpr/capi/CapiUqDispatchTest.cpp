@@ -26,7 +26,7 @@
 #include <limits>
 #include <string>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/neb/GPNEB.h"
 
 namespace {
@@ -323,8 +323,8 @@ TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
 
 TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
 {
-    const std::string src = readRepoFile("fortran/gpr_optim.f90");
-    if (src.empty()) GTEST_SKIP() << "fortran/gpr_optim.f90 not at source root";
+    const std::string src = readRepoFile("fortran/gpridge.f90");
+    if (src.empty()) GTEST_SKIP() << "fortran/gpridge.f90 not at source root";
     EXPECT_NE(src.find("use_zbl_prior_mean"), std::string::npos);
     EXPECT_NE(src.find("GPR_NEB_GP_OIE"), std::string::npos);
     EXPECT_NE(src.find("GPR_ACQ_TPE"), std::string::npos);
@@ -354,7 +354,7 @@ TEST(CapiUqDispatch, ConfigurationDocDoesNotCiteRemovedCusolverGetenv)
 
 TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
 {
-    const std::string src = readRepoFile("python/gpr_optim/_core.pyi");
+    const std::string src = readRepoFile("python/gpridge/_core.pyi");
     if (src.empty()) GTEST_SKIP() << "_core.pyi not at source root";
     EXPECT_NE(src.find("MAX_1D_LOG"), std::string::npos);
     EXPECT_NE(src.find("RMSD"), std::string::npos);
@@ -362,15 +362,15 @@ TEST(CapiUqDispatch, PythonStubDistanceMetricMatchesNanobind)
     EXPECT_EQ(src.find("PERIODIC"), std::string::npos);
     EXPECT_NE(src.find("INLA_opt"), std::string::npos);
     EXPECT_NE(src.find("DEBUG_L3"), std::string::npos);
-    const std::string core = readRepoFile("python/gpr_optim/_core.cpp");
+    const std::string core = readRepoFile("python/gpridge/_core.cpp");
     if (core.empty()) GTEST_SKIP() << "_core.cpp not at source root";
     EXPECT_NE(core.find(".value(\"INLA_opt\", INLA_opt)"), std::string::npos);
 }
 
 TEST(CapiUqDispatch, PythonStubSetHyperparametersKwargsMatchNanobind)
 {
-    const std::string src = readRepoFile("python/gpr_optim/_core.pyi");
-    const std::string core = readRepoFile("python/gpr_optim/_core.cpp");
+    const std::string src = readRepoFile("python/gpridge/_core.pyi");
+    const std::string core = readRepoFile("python/gpridge/_core.cpp");
     if (src.empty()) GTEST_SKIP() << "_core.pyi not at source root";
     if (core.empty()) GTEST_SKIP() << "_core.cpp not at source root";
     EXPECT_EQ(src.find("update_sqrt_prior"), std::string::npos);

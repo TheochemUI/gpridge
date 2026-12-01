@@ -3,13 +3,13 @@
 // See LICENSE for details.
 #pragma once
 
-// Layout stamp between gprn/gprd and libgpr_optim.
+// Layout stamp between gprn/gprd and libgpridge.
 //
 // GPNEBResult and OCINEBResult are filled by the library and destroyed by
 // the driver. A driver built against an older header frees the wrong
 // offsets and segfaults. The byte counts below are compiled into the
 // driver from this header, and libraryResultLayout() returns the counts
-// compiled into libgpr_optim. They disagree exactly when the two were not
+// compiled into libgpridge. They disagree exactly when the two were not
 // built together.
 //
 // Bump kResultLayoutVersion when either struct's layout changes, including
@@ -51,7 +51,7 @@ struct ResultLayoutStamp {
             static_cast<std::uint32_t>(sizeof(neb::OCINEBResult))};
 }
 
-/// What libgpr_optim was built with. Defined in the library, not inline,
+/// What libgpridge was built with. Defined in the library, not inline,
 /// so a stale driver cannot satisfy the check with its own copy.
 [[nodiscard]] ResultLayoutStamp libraryResultLayout();
 
@@ -67,7 +67,7 @@ struct ResultLayoutStamp {
     const ResultLayoutStamp& driver, const ResultLayoutStamp& library)
 {
     if (driver == library) return {};
-    return "libgpr_optim result layout mismatch: this program was built "
+    return "libgpridge result layout mismatch: this program was built "
            "against layout " +
            std::to_string(driver.version) + " (GPNEBResult " +
            std::to_string(driver.gpneb_result_bytes) + " bytes, OCINEBResult " +
@@ -77,7 +77,7 @@ struct ResultLayoutStamp {
            std::to_string(library.gpneb_result_bytes) +
            " bytes, OCINEBResult " +
            std::to_string(library.ocineb_result_bytes) +
-           " bytes). Rebuild gprn and gprd against this libgpr_optim; a "
+           " bytes). Rebuild gprn and gprd against this libgpridge; a "
            "stale driver frees the wrong offsets in OCINEBResult's "
            "destructor.";
 }

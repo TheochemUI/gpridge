@@ -5,14 +5,14 @@ import builtins
 import numpy as np
 import pytest
 
-from gpr_optim._adapters import ase_potential
+from gpridge._adapters import ase_potential
 
 ase = pytest.importorskip("ase")
 
 
 def test_atoms_configuration_preserves_isotope_masses():
     from ase import Atoms
-    from gpr_optim._adapters import atoms_config_from_ase
+    from gpridge._adapters import atoms_config_from_ase
 
     atoms = Atoms(
         "HCO",

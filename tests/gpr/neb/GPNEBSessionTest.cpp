@@ -6041,7 +6041,7 @@ TEST(AbiReportTest, EveryCheckedLibraryHasALineAndTheUnverifiedAreNamed)
     EXPECT_EQ(libraries[1].name, "readcon-core");
     EXPECT_EQ(libraries[2].name, "readcon-db");
     EXPECT_EQ(libraries[3].name, "rgpot-core");
-    EXPECT_EQ(libraries[4].name, "gpr_optim");
+    EXPECT_EQ(libraries[4].name, "gpridge");
     EXPECT_TRUE(libraries[4].verified) << gpr::abi::format(libraries[4]);
     EXPECT_NE(gpr::abi::format(libraries[4]).find("verified"),
               std::string::npos);

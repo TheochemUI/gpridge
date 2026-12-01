@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Check that meson.build installs every header the public API needs.
 
-``include/gpr_optim/*.h`` are forwarding shims: each one includes a header
+``include/gpridge/*.h`` are forwarding shims: each one includes a header
 under ``gpr/``, ``backend/``, ``structures/`` or ``managers/``, which in turn
 includes more. ``install_subdir`` ships only the shims, so every header in
 their transitive closure has to appear in the ``_impl_headers`` dict as well
-or ``#include <gpr_optim/X.h>`` fails to resolve against an installed prefix.
+or ``#include <gpridge/X.h>`` fails to resolve against an installed prefix.
 
 Nothing in the build compiles the shims, so a missing entry is invisible until
 a downstream consumer tries to use the installed package.
@@ -29,7 +29,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEARCH = [".", "include"]
 INCLUDE_RE = re.compile(r'#include\s+"([^"]+)"')
-INSTALL_SHIMS_RE = re.compile(r"\binstall_subdir\s*\(\s*['\"]include/gpr_optim['\"]")
+INSTALL_SHIMS_RE = re.compile(r"\binstall_subdir\s*\(\s*['\"]include/gpridge['\"]")
 
 
 def resolve(inc: str, includer_dir: str) -> str | None:
@@ -49,7 +49,7 @@ def closure() -> set[str]:
     and an install that ships the shim without this header does not compile.
     """
     seen: set[str] = set()
-    stack = sorted(glob.glob("include/gpr_optim/*.h"))
+    stack = sorted(glob.glob("include/gpridge/*.h"))
     if os.path.isfile("gpr/neb/GPNEB.h"):
         stack.append("gpr/neb/GPNEB.h")
     while stack:
@@ -64,13 +64,13 @@ def closure() -> set[str]:
             target = resolve(inc, directory)
             if target and target not in seen:
                 stack.append(target)
-    return {p for p in seen if not p.startswith("include/gpr_optim/")}
+    return {p for p in seen if not p.startswith("include/gpridge/")}
 
 
 def broken_shims() -> list[str]:
-    """Forwarding headers under include/gpr_optim whose quoted includes fail to resolve."""
+    """Forwarding headers under include/gpridge whose quoted includes fail to resolve."""
     broken: list[str] = []
-    for path in sorted(glob.glob("include/gpr_optim/*.h")):
+    for path in sorted(glob.glob("include/gpridge/*.h")):
         directory = os.path.dirname(path)
         with open(path, errors="ignore") as handle:
             text = handle.read()
@@ -85,7 +85,7 @@ def broken_shims() -> list[str]:
 
 
 def shims_installed(text: str | None = None) -> bool:
-    """Whether meson.build installs the include/gpr_optim forwarding directory."""
+    """Whether meson.build installs the include/gpridge forwarding directory."""
     if text is None:
         with open("meson.build") as handle:
             text = handle.read()
@@ -142,7 +142,7 @@ def main() -> int:
 
     if not shims_installed():
         print(
-            "meson.build does not install_subdir('include/gpr_optim', ...).",
+            "meson.build does not install_subdir('include/gpridge', ...).",
             file=sys.stderr,
         )
         return 1
@@ -150,7 +150,7 @@ def main() -> int:
     bad_shims = broken_shims()
     if bad_shims:
         print(
-            "Forwarding headers under include/gpr_optim have unresolved targets:",
+            "Forwarding headers under include/gpridge have unresolved targets:",
             file=sys.stderr,
         )
         for item in bad_shims:
@@ -161,7 +161,7 @@ def main() -> int:
     if missing:
         print(
             "meson.build does not install every header the public API needs.\n"
-            "An installed <gpr_optim/...> include will fail to resolve on:",
+            "An installed <gpridge/...> include will fail to resolve on:",
             file=sys.stderr,
         )
         for path in missing:

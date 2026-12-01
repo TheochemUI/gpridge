@@ -15,7 +15,7 @@
 // M-step is the Gaussian model with the configuration's noise scaled by
 // 1 / w_i, i.e. extra noise sigma2 (z_i^2 - d_i) / (nu + d_i) on every
 // channel, floored at zero. Derivation: scripts/derive_robust_row_weights.py;
-// proofs/lean/GprOptim/RobustRowWeight.lean. A row the model cannot
+// proofs/lean/GPRidge/RobustRowWeight.lean. A row the model cannot
 // explain (an oracle wall or hole, a clashing interpolation seed) is
 // downweighted by its own misfit; no threshold is involved.
 //

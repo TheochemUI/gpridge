@@ -24,7 +24,7 @@
 # into it. Tests marked sanitizer_incompatible cannot run that way and are
 # left out; scripts/run_sanitizer_matrix.sh and the ordinary pytest run cover
 # them. Tests marked installed_distribution start an isolated interpreter that
-# needs gpr_optim installed, which this uninstalled build is not, and are left
+# needs gpridge installed, which this uninstalled build is not, and are left
 # out too. Leak detection is off: the interpreter and NumPy keep allocations until
 # exit, and LeakSanitizer cannot tell them from a gpridge leak. The meson
 # tests, which are instrumented end to end, run it on.
@@ -59,7 +59,7 @@ build_dir="$(cd "$build_dir" && pwd)"
 for module in click; do
   if ! python3 -c "import $module" 2>/dev/null; then
     echo "run_sanitized_pytest.sh: python module '$module' is not installed;" \
-      "install the test extra (pip install 'gpr_optim[test]') or pip install $module" >&2
+      "install the test extra (pip install 'gpridge[test]') or pip install $module" >&2
     exit 1
   fi
 done
@@ -97,12 +97,12 @@ fi
 package_dir="$(mktemp -d "${TMPDIR:-/tmp}/gpr-sanitized-pytest-XXXXXX")"
 log_dir="$build_dir/sanitizer-logs"
 trap 'rm -rf "$package_dir"' EXIT
-mkdir -p "$package_dir/gpr_optim" "$log_dir"
-for source in python/gpr_optim/*; do
+mkdir -p "$package_dir/gpridge" "$log_dir"
+for source in python/gpridge/*; do
   [[ "$source" == *.cpp ]] && continue
-  ln -s "$ROOT_DIR/$source" "$package_dir/gpr_optim/$(basename "$source")"
+  ln -s "$ROOT_DIR/$source" "$package_dir/gpridge/$(basename "$source")"
 done
-ln -s "${extensions[0]}" "$package_dir/gpr_optim/$(basename "${extensions[0]}")"
+ln -s "${extensions[0]}" "$package_dir/gpridge/$(basename "${extensions[0]}")"
 
 # importlib.metadata finds the distribution through a *.dist-info directory on
 # sys.path. The tree is not installed, so the package directory carries the
@@ -159,7 +159,7 @@ asan_runtime="$(runtime "$asan_name")"
 ubsan_runtime="$(runtime "$ubsan_name")"
 preload="$asan_runtime:$ubsan_runtime"
 
-# The extension finds libgpr_optim and the subproject libraries through its
+# The extension finds libgpridge and the subproject libraries through its
 # RUNPATH, relative to $ORIGIN. The symlink in package_dir moves $ORIGIN, so
 # the same directories go on LD_LIBRARY_PATH, in the same order.
 runpath="$(readelf -d "${extensions[0]}" | sed -n 's/.*(RUNPATH).*\[\(.*\)\]/\1/p')"
@@ -172,7 +172,7 @@ export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1:suppressions=$ROOT_DIR/
 export LD_PRELOAD="$preload"
 export LD_LIBRARY_PATH="$library_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PYTHONPATH="$package_dir${PYTHONPATH:+:$PYTHONPATH}"
-export GPR_OPTIM_BUILD_DIR="$build_dir"
+export GPRIDGE_BUILD_DIR="$build_dir"
 export GPR_ENGINE_LIBRARY="$engine_library"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 

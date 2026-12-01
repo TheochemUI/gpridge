@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 // See LICENSE for details.
-#ifndef GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_
-#define GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_
+#ifndef GPRIDGEIZATION_CONSISTENT_FORCE_MODEL_H_
+#define GPRIDGEIZATION_CONSISTENT_FORCE_MODEL_H_
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -115,4 +115,4 @@ inline double measuredTrialTrustAgreement(double rho, bool calibrated,
 }
 }  // namespace gpr::optim
 
-#endif  // GPR_OPTIMIZATION_CONSISTENT_FORCE_MODEL_H_
+#endif  // GPRIDGEIZATION_CONSISTENT_FORCE_MODEL_H_

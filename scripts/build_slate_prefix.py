@@ -159,7 +159,7 @@ def cmake_build(args: argparse.Namespace, env: dict[str, str]) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    cache_root = Path.home() / ".cache" / "gpr_optim" / "slate"
+    cache_root = Path.home() / ".cache" / "gpridge" / "slate"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", default=DEFAULT_TAG)
     parser.add_argument("--repo", default=DEFAULT_REPO)

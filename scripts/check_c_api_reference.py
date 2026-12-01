@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Fail when a function of the C API is not documented.
 
-abi/gpr_optim_c.symbols lists every exported function and is checked
+abi/gpridge_c.symbols lists every exported function and is checked
 against the header by scripts/check_c_abi.py. A function reaches a release
 only when all three of these hold:
 
 1. docs/orgmode/reference/bindings/c.org names it.
 2. docs/orgmode/reference/bindings/c_functions.org has one row for it with
    five filled cells: purpose, units and extents, ownership and failure.
-3. gpr/capi/gpr_optim_c.h gives its declaration a documentation comment.
+3. gpr/capi/gpridge_c.h gives its declaration a documentation comment.
 
 The check also reports a row for a name that the symbol list does not hold.
 It reads text files and needs only the standard library.
@@ -25,8 +25,8 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SYMBOLS = ROOT / "abi" / "gpr_optim_c.symbols"
-HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
+SYMBOLS = ROOT / "abi" / "gpridge_c.symbols"
+HEADER = ROOT / "gpr" / "capi" / "gpridge_c.h"
 BINDINGS = ROOT / "docs" / "orgmode" / "reference" / "bindings"
 PAGE = BINDINGS / "c.org"
 TABLES = BINDINGS / "c_functions.org"
@@ -137,7 +137,7 @@ def check(
         "symbol list": [f"{n}: listed twice" for n in duplicates],
         "c.org": [f"{n}: not named" for n in undocumented_in_page(names, page)],
         "c_functions.org": table_problems(names, table_text),
-        "gpr_optim_c.h": header_problems(names, header),
+        "gpridge_c.h": header_problems(names, header),
     }
 
 

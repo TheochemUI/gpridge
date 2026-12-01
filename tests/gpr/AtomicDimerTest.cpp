@@ -397,7 +397,7 @@ void initializeTriatomicDimerForHssvdTest(
 
 AtomicDimerTest::AtomicDimerTest()
 {
-    dimer.setHdf5TracePath("gpr_optim_atomic_dimer_test_out.h5");
+    dimer.setHdf5TracePath("gpridge_atomic_dimer_test_out.h5");
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
                                     // Due to difference in the precision

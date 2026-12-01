@@ -8,7 +8,7 @@
 // build-time choice changes rounding, and the ill-conditioned GP kernel
 // solve amplifies an FMA-level difference (~1e-15) into percent-level
 // posterior-variance shifts that flip borderline NEB convergence verdicts.
-// This TU is compiled with gpr_optim_args, so it observes the same
+// This TU is compiled with gpridge_args, so it observes the same
 // contraction setting as the numerics library.
 //
 // For a = 1 + 2^-30 and b = 1 - 2^-30 the exact product is 1 - 2^-60. With

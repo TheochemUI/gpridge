@@ -8,7 +8,7 @@ using Rgpot = import "/rgpot/rpc/Potentials.capnp";
 $Cxx.namespace("gpr::schema");
 
 # =====================================================================
-# Unified InputParameters schema for the whole gpr_optim project.
+# Unified InputParameters schema for the whole gpridge project.
 #
 # This file replaces three previously independent configuration
 # mechanisms:

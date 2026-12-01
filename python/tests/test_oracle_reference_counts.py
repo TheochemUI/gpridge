@@ -15,12 +15,12 @@ import textwrap
 
 import pytest
 
-pytest.importorskip("gpr_optim._core")
+pytest.importorskip("gpridge._core")
 
 PRELUDE = textwrap.dedent(
     """
     import numpy as np
-    import gpr_optim._core as core
+    import gpridge._core as core
 
     reactant = np.array([-0.558224, 1.441726])
     product = np.array([0.623499, 0.028038])

@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from gpr_optim.integrations.openmm_oracle import _ContextReader
+from gpridge.integrations.openmm_oracle import _ContextReader
 
 
 class Mass:

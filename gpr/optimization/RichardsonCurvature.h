@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 // See LICENSE for details.
-#ifndef GPR_OPTIMIZATION_RICHARDSON_CURVATURE_H_
-#define GPR_OPTIMIZATION_RICHARDSON_CURVATURE_H_
+#ifndef GPRIDGEIZATION_RICHARDSON_CURVATURE_H_
+#define GPRIDGEIZATION_RICHARDSON_CURVATURE_H_
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -15,7 +15,7 @@ namespace optim {
 /// even power of the displacement, so the separations h and 2h combine
 /// into an estimate exact through the quartic force term
 /// (scripts/derive_richardson_transverse_curvature.py,
-/// proofs/lean/GprOptim/RichardsonCurvature.lean):
+/// proofs/lean/GPRidge/RichardsonCurvature.lean):
 ///   c_R = (4 c(h) - c(2h)) / 3,  delta = (c(2h) - c(h)) / 3 = d h^2,
 /// where delta is the truncation term the single-separation estimate
 /// carried. The same combination applies entrywise to the measured
@@ -138,4 +138,4 @@ inline int certifiedCurvatureSign(double extrapolated, double estimate) noexcept
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_RICHARDSON_CURVATURE_H_
+#endif  // GPRIDGEIZATION_RICHARDSON_CURVATURE_H_

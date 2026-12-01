@@ -6,8 +6,8 @@ import struct
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim import errors
+import gpridge
+from gpridge import errors
 
 
 def _bits(value):
@@ -19,11 +19,11 @@ def _polynomial(x):
 
 
 def _model():
-    config = gpr_optim.BQConfig()
+    config = gpridge.BQConfig()
     config.dimension = 1
-    config.kernel = gpr_optim.BQKernel.SE
-    config.hyper_mode = gpr_optim.BQHyperMode.Marginalized
-    return gpr_optim.BayesianQuadrature(config)
+    config.kernel = gpridge.BQKernel.SE
+    config.hyper_mode = gpridge.BQHyperMode.Marginalized
+    return gpridge.BayesianQuadrature(config)
 
 
 def test_endpoint_box_matches_the_inferred_training_path():

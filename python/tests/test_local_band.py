@@ -12,14 +12,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import gpr_optim._core as core  # noqa: F401
+import gpridge._core as core  # noqa: F401
 
 ase = pytest.importorskip("ase")
 from ase.calculators.morse import MorsePotential  # noqa: E402
 
 readcon = pytest.importorskip("readcon")
 
-from gpr_optim import ConvergenceNorm, GPLocalBand, GPNEBConfig, NEBMode  # noqa: E402
+from gpridge import ConvergenceNorm, GPLocalBand, GPNEBConfig, NEBMode  # noqa: E402
 
 INPUTS = (
     Path(__file__).resolve().parents[2]

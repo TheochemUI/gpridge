@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from gpr_optim.instanton.bead import banded, ring
+from gpridge.instanton.bead import banded, ring
 
 
 def _blocks(rng, nb, d, s):

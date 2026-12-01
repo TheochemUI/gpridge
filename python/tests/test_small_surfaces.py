@@ -10,8 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim.surrogate import Surrogate
+import gpridge
+from gpridge.surrogate import Surrogate
 
 
 def test_delta_sets_the_conditioning_gate_and_the_magnitude_cap():
@@ -33,23 +33,23 @@ def test_label_of_a_backend_other_than_map_or_laplace_slice():
 
 
 def test_baker_board_rejects_an_unknown_override():
-    import gpr_optim._core  # noqa: F401
-    from gpr_optim.baker_board import production_baker_gpneb_config
+    import gpridge._core  # noqa: F401
+    from gpridge.baker_board import production_baker_gpneb_config
 
     with pytest.raises(AttributeError, match="no field 'not_a_field'"):
         production_baker_gpneb_config(not_a_field=1)
 
 
 def test_missing_extension_is_reported_against_the_name_that_needed_it(monkeypatch):
-    monkeypatch.setattr(gpr_optim, "_core_import_error", ImportError("no _core"))
+    monkeypatch.setattr(gpridge, "_core_import_error", ImportError("no _core"))
     with pytest.raises(AttributeError, match="needs the compiled _core extension"):
-        gpr_optim.__getattr__(gpr_optim.__all__[0])
+        gpridge.__getattr__(gpridge.__all__[0])
     with pytest.raises(AttributeError, match="no attribute 'unrelated'"):
-        gpr_optim.__getattr__("unrelated")
+        gpridge.__getattr__("unrelated")
 
 
 def test_calculator_evaluates_an_rgpot_style_potential():
-    import gpr_optim._core  # noqa: F401
+    import gpridge._core  # noqa: F401
 
     ase = pytest.importorskip("ase")
     from ase import Atoms
@@ -58,7 +58,7 @@ def test_calculator_evaluates_an_rgpot_style_potential():
         positions = np.asarray(positions)
         return 1.25, -0.5 * positions
 
-    calc = gpr_optim.GPRCalculator.from_rgpot(rgpot_style)
+    calc = gpridge.GPRCalculator.from_rgpot(rgpot_style)
     atoms = Atoms("H2", positions=[[0, 0, 0], [0.8, 0, 0]], cell=[10, 10, 10])
     calc._evaluate_inner(atoms)
     assert calc.results["energy"] == 1.25

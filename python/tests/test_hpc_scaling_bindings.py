@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-import gpr_optim
+import gpridge
 
 
 def _covariance(points, lengthscale):
@@ -13,15 +13,15 @@ def _covariance(points, lengthscale):
 
 def test_pair_distance_binding_matches_the_two_atom_analytic_distance():
     coordinates = np.array([[0, 0, 0, 1, 0, 0], [0, 0, 0, 2, 0, 0]], dtype=float)
-    config = gpr_optim.AtomsConfiguration()
+    config = gpridge.AtomsConfiguration()
     config.positions = coordinates[:1]
     config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     config.id = np.array([[0, 1]], dtype=np.uint32)
     config.atomic_nrs = np.ones((1, 2), dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         config, np.zeros(2, dtype=np.uint32), coordinates[:1], 5.0, 1
     )
-    measured = gpr_optim.pair_distance_matrix(
+    measured = gpridge.pair_distance_matrix(
         coordinates, coordinates, config, np.array([2.0])
     )
     # The full inverse-distance matrix has two off-diagonal entries per pair.
@@ -30,11 +30,11 @@ def test_pair_distance_binding_matches_the_two_atom_analytic_distance():
         measured, [[0.0, expected], [expected, 0.0]], rtol=0, atol=1e-15
     )
     with pytest.raises(ValueError, match="lengthscales must be positive"):
-        gpr_optim.pair_distance_matrix(
+        gpridge.pair_distance_matrix(
             coordinates, coordinates, config, np.array([0.0])
         )
     with pytest.raises(ValueError, match="coordinates must match"):
-        gpr_optim.pair_distance_matrix(
+        gpridge.pair_distance_matrix(
             coordinates[:, :3], coordinates, config, np.array([2.0])
         )
 
@@ -52,14 +52,14 @@ def test_hpc_grid_search_bindings_execute_production_searches():
         covariance = _covariance(points, lengthscale)
         return covariance, covariance, np.ones(points.size)
 
-    gpr_optim.set_linalg_threads(1)
-    ard = gpr_optim.ARDGridSearch(3, 2, 0, -1, 1, -6, -4)
+    gpridge.set_linalg_threads(1)
+    ard = gpridge.ARDGridSearch(3, 2, 0, -1, 1, -6, -4)
     result = ard.search(targets, ard_kernel, n_pairtypes=1)
     assert result.valid()
     assert result.total_evaluations == 6
     assert len(result.best_lengthscales) == 1
 
-    bma = gpr_optim.BayesianModelAveraging()
+    bma = gpridge.BayesianModelAveraging()
     bma.set_grid(-1, 1, 3, -6, -4, 2)
     bma.fit(targets, bma_kernel)
     prediction = bma.predict(targets, bma_kernel)
@@ -75,7 +75,7 @@ def test_hpc_grid_search_bindings_execute_production_searches():
 @pytest.mark.parametrize("threads", [1, 2])
 @pytest.mark.parametrize("family", ["ard", "bma"])
 def test_grid_callback_errors_return_to_python(threads, family):
-    gpr_optim.set_linalg_threads(threads)
+    gpridge.set_linalg_threads(threads)
     targets = np.sin(np.linspace(-2.0, 2.0, 9))
 
     def broken(*args):
@@ -83,9 +83,9 @@ def test_grid_callback_errors_return_to_python(threads, family):
 
     with pytest.raises(RuntimeError, match="covariance callback failed"):
         if family == "ard":
-            gpr_optim.ARDGridSearch(3, 2, 0).search(targets, broken, 1)
+            gpridge.ARDGridSearch(3, 2, 0).search(targets, broken, 1)
         else:
-            model = gpr_optim.BayesianModelAveraging()
+            model = gpridge.BayesianModelAveraging()
             model.set_grid(-1, 1, 3, -6, -4, 2)
             model.fit(targets, broken)
 
@@ -104,10 +104,10 @@ def test_grid_results_agree_across_thread_budgets(threads):
 
     results = []
     for budget in (1, threads):
-        gpr_optim.set_linalg_threads(budget)
-        ard = gpr_optim.ARDGridSearch(3, 2, 0, -1, 1, -6, -4)
+        gpridge.set_linalg_threads(budget)
+        ard = gpridge.ARDGridSearch(3, 2, 0, -1, 1, -6, -4)
         search = ard.search(targets, ard_kernel, 1)
-        model = gpr_optim.BayesianModelAveraging()
+        model = gpridge.BayesianModelAveraging()
         model.set_grid(-1, 1, 3, -6, -4, 2)
         model.fit(targets, bma_kernel)
         prediction = model.predict(targets, bma_kernel)
@@ -138,15 +138,15 @@ def test_grid_results_agree_across_thread_budgets(threads):
 
 def test_invalid_grid_and_covariance_are_rejected():
     with pytest.raises(ValueError, match="invalid ARD search grid"):
-        gpr_optim.ARDGridSearch(n_ls_per_dim=1)
-    model = gpr_optim.BayesianModelAveraging()
+        gpridge.ARDGridSearch(n_ls_per_dim=1)
+    model = gpridge.BayesianModelAveraging()
     with pytest.raises(ValueError, match="invalid model averaging grid"):
         model.set_grid(-1, 1, 1, -6, -4, 2)
     targets = np.ones(3)
     with pytest.raises(ValueError, match="needs a grid"):
         model.fit(targets, lambda *args: None)
     with pytest.raises(ValueError, match="kernel matrix"):
-        gpr_optim.ARDGridSearch(2, 2, 0).search(targets, lambda *args: np.eye(2), 1)
+        gpridge.ARDGridSearch(2, 2, 0).search(targets, lambda *args: np.eye(2), 1)
     model.set_grid(-1, 1, 2, -6, -4, 2)
     with pytest.raises(ValueError, match="kernel matrix"):
         model.fit(targets, lambda *args: (np.eye(2), np.eye(2), np.ones(2)))

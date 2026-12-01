@@ -12,7 +12,7 @@ namespace linalg {
 /// the owning thread so nested scopes (e.g. AtomicInducingPosterior calling
 /// DenseLLTInverse) neither deadlock nor restore early.
 ///
-/// Internal to libgpr_optim, not public API: only DenseLLTInverse.cpp and
+/// Internal to libgpridge, not public API: only DenseLLTInverse.cpp and
 /// AtomicInducingPosterior.cpp use it, and no installed header declares or
 /// includes it, so this header is not installed. The class is hidden so the
 /// shared library's exported symbol set does not grow, and so no other module

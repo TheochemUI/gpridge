@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "gpr_optim/CapiWrapper.h"
+#include "gpridge/CapiWrapper.h"
 
 namespace capi = gpr::capi;
 

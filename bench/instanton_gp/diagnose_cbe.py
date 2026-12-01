@@ -16,12 +16,12 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-SPEC = ROOT / "python" / "gpr_optim" / "instanton" / "spectral"
+SPEC = ROOT / "python" / "gpridge" / "instanton" / "spectral"
 sys.path.insert(0, str(SPEC))
 
-from gpr_optim.instanton.spectral.cc_galerkin import dealias_M, newton_cc  # noqa: E402
-from gpr_optim.instanton.spectral.hill import hill_log_ratio  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import dealias_M, newton_cc  # noqa: E402
+from gpridge.instanton.spectral.hill import hill_log_ratio  # noqa: E402
+from gpridge.instanton.spectral.spectral import (  # noqa: E402
     KB_DEFAULT,
     CallCounter,
     _eckart_basis,
@@ -33,7 +33,7 @@ from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
     kinetic_integrals,
     ts_terms,
 )
-from gpr_optim.instanton.gate import Gate  # noqa: E402
+from gpridge.instanton.gate import Gate  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 LIB = Path(__file__).resolve().parent / "libcbe.so"
@@ -216,7 +216,7 @@ def run(temperature, kind, tau, tau_h):
         pes = owner.pes
     dummy = CallCounter()
     t0 = time.perf_counter()
-    from gpr_optim.instanton.spectral.cc_galerkin import cc_grid, cosine_at
+    from gpridge.instanton.spectral.cc_galerkin import cc_grid, cosine_at
 
     for k, tol, iters, cap in stages:
         coeff = lift(coeff, k) if coeff.shape[0] != k else coeff
@@ -294,7 +294,7 @@ def run(temperature, kind, tau, tau_h):
     if kind == "hybrid":
         # True Hessians on the final half-period nodes, trigonometric
         # interpolant on the Hill grid. The search itself used the GP.
-        from gpr_optim.instanton.spectral.cc_galerkin import (
+        from gpridge.instanton.spectral.cc_galerkin import (
             cc_grid,
             cosine_at,
             project_force,

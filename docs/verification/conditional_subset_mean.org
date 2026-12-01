@@ -45,7 +45,7 @@ for the changed model.
 =scripts/derive_conditional_subset_mean.py= verifies the expansion by exact
 SymPy arithmetic. Its positive definite geometric-covariance example
 has selected mean =2435/2754= and mixed-projection error =-12325/62208=.
-=proofs/lean/GprOptim/ConditionalSubsetMean.lean= proves the matrix
+=proofs/lean/GPRidge/ConditionalSubsetMean.lean= proves the matrix
 reassociation and the projection-error identity.
 =scripts/verify_conditional_subset_mean.sollya= checks that binary64
 arithmetic resolves the same example within its stated rounding bound.

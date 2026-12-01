@@ -40,8 +40,8 @@ from spack.package import (
 class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     """Gaussian-process band and dimer searches on potential energy surfaces.
 
-    GPRidge (Git repository gpridge, C++ library libgpr_optim, Fortran 2018
-    module gpr_optim, Python package gpr_optim) accelerates minimum-energy path
+    GPRidge (Git repository gpridge, C++ library libgpridge, Fortran 2018
+    module gpridge, Python package gpridge) accelerates minimum-energy path
     and first-order saddle searches with one shared archive of energy and
     gradient observations. The software paper for this line of work is
     arXiv:2611.20591 (https://arxiv.org/abs/2611.20591).
@@ -380,7 +380,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     def libs(self):
         shared = self.spec.satisfies("default_library=shared")
         return find_libraries(
-            "libgpr_optim*",
+            "libgpridge*",
             self.prefix,
             shared=shared,
             recursive=True,
@@ -388,7 +388,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
 
     @property
     def headers(self):
-        return find_headers("gpr/capi/gpr_optim_c", self.prefix.include, recursive=True)
+        return find_headers("gpr/capi/gpridge_c", self.prefix.include, recursive=True)
 
     def setup_build_environment(self, env):
         env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
@@ -624,7 +624,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         """Compile and install the Fortran 2018 module and wrapper archive."""
         if self.spec.satisfies("~fortran"):
             return
-        fsrc = join_path(self.stage.source_path, "fortran", "gpr_optim.f90")
+        fsrc = join_path(self.stage.source_path, "fortran", "gpridge.f90")
         if not os.path.isfile(fsrc):
             return
         fc = which(spack_fc, required=True)
@@ -632,7 +632,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         ranlib = which("ranlib", required=True)
         fdir = join_path(self.build_directory, "spack-fortran")
         mkdirp(fdir)
-        obj = join_path(fdir, "gpr_optim.o")
+        obj = join_path(fdir, "gpridge.o")
         archive = join_path(self.prefix.lib, "libgpridge_fortran.a")
         fflags = [self.compiler.fc_pic_flag, "-O2"]
         if self.spec.satisfies("%fortran=gcc"):
@@ -641,7 +641,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         ar("rcs", archive, obj)
         ranlib(archive)
         mkdirp(self.prefix.include)
-        install(join_path(fdir, "gpr_optim.mod"), self.prefix.include)
+        install(join_path(fdir, "gpridge.mod"), self.prefix.include)
         fshare = join_path(self.prefix.share, "gpridge", "fortran")
         mkdirp(fshare)
         install(fsrc, fshare)
@@ -695,14 +695,14 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             raise SkipTest("smoke.c not present in cached test sources")
         pkg_config = which("pkg-config", required=True)
         env = self._pkg_config_env()
-        cflags = pkg_config("--cflags", "gpr_optim", output=str, extra_env=env).split()
-        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        cflags = pkg_config("--cflags", "gpridge", output=str, extra_env=env).split()
+        libs = pkg_config("--libs", "gpridge", output=str, extra_env=env).split()
         cc_bin = os.environ.get("CC") or self.compiler.cc
         cc = which(cc_bin, required=True)
         rpath = "-Wl,-rpath," + self.prefix.lib
         cc(*(cflags + [smoke_c, "-lm", rpath] + libs + ["-o", "smoke"]))
         out = Executable("./smoke")(output=str, error=str, extra_env=env)
-        check_outputs(["gpr_optim "], out)
+        check_outputs(["gpridge "], out)
 
     def test_capi_consumer(self):
         """Compile and run the C99 Muller-Brown NEB example via pkg-config."""
@@ -712,15 +712,15 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             raise SkipTest("capi_neb_muller_brown.c not present in cached test sources")
         pkg_config = which("pkg-config", required=True)
         env = self._pkg_config_env()
-        cflags = pkg_config("--cflags", "gpr_optim", output=str, extra_env=env).split()
-        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        cflags = pkg_config("--cflags", "gpridge", output=str, extra_env=env).split()
+        libs = pkg_config("--libs", "gpridge", output=str, extra_env=env).split()
         cxx_bin = os.environ.get("CXX") or self.compiler.cxx
         cxx = which(cxx_bin, required=True)
         rpath = "-Wl,-rpath," + self.prefix.lib
         c99_flags = ["-x", "c", "-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Werror"]
         cxx(*(c99_flags + cflags + [src] + libs + ["-lm", rpath, "-o", "capi_mb"]))
         out = Executable("./capi_mb")(output=str, error=str, extra_env=env)
-        check_outputs(["gpr_optim ", "converged 1 "], out)
+        check_outputs(["gpridge ", "converged 1 "], out)
 
     def test_cmake_consumer(self):
         """Configure, build, and run the CMake install-consumer ABI check."""
@@ -728,7 +728,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         cmake_src = join_path(cache_dir, "packaging", "native", "cmake")
         if not os.path.isdir(cmake_src):
             raise SkipTest("packaging/native/cmake not present in cached test sources")
-        cmake_dir = join_path(self.prefix.lib, "cmake", "gpr_optim")
+        cmake_dir = join_path(self.prefix.lib, "cmake", "gpridge")
         cmake = which("cmake", required=True)
         build_dir = "cmake-consumer-build"
         if os.path.exists(build_dir):
@@ -739,7 +739,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             cmake_src,
             "-B",
             build_dir,
-            "-Dgpr_optim_DIR={0}".format(cmake_dir),
+            "-Dgpridge_DIR={0}".format(cmake_dir),
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_C_COMPILER={0}".format(cc_bin),
         )
@@ -747,7 +747,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         out = Executable(join_path(build_dir, "gpridge_abi_check"))(
             output=str, error=str, extra_env=self._pkg_config_env()
         )
-        check_outputs(["gpr_optim ", "C ABI "], out)
+        check_outputs(["gpridge ", "C ABI "], out)
 
     def test_fortran_consumer(self):
         """Compile and run the Fortran NEB example against the installed module."""
@@ -759,7 +759,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             raise SkipTest("fortran_neb_muller_brown.f90 not in cached test sources")
         pkg_config = which("pkg-config", required=True)
         env = self._pkg_config_env()
-        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        libs = pkg_config("--libs", "gpridge", output=str, extra_env=env).split()
         fc_bin = os.environ.get("FC") or self.compiler.fc
         fc = which(fc_bin, required=True)
         archive = join_path(self.prefix.lib, "libgpridge_fortran.a")
@@ -768,10 +768,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         fc_args += ["-lstdc++", rpath, "-o", "f_mb"]
         fc(*fc_args)
         out = Executable("./f_mb")(output=str, error=str, extra_env=env)
-        check_outputs(["gpr_optim ", "converged T"], out)
+        check_outputs(["gpridge ", "converged T"], out)
 
     def test_python_smoke(self):
-        """Import gpr_optim and run the Muller-Brown GP-dimer smoke test."""
+        """Import gpridge and run the Muller-Brown GP-dimer smoke test."""
         if self.spec.satisfies("~python"):
             raise SkipTest("Package must be installed with +python")
         py = self.spec["python"].command
@@ -792,15 +792,15 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         }
         abi_out = py(
             "-c",
-            "import gpr_optim; gpr_optim.check_abi(); print(gpr_optim.__version__)",
+            "import gpridge; gpridge.check_abi(); print(gpridge.__version__)",
             output=str,
             error=str,
             extra_env=env,
         )
-        assert abi_out.strip(), "expected non-empty gpr_optim version"
+        assert abi_out.strip(), "expected non-empty gpridge version"
         smoke_out = py(
             "-m",
-            "gpr_optim.wheel_smoke",
+            "gpridge.wheel_smoke",
             output=str,
             error=str,
             extra_env=env,

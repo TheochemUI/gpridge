@@ -8,14 +8,14 @@ How to use the searches from Fortran
 
 This page shows how to run the library's searches (the minimizer, the dimer
 and the bands) from Fortran with your own energy and force routine. It
-assumes you can compile and run a program against =libgpr_optim=; the
+assumes you can compile and run a program against =libgpridge=; the
 [[file:../tutorials/fortran.org][Fortran tutorial]] shows how and also covers
 the Gaussian process model. Every program on this page is complete and is
 compiled and run by =scripts/run_doc_examples.py=.
 
 * Choose the procedure
 
-The module =gpr_optim= wraps each search of the C API in a procedure that
+The module =gpridge= wraps each search of the C API in a procedure that
 takes a Fortran callback. The callback is an /oracle/, which returns the
 energy and the gradient of the coordinates, or a /force routine/, which
 returns the energy and the forces of atoms with atomic numbers.
@@ -70,7 +70,7 @@ minimum is at \(2^{1/6}\).
 #+begin_src fortran :needs-bin gfortran :expect "potential at the result: E = +-1\\.00000"
 module lj_oracle_mod
   use, intrinsic :: iso_c_binding, only: c_int, c_double, c_ptr
-  use gpr_optim, only: gpr_lj_energy
+  use gpridge, only: gpr_lj_energy
   implicit none
 contains
   subroutine lj_pair(n_coords, x, energy, gradient, user_data) bind(C)
@@ -85,7 +85,7 @@ end module lj_oracle_mod
 
 program minimize_pair
   use, intrinsic :: iso_c_binding, only: c_double
-  use gpr_optim
+  use gpridge
   use lj_oracle_mod, only: lj_pair
   implicit none
 
@@ -193,7 +193,7 @@ end module bond_mod
 
 program dimer_on_a_bond
   use, intrinsic :: iso_c_binding, only: c_double
-  use gpr_optim
+  use gpridge
   use bond_mod, only: top, bond_force
   implicit none
 
@@ -302,7 +302,7 @@ end module failing_oracle_mod
 
 program errors
   use, intrinsic :: iso_c_binding, only: c_double
-  use gpr_optim
+  use gpridge
   use failing_oracle_mod, only: always_fails
   implicit none
 

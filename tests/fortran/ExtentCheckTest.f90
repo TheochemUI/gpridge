@@ -8,7 +8,7 @@
 
 program extent_check_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
 
   integer, parameter :: n_obs = 3

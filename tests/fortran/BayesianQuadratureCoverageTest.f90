@@ -8,7 +8,7 @@
 
 program bayesian_quadrature_coverage_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
 
   real(c_double), parameter :: closed_form = 1.0e-10_c_double

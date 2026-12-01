@@ -37,7 +37,7 @@ def _prepend_env_path(env: dict[str, str], key: str, paths: list[Path]) -> None:
 
 def _installed_core_importable(env: dict[str, str]) -> bool:
     probe = subprocess.run(
-        [sys.executable, "-c", "import gpr_optim._core"],
+        [sys.executable, "-c", "import gpridge._core"],
         check=False,
         env=env,
         capture_output=True,
@@ -83,9 +83,9 @@ def main() -> int:
 
     built_core = _find_built_core(build_dir)
     if built_core is not None:
-        src_pkg = source_dir / "python" / "gpr_optim"
+        src_pkg = source_dir / "python" / "gpridge"
         with tempfile.TemporaryDirectory(prefix="gpr_py_stage_") as stage_root:
-            stage_pkg = Path(stage_root) / "gpr_optim"
+            stage_pkg = Path(stage_root) / "gpridge"
             stage_pkg.mkdir(parents=True, exist_ok=True)
             for item in src_pkg.iterdir():
                 if item.name == "__pycache__":
@@ -107,7 +107,7 @@ def main() -> int:
         return completed.returncode
 
     msg = (
-        "gpr_optim._core is neither built in "
+        "gpridge._core is neither built in "
         f"{build_dir / 'python'} nor importable in {sys.executable}"
     )
     if args.require_extension:

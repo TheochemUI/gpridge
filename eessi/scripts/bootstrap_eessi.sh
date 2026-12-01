@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap cvmfsexec + EESSI for the gpr_optim EESSI overlay.
+# Bootstrap cvmfsexec + EESSI for the gpridge EESSI overlay.
 #
 # Produces a working /cvmfs/software.eessi.io mount reachable through
 # $CVMFSEXEC_DIR/cvmfsexec. Covers three gotchas that bite anyone running

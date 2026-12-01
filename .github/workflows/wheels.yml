@@ -102,7 +102,7 @@ jobs:
             dir="$(mktemp -d)"
             uv venv --python "$ver" "$dir"
             uv pip install --python "$dir/bin/python" "$whl"
-            "$dir/bin/python" -m gpr_optim.wheel_smoke
+            "$dir/bin/python" -m gpridge.wheel_smoke
             rm -rf "$dir"
           done
 
@@ -138,7 +138,7 @@ jobs:
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
           uv pip install --python "$dir/bin/python" dist/*.tar.gz
-          "$dir/bin/python" -m gpr_optim.wheel_smoke
+          "$dir/bin/python" -m gpridge.wheel_smoke
 
   publish:
     name: Publish to PyPI

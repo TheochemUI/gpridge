@@ -16,12 +16,12 @@ ase = pytest.importorskip("ase")
 from ase import Atoms  # noqa: E402
 from ase.calculators.emt import EMT  # noqa: E402
 
-from gpr_optim._observers import OracleObservers  # noqa: E402
-from gpr_optim.ase_bridge import neb_oracle_from_calculator  # noqa: E402
-from gpr_optim.dimer import GPDimer  # noqa: E402
-from gpr_optim.gp import GaussianProcess  # noqa: E402
-from gpr_optim.neb import GPNEB  # noqa: E402
-from gpr_optim.session import GPNEBSession  # noqa: E402
+from gpridge._observers import OracleObservers  # noqa: E402
+from gpridge.ase_bridge import neb_oracle_from_calculator  # noqa: E402
+from gpridge.dimer import GPDimer  # noqa: E402
+from gpridge.gp import GaussianProcess  # noqa: E402
+from gpridge.neb import GPNEB  # noqa: E402
+from gpridge.session import GPNEBSession  # noqa: E402
 
 
 def _cu2(bond=2.4):
@@ -90,7 +90,7 @@ def test_a_con_path_writes_a_readcon_trajectory(tmp_path):
 
 def test_an_open_trajectory_is_used_and_left_open(tmp_path):
     readcon = pytest.importorskip("readcon")
-    from gpr_optim._observers import ConTrajectoryWriter
+    from gpridge._observers import ConTrajectoryWriter
 
     path = tmp_path / "open.con"
     traj = ConTrajectoryWriter(str(path))

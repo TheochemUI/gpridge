@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert eOn config.ini [GPR Dimer] section to gpr_optim config.toml."""
+"""Convert eOn config.ini [GPR Dimer] section to gpridge config.toml."""
 
 import argparse
 import configparser
@@ -132,7 +132,7 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Convert eOn config.ini to gpr_optim TOML")
+    ap = argparse.ArgumentParser(description="Convert eOn config.ini to gpridge TOML")
     ap.add_argument("ini", help="Path to eOn config.ini")
     ap.add_argument(
         "-o", "--output", default="-", help="Output TOML path (- for stdout)"

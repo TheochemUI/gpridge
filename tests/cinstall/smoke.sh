@@ -1,7 +1,7 @@
 #!/bin/sh
-# Install gpr_optim into a staging root and build the C examples, a C++
-# consumer and the Fortran example against the installed gpr_optim.pc.
-# The same C examples are built again with find_package(gpr_optim).
+# Install gpridge into a staging root and build the C examples, a C++
+# consumer and the Fortran example against the installed gpridge.pc.
+# The same C examples are built again with find_package(gpridge).
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
 # CC, CXX and FC name the compilers (each may start with a launcher).
@@ -185,16 +185,16 @@ if [ -d "$engines_build" ]; then
     done
 fi
 
-pc=$(find "$stage" -name gpr_optim.pc -print | head -n 1)
+pc=$(find "$stage" -name gpridge.pc -print | head -n 1)
 if [ -z "$pc" ]; then
-    echo "gpr_optim.pc was not installed under $stage" >&2
+    echo "gpridge.pc was not installed under $stage" >&2
     exit 1
 fi
 pcdir=$(dirname "$pc")
 # A consumer of a moved install passes --define-prefix, so the staged file
 # has to resolve under it on this host's libdir layout.
 pkgc() {
-    PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpr_optim
+    PKG_CONFIG_PATH=$pcdir pkg-config --define-prefix "$@" gpridge
 }
 cflags=$(pkgc --cflags)
 libs=$(pkgc --libs)
@@ -230,25 +230,25 @@ reject_source_include() {
 }
 reject_source_include "$cflags"
 
-header=$includedir/gpr/capi/gpr_optim_c.h
+header=$includedir/gpr/capi/gpridge_c.h
 if [ ! -f "$header" ]; then
-    echo "pkg-config includedir has no gpr/capi/gpr_optim_c.h: $header" >&2
+    echo "pkg-config includedir has no gpr/capi/gpridge_c.h: $header" >&2
     exit 1
 fi
-if ! cmp "$header" "$src/gpr/capi/gpr_optim_c.h"; then
+if ! cmp "$header" "$src/gpr/capi/gpridge_c.h"; then
     echo "the installed header differs from the source" >&2
     exit 1
 fi
-if [ ! -f "$includedir/gpr_optim/GPNEB.h" ]; then
-    echo "installed prefix has no gpr_optim/GPNEB.h" >&2
+if [ ! -f "$includedir/gpridge/GPNEB.h" ]; then
+    echo "installed prefix has no gpridge/GPNEB.h" >&2
     exit 1
 fi
 if [ ! -f "$includedir/gpr/neb/GPNEB.h" ]; then
     echo "installed prefix has no gpr/neb/GPNEB.h" >&2
     exit 1
 fi
-if [ ! -f "$includedir/gpr_optim/DerivativeProvider.h" ]; then
-    echo "installed prefix has no gpr_optim/DerivativeProvider.h" >&2
+if [ ! -f "$includedir/gpridge/DerivativeProvider.h" ]; then
+    echo "installed prefix has no gpridge/DerivativeProvider.h" >&2
     exit 1
 fi
 if [ ! -f "$includedir/gpr/derivatives/DerivativeProvider.h" ]; then
@@ -280,7 +280,7 @@ abi_major=$(sed -n 's/^#define GPR_C_ABI_MAJOR \([0-9]*\)$/\1/p' "$header")
 abi_minor=$(sed -n 's/^#define GPR_C_ABI_MINOR \([0-9]*\)$/\1/p' "$header")
 if [ "$(pkgc --variable=c_abi_major)" != "$abi_major" ] ||
     [ "$(pkgc --variable=c_abi_minor)" != "$abi_minor" ]; then
-    echo "gpr_optim.pc ABI $(pkgc --variable=c_abi_major).$(pkgc --variable=c_abi_minor)" \
+    echo "gpridge.pc ABI $(pkgc --variable=c_abi_major).$(pkgc --variable=c_abi_minor)" \
         "differs from the header's $abi_major.$abi_minor" >&2
     exit 1
 fi
@@ -303,19 +303,19 @@ for staged_lib in "$libdir"/*.so "$libdir"/*.so.*; do
     consumer_link_libs="$consumer_link_libs $staged_lib"
 done
 # Cover the install-consumer link contract: every staged shared object that
-# can be pulled in at link time, not only gpr_optim itself.
+# can be pulled in at link time, not only gpridge itself.
 # shellcheck disable=SC2086
 consumer_glibc_floor=$(max_glibc_from_files $consumer_link_libs || true)
-if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpr_optim.a" ]; then
-    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.a" || true)
+if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpridge.a" ]; then
+    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpridge.a" || true)
 fi
-if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpr_optim.so" ]; then
-    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpr_optim.so" || true)
+if [ -z "$consumer_glibc_floor" ] && [ -f "$build/libgpridge.so" ]; then
+    consumer_glibc_floor=$(max_glibc_from_strings "$build/libgpridge.so" || true)
 fi
 rpath_link_glibc_floor=
 rpath_link_glibc_dir=
 for lib in \
-    "$build"/libgpr_optim.so \
+    "$build"/libgpridge.so \
     "$build"/librgpot.so* \
     "$build"/subprojects/readcon-core*/libreadcon_core.so \
     "$build"/subprojects/readcon-db*/libreadcon_db.so; do
@@ -372,15 +372,15 @@ $cxx -x c -std=c99 -Wall -Wextra -Wpedantic -Werror $cflags \
     -Wl,-rpath,"$libdir" -o "$out/capi_neb_muller_brown"
 run_built "$out/capi_neb_muller_brown" >"$out/capi_neb_muller_brown.log"
 head -n 1 "$out/capi_neb_muller_brown.log"
-if ! head -n 1 "$out/capi_neb_muller_brown.log" | grep -q "^gpr_optim $version,"; then
-    echo "C example: expected gpr_optim $version" >&2
+if ! head -n 1 "$out/capi_neb_muller_brown.log" | grep -q "^gpridge $version,"; then
+    echo "C example: expected gpridge $version" >&2
     exit 1
 fi
 grep -q '^converged 1 ' "$out/capi_neb_muller_brown.log"
 
 # The header as C++, with the ABI check the header provides.
 cat >"$out/consumer.cpp" <<'EOF'
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 
 #include <cstdio>
 
@@ -405,9 +405,9 @@ if [ "$(run_built "$out/consumer_cxx")" != "$version 1" ]; then
 fi
 
 # The installed C++ headers include <minimage.h> and <Eigen/Dense>. The
-# Eigen wrap ships its headers at ${includedir}/eigen3, and gpr_optim.pc
+# Eigen wrap ships its headers at ${includedir}/eigen3, and gpridge.pc
 # names that directory. A system Eigen is the fallback when this prefix
-# did not ship one. minimage itself comes only from gpr_optim.pc
+# did not ship one. minimage itself comes only from gpridge.pc
 # (Requires, or -I${includedir} plus -lminimage).
 eigen_cflags=
 # Meson builds the test environment itself, so CONDA_PREFIX is not
@@ -536,7 +536,7 @@ if command -v rustc >/dev/null 2>&1; then
     # shellcheck disable=SC2086
     rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
     if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
-        echo "Rust consumer: expected gpr_optim $version" >&2
+        echo "Rust consumer: expected gpridge $version" >&2
         exit 1
     fi
 else
@@ -547,13 +547,13 @@ fi
 (
     cd "$out"
     # shellcheck disable=SC2086
-    $fc "$src/fortran/gpr_optim.f90" \
+    $fc "$src/fortran/gpridge.f90" \
         "$src/examples/fortran_neb_muller_brown.f90" $libs -lstdc++ $rpath_link \
         -Wl,-rpath,"$libdir" -o fortran_neb_muller_brown
 )
 run_built "$out/fortran_neb_muller_brown" >"$out/fortran_neb_muller_brown.log"
-if ! grep -q "gpr_optim $version" "$out/fortran_neb_muller_brown.log"; then
-    echo "Fortran example: expected gpr_optim $version" >&2
+if ! grep -q "gpridge $version" "$out/fortran_neb_muller_brown.log"; then
+    echo "Fortran example: expected gpridge $version" >&2
     exit 1
 fi
 # The other C examples, linked the same way as the Muller-Brown one.
@@ -570,38 +570,38 @@ for srcfile in "$src"/examples/capi_*.c; do
     head -n 1 "$out/$name.log"
 done
 
-# CMake package next to the .pc file. libdir/pkgconfig -> libdir/cmake/gpr_optim.
-cmake_dir=$(CDPATH= cd -- "$(dirname "$pc")/../cmake/gpr_optim" && pwd)
-if [ ! -f "$cmake_dir/gpr_optimConfig.cmake" ] ||
-    [ ! -f "$cmake_dir/gpr_optimConfigVersion.cmake" ]; then
+# CMake package next to the .pc file. libdir/pkgconfig -> libdir/cmake/gpridge.
+cmake_dir=$(CDPATH= cd -- "$(dirname "$pc")/../cmake/gpridge" && pwd)
+if [ ! -f "$cmake_dir/gpridgeConfig.cmake" ] ||
+    [ ! -f "$cmake_dir/gpridgeConfigVersion.cmake" ]; then
     echo "installed prefix has no CMake package under $cmake_dir" >&2
     exit 1
 fi
-if ! grep -q "set(gpr_optim_C_ABI_MAJOR ${abi_major})" \
-    "$cmake_dir/gpr_optimConfig.cmake" ||
-    ! grep -q "set(gpr_optim_C_ABI_MINOR ${abi_minor})" \
-        "$cmake_dir/gpr_optimConfig.cmake"; then
-    echo "gpr_optimConfig.cmake ABI differs from the header's $abi_major.$abi_minor" >&2
+if ! grep -q "set(gpridge_C_ABI_MAJOR ${abi_major})" \
+    "$cmake_dir/gpridgeConfig.cmake" ||
+    ! grep -q "set(gpridge_C_ABI_MINOR ${abi_minor})" \
+        "$cmake_dir/gpridgeConfig.cmake"; then
+    echo "gpridgeConfig.cmake ABI differs from the header's $abi_major.$abi_minor" >&2
     exit 1
 fi
 cmake_src=$out/cmake-consumer
 mkdir -p "$cmake_src"
 cat >"$cmake_src/CMakeLists.txt" <<EOF
 cmake_minimum_required(VERSION 3.16)
-project(gpr_optim_capi_examples C)
-find_package(gpr_optim REQUIRED CONFIG)
+project(gpridge_capi_examples C)
+find_package(gpridge REQUIRED CONFIG)
 file(GLOB capi_sources "$src/examples/capi_*.c")
 foreach(srcfile IN LISTS capi_sources)
   get_filename_component(name "\${srcfile}" NAME_WE)
   add_executable(\${name} \${srcfile})
   target_compile_features(\${name} PRIVATE c_std_99)
   target_compile_options(\${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_link_libraries(\${name} PRIVATE gpr_optim::gpr_optim m)
+  target_link_libraries(\${name} PRIVATE gpridge::gpridge m)
 endforeach()
 EOF
 split_compiler "${CC:-cc}"
 set -- -S "$cmake_src" -B "$out/cmake-build" \
-    -Dgpr_optim_DIR="$cmake_dir" \
+    -Dgpridge_DIR="$cmake_dir" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$compiler"
 if [ -n "$launcher" ]; then
@@ -624,16 +624,16 @@ for bin in "$out"/cmake-build/capi_*; do
     head -n 1 "$bin.cmake.log"
 done
 if ! head -n 1 "$out/cmake-build/capi_neb_muller_brown.cmake.log" |
-    grep -q "^gpr_optim $version,"; then
-    echo "CMake C example: expected gpr_optim $version" >&2
+    grep -q "^gpridge $version,"; then
+    echo "CMake C example: expected gpridge $version" >&2
     exit 1
 fi
 grep -q '^converged 1 ' "$out/cmake-build/capi_neb_muller_brown.cmake.log"
 
 # The staging root has only this host's libdir layout. The generators' own
 # checks cover lib/ and lib/<triplet>/, with and without --define-prefix.
-python3 "$src/scripts/gpr_optim_pc.py" --check-layouts
-python3 "$src/scripts/gpr_optim_cmake.py" --check-layouts
+python3 "$src/scripts/gpridge_pc.py" --check-layouts
+python3 "$src/scripts/gpridge_cmake.py" --check-layouts
 
-printf 'cinstall smoke ok: gpr_optim %s, C ABI %s.%s\n' "$version" \
+printf 'cinstall smoke ok: gpridge %s, C ABI %s.%s\n' "$version" \
     "$abi_major" "$abi_minor"

@@ -1,4 +1,4 @@
-import GprOptim
+import GPRidge
 import Lean.Util.CollectAxioms
 
 open Lean Elab Command in
@@ -9,7 +9,7 @@ run_cmd do
     if let .thmInfo _ := info then
       if let some index := env.getModuleIdxFor? name then
         let sourceModule := env.allImportedModuleNames[index.toNat]!
-        if sourceModule.toString.startsWith "GprOptim." then
+        if sourceModule.toString.startsWith "GPRidge." then
           let axioms ← collectAxioms name
           for foundation in axioms do
             unless foundation == `propext || foundation == `Classical.choice ||
@@ -18,5 +18,5 @@ run_cmd do
           logInfo m!"{name}: {axioms}"
           checked := checked + 1
   if checked == 0 then
-    throwError "No GprOptim theorems were audited"
-  logInfo m!"Audited {checked} GprOptim theorems"
+    throwError "No GPRidge theorems were audited"
+  logInfo m!"Audited {checked} GPRidge theorems"

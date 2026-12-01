@@ -4,7 +4,7 @@
 
 """The documentation examples that are not built sanitized still get the runtimes.
 
-The Rust and compiled examples load the sanitized libgpr_optim without being
+The Rust and compiled examples load the sanitized libgpridge without being
 built with sanitizer flags, so scripts/run_doc_examples.py preloads the
 sanitizer runtimes of the build tree's compiler. These tests exercise that
 decision without a sanitized build: a build tree is described by the

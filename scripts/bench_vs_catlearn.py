@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Benchmark gpr_optim C++ vs catlearn Python: inverse-distance GP with derivatives.
+"""Benchmark gpridge C++ vs catlearn Python: inverse-distance GP with derivatives.
 
 Apples-to-apples comparison: same kernel (SE on inverse distances),
 same derivative observations, same matrix size ((1+D)*n_obs)^2.
 
 catlearn: Python (numpy/scipy), eigendecomposition
-gpr_optim: C++ (Highway SIMD, OpenMP, Eigen), Cholesky
+gpridge: C++ (Highway SIMD, OpenMP, Eigen), Cholesky
 
 Run: pixi run -e python python scripts/bench_vs_catlearn.py
 Compare against: builddir/benchmarks/bench_sexpatcf --benchmark_format=console
@@ -69,7 +69,7 @@ if __name__ == "__main__":
         )
 
     print()
-    print("Compare against gpr_optim C++ (same kernel, Cholesky + SIMD):")
+    print("Compare against gpridge C++ (same kernel, Cholesky + SIMD):")
     print("  builddir/benchmarks/bench_sexpatcf --benchmark_format=console")
     print()
     print("Expected speedup: 5-20x (C++ + Highway SIMD + distance caching)")

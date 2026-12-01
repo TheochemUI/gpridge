@@ -1,10 +1,10 @@
 # GPRidge.jl
 
-Julia bindings for the installed `libgpr_optim` C library.
+Julia bindings for the installed `libgpridge` C library.
 The solvers stay in that library.
 
-Set `GPR_OPTIM_LIBRARY` to the shared library, or let pkg-config
-find `gpr_optim` through `PKG_CONFIG_PATH`. `libgpr_optim` also
+Set `GPRIDGE_LIBRARY` to the shared library, or let pkg-config
+find `gpridge` through `PKG_CONFIG_PATH`. `libgpridge` also
 needs `librgpot` from the same directory; the module loads that
 dependency itself.
 

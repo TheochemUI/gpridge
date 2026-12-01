@@ -360,7 +360,7 @@ formal/rocq/.*.aux
 uv.lock
 
 # Stray build subtree some workflows drop here.
-/gpr_optim/
+/gpridge/
 
 # Manually downloaded model artifacts. PET-MAD checkpoints, the upet
 # helper binary, and other large pretrained weights live in

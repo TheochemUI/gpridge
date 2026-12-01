@@ -53,7 +53,7 @@ def _pair(distance):
 
 
 def _warm_band(fmax):
-    from gpr_optim import GaussianProcess, GPNEB
+    from gpridge import GaussianProcess, GPNEB
 
     gp = GaussianProcess(uncertainty="map")
     band = GPNEB(
@@ -69,7 +69,7 @@ def _warm_band(fmax):
 
 
 def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certificate():
-    from gpr_optim import GPDimer
+    from gpridge import GPDimer
 
     fmax = 0.05
     gp, band = _warm_band(fmax)
@@ -96,7 +96,7 @@ def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certifica
 
 
 def test_warm_dimer_vibrational_stencil_counts_the_bond_stretch():
-    from gpr_optim import GPDimer
+    from gpridge import GPDimer
 
     fmax = 0.05
     gp, band = _warm_band(fmax)

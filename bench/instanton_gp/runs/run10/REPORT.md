@@ -340,7 +340,7 @@ The series adds four test files under python/tests.
 From the repository root, with one thread, they run with
 
 ```
-PYTHONPATH=python:python/gpr_optim/instanton/spectral python3 -m pytest --noconftest -v --cov=python/gpr_optim/instanton \
+PYTHONPATH=python:python/gpridge/instanton/spectral python3 -m pytest --noconftest -v --cov=python/gpridge/instanton \
   python/tests/test_instanton_fdstep.py python/tests/test_instanton_banded.py \
   python/tests/test_instanton_hill_exterior.py python/tests/test_instanton_rigid_rank.py
 ```
@@ -352,7 +352,7 @@ PYTHONPATH=python:python/gpr_optim/instanton/spectral python3 -m pytest --noconf
 | test_instanton_hill_exterior.py | 21 | exterior Matsubara pair sums of the Hill tail against the closed-form sum |
 | test_instanton_rigid_rank.py | 5 | rank of the rigid-mode bases of linear and bent molecules |
 
-All 48 tests pass, and they cover 28 percent of the 2834 statements under python/gpr_optim/instanton.
+All 48 tests pass, and they cover 28 percent of the 2834 statements under python/gpridge/instanton.
 
 ## Hardware
 

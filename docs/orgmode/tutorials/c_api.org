@@ -1,7 +1,7 @@
 #+TITLE: C API: from a GP model to a saddle point
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial uses the C API of =libgpr_optim= from start to finish. It
+This tutorial uses the C API of =libgpridge= from start to finish. It
 creates a Gaussian-process (GP) model, trains it on a handful of energies and
 gradients, predicts with it, runs a GP-accelerated dimer search to a saddle
 point, and destroys every handle. It ends by compiling and running the three
@@ -16,9 +16,9 @@ run by the documentation test.
 - A C11 compiler.
 
 Against an installed library, compile a program with
-=cc -std=c11 program.c $(pkg-config --cflags --libs gpr_optim) -lm=. Against
+=cc -std=c11 program.c $(pkg-config --cflags --libs gpridge) -lm=. Against
 a build tree, put the source root and =gpr/capi/= on the include path and
-link =builddir/libgpr_optim.so=; the last step of this page shows that
+link =builddir/libgpridge.so=; the last step of this page shows that
 command.
 
 * Step 1: a potential with a barrier
@@ -41,7 +41,7 @@ status code, and =gpr_last_error_message()= holds the reason of the last
 failure on the calling thread.
 
 #+begin_src c :file bond.h
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -121,7 +121,7 @@ int main(void)
     int i;
 
     CHECK(GPR_ABI_CHECK());
-    printf("gpr_optim %s, C ABI %d.%d\n", gpr_version(), GPR_C_ABI_MAJOR,
+    printf("gpridge %s, C ABI %d.%d\n", gpr_version(), GPR_C_ABI_MAJOR,
            GPR_C_ABI_MINOR);
     for (i = 0; i < N_OBS; ++i) {
         bond_along_z(lengths[i], R + i * N_COORDS);
@@ -178,7 +178,7 @@ numbers depend slightly on the build:
 
 #+DOC_OUTPUT:
 #+begin_example
-gpr_optim <version>, C ABI <n>.<n>
+gpridge <version>, C ABI <n>.<n>
 trained on 5 observations
 r = 3.0: E exact 0.0000 predicted <s>
 energy variance at r = 3.0 <s>, at r = 5.0 <s>
@@ -326,7 +326,7 @@ cc="${CC:-cc}"
 for example in capi_neb_muller_brown capi_local_band capi_periodic_band; do
     "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
         "$GPRIDGE_ROOT/examples/$example.c" -o "$example" \
-        -L"$GPRIDGE_BUILD_DIR" -lgpr_optim -Wl,-rpath,"$GPRIDGE_BUILD_DIR" -lm
+        -L"$GPRIDGE_BUILD_DIR" -lgpridge -Wl,-rpath,"$GPRIDGE_BUILD_DIR" -lm
     printf '%s: ' "$example"
     ./"$example" | tail -n 1
 done

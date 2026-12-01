@@ -91,12 +91,12 @@ def test_write_capnp_params_missing_prior_defaults_and_initializes(tmp_path):
         assert loaded.gpr.prior.s2 == 1.0
 
     import ase
-    import gpr_optim
-    from gpr_optim._api import default_parameters
-    from gpr_optim._core import GaussianProcessRegression
-    from gpr_optim.ase_bridge import make_atoms_configuration
+    import gpridge
+    from gpridge._api import default_parameters
+    from gpridge._core import GaussianProcessRegression
+    from gpridge.ase_bridge import make_atoms_configuration
 
-    assert gpr_optim is not None
+    assert gpridge is not None
     atoms = ase.Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     atoms_cfg = make_atoms_configuration(atoms)
     for name in ("partial_prior.toml", "omitted_prior.toml", "omitted_gpr.toml"):

@@ -1,0 +1,36 @@
+[package]
+name = "gpridge-sys"
+version = "1.0.0"
+edition = "2021"
+authors = [
+    "Rohit Goswami <rgoswami@ieee.org>",
+    "Maxim Masterov",
+    "Satish Kamath",
+]
+license = "MIT"
+description = "FFI bindings to libgpridge (GPRidge) for Gaussian-process NEB and dimer saddle-point searches"
+homepage = "https://gpridge.rgoswami.me/"
+documentation = "https://gpridge.rgoswami.me/reference/bindings/rust.html"
+repository = "https://github.com/TheochemUI/gpridge"
+links = "gpridge"
+build = "build.rs"
+categories = ["external-ffi-bindings", "science"]
+keywords = [
+    "gpridge",
+    "gaussian-process",
+    "nudged-elastic-band",
+    "saddle-point",
+    "dimer-method",
+]
+
+[features]
+default = ["link", "runtime"]
+link = []
+runtime = ["dep:libloading"]
+
+[dependencies]
+libloading = { version = "0.8", optional = true }
+
+[build-dependencies]
+bindgen = "=0.70.1"
+pkg-config = "=0.3.31"

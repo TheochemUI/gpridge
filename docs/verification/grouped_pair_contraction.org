@@ -88,7 +88,7 @@ example. Mutation tests reverse the mixed sign, omit the distance term
 and reverse the energy/gradient sign; each must fail the differentiation
 check.
 
-=proofs/lean/GprOptim/GroupedPairContraction.lean= proves the finite-sum
+=proofs/lean/GPRidge/GroupedPairContraction.lean= proves the finite-sum
 identities for arbitrary finite index types, the transpose action on a
 differential, the channel coefficients and contraction linearity. The
 axiom audit runs through =proofs/lean/Audit.lean=.

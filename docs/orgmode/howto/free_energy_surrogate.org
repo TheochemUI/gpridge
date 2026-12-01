@@ -83,7 +83,7 @@ unit squared per time unit).
 #include <stdint.h>
 #include <stdio.h>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 
 static double well(double x, double y)
 {
@@ -163,9 +163,9 @@ to it and the interval says how far the data allow it to move.
 
 * The same surface in Python
 
-#+begin_src python :requires gpr_optim,numpy
+#+begin_src python :requires gpridge,numpy
 import numpy as np
-from gpr_optim import FreeEnergySurrogate
+from gpridge import FreeEnergySurrogate
 
 xs, ys = np.meshgrid(np.linspace(-1.5, 1.5, 7), np.linspace(-1.0, 1.0, 5))
 s = np.column_stack([xs.ravel(), ys.ravel()])

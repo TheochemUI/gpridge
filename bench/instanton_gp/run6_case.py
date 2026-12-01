@@ -33,10 +33,10 @@ from scipy.optimize import minimize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 sys.path.insert(0, str(ROOT / "bench" / "instanton_gp"))
 
-from gpr_optim.instanton.spectral.cc_galerkin import (  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import (  # noqa: E402
     _bordered_step,
     cc_grid,
     cosine_at,
@@ -44,8 +44,8 @@ from gpr_optim.instanton.spectral.cc_galerkin import (  # noqa: E402
     galerkin_cc,
     rigid_generators_cc,
 )
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2  # noqa: E402
+from gpridge.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
 from run5_case import (  # noqa: E402
     ETA,
     KAPPA_CEILING,
@@ -58,7 +58,7 @@ from run5_case import (  # noqa: E402
     inverse_distance,
     kernel_blocks,
 )
-from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
+from gpridge.instanton.spectral.spectral import (  # noqa: E402
     CallCounter,
     fluctuation_samples,
     imaginary_mode,
@@ -470,7 +470,7 @@ def quartic_amplitude(raw, x_ts, h_ts, masses, beta, step, counts):
 
 def _sign_amplitude(raw, x_ts, mode, masses, beta, step, counts):
     """Expand by e until the unstable-mode residual changes sign, then bisect."""
-    from gpr_optim.instanton.spectral.spectral import galerkin
+    from gpridge.instanton.spectral.spectral import galerkin
 
     def along(amp):
         coeff = initial_coefficients(x_ts, mode, masses, beta, amp, 2)
@@ -858,7 +858,7 @@ def main():
     seed = initial_coefficients(x_ts, mode, masses, beta, amplitude, 2)
 
     def action_of(coeff, counter_pes):
-        from gpr_optim.instanton.spectral.cc_galerkin import potential_integral
+        from gpridge.instanton.spectral.cc_galerkin import potential_integral
 
         kinetic, _b = kinetic_integrals(coeff, beta, masses)
         pot = potential_integral(

@@ -9,7 +9,7 @@
 #
 # Env:
 #   CUR_BUILDDIR   (default bbdir_test)
-#   REF_WORKTREE   (default ../gpr_optim-eessi-ref)
+#   REF_WORKTREE   (default ../gpridge-eessi-ref)
 #   REF_BUILDDIR   (default bbdir_test) -- inside REF_WORKTREE
 #   REF_BRANCH     (default feat/eessi-overlay)
 #   RESULTS_DIR    (default eessi/results)
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 : "${CUR_BUILDDIR:=bbdir_test}"
-: "${REF_WORKTREE:=../gpr_optim-eessi-ref}"
+: "${REF_WORKTREE:=../gpridge-eessi-ref}"
 : "${REF_BUILDDIR:=bbdir_test}"
 : "${REF_BRANCH:=feat/eessi-overlay}"
 : "${RESULTS_DIR:=eessi/results}"

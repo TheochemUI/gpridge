@@ -16,14 +16,14 @@
 #   GPR_OMP_BENCH_THREADS  - thread counts to sweep (default "1 2 4 8")
 #   GPR_OMP_BENCH_BASE     - base ref to compare against (default "main")
 #   GPR_OMP_BENCH_NOBS     - synthetic n_obs (default 200)
-#   GPR_OMP_BENCH_LOCK     - flock path (default ~/.cache/gpr_optim-omp-bench.lock)
+#   GPR_OMP_BENCH_LOCK     - flock path (default ~/.cache/gpridge-omp-bench.lock)
 
 set -euo pipefail
 
 THREADS="${GPR_OMP_BENCH_THREADS:-1 2 4 8}"
 BASE_REF="${GPR_OMP_BENCH_BASE:-main}"
 NOBS="${GPR_OMP_BENCH_NOBS:-200}"
-LOCK_PATH="${GPR_OMP_BENCH_LOCK:-${HOME}/.cache/gpr_optim-omp-bench.lock}"
+LOCK_PATH="${GPR_OMP_BENCH_LOCK:-${HOME}/.cache/gpridge-omp-bench.lock}"
 
 # Pin BLAS to single thread so OpenMP threads don't compete with internal
 # BLAS threading (this is the same convention bench-mpi-scaling-self uses).

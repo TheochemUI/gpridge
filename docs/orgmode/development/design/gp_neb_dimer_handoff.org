@@ -183,7 +183,7 @@ posterior is conditioned on every row either way.
 
 Both drivers use =gpr::io::writeSeedKernel= and =gpr::io::readSeedKernel=.
 Their implementation belongs to the library, with declarations available
-through =gpr_optim/SeedKernel.h=. =readSeedKernelAtomTypes= restores a reactive
+through =gpridge/SeedKernel.h=. =readSeedKernelAtomTypes= restores a reactive
 type map before GP initialization while checking physical atom identity,
 frozen geometry, the cell, and pair ordering.
 

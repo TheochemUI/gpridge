@@ -18,9 +18,9 @@ def _cu2():
 
 
 def test_execute_rejects_an_uninitialized_atoms_configuration(harmonic_potential):
-    from gpr_optim import AtomicDimer, Observation, PotentialWrapper
-    from gpr_optim._adapters import atoms_config_from_ase
-    from gpr_optim._api import default_parameters
+    from gpridge import AtomicDimer, Observation, PotentialWrapper
+    from gpridge._adapters import atoms_config_from_ase
+    from gpridge._api import default_parameters
 
     atoms = _cu2()
     n = 3 * len(atoms)
@@ -43,8 +43,8 @@ def test_execute_rejects_an_uninitialized_atoms_configuration(harmonic_potential
 
 def test_gp_dimer_runs_the_first_tutorial_example():
     from ase.calculators.emt import EMT
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     gp = GaussianProcess(uncertainty="map")
     dimer = GPDimer(_cu2(), oracle=EMT(), gp=gp)
@@ -55,8 +55,8 @@ def test_gp_dimer_runs_the_first_tutorial_example():
 
 def test_gp_dimer_forwards_a_model_profile_to_its_gp():
     from ase.calculators.emt import EMT
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     gp = GaussianProcess(uncertainty="map")
     dimer = GPDimer(_cu2(), oracle=EMT(), gp=gp, model_profile="gprd_zbl")
@@ -103,8 +103,8 @@ def _h2(separation):
 
 
 def test_gp_dimer_finds_the_barrier_top_of_a_diatomic():
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     dimer = GPDimer(
         _h2(1.35),
@@ -121,8 +121,8 @@ def test_gp_dimer_finds_the_barrier_top_of_a_diatomic():
 def test_gp_dimer_without_a_saddle_stops_at_its_limits():
     """Two Cu atoms under EMT have no first-order saddle: the run must end."""
     from ase.calculators.emt import EMT
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     capped = GPDimer(
         _cu2(), oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False
@@ -142,8 +142,8 @@ def test_gp_dimer_without_a_saddle_stops_at_its_limits():
 def test_gp_dimer_does_not_claim_a_saddle_on_the_emt_cutoff_plateau(separation):
     """Beyond the EMT cutoff the force and the curvature are exactly zero."""
     from ase.calculators.emt import EMT
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     atoms = _cu2()
     atoms.positions[1, 0] = separation
@@ -158,8 +158,8 @@ def test_gp_dimer_does_not_claim_a_saddle_on_the_emt_cutoff_plateau(separation):
 
 @pytest.mark.parametrize("budget", [1, 2, 5])
 def test_gp_dimer_never_spends_more_than_its_oracle_budget(budget):
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     oracle = _DoubleWell.make()
     calls = []
@@ -180,9 +180,9 @@ def test_gp_dimer_never_spends_more_than_its_oracle_budget(budget):
 
 
 def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
-    from gpr_optim import AtomicDimer, Observation
-    from gpr_optim._api import default_parameters
-    from gpr_optim.ase_bridge import make_atoms_configuration
+    from gpridge import AtomicDimer, Observation
+    from gpridge._api import default_parameters
+    from gpridge.ase_bridge import make_atoms_configuration
 
     atoms = _cu2()
     n = 3 * len(atoms)
@@ -206,7 +206,7 @@ def test_a_zero_dimer_separation_is_an_error_not_a_search(harmonic_potential):
 
 
 def test_default_parameters_define_a_dimer():
-    from gpr_optim._api import default_parameters, preset_parameters
+    from gpridge._api import default_parameters, preset_parameters
 
     for params in (default_parameters(), preset_parameters("fast")):
         assert params["dimer_sep"] > 0.0
@@ -216,8 +216,8 @@ def test_default_parameters_define_a_dimer():
 
 
 def test_canonical_dimer_parameters_complete_the_zero_defaults():
-    from gpr_optim._api import default_parameters
-    from gpr_optim._core import _validate_parameters, canonical_dimer_parameters
+    from gpridge._api import default_parameters
+    from gpridge._core import _validate_parameters, canonical_dimer_parameters
 
     params = default_parameters()
     params.update(canonical_dimer_parameters())
@@ -244,8 +244,8 @@ def _h2_with_bystander(fixed_index):
 
 
 def test_gp_dimer_leaves_fixed_atoms_exactly_where_they_were():
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     atoms = _h2_with_bystander([0, 2])
     before = atoms.get_positions().copy()
@@ -269,8 +269,8 @@ def test_gp_dimer_leaves_fixed_atoms_exactly_where_they_were():
 
 def test_gp_dimer_refuses_a_constraint_it_cannot_honour():
     from ase.constraints import FixBondLength
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     atoms = _h2_with_bystander([2])
     atoms.set_constraint([*atoms.constraints, FixBondLength(0, 1)])
@@ -284,8 +284,8 @@ def test_gp_dimer_refuses_a_constraint_it_cannot_honour():
 
 
 def test_gp_dimer_refuses_to_fix_every_atom():
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     with pytest.raises(ValueError, match="not fixed"):
         GPDimer(
@@ -300,8 +300,8 @@ def test_gp_dimer_finds_the_bridge_saddle_of_an_adatom_on_a_frozen_slab():
     from ase.build import add_adsorbate, fcc100
     from ase.calculators.emt import EMT
     from ase.constraints import FixAtoms
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
     add_adsorbate(slab, "Au", 1.9, "hollow")

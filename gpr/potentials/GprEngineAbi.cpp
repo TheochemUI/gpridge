@@ -28,10 +28,10 @@
 #include "AotiPackageIsa.h"
 #include "NestedEngineOracle.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/neb/Session.h"
 #include "gpr_engine_curvature.h"
-#include "gpr_optim_version.h"
+#include "gpridge_version.h"
 #include "rgpot_engine_c_abi.h"
 
 #if defined(USE_CAPNP) && __has_include("rgpot/rpc/Potentials.capnp.h")
@@ -1444,7 +1444,7 @@ bool create_residual_session(RgpotEnginePot* pot, const void* config,
     mcfg.prior_mu = hdr.prior_mu;
     mcfg.prior_nu = hdr.prior_nu;
     mcfg.prior_s2 = hdr.prior_s2;
-    mcfg.optim_alg = static_cast<gpr_optim_alg_t>(hdr.optim_alg);
+    mcfg.optim_alg = static_cast<gpridge_alg_t>(hdr.optim_alg);
     mcfg.max_iter = hdr.max_iter;
     mcfg.tol_func = hdr.tol_func;
     mcfg.tol_sol = hdr.tol_sol;
@@ -1756,7 +1756,7 @@ const char* rgpot_engine_name(void)
 
 const char* rgpot_engine_version(void)
 {
-    return "gpr/" GPR_OPTIM_VERSION;
+    return "gpr/" GPRIDGE_VERSION;
 }
 
 size_t rgpot_engine_model_digest(const RgpotEnginePot* pot, char* buf,

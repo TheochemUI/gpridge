@@ -2,8 +2,8 @@
 ! A periodic local band through the Fortran module: one atom slides across
 ! a frozen neighbour in an orthorhombic cell.
 !
-!   gfortran fortran/gpr_optim.f90 fortran_periodic_band.f90 \
-!       $(pkg-config --libs gpr_optim) -lstdc++
+!   gfortran fortran/gpridge.f90 fortran_periodic_band.f90 \
+!       $(pkg-config --libs gpridge) -lstdc++
 
 module periodic_slide
   use, intrinsic :: iso_c_binding
@@ -26,7 +26,7 @@ end module periodic_slide
 
 program fortran_periodic_band
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use periodic_slide, only: oracle
   implicit none
 
@@ -44,7 +44,7 @@ program fortran_periodic_band
 
   call gpr_check_abi(stat, message)
   if (stat /= GPR_SUCCESS) error stop message
-  print *, 'gpr_optim ', trim(gpr_version_string()), ', periodic band'
+  print *, 'gpridge ', trim(gpr_version_string()), ', periodic band'
 
   reactant = [0.4d0, 0.0d0, 0.0d0, 0.2d0, 0.0d0, 0.0d0]
   product = [-0.3d0, 0.0d0, 0.0d0, 0.2d0, 0.0d0, 0.0d0]

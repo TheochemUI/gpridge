@@ -2,7 +2,7 @@
 
 Proves the operator-reordering identity used by the matrix-free force
 prediction path (Schmitz, Mueller, Chmiela, JPCL 2022, eq 5 vs eq 6),
-specialised to the analytical-derivative pipeline gpr_optim already
+specialised to the analytical-derivative pipeline gpridge already
 ships. Adopting the reordering does not require AD; it only requires
 the linear differential operator L_x to commute with sums weighted by
 training-side coefficients alpha that do not depend on x.
@@ -28,7 +28,7 @@ training-side coefficients alpha that do not depend on x.
 
 The identity is purely structural (linearity of L). It does not depend
 on the kernel being SE -- any twice-differentiable stationary kernel
-that the existing gpr_optim path can handle via SexpatCF analytical
+that the existing gpridge path can handle via SexpatCF analytical
 derivatives admits the same reordering. SE here is the smallest closed
 form that lets sympy verify the identity symbolically.
 """

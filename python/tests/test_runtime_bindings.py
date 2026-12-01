@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import gpr_optim._core as core  # noqa: E402
+import gpridge._core as core  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 REACTANT = np.array([-0.558224, 1.441726])
@@ -173,7 +173,7 @@ def test_a_non_finite_energy_in_the_initial_band_raises():
 
 
 def stub_names():
-    tree = ast.parse((ROOT / "python/gpr_optim/_core.pyi").read_text())
+    tree = ast.parse((ROOT / "python/gpridge/_core.pyi").read_text())
     names = set()
     for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef)):

@@ -120,13 +120,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path[:0] = [
     os.path.join(ROOT, "python"),
-    os.path.join(ROOT, "python", "gpr_optim", "instanton", "spectral"),
+    os.path.join(ROOT, "python", "gpridge", "instanton", "spectral"),
     HERE,
 ]
 
 import arrays  # noqa: E402
 import provenance  # noqa: E402
-from gpr_optim.instanton.spectral.cc_galerkin import (  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import (  # noqa: E402
     _bordered_step,
     cc_grid,
     cosine_at,
@@ -134,8 +134,8 @@ from gpr_optim.instanton.spectral.cc_galerkin import (  # noqa: E402
     galerkin_cc,
     rigid_generators_cc,
 )
-from gpr_optim.instanton import fdstep  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2, GFN2Pool  # noqa: E402
+from gpridge.instanton import fdstep  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2, GFN2Pool  # noqa: E402
 from run5_case import coord_perm_from_atoms  # noqa: E402
 from run6_case import (  # noqa: E402
     bond_length,
@@ -147,7 +147,7 @@ from run6_case import (  # noqa: E402
 from run9_case import _orbit_factors, ln_kappa  # noqa: E402
 from run10_gp import Orbit10, psb, resolvable_step  # noqa: E402
 from run10_inputs import refine_saddle  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import (  # noqa: E402
+from gpridge.instanton.spectral.spectral import (  # noqa: E402
     CallCounter,
     _scatter_fold,
     cosine_path,

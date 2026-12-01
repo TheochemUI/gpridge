@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 from ase import Atoms
 from ase.calculators.lj import LennardJones
-from gpr_optim import PotentialWrapper, RgpotGPSurface, default_gpr_parameters
-from gpr_optim.gp import GaussianProcess
+from gpridge import PotentialWrapper, RgpotGPSurface, default_gpr_parameters
+from gpridge.gp import GaussianProcess
 
 
 # Iterations of the four-row fit of fitted_surface (max_iter=0). rgmin

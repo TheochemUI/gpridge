@@ -28,7 +28,7 @@ mkdir -p "${OUT_DIR}"
 # concurrent bench runs corrupt summary.txt and race the shared
 # build-scalapack-real binary). Shares the lock with
 # bench_scalapack_scaling.sh / bench_petmad_uncertainty.sh.
-LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpridge-scalapack-bench.lock}"
 mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9

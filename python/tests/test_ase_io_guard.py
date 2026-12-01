@@ -216,9 +216,9 @@ def test_the_guard_rejects_a_bare_read_and_allows_readcon_con(tmp_path):
     assert violations_in_text(scoped, "scripts/example.py") == []
     assert violations_in_text(eon, "paper/jcim/rerun_pt.py") == []
     assert violations_in_text(eon, "scripts/example.py")
-    assert violations_in_text(trajectory, "python/gpr_optim/_observers.py")
+    assert violations_in_text(trajectory, "python/gpridge/_observers.py")
     kept = "class ConTrajectoryWriter:\n    pass\n"
-    assert violations_in_text(kept, "python/gpr_optim/_observers.py") == []
+    assert violations_in_text(kept, "python/gpridge/_observers.py") == []
     sample = tmp_path / "sample.py"
     sample.write_text(bare, encoding="utf-8")
     assert violations_in_text(sample.read_text(encoding="utf-8"), "sample.py")

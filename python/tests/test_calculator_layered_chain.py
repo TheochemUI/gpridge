@@ -17,9 +17,9 @@ import numpy as np
 import pytest
 
 
-def _has_gpr_optim_core() -> bool:
+def _has_gpridge_core() -> bool:
     try:
-        from gpr_optim import _core  # noqa: F401
+        from gpridge import _core  # noqa: F401
 
         return True
     except ImportError:
@@ -36,14 +36,14 @@ def _has_ase() -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not _has_gpr_optim_core(),
-    reason="gpr_optim._core (nanobind module) not built",
+    not _has_gpridge_core(),
+    reason="gpridge._core (nanobind module) not built",
 )
 
 
 def test_uncertainty_mode_enum_exposed():
     """The bound UncertaintyMode enum carries every CLI label."""
-    from gpr_optim import UncertaintyMode
+    from gpridge import UncertaintyMode
 
     assert {m.name for m in UncertaintyMode} >= {
         "MAP",
@@ -56,19 +56,19 @@ def test_uncertainty_mode_enum_exposed():
 
 
 def test_hyperparameter_mode_enum_exposed():
-    from gpr_optim import HyperparameterOptimizationMode
+    from gpridge import HyperparameterOptimizationMode
 
     assert {m.name for m in HyperparameterOptimizationMode} >= {"SCG", "INLA"}
 
 
 def test_hyperparameter_objective_enum_exposed():
-    from gpr_optim import HyperparameterObjectiveMode
+    from gpridge import HyperparameterObjectiveMode
 
     assert {m.name for m in HyperparameterObjectiveMode} >= {"NLML", "LOO"}
 
 
 def test_acquisition_type_enum_exposes_default_oie_modes():
-    from gpr_optim import AcquisitionType
+    from gpridge import AcquisitionType
 
     assert {m.name for m in AcquisitionType} >= {
         "MaxForce",
@@ -88,7 +88,7 @@ def _build_minimal_atoms_config():
     setter wiring tests, not a meaningful chemistry fixture.
     """
     import numpy as np
-    from gpr_optim import AtomsConfiguration, initialize_atoms_config
+    from gpridge import AtomsConfiguration, initialize_atoms_config
 
     cfg = AtomsConfiguration()
     cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
@@ -103,7 +103,7 @@ def _build_minimal_atoms_config():
 
 def test_gp_setters_callable_after_initialize():
     """After GP.initialize(...), the layered-chain setters accept the bound enums."""
-    from gpr_optim import (
+    from gpridge import (
         GaussianProcessRegression,
         HyperparameterOptimizationMode,
         UncertaintyMode,
@@ -124,7 +124,7 @@ def test_gp_setters_callable_after_initialize():
 
 
 def test_gpneb_config_layered_knobs_roundtrip():
-    from gpr_optim import (
+    from gpridge import (
         AcquisitionType,
         GPNEBConfig,
         HyperparameterObjectiveMode,
@@ -213,7 +213,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
 
 
 def test_rff_feature_selection_is_opt_in():
-    from gpr_optim import GPNEBConfig, GPRCalculator, GaussianProcessRegression
+    from gpridge import GPNEBConfig, GPRCalculator, GaussianProcessRegression
 
     model = GaussianProcessRegression()
     assert model.rff_feature_selection_auto() is False
@@ -250,7 +250,7 @@ def test_rff_feature_selection_is_opt_in():
 
 
 def test_gpneb_config_omits_removed_outer_count_activation_latch():
-    from gpr_optim import GPNEBConfig
+    from gpridge import GPNEBConfig
 
     cfg = GPNEBConfig()
     with pytest.raises(AttributeError):
@@ -258,12 +258,12 @@ def test_gpneb_config_omits_removed_outer_count_activation_latch():
 
 
 def test_surrogate_hssvd_projects_to_gpneb_config():
-    from gpr_optim import (
+    from gpridge import (
         GPNEBConfig,
         HyperparameterOptimizationMode,
         UncertaintyMode,
     )
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.surrogate import Surrogate
 
     cfg = GPNEBConfig()
     Surrogate.map().hssvd().with_hyperparameter_mode("scg")._apply_to_neb_config(cfg)
@@ -275,7 +275,7 @@ def test_surrogate_hssvd_projects_to_gpneb_config():
 
 
 def test_ocineb_config_dimer_knobs_roundtrip():
-    from gpr_optim import OCINEBConfig
+    from gpridge import OCINEBConfig
 
     cfg = OCINEBConfig()
     assert cfg.rg_minmode_dimer is False
@@ -317,7 +317,7 @@ def test_ocineb_config_dimer_knobs_roundtrip():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_calculator_accepts_layered_chain_kwargs():
     """GPRCalculator __init__ accepts the layered-chain kwargs and stores them."""
-    from gpr_optim import GPRCalculator
+    from gpridge import GPRCalculator
 
     class _NoopInner:
         """Stand-in inner calculator that doesn't need ASE results."""
@@ -342,7 +342,7 @@ def test_calculator_accepts_layered_chain_kwargs():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_calculator_rejects_unknown_uncertainty_mode():
     """Bad uncertainty_mode raises at _apply_layered_chain (not __init__)."""
-    from gpr_optim import (
+    from gpridge import (
         GaussianProcessRegression,
         GPRCalculator,
         default_gpr_parameters,
@@ -364,7 +364,7 @@ def test_calculator_rejects_unknown_uncertainty_mode():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_calculator_stores_core_gradients_not_ase_forces():
-    from gpr_optim import GPRCalculator
+    from gpridge import GPRCalculator
 
     class _NoopInner:
         pass
@@ -380,7 +380,7 @@ def test_calculator_stores_core_gradients_not_ase_forces():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_calculator_predict_returns_ase_forces_from_core_gradient():
-    from gpr_optim import GPRCalculator
+    from gpridge import GPRCalculator
 
     class _NoopInner:
         pass
@@ -407,7 +407,7 @@ def test_calculator_predict_returns_ase_forces_from_core_gradient():
 
 
 def test_observation_from_ase_stores_core_gradients():
-    from gpr_optim._adapters import observation_from_ase
+    from gpridge._adapters import observation_from_ase
 
     class _Atoms:
         def __len__(self):

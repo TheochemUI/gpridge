@@ -3,7 +3,7 @@
 # Copyright (c) gpridge developers
 """Check that every gpr_bq_* function is called by a test in C and in each binding.
 
-The symbol list abi/gpr_optim_c.symbols names the functions. The C tests must
+The symbol list abi/gpridge_c.symbols names the functions. The C tests must
 spell the C name. Each binding's tests must reach the function through that
 binding's own name (a method, an operation string or a wrapper function).
 gpr_bq_destroy is reached through the lifetime of the object in the bindings
@@ -25,7 +25,7 @@ C_TESTS = [ROOT / "tests/capi/CapiC99BqTest.c"]
 C_API_FROM_CPP = [ROOT / "tests/gpr/capi/CapiBqCoverageTest.cpp"]
 CPP_WRAPPER = [ROOT / "tests/gpr/capi/CapiBqWrapperTest.cpp"]
 PYTHON = [ROOT / "python/tests/test_bq_api.py"]
-RUST = [ROOT / "rust/gpr_optim-sys/tests/bq_api_coverage.rs"]
+RUST = [ROOT / "rust/gpridge-sys/tests/bq_api_coverage.rs"]
 R = [ROOT / "r/gpridge/tests/testthat/test-capi.R"]
 JULIA = [ROOT / "julia/GPRidge.jl/test/runtests.jl"]
 FORTRAN = [ROOT / "tests/fortran/BayesianQuadratureCoverageTest.f90"]
@@ -126,7 +126,7 @@ def read(paths: list[Path]) -> str:
 
 
 def main() -> int:
-    symbols = (ROOT / "abi/gpr_optim_c.symbols").read_text(encoding="utf-8")
+    symbols = (ROOT / "abi/gpridge_c.symbols").read_text(encoding="utf-8")
     names = [
         line.strip() for line in symbols.splitlines() if line.startswith("gpr_bq_")
     ]

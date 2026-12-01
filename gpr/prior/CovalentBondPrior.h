@@ -13,7 +13,7 @@
 // Cordero, Gomez, Platero-Prats, Reves, Echeverria, Cremades, Barragan,
 // Alvarez (2008) "Covalent radii revisited", Dalton Trans. 2832-2838,
 // DOI 10.1039/b801115j. Pyykko & Atsumi 2009 is the standard fallback
-// for Z > 96, which the gpr_optim target systems (CuH2, PET-MAD AlAuYbZn4
+// for Z > 96, which the gpridge target systems (CuH2, PET-MAD AlAuYbZn4
 // d016) do not exceed.
 //
 // Header-only, no dependencies beyond Eigen + the AtomsConfiguration

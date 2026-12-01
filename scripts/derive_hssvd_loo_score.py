@@ -19,7 +19,7 @@ from alpha = C^{-1} y and q_i = (C^{-1})_ii:
 
 HS-SVD supplies alpha and q_i from K = Psi diag(S^2) Psi^T with cond(Psi)=1,
 so the score is available without a dense inverse.  DOI anchors are managed in
-the gpr_optim_jcim OokCite collection:
+the gpridge_jcim OokCite collection:
 
     Vehtari, Gelman & Gabry, Stat. Comput. 2017, doi:10.1007/s11222-016-9696-4.
     Gneiting & Raftery, JASA 2007, doi:10.1198/016214506000001437.

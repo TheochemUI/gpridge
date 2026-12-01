@@ -7,10 +7,10 @@ C API function reference
 #+end_export
 
 *Status:* implemented. This page lists every function that
-=abi/gpr_optim_c.symbols= exports, with its purpose, the units and extents
+=abi/gpridge_c.symbols= exports, with its purpose, the units and extents
 of its arguments, who owns each pointer, and what it returns on failure. The
 guide to the shared conventions is [[file:c.org][the C API page]]; the declarations are in
-=gpr/capi/gpr_optim_c.h=, and the Doxygen pages hold the generated signatures.
+=gpr/capi/gpridge_c.h=, and the Doxygen pages hold the generated signatures.
 =scripts/check_c_api_reference.py= fails when a function of the symbol list
 has no row here, when a row leaves a column empty, or when the header gives a
 function no documentation comment.
@@ -65,7 +65,7 @@ own checks. =GPR_ERR_NULL_HANDLE= is not "a handle argument is =NULL=".
   fix in ABI 1.17 without a minor version bump.
 
 An exception that reaches the common handler (=status_from_exception= in
-=gpr/capi/gpr_optim_c.cpp=) becomes one of these. The handler's order, and
+=gpr/capi/gpridge_c.cpp=) becomes one of these. The handler's order, and
 the five functions that catch before it, are tabulated in
 [[file:c.org][the C API page]].
 

@@ -4,7 +4,7 @@
 program bayesian_quadrature_test
   use, intrinsic :: iso_c_binding
   use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
-  use gpr_optim
+  use gpridge
   implicit none
 
   type(BQConfig) :: config

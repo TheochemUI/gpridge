@@ -71,12 +71,12 @@ import run10_case as rc  # noqa: E402
 import provenance  # noqa: E402
 import run8_case  # noqa: E402
 import run9_case  # noqa: E402
-from gpr_optim.instanton.spectral.cc_galerkin import _bordered_step  # noqa: E402
-from gpr_optim.instanton import fdstep  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import _bordered_step  # noqa: E402
+from gpridge.instanton import fdstep  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2Pool  # noqa: E402
+from gpridge.instanton.solve import TruePotential  # noqa: E402
 from run9_case import _orbit_factors, ln_kappa  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import CallCounter, fluctuation_samples  # noqa: E402
+from gpridge.instanton.spectral.spectral import CallCounter, fluctuation_samples  # noqa: E402
 
 OUT = os.path.join(rc.LOGS, "shift")
 RUNS = os.path.join(HERE, "runs")

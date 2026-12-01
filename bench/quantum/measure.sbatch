@@ -17,7 +17,7 @@ work="$stage/measurement-$SLURM_JOB_ID"
 mkdir "$work"
 trap 'code=$?; printf "%s\n" "$code" > "$work/exit-code.txt"' EXIT
 cd "$stage/source"
-find gpr/quantum tests/gpr/quantum include/gpr_optim bench/quantum -type f -print0 | sort -z | xargs -0 sha256sum > "$work/source-inputs.sha256"
+find gpr/quantum tests/gpr/quantum include/gpridge bench/quantum -type f -print0 | sort -z | xargs -0 sha256sum > "$work/source-inputs.sha256"
 "$CXX" --version > "$work/compiler.txt"
 meson setup "$stage/build" bench/quantum > "$work/setup.log" 2>&1
 meson compile -C "$stage/build" -j 1 > "$work/compile.log" 2>&1

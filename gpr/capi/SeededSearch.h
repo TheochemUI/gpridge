@@ -2,7 +2,7 @@
 // Copyright (c) gpridge developers
 #pragma once
 
-#include "gpr_optim_c.h"
+#include "gpridge_c.h"
 
 namespace gpr {
 namespace io {

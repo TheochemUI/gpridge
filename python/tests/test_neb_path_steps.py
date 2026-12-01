@@ -9,10 +9,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import gpr_optim._core  # noqa: E402,F401
+import gpridge._core  # noqa: E402,F401
 
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     NEBPath,
     neb_idpp_path,
     neb_linear_path,
@@ -37,7 +37,7 @@ def test_package_exports_path_steps():
         "neb_sidpp_path",
         "neb_sidpp_geodesic_path",
     ):
-        assert hasattr(gpr_optim, name), name
+        assert hasattr(gpridge, name), name
 
 
 def test_neb_linear_path_shape_and_endpoints():
@@ -114,7 +114,7 @@ def test_compute_neb_forces_and_climbing_image():
 
 
 def test_image_posterior_variance_field():
-    img = gpr_optim.Image()
+    img = gpridge.Image()
     img.posterior_variance = 0.25
     assert img.posterior_variance == 0.25
 
@@ -123,7 +123,7 @@ def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
     """High-level driver path init goes through nanobind helpers."""
     pytest.importorskip("ase")
     from ase import Atoms
-    from gpr_optim.neb import GPNEB
+    from gpridge.neb import GPNEB
 
     # Minimal fake gp/oracle so GPNEB constructs
     class _FakeGP:
@@ -153,9 +153,9 @@ def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
         called["idpp"] = True
         return neb_linear_path(args[0], args[1], args[2])
 
-    monkeypatch.setattr("gpr_optim._core.neb_idpp_path", _spy_idpp)
-    # re-import path used inside interpolate via from gpr_optim._core import
-    import gpr_optim._core as core
+    monkeypatch.setattr("gpridge._core.neb_idpp_path", _spy_idpp)
+    # re-import path used inside interpolate via from gpridge._core import
+    import gpridge._core as core
 
     monkeypatch.setattr(core, "neb_idpp_path", _spy_idpp)
     neb.interpolate("idpp")

@@ -4,8 +4,8 @@
  * converges to, from the cubic model along the mode, with its posterior
  * over the stencil errors.
  */
-#ifndef GPR_OPTIMIZATION_STATIONARY_CURVATURE_H_
-#define GPR_OPTIMIZATION_STATIONARY_CURVATURE_H_
+#ifndef GPRIDGEIZATION_STATIONARY_CURVATURE_H_
+#define GPRIDGEIZATION_STATIONARY_CURVATURE_H_
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -164,4 +164,4 @@ inline StationaryCurvaturePosterior stationaryCurvaturePosterior(
 
 }  // namespace gpr::optim
 
-#endif  // GPR_OPTIMIZATION_STATIONARY_CURVATURE_H_
+#endif  // GPRIDGEIZATION_STATIONARY_CURVATURE_H_

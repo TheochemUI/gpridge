@@ -67,7 +67,7 @@ The other routes build more:
   metatomic oracle, so the environment must supply libtorch.
 - =pixi run -e scalapack build-slate= builds =gprd= and =gprn= against
   SLATE into =build-slate-real/=. The task first builds a tagged SLATE
-  release into =~/.cache/gpr_optim/slate/prefix-<tag>= (task
+  release into =~/.cache/gpridge/slate/prefix-<tag>= (task
   =build-slate-prefix=).
 - Spack with the =mpi= variant ([[file:../getting-started/installation.org][Installation]]) and
   the EasyBuild recipes with =--backend scalapack=

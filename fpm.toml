@@ -1,13 +1,12 @@
-# Fortran package for the gpr_optim module (fortran/gpr_optim.f90).
+# Fortran package for the gpridge module (fortran/gpridge.f90).
 # The module binds the C API. This package compiles that module and links
-# the installed gpridge C core (libgpr_optim); it does not rebuild the C++
-# library. The archive is libgpridge, so -lgpr_optim is the C library.
+# the installed GPRidge C core. The Fortran archive is libgpridge-fortran.
 #
 #   export LIBRARY_PATH=<prefix>/lib
 #   export LD_LIBRARY_PATH=<prefix>/lib
 #   fpm build
 #   fpm test
-name = "gpridge"
+name = "gpridge-fortran"
 version = "1.0.0"
 license = "MIT"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
@@ -29,7 +28,7 @@ homepage = "https://gpridge.rgoswami.me/"
 auto-executables = false
 auto-tests = false
 auto-examples = false
-link = ["gpr_optim", "stdc++"]
+link = ["gpridge", "stdc++"]
 
 [library]
 source-dir = "fortran"

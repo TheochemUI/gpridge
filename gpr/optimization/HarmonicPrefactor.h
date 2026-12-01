@@ -2,8 +2,8 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#ifndef GPR_OPTIMIZATION_HARMONIC_PREFACTOR_H_
-#define GPR_OPTIMIZATION_HARMONIC_PREFACTOR_H_
+#ifndef GPRIDGEIZATION_HARMONIC_PREFACTOR_H_
+#define GPRIDGEIZATION_HARMONIC_PREFACTOR_H_
 
 #include <Eigen/Dense>
 #include <array>

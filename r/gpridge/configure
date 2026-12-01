@@ -1,34 +1,34 @@
 #!/bin/sh
-# Find libgpr_optim with pkg-config and write src/Makevars.
+# Find libgpridge with pkg-config and write src/Makevars.
 set -eu
 
 cd "$(dirname "$0")"
 PKG_CONFIG="${PKG_CONFIG:-pkg-config}"
 
 if ! command -v "$PKG_CONFIG" >/dev/null 2>&1; then
-    echo "pkg-config is required to find libgpr_optim" >&2
+    echo "pkg-config is required to find libgpridge" >&2
     exit 1
 fi
-if ! "$PKG_CONFIG" --exists gpr_optim; then
-    echo "gpr_optim.pc was not found. Set PKG_CONFIG_PATH to its directory." >&2
+if ! "$PKG_CONFIG" --exists gpridge; then
+    echo "gpridge.pc was not found. Set PKG_CONFIG_PATH to its directory." >&2
     exit 1
 fi
 
-cflags=$("$PKG_CONFIG" --define-prefix --cflags gpr_optim)
-libs=$("$PKG_CONFIG" --define-prefix --libs gpr_optim)
-libdir=$("$PKG_CONFIG" --define-prefix --variable=libdir gpr_optim)
+cflags=$("$PKG_CONFIG" --define-prefix --cflags gpridge)
+libs=$("$PKG_CONFIG" --define-prefix --libs gpridge)
+libdir=$("$PKG_CONFIG" --define-prefix --variable=libdir gpridge)
 test_cppflags=${GPRIDGE_TEST_CPPFLAGS:-}
 
-# libgpr_optim needs librgpot from the same directory. The SONAME is the
-# rgpot_soname variable of gpr_optim.pc, else the DT_NEEDED entry of the
+# libgpridge needs librgpot from the same directory. The SONAME is the
+# rgpot_soname variable of gpridge.pc, else the DT_NEEDED entry of the
 # installed library, else the single versioned file in that directory.
 rgpot=""
-soname=$("$PKG_CONFIG" --define-prefix --variable=rgpot_soname gpr_optim 2>/dev/null || true)
+soname=$("$PKG_CONFIG" --define-prefix --variable=rgpot_soname gpridge 2>/dev/null || true)
 if [ -n "$soname" ] && [ -f "${libdir}/${soname}" ]; then
     rgpot="${libdir}/${soname}"
 fi
 if [ -z "$rgpot" ]; then
-    for gprname in libgpr_optim.so libgpr_optim.dylib; do
+    for gprname in libgpridge.so libgpridge.dylib; do
         gprlib="${libdir}/${gprname}"
         [ -f "$gprlib" ] || continue
         needed=""
@@ -73,5 +73,5 @@ fi
     printf 'PKG_LIBS = %s\n' "$libs"
 } > src/Makevars
 
-echo "gpr_optim $("$PKG_CONFIG" --define-prefix --modversion gpr_optim)"
+echo "gpridge $("$PKG_CONFIG" --define-prefix --modversion gpridge)"
 exit 0

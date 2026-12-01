@@ -32,7 +32,7 @@ References (all DOIs validated via ookcite, 2026-05-25):
       whose max image is fed to this validator.
     - Henkelman G, Jonsson H. "Improved tangent estimate in the nudged
       elastic band method...". J. Chem. Phys. 113, 9978 (2000).
-      doi:10.1063/1.1323224. Tangent definition used by the gpr_optim
+      doi:10.1063/1.1323224. Tangent definition used by the gpridge
       chain producing the candidate saddle.
     - Page M, McIver JW Jr. "On evaluating the reaction path
       Hamiltonian". J. Chem. Phys. 88, 922 (1988).
@@ -126,7 +126,7 @@ def load_geometry(spec: str, reference: str | None = None) -> Atoms:
             g = f[group]
             entry = g[str(idx)]
             positions = np.array(entry["positions"][:]).reshape(-1, 3)
-        # gpr_optim H5Dumper stores only positions/energy/gradient. The
+        # gpridge H5Dumper stores only positions/energy/gradient. The
         # species + cell come from --reference (typically the reactant
         # .con of the same cell).
         if reference is None:

@@ -10,7 +10,7 @@ same endpoints. The search runs in a few seconds.
 
 * What you need
 
-- The Python bindings of =gpr_optim=, ASE 3.23 or newer and the =readcon=
+- The Python bindings of =gpridge=, ASE 3.23 or newer and the =readcon=
   package. See [[file:../getting-started/installation.org][Installation]]. =GPLocalBand.from_con= reads the CON files
   with =readcon=.
 - A clone of the repository. The endpoints are the files in
@@ -93,7 +93,7 @@ geometries. =norm="l2"= makes =fmax= bound the Euclidean norm of the band
 force on the moving atoms.
 
 #+begin_src python
-from gpr_optim import GPLocalBand
+from gpridge import GPLocalBand
 
 band = GPLocalBand.from_con(
     inputs / "reactant.con",

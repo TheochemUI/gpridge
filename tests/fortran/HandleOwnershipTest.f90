@@ -2,7 +2,7 @@
 ! Copyright (c) gpridge developers
 
 program handle_ownership_test
-  use gpr_optim
+  use gpridge
   implicit none
 
   type(AtomsConfig) :: atoms, copy, empty_atoms

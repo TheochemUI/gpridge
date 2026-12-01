@@ -92,11 +92,11 @@ every test with its suite, and =--suite NAME= selects one.
 
 | Suite               | Content                                                                 |
 |---------------------+-------------------------------------------------------------------------|
-| =gpr_optim=         | The default suite: unit and integration tests of the library.           |
-| =gpr_optim:quantum= | The quantum-path tests.                                                 |
-| =gpr_optim:gp=      | Five checks of pair-local directional curvature and GP iteration limits. |
-| =gpr_optim:docs=    | The documentation examples and their lint, see below.                   |
-| =gpr_optim:install= | Checks of an installed library.                                         |
+| =gpridge=         | The default suite: unit and integration tests of the library.           |
+| =gpridge:quantum= | The quantum-path tests.                                                 |
+| =gpridge:gp=      | Five checks of pair-local directional curvature and GP iteration limits. |
+| =gpridge:docs=    | The documentation examples and their lint, see below.                   |
+| =gpridge:install= | Checks of an installed library.                                         |
 | =rgpot=, =ira=      | Tests of the vendored subprojects.                                      |
 
 Run a single test by name, for example
@@ -112,7 +112,7 @@ pixi run -e python test
 =build= runs =pip install --no-build-isolation -e .= and depends on
 =install-cbindgen=. =test= runs =pytest python/tests/ tests/integration/=.
 =test-coverage= runs the same tests with =pytest-cov= and fails below 100
-percent line coverage of =python/gpr_optim=.
+percent line coverage of =python/gpridge=.
 
 *** Optional features
 
@@ -340,7 +340,7 @@ requests unless the table says otherwise.
 | =version-sot.yml=   | That every copy of the version matches =meson.build= and that the news fragments render.                                               |
 | =correctness.yml=   | The kernel and parser tests under AddressSanitizer and UndefinedBehaviorSanitizer, and a short fuzzing run of the TOML and binary parsers. |
 | =wheels.yml=        | The source distribution and the wheels, an install of each in a clean environment, and the PyPI upload for stable tags.                |
-| =native-registries.yml= | The pkg-config and CMake package, the Fortran fpm package, the Rust =gpr_optim-sys= crate, the R and Julia packages, and the conda recipe. Nothing is uploaded. |
+| =native-registries.yml= | The pkg-config and CMake package, the Fortran fpm package, the Rust =gpridge-sys= crate, the R and Julia packages, and the conda recipe. Nothing is uploaded. |
 | =formal.yml=        | The Lean and Rocq developments, and that no proof is admitted or left unfinished.                                                       |
 | =lammps-oracle.yml= | The LAMMPS pair style through =gprn= and =gprd=.                                                                                        |
 | =ci_benchmark.yml=  | Pull requests into =main=: asv benchmarks of the head against =main=, reported by =ci_bench_commenter.yml=.                             |

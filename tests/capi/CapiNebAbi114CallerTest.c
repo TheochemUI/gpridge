@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "gpr_optim_c_abi_1_14.h"
+#include "gpridge_c_abi_1_14.h"
 
 #define N_COORDS 9
 #define N_INTERIOR 5

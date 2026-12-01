@@ -8,7 +8,7 @@
 module search_test_callbacks
   use, intrinsic :: iso_c_binding
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-  use gpr_optim
+  use gpridge
   implicit none
 
   real(c_double), parameter :: barrier_length = 3.0d0
@@ -57,7 +57,7 @@ end module search_test_callbacks
 
 program search_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use search_test_callbacks
   implicit none
 

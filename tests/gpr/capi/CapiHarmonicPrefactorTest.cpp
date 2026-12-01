@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/optimization/HarmonicPrefactor.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/PotentialWrapper.h"

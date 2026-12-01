@@ -123,7 +123,7 @@ def test_the_metadata_check_accepts_a_single_matching_record(tmp_path):
 def test_the_metadata_check_rejects_a_second_record(tmp_path):
     wheel = _synthetic_wheel(
         tmp_path / f"gpridge-{project_version()}-py3-none-any.whl",
-        extra_members=("gpr_optim/METADATA",),
+        extra_members=("gpridge/METADATA",),
     )
     with pytest.raises(AssertionError):
         wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)

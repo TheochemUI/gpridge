@@ -377,7 +377,7 @@ TEST(RgsaddleClientTest, CliReferenceNamesRgRgsaddle)
 
 TEST(RgsaddleClientTest, BandEngineKindDocstringNamesRgRgsaddle)
 {
-    std::ifstream in("python/gpr_optim/_core.cpp");
+    std::ifstream in("python/gpridge/_core.cpp");
     if (!in.good()) GTEST_SKIP() << "_core.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());

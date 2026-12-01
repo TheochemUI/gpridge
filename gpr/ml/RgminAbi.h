@@ -3,9 +3,9 @@
 // See LICENSE for details.
 #pragma once
 
-// ABI contract with rgmin. The header gpr_optim compiles against must
-// carry the major gpr_optim is written for and a minor at or above the
-// lowest minor that declares every rgmin symbol gpr_optim calls. The
+// ABI contract with rgmin. The header gpridge compiles against must
+// carry the major gpridge is written for and a minor at or above the
+// lowest minor that declares every rgmin symbol gpridge calls. The
 // library found at run time must accept the stamp built from that header.
 
 #include <rgmin.h>
@@ -15,9 +15,9 @@
 #include <stdexcept>
 #include <string>
 
-/// Major of the rgmin C ABI gpr_optim is written against.
+/// Major of the rgmin C ABI gpridge is written against.
 #define GPR_RGMIN_ABI_MAJOR 1
-/// Lowest minor that declares every rgmin symbol gpr_optim calls. Minor 43
+/// Lowest minor that declares every rgmin symbol gpridge calls. Minor 43
 /// adds rgmin_lbfgs_pairs_push_rho, which LBFGS.cpp uses to preserve the
 /// caller-computed reciprocal curvature.
 ///
@@ -28,11 +28,11 @@
 #define GPR_RGMIN_ABI_MIN_MINOR 43
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,
-              "gpr_optim is written against rgmin C ABI major "
+              "gpridge is written against rgmin C ABI major "
               "GPR_RGMIN_ABI_MAJOR; the rgmin.h found declares another "
               "major");
 static_assert(RGMIN_ABI_VERSION_MINOR >= GPR_RGMIN_ABI_MIN_MINOR,
-              "gpr_optim needs rgmin C ABI minor GPR_RGMIN_ABI_MIN_MINOR or "
+              "gpridge needs rgmin C ABI minor GPR_RGMIN_ABI_MIN_MINOR or "
               "newer; the rgmin.h found is older (see subprojects/rgmin.wrap)");
 
 namespace gpr::rgmin_abi {
@@ -62,7 +62,7 @@ struct Stamp {
     if (library_accepts && header.major == library.major &&
         header.layout == library.layout)
         return {};
-    return "rgmin ABI mismatch: gpr_optim was built against rgmin.h " +
+    return "rgmin ABI mismatch: gpridge was built against rgmin.h " +
            describe(header) + " and the loaded rgmin library reports " +
            describe(library) +
            (library_accepts ? "" : " and rejects the header's stamp");

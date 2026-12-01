@@ -6,8 +6,8 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
-export PYTHONPATH="$(pwd)/python:$(pwd)/python/gpr_optim/instanton/spectral:$(pwd)/python/gpr_optim/instanton/bead"
-python3 -m gpr_optim.instanton.manifold_ef
+export PYTHONPATH="$(pwd)/python:$(pwd)/python/gpridge/instanton/spectral:$(pwd)/python/gpridge/instanton/bead"
+python3 -m gpridge.instanton.manifold_ef
 python3 bench/instanton_gp/campaign.py 11
 python3 bench/instanton_gp/bead_case.py 300 bare
 python3 bench/instanton_gp/bead_case.py 300 gp

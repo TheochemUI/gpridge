@@ -20,8 +20,8 @@ pixi run -e docs python scripts/check_version_sot.py
 
 It checks generated metadata, citation fields and native package manifests.
 The version identifies software. The C ABI is checked separately: the meson
-test =test_capi_abi_symbols= compares =gpr/capi/gpr_optim_c.h=,
-=abi/gpr_optim_c.symbols= and the built library, and
+test =test_capi_abi_symbols= compares =gpr/capi/gpridge_c.h=,
+=abi/gpridge_c.symbols= and the built library, and
 =scripts/abidiff_capi.sh OLD.so NEW.so= compares two builds with =abidiff=. Make the release tag on the tested source and
 keep the tag immutable. A candidate tag is suitable for installation
 validation and must retain its candidate suffix in the release record.
@@ -46,7 +46,7 @@ wheel from a directory outside the source checkout:
 
 #+begin_src bash :eval no :why needs built distributions in dist/
 python -m twine check dist/*
-python -m gpr_optim.wheel_smoke
+python -m gpridge.wheel_smoke
 #+end_src
 
 The smoke command runs a short GP-dimer search on the Muller-Brown surface

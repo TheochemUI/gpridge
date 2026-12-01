@@ -90,10 +90,10 @@ execution contract on that page is design intent.
 
 * Check what a build supports
 
-=gpr_optim.backend_name()= returns the linear-algebra backend that the
+=gpridge.backend_name()= returns the linear-algebra backend that the
 library was compiled with: =eigen=, =cholmod=, =kokkos=, =cusolver=,
 =stdpar=, =scalapack= or =slate= (=gpr_backend_name= in
-=gpr/capi/gpr_optim_c.cpp=). A cuSOLVER build reports =cusolver=. A
+=gpr/capi/gpridge_c.cpp=). A cuSOLVER build reports =cusolver=. A
 =cholmod= build reports =cholmod=. The CUTLASS, stdpar-GPU and Scheme II
 libraries have no Python probe.
 
@@ -101,9 +101,9 @@ libraries have no Python probe.
 import shutil
 import subprocess
 
-import gpr_optim
+import gpridge
 
-backend = gpr_optim.backend_name()
+backend = gpridge.backend_name()
 assert backend in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }

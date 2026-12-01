@@ -2,8 +2,8 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#ifndef GPR_OPTIMIZATION_ENDPOINT_CONNECTIVITY_H_
-#define GPR_OPTIMIZATION_ENDPOINT_CONNECTIVITY_H_
+#ifndef GPRIDGEIZATION_ENDPOINT_CONNECTIVITY_H_
+#define GPRIDGEIZATION_ENDPOINT_CONNECTIVITY_H_
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -2168,4 +2168,4 @@ inline bool readIrcCertificate(const std::string& path,
 
 }  // namespace gpr::optim
 
-#endif  // GPR_OPTIMIZATION_ENDPOINT_CONNECTIVITY_H_
+#endif  // GPRIDGEIZATION_ENDPOINT_CONNECTIVITY_H_

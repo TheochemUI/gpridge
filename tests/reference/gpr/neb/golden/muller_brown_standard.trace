@@ -1,4 +1,4 @@
-# gpr_optim outer-iter composition trace v1
+# gpridge outer-iter composition trace v1
 # Deterministic; no timestamps/pointers. Regenerate with GPR_REGEN_GOLDEN=1.
 version 1
 n_records 8

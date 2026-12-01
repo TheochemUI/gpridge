@@ -35,7 +35,7 @@ TEST(RuntimeManifest, ContainsLinkedAndRegisteredComponents)
                            });
     };
 
-    EXPECT_TRUE(has("gpr_optim"));
+    EXPECT_TRUE(has("gpridge"));
     EXPECT_TRUE(has("rgmin"));
     EXPECT_TRUE(has("readcon-core"));
     EXPECT_TRUE(has("readcon-db"));

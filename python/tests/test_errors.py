@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-import gpr_optim
-import gpr_optim._core as core
-from gpr_optim import errors
+import gpridge
+import gpridge._core as core
+from gpridge import errors
 
-HEADER = Path(__file__).resolve().parents[2] / "gpr" / "capi" / "gpr_optim_c.h"
+HEADER = Path(__file__).resolve().parents[2] / "gpr" / "capi" / "gpridge_c.h"
 
 STATUS_CLASSES = [
     errors.NullHandleError,
@@ -82,8 +82,8 @@ def test_engine_error_carries_the_engine_code():
 
 def test_classes_are_exported_from_the_package():
     for name in errors.__all__[:-1]:
-        assert getattr(gpr_optim, name) is getattr(errors, name)
-        assert name in gpr_optim.__all__
+        assert getattr(gpridge, name) is getattr(errors, name)
+        assert name in gpridge.__all__
 
 
 def test_binding_argument_checks_raise_invalid_argument():

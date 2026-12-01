@@ -9,8 +9,8 @@ import math
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     InternalError,
     InvalidArgumentError,
     MinimizationConfig,
@@ -23,7 +23,7 @@ from gpr_optim import (
 
 
 def _atoms():
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
@@ -56,7 +56,7 @@ def test_secant_config_defaults_and_docstrings():
     assert "finite oracle energy" in SecantHessianConfig.__doc__
     assert "off by default" in MinimizationConfig.secant.__doc__
     assert "Accepted true-force secant pairs." in (
-        gpr_optim.MinimizationResult.secant_pairs.__doc__
+        gpridge.MinimizationResult.secant_pairs.__doc__
     )
     assert "NoAcceptedPair" in SecantSeedStatus.__doc__ or hasattr(
         SecantSeedStatus, "NoAcceptedPair"

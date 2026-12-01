@@ -18,11 +18,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "gpr_optim_pc.py"
+SCRIPT = ROOT / "scripts" / "gpridge_pc.py"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("gpr_optim_pc", SCRIPT)
+    spec = importlib.util.spec_from_file_location("gpridge_pc", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -35,10 +35,10 @@ def _old_meson_pc() -> str:
         "libdir=${prefix}/lib/x86_64-linux-gnu\n"
         "includedir=${prefix}/include\n"
         "\n"
-        "Name: gpr_optim\n"
+        "Name: gpridge\n"
         "Description: Gaussian process accelerated saddle searches (C API)\n"
         "Version: 0.0.0\n"
-        "Libs: -L${libdir} -lgpr_optim\n"
+        "Libs: -L${libdir} -lgpridge\n"
         "Cflags: -I${includedir}\n"
     )
 
@@ -51,9 +51,9 @@ def _stage(pc_text: str) -> tuple[Path, Path]:
     header_dir = prefix / "include" / "gpr" / "capi"
     pc_dir.mkdir(parents=True)
     header_dir.mkdir(parents=True)
-    (header_dir / "gpr_optim_c.h").write_text("ok\n")
-    (libdir / "libgpr_optim.so").write_text("ok\n")
-    (pc_dir / "gpr_optim.pc").write_text(pc_text)
+    (header_dir / "gpridge_c.h").write_text("ok\n")
+    (libdir / "libgpridge.so").write_text("ok\n")
+    (pc_dir / "gpridge.pc").write_text(pc_text)
     return tmp, pc_dir
 
 
@@ -64,7 +64,7 @@ def _includedir(pc_dir: Path) -> Path:
         "LANG": "C",
     }
     out = subprocess.run(
-        ["pkg-config", "--define-prefix", "--variable=includedir", "gpr_optim"],
+        ["pkg-config", "--define-prefix", "--variable=includedir", "gpridge"],
         check=True,
         capture_output=True,
         text=True,
@@ -79,7 +79,7 @@ def test_define_prefix_misses_the_header_before_9af0ccf5_and_finds_it_after():
         pytest.skip("pkg-config is not on PATH")
     old_root, old_pc = _stage(_old_meson_pc())
     try:
-        old_header = _includedir(old_pc) / "gpr" / "capi" / "gpr_optim_c.h"
+        old_header = _includedir(old_pc) / "gpr" / "capi" / "gpridge_c.h"
         # The pre-fix file resolves includedir under lib/, so the header is missed.
         assert not old_header.is_file()
     finally:
@@ -90,7 +90,7 @@ def test_define_prefix_misses_the_header_before_9af0ccf5_and_finds_it_after():
         module.render("/usr/local", "lib/x86_64-linux-gnu", "include", "0.0.0", [])
     )
     try:
-        new_header = _includedir(new_pc) / "gpr" / "capi" / "gpr_optim_c.h"
+        new_header = _includedir(new_pc) / "gpr" / "capi" / "gpridge_c.h"
         assert new_header.is_file()
     finally:
         shutil.rmtree(new_root)

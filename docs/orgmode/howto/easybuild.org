@@ -138,7 +138,7 @@ does not accept licenses or change global EasyBuild settings.
 =--backend kokkos= builds the portable backend against =Kokkos= and
 =Kokkos-Kernels= 5.1.1 of the =foss/2026.1= generation. The easyconfigs
 of that generation install static archives compiled without =-fPIC=,
-which =libgpr_optim.so= cannot link. =easybuild/kokkos_pic.py= derives a
+which =libgpridge.so= cannot link. =easybuild/kokkos_pic.py= derives a
 position-independent variant of each, with the version suffix =-pic=,
 and the GPRidge recipe depends on those variants. Write them beside the
 GPRidge recipe and name that directory in =--robot=:
@@ -254,7 +254,7 @@ EasyBuild easyblock. Read from =easybuild/GPRidge.eb.in=:
   registers, then runs =meson test --no-rebuild --print-errorlogs
   --num-processes=4=. The Meson timeouts are the original ones.
 - The installation is checked for =bin/gprn=, =bin/gprd=,
-  =lib/libgpr_optim.so= and =include=. Then the recipe runs =gprn --help=
+  =lib/libgpridge.so= and =include=. Then the recipe runs =gprn --help=
   and =gprd --help=.
 
 Keep the module list, the configure, build and test logs, the generated

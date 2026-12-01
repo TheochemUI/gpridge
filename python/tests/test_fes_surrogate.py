@@ -9,14 +9,14 @@ import math
 import numpy as np
 import pytest
 
-from gpr_optim import FreeEnergySurrogate, _core
-from gpr_optim.errors import (
+from gpridge import FreeEnergySurrogate, _core
+from gpridge.errors import (
     InvalidArgumentError,
     NotConvergedError,
     NotTrainedError,
     UnsupportedError,
 )
-from gpr_optim.fes import RateReport, noise_from_weights
+from gpridge.fes import RateReport, noise_from_weights
 
 
 def well(s):

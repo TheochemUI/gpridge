@@ -22,7 +22,7 @@ class TaggedSourceTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.archive = Path(self.temp.name) / "gpridge-v1.2.3.tar.gz"
         self.files = {
-            "meson.build": b"project('gpr_optim', 'cpp',\n    version: '1.2.3',\n)\n",
+            "meson.build": b"project('gpridge', 'cpp',\n    version: '1.2.3',\n)\n",
             "gpr/kernel.cpp": b"int kernel() { return 3; }\n",
         }
         self.tree = {

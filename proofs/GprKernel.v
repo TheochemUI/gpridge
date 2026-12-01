@@ -1,7 +1,7 @@
 (** * Formal Properties of the Squared Exponential Kernel
 
     This module proves key properties of the squared exponential (SE)
-    covariance kernel used in gpr_optim:
+    covariance kernel used in gpridge:
 
       K(x1, x2) = sigma^2 * exp(-0.5 * d(x1, x2)^2)
 

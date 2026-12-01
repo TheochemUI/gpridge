@@ -12,7 +12,7 @@
 #include <string>
 
 #include "gpr/ParameterDefaults.h"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/neb/GPNEB.h"
 
 namespace {

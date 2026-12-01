@@ -68,7 +68,7 @@ end module capi_parity_callbacks
 
 program capi_parity_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use capi_parity_callbacks
   implicit none
 

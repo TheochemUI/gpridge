@@ -36,7 +36,7 @@ import matplotlib.figure
 import matplotlib.pyplot as plt
 import numpy as np
 from chemparseplot.parse.projection import compute_projection_basis, project_to_sd
-from chemparseplot.parse.surrogate.gpr_optim import MATCH_TOLERANCE, project_on_path
+from chemparseplot.parse.surrogate.gpridge import MATCH_TOLERANCE, project_on_path
 from chemparseplot.plot.benchmark import METHOD_COLORS
 from chemparseplot.plot.theme import RUHI_COLORS
 from matplotlib import font_manager

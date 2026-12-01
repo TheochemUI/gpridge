@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-import gpr_optim._core  # noqa: E402,F401
+import gpridge._core  # noqa: E402,F401
 
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     AcquisitionType,
     DistanceMetricType,
     GPModelProfile,
@@ -26,8 +26,8 @@ from gpr_optim import (
 
 
 def test_gpneb_defaults_match_option_catalogue():
-    config = gpr_optim.GPNEBConfig()
-    assert config.mode == gpr_optim.NEBMode.GP_OIE
+    config = gpridge.GPNEBConfig()
+    assert config.mode == gpridge.NEBMode.GP_OIE
     assert config.conv_tol == 0.05
     assert config.max_outer_iter == 200
     assert config.use_idpp is False
@@ -39,7 +39,7 @@ def test_gpneb_defaults_match_option_catalogue():
 
 
 def test_dimer_gp_defaults_match_option_catalogue():
-    from gpr_optim._api import default_gpr_parameters, default_parameters
+    from gpridge._api import default_gpr_parameters, default_parameters
 
     for defaults in (default_parameters(), default_gpr_parameters()):
         assert defaults["gp_sigma2"] == 1e-4
@@ -79,7 +79,7 @@ def test_production_baker_config_pins():
     assert cfg.band_refinement_max == 1
     assert cfg.climbing_image_converged_only is True
     assert cfg.band_certificate_force_scale == 0.0
-    assert gpr_optim.GPNEBConfig().band_certificate_force_scale == 0.0
+    assert gpridge.GPNEBConfig().band_certificate_force_scale == 0.0
     assert cfg.band_midpoint_certificate is False
     assert cfg.ci_index_certificate is False
     assert cfg.band_leak_bound is False
@@ -150,14 +150,14 @@ def _nanobind_param_names(method) -> list[str]:
 
 
 def test_ocineb_config_binds_dest_minmode_dimer():
-    cfg = gpr_optim.OCINEBConfig()
+    cfg = gpridge.OCINEBConfig()
     assert cfg.rg_minmode_dimer is False
     cfg.rg_minmode_dimer = True
     assert cfg.rg_minmode_dimer is True
 
 
 def test_gpneb_config_binds_rgsaddle_library():
-    cfg = gpr_optim.GPNEBConfig()
+    cfg = gpridge.GPNEBConfig()
     assert cfg.rgsaddle_library == ""
     cfg.rgsaddle_library = "librgsaddle.so"
     assert cfg.rgsaddle_library == "librgsaddle.so"
@@ -165,10 +165,10 @@ def test_gpneb_config_binds_rgsaddle_library():
 
 def test_rg_minmode_dimer_threaded_in_python_sources():
     root = Path(__file__).resolve().parents[2]
-    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
-    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
-    session = (root / "python" / "gpr_optim" / "session.py").read_text()
-    driver = (root / "python" / "gpr_optim" / "neb" / "_driver.py").read_text()
+    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
+    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
+    session = (root / "python" / "gpridge" / "session.py").read_text()
+    driver = (root / "python" / "gpridge" / "neb" / "_driver.py").read_text()
     assert "rg_minmode_dimer" in cpp
     assert "&gpr::neb::OCINEBConfig::rg_minmode_dimer" in cpp
     assert "RgMinMode::kOciBurstKind" in cpp
@@ -179,7 +179,7 @@ def test_rg_minmode_dimer_threaded_in_python_sources():
 
 
 def test_gpneb_config_exposes_band_refinement_fields():
-    cfg = gpr_optim.GPNEBConfig()
+    cfg = gpridge.GPNEBConfig()
     assert cfg.band_refinement_max == 0  # off by default -> plain runOCINEB
     cfg.band_refinement_max = 2
     cfg.band_certificate_force_scale = 0.5
@@ -190,7 +190,7 @@ def test_gpneb_config_exposes_band_refinement_fields():
 
 
 def test_gpneb_config_default_spring_matches_native():
-    cfg = gpr_optim.GPNEBConfig()
+    cfg = gpridge.GPNEBConfig()
     assert cfg.spring_constant == 5.0
 
 
@@ -204,8 +204,8 @@ def test_distance_metric_stub_names_max_1d_log():
 
 def test_set_hyperparameters_kwargs_match_nanobind():
     root = Path(__file__).resolve().parents[2]
-    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
-    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
+    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
+    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
     assert "update_sqrt_prior" not in pyi
     assert "all_obs" not in pyi
     assert "conf_info" not in pyi
@@ -214,9 +214,9 @@ def test_set_hyperparameters_kwargs_match_nanobind():
     assert '"update_prior"_a' in cpp
     assert '"observations"_a' in cpp
     assert '"atoms_config"_a' in cpp
-    gp = gpr_optim.GaussianProcessRegression()
-    obs = gpr_optim.Observation()
-    cfg = gpr_optim.AtomsConfiguration()
+    gp = gpridge.GaussianProcessRegression()
+    obs = gpridge.Observation()
+    cfg = gpridge.AtomsConfiguration()
     try:
         gp.set_hyperparameters(obs, cfg, update_prior=False)
     except TypeError as exc:
@@ -230,8 +230,8 @@ def test_set_hyperparameters_kwargs_match_nanobind():
 def test_set_hyperparameters_stub_matches_nanobind_keywords():
     """Stub kwargs must be the names nanobind accepts."""
     root = Path(__file__).resolve().parents[2]
-    pyi = (root / "python" / "gpr_optim" / "_core.pyi").read_text()
-    cpp = (root / "python" / "gpr_optim" / "_core.cpp").read_text()
+    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
+    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
     assert "update_sqrt_prior" not in pyi
     assert "all_obs" not in pyi
     assert "conf_info" not in pyi
@@ -244,7 +244,7 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
     assert '"parameters"_a, "atoms_config"_a' in cpp
 
     hyp_names = _nanobind_param_names(
-        gpr_optim.GaussianProcessRegression.set_hyperparameters
+        gpridge.GaussianProcessRegression.set_hyperparameters
     )
     assert hyp_names == [
         "observations",
@@ -253,10 +253,10 @@ def test_set_hyperparameters_stub_matches_nanobind_keywords():
         "update_const",
         "update_prior",
     ]
-    init_names = _nanobind_param_names(gpr_optim.GaussianProcessRegression.initialize)
+    init_names = _nanobind_param_names(gpridge.GaussianProcessRegression.initialize)
     assert "atoms_config" in init_names
     assert "conf_info" not in init_names
-    opt_names = _nanobind_param_names(gpr_optim.GaussianProcessRegression.optimize)
+    opt_names = _nanobind_param_names(gpridge.GaussianProcessRegression.optimize)
     assert "observations" in opt_names
     assert "observation" not in opt_names
 
@@ -292,7 +292,7 @@ def test_nanobind_param_names_reads_nb_signature_not_inspect():
 
 
 def test_gpneb_config_exposes_verbose_and_model_profile():
-    cfg = gpr_optim.GPNEBConfig()
+    cfg = gpridge.GPNEBConfig()
     assert hasattr(cfg, "verbose")
     assert hasattr(cfg, "model_profile")
     assert hasattr(cfg, "seed_full_chain")

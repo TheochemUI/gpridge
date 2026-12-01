@@ -63,18 +63,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 sys.path[:0] = [
     os.path.join(ROOT, "python"),
-    os.path.join(ROOT, "python", "gpr_optim", "instanton", "spectral"),
+    os.path.join(ROOT, "python", "gpridge", "instanton", "spectral"),
     HERE,
 ]
 
 import arrays  # noqa: E402
 import provenance  # noqa: E402
-from gpr_optim.instanton import fdstep  # noqa: E402
-from gpr_optim.instanton.bead import banded  # noqa: E402
-from gpr_optim.instanton.bead.ring import Ring  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
+from gpridge.instanton import fdstep  # noqa: E402
+from gpridge.instanton.bead import banded  # noqa: E402
+from gpridge.instanton.bead.ring import Ring  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2Pool  # noqa: E402
 from run10_inputs import refine_saddle  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
+from gpridge.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
 
 INPUTS = os.path.join(HERE, "runs", "run10", "logs")
 SEED = os.path.join(HERE, "runs", "run9", "logs", "paths.json")

@@ -16,9 +16,9 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from gpr_optim import engine as engine_module
-from gpr_optim.engine import ActiveGPEngine
-from gpr_optim.errors import EngineError, GPRidgeError
+from gpridge import engine as engine_module
+from gpridge.engine import ActiveGPEngine
+from gpridge.errors import EngineError, GPRidgeError
 
 
 @pytest.fixture

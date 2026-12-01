@@ -40,7 +40,7 @@ exits with an error.
 | =gp_local=  | The band is relaxed on a pair-additive baseline plus a Cartesian GP residual over the atoms that carry the path motion, and one image is measured per round |
 
 The descriptions are the comments on =NEBMode= in =gpr/neb/GPNEB.h= and on
-=gpr_neb_mode_t= in =gpr/capi/gpr_optim_c.h=. The
+=gpr_neb_mode_t= in =gpr/capi/gpridge_c.h=. The
 [[file:../explanation/gp_local_band.org][design notes]] describe the =gp_local=
 driver.
 
@@ -143,7 +143,7 @@ gprn --reactant reactant.con --product product.con \
 #+end_src
 
 The atomic dimer has its own switch for the same idea:
-=es_use_adaptive_threshold= in =gpr_dimer_config_t= (=gpr/capi/gpr_optim_c.h=,
+=es_use_adaptive_threshold= in =gpr_dimer_config_t= (=gpr/capi/gpridge_c.h=,
 default 0) selects the fixed EMD threshold =es_threshold= (default 1.2) or the
 adaptive one, whose half-life =es_half_life= counts observations.
 
@@ -201,9 +201,9 @@ by default, not the CLI default =tpe=, so pass the rule you want.
 
 #+begin_src python :eval no :why python-extension-not-built-on-the-writing-host
 from ase.io import read
-from gpr_optim.gp import GaussianProcess
-from gpr_optim.neb import GPNEB
-from gpr_optim.dimer import GPDimer
+from gpridge.gp import GaussianProcess
+from gpridge.neb import GPNEB
+from gpridge.dimer import GPDimer
 
 reactant = read("reactant.con", format="readcon-con")
 product = read("product.con", format="readcon-con")
@@ -234,8 +234,8 @@ with the default =use_idpp=False= it builds a linear one.
 =barrier_eV=, =oracle_calls=, =oracle_calls_to_convergence= and
 =max_energy_image=. The values in the =GaussianProcess= call are ones the
 constructor accepts, not a recommendation; the signatures are in
-=python/gpr_optim/neb/_driver.py=, =python/gpr_optim/dimer/_driver.py= and
-=python/gpr_optim/gp/_model.py=.
+=python/gpridge/neb/_driver.py=, =python/gpridge/dimer/_driver.py= and
+=python/gpridge/gp/_model.py=.
 
 After a fit the GP is also an ASE calculator, and
 =predict_with_uncertainty= returns a =Prediction= with =energy=, =forces=,
@@ -249,7 +249,7 @@ forces = test_atoms.get_forces()
 prediction = gp.predict_with_uncertainty(test_atoms)
 #+end_src
 
-The band driver for =gp_local= is =gpr_optim.neb.GPLocalBand=, built with
+The band driver for =gp_local= is =gpridge.neb.GPLocalBand=, built with
 =GPLocalBand.from_con=; the [[file:../tutorials/pt111_morse.org][Pt(111) tutorial]]
 runs it.
 

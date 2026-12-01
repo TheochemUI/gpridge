@@ -92,7 +92,7 @@ Paper = "https://arxiv.org/abs/2611.20591"
 testpaths = ["python/tests", "tests/integration"]
 markers = [
     "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
-    "installed_distribution: Tests that start an isolated interpreter (-I) and need gpr_optim installed in its site-packages; scripts/run_sanitized_pytest.sh runs an uninstalled build and leaves them out",
+    "installed_distribution: Tests that start an isolated interpreter (-I) and need gpridge installed in its site-packages; scripts/run_sanitized_pytest.sh runs an uninstalled build and leaves them out",
     "sanitizer_incompatible: Tests that cannot run with the sanitizer runtimes preloaded into the interpreter; scripts/run_sanitized_pytest.sh leaves them out",
     "slow: expensive stress tests excluded from the regular Meson test target",
 ]
@@ -123,7 +123,7 @@ dist = ['--include-subprojects']
 # Windows recipe first.
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* pp* *_i686"
-test-command = "python -m gpr_optim.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
+test-command = "python -m gpridge.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
 test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon-chemfiles>=0.23.2,<0.24", "readcon_db", "PyYAML>=6,<7"]
 
 [tool.cibuildwheel.config-settings]
@@ -168,4 +168,4 @@ dev = [
 ]
 
 [tool.uv]
-no-build-isolation-package = ["gpr_optim"]
+no-build-isolation-package = ["gpridge"]

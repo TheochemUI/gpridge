@@ -16,18 +16,18 @@ import types
 import numpy as np
 import pytest
 
-import gpr_optim._core  # noqa: E402,F401
+import gpridge._core  # noqa: E402,F401
 
 pytest.importorskip("ase")
 
 from ase import Atoms
 from ase.calculators.emt import EMT
 
-import gpr_optim._core as core
-from gpr_optim.ase_bridge import images_from_endpoints
-from gpr_optim.gp import GaussianProcess
-from gpr_optim.neb import GPNEB
-from gpr_optim.session import GPNEBSession, map_acquisition
+import gpridge._core as core
+from gpridge.ase_bridge import images_from_endpoints
+from gpridge.gp import GaussianProcess
+from gpridge.neb import GPNEB
+from gpridge.session import GPNEBSession, map_acquisition
 
 
 def _cu2(separation):

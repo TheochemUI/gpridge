@@ -6,8 +6,8 @@ Tutorial: Fortran interop
 =========================
 #+end_export
 
-This tutorial calls =libgpr_optim= from Fortran through the module
-=fortran/gpr_optim.f90=. It builds three programs. The first checks the
+This tutorial calls =libgpridge= from Fortran through the module
+=fortran/gpridge.f90=. It builds three programs. The first checks the
 library and evaluates analytical potentials. The second trains a Gaussian
 process on Lennard-Jones data and predicts with it. The third reads the
 fitted hyperparameters and adds an observation to the trained model. Each
@@ -22,11 +22,11 @@ minimizer) are in the how-to
 
 You need three things:
 
-- The shared library =libgpr_optim=, built from this repository (see the
+- The shared library =libgpridge=, built from this repository (see the
   [[file:../getting-started/installation.org][installation page]]). The commands
   below assume the build directory is =builddir=.
 - =gfortran=. The module is a Fortran 2018 module over the C API.
-- The module source =fortran/gpr_optim.f90= from the same checkout as the
+- The module source =fortran/gpridge.f90= from the same checkout as the
   library. The module and the library must come from one version: the
   module records the C ABI version it binds, and
   =gpr_check_abi= (step 1) compares it with the library at run time.
@@ -34,22 +34,22 @@ You need three things:
 Compile the module and your program in one command, and link the library:
 
 #+begin_src bash :eval no :why local-build-tree-paths
-gfortran -I fortran -J . fortran/gpr_optim.f90 program.f90 -o program \
-    -L builddir -lgpr_optim -Wl,-rpath,"$PWD/builddir" -lm
+gfortran -I fortran -J . fortran/gpridge.f90 program.f90 -o program \
+    -L builddir -lgpridge -Wl,-rpath,"$PWD/builddir" -lm
 ./program
 #+end_src
 
-=-J .= writes =gpr_optim.mod= to the current directory. For an installed
-library use =$(pkg-config --libs gpr_optim)= in place of the =-L= and
+=-J .= writes =gpridge.mod= to the current directory. For an installed
+library use =$(pkg-config --libs gpridge)= in place of the =-L= and
 =-l= flags. The repository also holds a Fortran Package Manager manifest,
-=fpm.toml=, which builds the module and links =gpr_optim= and =stdc++=; its
+=fpm.toml=, which builds the module and links =gpridge= and =stdc++=; its
 header comment names the two environment variables it needs.
 
 Each program below is the whole content of =program.f90=.
 
 * Step 1: Check the library and call a potential
 
-=use gpr_optim= makes the module procedures and derived types visible. It
+=use gpridge= makes the module procedures and derived types visible. It
 does not re-export the =iso_c_binding= names, so import =c_double=
 yourself. The module has three analytical test potentials, which need no
 external calculator: =gpr_muller_brown_energy=, =gpr_lj_energy= and
@@ -57,7 +57,7 @@ external calculator: =gpr_muller_brown_energy=, =gpr_lj_energy= and
 
 #+begin_src fortran :needs-bin gfortran :expect "Muller-Brown energy =\\s+-146\\.700"
 program potentials
-  use gpr_optim
+  use gpridge
   use, intrinsic :: iso_c_binding, only: c_double
   implicit none
 
@@ -67,7 +67,7 @@ program potentials
 
   call gpr_check_abi()
   call gpr_abi_version(abi_major, abi_minor)
-  print '(a,i0,a,i0)', "libgpr_optim " // gpr_version_string() // ", C ABI ", &
+  print '(a,i0,a,i0)', "libgpridge " // gpr_version_string() // ", C ABI ", &
       abi_major, ".", abi_minor
 
   ! Muller-Brown at its deepest minimum
@@ -89,7 +89,7 @@ end program potentials
 
 #+DOC_OUTPUT:
 #+begin_example
-libgpr_optim X.Y.Z, C ABI 1.<n>
+libgpridge X.Y.Z, C ABI 1.<n>
 Muller-Brown energy =  -146.700
 gradient            =  -1.11E-03  1.02E-03
 LJ pair energy      =  -1.00000
@@ -136,7 +136,7 @@ gradient components per observation (the gradient, not the force).
 
 #+begin_src fortran :needs-bin gfortran :expect "variance at 3\\.0 = +[0-9.E+-]+"
 program train_and_predict
-  use gpr_optim
+  use gpridge
   use, intrinsic :: iso_c_binding, only: c_double
   implicit none
 
@@ -239,7 +239,7 @@ The reproduction check below is the rgmin optimizer's posterior.
 
 #+begin_src fortran :needs-option use_rgmin :needs-bin gfortran :expect "now 7 observations"
 program hyperparameters_and_update
-  use gpr_optim
+  use gpridge
   use, intrinsic :: iso_c_binding, only: c_double
   implicit none
 
@@ -358,7 +358,7 @@ reports them otherwise.
 - [[file:../reference/bindings/fortran.org][Fortran module]]: a band on the Muller-Brown surface and the local and
   periodic bands.
 - [[file:../reference/fortran_api.org][Fortran API reference]]: every procedure, type and enumerator, generated
-  from =fortran/gpr_optim.f90=.
+  from =fortran/gpridge.f90=.
 - [[file:../reference/bindings/c.org][C API]]: the library underneath, including the ownership and error rules the
   module follows.
 - [[file:../howto/tprocess.org][How to use the T-process]]: the Student-t model, selected with

@@ -10,7 +10,7 @@ last_error_message()
 A length-one character vector. Never missing.
 }
 \description{
-The thread-local text left by the last failing `libgpr_optim` call.
+The thread-local text left by the last failing `libgpridge` call.
 A failed call raises `gpridge_error` with this text; the function is
 also available on its own.
 }

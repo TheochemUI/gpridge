@@ -22,12 +22,12 @@ blocks marked =needs-eon= were not run.
 
 | Route                  | Entry point                                                | Needs                                          |
 |------------------------+------------------------------------------------------------+------------------------------------------------|
-| ASE, searches          | =gpr_optim.GPNEB=, =GPNEBSession=, =GPDimer=, =GaussianProcess= | Python bindings, an ASE calculator as oracle   |
-| ASE, learning potential | =gpr_optim.ase_active_gp.ActiveGPCalculator=              | =libgpr_engine.so= from the same build         |
+| ASE, searches          | =gpridge.GPNEB=, =GPNEBSession=, =GPDimer=, =GaussianProcess= | Python bindings, an ASE calculator as oracle   |
+| ASE, learning potential | =gpridge.ase_active_gp.ActiveGPCalculator=              | =libgpr_engine.so= from the same build         |
 | Either, files          | =gprn= reads =.con= (=--reactant=, =--product=) and writes it (=--write-con=); =GPNEB.write_con= | the =readcon= package for Python |
 | eOn, names             | five =gprn= flags that name eOn options (see below)        | nothing beyond the driver                      |
 | eOn, plugin            | =libgpr_engine.so=, the rgpot generic-engine C ABI         | eOn's engine loader (not in this repository)   |
-| eOn, Python objects    | =gpr_optim.pyeon_bridge=, =GPNEBSession.from_matters=      | =pyeonclient=, built with eOn                  |
+| eOn, Python objects    | =gpridge.pyeon_bridge=, =GPNEBSession.from_matters=      | =pyeonclient=, built with eOn                  |
 | eOn, settings          | =schema/eon_ini_to_toml.py=                                | Python standard library                        |
 
 The reverse direction is not a user feature. =gpr/neb/EonRelaxClient.h=
@@ -162,7 +162,7 @@ the CLI call did, and the endpoints are made an isolated cluster with
 #+begin_src python :requires readcon :needs-build
 import readcon
 from ase.calculators.lj import LennardJones
-from gpr_optim import GPNEB, GaussianProcess
+from gpridge import GPNEB, GaussianProcess
 
 
 def isolated(path):
@@ -273,7 +273,7 @@ import numpy as np
 from ase import Atoms
 from ase.calculators.emt import EMT
 from ase.optimize import BFGS
-from gpr_optim.ase_active_gp import ActiveGPCalculator
+from gpridge.ase_active_gp import ActiveGPCalculator
 
 
 class CountingEMT(EMT):
@@ -323,7 +323,7 @@ does not claim a saving for the calculator. The block shows only that
 the final geometry has a true force below =fmax=. The gate settings
 (=sigma_lo_factor=, =sigma_hi_factor=, =refit_training_revisions=) are
 constructor arguments. They must satisfy 0 < =sigma_lo_factor= <=
-=sigma_hi_factor=, and the constructor raises =gpr_optim.errors.EngineError=
+=sigma_hi_factor=, and the constructor raises =gpridge.errors.EngineError=
 otherwise.
 
 * Connect eOn to the plugin library
@@ -531,7 +531,7 @@ so it does not show that the converter's output loads in =gprd=.
 
 * Use pyeonclient objects
 
-=gpr_optim.pyeon_bridge= converts a =pyeonclient.Matter= to ASE =Atoms=
+=gpridge.pyeon_bridge= converts a =pyeonclient.Matter= to ASE =Atoms=
 (=matter_to_ase=) and back (=ase_to_matter=). The back direction raises
 =ImportError= unless =pyeonclient= is importable; the source names the eOn
 build option =-Dwith_pyeonclient=true=. The forward direction uses
@@ -544,7 +544,7 @@ Matter-bound potential, with the advice to convert it with the pyeonclient
 ASE bridge first.
 
 #+begin_src python :eval no :why needs-eon
-from gpr_optim import GPNEB, GaussianProcess
+from gpridge import GPNEB, GaussianProcess
 from ase.calculators.emt import EMT
 
 neb = GPNEB.from_matters(initial_matter, final_matter, 5,

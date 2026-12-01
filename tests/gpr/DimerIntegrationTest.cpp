@@ -35,7 +35,7 @@ class DimerIntegrationTest : public ::testing::Test {
 protected:
     void isolateTrace(atmd::AtomicDimer& dimer) const
     {
-        dimer.setHdf5TracePath("gpr_optim_dimer_integration_test_out.h5");
+        dimer.setHdf5TracePath("gpridge_dimer_integration_test_out.h5");
     }
 
     gpr::InputParameters makeParams()

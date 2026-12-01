@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark gpr_optim vs catlearn on GP training + prediction.
+"""Benchmark gpridge vs catlearn on GP training + prediction.
 
 Measures wall time for:
 1. GP training (hyperparameter optimization)
@@ -84,31 +84,31 @@ def benchmark_catlearn(X, Y, n_test=5, n_repeat=3):
     return results
 
 
-def benchmark_gpr_optim(X, Y, G, n_test=5, n_repeat=3):
-    """Benchmark gpr_optim GP training + prediction."""
+def benchmark_gpridge(X, Y, G, n_test=5, n_repeat=3):
+    """Benchmark gpridge GP training + prediction."""
     try:
-        import gpr_optim
+        import gpridge
     except ImportError:
-        print("gpr_optim not available (needs compiled bindings)")
+        print("gpridge not available (needs compiled bindings)")
         return {}
 
     n_obs, n_coords = X.shape
     n_atoms = n_coords // 3
 
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = X[0:1].astype(np.float64)
     cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
     cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
     atom_types = np.zeros(n_atoms, dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(cfg, atom_types, X[0].copy(), -1.0, 1)
+    gpridge.initialize_atoms_config(cfg, atom_types, X[0].copy(), -1.0, 1)
 
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     obs.R = X.astype(np.float64)
     obs.E = Y.reshape(-1, 1).astype(np.float64)
     obs.G = G.astype(np.float64)
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["sigma2"] = 1e-5
     params["jitter_sigma2"] = 1e-4
     params["magnSigma2"] = 1.0
@@ -118,12 +118,12 @@ def benchmark_gpr_optim(X, Y, G, n_test=5, n_repeat=3):
     results = {}
     X_test = X[:n_test].copy()
 
-    for label in ["gpr_optim_GP"]:
+    for label in ["gpridge_GP"]:
         train_times = []
         predict_times = []
 
         for rep in range(n_repeat):
-            gp = gpr_optim.GaussianProcessRegression()
+            gp = gpridge.GaussianProcessRegression()
             gp.initialize(params, cfg)
             gp.set_hyperparameters(obs, cfg)
 
@@ -131,7 +131,7 @@ def benchmark_gpr_optim(X, Y, G, n_test=5, n_repeat=3):
             gp.optimize(obs)
             train_times.append(time.perf_counter() - t0)
 
-            query = gpr_optim.Observation()
+            query = gpridge.Observation()
             query.R = X_test.astype(np.float64)
             query.E = np.zeros((n_test, 1), dtype=np.float64)
             query.G = np.zeros((n_test, n_coords), dtype=np.float64)
@@ -161,7 +161,7 @@ if __name__ == "__main__":
         X, Y, G = make_data(n_obs)
 
         catlearn_results = benchmark_catlearn(X, Y)
-        gpr_results = benchmark_gpr_optim(X, Y, G)
+        gpr_results = benchmark_gpridge(X, Y, G)
 
         all_results = {**catlearn_results, **gpr_results}
         with open(f"bench_n{n_obs}.json", "w") as f:

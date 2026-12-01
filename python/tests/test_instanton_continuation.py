@@ -7,12 +7,12 @@
 import numpy as np
 import pytest
 
-from gpr_optim.instanton.bead.continuation import (
+from gpridge.instanton.bead.continuation import (
     Solver,
     prepare_saddle,
     run_temperature_curve,
 )
-from gpr_optim.instanton.bead.ring import GRAD_TOL, KB
+from gpridge.instanton.bead.ring import GRAD_TOL, KB
 
 
 class QuarticBarrier:

@@ -3,38 +3,38 @@
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim._core import _validate_parameters
+import gpridge
+from gpridge._core import _validate_parameters
 
 
 class TestEnums:
     def test_distance_metric_values(self):
-        assert gpr_optim.DistanceMetricType.MAX_1D_LOG is not None
-        assert gpr_optim.DistanceMetricType.RMSD is not None
-        assert gpr_optim.DistanceMetricType.EMD is not None
+        assert gpridge.DistanceMetricType.MAX_1D_LOG is not None
+        assert gpridge.DistanceMetricType.RMSD is not None
+        assert gpridge.DistanceMetricType.EMD is not None
 
     def test_debug_levels(self):
-        assert int(gpr_optim.DebugLevels.DEBUG_L0) == 0
-        assert int(gpr_optim.DebugLevels.DEBUG_L3) == 3
+        assert int(gpridge.DebugLevels.DEBUG_L0) == 0
+        assert int(gpridge.DebugLevels.DEBUG_L3) == 3
 
     def test_optimization_algorithms(self):
-        assert gpr_optim.OptimizationAlgorithms.SCG_opt is not None
-        assert gpr_optim.OptimizationAlgorithms.INLA_opt is not None
-        assert not hasattr(gpr_optim.DistanceMetricType, "EUCLIDEAN")
-        assert not hasattr(gpr_optim.DistanceMetricType, "PERIODIC")
+        assert gpridge.OptimizationAlgorithms.SCG_opt is not None
+        assert gpridge.OptimizationAlgorithms.INLA_opt is not None
+        assert not hasattr(gpridge.DistanceMetricType, "EUCLIDEAN")
+        assert not hasattr(gpridge.DistanceMetricType, "PERIODIC")
 
     def test_frozen_moving(self):
-        assert int(gpr_optim.FrozenAndMovingAtoms.MOVING_ATOM) == 0
-        assert int(gpr_optim.FrozenAndMovingAtoms.FROZEN_ATOM) == 1
+        assert int(gpridge.FrozenAndMovingAtoms.MOVING_ATOM) == 0
+        assert int(gpridge.FrozenAndMovingAtoms.FROZEN_ATOM) == 1
 
 
 class TestObservation:
     def test_create_empty(self):
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         assert obs is not None
 
     def test_set_fields(self):
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         R = np.array([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]])
         E = np.array([[0.5]])
         G = np.array([[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]])
@@ -46,13 +46,13 @@ class TestObservation:
         np.testing.assert_allclose(np.asarray(obs.G), G)
 
     def test_clear(self):
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         obs.R = np.ones((1, 6))
         obs.clear()
         assert np.asarray(obs.R).size == 0
 
     def test_reading_a_field_returns_a_view(self):
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         obs.R = np.zeros((2, 3))
         view = obs.R
         view[0, 0] = 5.0
@@ -63,7 +63,7 @@ class TestObservation:
         assert view[0, 0] == 5.0
 
     def test_assigning_a_field_copies_the_array(self):
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         source = np.zeros((1, 3))
         obs.G = source
         source[0, 0] = 1.0
@@ -72,7 +72,7 @@ class TestObservation:
 
 class TestAtomsConfiguration:
     def test_create_empty(self):
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         assert cfg is not None
 
     def test_set_fields(self, simple_atoms_config):
@@ -85,7 +85,7 @@ class TestAtomsConfiguration:
         assert np.asarray(cfg.positions).size == 0
 
     def test_frozen_flags(self):
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         cfg.is_frozen = np.array([[1, 0, 1, 0]], dtype=np.uint8)
         assert cfg.count_moving_atoms() == 2
 
@@ -143,7 +143,7 @@ class TestValidateParameters:
     def test_enum_field(self):
         _validate_parameters(
             {
-                "es_dist_metric": gpr_optim.DistanceMetricType.RMSD,
+                "es_dist_metric": gpridge.DistanceMetricType.RMSD,
             }
         )
 
@@ -174,15 +174,15 @@ class TestValidateParameters:
 
 class TestPotentialWrapper:
     def test_create_from_callable(self, harmonic_potential):
-        pot = gpr_optim.PotentialWrapper(harmonic_potential)
+        pot = gpridge.PotentialWrapper(harmonic_potential)
         assert pot is not None
 
     def test_none_callable_raises(self):
         with pytest.raises(Exception):
-            gpr_optim.PotentialWrapper(None)
+            gpridge.PotentialWrapper(None)
 
     def test_lambda(self):
-        pot = gpr_optim.PotentialWrapper(lambda pos, atnrs, forces, box: 0.0)
+        pot = gpridge.PotentialWrapper(lambda pos, atnrs, forces, box: 0.0)
         assert pot is not None
 
 
@@ -201,7 +201,7 @@ class TestFromRgpot:
             pos = np.asarray(positions)
             return 3.5, np.full_like(pos, 2.0)
 
-        pot = gpr_optim.PotentialWrapper.from_rgpot(rgpot_style)
+        pot = gpridge.PotentialWrapper.from_rgpot(rgpot_style)
         positions, atnrs, box = self._inputs()
         energy, forces = pot.force(positions, atnrs, box)
         assert energy == pytest.approx(3.5)
@@ -212,7 +212,7 @@ class TestFromRgpot:
             pos = np.asarray(positions)
             return 7.25, np.full_like(pos, -4.0), 0.125
 
-        pot = gpr_optim.from_rgpot(rgpot_style)
+        pot = gpridge.from_rgpot(rgpot_style)
         positions, atnrs, box = self._inputs()
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(7.25)
@@ -225,7 +225,7 @@ class TestFromRgpot:
             pos = np.asarray(positions)
             return 2.5, np.full_like(pos, 1.5), 0.03, 0.07
 
-        pot = gpr_optim.PotentialWrapper.from_rgpot(rgpot_style)
+        pot = gpridge.PotentialWrapper.from_rgpot(rgpot_style)
         positions, atnrs, box = self._inputs()
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(2.5)
@@ -235,17 +235,17 @@ class TestFromRgpot:
 
     def test_none_raises(self):
         with pytest.raises(Exception):
-            gpr_optim.PotentialWrapper.from_rgpot(None)
+            gpridge.PotentialWrapper.from_rgpot(None)
 
     def test_non_callable_raises(self):
         with pytest.raises(Exception):
-            gpr_optim.PotentialWrapper.from_rgpot(object())
+            gpridge.PotentialWrapper.from_rgpot(object())
 
     def test_wraps_cpp_potential_base(self):
-        from gpr_optim._core import _test_make_rgpot_base
+        from gpridge._core import _test_make_rgpot_base
 
         base = _test_make_rgpot_base()
-        pot = gpr_optim.PotentialWrapper.from_rgpot(base)
+        pot = gpridge.PotentialWrapper.from_rgpot(base)
         positions, atnrs, box = self._inputs()
         energy, forces, e_rms, f_rms = pot.force_with_uncertainty(positions, atnrs, box)
         assert energy == pytest.approx(3.5)
@@ -255,8 +255,8 @@ class TestFromRgpot:
 
     def test_from_rgpot_docstrings_describe_energy_variance(self):
         for doc in (
-            gpr_optim.PotentialWrapper.from_rgpot.__doc__,
-            gpr_optim.from_rgpot.__doc__,
+            gpridge.PotentialWrapper.from_rgpot.__doc__,
+            gpridge.from_rgpot.__doc__,
         ):
             assert doc is not None
             assert "energy_variance" in doc
@@ -265,11 +265,11 @@ class TestFromRgpot:
 
 class TestDefaultParameters:
     def test_returns_dict(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         assert isinstance(params, dict)
 
     def test_has_required_keys(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         required = [
             "dimer_sep",
             "T_dimer",
@@ -296,17 +296,17 @@ class TestDefaultParameters:
             assert key in params, f"Missing key: {key}"
 
     def test_alpha_k_defaults_enabled(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         assert params["use_alpha_k_predict_mean"] is True
         assert params["use_alpha_k_laplace_mean"] is True
 
     def test_runtime_gate_replacement_defaults(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         assert params["laplace_skip_scg_threshold"] == 0.0
         assert params["use_training_geometry_handle"] is True
         assert params["use_rigid_null_deflation"] is False
-        assert gpr_optim.default_gpr_parameters()["use_rigid_null_deflation"] is False
-        gp = gpr_optim._core.GaussianProcessRegression()
+        assert gpridge.default_gpr_parameters()["use_rigid_null_deflation"] is False
+        gp = gpridge._core.GaussianProcessRegression()
         assert gp.rigid_null_deflation_enabled() is False
         gp.set_rigid_null_deflation(True)
         assert gp.rigid_null_deflation_enabled() is True
@@ -323,20 +323,20 @@ class TestDefaultParameters:
         assert params["cutlass_plugin_path"] == ""
 
     def test_array_types(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         assert isinstance(params["cell_dimensions"], np.ndarray)
         assert len(params["cell_dimensions"]) == 9
         assert isinstance(params["R_init"], np.ndarray)
         assert len(params["R_init"]) == 3
 
     def test_roundtrip_validates(self):
-        params = gpr_optim.default_parameters()
+        params = gpridge.default_parameters()
         _validate_parameters(params)  # should not raise
 
 
 class TestInitializeAtomsConfig:
     def test_all_moving(self):
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
         cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
         cfg.id = np.array([[0, 1]], dtype=np.uint32)
@@ -345,11 +345,11 @@ class TestInitializeAtomsConfig:
         atom_types = np.array([0, 0], dtype=np.uint32)
         R_init = cfg.positions.copy()
 
-        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
+        gpridge.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
         assert cfg.count_moving_atoms() == 2
 
     def test_with_frozen(self):
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0]])
         cfg.is_frozen = np.array([[0, 0, 1]], dtype=np.uint8)
         cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
@@ -359,18 +359,18 @@ class TestInitializeAtomsConfig:
         # R_init: only moving atoms' coords
         R_init = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 
-        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 10.0, 2)
+        gpridge.initialize_atoms_config(cfg, atom_types, R_init, 10.0, 2)
         assert cfg.count_moving_atoms() == 2
 
     def test_wrong_types_length_raises(self):
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
         cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
         cfg.id = np.array([[0, 1]], dtype=np.uint32)
         cfg.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
 
         with pytest.raises(Exception):
-            gpr_optim.initialize_atoms_config(
+            gpridge.initialize_atoms_config(
                 cfg,
                 np.array([0, 0, 0], dtype=np.uint32),
                 cfg.positions.copy(),
@@ -387,9 +387,9 @@ class TestForcesWriteback:
     """
 
     def test_harmonic_forces_roundtrip(self, harmonic_potential):
-        from gpr_optim._core import _test_force_call
+        from gpridge._core import _test_force_call
 
-        pot = gpr_optim.PotentialWrapper(harmonic_potential)
+        pot = gpridge.PotentialWrapper(harmonic_potential)
         positions = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
         atnrs = np.array([29, 29], dtype=np.int32)
         box = np.diag([10.0, 10.0, 10.0])
@@ -403,13 +403,13 @@ class TestForcesWriteback:
         np.testing.assert_allclose(energy, expected_energy)
 
     def test_constant_forces_writeback(self):
-        from gpr_optim._core import _test_force_call
+        from gpridge._core import _test_force_call
 
         def const_potential(pos, atnrs, forces, box):
             forces[:] = 42.0
             return -1.5
 
-        pot = gpr_optim.PotentialWrapper(const_potential)
+        pot = gpridge.PotentialWrapper(const_potential)
         positions = np.zeros((3, 3))
         atnrs = np.array([1, 1, 1], dtype=np.int32)
         box = np.eye(3) * 10.0
@@ -421,9 +421,9 @@ class TestForcesWriteback:
 
     def test_forces_not_all_zero(self, harmonic_potential):
         """The original bug: forces were silently dropped, leaving all zeros."""
-        from gpr_optim._core import _test_force_call
+        from gpridge._core import _test_force_call
 
-        pot = gpr_optim.PotentialWrapper(harmonic_potential)
+        pot = gpridge.PotentialWrapper(harmonic_potential)
         positions = np.ones((2, 3))
         atnrs = np.array([1, 1], dtype=np.int32)
         box = np.eye(3) * 10.0
@@ -448,7 +448,7 @@ class TestGaussianProcessRegression:
         D = 3 * n_moving  # 6
 
         # Atoms configuration (all moving, single atom type)
-        cfg = gpr_optim.AtomsConfiguration()
+        cfg = gpridge.AtomsConfiguration()
         cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
         cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
         cfg.id = np.arange(N_atoms, dtype=np.uint32).reshape(1, -1)
@@ -456,7 +456,7 @@ class TestGaussianProcessRegression:
 
         atom_types = np.array([0, 0], dtype=np.uint32)
         R_init = cfg.positions.copy()
-        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
+        gpridge.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
 
         # Synthetic harmonic observations (moving atoms only)
         rng = np.random.default_rng(42)
@@ -464,26 +464,26 @@ class TestGaussianProcessRegression:
         E = k / 2.0 * np.sum(R**2, axis=1, keepdims=True)
         G = k * R  # gradient of E = k/2 * r^2
 
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         obs.R = R
         obs.E = E
         obs.G = G
 
-        params = gpr_optim.default_gpr_parameters()
+        params = gpridge.default_gpr_parameters()
         return cfg, obs, params
 
     def test_create(self):
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         assert gp is not None
 
     def test_failed_optimizer_default(self):
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         assert gp.failed_optimizer is False
 
     def test_alpha_k_controls_default_on_and_roundtrip(self):
         cfg, _obs, params = self._make_config_and_obs(n_obs=2)
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         assert gp.get_use_alpha_k_predict_mean() is True
         assert gp.get_use_alpha_k_laplace_mean() is True
@@ -502,7 +502,7 @@ class TestGaussianProcessRegression:
     def test_runtime_gate_replacements_roundtrip(self):
         cfg, _obs, params = self._make_config_and_obs(n_obs=2)
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         assert gp.get_laplace_skip_scg_threshold() == 0.0
         assert gp.get_objective_stationarity_skip_auto() is False
@@ -564,13 +564,13 @@ class TestGaussianProcessRegression:
     def test_train_and_predict(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         gp.set_hyperparameters(obs, cfg)
         gp.optimize(obs)
 
         # Predict at a new point
-        query = gpr_optim.Observation()
+        query = gpridge.Observation()
         query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
         gp.calculate_potential(query)
 
@@ -582,12 +582,12 @@ class TestGaussianProcessRegression:
     def test_predict_variance(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         gp.set_hyperparameters(obs, cfg)
         gp.optimize(obs)
 
-        query = gpr_optim.Observation()
+        query = gpridge.Observation()
         positions = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
         query.R = positions
         gp.calculate_variance(query)
@@ -614,7 +614,7 @@ class TestGaussianProcessRegression:
         n_obs, n_coords = obs.R.shape
         weight_len = n_obs * (1 + n_coords)
 
-        fresh = gpr_optim.GaussianProcessRegression()
+        fresh = gpridge.GaussianProcessRegression()
         assert fresh.get_jitter() == 1e-6
         with pytest.raises(ValueError, match="posterior weights"):
             fresh.get_alpha()
@@ -622,8 +622,8 @@ class TestGaussianProcessRegression:
         gp_weights = None
         survivor = None
         for cls in (
-            gpr_optim.GaussianProcessRegression,
-            gpr_optim.StudentTProcessRegression,
+            gpridge.GaussianProcessRegression,
+            gpridge.StudentTProcessRegression,
         ):
             gp = cls()
             gp.initialize(params, cfg)
@@ -646,7 +646,7 @@ class TestGaussianProcessRegression:
             owned[0] = original[0] + 17.0
             np.testing.assert_array_equal(np.asarray(gp.get_alpha()), original)
             assert gp.get_jitter() == 3.5e-4
-            if cls is gpr_optim.GaussianProcessRegression:
+            if cls is gpridge.GaussianProcessRegression:
                 gp_weights = original
                 survivor = owned
                 survivor_model = gp
@@ -655,7 +655,7 @@ class TestGaussianProcessRegression:
         assert survivor[0] == gp_weights[0] + 17.0
         assert np.all(np.isfinite(survivor))
 
-        repeat = gpr_optim.GaussianProcessRegression()
+        repeat = gpridge.GaussianProcessRegression()
         repeat.initialize(params, cfg)
         repeat.set_hyperparameters(obs, cfg)
         repeat.optimize(obs)
@@ -676,7 +676,7 @@ class TestGaussianProcessRegression:
     def test_num_potential_calls(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         gp.set_hyperparameters(obs, cfg)
         gp.optimize(obs)
@@ -689,32 +689,32 @@ class TestGaussianProcessRegression:
 
 class TestDefaultGPRParameters:
     def test_returns_dict(self):
-        params = gpr_optim.default_gpr_parameters()
+        params = gpridge.default_gpr_parameters()
         assert isinstance(params, dict)
 
     def test_has_gp_keys(self):
-        params = gpr_optim.default_gpr_parameters()
+        params = gpridge.default_gpr_parameters()
         required = ["sigma2", "magnSigma2", "optimization_alg", "max_iter"]
         for key in required:
             assert key in params, f"Missing key: {key}"
 
     def test_no_dimer_keys(self):
-        params = gpr_optim.default_gpr_parameters()
+        params = gpridge.default_gpr_parameters()
         dimer_keys = ["dimer_sep", "T_dimer", "method_rot", "method_trans"]
         for key in dimer_keys:
             assert key not in params, f"Unexpected dimer key: {key}"
 
     def test_roundtrip_validates(self):
-        params = gpr_optim.default_gpr_parameters()
-        gpr_optim._validate_parameters(params)
+        params = gpridge.default_gpr_parameters()
+        gpridge._validate_parameters(params)
 
 
 class TestAtomicDimer:
     def test_create(self):
-        dimer = gpr_optim.AtomicDimer()
+        dimer = gpridge.AtomicDimer()
         assert dimer is not None
 
     def test_atoms_config_attribute(self):
-        dimer = gpr_optim.AtomicDimer()
+        dimer = gpridge.AtomicDimer()
         cfg = dimer.atoms_config
         assert cfg is not None

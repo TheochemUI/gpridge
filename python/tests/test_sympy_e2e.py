@@ -8,19 +8,19 @@ import numpy as np
 import pytest
 import sympy as sp
 
-import gpr_optim
+import gpridge
 
 
 def _make_2atom_config(positions_flat):
     """Create a 2-atom all-moving AtomsConfiguration."""
     n_atoms = 2
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.array([positions_flat], dtype=np.float64)
     cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
     cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
     atom_types = np.zeros(n_atoms, dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
+    gpridge.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
     return cfg
 
 
@@ -47,18 +47,18 @@ class TestGPTrainPredictSymbolic:
         """Helper: train a GP on multiple observations."""
         cfg = _make_2atom_config(positions_list[0])
 
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         obs.R = np.array(positions_list, dtype=np.float64)
         obs.E = np.array(energies, dtype=np.float64).reshape(-1, 1)
         obs.G = np.array(gradients, dtype=np.float64)
 
-        params = gpr_optim.default_gpr_parameters()
+        params = gpridge.default_gpr_parameters()
         params["sigma2"] = sigma2
         params["jitter_sigma2"] = 1e-4
         params["magnSigma2"] = 1.0
         params["max_iter"] = 100
 
-        gp = gpr_optim.GaussianProcessRegression()
+        gp = gpridge.GaussianProcessRegression()
         gp.initialize(params, cfg)
         gp.set_hyperparameters(obs, cfg)
         gp.optimize(obs)
@@ -82,7 +82,7 @@ class TestGPTrainPredictSymbolic:
 
         gp, obs = self._train_gp(pos_list, energies, gradients)
 
-        query = gpr_optim.Observation()
+        query = gpridge.Observation()
         query.R = obs.R[0:1].copy()
         gp.calculate_potential(query)
 
@@ -101,11 +101,11 @@ class TestGPTrainPredictSymbolic:
 
         gp, obs = self._train_gp(pos_list, energies, gradients)
 
-        q_near = gpr_optim.Observation()
+        q_near = gpridge.Observation()
         q_near.R = obs.R[0:1].copy()
         gp.calculate_potential(q_near)
 
-        q_far = gpr_optim.Observation()
+        q_far = gpridge.Observation()
         q_far.R = np.array([[0.0, 0.0, 0.0, 5.0, 0.0, 0.0]])
         gp.calculate_potential(q_far)
 
@@ -124,11 +124,11 @@ class TestGPTrainPredictSymbolic:
 
         gp, obs = self._train_gp(pos_list, energies, gradients)
 
-        q_near = gpr_optim.Observation()
+        q_near = gpridge.Observation()
         q_near.R = obs.R[0:1].copy()
         gp.calculate_variance(q_near)
 
-        q_far = gpr_optim.Observation()
+        q_far = gpridge.Observation()
         q_far.R = np.array([[0.0, 0.0, 0.0, 5.0, 0.0, 0.0]])
         gp.calculate_variance(q_far)
 

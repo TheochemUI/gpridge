@@ -13,8 +13,8 @@ document order:
 * ``bash`` and ``sh`` blocks share one shell (working directory and
   variables persist) started with ``set -euo pipefail``.
 * ``c``, ``cpp`` and ``fortran`` blocks are complete programs. Each is
-  compiled against the build tree's ``libgpr_optim`` and executed, or, with
-  ``--prefix``, against the installed headers, ``gpr_optim.pc`` and library
+  compiled against the build tree's ``libgpridge`` and executed, or, with
+  ``--prefix``, against the installed headers, ``gpridge.pc`` and library
   of that prefix.
 * ``r``, ``julia`` and ``rust`` blocks run with ``Rscript``, ``julia`` and
   ``cargo`` where the host has them (``:needs-bin``).
@@ -45,7 +45,7 @@ Header arguments on ``#+begin_src`` lines:
 ``:needs-install``
     Run only when an installed prefix was passed (``--prefix``). Without
     one the block is skipped, including under ``--strict``. Use it for the
-    R and Julia packages, which find the library through ``gpr_optim.pc``.
+    R and Julia packages, which find the library through ``gpridge.pc``.
     With a prefix, ``R_LIBS_USER`` names an R library in the scratch
     directory, so a package installed by one block loads in the next.
 ``:file NAME``
@@ -274,7 +274,7 @@ def build_sanitizer_runtimes(build: Path | None) -> list[str]:
     """The ASan and UBSan runtimes of a sanitized build tree, else nothing.
 
     The Rust and compiled examples are not built with sanitizer flags, yet they
-    load the sanitized libgpr_optim, whose runtime symbols nothing else
+    load the sanitized libgpridge, whose runtime symbols nothing else
     provides. The runtimes are the ones of the compiler that built the tree,
     found as meson.build finds them. A runtime the compiler does not have is an
     error: the example would run unsanitized, or not load at all.
@@ -356,11 +356,11 @@ def skip_reason(
 
 
 def is_python_package_shell(block: Block) -> bool:
-    """Whether a shell block invokes the installed ``gpr_optim`` package."""
+    """Whether a shell block invokes the installed ``gpridge`` package."""
     return (
         block.kind == "shell"
         and re.search(
-            r"(?m)^[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-m[ \t]+gpr_optim(?:[.\s]|$)",
+            r"(?m)^[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-m[ \t]+gpridge(?:[.\s]|$)",
             block.body,
         )
         is not None
@@ -522,10 +522,10 @@ while True:
 
 
 def installed_pc_dir(prefix: Path) -> Path:
-    """The directory that holds gpr_optim.pc under an install root."""
-    found = sorted(Path(prefix).rglob("gpr_optim.pc"))
+    """The directory that holds gpridge.pc under an install root."""
+    found = sorted(Path(prefix).rglob("gpridge.pc"))
     if not found:
-        raise FileNotFoundError(f"no gpr_optim.pc under {prefix}")
+        raise FileNotFoundError(f"no gpridge.pc under {prefix}")
     return found[0].parent
 
 
@@ -669,13 +669,13 @@ class Session:
 
     def pkg_config(self, *flags: str) -> str:
         r = subprocess.run(
-            ["pkg-config", "--define-prefix", *flags, "gpr_optim"],
+            ["pkg-config", "--define-prefix", *flags, "gpridge"],
             env=self.env,
             capture_output=True,
             text=True,
         )
         if r.returncode != 0:
-            raise RuntimeError(f"pkg-config gpr_optim failed: {r.stderr}")
+            raise RuntimeError(f"pkg-config gpridge failed: {r.stderr}")
         return r.stdout
 
     @staticmethod
@@ -724,8 +724,8 @@ class Session:
             )
             env = dict(base_env)
             if self.pc_dir is None and self.build is not None:
-                env["GPR_OPTIM_LIBDIR"] = str(self.build)
-                env["GPR_OPTIM_INCLUDE"] = str(ROOT)
+                env["GPRIDGE_LIBDIR"] = str(self.build)
+                env["GPRIDGE_INCLUDE"] = str(ROOT)
             cmd = [
                 "cargo",
                 "build",
@@ -796,7 +796,7 @@ class Session:
                 flags = [
                     "-J",
                     str(self.workdir),
-                    str(ROOT / "fortran" / "gpr_optim.f90"),
+                    str(ROOT / "fortran" / "gpridge.f90"),
                 ]
             else:
                 flags = shlex.split(self.pkg_config("--cflags"))
@@ -804,7 +804,7 @@ class Session:
             libdir = self.build
             link = [
                 f"-L{libdir}",
-                "-lgpr_optim",
+                "-lgpridge",
                 f"-Wl,-rpath,{libdir}",
                 "-Wl,--allow-shlib-undefined",
                 "-lm",
@@ -830,7 +830,7 @@ class Session:
                     link += build_dependency_libs(libdir, "tbb")
             else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
-                fsrc = ROOT / "fortran" / "gpr_optim.f90"
+                fsrc = ROOT / "fortran" / "gpridge.f90"
                 if fsrc.exists():
                     flags = flags + [str(fsrc)]
         if b.kind == "cpp":
@@ -1378,7 +1378,7 @@ def main() -> int:
     ap.add_argument(
         "--build-dir",
         type=Path,
-        help="meson build tree with gprn, gprd and libgpr_optim",
+        help="meson build tree with gprn, gprd and libgpridge",
     )
     ap.add_argument(
         "--python", default=sys.executable, help="interpreter for python blocks"
@@ -1407,7 +1407,7 @@ def main() -> int:
     ap.add_argument(
         "--prefix",
         type=Path,
-        help="install root (a DESTDIR or prefix with lib/pkgconfig/gpr_optim.pc): "
+        help="install root (a DESTDIR or prefix with lib/pkgconfig/gpridge.pc): "
         "C, C++, Fortran and Rust blocks compile and link against the installed library",
     )
     ap.add_argument(

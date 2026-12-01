@@ -19,7 +19,7 @@ def test_core_imports_without_a_static_tls_reserve():
     env = os.environ.copy()
     env.pop("GLIBC_TUNABLES", None)
     env.pop("LD_PRELOAD", None)
-    script = "import numpy\nimport gpr_optim._core\n"
+    script = "import numpy\nimport gpridge._core\n"
     result = subprocess.run(
         [sys.executable, "-c", script],
         env=env,

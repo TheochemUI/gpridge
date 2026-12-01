@@ -186,7 +186,7 @@ void refuseStaleMinimizationConfig(const MinimizationConfig& config)
         std::to_string(prefix.abi_version) + " (" +
         std::to_string(prefix.config_bytes) + " config bytes, " +
         std::to_string(prefix.result_bytes) +
-        " result bytes) but this libgpr_optim has version " +
+        " result bytes) but this libgpridge has version " +
         std::to_string(expected.version) + " (" +
         std::to_string(expected.config_bytes) + " config bytes, " +
         std::to_string(expected.result_bytes) + " result bytes)");

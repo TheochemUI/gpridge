@@ -1,5 +1,5 @@
-/* Smoke test for the installed gpr_optim C library. */
-#include <gpr/capi/gpr_optim_c.h>
+/* Smoke test for the installed gpridge C library. */
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 
 int main(void)
@@ -14,6 +14,6 @@ int main(void)
         fprintf(stderr, "gpr_version() was empty\n");
         return 1;
     }
-    printf("gpr_optim %s\n", version);
+    printf("gpridge %s\n", version);
     return 0;
 }

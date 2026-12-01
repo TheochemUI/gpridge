@@ -20,7 +20,7 @@ HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 mkdir -p "${LOG_DIR}"
 
 # Shared scalapack-bench flock so concurrent invocations serialise.
-LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpridge-scalapack-bench.lock}"
 mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9

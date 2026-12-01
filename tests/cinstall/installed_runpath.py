@@ -2,7 +2,7 @@
 """Installed drivers must not keep the build directory on DT_RUNPATH.
 
 ``meson install --destdir`` with ``-Dlibdir=lib/x86_64-linux-gnu`` puts
-``libreadcon_core.so``, ``libgpr_optim.so`` and ``librgsaddle.so`` in that
+``libreadcon_core.so``, ``libgpridge.so`` and ``librgsaddle.so`` in that
 libdir. ``$ORIGIN/../lib`` does not name it. The installed ``gprn`` and
 ``gprd`` have to find the libdir through ``$ORIGIN`` relative to bindir,
 ``readelf -d`` must not report the build directory, and ``gprn --help``
@@ -22,8 +22,8 @@ import tempfile
 from pathlib import Path
 
 MULTIARCH_LIBDIR = "lib/x86_64-linux-gnu"
-CHECKED = ("gprn", "gprd", "libgpr_optim.so")
-NEEDED = ("libreadcon_core.so", "libgpr_optim.so", "librgsaddle.so")
+CHECKED = ("gprn", "gprd", "libgpridge.so")
+NEEDED = ("libreadcon_core.so", "libgpridge.so", "librgsaddle.so")
 
 
 def skip_missing_tools() -> int | None:
@@ -159,7 +159,7 @@ def main(argv: list[str]) -> int:
     locations = {
         "gprn": staged / bindir / "gprn",
         "gprd": staged / bindir / "gprd",
-        "libgpr_optim.so": staged / libdir / "libgpr_optim.so",
+        "libgpridge.so": staged / libdir / "libgpridge.so",
     }
     failed = False
     for name in CHECKED:

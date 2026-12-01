@@ -2,8 +2,8 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#ifndef GPR_OPTIMIZATION_RGMIN_STEP_H_
-#define GPR_OPTIMIZATION_RGMIN_STEP_H_
+#ifndef GPRIDGEIZATION_RGMIN_STEP_H_
+#define GPRIDGEIZATION_RGMIN_STEP_H_
 
 namespace gpr {
 namespace optim {
@@ -230,4 +230,4 @@ private:
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_RGMIN_STEP_H_
+#endif  // GPRIDGEIZATION_RGMIN_STEP_H_

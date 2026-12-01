@@ -44,8 +44,8 @@ param_capnp = library(
     'param_capnp',
     gen_capnp,
     gen_capnp_unified,
-    dependencies: gpr_optim_deps + capnp_rpc_dep,
-    cpp_args: gpr_optim_args,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_deps + capnp_rpc_dep,
+    cpp_args: gpridge_args,
+    include_directories: gpridge_incdirs,
     install: true,
 )

@@ -1,5 +1,5 @@
-test_args = gpr_optim_args
-test_deps = gpr_optim_deps
+test_args = gpridge_args
+test_deps = gpridge_deps
 
 # Same include paths and architecture flags as the library, and none of its
 # -D configuration macros. Eigen alignment follows -march; the public class
@@ -8,7 +8,7 @@ public_layout_args = [
     '-include',
     meson.current_source_dir() / 'gpr/public_layout_strip.h',
 ]
-foreach _layout_arg : gpr_optim_args
+foreach _layout_arg : gpridge_args
     if _layout_arg.startswith('-march=') or _layout_arg.startswith('-m')
         public_layout_args += _layout_arg
     endif
@@ -16,10 +16,10 @@ endforeach
 public_layout_consumer = executable(
     'test_public_layout_consumer',
     'gpr/PublicLayoutConsumerTest.cpp',
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     cpp_args: public_layout_args,
-    link_with: libgpr_optim,
-    dependencies: gpr_optim_deps,
+    link_with: libgpridge,
+    dependencies: gpridge_deps,
     link_language: 'cpp',
 )
 
@@ -145,8 +145,8 @@ test(
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 test(
@@ -159,8 +159,8 @@ test(
 pair_directional_assembly_test = executable(
     'test_pair_local_directional_assembly',
     'gpr/covariance_functions/PairLocalDirectionalAssemblyTest.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 test(
@@ -173,8 +173,8 @@ test(
 dense_directional_test = executable(
     'test_dense_directional_curvature',
     'gpr/covariance_functions/DenseDirectionalCurvatureTest.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 test(
@@ -189,16 +189,16 @@ test(
 directional_curvature_bench = executable(
     'bench_directional_curvature',
     '../bench/gp/bench_directional_curvature.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 
 hyperparameter_iteration_limit_test = executable(
     'test_hyperparameter_iteration_limit',
     'gpr/ml/HyperparameterIterationLimitTest.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 test(
@@ -212,8 +212,8 @@ test(
 active_posterior_iteration_limit_test = executable(
     'test_active_posterior_iteration_limit',
     'gpr/ml/ActivePosteriorIterationLimitTest.cpp',
-    dependencies: gpr_optim_dep,
-    include_directories: gpr_optim_incdirs,
+    dependencies: gpridge_dep,
+    include_directories: gpridge_incdirs,
     cpp_args: test_args,
 )
 test(
@@ -229,8 +229,8 @@ if host_machine.system() == 'linux'
     readcon_round_trip_test = executable(
         'test_readcon_repeated_round_trip',
         '../bench/quantum/ReadconRepeatedRoundTripTest.cpp',
-        dependencies: [gpr_optim_dep, readcon_dep],
-        include_directories: gpr_optim_incdirs,
+        dependencies: [gpridge_dep, readcon_dep],
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
     )
     test(
@@ -380,7 +380,7 @@ nlohmann_json_dep = dependency(
     required: true,
 )
 foreach quantum_case : quantum_standalone
-    quantum_case_deps = [gpr_optim_dep]
+    quantum_case_deps = [gpridge_dep]
     if quantum_case[0] in [
         'nwchem_native_cache',
         'nwchem_mixed_batch',
@@ -393,7 +393,7 @@ foreach quantum_case : quantum_standalone
         'test_quantum_' + quantum_case[0],
         'gpr/quantum/' + quantum_case[1],
         dependencies: quantum_case_deps,
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
     )
     test(
@@ -408,7 +408,7 @@ endforeach
 exact_sum_pedantic = executable(
     'test_exact_sum_pedantic',
     'gpr/linalg/ExactSumPedanticTest.cpp',
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
 )
 test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
@@ -416,7 +416,7 @@ test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
     'gpr/linalg/PublicDependencyConsumer.cpp',
-    dependencies: gpr_optim_dep,
+    dependencies: gpridge_dep,
 )
 test(
     'test_public_dependency_consumer',
@@ -427,8 +427,8 @@ test(
 add_languages('fortran', required: true)
 fortran_ownership_test = executable(
     'test_fortran_ownership',
-    files('../fortran/gpr_optim.f90', 'fortran/HandleOwnershipTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/HandleOwnershipTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -436,8 +436,8 @@ test('test_fortran_ownership', fortran_ownership_test, env: test_env)
 
 fortran_posterior_test = executable(
     'test_fortran_posterior_accessors',
-    files('../fortran/gpr_optim.f90', 'fortran/PosteriorAccessorTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/PosteriorAccessorTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -445,8 +445,8 @@ test('test_fortran_posterior_accessors', fortran_posterior_test, env: test_env)
 
 fortran_extent_test = executable(
     'test_fortran_extent_checks',
-    files('../fortran/gpr_optim.f90', 'fortran/ExtentCheckTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/ExtentCheckTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -454,8 +454,8 @@ test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
 
 fortran_prefactor_test = executable(
     'test_fortran_prefactor',
-    files('../fortran/gpr_optim.f90', 'fortran/PrefactorTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/PrefactorTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -463,8 +463,8 @@ test('test_fortran_prefactor', fortran_prefactor_test, env: test_env)
 
 fortran_search_test = executable(
     'test_fortran_search',
-    files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/SearchTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     build_rpath: env_libdir,
@@ -472,11 +472,11 @@ fortran_search_test = executable(
 test('test_fortran_search', fortran_search_test, env: test_env, timeout: 300)
 fortran_capi_parity_test = executable(
     'test_fortran_capi_parity',
-    files('../fortran/gpr_optim.f90', 'fortran/CapiParityTest.f90'),
+    files('../fortran/gpridge.f90', 'fortran/CapiParityTest.f90'),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
-    link_with: libgpr_optim,
+    link_with: libgpridge,
 )
 test(
     'test_fortran_capi_parity',
@@ -487,11 +487,11 @@ test(
 
 fortran_bq_test = executable(
     'test_fortran_bayesian_quadrature',
-    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureTest.f90'),
+    files('../fortran/gpridge.f90', 'fortran/BayesianQuadratureTest.f90'),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
-    link_with: libgpr_optim,
+    link_with: libgpridge,
 )
 test(
     'test_fortran_bayesian_quadrature',
@@ -503,13 +503,13 @@ test(
 fortran_bq_coverage_test = executable(
     'test_fortran_bayesian_quadrature_coverage',
     files(
-        '../fortran/gpr_optim.f90',
+        '../fortran/gpridge.f90',
         'fortran/BayesianQuadratureCoverageTest.f90',
     ),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
-    link_with: libgpr_optim,
+    link_with: libgpridge,
 )
 test(
     'test_fortran_bayesian_quadrature_coverage',
@@ -520,11 +520,11 @@ test(
 
 fortran_fes_test = executable(
     'test_fortran_free_energy_surrogate',
-    files('../fortran/gpr_optim.f90', 'fortran/FreeEnergySurrogateTest.f90'),
+    files('../fortran/gpridge.f90', 'fortran/FreeEnergySurrogateTest.f90'),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     dependencies: test_deps,
-    link_with: libgpr_optim,
+    link_with: libgpridge,
 )
 test(
     'test_fortran_free_energy_surrogate',
@@ -539,7 +539,7 @@ add_languages('c', required: true)
 capi_c99_test = executable(
     'test_capi_c99',
     files('capi/CapiC99Test.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -554,7 +554,7 @@ test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 capi_c99_bq_test = executable(
     'test_capi_c99_bq',
     files('capi/CapiC99BqTest.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -612,7 +612,7 @@ foreach _capi_c : [
     _capi_c_exe = executable(
         _capi_c[0],
         files(_capi_c[1]),
-        dependencies: gpr_optim_dep.partial_dependency(
+        dependencies: gpridge_dep.partial_dependency(
             includes: true,
             links: true,
             link_args: true,
@@ -633,11 +633,11 @@ endforeach
 fortran_layout_test = executable(
     'test_fortran_layout',
     files(
-        '../fortran/gpr_optim.f90',
+        '../fortran/gpridge.f90',
         'fortran/LayoutTest.f90',
         'fortran/layout_sizes.c',
     ),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -662,10 +662,10 @@ gp_neb_call_contract = configure_file(
 
 fortran_gp_neb_test = executable(
     'test_fortran_gp_neb',
-    files('../fortran/gpr_optim.f90', 'fortran/GpNebTest.f90') + [
+    files('../fortran/gpridge.f90', 'fortran/GpNebTest.f90') + [
         gp_neb_call_contract,
     ],
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -717,8 +717,8 @@ test(
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',
-    files('../fortran/gpr_optim.f90', 'fortran/InvalidBandInputsTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/InvalidBandInputsTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -730,8 +730,8 @@ test(
 
 fortran_neb_sidpp_test = executable(
     'test_fortran_neb_sidpp',
-    files('../fortran/gpr_optim.f90', 'fortran/NebSidppTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', 'fortran/NebSidppTest.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     build_rpath: env_libdir,
@@ -745,7 +745,7 @@ test(
 fortran_neb_abi_1_14_caller_test = executable(
     'test_fortran_neb_abi_1_14_caller',
     files('fortran/NebAbi114CallerTest.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     fortran_args: ['-std=f2018'],
     link_language: 'fortran',
     build_rpath: env_libdir,
@@ -757,7 +757,7 @@ test(
 )
 
 # Consumers of the installed library: the C examples, a C++ translation
-# unit and the Fortran example built against the staged gpr_optim.pc, plus
+# unit and the Fortran example built against the staged gpridge.pc, plus
 # the same C examples through the staged CMake package. A build that
 # installs nothing has no consumer to build.
 if get_option('do_install')
@@ -789,7 +789,7 @@ if get_option('do_install')
             meson.project_source_root(),
         ],
         env: cinstall_env,
-        depends: [gpr_optim_pc, gpr_optim_cmake] + cinstall_targets,
+        depends: [gpridge_pc, gpridge_cmake] + cinstall_targets,
         suite: 'install',
         timeout: 900,
         is_parallel: false,
@@ -823,7 +823,7 @@ if get_option('do_install')
         timeout: 0,
         is_parallel: false,
     )
-    # Prefix-installed gpr_optim/_core. Skips unless this build has
+    # Prefix-installed gpridge/_core. Skips unless this build has
     # with_python; the wheel rpath is a different install.
     test(
         'test_installed_python_runpath',
@@ -859,7 +859,7 @@ endif
 example_capi_neb = executable(
     'example_capi_neb_muller_brown',
     files('../examples/capi_neb_muller_brown.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -877,8 +877,8 @@ test(
 )
 example_fortran_neb = executable(
     'example_fortran_neb_muller_brown',
-    files('../fortran/gpr_optim.f90', '../examples/fortran_neb_muller_brown.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', '../examples/fortran_neb_muller_brown.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -891,7 +891,7 @@ test(
 example_capi_local = executable(
     'example_capi_local_band',
     files('../examples/capi_local_band.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -904,8 +904,8 @@ example_capi_local = executable(
 test('example_capi_local_band', example_capi_local, env: test_env, timeout: 120)
 example_fortran_local = executable(
     'example_fortran_local_band',
-    files('../fortran/gpr_optim.f90', '../examples/fortran_local_band.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', '../examples/fortran_local_band.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -918,7 +918,7 @@ test(
 example_capi_periodic = executable(
     'example_capi_periodic_band',
     files('../examples/capi_periodic_band.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -936,8 +936,8 @@ test(
 )
 example_fortran_periodic = executable(
     'example_fortran_periodic_band',
-    files('../fortran/gpr_optim.f90', '../examples/fortran_periodic_band.f90'),
-    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    files('../fortran/gpridge.f90', '../examples/fortran_periodic_band.f90'),
+    dependencies: gpridge_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
@@ -950,7 +950,7 @@ test(
 periodic_band_c = executable(
     'test_capi_periodic_band',
     files('capi/CapiPeriodicBandTest.c', 'capi/periodic_case.c'),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -970,11 +970,11 @@ test(
 periodic_band_f = executable(
     'test_fortran_periodic_band',
     files(
-        '../fortran/gpr_optim.f90',
+        '../fortran/gpridge.f90',
         'fortran/PeriodicBandTest.f90',
         'capi/periodic_case.c',
     ),
-    dependencies: gpr_optim_dep.partial_dependency(
+    dependencies: gpridge_dep.partial_dependency(
         includes: true,
         links: true,
         link_args: true,
@@ -1023,9 +1023,9 @@ test(
     find_program('python3'),
     args: [
         meson.project_source_root() / 'scripts' / 'check_c_abi.py',
-        meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h',
-        meson.project_source_root() / 'abi' / 'gpr_optim_c.symbols',
-        libgpr_optim,
+        meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h',
+        meson.project_source_root() / 'abi' / 'gpridge_c.symbols',
+        libgpridge,
         find_program('nm').full_path(),
     ],
 )
@@ -1117,8 +1117,8 @@ foreach quantum_case : [
         'test_quantum_' + quantum_case[0],
         'gpr/quantum/' + quantum_case[1],
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
     )
     test(
@@ -1137,7 +1137,7 @@ tile_product_test = executable(
     'test_tile_product',
     'gpr/linalg/TileProductTest.cpp',
     dependencies: [eigen_dep, tile_gtest],
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     cpp_args: canonical_tile_args + ['-UNDEBUG'],
     link_with: libgpr_canonical_tiles,
 )
@@ -1169,8 +1169,8 @@ if host_machine.system() == 'linux'
         'test_likelihood_storage',
         'gpr/observation_models/LikelihoodStorageTest.cpp',
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
     )
     test('test_likelihood_storage', likelihood_storage_test, env: test_env)
@@ -1179,8 +1179,8 @@ if host_machine.system() == 'linux'
         'test_free_energy_train_guarantee',
         'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
     )
     test(
@@ -1192,7 +1192,7 @@ if host_machine.system() == 'linux'
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         link_args: environment_runtime_link_args,
         install: false,
     )
@@ -1200,8 +1200,8 @@ if host_machine.system() == 'linux'
         'test_environment_gpu_executor',
         'gpr/linalg/EnvironmentGpuExecutorTest.cpp',
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         export_dynamic: true,
     )
@@ -1645,11 +1645,11 @@ if linalg_backend == 'kokkos'
         ],
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
-    kokkos_lifetime_deps = [gpr_optim_dep]
+    kokkos_lifetime_deps = [gpridge_dep]
     if kokkos_cuda
         kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cu')
         kokkos_lifetime_deps = [
-            gpr_optim_dep.partial_dependency(
+            gpridge_dep.partial_dependency(
                 includes: true,
                 link_args: true,
                 links: true,
@@ -1661,9 +1661,9 @@ if linalg_backend == 'kokkos'
         'test_kokkos_lifetime',
         kokkos_lifetime_source,
         dependencies: kokkos_lifetime_deps,
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args,
+        cuda_args: gpridge_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1684,9 +1684,9 @@ if linalg_backend == 'kokkos'
         'test_kokkos_resident_lifetime',
         kokkos_resident_lifetime_source,
         dependencies: kokkos_lifetime_deps,
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args,
+        cuda_args: gpridge_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1713,9 +1713,9 @@ if linalg_backend == 'kokkos'
         'test_kokkos_posterior',
         kokkos_posterior_source,
         dependencies: kokkos_lifetime_deps + [tile_gtest],
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args,
+        cuda_args: gpridge_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1747,9 +1747,9 @@ if linalg_backend == 'kokkos'
         'test_kokkos_resident_operation',
         files('gpr/linalg/KokkosResidentOperationTest.cpp'),
         dependencies: kokkos_lifetime_deps + [tile_gtest],
-        include_directories: gpr_optim_incdirs,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpridge_cuda_args + ['-DGPR_LINALG_KOKKOS'],
         link_language: 'cpp',
     )
     test(
@@ -1794,8 +1794,8 @@ if linalg_backend not in ['scalapack', 'slate']
         'test_fixed_order_coretype',
         sources: files('gpr/linalg/FixedOrderCoretypeTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -1812,8 +1812,8 @@ serial_eigen_guard_at_exit_exe = executable(
     'test_serial_eigen_guard_at_exit',
     sources: files('gpr/linalg/SerialEigenGuardAtExitTest.cpp'),
     dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
+    include_directories: gpridge_incdirs,
+    link_with: libgpridge,
     cpp_args: test_args,
     link_language: 'cpp',
 )
@@ -1829,8 +1829,8 @@ deterministic_ranks_threads_exe = executable(
     'test_deterministic_ranks_threads',
     sources: files('gpr/linalg/DeterministicRanksThreadsTest.cpp'),
     dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
+    include_directories: gpridge_incdirs,
+    link_with: libgpridge,
     cpp_args: test_args,
     link_language: 'cpp',
 )
@@ -1848,8 +1848,8 @@ if distributed_linalg_backend or get_option('use_mpi')
     atomic_inducing_mpi_lock_scope = executable(
         'test_atomic_inducing_mpi_lock_scope',
         'gpr/ml/AtomicInducingPosteriorMpiLockScopeTest.cpp',
-        dependencies: gpr_optim_dep,
-        include_directories: gpr_optim_incdirs,
+        dependencies: gpridge_dep,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
     )
     test(
@@ -1868,8 +1868,8 @@ if distributed_linalg_backend or get_option('use_mpi')
     wall_clock_mpi_probe = executable(
         'test_wall_clock_mpi_probe',
         'gpr/neb/WallClockMpiProbe.cpp',
-        dependencies: gpr_optim_dep,
-        include_directories: gpr_optim_incdirs,
+        dependencies: gpridge_dep,
+        include_directories: gpridge_incdirs,
         cpp_args: test_args,
     )
     foreach wall_clock_case : ['early', 'skew']
@@ -1889,7 +1889,7 @@ if linalg_backend in ['scalapack', 'slate']
     mpi_thread_support_test = executable(
         'test_mpi_thread_support',
         'gpr/linalg/MpiThreadSupportTest.cpp',
-        dependencies: gpr_optim_dep,
+        dependencies: gpridge_dep,
     )
     foreach mode : [
         'native',
@@ -1917,8 +1917,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_canonical_triangular',
         sources: files('gpr/linalg/CanonicalTriangularTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         # The serial reference uses the canonical Eigen operations. Its
         # templates stay private from application BLAS instantiations.
         cpp_args: canonical_tile_args + ['-fvisibility-inlines-hidden'],
@@ -1982,8 +1982,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_linalg_threads',
         sources: files('gpr/linalg/LinalgThreadsTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2032,8 +2032,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2068,8 +2068,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_scalapack_mpi_consistency',
         sources: files('gpr/ScalapackMPIConsistencyTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2108,8 +2108,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_scalapack_scaling',
         sources: files('gpr/ScalapackScalingTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2146,8 +2146,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_scalapack_kernel_inverse',
         sources: files('gpr/linalg/KernelInverseTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2177,8 +2177,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_probe_executor_mpi',
         sources: files('gpr/linalg/ProbeExecutorTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2195,8 +2195,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_mpi_communicator_np4',
         sources: files('gpr/linalg/MpiCommunicatorTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2213,8 +2213,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_distributed_index_certificate',
         sources: files('gpr/neb/DistributedIndexCertificateTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2234,8 +2234,8 @@ if linalg_backend in ['scalapack', 'slate']
         'test_training_policy_mpi',
         sources: files('gpr/policy/PolicyMpiTest.cpp'),
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -2283,7 +2283,7 @@ predict_residual_gate = executable(
         '../gpr/linalg/PredictProduct.cpp',
         '../gpr/linalg/OzakiScheme.cpp',
     ),
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     dependencies: predict_residual_deps + [dependency('eigen3')],
     cpp_args: predict_residual_cpp_args,
     link_args: ['-ldl'],
@@ -2341,7 +2341,7 @@ endif
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
     dependencies: dependency('dl', required: false),
     install: false,
@@ -2351,13 +2351,13 @@ test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
 engine_abi_probe = shared_library(
     'engine_abi_probe',
     'gpr/potentials/EngineAbiProbe.cpp',
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     install: false,
 )
 engine_abi_legacy = shared_library(
     'engine_abi_legacy',
     'gpr/potentials/EngineAbiLegacy.cpp',
-    include_directories: gpr_optim_incdirs,
+    include_directories: gpridge_incdirs,
     install: false,
 )
 test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
@@ -2457,8 +2457,8 @@ foreach test : test_array
         test.get(0),
         sources: [test.get(1)],
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
@@ -2837,8 +2837,8 @@ if get_option('use_cp2k').enabled()
             'test_cp2k_engine',
             sources: files('gpr/potentials/Cp2kEngineTest.cpp'),
             dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
+            include_directories: gpridge_incdirs,
+            link_with: libgpridge,
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -2857,8 +2857,8 @@ training_policy_test = executable(
         'gpr/policy/PolicyCacheTest.cpp',
     ),
     dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
+    include_directories: gpridge_incdirs,
+    link_with: libgpridge,
     cpp_args: test_args,
     link_language: 'cpp',
 )
@@ -2890,7 +2890,7 @@ if get_option('with_python')
             'pytest',
             meson.project_source_root() / 'python/tests/test_training_policy.py',
         ],
-        depends: [libgpr_optim, gpr_py_core],
+        depends: [libgpridge, gpr_py_core],
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 180,
@@ -2911,7 +2911,7 @@ if get_option('with_python')
             'pytest',
             meson.project_source_root() / 'python/tests/test_seed_refusal.py',
         ],
-        depends: [libgpr_optim, gpr_py_core],
+        depends: [libgpridge, gpr_py_core],
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 180,
@@ -2934,7 +2934,7 @@ else
                 'pytest',
                 meson.project_source_root() / 'python/tests/test_training_policy.py',
             ],
-            depends: [libgpr_optim],
+            depends: [libgpridge],
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 180,
@@ -2946,8 +2946,8 @@ nlml_hvp_test = executable(
     'test_nlml_hessian_vector',
     files('gpr/ml/NlmlHessianVectorTest.cpp'),
     dependencies: test_deps,
-    include_directories: gpr_optim_incdirs,
-    link_with: libgpr_optim,
+    include_directories: gpridge_incdirs,
+    link_with: libgpridge,
     cpp_args: test_args,
     link_language: 'cpp',
 )
@@ -2989,8 +2989,8 @@ foreach slow_test : [
         slow_test.get(0),
         sources: [slow_test.get(1)],
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     )
@@ -3163,8 +3163,8 @@ if get_option('use_highway').allowed() and hwy_dep.found()
                 hwy_test.get(0),
                 sources: [hwy_test.get(1)],
                 dependencies: test_deps,
-                include_directories: gpr_optim_incdirs,
-                link_with: libgpr_optim,
+                include_directories: gpridge_incdirs,
+                link_with: libgpridge,
                 cpp_args: test_args,
                 link_language: 'cpp',
             ),
@@ -3183,8 +3183,8 @@ test(
         'test_ira_align',
         sources: [files('gpr/auxiliary/IRAAlignTest.cpp')] + ira_align_sources,
         dependencies: [test_deps] + ira_align_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args + ira_align_args,
         link_language: 'cpp',
         build_rpath: ira_libdir_used,
@@ -3199,8 +3199,8 @@ test(
         'test_rgpot_wrapper',
         sources: [files('gpr/potentials/RgpotWrapperTest.cpp')],
         dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     ),
@@ -3209,15 +3209,15 @@ test(
 )
 
 # HS-SVD 1D core gate (#84): carries its OWN main() (return 0/1), so it uses
-# gpr_optim_deps -- NOT test_deps -- to avoid linking a second gtest_main.
+# gpridge_deps -- NOT test_deps -- to avoid linking a second gtest_main.
 test(
     'test_stable_basis',
     executable(
         'test_stable_basis',
         sources: [files('gpr/ml/gp/StableBasisTest.cpp')],
-        dependencies: gpr_optim_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        dependencies: gpridge_deps,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
         cpp_args: test_args,
         link_language: 'cpp',
     ),
@@ -3252,9 +3252,9 @@ if catch2_dep.found()
         executable(
             'test_stable_basis_nd',
             sources: [files('gpr/ml/gp/StableBasisNDTest.cpp')],
-            dependencies: [gpr_optim_deps, catch2_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
+            dependencies: [gpridge_deps, catch2_dep],
+            include_directories: gpridge_incdirs,
+            link_with: libgpridge,
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3267,9 +3267,9 @@ if catch2_dep.found()
         executable(
             'test_lowrank_solve',
             sources: [files('gpr/ml/gp/LowRankSolveTest.cpp')],
-            dependencies: [gpr_optim_deps, catch2_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
+            dependencies: [gpridge_deps, catch2_dep],
+            include_directories: gpridge_incdirs,
+            link_with: libgpridge,
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3285,8 +3285,8 @@ if get_option('use_hdf5')
             'test_h5_dump',
             files('managers/io/H5DumpTest.cpp'),
             dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
+            include_directories: gpridge_incdirs,
+            link_with: libgpridge,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -3317,8 +3317,8 @@ if get_option('use_capnp')
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            include_directories: gpridge_incdirs,
+            link_with: [libgpridge, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3339,8 +3339,8 @@ if get_option('use_capnp')
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader],
+            include_directories: gpridge_incdirs,
+            link_with: [libgpridge, capnp_fileloader],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3358,11 +3358,11 @@ if get_option('use_capnp')
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gpr_optim_incdirs,
+            include_directories: gpridge_incdirs,
             # The test calls InputParameters accessors, whose schema blob
             # lives in param_capnp. A shared capnp_fileloader does not
             # re-export it to this executable.
-            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            link_with: [libgpridge, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3380,8 +3380,8 @@ if get_option('use_capnp')
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            include_directories: gpridge_incdirs,
+            link_with: [libgpridge, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3412,8 +3412,8 @@ if get_option('use_capnp')
                 gen_capnp_unified[1],
             ],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            include_directories: gpridge_incdirs,
+            link_with: [libgpridge, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),
@@ -3479,8 +3479,8 @@ if get_option('with_fuzzers')
                     files('fuzz/ConfigParserFuzz.cpp'),
                     gen_capnp_unified[1],
                 ],
-                dependencies: [gpr_optim_dep, capnp_rpc_dep],
-                include_directories: gpr_optim_incdirs,
+                dependencies: [gpridge_dep, capnp_rpc_dep],
+                include_directories: gpridge_incdirs,
                 link_with: capnp_fileloader,
                 cpp_args: fuzzer_cpp_args + [parser_fuzzer[1]],
                 link_args: fuzzer_link_args,
@@ -3496,8 +3496,8 @@ if get_option('with_fuzzers')
         executable(
             surface_fuzzer[0],
             sources: files(surface_fuzzer[1]),
-            dependencies: gpr_optim_dep,
-            include_directories: gpr_optim_incdirs,
+            dependencies: gpridge_dep,
+            include_directories: gpridge_incdirs,
             cpp_args: fuzzer_cpp_args,
             link_args: fuzzer_link_args,
             link_language: 'cpp',
@@ -3506,8 +3506,8 @@ if get_option('with_fuzzers')
     executable(
         'fuzz_readcon_frame',
         sources: files('fuzz/ReadConFrameFuzz.cpp'),
-        dependencies: gpr_optim_dep,
-        include_directories: gpr_optim_incdirs,
+        dependencies: gpridge_dep,
+        include_directories: gpridge_incdirs,
         cpp_args: fuzzer_cpp_args,
         link_args: fuzzer_link_args,
         link_language: 'cpp',
@@ -3526,8 +3526,8 @@ if get_option('with_fuzzers')
         executable(
             checked_fuzzer[0],
             sources: [files('fuzz/CapiCheckedFuzz.cpp')],
-            dependencies: [gpr_optim_dep],
-            include_directories: gpr_optim_incdirs,
+            dependencies: [gpridge_dep],
+            include_directories: gpridge_incdirs,
             cpp_args: fuzzer_cpp_args + [
                 '-DGPR_FUZZ_CAPI_TARGET=' + checked_fuzzer[1],
             ],
@@ -3539,15 +3539,15 @@ if get_option('with_fuzzers')
     executable(
         'fuzz_structure_con',
         sources: [files('fuzz/StructureParserFuzz.cpp')],
-        dependencies: [gpr_optim_dep],
-        include_directories: gpr_optim_incdirs,
+        dependencies: [gpridge_dep],
+        include_directories: gpridge_incdirs,
         cpp_args: fuzzer_cpp_args,
         link_args: fuzzer_link_args,
         link_language: 'cpp',
     )
 endif
 
-# The public forwarding headers under include/gpr_optim are never compiled by
+# The public forwarding headers under include/gpridge are never compiled by
 # this build, so a header missing from meson.build's install list only shows up
 # when a downstream consumer includes the installed package. Gate it here.
 python_for_checks = import('python').find_installation(
@@ -3841,8 +3841,8 @@ if featomic_dep.found()
         'gpr/covariance_functions/FeatomicEnvironmentTest.cpp',
         dependencies: test_deps,
         cpp_args: test_args,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
     )
     test('test_featomic_environment', featomic_test, env: test_env)
 endif

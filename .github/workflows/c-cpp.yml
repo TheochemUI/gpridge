@@ -1,4 +1,4 @@
-name: gproptim CI
+name: gpridge CI
 
 on:
   push:
@@ -96,7 +96,7 @@ jobs:
                             --buildtype="release"
           meson test -C dddir --list --no-rebuild > dddir/test-list.txt
           for t in "${tests[@]}"; do
-            grep -qx "gpr_optim:$t" dddir/test-list.txt ||
+            grep -qx "gpridge:$t" dddir/test-list.txt ||
               { echo "::error::$t is not a test of this build"; exit 1; }
           done
           meson compile -C dddir "${tests[@]}"
@@ -143,7 +143,7 @@ jobs:
                              --buildtype="release"
           meson test -C ompdir --list --no-rebuild > ompdir/test-list.txt
           for t in "${tests[@]}"; do
-            grep -qx "gpr_optim:$t" ompdir/test-list.txt ||
+            grep -qx "gpridge:$t" ompdir/test-list.txt ||
               { echo "::error::$t is not a test of this build"; exit 1; }
           done
           for t in "${tests[@]}"; do

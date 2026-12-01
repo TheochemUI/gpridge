@@ -29,7 +29,7 @@ def _write_exec(path: Path, body: str) -> None:
 
 
 def test_missing_file() -> None:
-    proc = _run([sys.executable, str(SCRIPT), "/tmp/gpr_optim_no_such_binary"])
+    proc = _run([sys.executable, str(SCRIPT), "/tmp/gpridge_no_such_binary"])
     assert proc.returncode == 1, proc
     assert "not a file" in proc.stderr
 

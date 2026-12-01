@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from gpr_optim import _api
+from gpridge import _api
 
 
 class _Rows:
@@ -22,7 +22,7 @@ def test_gp_path_is_not_dropped(monkeypatch):
         loaded["path"] = path
         return _Rows()
 
-    monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
+    monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
     rows = _api._seed_observations(None, "saved/gp-state.npz", None)
     assert loaded["path"] == "saved/gp-state.npz"
     assert np.asarray(rows.R).shape == (1, 3)
@@ -58,9 +58,9 @@ def test_run_dimer_path_loads_rows_and_kernel(monkeypatch):
         applied["kernel"] = path
 
     monkeypatch.setattr(_api, "AtomicDimer", FakeDimer)
-    monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
+    monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
     monkeypatch.setattr(
-        "gpr_optim._core.apply_saved_gp_state", fake_apply, raising=False
+        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
     )
     dimer = _api.run_dimer(
         {},
@@ -110,7 +110,7 @@ def test_run_dimer_fitted_gp_contributes_kernel(monkeypatch):
 
     monkeypatch.setattr(_api, "AtomicDimer", FakeDimer)
     monkeypatch.setattr(
-        "gpr_optim._core.apply_saved_gp_state", fake_apply, raising=False
+        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
     )
     _api.run_dimer(
         {},
@@ -208,19 +208,19 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
         applied["loaded"] = path
         return _Rows()
 
-    monkeypatch.setattr("gpr_optim.dimer._driver._frozen_indices", lambda atoms: [])
-    monkeypatch.setattr("gpr_optim._core.AtomicDimer", FakeDimer)
-    monkeypatch.setattr("gpr_optim._core.PotentialWrapper", lambda fn: fn)
-    monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
+    monkeypatch.setattr("gpridge.dimer._driver._frozen_indices", lambda atoms: [])
+    monkeypatch.setattr("gpridge._core.AtomicDimer", FakeDimer)
+    monkeypatch.setattr("gpridge._core.PotentialWrapper", lambda fn: fn)
+    monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
     monkeypatch.setattr(
-        "gpr_optim._core.apply_saved_gp_state", fake_apply, raising=False
+        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
     )
     monkeypatch.setattr(
-        "gpr_optim.ase_bridge.make_atoms_configuration",
+        "gpridge.ase_bridge.make_atoms_configuration",
         lambda *args, **kwargs: object(),
     )
 
-    from gpr_optim.dimer import GPDimer
+    from gpridge.dimer import GPDimer
 
     dimer = GPDimer(
         Atoms(), oracle=object(), gp=Fitted(), init_data="band/gp-state.npz"
@@ -237,9 +237,9 @@ def _bowl(positions):
 
 
 def test_unsupported_gp_is_a_type_error_on_every_search():
-    import gpr_optim
-    from gpr_optim import GPNEBConfig, MinimizationConfig, NEBMode, gp_minimize
-    from gpr_optim._core import gp_neb
+    import gpridge
+    from gpridge import GPNEBConfig, MinimizationConfig, NEBMode, gp_minimize
+    from gpridge._core import gp_neb
 
     neb = GPNEBConfig()
     neb.mode = NEBMode.GP_LOCAL
@@ -258,12 +258,12 @@ def test_unsupported_gp_is_a_type_error_on_every_search():
             gp=object(),
         )
 
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 3))
     cfg.is_frozen = np.zeros((1, 1), dtype=np.uint8)
     cfg.id = np.array([[0]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[1]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.array([0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
     mini = MinimizationConfig()
@@ -276,8 +276,8 @@ def test_unsupported_gp_is_a_type_error_on_every_search():
 
 
 def test_search_local_reports_seeded_rows_and_refuses_a_bad_width():
-    from gpr_optim import InternalError, Observation
-    from gpr_optim.neb import search_local
+    from gpridge import InternalError, Observation
+    from gpridge.neb import search_local
 
     obs = Observation()
     obs.R = np.array([[0.05, 0.0, 0.0]])
@@ -388,17 +388,17 @@ def test_gpdimer_packed_seed_accepts_a_frozen_atom_that_is_not_a_suffix(
         return rows
 
     monkeypatch.setattr(
-        "gpr_optim.dimer._driver._frozen_indices", lambda atoms: np.array([0])
+        "gpridge.dimer._driver._frozen_indices", lambda atoms: np.array([0])
     )
-    monkeypatch.setattr("gpr_optim._core.AtomicDimer", FakeDimer)
-    monkeypatch.setattr("gpr_optim._core.PotentialWrapper", lambda fn: fn)
-    monkeypatch.setattr("gpr_optim._core.load_gp_observations", fake_load)
+    monkeypatch.setattr("gpridge._core.AtomicDimer", FakeDimer)
+    monkeypatch.setattr("gpridge._core.PotentialWrapper", lambda fn: fn)
+    monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
     monkeypatch.setattr(
-        "gpr_optim.ase_bridge.make_atoms_configuration",
+        "gpridge.ase_bridge.make_atoms_configuration",
         lambda *args, **kwargs: object(),
     )
 
-    from gpr_optim.dimer import GPDimer
+    from gpridge.dimer import GPDimer
 
     dimer = GPDimer(
         Atoms(), oracle=object(), gp=Fitted(), init_data="packed/gp-state.npz"

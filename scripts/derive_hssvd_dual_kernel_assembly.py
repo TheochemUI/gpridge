@@ -19,7 +19,7 @@ descriptor Jacobians J = dq~/dx.  For the SEXPAT squared-exponential kernel
 the energy/force/force-force covariance blocks are directional derivatives of
 k along the descriptor-Jacobian columns.  This script proves the formulas used
 by assembleHssvdDualTrainingKernel, with the HS-SVD stable-basis reference DOI
-validated in the gpr_optim_jcim OokCite collection:
+validated in the gpridge_jcim OokCite collection:
 
     Fasshauer & McCourt, SIAM J. Sci. Comput. 2012, doi:10.1137/110824784.
 """

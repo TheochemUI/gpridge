@@ -58,7 +58,7 @@ commits =34930aee1=, =b0e69c294=, =2937db94f=.)
 | Fortran   | =GPModel%set_hssvd_backend(enabled)=, =GPModel%get_hssvd_backend(enabled)=, =ModelConfig%use_hssvd_backend= |
 | R         | =model_init= =use_hssvd_backend=, =model_set_hssvd_backend(model, enabled)=, =model_hssvd_backend(model)=; see [[file:../reference/bindings/r_julia.org][R and Julia bindings]] |
 | Julia     | =model_init= =use_hssvd_backend=, =model_set_hssvd_backend(model, selection)=, =model_hssvd_backend(model)=; see [[file:../reference/bindings/r_julia.org][R and Julia bindings]] |
-| Rust      | =gpr_optim_sys::safe::Model::set_hssvd_backend(enabled)=, =Model::hssvd_backend()= |
+| Rust      | =gpridge_sys::safe::Model::set_hssvd_backend(enabled)=, =Model::hssvd_backend()= |
 
 The defaults are =--gp-hssvd-dual-chop-tol 1e-6=, =--gp-hssvd-dual-lapack-rrr
 true= and =--gp-hssvd-dual-randomized-sketch 0=, which turns the sketch off.

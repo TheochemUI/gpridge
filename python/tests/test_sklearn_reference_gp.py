@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-import gpr_optim
+import gpridge
 import numpy as np
 import pytest
 
@@ -81,12 +81,12 @@ class _DiatomicDerivativeRBF(Kernel):
 
 
 def _atoms_configuration(radius: float):
-    config = gpr_optim.AtomsConfiguration()
+    config = gpridge.AtomsConfiguration()
     config.positions = np.array([[0.0, 0.0, 0.0, radius, 0.0, 0.0]])
     config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     config.id = np.arange(2, dtype=np.uint32).reshape(1, -1)
     config.atomic_nrs = np.ones((1, 2), dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         config,
         np.zeros(2, dtype=np.uint32),
         config.positions.copy(),
@@ -119,8 +119,8 @@ def _forward_error_bound(matrix: np.ndarray) -> float:
     return amplified / (1.0 - amplified)
 
 
-def _observation() -> gpr_optim.Observation:
-    observation = gpr_optim.Observation()
+def _observation() -> gpridge.Observation:
+    observation = gpridge.Observation()
     observation.R = _positions(RADII)
     # The energies average to zero, the constant prior mean that GPRidge
     # subtracts, so the zero-mean reference needs no offset.
@@ -133,7 +133,7 @@ def _observation() -> gpr_optim.Observation:
 
 def _fitted_model(hssvd: bool, noise: float):
     observation = _observation()
-    parameters = gpr_optim.default_gpr_parameters()
+    parameters = gpridge.default_gpr_parameters()
     parameters.update(
         gp_sigma2=0.0,
         jitter_sigma2=JITTER,
@@ -144,7 +144,7 @@ def _fitted_model(hssvd: bool, noise: float):
         report_level=0,
     )
     config = _atoms_configuration(RADII[0])
-    model = gpr_optim.GaussianProcessRegression()
+    model = gpridge.GaussianProcessRegression()
     model.initialize(parameters, config)
     model.set_hssvd_backend(hssvd)
     model.set_disable_output_normalization(True)
@@ -191,7 +191,7 @@ def _reference(model, observation):
 
 
 def _prediction(model):
-    query = gpr_optim.Observation()
+    query = gpridge.Observation()
     query.R = _positions(QUERY_RADIUS)
     model.calculate_potential(query)
     mean = np.concatenate([query.E[:, 0], query.G[0]])

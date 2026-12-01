@@ -2,8 +2,8 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#ifndef GPR_OPTIMIZATION_STENCIL_INDEX_H_
-#define GPR_OPTIMIZATION_STENCIL_INDEX_H_
+#ifndef GPRIDGEIZATION_STENCIL_INDEX_H_
+#define GPRIDGEIZATION_STENCIL_INDEX_H_
 
 #include <Eigen/Dense>
 #include <algorithm>

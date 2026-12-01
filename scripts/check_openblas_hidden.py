@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail if a UMA/metatomic binary still exposes OpenBLAS CBLAS.
 
-Shared libopenblas.so.0 on gprn/libgpr_optim makes torch AOTI bind
+Shared libopenblas.so.0 on gprn/libgpridge makes torch AOTI bind
 cblas_sgemm_batch to OpenBLAS inner_small_matrix_thread, which SIGSEGVs
 at 0x160 on the first UmaPot force. The UMA+OpenBLAS link must therefore
 static-include libopenblas.a and keep cblas_sgemm_batch out of .dynsym.

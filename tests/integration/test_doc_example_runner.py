@@ -85,10 +85,10 @@ class DocExampleRunnerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="gpr-doc-routing-") as temporary:
             page = Path(temporary) / "example.org"
             page.write_text(
-                "#+begin_src bash\npython -m gpr_optim.wheel_smoke\n#+end_src\n"
+                "#+begin_src bash\npython -m gpridge.wheel_smoke\n#+end_src\n"
                 "#+begin_src bash\npython3 - <<'PY'\nprint('input')\nPY\n#+end_src\n"
                 "#+begin_src bash\ngprn --help\n#+end_src\n"
-                "#+begin_src python\nimport gpr_optim\n#+end_src\n"
+                "#+begin_src python\nimport gpridge\n#+end_src\n"
             )
             self.assertEqual(len(RUNNER["runnable_blocks"](page, False)), 4)
             native = RUNNER["runnable_blocks"](page, True)
@@ -162,7 +162,7 @@ class DocExampleRunnerTest(unittest.TestCase):
         self.assertFalse(
             line("wall <s>s across <n> calls", "wall fast across 30 calls")
         )
-        self.assertTrue(line("gpr_optim <version>", "gpr_optim 1.12.0"))
+        self.assertTrue(line("gpridge <version>", "gpridge 1.12.0"))
         self.assertTrue(line("calls=<positive integer>", "calls=3"))
         self.assertFalse(line("calls=<positive integer>", "calls=0"))
         self.assertFalse(line("a b", "a b c"))

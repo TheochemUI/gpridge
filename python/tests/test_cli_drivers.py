@@ -23,20 +23,20 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _gpr_binary(name: str = "gprd") -> Path:
     """Locate the gprd (or gprn) binary.
 
-    Prefers explicit env overrides (GPR_OPTIM_GPRD / GPR_OPTIM_GPRN /
-    GPR_OPTIM_BUILD_DIR) then common build locations observed from
+    Prefers explicit env overrides (GPRIDGE_GPRD / GPRIDGE_GPRN /
+    GPRIDGE_BUILD_DIR) then common build locations observed from
     benchmarks/ (bench_uncertainty_modes.py _gprd_binary, bench_petmad.py,
     bench_uncertainty_modes_omp.py imports).
 
     Adapted to also handle gprn by name (per plan step 1).
     """
     # explicit per-binary override first
-    override = os.environ.get(f"GPR_OPTIM_{name.upper()}")
+    override = os.environ.get(f"GPRIDGE_{name.upper()}")
     if override:
         return Path(override)
 
     # generic build dir override
-    bdir = os.environ.get("GPR_OPTIM_BUILD_DIR")
+    bdir = os.environ.get("GPRIDGE_BUILD_DIR")
     cands: list[str | Path] = []
     if bdir:
         cands.append(Path(bdir) / name)
@@ -75,7 +75,7 @@ def _invoke(
     if not binary.exists():
         pytest.skip(
             f"real {binary_name} binary not found at {binary}; "
-            f"build or set GPR_OPTIM_{binary_name.upper()}=/path or GPR_OPTIM_BUILD_DIR"
+            f"build or set GPRIDGE_{binary_name.upper()}=/path or GPRIDGE_BUILD_DIR"
         )
     cmd = [str(binary), *argv]
     env = os.environ.copy()

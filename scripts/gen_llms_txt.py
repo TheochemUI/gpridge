@@ -271,7 +271,7 @@ def generate_from_sphinx(app) -> tuple[Path, Path]:
 
     SUMMARY_OVERRIDES = {
         "api/index": "Generated C++ API reference from Doxygen and doxyrest.",
-        "autoapi/index": "Generated Python API reference for gpr_optim.",
+        "autoapi/index": "Generated Python API reference for gpridge.",
     }
 
     llms_lines: list[str] = ["\n\n".join(header_blocks), ""]

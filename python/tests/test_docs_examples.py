@@ -4,7 +4,7 @@ scripts/run_doc_examples.py executes each page (org pages, README, python
 README, Markdown pages) as one session and checks every ``#+DOC_OUTPUT:``
 listing against the output of the block before it. Python blocks use this
 interpreter. Shell, C, C++, Fortran and Rust blocks need the meson build
-tree (gprn, gprd, libgpr_optim): set GPRIDGE_BUILD_DIR or build into
+tree (gprn, gprd, libgpridge): set GPRIDGE_BUILD_DIR or build into
 ./builddir. Without it those blocks are skipped, not failed.
 """
 
@@ -88,7 +88,7 @@ def test_page_runs(page):
 def header_abi_minor():
     import re
 
-    header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text()
+    header = (ROOT / "gpr" / "capi" / "gpridge_c.h").read_text()
     return int(re.search(r"#define GPR_C_ABI_MINOR (\d+)", header).group(1))
 
 
@@ -112,7 +112,7 @@ def test_policy_hooks_note_names_the_current_abi():
 def test_termination_reason_table_lists_every_name_the_binding_returns():
     import re
 
-    binding = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text()
+    binding = (ROOT / "python" / "gpridge" / "_core.cpp").read_text()
     start = binding.index('"get_termination_reason"')
     returned = set(re.findall(r'return "([a-z_]+)";', binding[start : start + 2500]))
     page = (DOCS / "reference" / "bindings" / "python.org").read_text()

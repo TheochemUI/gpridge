@@ -1,4 +1,4 @@
-#+title: gpr_optim Python Bindings
+#+title: GPRidge Python bindings
 #+author: Rohit Goswami
 #+options: toc:2 num:t
 
@@ -11,7 +11,7 @@ drivers and sessions alongside the lower-level nanobind interface.
 ** Module structure
 
 #+begin_example
-gpr_optim/
+gpridge/
   __init__.py       # Re-exports (lightweight)
   _core.cpython-*.so  # nanobind C++ extension
   _api.py           # run_dimer(), default_parameters()
@@ -27,7 +27,7 @@ Path construction and band steps are bound C++ (see eOn
 
 #+begin_src python
 import numpy as np
-import gpr_optim as go
+import gpridge as go
 
 # endpoints: flat 3*N, a four-atom cluster in which the last atom moves
 R0 = np.array([0.0, 0, 0, 1.1, 0, 0, 0, 1.1, 0, 1.1, 1.1, 0])
@@ -50,7 +50,7 @@ F = band.neb_force(band.highest_energy_image_index())
 tau = band.tangent_at(1)
 assert F.shape == tau.shape == R0.shape
 
-# full outer loop remains gp_neb / run_ocineb (or gpr_optim.neb.GPNEB)
+# full outer loop remains gp_neb / run_ocineb (or gpridge.neb.GPNEB)
 # GPNEB.interpolate("idpp"|"linear"|"sidpp"|...) calls the C++ helpers above
 #+end_src
 
@@ -61,7 +61,7 @@ Step session (prepare / compute / apply)::
 #+begin_src python
 from ase import Atoms
 from ase.calculators.emt import EMT
-from gpr_optim import GaussianProcess, GPNEBSession, production_baker_high_level_kwargs
+from gpridge import GaussianProcess, GPNEBSession, production_baker_high_level_kwargs
 
 # reactant and product are ase.Atoms with the same atoms in the same order
 reactant = Atoms("Cu4", positions=[[0, 0, 0], [2.5, 0, 0], [1.25, 2.2, 0], [1.25, 0.7, 2.1]])
@@ -88,7 +88,7 @@ assert sess.result.oracle_calls == sess.result.oracle_calls_to_convergence
 Matter endpoints (optional pyeonclient)::
 
 #+begin_src python :requires pyeonclient
-from gpr_optim.session import GPNEBSession
+from gpridge.session import GPNEBSession
 # or: from pyeonclient import gpneb_session_from_matters  # eOn overlay helper
 sess = GPNEBSession.from_matters(
     initial_matter, final_matter, n_intermediate=8,
@@ -110,27 +110,27 @@ training setup is in [[file:../docs/orgmode/howto/python_usage.org][the usage no
 
 #+begin_src python
 import numpy as np
-import gpr_optim
+import gpridge
 
 # two moving atoms and five observations of a harmonic well, E = k/2 |R|^2
-atoms_config = gpr_optim.AtomsConfiguration()
+atoms_config = gpridge.AtomsConfiguration()
 atoms_config.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 atoms_config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
 atoms_config.id = np.arange(2, dtype=np.uint32).reshape(1, -1)
 atoms_config.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
-gpr_optim.initialize_atoms_config(
+gpridge.initialize_atoms_config(
     atoms_config, np.zeros(2, dtype=np.uint32), atoms_config.positions.copy(),
     actdist_fro=5.0, n_atom_types=1,
 )
 k = 0.5
 R = np.random.default_rng(42).normal(0.0, 0.3, size=(5, 6))
-obs = gpr_optim.Observation()
+obs = gpridge.Observation()
 obs.R, obs.E, obs.G = R, k / 2 * np.sum(R**2, axis=1, keepdims=True), k * R
 
-params = gpr_optim.default_gpr_parameters()
+params = gpridge.default_gpr_parameters()
 params["jitter_sigma2"] = 1.0e-4
 params["report_level"] = 0
-gp = gpr_optim.GaussianProcessRegression()
+gp = gpridge.GaussianProcessRegression()
 gp.initialize(params, atoms_config)
 gp.set_hyperparameters(obs, atoms_config)
 gp.optimize(obs)
@@ -170,11 +170,11 @@ verified against =input/results.dat=.
 #+begin_src python :requires pypotlib
 import numpy as np
 from pathlib import Path
-import gpr_optim
+import gpridge
 
 # ── helpers ──────────────────────────────────────────────────────────
 def read_data_file(path):
-    """Parse a gpr_optim data file (name rows cols values...)."""
+    """Parse a gpridge data file (name rows cols values...)."""
     with open(path) as f:
         content = f.read()
     lines = [l.split("%")[0].strip() for l in content.split("\n")]
@@ -213,7 +213,7 @@ conf = read_data_file(input_dir / "CuH2-init_PES_point.dat")["conf"]  # (218, 5)
 # ── atoms configuration (mirrors main.cpp setUpProblem) ──────────────
 N_atoms = conf.shape[0]                           # 218
 
-atoms_cfg = gpr_optim.AtomsConfiguration()
+atoms_cfg = gpridge.AtomsConfiguration()
 atoms_cfg.positions = conf[:, :3].flatten().reshape(1, -1)
 atoms_cfg.is_frozen = conf[:, 3].astype(np.uint8).reshape(1, -1)
 atoms_cfg.id        = conf[:, 4].astype(np.uint32).reshape(1, -1)
@@ -232,7 +232,7 @@ dist_sp = np.array([0.02, 0.3, 1.0, 3.0])
 R_init  = R_sp + dist_sp[0] * orient_start
 
 # Populate internal structures: atoms_mov, pairtype, frozen activation
-gpr_optim.initialize_atoms_config(
+gpridge.initialize_atoms_config(
     atoms_cfg, atom_types, R_init,
     actdist_fro=5.0,
     n_atom_types=2,
@@ -253,17 +253,17 @@ ase_atoms = Atoms(
     pbc=True,
 )
 ase_atoms.calc = PyPotLibCalc(cpot.CuH2Pot())
-pot_fn = gpr_optim.ase_potential(ase_atoms)
+pot_fn = gpridge.ase_potential(ase_atoms)
 
 # ── observations ─────────────────────────────────────────────────────
-init_obs = gpr_optim.Observation()
+init_obs = gpridge.Observation()
 init_obs.clear()                          # no prior data
 
-mid_obs = gpr_optim.Observation()
+mid_obs = gpridge.Observation()
 mid_obs.R = R_init.copy()                 # initial midpoint (E, G computed by dimer)
 
 # ── parameters (matching input/input.dat) ────────────────────────────
-params = gpr_optim.default_parameters()
+params = gpridge.default_parameters()
 params.update({
     "dimer_sep":       0.01,
     "T_dimer":         0.01,
@@ -277,7 +277,7 @@ params.update({
     "divisor_T_dimer_gp": 10,
     "disp_max":        0.5,
     "ratio_at_limit":  2.0 / 3.0,
-    "es_dist_metric":  gpr_optim.DistanceMetricType.EMD,
+    "es_dist_metric":  gpridge.DistanceMetricType.EMD,
     "es_threshold":    1.2,
     "es_use_adaptive_threshold": False,
     "num_bigiter":     300,
@@ -303,7 +303,7 @@ params.update({
 })
 
 # ── run ──────────────────────────────────────────────────────────────
-dimer = gpr_optim.run_dimer(
+dimer = gpridge.run_dimer(
     params, init_obs, mid_obs, orient_init, atoms_cfg, pot_fn
 )
 
@@ -354,10 +354,10 @@ the GPR covariance function needs.  You *must* call
 
 #+begin_src python
 import numpy as np
-import gpr_optim
+import gpridge
 
 # a Cu surface fragment with two frozen atoms and an H2 molecule that moves
-cfg = gpr_optim.AtomsConfiguration()
+cfg = gpridge.AtomsConfiguration()
 cfg.positions  = np.array([[0.0, 0.0, 0.0,  2.5, 0.0, 0.0,
                             1.0, 1.0, 3.0,  1.0, 1.0, 3.8]])   # (1, 3*N_atoms)
 cfg.is_frozen  = np.array([[1, 1, 0, 0]], dtype=np.uint8)      # 0=moving, 1=frozen
@@ -370,7 +370,7 @@ atom_types = np.array([1, 1, 0, 0], dtype=np.uint32)
 # R_init: initial coordinates of moving atoms (1, 3*N_moving)
 R_init = cfg.positions[:, 6:].copy()
 
-gpr_optim.initialize_atoms_config(
+gpridge.initialize_atoms_config(
     cfg, atom_types, R_init,
     actdist_fro=5.0,   # frozen atoms within this distance are activated
     n_atom_types=2,     # number of unique atom types
@@ -390,12 +390,12 @@ use with the dimer:
 import numpy as np
 from ase import Atoms
 from ase.calculators.emt import EMT
-import gpr_optim
+import gpridge
 
 atoms = Atoms("Cu4", positions=[[0,0,0],[2,0,0],[0,2,0],[2,2,0]], pbc=False)
 atoms.calc = EMT()
 
-pot_fn = gpr_optim.ase_potential(atoms)
+pot_fn = gpridge.ase_potential(atoms)
 # pot_fn can now be passed to run_dimer() or PotentialWrapper()
 
 forces = np.zeros((4, 3))
@@ -415,7 +415,7 @@ from pypotlib import cpot
 from pypotlib.ase_adapters import PyPotLibCalc
 
 atoms.calc = PyPotLibCalc(cpot.CuH2Pot())
-pot_fn = gpr_optim.ase_potential(atoms)
+pot_fn = gpridge.ase_potential(atoms)
 #+end_src
 
 * Custom potential callback

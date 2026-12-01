@@ -32,18 +32,18 @@ from scipy.linalg import cho_factor, cho_solve
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 sys.path.insert(0, str(ROOT / "bench" / "instanton_gp"))
 
-from gpr_optim.instanton.spectral.cc_galerkin import (  # noqa: E402
+from gpridge.instanton.spectral.cc_galerkin import (  # noqa: E402
     _bordered_step,
     cc_grid,
     dealias_M,
     galerkin_cc,
     rigid_generators_cc,
 )
-from gpr_optim.instanton.gfn2 import GFN2  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2  # noqa: E402
+from gpridge.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
 from run6_case import (  # noqa: E402
     ETA,
     KAPPA_CEILING,
@@ -69,7 +69,7 @@ from run6_case import (  # noqa: E402
     true_hessian,
 )
 from run5_case import coord_perm_from_atoms, feature_jacobian, inverse_distance  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import CallCounter, fluctuation_samples  # noqa: E402
+from gpridge.instanton.spectral.spectral import CallCounter, fluctuation_samples  # noqa: E402
 
 HERE = os.path.dirname(__file__)
 DATA = os.path.join(HERE, "data")
@@ -395,7 +395,7 @@ def hvp_direction(delta_x, force_error, existing, step):
 
 def displacement_of(coeff, step, beta):
     theta, _, _ = cc_grid(dealias_M(coeff.shape[0]), beta)
-    from gpr_optim.instanton.spectral.cc_galerkin import cosine_at
+    from gpridge.instanton.spectral.cc_galerkin import cosine_at
 
     return cosine_at(step.reshape(coeff.shape), theta)
 

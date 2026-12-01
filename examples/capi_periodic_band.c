@@ -5,10 +5,10 @@
  * gpr_neb_request_index_certificate was called first.
  *
  * Build against an installed library:
- *   cc capi_periodic_band.c $(pkg-config --cflags --libs gpr_optim) -lm
+ *   cc capi_periodic_band.c $(pkg-config --cflags --libs gpridge) -lm
  */
 
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 
 #define N_ATOMS 2
@@ -54,7 +54,7 @@ int main(void)
         fprintf(stderr, "%s\n", gpr_last_error_message());
         return 1;
     }
-    printf("gpr_optim %s, periodic band\n", gpr_version());
+    printf("gpridge %s, periodic band\n", gpr_version());
 
     atoms_cfg = gpr_atoms_config_defaults();
     atoms_cfg.n_atoms_total = N_ATOMS;

@@ -15,7 +15,7 @@
 #include <string>
 #include <utility>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/RFFFeatureSelection.h"
 #include "gpr/ml/StudentTProcessRegression.h"

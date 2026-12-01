@@ -98,7 +98,7 @@ for the binary64 unit roundoff =u = epsilon/2=.
 =fuzz_binary_config= writes each input to a file with the =.bin= suffix, opens it with =gpr::io::UnifiedConfigMessage= and copies the root of the message, which reads every field that the message reaches.
 =gprn= opens its configuration file with =UnifiedConfigMessage=, which calls the TOML loader for a =.toml= file and maps any other file as Cap'n Proto words.
 
-The checked C ABI entry points in =gpr/capi/gpr_optim_c.h= each have a dedicated
+The checked C ABI entry points in =gpr/capi/gpridge_c.h= each have a dedicated
 fuzzer target:
 
 - =fuzz_capi_train_checked=

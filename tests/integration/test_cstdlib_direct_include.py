@@ -360,7 +360,7 @@ def test_cstdlib_users_include_cstdlib_directly() -> None:
 def test_scan_covers_known_first_party_users() -> None:
     sources = {p.relative_to(ROOT).as_posix() for p in first_party_sources()}
     assert "managers/io/FileManager.inl" in sources
-    assert "gpr/capi/gpr_optim_c.cpp" in sources
+    assert "gpr/capi/gpridge_c.cpp" in sources
     assert "examples/capi_neb_muller_brown.c" in sources
     assert "gpr/linalg/schemeii/CudaEngine.cu" in sources
     assert "scripts/scheme_i_product.cu" in sources
@@ -458,7 +458,7 @@ def _first_standard_header_group(text: str) -> list[str]:
 @pytest.mark.parametrize(
     "relative",
     [
-        "gpr/capi/gpr_optim_c.cpp",
+        "gpr/capi/gpridge_c.cpp",
         "gpr/ml/GaussianProcessRegression.inl",
     ],
 )

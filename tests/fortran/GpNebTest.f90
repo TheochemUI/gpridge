@@ -12,7 +12,7 @@
 module gp_neb_test_callbacks
   use, intrinsic :: iso_c_binding
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use gpr_optim
+  use gpridge
   implicit none
 
   integer, parameter :: nx = 5, ny = 4
@@ -130,7 +130,7 @@ end module gp_neb_test_callbacks
 
 program gp_neb_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use gp_neb_test_callbacks
   use gp_neb_call_contract, only: expected_backend_name, &
       expected_gp_oie_calls, expected_ocineb_calls

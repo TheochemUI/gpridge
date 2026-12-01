@@ -3,7 +3,7 @@
 #pragma once
 
 // Byte sizes and member offsets of the public C++ classes, as compiled into
-// libgpr_optim. A translation unit that includes the same headers without the
+// libgpridge. A translation unit that includes the same headers without the
 // build's -D flags must report the same numbers: the layout does not depend
 // on GPR_LINALG_KOKKOS, USE_RGMIN, or the other configuration macros.
 
@@ -24,11 +24,11 @@ struct PublicLayoutBytes {
     std::size_t atomic_dimer_rgmin_translation = 0;
 };
 
-// Compiled into libgpr_optim, so the numbers are the library's layout.
+// Compiled into libgpridge, so the numbers are the library's layout.
 PublicLayoutBytes libraryPublicLayout();
 
 // Defined by the layout consumer test, which includes these headers without
-// the build's -D flags. Not part of libgpr_optim.
+// the build's -D flags. Not part of libgpridge.
 PublicLayoutBytes consumerPublicLayout();
 
 }  // namespace gpr

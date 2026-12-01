@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) gpridge developers
-"""Machine-checked parity table for all language bindings against gpr_optim_c.h.
+"""Machine-checked parity table for all language bindings against gpridge_c.h.
 
-Parses gpr/capi/gpr_optim_c.h directly for:
+Parses gpr/capi/gpridge_c.h directly for:
   - ABI version (GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR)
   - Exported C functions (gpr_*)
   - Enumerations and enumerator values (GPR_*)
@@ -24,8 +24,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
-SYMBOLS = ROOT / "abi" / "gpr_optim_c.symbols"
+HEADER = ROOT / "gpr" / "capi" / "gpridge_c.h"
+SYMBOLS = ROOT / "abi" / "gpridge_c.symbols"
 
 
 def parse_c_header(path: Path = HEADER) -> dict:
@@ -108,15 +108,15 @@ def check_symbols_file(spec: dict) -> list[str]:
     listed = set(lines[1:])
     declared = set(spec["functions"])
     for fn in sorted(declared - listed):
-        errors.append(f"missing in abi/gpr_optim_c.symbols: {fn}")
+        errors.append(f"missing in abi/gpridge_c.symbols: {fn}")
     for fn in sorted(listed - declared):
-        errors.append(f"extra in abi/gpr_optim_c.symbols: {fn}")
+        errors.append(f"extra in abi/gpridge_c.symbols: {fn}")
     return errors
 
 
 def check_cpp_wrapper(spec: dict) -> dict:
-    hpp_path = ROOT / "gpr" / "capi" / "gpr_optim.hpp"
-    fwd_path = ROOT / "include" / "gpr_optim" / "CapiWrapper.h"
+    hpp_path = ROOT / "gpr" / "capi" / "gpridge.hpp"
+    fwd_path = ROOT / "include" / "gpridge" / "CapiWrapper.h"
     errors = []
     if not hpp_path.is_file():
         return {"ok": False, "errors": [f"missing {hpp_path}"]}
@@ -158,7 +158,7 @@ def check_cpp_wrapper(spec: dict) -> dict:
 
 
 def check_fortran(spec: dict) -> dict:
-    f90_path = ROOT / "fortran" / "gpr_optim.f90"
+    f90_path = ROOT / "fortran" / "gpridge.f90"
     raw = f90_path.read_text(encoding="utf-8")
     joined = re.sub(r"&\s*\n\s*", " ", raw)
     errors = []
@@ -167,7 +167,7 @@ def check_fortran(spec: dict) -> dict:
     min_ = re.search(r"GPR_C_ABI_MINOR\s*=\s*(\d+)", joined)
     if not maj or not min_ or (int(maj.group(1)), int(min_.group(1))) != spec["abi"]:
         errors.append(
-            f"ABI version mismatch in fortran/gpr_optim.f90 (expected {spec['abi']})"
+            f"ABI version mismatch in fortran/gpridge.f90 (expected {spec['abi']})"
         )
 
     bound_funcs = set(
@@ -276,13 +276,13 @@ def check_fortran(spec: dict) -> dict:
 
 
 def check_rust(spec: dict) -> dict:
-    build_rs = (ROOT / "rust" / "gpr_optim-sys" / "build.rs").read_text(
+    build_rs = (ROOT / "rust" / "gpridge-sys" / "build.rs").read_text(
         encoding="utf-8"
     )
-    safe_rs = (ROOT / "rust" / "gpr_optim-sys" / "src" / "safe.rs").read_text(
+    safe_rs = (ROOT / "rust" / "gpridge-sys" / "src" / "safe.rs").read_text(
         encoding="utf-8"
     )
-    lib_rs = (ROOT / "rust" / "gpr_optim-sys" / "src" / "lib.rs").read_text(
+    lib_rs = (ROOT / "rust" / "gpridge-sys" / "src" / "lib.rs").read_text(
         encoding="utf-8"
     )
     errors = []
@@ -305,7 +305,7 @@ def check_rust(spec: dict) -> dict:
     for fn in missing_funcs:
         errors.append(f"rust: missing safe.rs wrapper for function {fn}")
 
-    # bindgen generates all GPR_* constants & gpr_*_t struct fields directly from gpr_optim_c.h;
+    # bindgen generates all GPR_* constants & gpr_*_t struct fields directly from gpridge_c.h;
     # also check safe.rs references the key ABI types and constants.
     for req in (
         "GPR_C_ABI_MAJOR",
@@ -622,16 +622,16 @@ def _cpp_class_member_body(cls_block: str, member: str) -> str | None:
 
 
 def check_python(spec: dict) -> dict:
-    core_cpp_path = ROOT / "python" / "gpr_optim" / "_core.cpp"
-    core_pyi_path = ROOT / "python" / "gpr_optim" / "_core.pyi"
-    errors_py_path = ROOT / "python" / "gpr_optim" / "errors.py"
-    model_py_path = ROOT / "python" / "gpr_optim" / "gp" / "_model.py"
-    dimer_py_path = ROOT / "python" / "gpr_optim" / "dimer" / "_driver.py"
-    neb_py_path = ROOT / "python" / "gpr_optim" / "neb" / "_driver.py"
-    session_py_path = ROOT / "python" / "gpr_optim" / "session.py"
-    local_py_path = ROOT / "python" / "gpr_optim" / "neb" / "_local.py"
-    api_py_path = ROOT / "python" / "gpr_optim" / "_api.py"
-    init_py_path = ROOT / "python" / "gpr_optim" / "__init__.py"
+    core_cpp_path = ROOT / "python" / "gpridge" / "_core.cpp"
+    core_pyi_path = ROOT / "python" / "gpridge" / "_core.pyi"
+    errors_py_path = ROOT / "python" / "gpridge" / "errors.py"
+    model_py_path = ROOT / "python" / "gpridge" / "gp" / "_model.py"
+    dimer_py_path = ROOT / "python" / "gpridge" / "dimer" / "_driver.py"
+    neb_py_path = ROOT / "python" / "gpridge" / "neb" / "_driver.py"
+    session_py_path = ROOT / "python" / "gpridge" / "session.py"
+    local_py_path = ROOT / "python" / "gpridge" / "neb" / "_local.py"
+    api_py_path = ROOT / "python" / "gpridge" / "_api.py"
+    init_py_path = ROOT / "python" / "gpridge" / "__init__.py"
 
     core_cpp = core_cpp_path.read_text(encoding="utf-8")
     pyi_ast = _py_parse_module(core_pyi_path)
@@ -2513,7 +2513,7 @@ def check_python(spec: dict) -> dict:
         "local_config",
     }.issubset(sl_sig["all_params"]):
         errors.append(
-            "python: gpr_optim.neb._local.search_local missing C-parity parameters (atoms_config, box, local_config)"
+            "python: gpridge.neb._local.search_local missing C-parity parameters (atoms_config, box, local_config)"
         )
     sp_sig = local_ast["funcs"].get("search_periodic")
     if sp_sig is None or not {
@@ -2527,7 +2527,7 @@ def check_python(spec: dict) -> dict:
         "local_config",
     }.issubset(sp_sig["all_params"]):
         errors.append(
-            "python: gpr_optim.neb._local.search_periodic missing or lacks C-parity parameters"
+            "python: gpridge.neb._local.search_periodic missing or lacks C-parity parameters"
         )
 
     # 3. Verify ownership & status-code contracts in _core.cpp and errors.py

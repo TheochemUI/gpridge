@@ -6,13 +6,13 @@ C API
 =====
 #+end_export
 
-The C API is the header =gpr/capi/gpr_optim_c.h= and the shared library
-=libgpr_optim=. It has three tiers. Tier 1 runs the dimer, NEB,
+The C API is the header =gpr/capi/gpridge_c.h= and the shared library
+=libgpridge=. It has three tiers. Tier 1 runs the dimer, NEB,
 GP-accelerated NEB, local-band, periodic-band, OCINEB and minimizer
 searches with a C callback as the oracle. Tier 2 trains a Gaussian process
 or Student-t process and predicts from it. Tier 3 holds three analytical
 test potentials. The header compiles as C99 and as C++, and
-=abi/gpr_optim_c.symbols= lists every function it exports.
+=abi/gpridge_c.symbols= lists every function it exports.
 
 The page gives two complete examples, then the reference for the shared
 conventions (ownership, errors, threads, versioning) and for each group of
@@ -182,7 +182,7 @@ energy and coordinates are dimensionless. The same file is
 as =example_capi_neb_muller_brown=.
 
 #+begin_src c :expect "converged 1 after [0-9]+ oracle calls, barrier 10[0-9]\\."
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 
 /* The oracle: energy and gradient at x. A failed evaluation would write a
@@ -210,7 +210,7 @@ int main(void)
         fprintf(stderr, "%s\n", gpr_last_error());
         return 1;
     }
-    printf("gpr_optim %s, linear algebra: %s (%s)\n", gpr_version(),
+    printf("gpridge %s, linear algebra: %s (%s)\n", gpr_version(),
            gpr_backend_name(), gpr_linalg_mode());
 
     config = gpr_neb_config_defaults();
@@ -239,7 +239,7 @@ To build it against an installed library, use the pkg-config file, which
 supplies the include path and the library:
 
 #+begin_src bash :eval no :why needs-install
-cc examples/capi_neb_muller_brown.c $(pkg-config --cflags --libs gpr_optim) -lm
+cc examples/capi_neb_muller_brown.c $(pkg-config --cflags --libs gpridge) -lm
 ./a.out
 #+end_src
 
@@ -250,7 +250,7 @@ flag, the number of oracle calls and the barrier. On the default Eigen
 build the output has this form:
 
 #+begin_example
-gpr_optim X.Y.Z, linear algebra: eigen (reproducible)
+gpridge X.Y.Z, linear algebra: eigen (reproducible)
 image 0  E =  -146.700
 image 1  E =   -93.589
 image 2  E =   -40.665
@@ -281,7 +281,7 @@ asserts each claim it prints.
 
 #+begin_src c :expect "H v = Hv checked"
 #include <assert.h>
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -645,7 +645,7 @@ caller buffer with =snprintf= semantics: the copy is terminated when
 
 *Exceptions.* A function that returns a status, and a constructor that
 returns =NULL=, runs inside one handler that turns a C++ exception into a
-status (=status_from_exception= in =gpr/capi/gpr_optim_c.cpp=). The
+status (=status_from_exception= in =gpr/capi/gpridge_c.cpp=). The
 handler tries the types in the order below and the first match wins. The
 message is the exception's =what()= string, except for =std::bad_alloc= and a
 non-standard exception, whose messages are fixed.
@@ -749,7 +749,7 @@ prints.
 
 #+begin_src c :expect "GPR_ERR_ORACLE after 3 oracle calls"
 #include <assert.h>
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -1140,7 +1140,7 @@ build and the process.
 
 #+begin_src c :expect "backend [a-z]+, mode reproducible"
 #include <assert.h>
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -1216,7 +1216,7 @@ The rules:
   symbol.
 - =gpr_dimer_report_t= and =gpr_neb_report_t= carry =struct_size= so that
   they can grow within a major version.
-- =abi/gpr_optim_c.symbols= records the version and every function. The
+- =abi/gpridge_c.symbols= records the version and every function. The
   suite (=test_capi_abi_symbols=, which runs =scripts/check_c_abi.py=)
   fails when the header, that record and the library disagree.
 
@@ -1270,16 +1270,16 @@ any existing error state intact. No symbols or struct layouts changed, so
 ** Building against the library
 
 #+begin_src bash :eval no :why needs-install
-pkg-config --cflags --libs gpr_optim     # -I<prefix>/include -L<prefix>/lib -lgpr_optim
-pkg-config --variable=c_abi_minor gpr_optim
+pkg-config --cflags --libs gpridge     # -I<prefix>/include -L<prefix>/lib -lgpridge
+pkg-config --variable=c_abi_minor gpridge
 #+end_src
 
 The header compiles as C99 and as C++; the suite builds its C tests with
 =-Wall -Wextra -Wpedantic -Werror=. =test_install_consumer= installs the
 build into a staging root and compiles the C example, a C++ consumer and
-the Fortran example against the staged =gpr_optim.pc=
+the Fortran example against the staged =gpridge.pc=
 (=tests/cinstall/smoke.sh=). CMake consumers use
-=find_package(gpr_optim REQUIRED CONFIG)= and the target
-=gpr_optim::gpr_optim=; [[file:../../howto/native_packages.org][Native packages]]
+=find_package(gpridge REQUIRED CONFIG)= and the target
+=gpridge::gpridge=; [[file:../../howto/native_packages.org][Native packages]]
 describes both contracts and the installation check in
 =packaging/native/cmake/=.

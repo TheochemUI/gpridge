@@ -20,9 +20,9 @@ generated =.rst= file or add one to git.
 | Contributing guide | =CONTRIBUTING.org= | =development/contributing.org= includes it; =scripts/org_to_md.sh CONTRIBUTING.org= writes =CONTRIBUTING.md= |
 | Command-line reference | =kFlagDocs= and the parser in =main_neb.cpp=, the =Argum::Option= chains in =main.cpp=, =gpr/cli/PotentialOptions.h=, and the hand-written text in =docs/cli_overrides.toml= | =python scripts/gen_cli_reference.py --write= writes =docs/cli_reference.md= and =docs/cli_reference_gprd.md= |
 | TOML key reference | =managers/io/TomlConfigLoader.cpp=, =schema/params.capnp=, the CLI reference and =docs/cli_overrides.toml= | =python scripts/gen_config_reference.py --write= writes =docs/orgmode/reference/config_keys.org= |
-| Fortran API | =fortran/gpr_optim.f90= | =python scripts/gen_fortran_reference.py= writes =docs/orgmode/reference/fortran_api.org= |
+| Fortran API | =fortran/gpridge.f90= | =python scripts/gen_fortran_reference.py= writes =docs/orgmode/reference/fortran_api.org= |
 | C++ API | the headers under =backend/=, =gpr/=, =data_types/=, =structures/= and =managers/= | Doxygen XML, then doxyrest, into =docs/source/api/= |
-| Python API | the package =python/gpr_optim= with the stub =_core.pyi= | sphinx-autoapi into =docs/source/autoapi/= |
+| Python API | the package =python/gpridge= with the stub =_core.pyi= | sphinx-autoapi into =docs/source/autoapi/= |
 | Bibliography | =docs/source/references.bib= | sphinxcontrib-bibtex; cite with =:cite:t:= or =:cite:p:= in an =rst= export block |
 | Changelog | news fragments in =docs/newsfragments/= | towncrier writes =CHANGELOG.md= at release time |
 
@@ -45,7 +45,7 @@ towncrier.
 |-------------------------------+--------------|
 | =mkrst= | Exports every org file to RST with =emacs --batch --load docs/export.el=, then runs =scripts/rewrite_rst_doc_links.py=. |
 | =setup-doxyrest=, =patch-doxyrest= | Fetch doxyrest at the revision pinned in =pixi.toml= (=57430ce2f=) into =subprojects/doxyrest= and copy the patched Sphinx extension and CSS from =scripts/patches/doxyrest/=. |
-| =doxybuild= | In =docs/source=: =doxygen Doxyfile_gproptim.cfg= (XML only), then =doxyrest -c doxyrest-config.lua=. |
+| =doxybuild= | In =docs/source=: =doxygen Doxyfile_gpridge.cfg= (XML only), then =doxyrest -c doxyrest-config.lua=. |
 | =sphinxbld= | =sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build=, after =mkrst= and =doxybuild=. Any warning, including an unresolved reference, fails the build. |
 | =fetch-doxyyoda=, =doxyhtml= | Download the doxyYoda 0.2.2 theme and build the standalone C++ HTML tree in =docs/doxygen-html/html=. |
 | =install-doxyhtml= | Copy that tree to =docs/build/api-cpp/=, after =sphinxbld= and =doxyhtml=. |
@@ -57,7 +57,7 @@ towncrier.
 The code-block runner uses the =python= environment, not =docs=:
 =pixi run -e python docs-examples= runs =scripts/run_doc_examples.py --strict=
 after building the Python package. It needs a meson build tree with =gprn=,
-=gprd= and =libgpr_optim= in =builddir/=, or the directory named by
+=gprd= and =libgpridge= in =builddir/=, or the directory named by
 =GPRIDGE_BUILD_DIR=. =scripts/ci_docs_tests.sh= runs everything that tests
 the examples in one go: the lint, the coverage check, =meson test --suite
 docs=, the C, Fortran and Rust pages against a scratch =meson install=, and
@@ -89,7 +89,7 @@ needs network access. The export sets these options for every page:
 
 ** The C++ and Python references
 
-Doxygen reads the source directories listed in =Doxyfile_gproptim.cfg=
+Doxygen reads the source directories listed in =Doxyfile_gpridge.cfg=
 (=backend=, =gpr=, =data_types=, =structures=, =managers=) and the namespace
 summaries in =namespaces.dox=. It excludes =subprojects=, =tests=, =python=
 and =benchmarks=, the =detail= namespaces and the =*_for_testing= hooks, and
@@ -97,7 +97,7 @@ does not extract private members (=EXTRACT_PRIVATE = NO=). Start the Doxygen
 comment of a public class with =@brief=. The standalone doxyYoda tree also
 includes the Fortran module and =mainpage.dox=.
 
-sphinx-autoapi reads =python/gpr_optim=. The compiled extension is not built
+sphinx-autoapi reads =python/gpridge=. The compiled extension is not built
 in the docs environment, so its signatures come from =_core.pyi=. Docstrings
 use the numpy style, which napoleon converts.
 
@@ -118,7 +118,7 @@ build sets it.
 | TOML key reference | =python scripts/gen_config_reference.py --check= | a key that the loader reads is not documented, the allow-list and the parsed keys differ, a schema default differs from its flag default without an override, or the committed page is stale |
 | CLI reference | =python scripts/gen_cli_reference.py --check= | a registered flag has no =kFlagDocs= row, a stated default disagrees with the source, an override names a missing flag, or the committed pages are stale; with a build tree it also compares =--help= output |
 | Documented flags | =python scripts/check_doc_cli_flags.py= | a =gprn= or =gprd= command in a shell block of an org page, =README.org=, =CONTRIBUTING.md= or a =docs/*.md= page uses a flag that the generated reference of that driver does not list; =--self-test= tests the parser |
-| Fortran page | =python scripts/gen_fortran_reference.py --check= | the committed page differs from what =fortran/gpr_optim.f90= produces |
+| Fortran page | =python scripts/gen_fortran_reference.py --check= | the committed page differs from what =fortran/gpridge.f90= produces |
 | Block lint | =python3 scripts/run_doc_examples.py --lint= | a =python=, =bash=, =sh=, =c=, =cpp= or =fortran= block is neither run nor marked =:eval no= with a reason |
 | Block coverage | =python3 scripts/run_doc_examples.py --coverage= | a documentation file that holds code is neither a runner source nor explained in =EXCLUDED= |
 | Block run | =pixi run -e python docs-examples= | a block fails, an output listing differs from what its block prints, or a needed binary is missing under =--strict= |
@@ -159,7 +159,7 @@ The runner =scripts/run_doc_examples.py= executes each page under
 =docs/orgmode= in a scratch directory. =python= blocks share one interpreter.
 =bash= and =sh= blocks share one shell, started with =set -euo pipefail=, and
 see the repository root in =GPRIDGE_ROOT=. =c=, =cpp= and =fortran= blocks are
-complete programs, compiled against the build tree's =libgpr_optim=. Show the
+complete programs, compiled against the build tree's =libgpridge=. Show the
 output of a block in a =#+begin_example= block next to it, and keep a block's
 code free of a prompt character.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# MPI scaling figures for the gpr_optim tutorial.
+# MPI scaling figures for the gpridge tutorial.
 # Produces two plots:
 #   1. Strong scaling (wall time vs ranks) for CuH2
 #   2. Convergence path comparison (max force vs iteration) for PET-MAD

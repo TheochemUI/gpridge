@@ -6,7 +6,7 @@ The direct search builds its Jacobian from finite-difference Hessians.
 The surrogate search builds it from node Hessians that start from a Gaussian-process posterior and learn from the true gradients of its own steps.
 `run10_case.py` runs both on malonaldehyde with GFN2-xTB at 100 K and certifies the rate of each.
 
-Status: research code. The scripts live in `bench/instanton_gp` and the Python modules in `python/gpr_optim/instanton`. Neither `gprn` nor `gprd` calls them.
+Status: research code. The scripts live in `bench/instanton_gp` and the Python modules in `python/gpridge/instanton`. Neither `gprn` nor `gprd` calls them.
 
 ## Tolerances
 
@@ -56,15 +56,15 @@ Koistinen, Dagbjartsdóttir, Ásgeirsson, Vehtari and Jónsson introduced that s
 ## Python package
 
 Install the GPRidge package with `python -m pip install 'gpridge[instanton]'` to include the optional numerical dependency (SciPy 1.10 or later).
-The installed package exposes `gpr_optim.instanton.solve.TruePotential`,
-`gpr_optim.instanton.gate.Gate`, the bead solvers under `gpr_optim.instanton.bead`,
-and the spectral solvers under `gpr_optim.instanton.spectral`.
+The installed package exposes `gpridge.instanton.solve.TruePotential`,
+`gpridge.instanton.gate.Gate`, the bead solvers under `gpridge.instanton.bead`,
+and the spectral solvers under `gpridge.instanton.spectral`.
 For example:
 
-```python :requires gpr_optim
-from gpr_optim.instanton.manifold_ef import ManifoldEnergyForce
-from gpr_optim.instanton.solve import TruePotential
-from gpr_optim.instanton.spectral.cc_galerkin import newton_cc
+```python :requires gpridge
+from gpridge.instanton.manifold_ef import ManifoldEnergyForce
+from gpridge.instanton.solve import TruePotential
+from gpridge.instanton.spectral.cc_galerkin import newton_cc
 ```
 
 The `test` extra supplies the dependencies for the package tests.

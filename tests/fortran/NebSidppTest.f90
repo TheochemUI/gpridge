@@ -10,7 +10,7 @@
 
 module neb_sidpp_callbacks
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
   integer, save :: oracle_calls = 0
 contains
@@ -29,7 +29,7 @@ end module neb_sidpp_callbacks
 program neb_sidpp_test
   use, intrinsic :: iso_c_binding
   use, intrinsic :: iso_fortran_env, only: int64
-  use gpr_optim
+  use gpridge
   use neb_sidpp_callbacks
   implicit none
 

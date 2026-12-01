@@ -22,7 +22,7 @@ develop. [[file:../explanation/methods/numerics.org][Methods: numerics]] has the
 | =gprn= driver                             | 1e-4        | 1e-4     | 1e-4            | TOML =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= |
 | =gprd= driver                             | 1e-4        | 1e-4     | 1e-4            | =applyGprdDimerDefaults=                       |
 
-Sources: =gpr/capi/gpr_optim_c.cpp=, =python/gpr_optim/_api.py=,
+Sources: =gpr/capi/gpridge_c.cpp=, =python/gpridge/_api.py=,
 =main_neb.cpp= and =gpr/ParameterDefaults.cpp=. In the C API
 =gpr_model_init= copies =sigma2= into both =gp_sigma2= and =sigma2=. The
 hyperparameter fit keeps the noise fixed unless =--gp-learn-noise true= is
@@ -58,7 +58,7 @@ convention is the default, predictive, so the likelihood variance is part of
 it.
 
 #+begin_src c :expect "variance stayed finite and non-negative"
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

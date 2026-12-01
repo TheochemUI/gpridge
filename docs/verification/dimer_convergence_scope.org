@@ -21,7 +21,7 @@ this fixed quadratic, but that identity does not apply to an arbitrary rotated
 mode or changing surrogate. =scripts/derive_dimer_convergence_scope.py= checks
 these identities with exact SymPy arithmetic.
 
-The proof file =proofs/lean/GprOptim/DimerConvergence.lean= contains conditional
+The proof file =proofs/lean/GPRidge/DimerConvergence.lean= contains conditional
 gradient-error, scalar-exponential and barrier-error results. It does not model
 the implemented dimer iteration. =proofs/GprDimerConvergence.v= contains admitted
 mean-value steps and a vacuous location statement; it is not evidence for a

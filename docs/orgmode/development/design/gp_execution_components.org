@@ -223,6 +223,6 @@ physical force stopping criterion are independent of this storage layout.
 
 =scripts/derive_conditional_cholesky.py= checks the Schur derivative and its
 row-partitioned contraction with SymPy. The =adjoint_rows= theorem in
-=proofs/lean/GprOptim/ObservationEquilibration.lean= proves the row selection
+=proofs/lean/GPRidge/ObservationEquilibration.lean= proves the row selection
 identity for arbitrary finite matrix dimensions. Numerical regressions compare
 bounded blocks and contracted chart derivatives with dense channel formulas.

@@ -17,7 +17,7 @@ pytest.importorskip("ase")
 from ase import Atoms
 from ase.calculators.emt import EMT
 
-from gpr_optim import pyeon_bridge as pb
+from gpridge import pyeon_bridge as pb
 
 
 class FakeMatter:

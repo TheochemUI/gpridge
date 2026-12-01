@@ -32,10 +32,10 @@ before running this command for a release.
 | =codemeta.json=                     | =version=                       | =--write= via =gen_codemeta.py= |
 | =pixi.toml=                         | =version= in =[workspace]=      | Cog                 |
 | =towncrier.toml=                    | =version= in =[tool.towncrier]= | Cog                 |
-| =docs/source/Doxyfile_gproptim.cfg= | =PROJECT_NUMBER=                | Cog                 |
+| =docs/source/Doxyfile_gpridge.cfg= | =PROJECT_NUMBER=                | Cog                 |
 | =fpm.toml=                          | =version=                       | =--write=, checked  |
-| =rust/gpr_optim-sys/Cargo.toml=     | =version=                       | =--write=, checked  |
-| =rust/gpr_optim-sys/Cargo.lock=     | the =gpr_optim-sys= entry       | =--write=, checked  |
+| =rust/gpridge-sys/Cargo.toml=     | =version=                       | =--write=, checked  |
+| =rust/gpridge-sys/Cargo.lock=     | the =gpridge-sys= entry       | =--write=, checked  |
 | =julia/GPRidge.jl/Project.toml=     | =version=                       | =--write=, checked  |
 | =r/gpridge/DESCRIPTION=             | =Version=                       | =--write=, checked  |
 | =packaging/conda/recipe.yaml=       | =version= under =context=       | =--write=, checked  |
@@ -45,7 +45,7 @@ exists. The repository has none, so the Zenodo deposit metadata is not
 tracked.
 
 The builds read the version when they configure. Meson writes
-=gpr_optim_version.h= from =meson.project_version()=. The Python sdist and wheels take the same line:
+=gpridge_version.h= from =meson.project_version()=. The Python sdist and wheels take the same line:
 =pyproject.toml= lists =version= under =dynamic=, and meson-python reads it
 while it builds. Sphinx reads the =meson.build= line in =docs/source/conf.py=.
 

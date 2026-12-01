@@ -23,11 +23,11 @@ changed. The model itself is described in
   explicit command-line flags override it. The option needs a build with
   =-Duse_capnp=true=, which is off by default. The keys are in the
   [[file:../reference/config_keys.org][TOML key reference]]. Most GP settings have no TOML key.
-- *Python.* =gpr_optim.GaussianProcess= takes the keywords =uncertainty=,
+- *Python.* =gpridge.GaussianProcess= takes the keywords =uncertainty=,
   =use_delta=, =psis=, =psis_deterministic=, =rff_features= and
   =hyperparameters=, or a =chain=
   ([[file:../reference/bindings/python.org][Python reference]]). Anything else goes through
-  =gpr_params=, a dict that starts from =gpr_optim.default_gpr_parameters()=.
+  =gpr_params=, a dict that starts from =gpridge.default_gpr_parameters()=.
 
 * Settings at a glance
 
@@ -60,7 +60,7 @@ changed. The model itself is described in
 | Isolated molecule          | =--gp-nonperiodic BOOL= (both)                           | none                              | none                          | false                                   |
 
 The Python defaults for the optimizer tolerance and the noise terms come
-from =gpr_optim.default_gpr_parameters()= and match the =gprn=
+from =gpridge.default_gpr_parameters()= and match the =gprn=
 numbers. Print that dict to see them. In Python, =uncertainty="laplace"=
 selects the Laplace-slice arm with PSIS on, which is what
 =--uncertainty-mode laplace-slice --use-psis-laplace true= does on the
@@ -255,7 +255,7 @@ held-out configuration at 1.3 Angstrom. In Python, =rff_features= needs
 import numpy as np
 from ase import Atoms
 from ase.calculators.lj import LennardJones
-from gpr_optim.gp import GaussianProcess
+from gpridge.gp import GaussianProcess
 
 rng = np.random.default_rng(0)
 calc = LennardJones(sigma=1.0, epsilon=1.0)
@@ -422,7 +422,7 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
   reason for the noise floor: a smaller noise variance let the posterior
   variance collapse as the training set grew. The TOML keys =[gp]
   gp_sigma2=, =noise_sigma2= and =jitter_sigma2= override them in builds
-  with Cap'n Proto. =gpr_optim.default_gpr_parameters()= uses the same
+  with Cap'n Proto. =gpridge.default_gpr_parameters()= uses the same
   1e-4 values, so command-line and Python runs start with the same noise
   level. Unless
   =--gp-learn-noise true= is set, the optimizer keeps the noise fixed.

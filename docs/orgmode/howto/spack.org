@@ -46,7 +46,7 @@ Python module:
 spack load gpridge
 gprn --help
 gprd --help
-python3 -m gpr_optim.wheel_smoke
+python3 -m gpridge.wheel_smoke
 #+end_src
 
 * Variants and constraints
@@ -61,8 +61,8 @@ feature variants default to the repository build unless noted.
 | =mpi=         | off       | Distributed build; promotes default =linalg=eigen= to =scalapack= unless =linalg=slate=      |
 | =hdf5=        | on        | HDF5 >= 1.12 (=~mpi+shared= for =H5Fis_accessible=)                                          |
 | =drivers=     | on        | Build and install =gprd= and =gprn=                                                          |
-| =fortran=     | on        | Compile and install =libgpridge_fortran.a= and =include/gpr_optim.mod=                       |
-| =python=      | off       | Nanobind Python module =gpr_optim= (=python@3.11:=, =py-nanobind@2.10:=, =py-numpy@2:=)      |
+| =fortran=     | on        | Compile and install =libgpridge_fortran.a= and =include/gpridge.mod=                       |
+| =python=      | off       | Nanobind Python module =gpridge= (=python@3.11:=, =py-nanobind@2.10:=, =py-numpy@2:=)      |
 | =rgmin=       | on        | Rust/HiGHS optimizer (=rust@1.88:=, =llvm+clang=)                                            |
 | =anneal=      | on (+rgmin) | Simulated annealing pre-stage (=cbindgen@0.29:=)                                           |
 | =readcon=     | on        | Read =.con= structure files (=readcon-core=)                                                 |
@@ -114,16 +114,16 @@ spack verify libraries gpridge
 The recipe implements seven test methods:
 
 1. =test_capi_smoke=: compiles and runs =packaging/conda/smoke.c= via
-   =pkg-config gpr_optim=.
+   =pkg-config gpridge=.
 2. =test_capi_consumer=: compiles =examples/capi_neb_muller_brown.c= with strict
    C99 flags and verifies convergence.
 3. =test_cmake_consumer=: configures, builds, and runs
-   =packaging/native/cmake= with =find_package(gpr_optim CONFIG)=.
+   =packaging/native/cmake= with =find_package(gpridge CONFIG)=.
 4. =test_fortran_consumer=: compiles and runs
-   =examples/fortran_neb_muller_brown.f90= against =include/gpr_optim.mod= and
+   =examples/fortran_neb_muller_brown.f90= against =include/gpridge.mod= and
    =lib/libgpridge_fortran.a=.
-5. =test_python_smoke=: imports =gpr_optim=, calls =gpr_optim.check_abi()=, and
-   runs =python3 -m gpr_optim.wheel_smoke= (skipped when =~python=).
+5. =test_python_smoke=: imports =gpridge=, calls =gpridge.check_abi()=, and
+   runs =python3 -m gpridge.wheel_smoke= (skipped when =~python=).
 6. =test_driver_help=: verifies =gprd --help= and =gprn --help=.
 7. =test_lj_pentamer=: runs =gprn= on a seven-image Lennard-Jones pentamer
    band and asserts convergence.

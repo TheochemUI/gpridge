@@ -57,7 +57,7 @@ pixi run -e scalapack smoke-gprn-lj
 
 SLATE builds use two other tasks of the same environment.
 =build-slate-prefix= builds a tagged SLATE release into
-=~/.cache/gpr_optim/slate/prefix-<tag>=. =build-slate= depends on it and
+=~/.cache/gpridge/slate/prefix-<tag>=. =build-slate= depends on it and
 configures =build-slate-real= with =-Dlinalg_backend=slate=, the metatomic
 provider and the Cap'n Proto option, then builds it with =ninja=. The
 =build-scalapack-real= task does the same with =-Dlinalg_backend=scalapack= in

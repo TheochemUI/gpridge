@@ -6,7 +6,7 @@ Python bindings
 ===============
 #+end_export
 
-The =gpr_optim= package has two layers. =gpr_optim._core= is a compiled
+The =gpridge= package has two layers. =gpridge._core= is a compiled
 nanobind extension that exposes the C++ objects. The Python modules above it
 provide the classes that work with ASE: =GaussianProcess=, =GPDimer=, =GPNEB=,
 =GPNEBSession=, =GPLocalBand= and =Surrogate=. This page lists the public
@@ -37,32 +37,32 @@ Install the package as described in
 
 | Module                          | Contents                                                              |
 |---------------------------------+-----------------------------------------------------------------------|
-| =gpr_optim=                     | Re-exports the names on this page, =__version__= and the error classes |
-| =gpr_optim.dimer=               | =GPDimer=                                                             |
-| =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=                                |
-| =gpr_optim.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
-| =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=, =TrainingSet=, =NoiseReport=, =FitDiagnostics= |
-| =gpr_optim.surrogate=           | =Surrogate=, the builder that configures the GP posterior             |
-| =gpr_optim.errors=              | =GPRidgeError= and its subclasses; imports nothing compiled            |
-| =gpr_optim.ase_bridge=          | Conversions between ASE =Atoms=, flat path matrices and the core objects |
-| =gpr_optim.baker_board=         | Settings of the Baker-24 board runs                                   |
-| =gpr_optim.pyeon_bridge=        | Optional =pyeonclient.Matter= overlay; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
-| =gpr_optim.ase_active_gp=, =gpr_optim.engine= | =ActiveGPCalculator= and =ActiveGPEngine=, which call =libgpr_engine= through ctypes; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
-| =gpr_optim.integrations=        | Oracles for ASE, LAMMPS, OpenMM, PLUMED and GROMACS quantities; see [[file:../../howto/engine_integration.org][Engine oracles]] |
-| =gpr_optim.instanton=           | Instanton drivers; see [[file:../../explanation/instanton_active_learning.org][Active learning for the spectral instanton]] |
-| =gpr_optim.wheel_smoke=         | =python -m gpr_optim.wheel_smoke= runs a Muller-Brown dimer search as an install check |
-| =gpr_optim._core=               | The extension: the C++ classes, the runtime switches and the version  |
+| =gpridge=                     | Re-exports the names on this page, =__version__= and the error classes |
+| =gpridge.dimer=               | =GPDimer=                                                             |
+| =gpridge.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=                                |
+| =gpridge.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
+| =gpridge.gp=                  | =GaussianProcess=, =Prediction=, =TrainingSet=, =NoiseReport=, =FitDiagnostics= |
+| =gpridge.surrogate=           | =Surrogate=, the builder that configures the GP posterior             |
+| =gpridge.errors=              | =GPRidgeError= and its subclasses; imports nothing compiled            |
+| =gpridge.ase_bridge=          | Conversions between ASE =Atoms=, flat path matrices and the core objects |
+| =gpridge.baker_board=         | Settings of the Baker-24 board runs                                   |
+| =gpridge.pyeon_bridge=        | Optional =pyeonclient.Matter= overlay; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
+| =gpridge.ase_active_gp=, =gpridge.engine= | =ActiveGPCalculator= and =ActiveGPEngine=, which call =libgpr_engine= through ctypes; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
+| =gpridge.integrations=        | Oracles for ASE, LAMMPS, OpenMM, PLUMED and GROMACS quantities; see [[file:../../howto/engine_integration.org][Engine oracles]] |
+| =gpridge.instanton=           | Instanton drivers; see [[file:../../explanation/instanton_active_learning.org][Active learning for the spectral instanton]] |
+| =gpridge.wheel_smoke=         | =python -m gpridge.wheel_smoke= runs a Muller-Brown dimer search as an install check |
+| =gpridge._core=               | The extension: the C++ classes, the runtime switches and the version  |
 
 Names that start with an underscore (=_core=, =_api=, =_adapters=,
 =_calculator=, =_observers=) are implementation modules, but the package
-re-exports their public contents, so =from gpr_optim import run_dimer= works.
+re-exports their public contents, so =from gpridge import run_dimer= works.
 =GPRCalculator= in =_calculator= is a learn-on-the-fly calculator written in
 Python against an absolute variance threshold. =ActiveGPCalculator= runs that
 loop in =libgpr_engine=, the library that eOn uses, with a gate in multiples of
 the model's likelihood noise.
 
 The compiled extension is optional for the engine and the ASE calculator. When
-=_core= fails to import, =import gpr_optim= still works, and the first use of a
+=_core= fails to import, =import gpridge= still works, and the first use of a
 name that needs the extension raises =AttributeError= chained to the original
 =ImportError=.
 
@@ -73,10 +73,10 @@ prints nothing.
 #+begin_src python
 import numpy as np
 
-import gpr_optim
-from gpr_optim import _core
+import gpridge
+from gpridge import _core
 
-assert gpr_optim.__version__ == _core.__version__
+assert gpridge.__version__ == _core.__version__
 
 A = np.array([-200.0, -100.0, -170.0, 15.0])
 B = np.array([-1.0, -1.0, -6.5, 0.7])
@@ -282,8 +282,8 @@ tolerance. The printed call count comes from the single-process Eigen backend.
 call count.
 
 #+begin_src python
-config = gpr_optim.GPNEBConfig()
-config.mode = gpr_optim.NEBMode.Standard
+config = gpridge.GPNEBConfig()
+config.mode = gpridge.NEBMode.Standard
 config.verbose = False
 config.max_outer_iter = 400
 config.conv_tol = 0.5
@@ -466,9 +466,9 @@ Every other key keeps its default in all three presets. The next block asserts
 this table and the defaults above, so that the page fails when a value drifts.
 
 #+begin_src python
-default = gpr_optim.default_parameters()
-fast = gpr_optim.preset_parameters("fast")
-accurate = gpr_optim.preset_parameters("accurate")
+default = gpridge.default_parameters()
+fast = gpridge.preset_parameters("fast")
+accurate = gpridge.preset_parameters("accurate")
 changed = {
     #                  default  fast   accurate
     "T_dimer":        (0.1,     0.1,   0.001),
@@ -484,7 +484,7 @@ for key, (d, f, a) in changed.items():
 for key in default:
     if key not in changed:
         assert str(fast[key]) == str(accurate[key]) == str(default[key]), key
-assert str(gpr_optim.preset_parameters("default")) == str(default)
+assert str(gpridge.preset_parameters("default")) == str(default)
 
 canonical = _core.canonical_dimer_parameters()
 documented = {
@@ -503,7 +503,7 @@ assert default["es_dist_metric"] == _core.DistanceMetricType.EMD
 assert "convergence_force_norm" not in default
 
 try:
-    gpr_optim.preset_parameters("slow")
+    gpridge.preset_parameters("slow")
 except ValueError as error:
     print(error)
 
@@ -518,7 +518,7 @@ for bad in (dict(default, no_such_key=1), dict(default, param_trans=np.zeros(3))
             dict(default, dimer_sep=0.0)):
     try:
         initialize(bad)
-    except gpr_optim.InvalidArgumentError as error:
+    except gpridge.InvalidArgumentError as error:
         print(error)
     else:
         raise AssertionError("the bad parameter was accepted")
@@ -534,8 +534,8 @@ dimer_sep must be finite and positive
 
 * The extension layer
 
-=gpr_optim._core= is imported by the Python modules and re-exported by
-=gpr_optim=, so =gpr_optim.AtomicDimer= and =gpr_optim._core.AtomicDimer= are
+=gpridge._core= is imported by the Python modules and re-exported by
+=gpridge=, so =gpridge.AtomicDimer= and =gpridge._core.AtomicDimer= are
 the same class. These groups cover everything it exports:
 
 | Group            | Names                                                                  |
@@ -614,9 +614,9 @@ error carries the oracle's own message, with the Python traceback when the
 oracle raised.
 
 The next block shows both immediate cases and the runtime switches. Each abi
-line gives the stamp of the header that =gpr_optim= was built against, the stamp
+line gives the stamp of the header that =gpridge= was built against, the stamp
 of the loaded library and a =status=; the block prints the status of the
-=gpr_optim= line.
+=gpridge= line.
 
 #+begin_src python
 calls = 0
@@ -632,12 +632,12 @@ def flaky(x):
 
 try:
     _core.gp_neb(flaky, reactant, product, 7, config)
-except gpr_optim.InternalError as error:
+except gpridge.InternalError as error:
     lines = str(error).splitlines()
     print(type(error).__name__, "-", lines[0].split(":")[0])
     print(lines[-1])
     assert isinstance(error, RuntimeError)
-    assert not isinstance(error, gpr_optim.OracleError)
+    assert not isinstance(error, gpridge.OracleError)
     assert lines[-1] == "FloatingPointError: surface unavailable"
 else:
     raise AssertionError("the failing oracle did not stop the band")
@@ -649,31 +649,31 @@ def not_a_number(x):
 
 try:
     _core.gp_neb(not_a_number, reactant, product, 7, config)
-except gpr_optim.InternalError as error:
+except gpridge.InternalError as error:
     print(error)
 else:
     raise AssertionError("a NaN endpoint did not stop the band")
 
-gpr_optim.set_linalg_mode("library")
-assert gpr_optim.backend_name() in {
+gpridge.set_linalg_mode("library")
+assert gpridge.backend_name() in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
-print(gpr_optim.linalg_mode(), gpr_optim.backend_name())
-gpr_optim.set_linalg_mode("reproducible")
-assert gpr_optim.linalg_mode() == "reproducible"
+print(gpridge.linalg_mode(), gpridge.backend_name())
+gpridge.set_linalg_mode("reproducible")
+assert gpridge.linalg_mode() == "reproducible"
 try:
-    gpr_optim.set_training_product("scheme2:quad")
+    gpridge.set_training_product("scheme2:quad")
 except ValueError as error:
     print("refused:", error)
 try:
-    gpr_optim.set_linalg_threads(0)
-except gpr_optim.InvalidArgumentError as error:
+    gpridge.set_linalg_threads(0)
+except gpridge.InvalidArgumentError as error:
     print("refused:", error)
-assert not gpr_optim.training_product_configured()
-gpr_optim.check_abi()
-report = gpr_optim.abi_report()
+assert not gpridge.training_product_configured()
+gpridge.check_abi()
+report = gpridge.abi_report()
 assert report and all(line.startswith("[startup] abi ") for line in report)
-line = next(line for line in report if "library=gpr_optim " in line)
+line = next(line for line in report if "library=gpridge " in line)
 print(line.split()[-1])
 assert line.split()[-1] == "status=verified"
 #+end_src
@@ -691,12 +691,12 @@ status=verified
 
 * Errors
 
-Errors that the library raises on purpose derive from =gpr_optim.GPRidgeError=.
+Errors that the library raises on purpose derive from =gpridge.GPRidgeError=.
 There is one subclass per =GPR_ERR_*= status of the C API, and =status= and
 =status_name= carry the code. Each subclass also derives from the built-in
 exception that the same failure raised before the hierarchy existed, so an
 =except ValueError= or =except RuntimeError= keeps working. The classes live in
-=gpr_optim.errors=, which imports nothing compiled.
+=gpridge.errors=, which imports nothing compiled.
 
 | Class                  | =status= | =status_name=          | Also derives from     | Raised by the Python package |
 |------------------------+----------+------------------------+-----------------------+------------------------------|
@@ -714,14 +714,14 @@ exception that the same failure raised before the hierarchy existed, so an
 | =OutOfSupportError=    | -12      | =GPR_ERR_OUT_OF_SUPPORT= | =ValueError=        | yes: a derivative query past =max_energy_std= |
 | =UnitMismatchError=    | -13      | =GPR_ERR_UNIT_MISMATCH= | =ValueError=         | yes: =htst_ln_prefactor= on halves with different =omega_scale= |
 | =InternalError=        | -99      | =GPR_ERR_INTERNAL=     | =RuntimeError=        | yes: any other =std::exception=, including a failed oracle |
-| =EngineError=          | 0        | =RGPOT_ENGINE_ERROR=   | =RuntimeError=        | yes: a failed =libgpr_engine= call in =gpr_optim.engine=; =code= holds the return value |
+| =EngineError=          | 0        | =RGPOT_ENGINE_ERROR=   | =RuntimeError=        | yes: a failed =libgpr_engine= call in =gpridge.engine=; =code= holds the return value |
 
 =GPRidgeError= itself derives from =Exception= and is the base of all of them.
 =error_for_status(status)= returns the class for a =GPR_ERR_*= code and
 =InternalError= for an unknown code, as the C API reports it.
 
 A C++ exception that leaves a binding and reaches the translator follows
-the common handler of =gpr_optim_c.cpp= (=status_from_exception=):
+the common handler of =gpridge_c.cpp= (=status_from_exception=):
 =std::bad_alloc= becomes =AllocationError=, =std::length_error= becomes
 =SizeLimitError=, =std::invalid_argument= and =std::domain_error= become
 =InvalidArgumentError=, and any other =std::exception= becomes
@@ -749,13 +749,13 @@ Pure Python code raises =ValueError= for the argument checks of the classes
 (for example a constraint that =GPDimer= does not support, an unknown
 acquisition name or a =GaussianProcess= option conflict) and =RuntimeError=
 for =GaussianProcess.predict= before a fit. The oracles of
-=gpr_optim.integrations= use their own hierarchy; see
+=gpridge.integrations= use their own hierarchy; see
 [[file:../../howto/engine_integration.org][Engine oracles for saddle and path searches]].
 
 The next block asserts the table and shows three of the translations.
 
 #+begin_src python
-from gpr_optim import errors
+from gpridge import errors
 
 table = [
     ("NullHandleError", -1, "GPR_ERR_NULL_HANDLE", ValueError),
@@ -774,19 +774,19 @@ table = [
     ("InternalError", -99, "GPR_ERR_INTERNAL", RuntimeError),
 ]
 for name, status, status_name, builtin in table:
-    cls = getattr(gpr_optim, name)
-    assert issubclass(cls, gpr_optim.GPRidgeError) and issubclass(cls, builtin)
+    cls = getattr(gpridge, name)
+    assert issubclass(cls, gpridge.GPRidgeError) and issubclass(cls, builtin)
     assert (cls.status, cls.status_name) == (status, status_name)
     assert errors.error_for_status(status) is cls
-assert errors.error_for_status(12345) is gpr_optim.InternalError
-assert issubclass(gpr_optim.EngineError, (gpr_optim.GPRidgeError, RuntimeError))
-assert gpr_optim.EngineError.status_name == "RGPOT_ENGINE_ERROR"
+assert errors.error_for_status(12345) is gpridge.InternalError
+assert issubclass(gpridge.EngineError, (gpridge.GPRidgeError, RuntimeError))
+assert gpridge.EngineError.status_name == "RGPOT_ENGINE_ERROR"
 
 for call in (lambda: _core.GaussianProcessRegression().get_alpha(),
              lambda: initialize(dict(default, dimer_sep=0.0))):
     try:
         call()
-    except gpr_optim.GPRidgeError as error:
+    except gpridge.GPRidgeError as error:
         print(f"{type(error).__name__} ({error.status_name}):", error)
     else:
         raise AssertionError("no error")
@@ -819,7 +819,7 @@ remaining methods hold the GIL.
 
 * Typing
 
-=gpr_optim/_core.pyi= types the extension and =py.typed= marks the package.
+=gpridge/_core.pyi= types the extension and =py.typed= marks the package.
 The test suite fails when =_core= exports a name that the stub file lacks, or
 when the stub file declares one that =_core= does not have. The generated
 reference reads its =_core= documentation from the stub file.
@@ -851,9 +851,9 @@ built. Publishing is a separate tag or manual job and stays off until the
 repository is public.
 
 =_core= and the engine need two shared libraries, =libgpr_canonical_tiles= and
-=libgpr_engine=. A wheel installs both into the =gpr_optim= package directory
+=libgpr_engine=. A wheel installs both into the =gpridge= package directory
 and finds them through an =$ORIGIN= (=@loader_path=) RPATH, so
-=gpr_optim.engine.ActiveGPEngine= needs no =GPR_ENGINE_LIBRARY=.
+=gpridge.engine.ActiveGPEngine= needs no =GPR_ENGINE_LIBRARY=.
 =python/tests/test_wheel.py= imports =_core= without =importorskip=, so a wheel
 that lacks native code fails its tests. The wheels target the single-process
 Eigen backend; MPI builds come from the =scalapack= pixi environment.

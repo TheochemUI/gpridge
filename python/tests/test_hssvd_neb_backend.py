@@ -6,8 +6,8 @@
 
 import numpy as np
 
-import gpr_optim
-from gpr_optim import GPNEBConfig, NEBMode, neb_search_gp_potential
+import gpridge
+from gpridge import GPNEBConfig, NEBMode, neb_search_gp_potential
 
 
 def _harmonic(positions, atomic_numbers, cell):
@@ -27,15 +27,15 @@ def _harmonic(positions, atomic_numbers, cell):
 
 
 def _search(use_hssvd_solver):
-    pot = gpr_optim.from_rgpot(_harmonic)
+    pot = gpridge.from_rgpot(_harmonic)
     r0 = np.array([0.0, 0.0, 0.0, 1.40, 0.0, 0.0])
     r1 = np.array([0.0, 0.0, 0.0, 0.90, 0.0, 0.0])
-    atoms = gpr_optim.AtomsConfiguration()
+    atoms = gpridge.AtomsConfiguration()
     atoms.positions = r0.reshape(1, 6)
     atoms.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     atoms.id = np.array([[0, 1]], dtype=np.uint32)
     atoms.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         atoms,
         np.array([0, 0], dtype=np.uint32),
         np.array([[1.40, 0.0, 0.0]]),

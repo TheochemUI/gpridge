@@ -2,7 +2,7 @@
 #+OPTIONS: toc:t num:nil
 
 The build writes three software bills of materials next to the library and
-embeds the SHA-256 of its primary CycloneDX document in =libgpr_optim=. The
+embeds the SHA-256 of its primary CycloneDX document in =libgpridge=. The
 in-tree generator records Meson's resolved build dependencies.
 
 * What eb-stack already covers
@@ -33,16 +33,16 @@ The build uses =scripts/gen_in_tree_sbom.py= and Meson introspection:
 
 - installs =gpridge.cdx.json=, =gpridge.spdx.json=, =gpridge.spdx3.json=, and
   =gpridge.sbom.sha256= at =share/gpridge/sbom/=;
-- copies those files into the =gpr_optim= package so a wheel carries them;
+- copies those files into the =gpridge= package so a wheel carries them;
 - writes =gpr_sbom_digest.h=, which the library compiles in.
 
 The digest is the SHA-256 of the exact =gpridge.cdx.json= bytes. SPDX 2.3 and
 SPDX 3.0 carry the same packages, artifact files, checksums, and relationships,
 but they are not part of the embedded digest.
 =GPR_SBOM_SHA256= and =GPR_SOURCE_DATE_EPOCH= are compiled into the library as
-a string marker and into =gpr_optim._core.build_info=. Neither adds a C ABI
+a string marker and into =gpridge._core.build_info=. Neither adds a C ABI
 entry. =_core.build_info= returns those two strings and the library version.
-=gpr_optim.build_info.read_build_info= returns the same digest when the
+=gpridge.build_info.read_build_info= returns the same digest when the
 installed CycloneDX file matches, with =digest_verified= set. A stale
 =GPRIDGE_SBOM_DIR= is skipped in favor of a later copy; if nothing else
 matches, it raises =SbomLookupError= and names that variable. The search list
@@ -52,7 +52,7 @@ wheel carries only the copy inside the package.
 
 =read_build_info()["dependencies"]= is always the CycloneDX build inventory
 and =source= is =build-sbom=. =runtime_components= is the separate list from
-=gpr_optim.provenance.component_registry()=, which describes what the running
+=gpridge.provenance.component_registry()=, which describes what the running
 process loaded, or =None= when the extension is not importable. A library
 built with =-Dsbom=disabled= embeds an empty digest: =source= is then
 =sbom-disabled=, the inventory is empty, and no directory is searched, so
@@ -103,7 +103,7 @@ license and copyright fields (=licenseConcluded=, =licenseInfoInFiles= or
 2.3 reads an absent field that way, but SPDX 2.2 requires them. Only the
 root's =copyrightText= is known; it is the copyright notice lines of
 the project's license file. A header-only dependency is recorded with no
-file hash. A library this build produces and links into =libgpr_optim= is
+file hash. A library this build produces and links into =libgpridge= is
 hashed from that file; =meson.build= lists these in
 =sbom-in-tree-libraries.json=, which is a generator input. Other configured
 subprojects are listed without a file hash. The SBOM target depends on those
@@ -249,7 +249,7 @@ also checks artifact hashes and verifies that a second run is byte-identical.
 #+begin_src bash :eval no :why needs an installed prefix that contains the SBOM
 sha256sum share/gpridge/sbom/gpridge.cdx.json
 # This value is gpridge.sbom.sha256 and the digest embedded in the library.
-python -c "import gpr_optim.build_info; print(gpr_optim.build_info.read_build_info()['sbom_sha256'])"
+python -c "import gpridge.build_info; print(gpridge.build_info.read_build_info()['sbom_sha256'])"
 #+end_src
 
 An empty =sha256= means this build was configured with =sbom=disabled.

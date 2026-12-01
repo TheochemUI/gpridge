@@ -2,7 +2,7 @@
 """Copy a DSO and drop DT_NEEDED libopenblas*.
 
 libira.so from the campaign IRA tree DT_NEEDs libopenblas.so.0. That
-maps cblas_sgemm_batch into gprn even after libgpr_optim static-includes
+maps cblas_sgemm_batch into gprn even after libgpridge static-includes
 libopenblas.a, and torch AOTI then SIGSEGVs at 0x160. The copy lives in
 the build dir so the prebuilt IRA tree is not mutated.
 

@@ -76,7 +76,7 @@ profile_one() {
     local annot_file="${OUT_DIR}/cachegrind.annot.${label}.txt"
     local summary_file="${OUT_DIR}/cachegrind.summary.${label}.txt"
     local stdout_log="${OUT_DIR}/run_${label}.log"
-    # Per-config working dir keeps gpr_optim_out.h5 (hard-coded to cwd
+    # Per-config working dir keeps gpridge_out.h5 (hard-coded to cwd
     # in AtomicDimer::writeHDF5) from colliding with concurrent gprd
     # runs.
     local work_dir="${OUT_DIR}/work_${label}"

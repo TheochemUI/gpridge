@@ -91,7 +91,7 @@ then requires all 49 rounding certificates. Sollya's
 [[https://www.sollya.org/sollya-8.0/help.php?name=round][binary64 rounding operation]]
 includes subnormals.
 
-From =proofs/lean=, run =lake build GprOptim= and =lake env lean Audit.lean=.
+From =proofs/lean=, run =lake build GPRidge= and =lake env lean Audit.lean=.
 The Lean identities cover arbitrary finite matrix dimensions, indefinite
 weights, the channel permutation, rank ownership and error summation without division by the exact value.
 The C++ suites compare dense transport, finite differences, cancellation,

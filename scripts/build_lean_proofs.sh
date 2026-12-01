@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the GprOptim Lean package + run its proof modules through
+# Build the GPRidge Lean package + run its proof modules through
 # `lake build`. Companion to install-lean: assumes elan + lake are
 # already in .pixi/lean-tools/bin.
 #
@@ -37,8 +37,8 @@ if [[ ! -d ".lake/build" ]]; then
     fi
 fi
 
-echo ":: lake build GprOptim..."
-lake build GprOptim
+echo ":: lake build GPRidge..."
+lake build GPRidge
 
-echo "GprOptim Lean modules built successfully."
-echo "  CacheFreePosterior: $(grep -c '^theorem ' GprOptim/CacheFreePosterior.lean) theorems"
+echo "GPRidge Lean modules built successfully."
+echo "  CacheFreePosterior: $(grep -c '^theorem ' GPRidge/CacheFreePosterior.lean) theorems"

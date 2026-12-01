@@ -10,7 +10,7 @@
 
 #include <cmath>
 
-#include "gpr/capi/gpr_optim.hpp"
+#include "gpr/capi/gpridge.hpp"
 
 namespace {
 

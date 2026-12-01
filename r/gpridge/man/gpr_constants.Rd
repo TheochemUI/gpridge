@@ -2,7 +2,7 @@
 % Please edit documentation in R/gpridge.R
 \name{gpr_constants}
 \alias{gpr_constants}
-\title{Enum constants of the gpr_optim C API}
+\title{Enum constants of the gpridge C API}
 \usage{
 gpr_constants()
 }
@@ -10,5 +10,5 @@ gpr_constants()
 A named list of the C enum constants.
 }
 \description{
-Enum constants of the gpr_optim C API
+Enum constants of the gpridge C API
 }

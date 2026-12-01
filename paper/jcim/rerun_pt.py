@@ -237,7 +237,7 @@ def host_record(gprn: Path, library_path: str, core: int) -> dict:
             "libtorch_cpu.so",
             "libc10.so",
             "libtorch.so",
-            "libgpr_optim.so",
+            "libgpridge.so",
             "libmpi.so.40",
         ):
             path = Path(folder) / name

@@ -4,7 +4,7 @@ Audit base: `origin/develop` at `13360f2229baed46b14b3fb548ddfee9477e2bc8`.
 
 ## Direct training
 
-`gpr_optim.gp.GaussianProcess` is the user-facing trained model.
+`gpridge.gp.GaussianProcess` is the user-facing trained model.
 
 - `observe(atoms)` reads energy and forces from an ASE calculator.
 - `observe(atoms, energy=..., forces=...)` and

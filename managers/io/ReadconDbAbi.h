@@ -3,9 +3,9 @@
 // See LICENSE for details.
 #pragma once
 
-// ABI contract with readcon-db. The header must carry the major gpr_optim is
+// ABI contract with readcon-db. The header must carry the major gpridge is
 // written for and a minor at or above the lowest minor that declares the
-// archive and trajectory calls gpr_optim makes; the loaded library must
+// archive and trajectory calls gpridge makes; the loaded library must
 // accept the stamp built from that header.
 
 #include <readcon-db.h>
@@ -16,18 +16,18 @@
 #include <stdexcept>
 #include <string>
 
-/// Major of the readcon-db C ABI gpr_optim is written against.
+/// Major of the readcon-db C ABI gpridge is written against.
 #define GPR_READCON_DB_ABI_MAJOR 1
 /// Lowest minor: the stamp (RKRDB_ABI_VERSION_*, rkrdb_abi_*) first appears
 /// at minor 0 together with the archive calls.
 #define GPR_READCON_DB_ABI_MIN_MINOR 0
 
 static_assert(RKRDB_ABI_VERSION_MAJOR == GPR_READCON_DB_ABI_MAJOR,
-              "gpr_optim is written against readcon-db C ABI major "
+              "gpridge is written against readcon-db C ABI major "
               "GPR_READCON_DB_ABI_MAJOR; the readcon-db.h found declares "
               "another major");
 static_assert(RKRDB_ABI_VERSION_MINOR >= GPR_READCON_DB_ABI_MIN_MINOR,
-              "readcon-db C ABI is older than gpr_optim needs "
+              "readcon-db C ABI is older than gpridge needs "
               "(see subprojects/readcon-db.wrap)");
 
 namespace gpr::readcon_db_abi {
@@ -56,7 +56,7 @@ struct Stamp {
     if (library_accepts && header.major == library.major &&
         header.layout == library.layout)
         return {};
-    return "readcon-db ABI mismatch: gpr_optim was built against "
+    return "readcon-db ABI mismatch: gpridge was built against "
            "readcon-db.h " +
            describe(header) + " and the loaded library reports " +
            describe(library) +

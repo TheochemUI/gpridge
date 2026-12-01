@@ -118,4 +118,4 @@ freezes before the first fit: the seeded hyperparameters are kept and the
 optimiser does not run. The count is an integer of at least 0.
 
 The same four classes are in `gpr/policy/TrainingPolicy.h` and
-`python/gpr_optim/policy.py`.
+`python/gpridge/policy.py`.

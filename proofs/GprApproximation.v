@@ -35,7 +35,7 @@ Require Import Raxioms.
 Require Import RIneq.
 Require Import Lra.
 Require Import Coquelicot.Coquelicot.
-Require Import GprOptim.GprKernel.
+Require Import GPRidge.GprKernel.
 Open Scope R_scope.
 
 (** ** RKHS Structure

@@ -82,12 +82,12 @@ pretestopts = local_native_environment + 'python3 -c ' + shlex.quote(local_rust_
 runtest = 'meson test --no-rebuild --print-errorlogs --num-processes=4'
 
 # Meson cargo-builds the pinned rgsaddle wrap and installs lib/librgsaddle.so
-# next to libgpr_optim. The module variable selects the index test; it is
+# next to libgpridge. The module variable selects the index test; it is
 # not a dlopen path.
 modextravars = {'RGSADDLE_LIBRARY': '%(installdir)s/lib/librgsaddle.so'}
 
 sanity_check_paths = {
-    'files': ['bin/gprn', 'bin/gprd', 'lib/libgpr_optim.so', 'lib/librgsaddle.so'],
+    'files': ['bin/gprn', 'bin/gprd', 'lib/libgpridge.so', 'lib/librgsaddle.so'],
     'dirs': ['include'],
 }
 sanity_check_commands = [('gprn', '--help'), ('gprd', '--help')]

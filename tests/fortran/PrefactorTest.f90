@@ -7,7 +7,7 @@
 
 module prefactor_test_oracle
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
   integer :: oracle_calls = 0
 contains
@@ -26,7 +26,7 @@ end module prefactor_test_oracle
 
 program prefactor_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use prefactor_test_oracle
   implicit none
 

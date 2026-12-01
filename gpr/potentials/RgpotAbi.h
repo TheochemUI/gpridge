@@ -4,12 +4,12 @@
 #pragma once
 
 // ABI contract with rgpot-core, the Rust core that librgpot carries. The
-// rgpot.h gpr_optim compiles against must declare the major gpr_optim is
+// rgpot.h gpridge compiles against must declare the major gpridge is
 // written for; the library loaded at run time must accept the stamp built
 // from that header and agree on major and layout revision. The stamp covers
 // the C interface of rgpot-core. It does not cover the layout of rgpot's
 // header-only C++ classes (Potential, ForceOut, the potential frontends)
-// that gpr_optim compiles into itself; those follow the revision pinned in
+// that gpridge compiles into itself; those follow the revision pinned in
 // subprojects/rgpot.wrap.
 //
 // Builds without rgpot-core have no rgpot.h and no stamp; the check is
@@ -25,17 +25,17 @@
 #include <stdexcept>
 #include <string>
 
-/// Major of the rgpot-core C ABI gpr_optim is written against.
+/// Major of the rgpot-core C ABI gpridge is written against.
 #define GPR_RGPOT_ABI_MAJOR 1
 /// Lowest minor: the stamp (RGPOT_ABI_VERSION_*, rgpot_abi_stamp) first
 /// appears at minor 0.
 #define GPR_RGPOT_ABI_MIN_MINOR 0
 
 static_assert(RGPOT_ABI_VERSION_MAJOR == GPR_RGPOT_ABI_MAJOR,
-              "gpr_optim is written against rgpot-core C ABI major "
+              "gpridge is written against rgpot-core C ABI major "
               "GPR_RGPOT_ABI_MAJOR; the rgpot.h found declares another major");
 static_assert(RGPOT_ABI_VERSION_MINOR >= GPR_RGPOT_ABI_MIN_MINOR,
-              "rgpot-core C ABI is older than gpr_optim needs "
+              "rgpot-core C ABI is older than gpridge needs "
               "(see subprojects/rgpot.wrap)");
 
 namespace gpr::rgpot_abi {
@@ -64,7 +64,7 @@ struct Stamp {
     if (library_accepts && header.major == library.major &&
         header.layout == library.layout)
         return {};
-    return "rgpot ABI mismatch: gpr_optim was built against rgpot.h " +
+    return "rgpot ABI mismatch: gpridge was built against rgpot.h " +
            describe(header) + " and the loaded rgpot library reports " +
            describe(library) +
            (library_accepts ? "" : " and rejects the header's stamp");

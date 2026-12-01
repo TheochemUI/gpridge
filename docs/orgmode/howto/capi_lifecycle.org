@@ -61,7 +61,7 @@ reduced units. The coordinates are =n_coords = 3 * n_atoms = 6= and each
 observation is one row of =R= and =G= and one entry of =E=.
 
 #+begin_src c :expect "lifecycle complete"
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

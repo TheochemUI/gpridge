@@ -1,4 +1,4 @@
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 
 int main(void)
@@ -12,6 +12,6 @@ int main(void)
         return 1;
     }
     gpr_abi_version(&major, &minor);
-    printf("gpr_optim %s, C ABI %d.%d\n", gpr_version(), major, minor);
+    printf("gpridge %s, C ABI %d.%d\n", gpr_version(), major, minor);
     return 0;
 }

@@ -432,7 +432,7 @@ public:
     ///
     /// CHEMGP / GPRD_ZBL restore classic joint energy-force configurations as
     /// indivisible bundles (dense NLML, raw targets, classic Sexpat prior).
-    /// GPRD_ZBL matches the published gpr_optim dimer path vendored in
+    /// GPRD_ZBL matches the published gpridge dimer path vendored in
     /// gprd_zbl; EXTENDED leaves independent knobs alone.
     void setModelProfile(GPModelProfile profile);
     [[nodiscard]] GPModelProfile getModelProfile() const noexcept

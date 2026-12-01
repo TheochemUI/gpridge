@@ -27,8 +27,8 @@ cannot reach.
 
 #+begin_src python
 import numpy as np
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     MinimizationConfig,
     VarianceThresholdPolicy,
     gp_minimize,
@@ -36,7 +36,7 @@ from gpr_optim import (
     potential_lj,
 )
 
-atoms = gpr_optim.AtomsConfiguration()
+atoms = gpridge.AtomsConfiguration()
 atoms.positions = np.zeros((1, 6))
 atoms.is_frozen = np.zeros((1, 2), dtype=np.uint8)
 atoms.id = np.array([[0, 1]], dtype=np.uint32)
@@ -76,7 +76,7 @@ row. Ties take the lowest index. The kept rows stay in their original
 order.
 
 #+begin_src python
-from gpr_optim import SizeCapPolicy
+from gpridge import SizeCapPolicy
 
 class CountingCap(SizeCapPolicy):
     def __init__(self):
@@ -103,7 +103,7 @@ kept. The comparison includes the current training set and candidates
 accepted earlier in the same batch.
 
 #+begin_src python
-from gpr_optim import DistanceDedupPolicy
+from gpridge import DistanceDedupPolicy
 
 kept = DistanceDedupPolicy(0.5).select_training_points(
     [{"positions": np.array([0.25])}, {"positions": np.array([0.5])}],
@@ -136,7 +136,7 @@ hyperparameters and does not start the optimiser. The factor is still
 built, at those hyperparameters.
 
 #+begin_src python
-from gpr_optim import FreezeHyperparametersPolicy
+from gpridge import FreezeHyperparametersPolicy
 
 class CountingFreeze(FreezeHyperparametersPolicy):
     def __init__(self):

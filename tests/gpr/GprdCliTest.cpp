@@ -1562,7 +1562,7 @@ TEST(GprdCliTest, EscapePathCountsEveryForceCall)
         [](CliArgs& cli) {
             cli.oracle_stencil_output = "/tmp/gprd-escape-oracle-stencil.json";
         },
-        "gpr_optim_escape_oracle_count_test_out.h5");
+        "gpridge_escape_oracle_count_test_out.h5");
     ASSERT_NE(run.text.find("min-mode escape"), std::string::npos) << run.text;
     const long search = printedOracleCalls(run.text, "dimer total");
     ASSERT_GE(search, 0) << run.text;
@@ -1589,7 +1589,7 @@ TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
             EXPECT_FALSE(cli.force_stop_certificate);
             EXPECT_TRUE(cli.oracle_stencil_output.empty());
         },
-        "gpr_optim_escape_plain_test_out.h5");
+        "gpridge_escape_plain_test_out.h5");
     EXPECT_EQ(plain.text.find("Force tolerance stop"), std::string::npos)
         << plain.text;
     EXPECT_EQ(plain.text.find("min-mode escape"), std::string::npos);
@@ -1611,7 +1611,7 @@ TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
                  "gprd-unrequested-certificate-oracle-stencil.json")
                     .string();
         },
-        "gpr_optim_escape_flag_test_out.h5");
+        "gpridge_escape_flag_test_out.h5");
     EXPECT_NE(asked.text.find("Force tolerance stop"), std::string::npos)
         << asked.text;
     EXPECT_NE(asked.text.find("min-mode escape"), std::string::npos);
@@ -1626,7 +1626,7 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
             cli.oracle_stencil_output =
                 "/tmp/gprd-single-publication-stencil.json";
         },
-        "gpr_optim_single_stencil_publication_test_out.h5", true);
+        "gpridge_single_stencil_publication_test_out.h5", true);
     const auto accepted = run.text.rfind(
         "Force tolerance stop: one Cartesian stencil first_order=1 "
         "higher_order=0.");
@@ -1833,7 +1833,7 @@ TEST(GprdCliTest, BfgsCurvatureSeedIsRefusedForSaddleSearches)
 TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
 {
     const auto off =
-        runQuadraticDimer([](CliArgs&) {}, "gpr_optim_secant_off_test_out.h5");
+        runQuadraticDimer([](CliArgs&) {}, "gpridge_secant_off_test_out.h5");
     const auto on = runQuadraticDimer(
         [](CliArgs& cli) {
             cli.secant_hessian_method = "bofill";
@@ -1843,7 +1843,7 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
             cli.secant_consistency_tolerance = 1e-6;
             cli.secant_fd_step = 1e-3;
         },
-        "gpr_optim_secant_on_test_out.h5");
+        "gpridge_secant_on_test_out.h5");
     ASSERT_NE(off.text.find("Secant pairs accepted: 0"), std::string::npos)
         << off.text;
     EXPECT_EQ(printedSecantCount(off.text, "Secant pairs rejected"), 0);

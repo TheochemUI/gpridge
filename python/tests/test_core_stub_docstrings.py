@@ -8,7 +8,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-STUB = Path(__file__).resolve().parents[1] / "gpr_optim" / "_core.pyi"
+STUB = Path(__file__).resolve().parents[1] / "gpridge" / "_core.pyi"
 
 
 def public_names(tree: ast.AST) -> list[tuple[str, ast.AST]]:

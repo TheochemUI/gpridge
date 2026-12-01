@@ -5,7 +5,7 @@
 =meson_options.txt=. Where the two disagree, that file is correct.
 
 Build options choose the linear algebra backend, the parallel runtimes, the
-optional libraries and the potentials that are compiled into =libgpr_optim=,
+optional libraries and the potentials that are compiled into =libgpridge=,
 =gprd= and =gprn=. They are fixed when the build tree is configured.
 
 * Setting an option
@@ -107,7 +107,7 @@ variable; the variable is named in the option description in
 
 These parameters are set in the configuration or through the Python parameter
 dictionary, not at build time. Defaults are those of =schema/params.capnp= and
-=python/gpr_optim/_api.py=. The flags =--scalapack-block-size=,
+=python/gpridge/_api.py=. The flags =--scalapack-block-size=,
 =--scalapack-nprow=, =--linalg-mode= and =--linalg-threads= are listed in
 the [[file:cli_reference.org][command-line reference]] and in
 [[file:config_keys.org][configuration keys]].
@@ -128,4 +128,4 @@ the [[file:cli_reference.org][command-line reference]] and in
 | =with_tests=   | boolean | =false=   | Build the test suite.                                                                                                       |
 | =with_fuzzers= | boolean | =false=   | Build the libFuzzer targets for configuration parsing (=fuzz_toml_config=, =fuzz_binary_config=), checked C API entry points (=fuzz_capi_*_checked=) and =.con= structure parsing (=fuzz_structure_con= when =use_readcon=true=). Needs Clang, =use_capnp=true= and =with_tests=true=. |
 | =do_install=   | boolean | =true=    | Install the built library.                                                                                                  |
-| =sbom=         | combo   | =auto=    | Build SBOM. =auto= and =enabled= write the CycloneDX and SPDX documents and compile their digest into =libgpr_optim=; neither needs =eb-stack=. =disabled= compiles an empty digest. See [[file:../howto/sbom.org][the SBOM how-to]]. |
+| =sbom=         | combo   | =auto=    | Build SBOM. =auto= and =enabled= write the CycloneDX and SPDX documents and compile their digest into =libgpridge=; neither needs =eb-stack=. =disabled= compiles an empty digest. See [[file:../howto/sbom.org][the SBOM how-to]]. |

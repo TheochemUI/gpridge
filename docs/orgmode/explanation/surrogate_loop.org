@@ -159,7 +159,7 @@ exact symmetry modes. It is not generally the reciprocal of the most
 negative eigenvalue. Nonlinear local bounds also require control of the
 Hessian throughout the neighborhood being considered.
 
-=proofs/lean/GprOptim/DimerConvergence.lean= proves that an assumed gradient
+=proofs/lean/GPRidge/DimerConvergence.lean= proves that an assumed gradient
 error bound transfers to the true gradient at a surrogate critical point.
 =SurrogateConvergence.lean= propagates assumed error bounds and decay.
 Those statements do not prove that the implemented acquisition and refit

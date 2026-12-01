@@ -18,7 +18,7 @@ from unittest import mock
 
 import numpy as np
 
-from gpr_optim.integrations import (
+from gpridge.integrations import (
     EV_IN_KJ_PER_MOL,
     KCAL_MOL_IN_EV,
     KJ_MOL_IN_EV,
@@ -35,18 +35,18 @@ from gpr_optim.integrations import (
     PlumedBias,
     UnsupportedUnits,
 )
-from gpr_optim.integrations.examples.harmonic_oracle import build_oracle, main
-from gpr_optim.integrations.geometry import cell_from_lammps_box, cells_match
-from gpr_optim.integrations.units import (
+from gpridge.integrations.examples.harmonic_oracle import build_oracle, main
+from gpridge.integrations.geometry import cell_from_lammps_box, cells_match
+from gpridge.integrations.units import (
     energy_to_eV,
     forces_to_eV_per_A,
     positions_to_A,
 )
-import gpr_optim.integrations.ase_oracle as ase_oracle
-import gpr_optim.integrations.gromacs_quantities as gromacs_quantities
-import gpr_optim.integrations.lammps_oracle as lammps_oracle
-import gpr_optim.integrations.openmm_oracle as openmm_oracle
-import gpr_optim.integrations.plumed_bias as plumed_bias
+import gpridge.integrations.ase_oracle as ase_oracle
+import gpridge.integrations.gromacs_quantities as gromacs_quantities
+import gpridge.integrations.lammps_oracle as lammps_oracle
+import gpridge.integrations.openmm_oracle as openmm_oracle
+import gpridge.integrations.plumed_bias as plumed_bias
 
 
 def _imported_names(tree) -> set[str]:

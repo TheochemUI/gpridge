@@ -17,8 +17,8 @@
 #include <unistd.h>
 #endif
 
-#include "gpr/capi/gpr_optim.hpp"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge.hpp"
+#include "gpr/capi/gpridge_c.h"
 
 namespace {
 

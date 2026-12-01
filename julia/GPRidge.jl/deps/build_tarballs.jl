@@ -1,9 +1,9 @@
 # BinaryBuilder recipe for a future GPRidge_jll.
 #
 # GPRidge.jl does not run this file and does not depend on a JLL. It finds
-# libgpr_optim through GPR_OPTIM_LIBRARY or pkg-config. When a JLL exists,
+# libgpridge through GPRIDGE_LIBRARY or pkg-config. When a JLL exists,
 # the package can prefer GPRidge_jll and keep this recipe's product name
-# (`libgpr_optim`).
+# (`libgpridge`).
 #
 # The recipe builds only the C library. The Julia sources in this package
 # are not part of the tarball. Update the git revision to the commit that
@@ -52,7 +52,7 @@ meson install -C build
 
 platforms = supported_platforms(; exclude=Sys.iswindows)
 products = [
-    LibraryProduct("libgpr_optim", :libgpr_optim),
+    LibraryProduct("libgpridge", :libgpridge),
 ]
 dependencies = [
     Dependency("CompilerSupportLibraries_jll"),

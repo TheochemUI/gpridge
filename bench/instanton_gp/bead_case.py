@@ -24,14 +24,14 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "bead"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "bead"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 
-from gpr_optim.instanton.bead.continuation import Solver  # noqa: E402
-from gpr_optim.instanton.cbe import MASSES, REFERENCE, analytic_hessian, load  # noqa: E402
-from gpr_optim.instanton.gate import Gate  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential  # noqa: E402
-from gpr_optim.instanton.bead.ring import saddle_spectrum  # noqa: E402
+from gpridge.instanton.bead.continuation import Solver  # noqa: E402
+from gpridge.instanton.cbe import MASSES, REFERENCE, analytic_hessian, load  # noqa: E402
+from gpridge.instanton.gate import Gate  # noqa: E402
+from gpridge.instanton.solve import TruePotential  # noqa: E402
+from gpridge.instanton.bead.ring import saddle_spectrum  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 LIB = Path(__file__).resolve().parent / "libcbe.so"
@@ -75,7 +75,7 @@ def saddle_dict(raw):
 
 
 def run(temperature, use_gp, tol_log=1e-3, max_n=128):
-    from gpr_optim.instanton.bead.continuation import run_temperature_curve
+    from gpridge.instanton.bead.continuation import run_temperature_curve
 
     raw = load(LIB)
     sad = saddle_dict(raw)

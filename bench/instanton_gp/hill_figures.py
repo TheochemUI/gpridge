@@ -42,13 +42,13 @@ from scipy.sparse.linalg import eigsh, splu
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "python" / "gpr_optim" / "instanton" / "spectral"))
+sys.path.insert(0, str(ROOT / "python" / "gpridge" / "instanton" / "spectral"))
 
 import hill  # noqa: E402
 from quadrature import section_ladder, section_start  # noqa: E402
 from spectral import CallCounter, FluctuationGrid, hill_ladder  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2, scf_accuracy  # noqa: E402
-from gpr_optim.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2, scf_accuracy  # noqa: E402
+from gpridge.instanton.solve import TruePotential, kappa_from_w  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 KB = 3.1668152e-6

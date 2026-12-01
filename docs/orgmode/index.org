@@ -55,17 +55,18 @@ potential.
 
 | Interface | Entry point                                          | Guide                                          |
 |-----------+------------------------------------------------------+------------------------------------------------|
-| Python    | =gpr_optim= (=GPDimer=, =GPNEB=, =GaussianProcess=)  | [[file:howto/python_usage.org][Python usage]]                                 |
+| Python    | =gpridge= (=GPDimer=, =GPNEB=, =GaussianProcess=)  | [[file:howto/python_usage.org][Python usage]]                                 |
 | CLI       | =gprn= (bands), =gprd= (dimer)                       | [[file:reference/cli_reference.org][CLI reference]]                                |
-| C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim=             | [[file:reference/bindings/c.org][C API]]                                        |
-| Fortran   | module in =fortran/gpr_optim.f90=                    | [[file:tutorials/fortran.org][Fortran tutorial]]                             |
+| C         | =gpr/capi/gpridge_c.h=, =libgpridge=             | [[file:reference/bindings/c.org][C API]]                                        |
+| Fortran   | module in =fortran/gpridge.f90=                    | [[file:tutorials/fortran.org][Fortran tutorial]]                             |
 | R, Julia  | =r/gpridge=, =julia/GPRidge.jl=                      | [[file:howto/native_packages.org][Native packages]]                              |
-| Rust      | =rust/gpr_optim-sys=                                 | [[file:reference/bindings/rust.org][Rust bindings]]                                |
+| Rust      | =rust/gpridge-sys=                                 | [[file:reference/bindings/rust.org][Rust bindings]]                                |
 | C++       | headers under =gpr/=                                 | [[file:reference/cpp_api.org][C++ API]]                                      |
 
-The Python distribution is =gpridge= and the import name is =gpr_optim=.
-The installed C library is =libgpr_optim=, with =gpr_optim.pc= for pkg-config
-and a CMake package for =find_package(gpr_optim)=. The R, Julia, Fortran
+Install the Python bindings with =python -m pip install gpridge= and use
+=import gpridge=.
+The installed C library is =libgpridge=, with =gpridge.pc= for pkg-config
+and a CMake package for =find_package(gpridge)=. The R, Julia, Fortran
 and Rust bindings use the C API.
 
 ** How these pages are organised

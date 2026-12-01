@@ -90,7 +90,7 @@ The program runs the three searches on a band of 5 intermediate images with
 barrier, to 0.02, in fewer oracle calls.
 
 #+begin_src c :expect "both GP bands used fewer oracle calls than CI-NEB"
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

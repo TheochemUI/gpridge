@@ -20,12 +20,12 @@ import warnings
 from pathlib import Path
 from typing import ClassVar
 
-import gpr_optim
-import gpr_optim._core as core
+import gpridge
+import gpridge._core as core
 import numpy as np
 import pytest
-from gpr_optim._core import _validate_parameters
-from gpr_optim.errors import InvalidArgumentError, NullHandleError
+from gpridge._core import _validate_parameters
+from gpridge.errors import InvalidArgumentError, NullHandleError
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,7 +44,7 @@ def _cu2(bond=2.4):
 def test_a_pathlike_logfile_opens_a_file(tmp_path):
     pytest.importorskip("ase")
     from ase.calculators.emt import EMT
-    from gpr_optim._observers import OracleObservers
+    from gpridge._observers import OracleObservers
 
     log = tmp_path / "oracle.log"
     observers = OracleObservers("GPNEB", logfile=log)
@@ -58,7 +58,7 @@ def test_a_pathlike_logfile_opens_a_file(tmp_path):
 
 
 def test_a_file_like_logfile_is_still_used_as_is():
-    from gpr_optim._observers import OracleObservers
+    from gpridge._observers import OracleObservers
 
     stream = io.StringIO()
     observers = OracleObservers("GPNEB", logfile=stream)
@@ -103,8 +103,8 @@ def _double_well_atoms():
 def _run_functional_dimer(report_level=None, **extra):
     """The functional-interface dimer of the tutorial, on the double well."""
     atoms = _double_well_atoms()
-    pot_fn = gpr_optim.ase_potential(atoms)
-    params = gpr_optim.default_parameters()
+    pot_fn = gpridge.ase_potential(atoms)
+    params = gpridge.default_parameters()
     params["T_dimer"] = 0.05
     params["sigma2"] = 1e-7
     params["jitter_sigma2"] = 0.0
@@ -112,16 +112,16 @@ def _run_functional_dimer(report_level=None, **extra):
         params["report_level"] = report_level
     params.update(extra)
 
-    init_middle = gpr_optim.Observation()
+    init_middle = gpridge.Observation()
     init_middle.R = atoms.get_positions().reshape(1, -1)
     init_middle.E = np.array([[atoms.get_potential_energy()]])
     init_middle.G = -atoms.get_forces().reshape(1, -1)
-    init_obs = gpr_optim.Observation()
+    init_obs = gpridge.Observation()
     init_obs.clear()
     orient = np.array([[-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
     orient /= np.linalg.norm(orient)
-    atoms_config = gpr_optim.make_atoms_configuration(atoms)
-    dimer = gpr_optim.run_dimer(
+    atoms_config = gpridge.make_atoms_configuration(atoms)
+    dimer = gpridge.run_dimer(
         params, init_obs, init_middle, orient, atoms_config, pot_fn
     )
     return dimer
@@ -149,8 +149,8 @@ def test_report_level_one_still_reports(capfd):
 
 def test_gp_dimer_verbose_false_is_silent(capfd):
     pytest.importorskip("ase")
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     capfd.readouterr()
     dimer = GPDimer(
@@ -170,7 +170,7 @@ def test_gp_dimer_verbose_false_is_silent(capfd):
 
 def test_from_rgpot_none_is_a_null_handle_error():
     with pytest.raises(NullHandleError, match="must not be None"):
-        gpr_optim.PotentialWrapper.from_rgpot(None)
+        gpridge.PotentialWrapper.from_rgpot(None)
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +273,7 @@ probe = getattr(sys, "_is_gil_enabled", None)
 before = probe() if probe else None
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    import gpr_optim._core
+    import gpridge._core
 after = probe() if probe else None
 enabled_for = []
 for warning in caught:
@@ -296,7 +296,7 @@ print(json.dumps({
 
 
 def _expected_gil_state(free_threaded, version_info):
-    """GIL state around ``import gpr_optim._core`` for one kind of interpreter."""
+    """GIL state around ``import gpridge._core`` for one kind of interpreter."""
     has_probe = version_info >= (3, 13)
     if free_threaded:
         # The interpreter starts without the GIL and must turn it on for the
@@ -306,7 +306,7 @@ def _expected_gil_state(free_threaded, version_info):
             "has_probe": True,
             "gil_before": False,
             "gil_after": True,
-            "enabled_for": ["gpr_optim._core"],
+            "enabled_for": ["gpridge._core"],
         }
     return {
         "free_threaded": False,
@@ -378,7 +378,7 @@ def _linear_midpoint():
 
 def test_use_idpp_false_seeds_a_linear_band():
     pytest.importorskip("ase")
-    from gpr_optim.session import GPNEBSession
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     session = GPNEBSession.from_endpoints(
@@ -397,7 +397,7 @@ def test_use_idpp_false_seeds_a_linear_band():
 
 def test_use_idpp_true_seeds_an_idpp_band():
     pytest.importorskip("ase")
-    from gpr_optim.session import GPNEBSession
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     session = GPNEBSession.from_endpoints(
@@ -416,7 +416,7 @@ def test_use_idpp_true_seeds_an_idpp_band():
 
 def test_use_idpp_false_with_an_idpp_method_is_a_contradiction():
     pytest.importorskip("ase")
-    from gpr_optim.session import GPNEBSession
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     with pytest.raises(ValueError, match="use_idpp=False"):
@@ -433,8 +433,8 @@ def test_use_idpp_false_with_an_idpp_method_is_a_contradiction():
 
 def test_path_method_idpp_seeds_an_idpp_band_without_use_idpp():
     pytest.importorskip("ase")
-    from gpr_optim.neb import GPNEB
-    from gpr_optim.session import GPNEBSession
+    from gpridge.neb import GPNEB
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     session = GPNEBSession.from_endpoints(
@@ -463,8 +463,8 @@ def test_path_method_idpp_seeds_an_idpp_band_without_use_idpp():
 
 def test_linear_path_with_use_idpp_true_is_a_contradiction():
     pytest.importorskip("ase")
-    from gpr_optim.neb import GPNEB
-    from gpr_optim.session import GPNEBSession
+    from gpridge.neb import GPNEB
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     with pytest.raises(ValueError, match="use_idpp=True"):
@@ -492,7 +492,7 @@ def test_linear_path_with_use_idpp_true_is_a_contradiction():
 
 def test_omitted_path_method_follows_the_use_idpp_default():
     pytest.importorskip("ase")
-    from gpr_optim.session import GPNEBSession
+    from gpridge.session import GPNEBSession
 
     reactant, product = _crossing_endpoints()
     session = GPNEBSession.from_endpoints(
@@ -510,7 +510,7 @@ def test_omitted_path_method_follows_the_use_idpp_default():
 
 def test_gpneb_interpolate_follows_use_idpp():
     pytest.importorskip("ase")
-    from gpr_optim.neb import GPNEB
+    from gpridge.neb import GPNEB
 
     reactant, product = _crossing_endpoints()
     images = [reactant] + [reactant.copy() for _ in range(3)] + [product]
@@ -601,7 +601,7 @@ def test_neb_path_image_in_range_still_works():
 _BAND_SCRIPT = """
 import sys
 sys.path.insert(0, {tests!r})
-import gpr_optim._core as core
+import gpridge._core as core
 import test_runtime_bindings as t
 result = core.gp_neb(t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config())
 n = len(result.image_energies())
@@ -683,7 +683,7 @@ def test_the_canonical_dimer_actdist_fro_is_not_truncated():
 
 
 def test_default_parameters_accept_convergence_force_norm():
-    params = gpr_optim.default_parameters()
+    params = gpridge.default_parameters()
     params["convergence_force_norm"] = 1
     _validate_parameters(params)
 
@@ -708,8 +708,8 @@ def test_the_functional_dimer_honours_convergence_force_norm():
 )
 def test_gp_dimer_resolves_the_force_norm(norm, expected):
     pytest.importorskip("ase")
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     dimer = GPDimer(
         _double_well_atoms(),
@@ -723,8 +723,8 @@ def test_gp_dimer_resolves_the_force_norm(norm, expected):
 
 def test_gp_dimer_refuses_an_unknown_force_norm():
     pytest.importorskip("ase")
-    from gpr_optim import GaussianProcess
-    from gpr_optim.dimer import GPDimer
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
 
     with pytest.raises(ValueError, match="convergence_force_norm"):
         GPDimer(
@@ -755,7 +755,7 @@ def test_the_force_fn_slot_is_named_for_what_it_holds():
     header = (ROOT / "gpr/potentials/PotentialWrapper.h").read_text()
     assert "energy_noise_rms" in header
     assert "variance" not in header.split("ForceFn", 1)[1][:600]
-    c_header = (ROOT / "gpr/capi/gpr_optim_c.h").read_text()
+    c_header = (ROOT / "gpr/capi/gpridge_c.h").read_text()
     fn_typedef = c_header.split("gpr_force_fn", 1)[1][:700]
     assert "energy_noise_rms" in fn_typedef
     assert "variance" not in fn_typedef

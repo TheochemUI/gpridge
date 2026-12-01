@@ -2,7 +2,7 @@
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 This tutorial runs one dimer search through the function-style interface,
-=gpr_optim.run_dimer=, instead of the =GPDimer= class. The function takes the
+=gpridge.run_dimer=, instead of the =GPDimer= class. The function takes the
 inputs of the C++ =AtomicDimer= directly (a parameter dictionary, two
 =Observation= objects, an orientation, an =AtomsConfiguration= and a
 potential callback) and returns the bound =AtomicDimer=, whose getters give
@@ -16,7 +16,7 @@ here because every page runs on its own.
 
 * What you need
 
-- The Python bindings of =gpr_optim= and ASE 3.23 or newer. See
+- The Python bindings of =gpridge= and ASE 3.23 or newer. See
   [[file:../getting-started/installation.org][Installation]].
 - No input files.
 
@@ -27,7 +27,7 @@ import numpy as np
 from ase import Atoms
 from ase.calculators.calculator import Calculator, all_changes
 
-import gpr_optim
+import gpridge
 
 
 class DoubleWell(Calculator):
@@ -54,7 +54,7 @@ class DoubleWell(Calculator):
 atoms = Atoms("H2", positions=[[0.0, 0.0, 0.0], [1.35, 0.0, 0.0]],
               cell=[10.0, 10.0, 10.0], pbc=False)
 atoms.calc = DoubleWell()
-pot_fn = gpr_optim.ase_potential(atoms)
+pot_fn = gpridge.ase_potential(atoms)
 start_energy = atoms.get_potential_energy()
 #+end_src
 
@@ -69,7 +69,7 @@ evaluated, which is not necessarily the saddle.
 * Step 2: parameters
 
 #+begin_src python
-params = gpr_optim.default_parameters()
+params = gpridge.default_parameters()
 params["T_dimer"] = 0.05
 params["sigma2"] = 1e-7
 params["jitter_sigma2"] = 0.0
@@ -98,18 +98,18 @@ The dimer needs the energy and gradient at the start point, an empty set of
 earlier observations, an orientation and a description of the atoms.
 
 #+begin_src python
-init_middle = gpr_optim.Observation()
+init_middle = gpridge.Observation()
 init_middle.R = atoms.get_positions().reshape(1, -1)
 init_middle.E = np.array([[atoms.get_potential_energy()]])
 init_middle.G = -atoms.get_forces().reshape(1, -1)
 
-init_obs = gpr_optim.Observation()
+init_obs = gpridge.Observation()
 init_obs.clear()
 
 orient = np.array([[-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 orient /= np.linalg.norm(orient)
 
-atoms_config = gpr_optim.make_atoms_configuration(atoms)
+atoms_config = gpridge.make_atoms_configuration(atoms)
 
 assert init_middle.R.shape == init_middle.G.shape == orient.shape == (1, 6)
 assert init_middle.E.shape == (1, 1)
@@ -126,7 +126,7 @@ the direction of negative curvature at the barrier top.
 * Step 4: run the search
 
 #+begin_src python
-dimer = gpr_optim.run_dimer(params, init_obs, init_middle, orient,
+dimer = gpridge.run_dimer(params, init_obs, init_middle, orient,
                             atoms_config, pot_fn)
 
 midpoint = np.asarray(dimer.get_final_coord_of_mid_point()).reshape(2, 3)

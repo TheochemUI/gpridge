@@ -23,8 +23,8 @@ Remember that `spackbot` can help with your PR in multiple ways:
 ### Summary
 
 Add `gpridge`, a Meson package for GP-accelerated nudged-elastic-band and
-dimer searches (C++ library `libgpr_optim`, Fortran 2018 module `gpr_optim`,
-Python module `gpr_optim`, and drivers `gprd` and `gprn`). The software
+dimer searches (C++ library `libgpridge`, Fortran 2018 module `gpridge`,
+Python module `gpridge`, and drivers `gprd` and `gprn`). The software
 paper is arXiv:2611.20591 (https://arxiv.org/abs/2611.20591). Documentation:
 https://gpridge.rgoswami.me/
 
@@ -44,7 +44,7 @@ Maintainer: `HaoZeke`. License: `MIT`.
 | `hdf5` | on | `use_hdf5` (`hdf5@1.12: ~mpi+shared` for `H5Fis_accessible`) |
 | `drivers` | on | `with_drivers` (`gprd` and `gprn`) |
 | `python` | off | `with_python` (`python@3.11:`, `py-nanobind@2.10:`, `py-numpy@2:`, `extends("python")`) |
-| `fortran` | on | Compiles and installs `libgpridge_fortran.a` and `gpr_optim.mod` |
+| `fortran` | on | Compiles and installs `libgpridge_fortran.a` and `gpridge.mod` |
 | `rgmin` | required (`~rgmin` conflicts) | `use_rgmin=enabled` (`rust@1.88:`, `llvm+clang` for bindgen) |
 | `anneal` | on when `+rgmin` | `use_anneal` (`cbindgen@0.29:` from Spack) |
 | `readcon` | on | `use_readcon` |
@@ -70,9 +70,9 @@ Maintainer: `HaoZeke`. License: `MIT`.
 Stand-alone install tests (`spack test run gpridge`):
 - `test_capi_smoke`: compiles and runs `packaging/conda/smoke.c` via `pkg-config`
 - `test_capi_consumer`: compiles and runs `examples/capi_neb_muller_brown.c` (C99 strict flags)
-- `test_cmake_consumer`: configures, builds, and runs `packaging/native/cmake` via `find_package(gpr_optim)`
-- `test_fortran_consumer`: compiles and runs `examples/fortran_neb_muller_brown.f90` against `gpr_optim.mod` and `libgpridge_fortran.a`
-- `test_python_smoke`: verifies `gpr_optim.check_abi()` and `python3 -m gpr_optim.wheel_smoke` when `+python`
+- `test_cmake_consumer`: configures, builds, and runs `packaging/native/cmake` via `find_package(gpridge)`
+- `test_fortran_consumer`: compiles and runs `examples/fortran_neb_muller_brown.f90` against `gpridge.mod` and `libgpridge_fortran.a`
+- `test_python_smoke`: verifies `gpridge.check_abi()` and `python3 -m gpridge.wheel_smoke` when `+python`
 - `test_driver_help`: checks `gprd --help` and `gprn --help`
 - `test_lj_pentamer`: runs `gprn` on the built-in Lennard-Jones pentamer band
 

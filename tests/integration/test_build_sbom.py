@@ -259,14 +259,14 @@ def test_develop_sources_and_abi_are_preserved() -> None:
         "gpr/linalg/KokkosMolecularPosterior.cu",
     ):
         assert source in build
-    header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text(encoding="utf-8")
+    header = (ROOT / "gpr" / "capi" / "gpridge_c.h").read_text(encoding="utf-8")
     minor = re.search(r"GPR_C_ABI_MINOR\s+(\d+)", header)
     assert minor is not None
     # The number is derived from the C header into the meson variable. The
     # pkg-config and CMake commands pass that variable, so a literal
     # c_abi_minor=N would drift from it.
     assert (
-        "c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h'"
+        "c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h'"
         in build
     )
     assert "elif line.startswith('#define GPR_C_ABI_MINOR ')" in build
@@ -279,11 +279,11 @@ def test_develop_sources_and_abi_are_preserved() -> None:
 
 def test_python_modules_and_sboms_are_installed() -> None:
     python_meson = (ROOT / "python" / "meson.build").read_text(encoding="utf-8")
-    assert "'gpr_optim/build_info.py'" in python_meson
+    assert "'gpridge/build_info.py'" in python_meson
     assert "component_registry.py" not in python_meson
     assert "'python-package-sbom'" in python_meson
     assert (
-        "python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'" in python_meson
+        "python_sbom_dir = py.get_install_dir() / 'gpridge' / 'sbom'" in python_meson
     )
     assert "install_python_sbom.py" not in python_meson
 
@@ -418,10 +418,10 @@ for extra in (sysconfig.get_path("purelib"), sysconfig.get_path("platlib")):
         sys.path.append(extra)
 sys.path.insert(0, str(site_dir))
 
-import gpr_optim
-from gpr_optim import _core, build_info
+import gpridge
+from gpridge import _core, build_info
 
-assert Path(gpr_optim.__file__).resolve().is_relative_to(site_dir), gpr_optim.__file__
+assert Path(gpridge.__file__).resolve().is_relative_to(site_dir), gpridge.__file__
 assert Path(_core.__file__).resolve().is_relative_to(site_dir), _core.__file__
 assert Path(build_info.__file__).resolve().is_relative_to(site_dir), build_info.__file__
 
@@ -586,7 +586,7 @@ def _generate(
             "--meson-info",
             str(meson_info),
             "--name",
-            "gpr_optim",
+            "gpridge",
             "--version",
             project_version(),
             "--license",
@@ -919,10 +919,10 @@ def _write_minimal_documents(directory: Path) -> str:
 
 def _load_build_info():
     sys.path.insert(0, str(ROOT / "python"))
-    sys.modules.pop("gpr_optim", None)
-    sys.modules.pop("gpr_optim.build_info", None)
-    sys.modules.pop("gpr_optim.component_registry", None)
-    return importlib.import_module("gpr_optim.build_info")
+    sys.modules.pop("gpridge", None)
+    sys.modules.pop("gpridge.build_info", None)
+    sys.modules.pop("gpridge.component_registry", None)
+    return importlib.import_module("gpridge.build_info")
 
 
 def test_build_info_rejects_a_mismatched_embedded_digest(
@@ -1007,13 +1007,13 @@ def test_build_inventory_is_not_replaced_by_the_runtime_registry(
     runtime = {
         "canonical_json": "{}",
         "sha256": "0" * 64,
-        "components": [{"name": "gpr_optim", "version": "0", "role": "core"}],
+        "components": [{"name": "gpridge", "version": "0", "role": "core"}],
     }
-    fake = types.ModuleType("gpr_optim.provenance")
+    fake = types.ModuleType("gpridge.provenance")
     fake.component_registry = lambda: runtime
     try:
         module = _load_build_info()
-        monkeypatch.setitem(sys.modules, "gpr_optim.provenance", fake)
+        monkeypatch.setitem(sys.modules, "gpridge.provenance", fake)
         monkeypatch.delenv("GPRIDGE_SBOM_DIR", raising=False)
         monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [tmp_path])
         monkeypatch.setattr(
@@ -1263,10 +1263,10 @@ def test_relationships_follow_the_resolved_link_edges(tmp_path: Path) -> None:
     )
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     assert _spdx2_edges(spdx) == {
-        ("DOCUMENT", "DESCRIBES", "gpr_optim"),
-        ("gpr_optim", "DEPENDS_ON", "gmp"),
-        ("gpr_optim", "DEPENDS_ON", "hdf5"),
-        ("gpr_optim", "DEPENDS_ON", "mpfr"),
+        ("DOCUMENT", "DESCRIBES", "gpridge"),
+        ("gpridge", "DEPENDS_ON", "gmp"),
+        ("gpridge", "DEPENDS_ON", "hdf5"),
+        ("gpridge", "DEPENDS_ON", "mpfr"),
         ("gmp", "CONTAINS", "libgmp.so"),
         ("hdf5", "CONTAINS", "libhdf5.so"),
         ("hdf5", "DEPENDS_ON", "libsz.so"),
@@ -1330,7 +1330,7 @@ def test_spdx_packages_state_files_analyzed_and_a_verification_code(
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
     packages = {item["name"]: item for item in spdx["packages"]}
     assert {name: item["filesAnalyzed"] for name, item in packages.items()} == {
-        "gpr_optim": False,
+        "gpridge": False,
         "mpfr": True,
         "eigen": False,
     }
@@ -1341,7 +1341,7 @@ def test_spdx_packages_state_files_analyzed_and_a_verification_code(
         "packageVerificationCodeValue": expected
     }
     assert "packageVerificationCode" not in packages["eigen"]
-    assert "packageVerificationCode" not in packages["gpr_optim"]
+    assert "packageVerificationCode" not in packages["gpridge"]
     for item in spdx["files"]:
         blob = blobs[Path(item["fileName"]).name]
         assert {
@@ -1572,7 +1572,7 @@ def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
     assert edges["anneal-core"]["packages"] == ["rgsaddle"]
     assert edges["nanobind"]["packages"] == ["robin-map"]
     document = module.spdx2_document(
-        "gpr_optim",
+        "gpridge",
         "1",
         "MIT",
         components,
@@ -1584,9 +1584,9 @@ def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
         provenance="",
     )
     assert _spdx2_edges(document) == {
-        ("DOCUMENT", "DESCRIBES", "gpr_optim"),
-        ("gpr_optim", "DEPENDS_ON", "anneal-core"),
-        ("gpr_optim", "DEPENDS_ON", "nanobind"),
+        ("DOCUMENT", "DESCRIBES", "gpridge"),
+        ("gpridge", "DEPENDS_ON", "anneal-core"),
+        ("gpridge", "DEPENDS_ON", "nanobind"),
         ("anneal-core", "CONTAINS", "libanneal.a"),
         ("anneal-core", "DEPENDS_ON", "rgsaddle"),
         ("nanobind", "DEPENDS_ON", "robin-map"),
@@ -1686,7 +1686,7 @@ def test_generation_stops_on_an_invalid_license(tmp_path: Path) -> None:
         "--meson-info",
         str(info),
         "--name",
-        "gpr_optim",
+        "gpridge",
         "--version",
         "1",
         *(
@@ -2133,7 +2133,7 @@ def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
     statement = module.source_tree_statement(digest, scope)
     assert digest in statement and "not the checksum" in statement
     spdx = json.loads((output / "gpridge.spdx.json").read_text())
-    (package,) = [item for item in spdx["packages"] if item["name"] == "gpr_optim"]
+    (package,) = [item for item in spdx["packages"] if item["name"] == "gpridge"]
     assert "checksums" not in package
     annotation, provenance = package["annotations"]
     assert annotation["annotationType"] == "OTHER"
@@ -2144,7 +2144,7 @@ def test_source_tree_digest_is_an_annotation_not_a_package_checksum(
     (root3,) = [
         item
         for item in graph
-        if item.get("type") == "software_Package" and item["name"] == "gpr_optim"
+        if item.get("type") == "software_Package" and item["name"] == "gpridge"
     ]
     assert "verifiedUsing" not in root3
     (note,) = [
@@ -2732,7 +2732,7 @@ def test_prefix_share_directory_is_searched(tmp_path: Path) -> None:
             / "lib"
             / "python3"
             / "dist-packages"
-            / "gpr_optim"
+            / "gpridge"
             / "build_info.py"
         )
         directories = module.sbom_directories(origin)
@@ -2808,29 +2808,29 @@ def test_importing_build_info_returns_the_module() -> None:
 
     sys.path.insert(0, str(ROOT / "python"))
     try:
-        sys.modules.pop("gpr_optim", None)
-        sys.modules.pop("gpr_optim.build_info", None)
-        import gpr_optim
-        import gpr_optim.build_info
+        sys.modules.pop("gpridge", None)
+        sys.modules.pop("gpridge.build_info", None)
+        import gpridge
+        import gpridge.build_info
 
-        assert isinstance(gpr_optim.build_info, types.ModuleType)
-        assert callable(gpr_optim.build_info.read_build_info)
+        assert isinstance(gpridge.build_info, types.ModuleType)
+        assert callable(gpridge.build_info.read_build_info)
     finally:
         sys.path.pop(0)
 
 
 def test_extension_exports_build_info_from_the_digest_header() -> None:
-    text = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text(encoding="utf-8")
+    text = (ROOT / "python" / "gpridge" / "_core.cpp").read_text(encoding="utf-8")
     assert '#include "gpr_sbom_digest.h"' in text
     assert '"build_info"' in text
     assert "GPR_SBOM_SHA256" in text
     assert "GPR_SOURCE_DATE_EPOCH" in text
-    stub = (ROOT / "python" / "gpr_optim" / "_core.pyi").read_text(encoding="utf-8")
+    stub = (ROOT / "python" / "gpridge" / "_core.pyi").read_text(encoding="utf-8")
     assert "def build_info(" in stub
 
 
 def test_c_library_marker_embeds_digest_and_epoch() -> None:
-    text = (ROOT / "gpr" / "capi" / "gpr_optim_c.cpp").read_text(encoding="utf-8")
+    text = (ROOT / "gpr" / "capi" / "gpridge_c.cpp").read_text(encoding="utf-8")
     marker = text[text.index("static const char gpr_sbom_marker[]") :]
     marker = marker[: marker.index("static const char* volatile")]
     assert "GPR_SBOM_SHA256=" in marker
@@ -2988,7 +2988,7 @@ def test_source_distribution_lists_the_build_components(
     build = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     for copy in (
         dist / "share" / "gpridge" / "sbom" / "gpridge.cdx.json",
-        dist / "python" / "gpr_optim" / "sbom" / "gpridge.cdx.json",
+        dist / "python" / "gpridge" / "sbom" / "gpridge.cdx.json",
     ):
         source_document = json.loads(copy.read_text())
         assert _component_inventory(source_document) == _component_inventory(build)
@@ -3745,7 +3745,7 @@ def test_spdx3_carries_the_licenses_of_cyclonedx_and_spdx2(tmp_path: Path) -> No
     assert cyclonedx == spdx2 == spdx3
     assert spdx3["openblas"] == "BSD-3-Clause"
     assert spdx3["mystery"] is None
-    assert spdx3["gpr_optim"] == "MIT"
+    assert spdx3["gpridge"] == "MIT"
 
 
 def test_curated_licenses_are_concluded_and_metadata_licenses_declared(
@@ -3776,7 +3776,7 @@ def test_curated_licenses_are_concluded_and_metadata_licenses_declared(
         for item in spdx["packages"]
     }
     assert fields == {
-        "gpr_optim": ("MIT", "NOASSERTION"),
+        "gpridge": ("MIT", "NOASSERTION"),
         "openblas": ("NOASSERTION", "BSD-3-Clause"),
         "stated": ("Zlib", "NOASSERTION"),
         "mystery": ("NOASSERTION", "NOASSERTION"),
@@ -3794,7 +3794,7 @@ def test_curated_licenses_are_concluded_and_metadata_licenses_declared(
         if item.get("relationshipType") in {"hasDeclaredLicense", "hasConcludedLicense"}
     )
     assert links == [
-        ("gpr_optim", "hasDeclaredLicense", "MIT"),
+        ("gpridge", "hasDeclaredLicense", "MIT"),
         ("openblas", "hasConcludedLicense", "BSD-3-Clause"),
         ("stated", "hasDeclaredLicense", "Zlib"),
     ]
@@ -3927,7 +3927,7 @@ def test_depfile_uses_the_compiler_openmp_runtime(tmp_path: Path) -> None:
 
 
 def test_build_info_stub_body_is_an_ellipsis() -> None:
-    tree = ast.parse((ROOT / "python" / "gpr_optim" / "_core.pyi").read_text())
+    tree = ast.parse((ROOT / "python" / "gpridge" / "_core.pyi").read_text())
     functions = [
         node
         for node in tree.body
@@ -4087,7 +4087,7 @@ def test_newsfragment_describes_the_sbom_outputs() -> None:
     matching = [text for text in fragments if "-Dsbom" in text]
     assert matching
     text = "\n".join(matching)
-    for required in ("read_build_info", "share/gpridge/sbom", "gpr_optim/sbom"):
+    for required in ("read_build_info", "share/gpridge/sbom", "gpridge/sbom"):
         assert required in text
 
 

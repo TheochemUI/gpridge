@@ -2,13 +2,13 @@
 \alias{capi_parity}
 \title{Additional C API ABI 1.26 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.26) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.26) of libgpridge, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
 }
 \value{
-See individual C API functions in \code{gpr_optim_c.h}.
+See individual C API functions in \code{gpridge_c.h}.
 \code{model_fit_iterations} and the \code{optimizer_iterations} field of the
 marginal-likelihood report count the SCG steps plus the L-BFGS fallback steps
 that finish a stalled SCG fit.

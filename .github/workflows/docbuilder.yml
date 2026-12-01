@@ -67,7 +67,7 @@ jobs:
       - name: Install cbindgen for the anneal subproject
         run: pixi run --locked -e python install-cbindgen
 
-      - name: Build gprn, gprd and libgpr_optim
+      - name: Build gprn, gprd and libgpridge
         run: |
           pixi run -e python meson setup builddir -Dwith_tests=true \
                                -Duse_readcon=true \

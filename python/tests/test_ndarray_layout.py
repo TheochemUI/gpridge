@@ -6,7 +6,7 @@
 
 import numpy as np
 
-import gpr_optim
+import gpridge
 
 
 def _transposed(logical):
@@ -35,7 +35,7 @@ def test_force_reads_strided_positions_numbers_and_box():
         forces[:] = -np.asarray(pos)
         return 1.25
 
-    energy, forces = gpr_optim.PotentialWrapper(potential).force(
+    energy, forces = gpridge.PotentialWrapper(potential).force(
         positions, numbers, box
     )
     assert energy == 1.25
@@ -54,7 +54,7 @@ def test_from_rgpot_reads_strided_forces():
     def transposed(pos, atomic_numbers, cell):
         return 3.5, _transposed(logical)
 
-    energy, forces = gpr_optim.PotentialWrapper.from_rgpot(transposed).force(
+    energy, forces = gpridge.PotentialWrapper.from_rgpot(transposed).force(
         positions, numbers, box
     )
     assert energy == 3.5
@@ -67,7 +67,7 @@ def test_from_rgpot_reads_strided_forces():
     def reversed_style(pos, atomic_numbers, cell):
         return 3.5, reversed_rows
 
-    energy, forces = gpr_optim.PotentialWrapper.from_rgpot(reversed_style).force(
+    energy, forces = gpridge.PotentialWrapper.from_rgpot(reversed_style).force(
         positions, numbers, box
     )
     assert energy == 3.5

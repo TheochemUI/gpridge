@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from gpr_optim.instanton import fdstep
+from gpridge.instanton import fdstep
 
 
 def _sextic(a):
@@ -128,7 +128,7 @@ def test_optimal_step_balances_the_bound():
 
 
 def test_true_potential_five_point_hessian():
-    from gpr_optim.instanton.solve import TruePotential
+    from gpridge.instanton.solve import TruePotential
 
     a = np.array([0.5, 1.5, 2.0])
     raw, hess = _sextic(a)
@@ -141,7 +141,7 @@ def test_true_potential_five_point_hessian():
 
 
 def test_true_potential_default_stays_three_point():
-    from gpr_optim.instanton.solve import TruePotential
+    from gpridge.instanton.solve import TruePotential
 
     raw = _quartic()
     pot = TruePotential(raw, step=1e-3)

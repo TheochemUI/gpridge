@@ -1,4 +1,4 @@
-# In-tree pixi overlay for building GPRidge (library gpr_optim) on top of EESSI.
+# In-tree pixi overlay for building GPRidge (library gpridge) on top of EESSI.
 #
 # This manifest is a SUBDIRECTORY overlay, not a replacement for the
 # top-level pixi.toml. The top-level file is a conda-forge environment
@@ -35,9 +35,9 @@
 #   GPR_PREFIX           default $PIXI_PROJECT_ROOT/install
 
 [workspace]
-name = "gpr_optim-eessi"
+name = "gpridge-eessi"
 version = "0.2.0"
-description = "EESSI-backed in-tree pixi overlay for gpr_optim. EESSI supplies the HPC toolchain; this pixi carries only what EESSI does not ship yet."
+description = "EESSI-backed in-tree pixi overlay for gpridge. EESSI supplies the HPC toolchain; this pixi carries only what EESSI does not ship yet."
 authors = ["Rohit Goswami <rog32@hi.is>"]
 channels = ["conda-forge"]
 platforms = ["linux-64"]

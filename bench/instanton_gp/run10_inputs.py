@@ -50,15 +50,15 @@ import numpy as np  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [
     os.path.join(HERE, "..", "..", "python"),
-    os.path.join(HERE, "..", "..", "python", "gpr_optim", "instanton", "spectral"),
+    os.path.join(HERE, "..", "..", "python", "gpridge", "instanton", "spectral"),
     HERE,
 ]
 
 import arrays  # noqa: E402
 import provenance  # noqa: E402
-from gpr_optim.instanton import fdstep  # noqa: E402
-from gpr_optim.instanton.gfn2 import GFN2Pool  # noqa: E402
-from gpr_optim.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
+from gpridge.instanton import fdstep  # noqa: E402
+from gpridge.instanton.gfn2 import GFN2Pool  # noqa: E402
+from gpridge.instanton.spectral.spectral import _eckart_basis, cosine_path, ts_terms  # noqa: E402
 
 DATA = os.path.join(HERE, "data")
 OUT = os.path.join(HERE, "runs", "run10", "logs")

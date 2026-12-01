@@ -1,5 +1,5 @@
 // One-thread train on the base commit. No panel API.
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 
 extern "C" void openblas_set_num_threads(int);
 extern "C" int openblas_get_num_threads();

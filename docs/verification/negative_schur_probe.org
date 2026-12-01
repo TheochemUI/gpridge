@@ -54,7 +54,7 @@ conditions. The model's inertia does not establish the oracle's inertia.
 
 - =scripts/derive_negative_schur.py= checks the symbolic block congruence,
   its invertibility, the probe-order counterexample and the coupling term.
-- =proofs/lean/GprOptim/NegativeSchur.lean= proves the quadratic-form
+- =proofs/lean/GPRidge/NegativeSchur.lean= proves the quadratic-form
   identity, its lift and negativity on the resulting two-dimensional span.
 - =scripts/verify_negative_schur.sollya= checks scalar elimination and lift
   rounding at curvature scales 2^-500, 1 and 2^500. It does not simulate QR

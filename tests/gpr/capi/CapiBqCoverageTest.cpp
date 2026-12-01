@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "gpr/bo/BayesianQuadrature.h"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 
 namespace {
 

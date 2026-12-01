@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Standalone NumPy/SciPy reference derivation of the GP golden values.
 
-Computes from first principles (without loading libgpr_engine.so, libgpr_optim.so,
+Computes from first principles (without loading libgpr_engine.so, libgpridge.so,
 or any C++/Rust code) the mathematical quantities asserted in:
   1. tests/gpr/potentials/GprEngineLoaderContractTest.cpp and
      crates/spectral-instanton/src/gpridge_directional.rs
      (2D cubic-perturbed saddle residual GP with outlier at (0, 0.6),
       posterior Hessian entry H_yy at query (0, 0.35)).
-  2. rust/gpr_optim-sys/tests/smoke.rs and
+  2. rust/gpridge-sys/tests/smoke.rs and
      crates/spectral-instanton/src/gpridge_directional.rs
      (1D cubic-perturbed saddle residual GP with outlier at x = 0.4,
       posterior Hessian H_xx at query x = 0.2).

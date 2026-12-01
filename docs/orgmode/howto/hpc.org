@@ -44,7 +44,7 @@ The routes to a binary are:
 - [[file:spack.org][Spack installation]] with the =+mpi= variant ([[file:../getting-started/installation.org][Installation]]).
 - Kokkos with CUDA or HIP for local dense GP operations:
   [[file:kokkos.org][Build the Kokkos backend for CPU, CUDA or HIP]].
-- Downstream packages of =libgpr_optim=: [[file:native_packages.org][Native packages and downstream bindings]].
+- Downstream packages of =libgpridge=: [[file:native_packages.org][Native packages and downstream bindings]].
 
 Two rules apply to every route.
 

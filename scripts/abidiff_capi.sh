@@ -1,7 +1,7 @@
 #!/bin/sh
-# Compare two builds of libgpr_optim with abidiff.
+# Compare two builds of libgpridge with abidiff.
 # Usage: abidiff_capi.sh OLD.so NEW.so
-# An addition belongs in abi/gpr_optim_c.symbols with a minor bump. A
+# An addition belongs in abi/gpridge_c.symbols with a minor bump. A
 # removal or a changed signature of an existing symbol is a major bump.
 set -e
 if [ "$#" -ne 2 ]; then

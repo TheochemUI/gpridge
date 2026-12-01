@@ -2,17 +2,17 @@
 
 import numpy as np
 
-import gpr_optim
+import gpridge
 
 
 def _fixed():
-    config = gpr_optim.BQConfig()
+    config = gpridge.BQConfig()
     config.dimension = 1
-    config.kernel = gpr_optim.BQKernel.SE
-    config.hyper_mode = gpr_optim.BQHyperMode.Fixed
+    config.kernel = gpridge.BQKernel.SE
+    config.hyper_mode = gpridge.BQHyperMode.Fixed
     config.magn_sigma2 = 1.0
     config.lengthscale = 0.4
-    model = gpr_optim.BayesianQuadrature(config)
+    model = gpridge.BayesianQuadrature(config)
     x = np.array([[0.2], [0.5], [0.8]])
     y = np.full(3, 3.0)
     noise = np.full(3, 1e-8)
@@ -27,12 +27,12 @@ def test_uniform_box_is_the_lebesgue_integral_over_its_volume():
     empty = np.zeros(0)
     covariance = np.zeros((0, 0))
     mean, variance, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.LebesgueBox, lower, upper, empty, covariance
+        gpridge.BQMeasure.LebesgueBox, lower, upper, empty, covariance
     )
     assert abs(mass - 1.0) < 1e-15
     assert abs(mean - 3.0) < 1e-8
     uniform_mean, uniform_variance, uniform_mass = model.integrate_measure(
-        gpr_optim.BQMeasure.UniformBox, lower, upper, empty, covariance
+        gpridge.BQMeasure.UniformBox, lower, upper, empty, covariance
     )
     assert abs(uniform_mass - 1.0) < 1e-15
     assert abs(uniform_mean - mean / mass) < 1e-12
@@ -42,7 +42,7 @@ def test_uniform_box_is_the_lebesgue_integral_over_its_volume():
 def test_uncertainty_keeps_loo_below_one_for_a_constant():
     model = _fixed()
     report = model.integrate_uncertainty(
-        gpr_optim.BQMeasure.LebesgueBox,
+        gpridge.BQMeasure.LebesgueBox,
         np.array([0.0]),
         np.array([1.0]),
         np.zeros(0),
@@ -66,7 +66,7 @@ def test_uncertainty_keeps_loo_below_one_for_a_constant():
 def test_gaussian_expectation_of_a_constant_is_the_constant():
     model = _fixed()
     mean, _variance, mass = model.integrate_measure(
-        gpr_optim.BQMeasure.Gaussian,
+        gpridge.BQMeasure.Gaussian,
         np.zeros(0),
         np.zeros(0),
         np.array([0.5]),
@@ -103,13 +103,13 @@ def test_optional_candidate_noise_and_complete_loo_report():
 
 
 def test_default_append_preserves_ard_hyperparameters_exactly():
-    config = gpr_optim.BQConfig()
+    config = gpridge.BQConfig()
     config.dimension = 2
     config.ard = True
-    config.kernel = gpr_optim.BQKernel.SE
-    config.hyper_mode = gpr_optim.BQHyperMode.MAP
+    config.kernel = gpridge.BQKernel.SE
+    config.hyper_mode = gpridge.BQHyperMode.MAP
     config.extra_sigma2 = 2e-5
-    model = gpr_optim.BayesianQuadrature(config)
+    model = gpridge.BayesianQuadrature(config)
     x = np.array(
         [[0.05, 0.1], [0.2, 0.8], [0.35, 0.3], [0.55, 0.95], [0.75, 0.45], [0.95, 0.7]]
     )
@@ -136,7 +136,7 @@ def test_default_append_preserves_ard_hyperparameters_exactly():
 
 
 def test_runtime_integral_and_sample_shape_match_the_c_reference():
-    model = gpr_optim.BayesianQuadrature()
+    model = gpridge.BayesianQuadrature()
     x = np.array([[0.0], [0.2], [0.5], [0.75], [1.0]])
     y = x[:, 0] ** 2
     noise = np.array([1e-6, 2e-6, 4e-6, 8e-6, 16e-6])

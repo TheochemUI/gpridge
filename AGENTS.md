@@ -1,6 +1,6 @@
 # GPRidge agent guide
 
-Build, test and change `TheochemUI/gpridge` (`libgpr_optim` in C and C++, the `gpr_optim` Python package, and the `gprn` and `gprd` drivers). The longer reference is `docs/maintainer/development.md`. Open pull requests against `develop`. `main` holds released source.
+Build, test and change `TheochemUI/gpridge` (`libgpridge` in C and C++, the `gpridge` Python package, and the `gprn` and `gprd` drivers). The longer reference is `docs/maintainer/development.md`. Open pull requests against `develop`. `main` holds released source.
 
 Commands below are run from the repository root.
 
@@ -26,7 +26,7 @@ meson test -C builddir --list
 meson test -C builddir test_capi_abi_symbols --print-errorlogs
 ```
 
-`meson test -C builddir --suite NAME` selects one suite. The default suite is `gpr_optim`. `gpr_optim:docs` runs the documentation example lint and coverage checks.
+`meson test -C builddir --suite NAME` selects one suite. The default suite is `gpridge`. `gpridge:docs` runs the documentation example lint and coverage checks.
 
 ## Toolchain and the full feature build
 
@@ -34,7 +34,7 @@ pixi 0.81.0 or newer solves the manifest for linux-64 only. `pixi run -e NAME TA
 
 The full feature build used by the development quick reference is its own configure line. Meson keeps the last `-D` when an option is repeated, so the command is `CC=gcc CXX=g++ FC=gfortran pixi run meson setup builddir -Dwith_tests=true -Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release`. A configure that does not go through pixi needs HDF5 >= 1.12, or `-Duse_hdf5=false`. `-Dwith_python=true` builds the nanobind module in the meson tree. Every option, with its type and default, lives in `meson_options.txt` and in `docs/orgmode/reference/build_options.org`; keep the two in step.
 
-Suites besides the default `gpr_optim` are `gpr_optim:quantum`, `gpr_optim:gp`, `gpr_optim:docs` (documentation examples and their lint), `gpr_optim:install` (checks of an installed library), and `rgpot` and `ira` for the vendored subprojects. `meson test -C builddir --no-suite gpr_optim:docs` skips the documentation examples. Python is `pixi run -e python build` and then `pixi run -e python test`, which runs pytest on `python/tests/` and `tests/integration/`. The `test-coverage` task fails below 100 percent line coverage of `python/gpr_optim`. `python3 scripts/run_doc_examples.py --lint` lints the examples, and `bash scripts/ci_docs_tests.sh` runs them against a build tree and an installed prefix. `pixi run -e docs lychee-check` checks links. `pixi run -e docs check-docs-reference` fails on a stale generated reference page, an undocumented C function, or an unmarked code block.
+Suites besides the default `gpridge` are `gpridge:quantum`, `gpridge:gp`, `gpridge:docs` (documentation examples and their lint), `gpridge:install` (checks of an installed library), and `rgpot` and `ira` for the vendored subprojects. `meson test -C builddir --no-suite gpridge:docs` skips the documentation examples. Python is `pixi run -e python build` and then `pixi run -e python test`, which runs pytest on `python/tests/` and `tests/integration/`. The `test-coverage` task fails below 100 percent line coverage of `python/gpridge`. `python3 scripts/run_doc_examples.py --lint` lints the examples, and `bash scripts/ci_docs_tests.sh` runs them against a build tree and an installed prefix. `pixi run -e docs lychee-check` checks links. `pixi run -e docs check-docs-reference` fails on a stale generated reference page, an undocumented C function, or an unmarked code block.
 
 ## Repository layout
 
@@ -43,10 +43,10 @@ Suites besides the default `gpr_optim` are `gpr_optim:quantum`, `gpr_optim:gp`, 
 | `gpr/` | C++ library (`ml/`, `neb/`, `dimer/`, `linalg/`, `covariance_functions/`, `potentials/`, `capi/`, `cli/`, `quantum/`, `prior/`, `optimization/`). |
 | `backend/`, `data_types/`, `structures/`, `managers/` | Shared data structures and I/O (`managers/io/` reads TOML, Cap'n Proto, `.con` and HDF5). |
 | `main_neb.cpp`, `main.cpp` | Drivers `gprn` (GP-NEB) and `gprd` (GP dimer). |
-| `python/gpr_optim/`, `python/tests/` | Nanobind package `gpr_optim` and its pytest suite. |
-| `fortran/`, `rust/gpr_optim-sys/`, `julia/GPRidge.jl/`, `r/gpridge/` | Bindings over the installed C library. |
+| `python/gpridge/`, `python/tests/` | Nanobind package `gpridge` and its pytest suite. |
+| `fortran/`, `rust/gpridge-sys/`, `julia/GPRidge.jl/`, `r/gpridge/` | Bindings over the installed C library. |
 | `schema/` | Cap'n Proto schemas and ordinal ledgers. |
-| `abi/` | Exported C symbol ledger `abi/gpr_optim_c.symbols`. |
+| `abi/` | Exported C symbol ledger `abi/gpridge_c.symbols`. |
 | `tests/` | C++ suites and `tests/integration/`. |
 | `benchmarks/`, `bench/`, `bench_data/` | Timing executables, determinism harnesses, reference structures. |
 | `docs/orgmode/`, `docs/source/`, `docs/newsfragments/` | Org sources, Sphinx configuration, towncrier fragments. |
@@ -57,15 +57,15 @@ Suites besides the default `gpr_optim` are `gpr_optim:quantum`, `gpr_optim:gp`, 
 
 ## Bindings
 
-Fortran, Rust, Julia, R and the Python `gpr_*` entry points call `libgpr_optim` through `gpr/capi/gpr_optim_c.h`. That header is C99 and C++ and is the versioned C ABI. The Python module also binds the unversioned C++ classes. `docs/orgmode/reference/cpp_api.org` states that those classes have no version contract and that no C++ ABI is versioned. Downstream packages are built against an installed prefix (`gpr_optim.pc` and the CMake package); they do not recompile the C++ library.
+Fortran, Rust, Julia, R and the Python `gpr_*` entry points call `libgpridge` through `gpr/capi/gpridge_c.h`. That header is C99 and C++ and is the versioned C ABI. The Python module also binds the unversioned C++ classes. `docs/orgmode/reference/cpp_api.org` states that those classes have no version contract and that no C++ ABI is versioned. Downstream packages are built against an installed prefix (`gpridge.pc` and the CMake package); they do not recompile the C++ library.
 
 | Language | Tree | Manifest |
 | --- | --- | --- |
-| C | `gpr/capi/gpr_optim_c.h`, `gpr/capi/gpr_optim_c.cpp` | the Meson `libgpr_optim` target |
+| C | `gpr/capi/gpridge_c.h`, `gpr/capi/gpridge_c.cpp` | the Meson `libgpridge` target |
 | C++ | headers under `gpr/` | the same library |
-| Fortran | `fortran/gpr_optim.f90` | `fpm.toml` (`source-dir = "fortran"`) |
-| Python | `python/gpr_optim/_core.cpp`, stub `python/gpr_optim/_core.pyi` | `pyproject.toml` (meson-python, nanobind) |
-| Rust | `rust/gpr_optim-sys/` | `rust/gpr_optim-sys/Cargo.toml` |
+| Fortran | `fortran/gpridge.f90` | `fpm.toml` (`source-dir = "fortran"`) |
+| Python | `python/gpridge/_core.cpp`, stub `python/gpridge/_core.pyi` | `pyproject.toml` (meson-python, nanobind) |
+| Rust | `rust/gpridge-sys/` | `rust/gpridge-sys/Cargo.toml` |
 | Julia | `julia/GPRidge.jl/` | `julia/GPRidge.jl/Project.toml` |
 | R | `r/gpridge/` | `r/gpridge/DESCRIPTION` |
 
@@ -73,11 +73,11 @@ Fortran, Rust, Julia, R and the Python `gpr_*` entry points call `libgpr_optim` 
 
 ## C API and ABI
 
-`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpr_optim_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. A minor bump counts additions: a function, a field at the end of a size-versioned struct, and a new enumerator appended to its enumeration. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
+`GPR_C_ABI_MAJOR` and `GPR_C_ABI_MINOR` live in `gpr/capi/gpridge_c.h`. The major changes when an existing declaration breaks a compiled caller: a struct layout, a signature, or a removed symbol. A minor bump counts additions: a function, a field at the end of a size-versioned struct, and a new enumerator appended to its enumeration. `GPR_ABI_CHECK()` calls `gpr_abi_check` and succeeds when the majors match and the caller's minor is at most the library's minor.
 
-`abi/gpr_optim_c.symbols` is the ledger. Its first entry is `abi MAJOR.MINOR`, and every following line is one exported `gpr_*` function. `scripts/check_c_abi.py` fails when the header, the ledger and the built `libgpr_optim` disagree. An addition bumps `GPR_C_ABI_MINOR` and appends a line. A removal or a changed signature bumps `GPR_C_ABI_MAJOR`. `scripts/check_c_api_reference.py` requires every ledger name to appear in `docs/orgmode/reference/bindings/c.org`. `scripts/abidiff_capi.sh` diffs two built libraries.
+`abi/gpridge_c.symbols` is the ledger. Its first entry is `abi MAJOR.MINOR`, and every following line is one exported `gpr_*` function. `scripts/check_c_abi.py` fails when the header, the ledger and the built `libgpridge` disagree. An addition bumps `GPR_C_ABI_MINOR` and appends a line. A removal or a changed signature bumps `GPR_C_ABI_MAJOR`. `scripts/check_c_api_reference.py` requires every ledger name to appear in `docs/orgmode/reference/bindings/c.org`. `scripts/abidiff_capi.sh` diffs two built libraries.
 
-Each other native stamp is checked on its own. `gpr/ml/RgminAbi.h` is a Meson configure check on every build (`-Duse_rgmin=disabled` is a configure error) and a compile-time `static_assert`, then `rgmin_abi_compatible` before the first rgmin call. `managers/io/ReadconAbi.h` and `managers/io/ReadconDbAbi.h` are compile-time `static_assert`s, then a one-time run-time check. `gpr/potentials/RgpotAbi.h` is a Meson configure check and a `static_assert` (configure warns when `rgpot.h` is absent), then a one-time run-time check before the first rgpot potential. `gpr/potentials/rgpot_engine_c_abi.h` has no configure check; the engine stamp is checked when the plugin loads. `gpr/neb/rgsaddle_c_abi.h` is a compile-time `#error` below the floor, then `rgsaddle_abi_stamp` when the library loads. `gpr/OptimAbi.h` has no configure check; the driver compares result sizes and the layout version against `libgpr_optim` at run time. `docs/orgmode/reference/native_library_abi.org` lists the mismatch messages.
+Each other native stamp is checked on its own. `gpr/ml/RgminAbi.h` is a Meson configure check on every build (`-Duse_rgmin=disabled` is a configure error) and a compile-time `static_assert`, then `rgmin_abi_compatible` before the first rgmin call. `managers/io/ReadconAbi.h` and `managers/io/ReadconDbAbi.h` are compile-time `static_assert`s, then a one-time run-time check. `gpr/potentials/RgpotAbi.h` is a Meson configure check and a `static_assert` (configure warns when `rgpot.h` is absent), then a one-time run-time check before the first rgpot potential. `gpr/potentials/rgpot_engine_c_abi.h` has no configure check; the engine stamp is checked when the plugin loads. `gpr/neb/rgsaddle_c_abi.h` is a compile-time `#error` below the floor, then `rgsaddle_abi_stamp` when the library loads. `gpr/OptimAbi.h` has no configure check; the driver compares result sizes and the layout version against `libgpridge` at run time. `docs/orgmode/reference/native_library_abi.org` lists the mismatch messages.
 
 Cap'n Proto field and enumerant ordinals in `schema/params.capnp` and `schema/gprd_params.capnp` are recorded in the matching `.ordinals` files and checked by `scripts/check_capnp_evolution.py`. Leave existing ordinals, types and lines in place. Append a new field at the next ordinal and record it in the same change. Unknown TOML keys are rejected in `managers/io/TomlConfigLoader.cpp`. New user-facing settings are CLI flags backed by the schema.
 
@@ -87,7 +87,7 @@ python3 scripts/check_capnp_evolution.py schema/params.capnp schema/params.capnp
 python3 scripts/check_capnp_evolution.py schema/gprd_params.capnp schema/gprd_params.capnp.ordinals
 ```
 
-`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Append each new function to `abi/gpr_optim_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` updates only the Fortran, R and Julia pins (`fortran/gpr_optim.f90`, `r/gpridge/R/gpridge.R`, `julia/GPRidge.jl/src/capi.jl`). The history row in `docs/orgmode/reference/bindings/c.org` and the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md` are hand edits. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
+`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Append each new function to `abi/gpridge_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` updates only the Fortran, R and Julia pins (`fortran/gpridge.f90`, `r/gpridge/R/gpridge.R`, `julia/GPRidge.jl/src/capi.jl`). The history row in `docs/orgmode/reference/bindings/c.org` and the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md` are hand edits. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
 
 ## Conventions
 

@@ -139,7 +139,7 @@ TEST(LapackSaddleCount, OpenBlasAndReferenceTakeTheSameSteps)
 {
     // The search library links one LAPACK. Opening it by soname yields that
     // dsyevr_. The distro file is the reference implementation.
-    void* linked_lib = dlopen("libgpr_optim.so", RTLD_NOW | RTLD_LOCAL);
+    void* linked_lib = dlopen("libgpridge.so", RTLD_NOW | RTLD_LOCAL);
     const dsyevr_t openblas =
         linked_lib == nullptr ? nullptr : symbolOf(linked_lib);
     void* reference_lib =

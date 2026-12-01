@@ -7,7 +7,7 @@
 gpr_version()
 }
 \value{
-The `libgpr_optim` version string.
+The `libgpridge` version string.
 }
 \description{
 Library version

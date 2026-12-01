@@ -15,9 +15,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import gpr_optim
-import gpr_optim._core as core
-from gpr_optim.errors import InvalidArgumentError
+import gpridge
+import gpridge._core as core
+from gpridge.errors import InvalidArgumentError
 
 N_ATOMS = 3
 N_INTERIOR = 5
@@ -68,7 +68,7 @@ def _standard_config(**fields):
 
 def _initial_band():
     """Initial path of a C API search; its initializer reads the request."""
-    pot = gpr_optim.from_rgpot(_lj_force)
+    pot = gpridge.from_rgpot(_lj_force)
     config = _standard_config(max_outer_iter=0, use_idpp=True, n_atoms=N_ATOMS)
     result = core.neb_search_potential(
         pot, Z, BOX, REACTANT, PRODUCT, N_INTERIOR, config
@@ -136,7 +136,7 @@ def test_python_neb_clears_the_sidpp_request(python_search):
 
 def _invalid_neb_search_potential():
     core.neb_search_potential(
-        gpr_optim.from_rgpot(_lj_force),
+        gpridge.from_rgpot(_lj_force),
         Z,
         BOX,
         REACTANT,
@@ -148,8 +148,8 @@ def _invalid_neb_search_potential():
 
 def _invalid_neb_search_gp_potential():
     core.neb_search_gp_potential(
-        gpr_optim.from_rgpot(_lj_force),
-        gpr_optim.AtomsConfiguration(),
+        gpridge.from_rgpot(_lj_force),
+        gpridge.AtomsConfiguration(),
         REACTANT,
         PRODUCT[:-1],
         N_INTERIOR,
@@ -163,7 +163,7 @@ def _invalid_neb_search_local():
 
 def _invalid_neb_search_local_potential():
     core.neb_search_local_potential(
-        gpr_optim.from_rgpot(_lj_force),
+        gpridge.from_rgpot(_lj_force),
         REACTANT,
         PRODUCT[:-1],
         N_INTERIOR,
@@ -176,7 +176,7 @@ def _invalid_neb_search_periodic():
 
 def _invalid_neb_search_periodic_potential():
     core.neb_search_periodic_potential(
-        gpr_optim.from_rgpot(_lj_force),
+        gpridge.from_rgpot(_lj_force),
         REACTANT,
         PRODUCT[:-1],
         N_INTERIOR,

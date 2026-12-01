@@ -8,7 +8,7 @@
 
 #include <stddef.h>
 
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 
 _Static_assert(sizeof(gpr_model_config_t) == 120,
                "gpr_model_config_t must remain 120 bytes since ABI 1.19");

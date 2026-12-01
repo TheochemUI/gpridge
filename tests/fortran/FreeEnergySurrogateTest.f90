@@ -5,7 +5,7 @@
 ! (+-1, 0) are joined through an index-one saddle at the origin.
 program free_energy_surrogate_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   implicit none
 
   type(FESSurrogate) :: fes, copy, strided

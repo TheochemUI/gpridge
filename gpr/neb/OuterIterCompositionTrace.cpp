@@ -184,7 +184,7 @@ std::string formatCompositionTrace(
     const std::vector<OuterIterCompositionTraceRecord>& records)
 {
     std::ostringstream os;
-    os << "# gpr_optim outer-iter composition trace v"
+    os << "# gpridge outer-iter composition trace v"
        << kCompositionTraceFormatVersion << '\n';
     os << "# Deterministic; no timestamps/pointers. Regenerate with "
           "GPR_REGEN_GOLDEN=1.\n";

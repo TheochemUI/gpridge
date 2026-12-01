@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 // See LICENSE for details.
-#ifndef GPR_OPTIMIZATION_SPECTRAL_TRUST_REGION_H_
-#define GPR_OPTIMIZATION_SPECTRAL_TRUST_REGION_H_
+#ifndef GPRIDGEIZATION_SPECTRAL_TRUST_REGION_H_
+#define GPRIDGEIZATION_SPECTRAL_TRUST_REGION_H_
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -168,4 +168,4 @@ inline SpectralTrustRegionStep spectralTrustRegionStep(
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_SPECTRAL_TRUST_REGION_H_
+#endif  // GPRIDGEIZATION_SPECTRAL_TRUST_REGION_H_

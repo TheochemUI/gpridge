@@ -222,46 +222,46 @@ def _mapped_file(basename: str) -> Path | None:
     return None
 
 
-def _import_gpr_optim():
-    """Import ``gpr_optim`` and its compiled extension.
+def _import_gpridge():
+    """Import ``gpridge`` and its compiled extension.
 
     The extension links librgsaddle (DT_NEEDED, ``$ORIGIN`` RUNPATH).
     Importing it maps that library before this driver asks for the soname.
     """
     try:
-        import gpr_optim
+        import gpridge
     except (ImportError, OSError):
         return None
     try:
-        import gpr_optim._core  # noqa: F401
+        import gpridge._core  # noqa: F401
     except (ImportError, OSError):
         pass
-    return gpr_optim
+    return gpridge
 
 
 def default_rgsaddle_library() -> str:
     """Path of the librgsaddle this driver opens.
 
     ``RGSADDLE_LIBRARY`` names an explicit file. Otherwise the driver
-    imports ``gpr_optim`` and returns the librgsaddle that import mapped.
+    imports ``gpridge`` and returns the librgsaddle that import mapped.
     A wheel copy beside the package is the next candidate, then a sibling
-    of the loaded ``libgpr_optim`` or ``libgpr_engine``. The bare soname
+    of the loaded ``libgpridge`` or ``libgpr_engine``. The bare soname
     is the last resort.
     """
     explicit = os.environ.get("RGSADDLE_LIBRARY")
     if explicit:
         return explicit
     soname = _shared_object_name("librgsaddle")
-    gpr_optim = _import_gpr_optim()
+    gpridge = _import_gpridge()
     mapped = _mapped_file(soname)
     if mapped is not None:
         return str(mapped)
-    package_file = getattr(gpr_optim, "__file__", None)
+    package_file = getattr(gpridge, "__file__", None)
     if package_file:
         packaged = Path(package_file).resolve().parent / soname
         if packaged.is_file():
             return str(packaged)
-    for stem in ("libgpr_optim", "libgpr_engine"):
+    for stem in ("libgpridge", "libgpr_engine"):
         loaded = _mapped_file(_shared_object_name(stem))
         if loaded is None:
             continue

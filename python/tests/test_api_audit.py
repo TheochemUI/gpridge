@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from gpr_optim.neb import search_local
+from gpridge.neb import search_local
 
 
 def _bowl(positions):

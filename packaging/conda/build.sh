@@ -1,6 +1,6 @@
 #!/bin/bash
 # Library plus the Python module. Optional engines stay off so the package
-# is the C API, the Fortran-linkable libgpr_optim, and gpr_optim._core.
+# is the C API, the Fortran-linkable libgpridge, and gpridge._core.
 set -euxo pipefail
 
 # The extension has to be built and installed for the host interpreter.
@@ -28,7 +28,7 @@ python3 = '${host_python}'
 EOF
 
 # conda compilers put -Wl,-rpath,$PREFIX/lib in LDFLAGS. Meson reads that
-# at configure time, which is how the extension finds libgpr_optim.
+# at configure time, which is how the extension finds libgpridge.
 meson setup builddir \
     --native-file "${PWD}/native-python.ini" \
     --prefix="${PREFIX}" \

@@ -21,7 +21,7 @@ import pytest
 
 def _has_core() -> bool:
     try:
-        import gpr_optim._core  # noqa
+        import gpridge._core  # noqa
 
         return True
     except ImportError:
@@ -38,7 +38,7 @@ def _has_ase() -> bool:
 
 
 pytestmark = pytest.mark.skipif(
-    not _has_core(), reason="gpr_optim._core (nanobind module) not built"
+    not _has_core(), reason="gpridge._core (nanobind module) not built"
 )
 
 
@@ -46,7 +46,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_surrogate_fluent_chain_is_immutable():
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.surrogate import Surrogate
 
     base = Surrogate.laplace_slice()
     with_delta = base.delta()
@@ -62,7 +62,7 @@ def test_surrogate_fluent_chain_is_immutable():
 
 
 def test_surrogate_label_is_compact():
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.surrogate import Surrogate
 
     assert Surrogate.map().label == "map"
     assert Surrogate.map().hssvd().label == "map+hssvd+nonorm"
@@ -74,7 +74,7 @@ def test_surrogate_label_is_compact():
 
 
 def test_surrogate_repr_uses_compact_label():
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.surrogate import Surrogate
 
     assert repr(Surrogate.laplace_slice().delta()) == (
         "Surrogate('lapslice+psis+delta')"
@@ -82,7 +82,7 @@ def test_surrogate_repr_uses_compact_label():
 
 
 def test_surrogate_chain_validation():
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.surrogate import Surrogate
 
     # delta() / rff() require laplace_slice base
     with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
@@ -113,8 +113,8 @@ def test_surrogate_chain_validation():
     with pytest.raises(ValueError):
         Surrogate.map().rff(True)
 
-    from gpr_optim import GaussianProcessRegression
-    from gpr_optim.gp import GaussianProcess
+    from gpridge import GaussianProcessRegression
+    from gpridge.gp import GaussianProcess
 
     gp_core = GaussianProcessRegression()
     automatic._apply_to_gpr_model(gp_core)
@@ -144,11 +144,11 @@ def test_surrogate_chain_validation():
 
 
 def test_public_modules_reexport_class_api_under_coverage():
-    import gpr_optim
-    import gpr_optim.gp as gp_module
+    import gpridge
+    import gpridge.gp as gp_module
 
     gp_module = importlib.reload(gp_module)
-    root = importlib.reload(gpr_optim)
+    root = importlib.reload(gpridge)
 
     assert gp_module.__all__ == [
         "FitDiagnostics",
@@ -171,7 +171,7 @@ def test_public_gaussian_process_method_annotations_resolve():
     import inspect
     import typing
 
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     public_methods = {
         name: member
@@ -185,8 +185,8 @@ def test_public_gaussian_process_method_annotations_resolve():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_chain():
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.gp import GaussianProcess
+    from gpridge.surrogate import Surrogate
 
     gp = GaussianProcess(chain=Surrogate.laplace_slice().delta().rff(256))
     assert gp.chain.label == "lapslice+psis+delta+rff256"
@@ -196,7 +196,7 @@ def test_gp_constructable_with_chain():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_chemist_facing_uncertainty_options():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess(
         uncertainty="laplace",
@@ -211,7 +211,7 @@ def test_gp_constructable_with_chemist_facing_uncertainty_options():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_explicit_psis_options():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess(
         uncertainty="laplace",
@@ -227,7 +227,7 @@ def test_gp_constructable_with_explicit_psis_options():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_rejects_psis_options_without_laplace_uncertainty():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     with pytest.raises(ValueError, match="psis requires uncertainty='laplace'"):
         GaussianProcess(uncertainty="map", psis=False)
@@ -244,7 +244,7 @@ def test_gp_rejects_psis_options_without_laplace_uncertainty():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_non_laplace_uncertainty_option():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess(uncertainty="bma")
 
@@ -253,7 +253,7 @@ def test_gp_constructable_with_non_laplace_uncertainty_option():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_rejects_unknown_chemist_facing_uncertainty():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     with pytest.raises(ValueError, match="unknown uncertainty mode"):
         GaussianProcess(uncertainty="uncalibrated")
@@ -261,8 +261,8 @@ def test_gp_rejects_unknown_chemist_facing_uncertainty():
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_rejects_chain_mixed_with_chemist_facing_options():
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.gp import GaussianProcess
+    from gpridge.surrogate import Surrogate
 
     with pytest.raises(ValueError, match="pass either chain="):
         GaussianProcess(chain=Surrogate.map(), uncertainty="laplace")
@@ -275,7 +275,7 @@ def test_gp_rejects_chain_mixed_with_chemist_facing_options():
 def test_gp_is_an_ase_calculator():
     """GaussianProcess inherits from ase.calculators.Calculator."""
     from ase.calculators.calculator import Calculator
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess()
     assert isinstance(gp, Calculator)
@@ -286,7 +286,7 @@ def test_gp_is_an_ase_calculator():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_predict_before_fit_raises():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess()
     atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
@@ -297,7 +297,7 @@ def test_gp_predict_before_fit_raises():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_predict_uses_internal_dispatch_hook():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class FakeCoreGP:
         def __init__(self):
@@ -327,7 +327,7 @@ def test_gp_predict_uses_internal_dispatch_hook():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_predict_with_uncertainty_returns_named_result():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class FakeCoreGP:
         def __init__(self):
@@ -367,7 +367,7 @@ def test_gp_predict_with_uncertainty_returns_named_result():
 
 
 def test_prediction_energy_std_is_optional():
-    from gpr_optim.gp import Prediction
+    from gpridge.gp import Prediction
 
     result = Prediction(energy=0.0, forces=np.zeros((1, 3)))
 
@@ -377,7 +377,7 @@ def test_prediction_energy_std_is_optional():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_uncertainty_is_energy_variance_alias():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class FakeCoreGP:
         def _predict_variance_observation(self, obs):
@@ -396,7 +396,7 @@ def test_gp_uncertainty_is_energy_variance_alias():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_calculate_sets_ase_results_from_predict():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class FakeCoreGP:
         def _predict_mean_observation(self, obs):
@@ -417,7 +417,7 @@ def test_gp_calculate_sets_ase_results_from_predict():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_to_observation_empty_uses_template_width():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess(template_atoms=atoms)
@@ -433,7 +433,7 @@ def test_gp_to_observation_empty_uses_template_width():
 def test_gp_add_observation_stores_core_gradient_convention():
     from ase import Atoms
     from ase.calculators.calculator import Calculator
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class LinearOracle(Calculator):
         implemented_properties = ["energy", "forces"]
@@ -461,7 +461,7 @@ def test_gp_add_observation_stores_core_gradient_convention():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_observe_requires_energy_and_forces_together():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess()
@@ -473,7 +473,7 @@ def test_gp_observe_requires_energy_and_forces_together():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_observe_accepts_caller_supplied_energy_and_forces():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     atoms = Atoms("Cu", positions=[[1.0, 2.0, 3.0]], cell=[10, 10, 10])
     gp = GaussianProcess()
@@ -488,7 +488,7 @@ def test_gp_observe_accepts_caller_supplied_energy_and_forces():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_add_evaluated_observation_does_not_query_calculator():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     class NonCachingOracle:
         def get_potential_energy(self, atoms=None, force_consistent=False):
@@ -512,7 +512,7 @@ def test_gp_add_evaluated_observation_does_not_query_calculator():
 
 
 def test_gp_calculate_requires_atoms():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess()
     with pytest.raises(ValueError, match="atoms required"):
@@ -520,7 +520,7 @@ def test_gp_calculate_requires_atoms():
 
 
 def test_gp_fit_from_atoms_requires_observations():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess()
     with pytest.raises(RuntimeError, match="no observations accumulated"):
@@ -528,7 +528,7 @@ def test_gp_fit_from_atoms_requires_observations():
 
 
 def test_gp_fit_requires_template_atoms_when_internal_state_is_incomplete():
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     gp = GaussianProcess()
     gp._positions.append(np.zeros(3))
@@ -543,9 +543,9 @@ def test_gp_fit_requires_template_atoms_when_internal_state_is_incomplete():
 def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
     from ase import Atoms
     from ase.calculators.calculator import Calculator
-    import gpr_optim._core as core
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
+    import gpridge._core as core
+    from gpridge.gp import GaussianProcess
+    from gpridge.surrogate import Surrogate
 
     class LinearOracle(Calculator):
         implemented_properties = ["energy", "forces"]
@@ -648,8 +648,8 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
 
 
 def test_gp_repr_reports_chain_observation_count_and_fit_state():
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.gp import GaussianProcess
+    from gpridge.surrogate import Surrogate
 
     gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
 
@@ -665,8 +665,8 @@ def test_gp_repr_reports_chain_observation_count_and_fit_state():
 def test_gpneb_constructor_accepts_image_list():
     """GPNEB takes a list of Atoms (matches ase.mep.NEB pattern)."""
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]], cell=[10, 10, 10])
@@ -688,8 +688,8 @@ def test_gpneb_constructor_accepts_image_list():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_constructor_records_options_and_initial_metrics():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     images = [
         Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
@@ -720,8 +720,8 @@ def test_gpneb_constructor_records_options_and_initial_metrics():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_initial_path_matrix_keeps_intermediates():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.0, 0, 0]], cell=[10, 10, 10])
     middle = Atoms("Cu2", positions=[[0, 0.4, 0], [2.4, 0.6, 0]], cell=[10, 10, 10])
@@ -740,9 +740,9 @@ def test_gpneb_initial_path_matrix_keeps_intermediates():
 def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
     """Path init goes through nanobind free functions, not ASE NEB."""
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
-    import gpr_optim.ase_bridge as ase_bridge
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
+    import gpridge.ase_bridge as ase_bridge
 
     calls = {}
     real = ase_bridge.images_from_endpoints
@@ -772,8 +772,8 @@ def test_gpneb_interpolate_uses_cpp_path(monkeypatch):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_rejects_image_count_mismatch():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     images = [
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]]),
@@ -787,8 +787,8 @@ def test_gpneb_rejects_image_count_mismatch():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_minimum_image_count():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     images = [
         Atoms("Cu", positions=[[0, 0, 0]]),
@@ -801,8 +801,8 @@ def test_gpneb_minimum_image_count():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_repr_after_result_includes_summary_fields():
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     images = [
         Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
@@ -823,9 +823,9 @@ def test_gpneb_repr_after_result_includes_summary_fields():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    import gpridge._core as core
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     class NonCachingOracle:
         def __init__(self):
@@ -919,9 +919,9 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    import gpridge._core as core
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     class _FakeNEBResult:
         converged = False
@@ -1048,9 +1048,9 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    import gpridge._core as core
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     class _FakeNEBResult:
         converged = False
@@ -1122,7 +1122,7 @@ def test_gpneb_prepare_threads_dest_minmode_dimer(monkeypatch):
 def test_gpneb_run_defaults_to_condition_driven_inner_relaxation():
     import inspect
 
-    from gpr_optim.neb import GPNEB
+    from gpridge.neb import GPNEB
 
     parameter = inspect.signature(GPNEB.run).parameters["max_inner_iter_gp"]
     assert parameter.default == 0
@@ -1131,9 +1131,9 @@ def test_gpneb_run_defaults_to_condition_driven_inner_relaxation():
 def test_gpneb_and_session_default_lbfgs_max_move_matches_gpnebconfig():
     import inspect
 
-    from gpr_optim._core import GPNEBConfig
-    from gpr_optim.neb import GPNEB
-    from gpr_optim.session import GPNEBSession
+    from gpridge._core import GPNEBConfig
+    from gpridge.neb import GPNEB
+    from gpridge.session import GPNEBSession
 
     native = GPNEBConfig().lbfgs_max_move
     assert native == pytest.approx(0.1)
@@ -1149,8 +1149,8 @@ def test_gpneb_and_session_default_lbfgs_max_move_matches_gpnebconfig():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     fake_readcon = types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "readcon", fake_readcon)
@@ -1169,8 +1169,8 @@ def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_missing_readcon_raises(monkeypatch, tmp_path):
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     real_import = builtins.__import__
 
@@ -1197,8 +1197,8 @@ def test_gpneb_write_con_missing_readcon_raises(monkeypatch, tmp_path):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
 
     written = {}
 
@@ -1284,8 +1284,8 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
 def test_gpdimer_constructor_shapes_match_neb():
     """Same constructor pattern as GPNEB: atoms + oracle + gp."""
     from ase import Atoms
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     saddle = Atoms(
         "Cu3", positions=[[0, 0, 0], [2, 0, 0], [4, 0, 0]], cell=[10, 10, 10]
@@ -1300,8 +1300,8 @@ def test_gpdimer_constructor_shapes_match_neb():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_default_orientation_is_seeded_and_scaled():
     from ase import Atoms
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
 
@@ -1316,8 +1316,8 @@ def test_gpdimer_default_orientation_is_seeded_and_scaled():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_explicit_orientation_is_reshaped_without_rescaling():
     from ase import Atoms
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
     orient = np.array([0.0, 0.0, 0.2, 0.0, 0.3, 0.0])
@@ -1334,9 +1334,9 @@ def test_gpdimer_explicit_orientation_is_reshaped_without_rescaling():
 def test_gpdimer_force_callback_matches_core_wrapper_contract():
     from ase import Atoms
     from ase.calculators.calculator import Calculator
-    from gpr_optim._core import PotentialWrapper, _test_force_call
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    from gpridge._core import PotentialWrapper, _test_force_call
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     class HarmonicOracle(Calculator):
         implemented_properties = ["energy", "forces"]
@@ -1366,8 +1366,8 @@ def test_gpdimer_force_callback_matches_core_wrapper_contract():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_force_callback_records_evaluated_sample_once():
     from ase import Atoms
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     class NonCachingOracle:
         def __init__(self):
@@ -1408,10 +1408,10 @@ def test_gpdimer_force_callback_records_evaluated_sample_once():
 def test_neb_dimer_share_same_gp_instance():
     """The handoff is just: pass the same GaussianProcess object."""
     from ase import Atoms
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.neb import GPNEB
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.surrogate import Surrogate
+    from gpridge.gp import GaussianProcess
+    from gpridge.neb import GPNEB
+    from gpridge.dimer import GPDimer
+    from gpridge.surrogate import Surrogate
 
     images = [
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
@@ -1432,9 +1432,9 @@ def test_neb_dimer_share_same_gp_instance():
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_run_propagates_core_convergence(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    import gpridge._core as core
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     seen = []
 
@@ -1486,10 +1486,10 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
+    import gpridge._core as core
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
+    from gpridge.surrogate import Surrogate
 
     internal_calls = []
 
@@ -1598,9 +1598,9 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_run_rejects_wrong_final_coordinate_width(monkeypatch):
     from ase import Atoms
-    import gpr_optim._core as core
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.gp import GaussianProcess
+    import gpridge._core as core
+    from gpridge.dimer import GPDimer
+    from gpridge.gp import GaussianProcess
 
     seen = []
 

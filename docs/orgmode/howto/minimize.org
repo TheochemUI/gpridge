@@ -48,7 +48,7 @@ distorted triangle and runs four settings:
   default is 200.
 
 #+begin_src c :expect "20 inner steps +converged 1"
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -193,9 +193,9 @@ treating =R_final= as a minimum.
 
 * Minimise from Python
 
-=gpr_optim.gp_minimize(oracle, x_init, atoms_config, config, policy=None)=
+=gpridge.gp_minimize(oracle, x_init, atoms_config, config, policy=None)=
 runs the same minimiser. The oracle takes the flat coordinate vector and
-returns =(energy, gradient)=; =gpr_optim.potential_lj(x, n_atoms)= is the
+returns =(energy, gradient)=; =gpridge.potential_lj(x, n_atoms)= is the
 same Lennard-Jones potential. The atom configuration describes three moving
 atoms of one type to the kernel. =MinimizationConfig= has the fields of
 =gpr_minimize_config_t= under the same names, plus =max_inner_steps= in place
@@ -204,8 +204,8 @@ training policy; see [[file:training_policy.org][Control what goes into the GP]]
 
 #+begin_src python
 import numpy as np
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     MinimizationConfig,
     gp_minimize,
     initialize_atoms_config,
@@ -213,7 +213,7 @@ from gpr_optim import (
 )
 
 n_atoms = 3
-atoms = gpr_optim.AtomsConfiguration()
+atoms = gpridge.AtomsConfiguration()
 atoms.positions = np.zeros((1, 3 * n_atoms))
 atoms.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
 atoms.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)

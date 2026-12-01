@@ -64,7 +64,7 @@ def build(n_water, h_distance_ang):
 
 
 def main():
-    from gpr_optim.instanton.gfn2 import GFN2
+    from gpridge.instanton.gfn2 import GFN2
 
     symbols, numbers, positions = build(1, 1.686)
     pes = GFN2(symbols, uhf=1, step=1e-3)

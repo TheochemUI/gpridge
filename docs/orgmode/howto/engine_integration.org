@@ -15,7 +15,7 @@ let the search use an engine instance or calculator from your script.
 | =GromacsQuantityOracle= | A function returning GROMACS-unit energy and forces |
 | =PlumedBias= | An oracle and PLUMED bias instructions |
 
-The adapters live in =gpr_optim.integrations=. Install the selected
+The adapters live in =gpridge.integrations=. Install the selected
 engine's Python interface in the environment where GPRidge runs. Engine
 imports occur when their adapters are constructed, so the small analytic
 example needs only the base package and NumPy.
@@ -30,7 +30,7 @@ array. Cells contain the three lattice vectors as rows.
 Run the supplied two-atom spring example:
 
 #+begin_src bash :expect "energy_eV=0.0625"
-python -m gpr_optim.integrations.examples.harmonic_oracle
+python -m gpridge.integrations.examples.harmonic_oracle
 #+end_src
 
 It prints these values and exits successfully when they agree with the
@@ -63,7 +63,7 @@ saddle for a complete search.
 #+begin_src python
 from ase import Atoms
 from ase.calculators.emt import EMT
-from gpr_optim.integrations import ASEOracle
+from gpridge.integrations import ASEOracle
 
 atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]])
 with ASEOracle.from_calculator(atoms, EMT()) as oracle:
@@ -93,7 +93,7 @@ The following code continues a script with a configured =instance= and
 an =atomic_numbers= sequence in its atom-ID order:
 
 #+begin_src python :eval no :why continues a script with a configured LAMMPS instance
-from gpr_optim.integrations import LammpsOracle
+from gpridge.integrations import LammpsOracle
 
 oracle = LammpsOracle.from_instance(
     instance,
@@ -125,7 +125,7 @@ potential and initial positions. Supply the particle order as atomic
 numbers. This fragment continues that setup:
 
 #+begin_src python :eval no :why continues a script with an OpenMM context
-from gpr_optim.integrations import OpenMMOracle
+from gpridge.integrations import OpenMMOracle
 
 with OpenMMOracle.from_context(context, atomic_numbers) as oracle:
     result = oracle.evaluate(oracle.reference_positions_A)
@@ -151,7 +151,7 @@ energy in kJ/mol and forces in kJ/mol/nm. A workflow using
 request force output and extract the forces alongside the energy.
 
 #+begin_src python :eval no :why needs a GROMACS evaluator supplied by the script
-from gpr_optim.integrations import GromacsQuantityOracle
+from gpridge.integrations import GromacsQuantityOracle
 
 oracle = GromacsQuantityOracle(
     evaluate,
@@ -175,7 +175,7 @@ one-based indexing. =masses_amu= contains one mass per atom; positions and
 restraint parameters use Å and eV.
 
 #+begin_src python :eval no :why needs a PLUMED kernel and an oracle from the script
-from gpr_optim.integrations import PlumedBias
+from gpridge.integrations import PlumedBias
 
 with PlumedBias.from_input(
     oracle,

@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from gpr_optim.instanton.spectral import hill
+from gpridge.instanton.spectral import hill
 
 BETA = 3157.75
 OMEGA = np.array([2.0e-6, 3.0e-5, 4.0e-4])

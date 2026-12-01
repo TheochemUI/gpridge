@@ -12,8 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     GPNEB,
     GPDimer,
     GPNEBConfig,
@@ -51,7 +51,7 @@ from gpr_optim import (
     train_phase_reset,
     version_components,
 )
-from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
+from gpridge.errors import InvalidArgumentError, NotTrainedError, OracleError
 
 # Optimizer iterations of the five-row Lennard-Jones fits. rgmin reports
 # "library": SCG steps plus the L-BFGS fallback steps. "map" and
@@ -144,7 +144,7 @@ def test_introspection_timing_and_analytic_potentials():
     with pytest.raises(InvalidArgumentError):
         potential_leps(np.zeros(3))
 
-    pot = gpr_optim.from_rgpot(_morse_rgpot_surface)
+    pot = gpridge.from_rgpot(_morse_rgpot_surface)
     e, f, e_rms, f_rms = pot.force_with_uncertainty(
         np.array([[0.0, 0.0, 0.0], [2.7, 0.0, 0.0]]),
         np.array([29, 29], dtype=np.int32),
@@ -156,7 +156,7 @@ def test_introspection_timing_and_analytic_potentials():
 
 
 def test_core_gp_hvp_support_factors_sigma2_and_errors():
-    gp_core = gpr_optim.GaussianProcessRegression()
+    gp_core = gpridge.GaussianProcessRegression()
     assert gp_core.get_hssvd_backend()
     gp_core.set_hssvd_backend(False)
     assert not gp_core.get_hssvd_backend()
@@ -172,18 +172,18 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     with pytest.raises(NotTrainedError):
         gp_core.noise_floor_report()
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["max_iter"] = 25
     params["report_level"] = 0
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     rs, es, gs = [], [], []
     for i in range(5):
         x = np.array([0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0])
@@ -195,13 +195,13 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     obs.E = np.array(es)
     obs.G = np.array(gs)
 
-    ml_gp = gpr_optim.GaussianProcessRegression()
+    ml_gp = gpridge.GaussianProcessRegression()
     ml_gp.initialize(params, cfg)
     ml_gp.set_hyperparameters(obs, cfg)
     ml_gp.optimize(obs)
     ml_gp.set_magn_sigma2(896.47)
     magn_sigma2_before_bad_fit = ml_gp.get_magn_sigma2()
-    malformed = gpr_optim.Observation()
+    malformed = gpridge.Observation()
     malformed.R = obs.R[:, :-1].copy()
     malformed.E = obs.E.copy()
     malformed.G = obs.G[:, :-1].copy()
@@ -220,11 +220,11 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     assert np.isfinite(ml_gp.get_magn_sigma2())
     assert ml_gp.get_magn_sigma2() != pytest.approx(magn_sigma2_before_bad_fit)
 
-    appended = gpr_optim.Observation()
+    appended = gpridge.Observation()
     appended.R = obs.R[-1:].copy()
     appended.E = obs.E[-1:].copy()
     appended.G = obs.G[-1:].copy()
-    incomplete_training = gpr_optim.Observation()
+    incomplete_training = gpridge.Observation()
     incomplete_training.R = obs.R[:-1].copy()
     incomplete_training.E = obs.E[:-1].copy()
     incomplete_training.G = obs.G[:-1].copy()
@@ -238,7 +238,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     assert leave_one_out["components"] > 0
 
     gp_core.initialize(params, cfg)
-    empty_obs = gpr_optim.Observation()
+    empty_obs = gpridge.Observation()
     assert gp_core.prediction_supported(np.zeros(6), cfg, empty_obs) is False
 
     gp_core.set_hyperparameters(obs, cfg)
@@ -283,12 +283,12 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
 
 def test_high_level_gaussian_process_hvp_support_and_rff():
     pytest.importorskip("ase")
-    from gpr_optim import Surrogate
+    from gpridge import Surrogate
 
     gp = GaussianProcess(
         chain=Surrogate.map().hssvd(),
         gpr_params={
-            **gpr_optim.default_gpr_parameters(),
+            **gpridge.default_gpr_parameters(),
             "max_iter": 25,
             "report_level": 0,
         },
@@ -357,12 +357,12 @@ def test_gp_minimize_dimer_and_neb_certificate_fields():
     from ase.calculators.emt import EMT
 
     # 1) gp_minimize on LJ
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
     mcfg = MinimizationConfig()
@@ -444,7 +444,7 @@ def test_python_batch_predict_full_update_and_status_parity():
     assert status_name(-9) == "GPR_ERR_ORACLE"
     assert status_name(0) == "GPR_SUCCESS"
 
-    gp_core = gpr_optim.GaussianProcessRegression()
+    gp_core = gpridge.GaussianProcessRegression()
     q_mat = np.array([[0.0, 0.0, 0.0, 1.2, 0.02, 0.0], [0.0, 0.0, 0.0, 1.3, 0.05, 0.0]])
     with pytest.raises(NotTrainedError):
         gp_core.predict(q_mat)
@@ -455,20 +455,20 @@ def test_python_batch_predict_full_update_and_status_parity():
     with pytest.raises(NotTrainedError):
         gp_core.predict_batch(q_mat, with_variance=True)
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["max_iter"] = 20
     params["report_level"] = 0
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
     assert cfg.n_pairtypes() == 1
 
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     rs, es, gs = [], [], []
     for i in range(4):
         x = np.array([0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0])
@@ -484,7 +484,7 @@ def test_python_batch_predict_full_update_and_status_parity():
     gp_core.set_hyperparameters(obs, cfg)
     gp_core.optimize(obs)
 
-    new_obs = gpr_optim.Observation()
+    new_obs = gpridge.Observation()
     x_new = np.array([0.0, 0.0, 0.0, 1.52, 0.16, 0.0])
     e_new, g_new = potential_lj(x_new, 2)
     new_obs.R = x_new.reshape(1, 6)
@@ -515,7 +515,7 @@ def test_python_batch_predict_full_update_and_status_parity():
     # High-level GaussianProcess.predict_batch
     gp = GaussianProcess(
         gpr_params={
-            **gpr_optim.default_gpr_parameters(),
+            **gpridge.default_gpr_parameters(),
             "max_iter": 20,
             "report_level": 0,
         }
@@ -542,7 +542,7 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
         e, g = potential_lj(pos, len(atomic_numbers))
         return float(e), (-g).reshape(-1, 3), 1e-4, 2e-4
 
-    pot = gpr_optim.from_rgpot(_lj_force_u)
+    pot = gpridge.from_rgpot(_lj_force_u)
     box = np.eye(3) * 12.0
     z = np.array([18, 18], dtype=np.int32)
     r0 = np.array([0.0, 0.0, 0.0, 1.35, 0.0, 0.0])
@@ -564,12 +564,12 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
     assert res_pot.oracle_calls > 0
 
     # neb_search_gp_potential with frozen atom in AtomsConfiguration
-    acfg = gpr_optim.AtomsConfiguration()
+    acfg = gpridge.AtomsConfiguration()
     acfg.positions = r0.reshape(1, 6)
     acfg.is_frozen = np.array([[1, 0]], dtype=np.uint8)
     acfg.id = np.array([[0, 1]], dtype=np.uint32)
     acfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         acfg, np.array([0, 0], dtype=np.uint32), np.array([[1.35, 0.0, 0.0]]), -1.0, 1
     )
     gcfg = GPNEBConfig()
@@ -659,15 +659,15 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
 
 
 def test_marginal_likelihood_optimizer_restarts():
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 6))
     cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     rs, es, gs = [], [], []
     for i in range(5):
         x = np.array([0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0])
@@ -679,10 +679,10 @@ def test_marginal_likelihood_optimizer_restarts():
     obs.E = np.array(es)
     obs.G = np.array(gs)
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["max_iter"] = 25
     params["report_level"] = 0
-    probe_gp = gpr_optim.GaussianProcessRegression()
+    probe_gp = gpridge.GaussianProcessRegression()
     probe_gp.initialize(params, cfg)
     probe_gp.set_hyperparameters(obs, cfg)
     probe_gp.optimize(obs)
@@ -696,7 +696,7 @@ def test_marginal_likelihood_optimizer_restarts():
     # Fifteen iterations stop the first start short of convergence; the
     # reported iterations then cover both passes.
     params["max_iter"] = 15
-    restart_gp = gpr_optim.GaussianProcessRegression()
+    restart_gp = gpridge.GaussianProcessRegression()
     restart_gp.initialize(params, cfg)
     restart_report = restart_gp.train_marginal_likelihood(obs)
     assert restart_gp.fit_restarts() == 1
@@ -710,12 +710,12 @@ def test_marginal_likelihood_optimizer_restarts():
     assert restart_gp.fit_restarts() == 0
 
     pytest.importorskip("ase")
-    from gpr_optim import Surrogate
+    from gpridge import Surrogate
 
     facade_gp = GaussianProcess(
         chain=Surrogate.map().hssvd(),
         gpr_params={
-            **gpr_optim.default_gpr_parameters(),
+            **gpridge.default_gpr_parameters(),
             "max_iter": 13,
             "report_level": 0,
         },

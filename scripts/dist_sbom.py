@@ -63,7 +63,7 @@ def main() -> None:
             "--meson-info",
             str(build / "meson-info"),
             "--name",
-            "gpr_optim",
+            "gpridge",
             "--version",
             str(project["version"]),
             "--cdx",
@@ -86,7 +86,7 @@ def main() -> None:
         subprocess.run(command, check=True)
     finally:
         header.unlink(missing_ok=True)
-    package = dist / "python" / "gpr_optim" / "sbom"
+    package = dist / "python" / "gpridge" / "sbom"
     package.mkdir(parents=True, exist_ok=True)
     for name in NAMES:
         shutil.copyfile(out / name, package / name)

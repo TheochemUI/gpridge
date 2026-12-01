@@ -17,8 +17,8 @@ import math
 import numpy as np
 import pytest
 
-import gpr_optim
-from gpr_optim import (
+import gpridge
+from gpridge import (
     DerivativeOptions,
     DerivativeStatus,
     EnergyUnit,
@@ -37,7 +37,7 @@ from gpr_optim import (
     request_prefactor,
     search_prefactor,
 )
-from gpr_optim.errors import (
+from gpridge.errors import (
     InvalidArgumentError,
     NotTrainedError,
     OracleError,
@@ -127,29 +127,29 @@ class Counted:
 
 
 def atoms_config(n_atoms):
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.zeros((1, 3 * n_atoms))
     cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
     cfg.atomic_nrs = np.full((1, n_atoms), 18, dtype=np.int32)
-    gpr_optim.initialize_atoms_config(
+    gpridge.initialize_atoms_config(
         cfg, np.zeros(n_atoms, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
     )
     return cfg
 
 
 def fit(oracle, points, hssvd=True):
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     rows = [oracle(x) for x in points]
     obs.R = np.array(points)
     obs.E = np.array([[e] for e, _ in rows])
     obs.G = np.array([g for _, g in rows])
     oracle.calls = 0
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["max_iter"] = 60
     params["report_level"] = 0
     cfg = atoms_config(len(points[0]) // 3)
-    gp = gpr_optim.GaussianProcessRegression()
+    gp = gpridge.GaussianProcessRegression()
     gp.initialize(params, cfg)
     gp.set_hssvd_backend(hssvd)
     gp.set_hyperparameters(obs, cfg)
@@ -198,12 +198,12 @@ def test_diatomic_stretch_is_the_only_vibration():
     assert np.all(half.frequencies[1:] == 0.0)
 
     options = HtstOptions()
-    options.omega_scale = gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    options.omega_scale = gpridge.HTST_OMEGA_EV_ANGSTROM_AMU
     scaled = htst_half_from_hessian(
         hessian, x, HtstKind.MINIMUM, options=options, masses=masses
     )
     assert scaled.ln_sum == pytest.approx(
-        half.ln_sum + math.log(gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU), abs=1e-12
+        half.ln_sum + math.log(gpridge.HTST_OMEGA_EV_ANGSTROM_AMU), abs=1e-12
     )
 
 
@@ -245,13 +245,13 @@ def test_ln_prefactor_refuses_halves_of_different_omega_scale():
     scaled = HtstOptions()
     scaled.project_translation = False
     scaled.project_rotation = False
-    scaled.omega_scale = gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    scaled.omega_scale = gpridge.HTST_OMEGA_EV_ANGSTROM_AMU
     x = np.array([0.2, -0.1, 0.4])
     saddle_h = np.diag([-2.0, 3.0, 5.0])
     minimum_h = np.diag([1.0, 3.0, 5.0])
     minimum = htst_half_from_hessian(minimum_h, x, HtstKind.MINIMUM, options=scaled)
     saddle = htst_half_from_hessian(saddle_h, x, HtstKind.SADDLE, options=native)
-    assert minimum.omega_scale == gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    assert minimum.omega_scale == gpridge.HTST_OMEGA_EV_ANGSTROM_AMU
     assert saddle.omega_scale == 1.0
     with pytest.raises(UnitMismatchError, match="omega_scale") as raised:
         htst_ln_prefactor(minimum, saddle)
@@ -264,7 +264,7 @@ def test_ln_prefactor_refuses_halves_of_different_omega_scale():
     scaled_saddle = htst_half_from_hessian(saddle_h, x, HtstKind.SADDLE, options=scaled)
     ln_nu, _ = htst_ln_prefactor(minimum, scaled_saddle)
     assert ln_nu == pytest.approx(
-        native_ln_nu + math.log(gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU), abs=1e-12
+        native_ln_nu + math.log(gpridge.HTST_OMEGA_EV_ANGSTROM_AMU), abs=1e-12
     )
 
 
@@ -367,7 +367,7 @@ def test_options_defaults_and_argument_errors():
         htst_half(
             x,
             HtstKind.MINIMUM,
-            model=gpr_optim.GaussianProcessRegression(),
+            model=gpridge.GaussianProcessRegression(),
             options=surrogate,
         )
     with pytest.raises(InvalidArgumentError):
@@ -536,7 +536,7 @@ def test_out_of_support_points_fail_closed(eckart_model):
 
 
 def test_untrained_models_raise_not_trained():
-    gp = gpr_optim.GaussianProcessRegression()
+    gp = gpridge.GaussianProcessRegression()
     with pytest.raises(NotTrainedError):
         gp.mean_hessian_batch(np.zeros((1, 6)))
     with pytest.raises(NotTrainedError):
@@ -555,7 +555,7 @@ def test_condition_fixed_matches_a_fixed_hyperparameter_append():
     sigma2 = gp.get_sigma2()
     x_new = triatomic(ECKART_OFFSET, np.array([0.04, 0.03, -0.02]))
     e_new, g_new = oracle(x_new)
-    added = gpr_optim.Observation()
+    added = gpridge.Observation()
     added.R = x_new[None, :]
     added.E = np.array([[e_new]])
     added.G = g_new[None, :]
@@ -631,7 +631,7 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
     jac_eckart = distance_jacobian(x_eckart)
     h_eckart = jac_eckart.T @ _sympy_eckart_internal_hessian(np.zeros(3)) @ jac_eckart
     e0, g0 = eckart_oracle(x_eckart)
-    added = gpr_optim.Observation()
+    added = gpridge.Observation()
     added.R = x_eckart[None, :]
     added.E = np.array([[e0]])
     added.G = g0[None, :]
@@ -650,7 +650,7 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
     assert obs_h.R.shape[0] == n_before
 
     # Fail-before: n_new != 1 when hessian/hvp is supplied.
-    two_rows = gpr_optim.Observation()
+    two_rows = gpridge.Observation()
     two_rows.R = np.vstack([x_eckart, x_eckart])
     two_rows.E = np.array([[e0], [e0]])
     two_rows.G = np.vstack([g0, g0])
@@ -713,14 +713,14 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
     assert after_noise.source == HtstSource.CONDITIONED
     assert after_noise.ln_sum == pytest.approx(exact_eckart.ln_sum, abs=1e-14)
 
-    # 2. Muller-Brown via rgpot (`gpr_optim.from_rgpot`) at minimum and saddle vs SymPy Hessian.
+    # 2. Muller-Brown via rgpot (`gpridge.from_rgpot`) at minimum and saddle vs SymPy Hessian.
     mb_oracle = Counted(muller_brown_internal, MB_OFFSET)
 
     def mb_rgpot_surface(positions, atomic_numbers, cell):
         e, g = mb_oracle(np.asarray(positions, dtype=float).reshape(9))
         return float(e), (-g).reshape(3, 3)
 
-    mb_pot = gpr_optim.from_rgpot(mb_rgpot_surface)
+    mb_pot = gpridge.from_rgpot(mb_rgpot_surface)
     z3 = np.ones(3, dtype=np.int32)
     box = np.diag([20.0, 20.0, 20.0])
 
@@ -731,11 +731,11 @@ def test_condition_fixed_hessian_and_hvp_on_eckart_and_muller_brown_rgpot():
 
     e_min, f_min = mb_pot.force(x_min.reshape(3, 3), z3, box)
     e_sad, f_sad = mb_pot.force(x_sad.reshape(3, 3), z3, box)
-    obs_add_min = gpr_optim.Observation()
+    obs_add_min = gpridge.Observation()
     obs_add_min.R = x_min[None, :]
     obs_add_min.E = np.array([[e_min]])
     obs_add_min.G = (-f_min.reshape(9))[None, :]
-    obs_add_sad = gpr_optim.Observation()
+    obs_add_sad = gpridge.Observation()
     obs_add_sad.R = x_sad[None, :]
     obs_add_sad.E = np.array([[e_sad]])
     obs_add_sad.G = (-f_sad.reshape(9))[None, :]
@@ -772,11 +772,11 @@ def test_gp_minimize_reports_its_half_by_default():
         calls.append(1)
         return potential_lj(np.asarray(x), 3)
 
-    config = gpr_optim.MinimizationConfig()
+    config = gpridge.MinimizationConfig()
     config.max_iter = 60
     config.conv_tol = 1e-4
     cfg = atoms_config(3)
-    result = gpr_optim.gp_minimize(oracle, x0, cfg, config)
+    result = gpridge.gp_minimize(oracle, x0, cfg, config)
     assert result.converged
     assert len(calls) == result.oracle_calls
     half = search_prefactor(HtstPoint.REACTANT)
@@ -790,7 +790,7 @@ def test_gp_minimize_reports_its_half_by_default():
     options.mode = HtstMode.MEASURED
     request_prefactor(options)
     calls.clear()
-    again = gpr_optim.gp_minimize(oracle, x0, cfg, config)
+    again = gpridge.gp_minimize(oracle, x0, cfg, config)
     measured = search_prefactor(HtstPoint.REACTANT)
     assert again.oracle_calls == result.oracle_calls
     assert measured.source == HtstSource.MEASURED
@@ -803,7 +803,7 @@ def test_gp_minimize_reports_its_half_by_default():
     disabled = HtstOptions()
     disabled.enabled = False
     request_prefactor(disabled)
-    gpr_optim.gp_minimize(oracle, x0, cfg, config)
+    gpridge.gp_minimize(oracle, x0, cfg, config)
     with pytest.raises(UnsupportedError):
         search_prefactor(HtstPoint.REACTANT)
 
@@ -812,14 +812,14 @@ def test_gp_neb_reports_three_halves_with_atoms_config():
     oracle = Counted(muller_brown_internal, MB_OFFSET)
     reactant = triatomic(MB_OFFSET, MB_MINIMUM)
     product = triatomic(MB_OFFSET, MB_PRODUCT)
-    config = gpr_optim.GPNEBConfig()
-    config.mode = gpr_optim.NEBMode.Standard
+    config = gpridge.GPNEBConfig()
+    config.mode = gpridge.NEBMode.Standard
     config.verbose = False
     config.max_outer_iter = 300
     config.conv_tol = 0.05
     cfg = atoms_config(3)
 
-    result = gpr_optim._core.gp_neb(
+    result = gpridge._core.gp_neb(
         oracle, reactant, product, 5, config, atoms_config=cfg
     )
     assert oracle.calls == result.oracle_calls
@@ -837,7 +837,7 @@ def test_gp_neb_reports_three_halves_with_atoms_config():
     options.mode = HtstMode.MEASURED
     request_prefactor(options)
     oracle.calls = 0
-    again = gpr_optim._core.gp_neb(
+    again = gpridge._core.gp_neb(
         oracle, reactant, product, 5, config, atoms_config=cfg
     )
     halves = [search_prefactor(p) for p in HtstPoint]
@@ -847,7 +847,7 @@ def test_gp_neb_reports_three_halves_with_atoms_config():
     assert halves[0].status == HtstStatus.OK
     assert halves[2].status == HtstStatus.OK
 
-    gpr_optim._core.gp_neb(oracle, reactant, product, 5, config)
+    gpridge._core.gp_neb(oracle, reactant, product, 5, config)
     with pytest.raises(UnsupportedError, match="atoms_config"):
         search_prefactor(HtstPoint.REACTANT)
 
@@ -860,7 +860,7 @@ def test_nonfinite_condition_fixed_options_do_not_extend_training():
     snapshot = np.array(obs.R, copy=True)
     x_new = triatomic(ECKART_OFFSET, np.array([0.04, 0.03, -0.02]))
     e_new, g_new = oracle(x_new)
-    added = gpr_optim.Observation()
+    added = gpridge.Observation()
     added.R = x_new[None, :]
     added.E = np.array([[e_new]])
     added.G = g_new[None, :]
@@ -877,13 +877,13 @@ def test_result_prefactor_outlives_the_next_search():
     oracle = Counted(muller_brown_internal, MB_OFFSET)
     reactant = triatomic(MB_OFFSET, MB_MINIMUM)
     product = triatomic(MB_OFFSET, MB_PRODUCT)
-    config = gpr_optim.GPNEBConfig()
-    config.mode = gpr_optim.NEBMode.Standard
+    config = gpridge.GPNEBConfig()
+    config.mode = gpridge.NEBMode.Standard
     config.verbose = False
     config.max_outer_iter = 2
     config.conv_tol = 0.05
     cfg = atoms_config(3)
-    first = gpr_optim._core.gp_neb(
+    first = gpridge._core.gp_neb(
         oracle, reactant, product, 3, config, atoms_config=cfg
     )
     half = first.prefactor(HtstPoint.REACTANT)
@@ -891,7 +891,7 @@ def test_result_prefactor_outlives_the_next_search():
     disabled = HtstOptions()
     disabled.enabled = False
     request_prefactor(disabled)
-    gpr_optim._core.gp_neb(oracle, reactant, product, 3, config, atoms_config=cfg)
+    gpridge._core.gp_neb(oracle, reactant, product, 3, config, atoms_config=cfg)
     with pytest.raises(UnsupportedError):
         search_prefactor(HtstPoint.REACTANT)
     again = first.prefactor(HtstPoint.REACTANT)
@@ -911,14 +911,14 @@ def test_htst_half_rejects_wrong_dimension_and_validates_request_masses():
         htst_half(np.zeros(6), HtstKind.MINIMUM, model=gp, options=surr)
 
     cfg = atoms_config(3)
-    min_cfg = gpr_optim.MinimizationConfig()
+    min_cfg = gpridge.MinimizationConfig()
     min_cfg.verbose = False
     min_cfg.max_iter = 20
     request_prefactor(masses=np.array([1.0, 2.0]))
     with pytest.raises(InvalidArgumentError, match="one positive mass per atom"):
-        gpr_optim.gp_minimize(oracle, x_min, cfg, min_cfg)
+        gpridge.gp_minimize(oracle, x_min, cfg, min_cfg)
     # Subsequent search succeeds without the mismatched mass request leaking.
-    res = gpr_optim.gp_minimize(oracle, x_min, cfg, min_cfg)
+    res = gpridge.gp_minimize(oracle, x_min, cfg, min_cfg)
     assert math.isfinite(res.e_final)
     request_prefactor()
 
@@ -997,11 +997,11 @@ def test_soft_positive_mode_and_absolute_hz_units():
     h2[0, 3] = h2[3, 0] = -k
     x2 = np.array([0.0, 0.0, 0.0, 1.5, 0.0, 0.0])
     si = HtstOptions()
-    si.omega_scale = gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU
+    si.omega_scale = gpridge.HTST_OMEGA_EV_ANGSTROM_AMU
     diatomic = htst_half_from_hessian(
         h2, x2, HtstKind.MINIMUM, options=si, masses=np.array([m1, m2])
     )
-    expected_hz = math.sqrt(k / mu) * gpr_optim.HTST_OMEGA_EV_ANGSTROM_AMU / TWO_PI
+    expected_hz = math.sqrt(k / mu) * gpridge.HTST_OMEGA_EV_ANGSTROM_AMU / TWO_PI
     assert diatomic.status == HtstStatus.OK
     assert diatomic.n_modes == 1
     assert diatomic.frequencies[0] == pytest.approx(expected_hz, rel=1e-11)
@@ -1013,7 +1013,7 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
     base_min = Counted(muller_brown_internal, MB_OFFSET)
     x_min = triatomic(MB_OFFSET, MB_MINIMUM)
     cfg = atoms_config(3)
-    min_cfg = gpr_optim.MinimizationConfig()
+    min_cfg = gpridge.MinimizationConfig()
     min_cfg.verbose = False
     min_cfg.max_iter = 20
     min_cfg.max_oracle_calls = 3
@@ -1030,7 +1030,7 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
     measured.mode = HtstMode.MEASURED
     request_prefactor(measured)
     try:
-        min_res = gpr_optim.gp_minimize(failing_min_oracle, x_min, cfg, min_cfg)
+        min_res = gpridge.gp_minimize(failing_min_oracle, x_min, cfg, min_cfg)
         assert min_res.oracle_calls <= 3
         assert np.all(np.isfinite(min_res.x_final))
         min_half = search_prefactor(HtstPoint.REACTANT)
@@ -1043,8 +1043,8 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
     base_neb = Counted(muller_brown_internal, MB_OFFSET)
     reactant = triatomic(MB_OFFSET, MB_MINIMUM)
     product = triatomic(MB_OFFSET, MB_PRODUCT)
-    neb_cfg = gpr_optim.GPNEBConfig()
-    neb_cfg.mode = gpr_optim.NEBMode.Standard
+    neb_cfg = gpridge.GPNEBConfig()
+    neb_cfg.mode = gpridge.NEBMode.Standard
     neb_cfg.verbose = False
     neb_cfg.max_outer_iter = 1
     neb_cfg.conv_tol = 1e6
@@ -1052,7 +1052,7 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
     disabled = HtstOptions()
     disabled.enabled = False
     request_prefactor(disabled)
-    dry = gpr_optim._core.gp_neb(
+    dry = gpridge._core.gp_neb(
         base_neb, reactant, product, 3, neb_cfg, atoms_config=cfg
     )
     neb_budget = dry.oracle_calls
@@ -1067,7 +1067,7 @@ def test_search_result_preserved_when_post_search_prefactor_raises():
 
     request_prefactor(measured)
     try:
-        neb_res = gpr_optim._core.gp_neb(
+        neb_res = gpridge._core.gp_neb(
             failing_neb_oracle, reactant, product, 3, neb_cfg, atoms_config=cfg
         )
         assert neb_res.path is not None
@@ -1095,20 +1095,20 @@ def test_measured_with_periodic_model_matches_refined_projection():
         pt = x0 + 0.05 * np.sin(1.0 + 0.7 * i * np.arange(1, 10))
         points.append(pt)
 
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     rows = [bowl(p) for p in points]
     obs.R = np.array(points)
     obs.E = np.array([[e] for e, _ in rows])
     obs.G = np.array([g for _, g in rows])
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["max_iter"] = 30
     params["report_level"] = 0
     params["cell_dimensions"] = np.diag([20.0, 20.0, 20.0]).ravel()
     params["cell_periodic"] = np.array([1, 1, 1], dtype=np.int32)
     cfg = atoms_config(3)
 
-    gp = gpr_optim.GaussianProcessRegression()
+    gp = gpridge.GaussianProcessRegression()
     gp.initialize(params, cfg)
     gp.set_hssvd_backend(True)
     gp.set_hyperparameters(obs, cfg)

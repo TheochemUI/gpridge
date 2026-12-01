@@ -27,7 +27,7 @@ design of the internal contracts.
 | =backend/=, =data_types/=, =structures/=, =managers/= | Shared types, parameter structures, and the I/O and configuration loaders (=managers/io/=). |
 | =main_neb.cpp=, =main.cpp=        | The drivers =gprn= (NEB) and =gprd= (dimer). |
 | =schema/=                         | The Cap'n Proto schemas and their ordinal records. |
-| =python/gpr_optim/=, =python/tests/= | The Python package and its tests. |
+| =python/gpridge/=, =python/tests/= | The Python package and its tests. |
 | =fortran/=, =rust/=, =r/=, =julia/= | The Fortran module and the Rust, R and Julia packages over the C API. |
 | =tests/=                          | The C++ tests, the fuzz corpora under =tests/fuzz/corpus/= and the Python integration tests in =tests/integration/=. |
 | =benchmarks/=                     | The asv benchmarks. |

@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from gpr_optim.instanton.spectral.cc_galerkin import numerical_rank, rigid_generators_cc
-from gpr_optim.instanton.spectral.spectral import _eckart_basis
+from gpridge.instanton.spectral.cc_galerkin import numerical_rank, rigid_generators_cc
+from gpridge.instanton.spectral.spectral import _eckart_basis
 
 MASSES = np.repeat([15.999, 12.011, 15.999], 3)
 LINEAR = np.array([[0.0, 0.0, -2.2], [0.0, 0.0, 0.0], [0.0, 0.0, 2.2]])

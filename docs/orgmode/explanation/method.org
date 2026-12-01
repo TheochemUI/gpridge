@@ -316,7 +316,7 @@ invariance makes it false. The trust-radius bound on the endpoint residuals,
 and refusing images within the residual, are choices.
 
 The older switches =use_prune= and =--use-prune= are deprecated and ignored
-(=gpr/capi/gpr_optim_c.h=).
+(=gpr/capi/gpridge_c.h=).
 
 *Standing.* The exact downdate is a theorem, with its derivation in
 =scripts/derive_adaptive_pruning_influence.py=. The one-sigma threshold is a

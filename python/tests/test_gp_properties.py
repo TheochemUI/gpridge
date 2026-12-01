@@ -23,21 +23,21 @@ pytest.importorskip("ase")
 st = hypothesis.strategies
 
 try:
-    import gpr_optim._core  # noqa: F401
+    import gpridge._core  # noqa: F401
 
     _HAS_CORE = True
 except ImportError:
     _HAS_CORE = False
 
 pytestmark = pytest.mark.skipif(
-    not _HAS_CORE, reason="gpr_optim._core (nanobind module) not built"
+    not _HAS_CORE, reason="gpridge._core (nanobind module) not built"
 )
 
 _UNIT_ROUNDOFF = float(np.finfo(np.float64).eps) / 2.0
 
 
 def _parameters():
-    from gpr_optim._api import default_gpr_parameters
+    from gpridge._api import default_gpr_parameters
 
     params = default_gpr_parameters()
     # Two SCG steps are enough for a two-atom sample and keep every
@@ -70,7 +70,7 @@ def _bond_sample(distance):
 
 
 def _fit(rows):
-    from gpr_optim.gp import GaussianProcess
+    from gpridge.gp import GaussianProcess
 
     first = _geometry(rows[0][0], (0.0, 0.0, 0.0))
     model = GaussianProcess(gpr_params=_parameters(), template_atoms=first)

@@ -6,9 +6,9 @@ Rust binding
 ============
 #+end_export
 
-=rust/gpr_optim-sys= is a -sys crate: raw declarations of the
-[[file:c.org][C API]] that bindgen generates from =gpr/capi/gpr_optim_c.h=
-when the crate is built, linked against an installed =libgpr_optim=. It does
+=rust/gpridge-sys= is a -sys crate: raw declarations of the
+[[file:c.org][C API]] that bindgen generates from =gpr/capi/gpridge_c.h=
+when the crate is built, linked against an installed =libgpridge=. It does
 not compile the C++ core and has no runtime dependencies. It is not on
 crates.io, and no CI job publishes it; use it as a path or git dependency.
 Build and install the library first and select its installation as described
@@ -18,11 +18,11 @@ in [[file:../../howto/native_packages.org][Native packages and downstream bindin
 
 =build.rs= tries these in order:
 
-1. pkg-config for =gpr_optim= version 0.6.0 or later. The header is
-   =gpr/capi/gpr_optim_c.h= under one of the reported include paths, or the
+1. pkg-config for =gpridge= version 0.6.0 or later. The header is
+   =gpr/capi/gpridge_c.h= under one of the reported include paths, or the
    copy in this checkout when none holds it.
-2. The environment variables =GPR_OPTIM_LIBDIR= (the library directory) and
-   =GPR_OPTIM_INCLUDE= (an include directory or the path of the header). The
+2. The environment variables =GPRIDGE_LIBDIR= (the library directory) and
+   =GPRIDGE_INCLUDE= (an include directory or the path of the header). The
    header defaults to the copy in this checkout.
 3. Otherwise the build stops with a message that names both routes.
 
@@ -32,7 +32,7 @@ that depends on the crate has no such rpath: =cargo run= and =cargo test=
 put the directory on the loader path while they run, and the built program
 run outside Cargo needs the library directory on =LD_LIBRARY_PATH=. The
 example program below, run with an empty environment (=env -i=), stopped with
-=error while loading shared libraries: libgpr_optim.so: cannot open shared
+=error while loading shared libraries: libgpridge.so: cannot open shared
 object file=.
 
 bindgen needs libclang. When =LIBCLANG_PATH= is unset, =build.rs= sets it to
@@ -45,7 +45,7 @@ The crate exposes the functions, types and constants whose names start with
 =GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= instead, once at start, as the crate's
 smoke test does. The crate does not call it for you.
 
-The =gpr_optim_sys::safe= module provides owned wrappers for handles. Its
+The =gpridge_sys::safe= module provides owned wrappers for handles. Its
 =BayesianQuadrature= wrapper accepts heteroscedastic observation variances,
 returns cumulative integral covariance matrices, and produces seeded joint
 samples. =train= infers the integration box from the training extrema.
@@ -53,10 +53,10 @@ samples. =train= infers the integration box from the training extrema.
 fitting length scales. One-dimensional convenience methods avoid row-major
 shape arguments:
 
-#+begin_src rust :eval no :why needs-an-installed-gpr-optim-library
-use gpr_optim_sys::safe::{BayesianQuadrature, BqHyperMode, BqKernel};
+#+begin_src rust :eval no :why needs-an-installed-gpridge-library
+use gpridge_sys::safe::{BayesianQuadrature, BqHyperMode, BqKernel};
 
-fn main() -> Result<(), gpr_optim_sys::safe::Error> {
+fn main() -> Result<(), gpridge_sys::safe::Error> {
     let mut bq = BayesianQuadrature::new_1d(
         BqKernel::SquaredExponential,
         BqHyperMode::Marginalized,
@@ -77,24 +77,24 @@ fn main() -> Result<(), gpr_optim_sys::safe::Error> {
 * Build and test
 
 The build needs Cargo, libclang and an installed library. With
-=PKG_CONFIG_PATH= set to the directory that holds =gpr_optim.pc=, run from
+=PKG_CONFIG_PATH= set to the directory that holds =gpridge.pc=, run from
 the checkout:
 
 #+begin_src bash :eval no :why needs-an-installed-prefix-and-network-for-crates
-cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
+cargo test --locked --manifest-path rust/gpridge-sys/Cargo.toml
 #+end_src
 
 To use a build tree or a prefix without pkg-config, set the two variables:
 
 #+begin_src bash :eval no :why needs-an-installed-prefix-and-network-for-crates
-export GPR_OPTIM_LIBDIR=/path/to/installation/lib
-export GPR_OPTIM_INCLUDE=/path/to/installation/include
-cargo test --locked --manifest-path rust/gpr_optim-sys/Cargo.toml
+export GPRIDGE_LIBDIR=/path/to/installation/lib
+export GPRIDGE_INCLUDE=/path/to/installation/include
+cargo test --locked --manifest-path rust/gpridge-sys/Cargo.toml
 #+end_src
 
 =tests/smoke.rs= asserts that =gpr_version()= starts with =0.= and that
-=gpr_abi_check= returns 0 for the header's ABI. With =GPR_OPTIM_LIBDIR= set
-to a Meson build directory and =GPR_OPTIM_INCLUDE= set to the checkout,
+=gpr_abi_check= returns 0 for the header's ABI. With =GPRIDGE_LIBDIR= set
+to a Meson build directory and =GPRIDGE_INCLUDE= set to the checkout,
 Cargo built the crate and reported =version_matches_the_loaded_library ... ok=
 (1 passed). The =rust-sys= job of =.github/workflows/native-registries.yml=
 runs =cargo test --locked= against an installed prefix.
@@ -105,7 +105,7 @@ A program that depends on the crate by path. =Cargo.toml=:
 
 #+begin_src toml :file Cargo.toml
 [dependencies]
-gpr_optim-sys = { path = "/path/to/gpridge/rust/gpr_optim-sys" }
+gpridge-sys = { path = "/path/to/gpridge/rust/gpridge-sys" }
 #+end_src
 
 =src/main.rs= checks the ABI, evaluates the Muller-Brown potential at a point
@@ -115,7 +115,7 @@ near its minimum, then passes a null pointer to show the error path:
 use std::ffi::CStr;
 use std::ptr;
 
-use gpr_optim_sys as gpr;
+use gpridge_sys as gpr;
 
 fn text(p: *const std::os::raw::c_char) -> String {
     unsafe { CStr::from_ptr(p).to_string_lossy().into_owned() }
@@ -125,7 +125,7 @@ fn main() {
     unsafe {
         let status = gpr::gpr_abi_check(gpr::GPR_C_ABI_MAJOR as i32, gpr::GPR_C_ABI_MINOR as i32);
         assert_eq!(status, 0, "ABI mismatch: {}", text(gpr::gpr_last_error_message()));
-        println!("gpr_optim {}", text(gpr::gpr_version()));
+        println!("gpridge {}", text(gpr::gpr_version()));
 
         let xy = [-0.558224_f64, 1.441726];
         let mut energy = 0.0_f64;
@@ -142,13 +142,13 @@ fn main() {
 
 #+DOC_OUTPUT:
 #+begin_example
-gpr_optim X.Y.Z
+gpridge X.Y.Z
 E = -146.700, |g| = 0.002
 GPR_ERR_INVALID_ARG gpr_potential_muller_brown: invalid argument (a null pointer, a non-positive size, or a value out of range)
 #+end_example
 
 The output is from =cargo run= against a Meson build directory
-(=GPR_OPTIM_LIBDIR= and =GPR_OPTIM_INCLUDE= set as above), with the version
+(=GPRIDGE_LIBDIR= and =GPRIDGE_INCLUDE= set as above), with the version
 number replaced by =X.Y.Z=. The documentation build does not run Rust
 blocks.
 

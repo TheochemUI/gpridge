@@ -2,10 +2,10 @@
  * A local band on a one-atom bowl through the C API.
  *
  * Build against an installed library:
- *   cc capi_local_band.c $(pkg-config --cflags --libs gpr_optim) -lm
+ *   cc capi_local_band.c $(pkg-config --cflags --libs gpridge) -lm
  */
 
-#include <gpr/capi/gpr_optim_c.h>
+#include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
 
 static void oracle(int n_coords, const double* x, double* energy,
@@ -36,7 +36,7 @@ int main(void)
         fprintf(stderr, "%s\n", gpr_last_error_message());
         return 1;
     }
-    printf("gpr_optim %s, local band\n", gpr_version());
+    printf("gpridge %s, local band\n", gpr_version());
 
     config = gpr_neb_config_defaults();
     config.verbose = 0;

@@ -1,8 +1,8 @@
-"""Validate gpr_optim mathematical operations against SymPy symbolic computation.
+"""Validate gpridge mathematical operations against SymPy symbolic computation.
 
 These tests provide a symbolic reference implementation for the key mathematical
 formulas used in the C++ GPR code. Each test computes the expected result using
-SymPy and compares against the gpr_optim output.
+SymPy and compares against the gpridge output.
 
 This module serves as a correctness certificate for the numerical code and is
 intended for use as supplementary material in the accompanying paper.

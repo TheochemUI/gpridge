@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-#include "../../../gpr/capi/gpr_optim_c.h"
+#include "../../../gpr/capi/gpridge_c.h"
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"

@@ -63,7 +63,7 @@ end module layout_test_support
 
 program layout_test
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use layout_test_support
   implicit none
 
@@ -502,7 +502,7 @@ program layout_test
       call drift('DimerConfig%use_ff_prior_mean')
   if (drifted /= 0) error stop 'Fortran defaults differ from the library'
 
-  ! The constructors return the values gpr_optim_c.h documents.
+  ! The constructors return the values gpridge_c.h documents.
   neb = NEBConfig()
   if (neb%mode /= GPR_NEB_GP_OIE) error stop 'NEBConfig mode'
   if (neb%conv_tol /= 0.05d0) error stop 'NEBConfig conv_tol'

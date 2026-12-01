@@ -103,8 +103,8 @@ and 1e-7. Variances are in squared training energy units.
 
 | Surface                            | =gp_sigma2= | =sigma2= | =jitter_sigma2= | Source                        |
 |------------------------------------+-------------+----------+-----------------+-------------------------------|
-| C =gpr_model_config_defaults=      | =sigma2=    |     1e-4 |            1e-4 | =gpr/capi/gpr_optim_c.cpp=    |
-| Python =default_gpr_parameters()=  |        1e-4 |     1e-4 |            1e-4 | =python/gpr_optim/_api.py=    |
+| C =gpr_model_config_defaults=      | =sigma2=    |     1e-4 |            1e-4 | =gpr/capi/gpridge_c.cpp=    |
+| Python =default_gpr_parameters()=  |        1e-4 |     1e-4 |            1e-4 | =python/gpridge/_api.py=    |
 | =gprn= driver                      |        1e-4 |     1e-4 |            1e-4 | =main_neb.cpp=                |
 | =gprd= driver                      |        1e-4 |     1e-4 |            1e-4 | =gpr/ParameterDefaults.cpp=   |
 

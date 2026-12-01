@@ -29,8 +29,8 @@ from ase.constraints import FixAtoms  # noqa: E402
 # stops after this many oracle calls.
 SEARCH_STEPS = 3
 
-DOCTEST_MODULES = ["gpr_optim._adapters"]
-EXAMPLE_MODULES = ["gpr_optim", "gpr_optim.gp", "gpr_optim.surrogate"]
+DOCTEST_MODULES = ["gpridge._adapters"]
+EXAMPLE_MODULES = ["gpridge", "gpridge.gp", "gpridge.surrogate"]
 
 
 def literal_block(docstring, marker="Example::"):
@@ -73,8 +73,8 @@ def metatomic_stand_in(monkeypatch):
 
 @pytest.fixture
 def bounded_searches(monkeypatch):
-    from gpr_optim.dimer import GPDimer
-    from gpr_optim.neb import GPNEB
+    from gpridge.dimer import GPDimer
+    from gpridge.neb import GPNEB
 
     for driver in (GPDimer, GPNEB):
         run = driver.run
@@ -108,6 +108,6 @@ def test_example_block_runs(name, metatomic_stand_in, bounded_searches):
         "initial_atoms": initial,
         "test_atoms": test_atoms,
         "images": [reactant] + [reactant.copy() for _ in range(2)] + [product],
-        "Surrogate": importlib.import_module("gpr_optim.surrogate").Surrogate,
+        "Surrogate": importlib.import_module("gpridge.surrogate").Surrogate,
     }
     exec(compile(source, f"<{name} docstring>", "exec"), namespace)

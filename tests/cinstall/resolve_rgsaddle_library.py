@@ -2,7 +2,7 @@
 """default_rgsaddle_library opens this build's librgsaddle.
 
 A meson build tree keeps librgsaddle in the build directory. A prefix
-install keeps it in libdir, beside libgpr_optim, while gpr_optim lives
+install keeps it in libdir, beside libgpridge, while gpridge lives
 in site-packages. The bench resolver has to open that file with
 LD_LIBRARY_PATH and RGSADDLE_LIBRARY unset. A librgsaddle.so sitting in
 the working directory stays closed unless RGSADDLE_LIBRARY names it.
@@ -69,7 +69,7 @@ def find_built_core(build: Path) -> Path:
 
 
 def install_core_finder(core: Path) -> None:
-    """Load gpr_optim._core from the meson build path.
+    """Load gpridge._core from the meson build path.
 
     The extension's build RUNPATH is $ORIGIN/.. from build/python, which
     is the build root that holds librgsaddle. A copy in another directory
@@ -78,7 +78,7 @@ def install_core_finder(core: Path) -> None:
 
     class Finder:
         def find_spec(self, fullname, path, target=None):
-            if fullname != "gpr_optim._core":
+            if fullname != "gpridge._core":
                 return None
             loader = importlib.machinery.ExtensionFileLoader(fullname, str(core))
             return importlib.util.spec_from_file_location(
@@ -151,14 +151,14 @@ def resolve_child(argv: list[str]) -> int:
 def _explain_import(source: Path) -> None:
     sys.path.insert(0, str(source / "python"))
     try:
-        import gpr_optim._core  # noqa: F401
+        import gpridge._core  # noqa: F401
     except Exception as exc:  # noqa: BLE001 - report the loader error
-        print(f"import gpr_optim._core failed: {exc}", file=sys.stderr)
+        print(f"import gpridge._core failed: {exc}", file=sys.stderr)
     maps = Path("/proc/self/maps")
     if not maps.is_file():
         return
     for line in maps.read_text(errors="replace").splitlines():
-        if "rgsaddle" in line or "gpr_optim" in line or "gpr_engine" in line:
+        if "rgsaddle" in line or "gpridge" in line or "gpr_engine" in line:
             print(line, file=sys.stderr)
 
 
@@ -191,18 +191,18 @@ def installed_layout(destdir: Path) -> tuple[Path, Path]:
     cores = sorted(
         path
         for path in destdir.rglob("_core*" + ext)
-        if path.parent.name == "gpr_optim"
+        if path.parent.name == "gpridge"
     )
     if len(cores) != 1:
-        raise SystemExit(f"expected one installed gpr_optim/_core, found {cores}")
+        raise SystemExit(f"expected one installed gpridge/_core, found {cores}")
     saddles: list[Path] = []
-    for optim in destdir.rglob("libgpr_optim.so"):
+    for optim in destdir.rglob("libgpridge.so"):
         sibling = optim.parent / "librgsaddle.so"
         if sibling.is_file():
             saddles.append(sibling)
     if len(saddles) != 1:
         raise SystemExit(
-            f"expected one librgsaddle.so beside libgpr_optim.so, found {saddles}"
+            f"expected one librgsaddle.so beside libgpridge.so, found {saddles}"
         )
     return cores[0].parent.parent, saddles[0]
 

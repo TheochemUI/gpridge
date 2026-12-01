@@ -2,13 +2,13 @@
 ! A nudged elastic band on the Muller-Brown surface through the Fortran
 ! module.
 !
-! Build against an installed library (gpr_optim.mod from the same compiler):
-!   gfortran fortran/gpr_optim.f90 fortran_neb_muller_brown.f90 \
-!       $(pkg-config --libs gpr_optim) -lstdc++
+! Build against an installed library (gpridge.mod from the same compiler):
+!   gfortran fortran/gpridge.f90 fortran_neb_muller_brown.f90 \
+!       $(pkg-config --libs gpridge) -lstdc++
 
 module mb_surface
   use, intrinsic :: iso_c_binding
-  use gpr_optim, only: gpr_muller_brown_energy
+  use gpridge, only: gpr_muller_brown_energy
   implicit none
 contains
   !> The oracle. A failed evaluation would set a non-finite energy; the
@@ -25,7 +25,7 @@ end module mb_surface
 
 program fortran_neb_muller_brown
   use, intrinsic :: iso_c_binding
-  use gpr_optim
+  use gpridge
   use mb_surface, only: oracle
   implicit none
 
@@ -36,7 +36,7 @@ program fortran_neb_muller_brown
   integer :: stat, i
 
   call gpr_check_abi()
-  print '(4a)', 'gpr_optim ', gpr_version_string(), ', linalg ', &
+  print '(4a)', 'gpridge ', gpr_version_string(), ', linalg ', &
       gpr_linalg_mode()
 
   config%mode = GPR_NEB_STANDARD

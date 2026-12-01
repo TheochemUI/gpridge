@@ -122,7 +122,7 @@ noise parameters are described in Rasmussen and Williams, section 9.4:
 - =scripts/derive_observation_equilibration.py= asserts exact SymPy identities
   for a coupled finite covariance, likelihood, operator scaling, noise scores,
   conditional factorization, and the energy/force counterexample.
-- =proofs/lean/GprOptim/ObservationEquilibration.lean= states general finite
+- =proofs/lean/GPRidge/ObservationEquilibration.lean= states general finite
   matrix transport identities and smooth energy/force counterexamples.
 - =scripts/verify_observation_equilibration.sollya= encloses conditioning and
   force examples using directed interval evaluation.
@@ -165,7 +165,7 @@ force in the stopping condition.
 
 =scripts/derive_force_globalization_norms.py= checks the reflection and
 replication identities with SymPy. The finite-sum bounds and counterexamples
-are proved in =proofs/lean/GprOptim/ForceGlobalization.lean=.
+are proved in =proofs/lean/GPRidge/ForceGlobalization.lean=.
 =scripts/verify_force_globalization_norms.sollya= checks the corresponding
 binary64 separations, including the published force threshold. These results
 justify the norm distinction; they do not prove convergence of the search.

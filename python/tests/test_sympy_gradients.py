@@ -10,37 +10,37 @@ import numpy as np
 import pytest
 import sympy as sp
 
-import gpr_optim
+import gpridge
 
 
 def _make_2atom_config(positions_flat):
     """Create a 2-atom all-moving AtomsConfiguration."""
     n_atoms = 2
-    cfg = gpr_optim.AtomsConfiguration()
+    cfg = gpridge.AtomsConfiguration()
     cfg.positions = np.array([positions_flat], dtype=np.float64)
     cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
     cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
     atom_types = np.zeros(n_atoms, dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
+    gpridge.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
     return cfg
 
 
 def _train_gp(positions_list, energies, gradients):
     """Train a GP on multiple observations, return (gp, obs, cfg)."""
     cfg = _make_2atom_config(positions_list[0])
-    obs = gpr_optim.Observation()
+    obs = gpridge.Observation()
     obs.R = np.array(positions_list, dtype=np.float64)
     obs.E = np.array(energies, dtype=np.float64).reshape(-1, 1)
     obs.G = np.array(gradients, dtype=np.float64)
 
-    params = gpr_optim.default_gpr_parameters()
+    params = gpridge.default_gpr_parameters()
     params["sigma2"] = 1e-5
     params["jitter_sigma2"] = 1e-4
     params["magnSigma2"] = 1.0
     params["max_iter"] = 100
 
-    gp = gpr_optim.GaussianProcessRegression()
+    gp = gpridge.GaussianProcessRegression()
     gp.initialize(params, cfg)
     gp.set_hyperparameters(obs, cfg)
     gp.optimize(obs)
@@ -80,12 +80,12 @@ class TestGradientConsistency:
         dx = 1e-4
 
         # Central finite difference
-        q_plus = gpr_optim.Observation()
+        q_plus = gpridge.Observation()
         q_plus.R = x0.copy().reshape(1, -1)
         q_plus.R[0, 3] += dx
         gp.calculate_potential(q_plus)
 
-        q_minus = gpr_optim.Observation()
+        q_minus = gpridge.Observation()
         q_minus.R = x0.copy().reshape(1, -1)
         q_minus.R[0, 3] -= dx
         gp.calculate_potential(q_minus)
@@ -93,7 +93,7 @@ class TestGradientConsistency:
         fd_grad = (q_plus.E[0, 0] - q_minus.E[0, 0]) / (2 * dx)
 
         # Analytical gradient from GP
-        q_analytical = gpr_optim.Observation()
+        q_analytical = gpridge.Observation()
         q_analytical.R = x0.reshape(1, -1)
         gp.calculate_potential(q_analytical)
         gp_grad = q_analytical.G[0, 3]  # gradient w.r.t. atom 1 x
@@ -110,14 +110,14 @@ class TestGradientConsistency:
         gp, obs, cfg = _train_gp(pos_list, energies, grads)
 
         # At r < r0 (compressed), gradient should push atoms apart (positive)
-        q_compressed = gpr_optim.Observation()
+        q_compressed = gpridge.Observation()
         q_compressed.R = np.array([[0.0, 0.0, 0.0, 1.6, 0.0, 0.0]])
         gp.calculate_potential(q_compressed)
         # dE/dx for atom at x=1.6 when r0=2.0: should be negative (force pushes to r0)
         assert q_compressed.G[0, 3] < 0, "Gradient should be negative below r0"
 
         # At r > r0 (stretched), gradient should pull atoms together (negative)
-        q_stretched = gpr_optim.Observation()
+        q_stretched = gpridge.Observation()
         q_stretched.R = np.array([[0.0, 0.0, 0.0, 2.4, 0.0, 0.0]])
         gp.calculate_potential(q_stretched)
         assert q_stretched.G[0, 3] > 0, "Gradient should be positive above r0"
@@ -138,31 +138,31 @@ class TestHyperparameterOptimization:
         gradients = np.zeros((4, 6)).tolist()
 
         cfg = _make_2atom_config(pos_list[0])
-        obs = gpr_optim.Observation()
+        obs = gpridge.Observation()
         obs.R = np.array(pos_list, dtype=np.float64)
         obs.E = np.array(energies, dtype=np.float64).reshape(-1, 1)
         obs.G = np.array(gradients, dtype=np.float64)
 
         # GP without optimization (just default hyperparameters)
-        params_no_opt = gpr_optim.default_gpr_parameters()
+        params_no_opt = gpridge.default_gpr_parameters()
         params_no_opt["sigma2"] = 1e-5
         params_no_opt["jitter_sigma2"] = 1e-4
         params_no_opt["magnSigma2"] = 1.0
         params_no_opt["max_iter"] = 0  # No optimization
 
-        gp_no_opt = gpr_optim.GaussianProcessRegression()
+        gp_no_opt = gpridge.GaussianProcessRegression()
         gp_no_opt.initialize(params_no_opt, cfg)
         gp_no_opt.set_hyperparameters(obs, cfg)
         gp_no_opt.optimize(obs)
 
         # GP with optimization
-        params_opt = gpr_optim.default_gpr_parameters()
+        params_opt = gpridge.default_gpr_parameters()
         params_opt["sigma2"] = 1e-5
         params_opt["jitter_sigma2"] = 1e-4
         params_opt["magnSigma2"] = 1.0
         params_opt["max_iter"] = 100
 
-        gp_opt = gpr_optim.GaussianProcessRegression()
+        gp_opt = gpridge.GaussianProcessRegression()
         gp_opt.initialize(params_opt, cfg)
         gp_opt.set_hyperparameters(obs, cfg)
         gp_opt.optimize(obs)
@@ -171,11 +171,11 @@ class TestHyperparameterOptimization:
         test_pos = np.array([[0.0, 0.0, 0.0, 1.75, 0.0, 0.0]])
         true_E = 0.5 * (1.75 - 2.0) ** 2  # 0.03125
 
-        q_no_opt = gpr_optim.Observation()
+        q_no_opt = gpridge.Observation()
         q_no_opt.R = test_pos.copy()
         gp_no_opt.calculate_potential(q_no_opt)
 
-        q_opt = gpr_optim.Observation()
+        q_opt = gpridge.Observation()
         q_opt.R = test_pos.copy()
         gp_opt.calculate_potential(q_opt)
 

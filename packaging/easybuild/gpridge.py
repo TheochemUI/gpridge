@@ -140,12 +140,12 @@ class EB_gpridge(MesonNinja):
     def _check_c_abi(self):
         """Check the installed C header and library against the source ABI ledger."""
         checker = os.path.join(self.start_dir, "scripts", "check_c_abi.py")
-        symbols = os.path.join(self.start_dir, "abi", "gpr_optim_c.symbols")
+        symbols = os.path.join(self.start_dir, "abi", "gpridge_c.symbols")
         header = os.path.join(
-            self.installdir, "include", "gpr", "capi", "gpr_optim_c.h"
+            self.installdir, "include", "gpr", "capi", "gpridge_c.h"
         )
         library = os.path.join(
-            self.installdir, "lib", "libgpr_optim.%s" % get_shared_lib_ext()
+            self.installdir, "lib", "libgpridge.%s" % get_shared_lib_ext()
         )
         for path in [checker, symbols]:
             if not os.path.isfile(path):
@@ -167,24 +167,24 @@ class EB_gpridge(MesonNinja):
             "files": [
                 "bin/gprd",
                 "bin/gprn",
-                "include/gpr/capi/gpr_optim_c.h",
-                "include/gpr_optim/AtomicDimer.h",
-                "lib/cmake/gpr_optim/gpr_optimConfig.cmake",
-                "lib/cmake/gpr_optim/gpr_optimConfigVersion.cmake",
-                "lib/libgpr_optim.%s" % shlib_ext,
-                "lib/pkgconfig/gpr_optim.pc",
+                "include/gpr/capi/gpridge_c.h",
+                "include/gpridge/AtomicDimer.h",
+                "lib/cmake/gpridge/gpridgeConfig.cmake",
+                "lib/cmake/gpridge/gpridgeConfigVersion.cmake",
+                "lib/libgpridge.%s" % shlib_ext,
+                "lib/pkgconfig/gpridge.pc",
             ],
             "dirs": [],
         }
         custom_commands = [
             "gprd --help",
             "gprn --help",
-            "pkg-config --exists gpr_optim",
+            "pkg-config --exists gpridge",
         ]
         if self._python_bindings_enabled():
-            custom_paths["dirs"].append(os.path.join(det_pylibdir(), "gpr_optim"))
+            custom_paths["dirs"].append(os.path.join(det_pylibdir(), "gpridge"))
             custom_commands.append(
-                "python -c 'import gpr_optim; print(gpr_optim.__version__)'"
+                "python -c 'import gpridge; print(gpridge.__version__)'"
             )
 
         super().sanity_check_step(

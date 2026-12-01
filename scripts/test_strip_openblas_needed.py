@@ -76,7 +76,7 @@ def main() -> int:
     proc = _run([sys.executable, str(SCRIPT)])
     assert proc.returncode == 2, proc
     proc = _run(
-        [sys.executable, str(SCRIPT), "/tmp/gpr_optim_no_such_ira.so", "/tmp/out.so"]
+        [sys.executable, str(SCRIPT), "/tmp/gpridge_no_such_ira.so", "/tmp/out.so"]
     )
     assert proc.returncode == 1, proc
     assert "not a file" in proc.stderr

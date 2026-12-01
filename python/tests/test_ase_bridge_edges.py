@@ -11,13 +11,13 @@ import builtins
 import numpy as np
 import pytest
 
-import gpr_optim._core  # noqa: E402,F401
+import gpridge._core  # noqa: E402,F401
 
 pytest.importorskip("ase")
 
 from ase import Atoms
 
-from gpr_optim import ase_bridge
+from gpridge import ase_bridge
 
 
 def _h2(separation):

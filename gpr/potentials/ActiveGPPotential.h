@@ -17,7 +17,7 @@ namespace pot {
 ///
 /// ActiveGP already carries the learn-on-the-fly semantics, but it
 /// takes its oracle as a raw callback and answers on a raw-pointer
-/// signature, so only a caller written against gpr_optim can hold it.
+/// signature, so only a caller written against gpridge can hold it.
 /// This states the same object in rgpot's own contract: it consumes a
 /// PotentialBase as the oracle and IS a PotentialBase to whoever holds
 /// it, which is what lets a host compose it -- eOn selecting a backend,

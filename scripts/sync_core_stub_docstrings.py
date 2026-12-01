@@ -21,8 +21,8 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CPP = ROOT / "python" / "gpr_optim" / "_core.cpp"
-PYI = ROOT / "python" / "gpr_optim" / "_core.pyi"
+CPP = ROOT / "python" / "gpridge" / "_core.cpp"
+PYI = ROOT / "python" / "gpridge" / "_core.pyi"
 
 _CLASS_RE = re.compile(r'nb::class_<[^>\n]*>\s*\(\s*m\s*,\s*"(\w+)"', re.M)
 _DEF_RE = re.compile(

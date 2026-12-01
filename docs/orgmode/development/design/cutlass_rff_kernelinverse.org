@@ -83,12 +83,12 @@ reports =compiled()= and =available()= as false, =setPluginPath= does nothing
 and =gemm_nn= throws =std::logic_error=. CPU builds therefore compile the
 same call sites without CUDA headers.
 
-A CUTLASS build keeps CUDA off the core =gpr_optim= link line. The core
+A CUTLASS build keeps CUDA off the core =gpridge= link line. The core
 library compiles =CutlassGemm.cpp=, which probes the CUDA runtime through
 =gpulite=. The GEMM kernels are in the plugin =libgpr_cutlass_gemm.so=,
 built from =CutlassGemm.cu=, which the facade opens with =dlopen= on first
 use. The facade tries, in order, the path set by =setPluginPath=, the
-directory of =libgpr_optim=, and the dynamic loader's default search. The
+directory of =libgpridge=, and the dynamic loader's default search. The
 path comes from the =cutlass_plugin_path= parameter
 (=GaussianProcessRegression::setCutlassPluginPath= in C++ and
 =set_cutlass_plugin_path= in Python). Searches that never build an RFF model

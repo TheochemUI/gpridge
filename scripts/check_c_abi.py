@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Check the C API against its recorded symbol list.
 
-The list (abi/gpr_optim_c.symbols) is the ABI record: its first line names
+The list (abi/gpridge_c.symbols) is the ABI record: its first line names
 the ABI version, the rest the exported functions. The check fails when
 
 - the header declares a function the list does not record, or the list

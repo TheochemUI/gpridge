@@ -1,4 +1,4 @@
-"""ScopedSerialEigenThreads stays internal to libgpr_optim."""
+"""ScopedSerialEigenThreads stays internal to libgpridge."""
 
 import contextlib
 import os
@@ -39,7 +39,7 @@ class InternalThreadGuardTest(unittest.TestCase):
         self.assertEqual(
             declaring,
             [],
-            "an installed header exposes a class that libgpr_optim does not export",
+            "an installed header exposes a class that libgpridge does not export",
         )
 
     def test_the_guard_header_is_not_installed(self):

@@ -18,8 +18,8 @@
  * @see GaussianProcessRegression, NEBPath, AtomicDimer
  */
 
-#ifndef GPR_OPTIMIZATION_GPMINIMIZER_H_
-#define GPR_OPTIMIZATION_GPMINIMIZER_H_
+#ifndef GPRIDGEIZATION_GPMINIMIZER_H_
+#define GPRIDGEIZATION_GPMINIMIZER_H_
 
 #include <Eigen/Dense>
 #include <cstddef>
@@ -139,7 +139,7 @@ compiledMinimizationLayout() noexcept
             static_cast<std::uint32_t>(sizeof(MinimizationResult))};
 }
 
-/// What libgpr_optim was built with. Defined in the library, not inline.
+/// What libgpridge was built with. Defined in the library, not inline.
 [[nodiscard]] MinimizationLayoutStamp libraryMinimizationLayout();
 
 [[nodiscard]] inline std::string minimizationLayoutMismatch(
@@ -150,7 +150,7 @@ compiledMinimizationLayout() noexcept
         driver.config_bytes == library.config_bytes &&
         driver.result_bytes == library.result_bytes)
         return {};
-    return "libgpr_optim minimization layout mismatch: this program was "
+    return "libgpridge minimization layout mismatch: this program was "
            "built against layout " +
            std::to_string(driver.version) + " (MinimizationConfig " +
            std::to_string(driver.config_bytes) + " bytes, MinimizationResult " +
@@ -160,7 +160,7 @@ compiledMinimizationLayout() noexcept
            std::to_string(library.config_bytes) +
            " bytes, MinimizationResult " +
            std::to_string(library.result_bytes) +
-           " bytes). Rebuild the caller against this libgpr_optim.";
+           " bytes). Rebuild the caller against this libgpridge.";
 }
 
 inline void requireMinimizationLayout()
@@ -223,4 +223,4 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 }  // namespace optim
 }  // namespace gpr
 
-#endif  // GPR_OPTIMIZATION_GPMINIMIZER_H_
+#endif  // GPRIDGEIZATION_GPMINIMIZER_H_

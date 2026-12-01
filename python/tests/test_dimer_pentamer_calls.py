@@ -19,8 +19,8 @@ import numpy as np
 import pytest
 from ase import Atoms
 from ase.calculators.lj import LennardJones
-from gpr_optim.dimer import GPDimer
-from gpr_optim.gp import GaussianProcess
+from gpridge.dimer import GPDimer
+from gpridge.gp import GaussianProcess
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FMAX = 0.05

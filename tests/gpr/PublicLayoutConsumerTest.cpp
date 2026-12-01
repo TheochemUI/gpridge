@@ -3,7 +3,7 @@
 
 // Compiled without the library's configuration macros (no -DGPR_LINALG_KOKKOS,
 // no -DUSE_RGMIN, no other -D from the build). The sizes and offsets must
-// match the copies compiled into libgpr_optim.
+// match the copies compiled into libgpridge.
 
 #include <cstddef>
 #include <cstdio>

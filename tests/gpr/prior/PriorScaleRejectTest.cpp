@@ -12,7 +12,7 @@
 
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/prior/PriorGaussian.h"
 #include "gpr/prior/PriorLogNormal.h"

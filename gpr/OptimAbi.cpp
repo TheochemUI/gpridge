@@ -8,7 +8,7 @@ namespace gpr::optim_abi {
 
 ResultLayoutStamp libraryResultLayout()
 {
-    // Compiled into libgpr_optim, so sizeof is the library's layout.
+    // Compiled into libgpridge, so sizeof is the library's layout.
     return compiledResultLayout();
 }
 

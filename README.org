@@ -36,8 +36,8 @@ pixi run -e python meson compile -C builddir gprn gprd
 
 ** Python bindings
 
-The [[https://pypi.org/project/gpridge/][gpridge distribution]] provides the
-=gpr_optim= module. Release wheels cover CPython 3.11–3.13 on Linux (x86-64 and AArch64) and macOS (Intel and
+[[https://pypi.org/project/gpridge/][PyPI wheels]] cover CPython 3.11–3.13
+on Linux (x86-64 and AArch64) and macOS (Intel and
 Apple silicon).
 
 #+ATTR_MD: :fenced t

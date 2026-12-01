@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
-#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/gpridge_c.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/PosteriorDerivatives.h"

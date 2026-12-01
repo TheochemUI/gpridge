@@ -60,21 +60,21 @@ def test_parity_checker_detects_python_signature_status_and_ownership_drift(tmp_
     try:
         # Mirror python/ subtree with one signature, status, and ownership regression.
         fake_root = tmp_path / "repo"
-        py_dir = fake_root / "python" / "gpr_optim"
+        py_dir = fake_root / "python" / "gpridge"
         (py_dir / "gp").mkdir(parents=True)
         (py_dir / "neb").mkdir(parents=True)
         (py_dir / "dimer").mkdir(parents=True)
         for rel in (
-            "python/gpr_optim/_core.cpp",
-            "python/gpr_optim/_core.pyi",
-            "python/gpr_optim/errors.py",
-            "python/gpr_optim/gp/_model.py",
-            "python/gpr_optim/neb/_driver.py",
-            "python/gpr_optim/neb/_local.py",
-            "python/gpr_optim/dimer/_driver.py",
-            "python/gpr_optim/session.py",
-            "python/gpr_optim/_api.py",
-            "python/gpr_optim/__init__.py",
+            "python/gpridge/_core.cpp",
+            "python/gpridge/_core.pyi",
+            "python/gpridge/errors.py",
+            "python/gpridge/gp/_model.py",
+            "python/gpridge/neb/_driver.py",
+            "python/gpridge/neb/_local.py",
+            "python/gpridge/dimer/_driver.py",
+            "python/gpridge/session.py",
+            "python/gpridge/_api.py",
+            "python/gpridge/__init__.py",
         ):
             src = (orig_root / rel).read_text(encoding="utf-8")
             if rel.endswith("_core.pyi"):

@@ -1,5 +1,5 @@
 #include <gpr/auxiliary/MinImage.h>
-#include <gpr_optim/DerivativeProvider.h>
+#include <gpridge/DerivativeProvider.h>
 #include <minimage.h>
 
 #include <cstdio>

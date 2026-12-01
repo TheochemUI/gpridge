@@ -340,7 +340,7 @@ index c776b5ad..5f8cfdb8 100644
 +++ b/src/force.rs
 @@ -1,7 +1,10 @@
 -//! Closed force-gate enum. Same three norms as eOn / gpr_optim
-+//! Closed force-gate enum. The first three norms match eOn / gpr_optim
++//! Closed force-gate enum. The first three norms match eOn / gpridge
  //! `ConvergenceForceNorm` (`l2Norm`, `linfNorm`, `maxForceOnAtom`).
 +//! [`ForceGate::MassWeightedL2`] is `||M^{-1/2} g||_2` for a session that
 +//! carries a mass metric. [`ForceGate::value`] has no metric, so that gate
@@ -583,7 +583,7 @@ index 2d8ffe2d..d58d60a9 100644
 +
 +    /// Grow or shrink the next Morokuma length. `h` is the length this
 +    /// corrector already used. `pred_reduction = |g_mw| * h` and
-+    /// `actual = e_k - e_pred` are the gpr_optim Extended ratio.
++    /// `actual = e_k - e_pred` are the gpridge Extended ratio.
 +    fn adapt_morokuma_length(&mut self, h: f64, g_norm: f64, e_k: f64, e_pred: f64) {
 +        if !self.adaptive {
 +            return;

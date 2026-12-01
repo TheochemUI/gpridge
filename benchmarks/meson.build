@@ -8,8 +8,8 @@ if linalg_backend not in ['scalapack', 'slate']
     executable(
         'bench_dense_backend',
         'bench_dense_backend.cpp',
-        dependencies: [gpr_optim_deps, gpr_optim_dep],
-        cpp_args: gpr_optim_args,
+        dependencies: [gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
         link_language: 'cpp',
         install: false,
     )
@@ -18,8 +18,8 @@ endif
 executable(
     'bench_training_product',
     'bench_training_product.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_args: 'bench_training_product' in quadmath_link_targets ? [
         '-lquadmath',
     ] : [],
@@ -30,8 +30,8 @@ executable(
 executable(
     'bench_distance',
     'bench_distance.cpp',
-    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -39,8 +39,8 @@ executable(
 executable(
     'bench_sexpatcf',
     'bench_sexpatcf.cpp',
-    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -49,8 +49,8 @@ executable(
 executable(
     'bench_mean_hessian',
     'bench_mean_hessian.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -58,8 +58,8 @@ executable(
 executable(
     'bench_scg_curvature',
     'bench_scg_curvature.cpp',
-    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -67,8 +67,8 @@ executable(
 executable(
     'bench_laplace_vs_bma',
     'bench_laplace_vs_bma.cpp',
-    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -78,8 +78,8 @@ executable(
 executable(
     'bench_hssvd_solve',
     'bench_hssvd_solve.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -90,8 +90,8 @@ executable(
 executable(
     'bench_dskip_rank',
     'bench_dskip_rank.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -101,8 +101,8 @@ executable(
 executable(
     'bench_vecchia_accuracy',
     'bench_vecchia_accuracy.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -112,8 +112,8 @@ executable(
 executable(
     'bench_arrowhead_append',
     'bench_arrowhead_append.cpp',
-    dependencies: [gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )
@@ -123,8 +123,8 @@ if use_readcon_db
     executable(
         'bench_path_gmrf',
         'bench_path_gmrf.cpp',
-        dependencies: [gpr_optim_deps, gpr_optim_dep],
-        cpp_args: gpr_optim_args,
+        dependencies: [gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
         link_language: 'cpp',
         install: false,
     )
@@ -137,8 +137,8 @@ if linalg_backend in ['scalapack', 'slate']
     executable(
         'bench_distributed_gp',
         'bench_distributed_gp.cpp',
-        dependencies: [gpr_optim_deps, gpr_optim_dep],
-        cpp_args: gpr_optim_args,
+        dependencies: [gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
         link_language: 'cpp',
         install: false,
     )
@@ -146,14 +146,14 @@ endif
 
 if linalg_backend == 'kokkos'
     molecular_bench_source = files('bench_molecular_posterior.cpp')
-    molecular_bench_deps = [gpr_optim_dep, eigen_dep] + kokkos_full_deps
+    molecular_bench_deps = [gpridge_dep, eigen_dep] + kokkos_full_deps
     if kokkos_cuda
         molecular_bench_source = files('bench_molecular_posterior.cu')
         # The library dependency carries host compiler arguments such as
         # -march, which nvcc rejects; a device unit takes its include and
         # link parts, as the device tests do.
         molecular_bench_deps = [
-            gpr_optim_dep.partial_dependency(
+            gpridge_dep.partial_dependency(
                 includes: true,
                 link_args: true,
                 links: true,
@@ -165,9 +165,9 @@ if linalg_backend == 'kokkos'
         'bench_molecular_posterior',
         molecular_bench_source,
         dependencies: molecular_bench_deps,
-        include_directories: gpr_optim_incdirs,
-        cpp_args: gpr_optim_args,
-        cuda_args: gpr_optim_cuda_args,
+        include_directories: gpridge_incdirs,
+        cpp_args: gpridge_args,
+        cuda_args: gpridge_cuda_args,
         link_language: 'cpp',
         install: false,
     )
@@ -176,8 +176,8 @@ endif
 executable(
     'bench_radial_mean_derivatives',
     'bench_radial_mean_derivatives.cpp',
-    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
-    cpp_args: gpr_optim_args,
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
     link_language: 'cpp',
     install: false,
 )

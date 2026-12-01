@@ -47,9 +47,9 @@ The layers, with what each needs for a new arm:
 | =gprd= CLI           | =main.cpp=                                        | The =--uncertainty-mode= option help and the branch that calls =setUncertaintyMode=. |
 | Configuration schema | =schema/params.capnp=, =schema/params.capnp.ordinals= | A new enumerant of =UncertaintyMode= (step 5).                   |
 | TOML and binary      | =managers/io/TomlConfigLoader.cpp=, =managers/io/CapnProtoNebLoader.cpp= | The string parser and the enumerator switch (step 5). |
-| C API                | =gpr/capi/gpr_optim_c.h=, =gpr/capi/gpr_optim_c.cpp= | =gpr_uncertainty_mode_t= and the dimer switch (step 6).           |
-| Fortran              | =fortran/gpr_optim.f90=                           | The =GPR_UQ_*= constants (step 6).                                   |
-| Python               | =python/gpr_optim/_core.cpp=, =_core.pyi=, =surrogate.py=, =_calculator.py=, =gp/_model.py= | The enum binding and the accepted names (step 7). |
+| C API                | =gpr/capi/gpridge_c.h=, =gpr/capi/gpridge_c.cpp= | =gpr_uncertainty_mode_t= and the dimer switch (step 6).           |
+| Fortran              | =fortran/gpridge.f90=                           | The =GPR_UQ_*= constants (step 6).                                   |
+| Python               | =python/gpridge/_core.cpp=, =_core.pyi=, =surrogate.py=, =_calculator.py=, =gp/_model.py= | The enum binding and the accepted names (step 7). |
 
 Not every arm needs every layer. An arm that only the C++ solver selects
 needs the first four rows.
@@ -211,16 +211,16 @@ git diff schema/params.capnp.ordinals    # only added lines
 
 ** 6. Expose the mode in the C API and Fortran
 
-The enum =gpr_uncertainty_mode_t= in =gpr/capi/gpr_optim_c.h= mirrors the
+The enum =gpr_uncertainty_mode_t= in =gpr/capi/gpridge_c.h= mirrors the
 C++ values for the =uncertainty_mode= field of =gpr_dimer_config_t= and
-=gpr_neb_config_t=. Add =GPR_UQ_FOO = 6=. In =gpr/capi/gpr_optim_c.cpp= the
+=gpr_neb_config_t=. Add =GPR_UQ_FOO = 6=. In =gpr/capi/gpridge_c.cpp= the
 dimer entry point switches on the integer and needs a new =case=; the NEB
 entry point casts the integer to =gpr::UncertaintyMode=. Add the constant to
-the =GPR_UQ_*= block of =fortran/gpr_optim.f90=.
+the =GPR_UQ_*= block of =fortran/gpridge.f90=.
 
 A new enumerator is an addition to the C ABI. Follow the versioning rules on
 the [[file:../reference/bindings/c.org][C API page]]: raise =GPR_C_ABI_MINOR= in
-the header, the =abi 1.N= line of =abi/gpr_optim_c.symbols= and the
+the header, the =abi 1.N= line of =abi/gpridge_c.symbols= and the
 =GPR_C_ABI_MINOR= constant of the Fortran module together, and add a row to
 the ABI history table of that page. =scripts/check_c_abi.py= compares the
 header, the symbol list and the version.
@@ -235,14 +235,14 @@ gp = GaussianProcess(uncertainty="foo")
 
 Five files hold the name tables and the enum:
 
-- =python/gpr_optim/_core.cpp=: the =nb::enum_<gpr::UncertaintyMode>=
+- =python/gpridge/_core.cpp=: the =nb::enum_<gpr::UncertaintyMode>=
   binding, with one =.value(...)= per enumerator.
-- =python/gpr_optim/_core.pyi=: the =UncertaintyMode= stub class.
-- =python/gpr_optim/surrogate.py=: the name-to-enum table returned by
+- =python/gpridge/_core.pyi=: the =UncertaintyMode= stub class.
+- =python/gpridge/surrogate.py=: the name-to-enum table returned by
   =Surrogate._enum_tables=.
-- =python/gpr_optim/_calculator.py=: the =mode_map= dictionary and the error
+- =python/gpridge/_calculator.py=: the =mode_map= dictionary and the error
   for an unknown =uncertainty_mode= string, which lists the valid names.
-- =python/gpr_optim/gp/_model.py=: the =uncertainty= parameter of
+- =python/gpridge/gp/_model.py=: the =uncertainty= parameter of
   =GaussianProcess=: its docstring, the branch that builds the =Surrogate=,
   and the error text for an unknown name.
 

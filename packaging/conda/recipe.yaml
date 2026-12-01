@@ -1,5 +1,5 @@
 # conda-forge staged-recipes style (rattler-build recipe.yaml).
-# Builds libgpr_optim, its pkg-config and CMake packages, and the Python
+# Builds libgpridge, its pkg-config and CMake packages, and the Python
 # module. Local only: rattler-build build, never an upload.
 
 context:
@@ -52,16 +52,16 @@ requirements:
 tests:
   - package_contents:
       lib:
-        - gpr_optim
+        - gpridge
       include:
-        - gpr/capi/gpr_optim_c.h
+        - gpr/capi/gpridge_c.h
       files:
-        - lib/pkgconfig/gpr_optim.pc
-        - lib/cmake/gpr_optim/gpr_optimConfig.cmake
-        - lib/cmake/gpr_optim/gpr_optimConfigVersion.cmake
+        - lib/pkgconfig/gpridge.pc
+        - lib/cmake/gpridge/gpridgeConfig.cmake
+        - lib/cmake/gpridge/gpridgeConfigVersion.cmake
   - python:
       imports:
-        - gpr_optim
+        - gpridge
       pip_check: false
   - script: run_test.sh
     requirements:

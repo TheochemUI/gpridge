@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from gpr_optim.instanton import cokriging, manifold_ef
+from gpridge.instanton import cokriging, manifold_ef
 
 
 def test_manifold_energy_force_self_check():

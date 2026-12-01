@@ -50,11 +50,11 @@ UPSTREAM_NOTES = (
 )
 NATIVE_VERSION_FIELDS = {
     "fpm.toml": re.compile(r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE),
-    "rust/gpr_optim-sys/Cargo.toml": re.compile(
+    "rust/gpridge-sys/Cargo.toml": re.compile(
         r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE
     ),
-    "rust/gpr_optim-sys/Cargo.lock": re.compile(
-        r'^\[\[package\]\]\nname = "gpr_optim-sys"\n'
+    "rust/gpridge-sys/Cargo.lock": re.compile(
+        r'^\[\[package\]\]\nname = "gpridge-sys"\n'
         r'version = "(?P<version>[^"\n]+)"$',
         re.MULTILINE,
     ),
