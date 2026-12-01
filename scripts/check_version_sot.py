@@ -165,7 +165,11 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
     if name == "meson.build":
         return VERSION_LINE.fullmatch(line) is not None
     if name == "CHANGELOG.md":
-        return line.startswith(f"## [{version}]")
+        plain_heading = rf"## {re.escape(version)} - \d{{4}}-\d{{2}}-\d{{2}}"
+        return (
+            line.startswith(f"## [{version}]")
+            or re.fullmatch(plain_heading, line) is not None
+        )
     if name == "CITATION.cff":
         return CITATION_VERSION.fullmatch(line) is not None
     if name == ".zenodo.json":
