@@ -5,7 +5,7 @@ fn version_matches_the_loaded_library() {
     unsafe {
         let version = CStr::from_ptr(gpridge_sys::gpr_version());
         let text = version.to_str().expect("version is utf-8");
-        assert!(text.starts_with("0."), "unexpected gpr_version() {text:?}");
+        assert_eq!(text, env!("CARGO_PKG_VERSION"), "unexpected gpr_version()");
         let status = gpridge_sys::gpr_abi_check(
             gpridge_sys::GPR_C_ABI_MAJOR as i32,
             gpridge_sys::GPR_C_ABI_MINOR as i32,

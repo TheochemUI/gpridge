@@ -143,6 +143,16 @@ fn run_build() -> Result<(), String> {
         .and_then(|p| p.parent())
         .map(|gpr_dir| gpr_dir.join("potentials/rgpot_engine_c_abi.h"));
     if let Some(eh) = engine_header.filter(|p| p.is_file()) {
+        if let Some(include_root) = eh.ancestors().nth(3) {
+            for include_dir in [
+                include_root.to_path_buf(),
+                include_root.join("subprojects/rgpot/CppCore"),
+            ] {
+                if include_dir.join("rgpot/engine_c_abi.h").is_file() {
+                    builder = builder.clang_arg(format!("-I{}", include_dir.display()));
+                }
+            }
+        }
         println!("cargo:rerun-if-changed={}", eh.display());
         let eh_str = eh.to_str().ok_or_else(|| {
             format!(
