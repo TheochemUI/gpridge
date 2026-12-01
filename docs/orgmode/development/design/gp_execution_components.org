@@ -50,9 +50,9 @@ The required thread level depends on the compiled backend. ScaLAPACK uses
 =MPI_THREAD_FUNNELED=; SLATE uses =MPI_THREAD_MULTIPLE= because its OpenMP
 tasks may communicate concurrently. Both =MpiLifetime= and the library-owned
 =DistributedState= runtime request that level. A caller that initializes
-MPI must provide at least the same level: an insufficient borrowed runtime
-is rejected without finalizing it. This follows the
-[[https://icl.utk.edu/files/publications/2020/icl-utk-1664-2020.pdf][SLATE installation requirements]].
+MPI must provide at least the same level.
+The library rejects an insufficient borrowed runtime without finalizing it.
+The [[https://github.com/icl-utk-edu/slate/blob/master/examples/ex01_matrix.cc][SLATE matrix example]] requests the same thread level.
 
 The =test_mpi_thread_support= executable exercises each initializer in a
 separate process, including an insufficient borrowed runtime. Its Meson
