@@ -1,15 +1,12 @@
 #+TITLE: History
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
-it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
-Goswami joined in October 2020.
 The arXiv preprint
 [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
 was submitted on 16 Nov 2026.
 
-The repository is =gpridge=. The Python package and the Meson project are
-named =gpr_optim=, and the C++ library built from the repository is
+The Python distribution is =gpridge=, and the Python import and Meson project
+are named =gpr_optim=. The C++ library built from the repository is
 =libgpr_optim=. The command-line drivers are =gprn= (a double-ended band) and
 =gprd= (a single-ended dimer).
 

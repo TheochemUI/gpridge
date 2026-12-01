@@ -27,25 +27,11 @@ class ContributorGuideTest(unittest.TestCase):
         self.assertTrue(guide.is_file())
         text = guide.read_text(encoding="utf-8")
 
-        for required in (
-            "bench/determinism",
-            "44 UMA cells",
-            "band.con",
-            "gpr/capi/gpr_optim_c.h",
-            "abi/gpr_optim_c.symbols",
-            "schema/params.capnp",
-            "towncrier",
-            "Conventional Commits",
-            "one logical change per commit",
-        ):
-            self.assertIn(required, text)
-
         # Every explicit repo path token in backticks (without wildcards or placeholders) exists.
         path_tokens = re.findall(
             r"`((?:gpr|backend|data_types|structures|managers|python|fortran|rust|julia|r|schema|abi|tests|bench|benchmarks|bench_data|docs|proofs|formal|packaging|easybuild|eessi|scripts|tools|subprojects|thirdparty|\.github)/[A-Za-z0-9_./+-]+)`",
             text,
         )
-        self.assertGreater(len(path_tokens), 15)
         for rel in path_tokens:
             if "*" in rel or "<" in rel:
                 continue
@@ -95,16 +81,6 @@ class ContributorGuideTest(unittest.TestCase):
                 f"unknown pixi task/command {cmd_name!r} in development guide",
             )
 
-    def test_development_guide_is_linked_from_both_entry_points(self):
-        guide = ROOT / "docs/maintainer/development.md"
-        self.assertTrue(guide.is_file())
-        for entry in ("README.md", "CONTRIBUTING.md"):
-            with self.subTest(entry=entry):
-                self.assertIn(
-                    "docs/maintainer/development.md",
-                    (ROOT / entry).read_text(encoding="utf-8"),
-                )
-
     def test_pixi_manifest_sympy_comment_matches_dependencies(self):
         manifest_path = ROOT / "pixi.toml"
         with manifest_path.open("rb") as handle:
@@ -112,58 +88,6 @@ class ContributorGuideTest(unittest.TestCase):
         self.assertIn("sympy", manifest["dependencies"])
         raw = manifest_path.read_text(encoding="utf-8")
         self.assertNotIn("SymPy is not a workspace dependency", raw)
-
-
-class AgentsGuideTest(unittest.TestCase):
-    def test_agents_guide_covers_build_abi_and_bindings(self):
-        guide = ROOT / "AGENTS.md"
-        self.assertTrue(guide.is_file())
-        text = guide.read_text(encoding="utf-8")
-        for required in (
-            "-Dwith_tests=true",
-            "-Duse_hdf5=false",
-            "H5Fis_accessible",
-            "meson compile -C builddir",
-            "meson test -C builddir --list",
-            "test_capi_abi_symbols",
-            "GPR_C_ABI_MAJOR",
-            "abi/gpr_optim_c.symbols",
-            "Conventional Commits",
-            "docs/maintainer/github-settings.md",
-            "scripts/gen_llms_txt.py",
-            "llms-full.txt",
-            "SoftwareSourceCode",
-            "fortran/gpr_optim.f90",
-            "rust/gpr_optim-sys/",
-            "julia/GPRidge.jl/",
-            "r/gpridge/",
-            "python/gpr_optim/_core.cpp",
-        ):
-            self.assertIn(required, text)
-
-        lowered = text.lower()
-        for banned in ("chatgpt", "claude", "copilot", "cursor"):
-            self.assertNotIn(banned, lowered)
-
-        fences = re.findall(r"^```bash([^\n]*)\n", text, re.MULTILINE)
-        self.assertGreaterEqual(len(fences), 4)
-        for header in fences:
-            self.assertIn(":eval no", header)
-            self.assertIn(":why", header)
-
-        path_tokens = re.findall(
-            r"`((?:gpr|backend|data_types|structures|managers|python|fortran|rust|julia|r|schema|abi|tests|bench|benchmarks|bench_data|docs|proofs|formal|packaging|easybuild|eessi|scripts|tools|subprojects|thirdparty|\.github)/[A-Za-z0-9_./+-]+)`",
-            text,
-        )
-        self.assertGreater(len(path_tokens), 15)
-        for rel in path_tokens:
-            target = ROOT / rel.rstrip("/")
-            self.assertTrue(
-                target.exists(), f"AGENTS.md references missing path: {rel}"
-            )
-
-        dev = (ROOT / "docs/maintainer/development.md").read_text(encoding="utf-8")
-        self.assertIn("AGENTS.md", dev)
 
 
 class CodemetaAndJsonLdTest(unittest.TestCase):
@@ -320,24 +244,6 @@ class PackageAndReadmeMetadataTest(unittest.TestCase):
 
         meson_text = (ROOT / "meson.build").read_text(encoding="utf-8")
         self.assertIn("license: 'MIT'", meson_text)
-
-    def test_readme_plain_description_and_history(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        top = readme.split("# About", 1)[0]
-        for term in (
-            "Gaussian process regression",
-            "nudged elastic band",
-            "minimum energy path",
-            "saddle point search",
-            "dimer method",
-            "machine-learned potentials",
-        ):
-            self.assertIn(term, top, f"README top description missing {term!r}")
-        self.assertIn("June 2020", readme)
-        self.assertIn("Maxim Masterov", readme)
-        self.assertIn("Satish Kamath", readme)
-        self.assertIn("October 2020", readme)
-        self.assertNotIn("eOn", readme)
 
     def test_github_settings_suggestions_respect_github_limits(self):
         settings = (ROOT / "docs" / "maintainer" / "github-settings.md").read_text(

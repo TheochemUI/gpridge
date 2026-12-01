@@ -85,10 +85,6 @@ and a
     External calculators and models include UMA, PET-MAD, NWChem, CP2K, and
     LAMMPS. Eigen is the default linear algebra backend.
 
-Maxim Masterov and Satish Kamath began the C++ reimplementation of the MATLAB
-GPR-dimer code in June 2020. Rohit Goswami joined in October 2020.
-[Project history](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/explanation/history.org)
-
 
 # Documentation
 

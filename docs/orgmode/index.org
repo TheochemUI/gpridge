@@ -68,11 +68,6 @@ The installed C library is =libgpr_optim=, with =gpr_optim.pc= for pkg-config
 and a CMake package for =find_package(gpr_optim)=. The R, Julia, Fortran
 and Rust bindings use the C API.
 
-GPRidge began in June 2020. Maxim Masterov and Satish Kamath started
-it as a C++ reimplementation of the MATLAB GPR-dimer code. Rohit
-Goswami joined in October 2020. The
-[[file:explanation/history.org][history]] page is that record.
-
 ** How these pages are organised
 
 The pages fall into four kinds. A tutorial is a lesson that ends in a
