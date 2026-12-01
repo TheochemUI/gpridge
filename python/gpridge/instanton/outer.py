@@ -29,9 +29,15 @@ def projected_residual(coeff, beta, masses, pes, quad_m):
     return float(np.max(np.abs(rr.reshape(coeff.shape) / sqrt_m)))
 
 
-def _true_pes(raw):
+def _true_pes(raw, gate=None):
     def pes(x, deriv):
         energy, grad, _ = raw(x, 0 if deriv < 1 else 1)
+        if gate is not None:
+            if deriv < 1:
+                gate.energy += len(energy)
+                gate.true_batches += 1
+            else:
+                gate._count_gradient(len(energy))
         return energy, grad, None
 
     return pes
@@ -114,6 +120,7 @@ def retrain_loop(
         b_floor = 0.4 * b_now
     records = []
     true_res = None
+    true_pes = _true_pes(raw, gate)
     # The first surrogate needs the orbit and the turning-point force differences.
     enrich(gate, _nodes(coeff, beta, quad_m), h_ref)
     for outer in range(int(max_outer)):
@@ -133,47 +140,37 @@ def retrain_loop(
         rejected = any(row.get("line_search") == "rejected" for row in hist)
         gp_res = float(hist[-1]["residual"])
         nodes = _nodes(coeff, beta, quad_m)
-        true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad_m)
-        n_nodes = int(nodes.shape[0])
-        gate.energy += n_nodes
-        gate.gradient += n_nodes
+        true_res = projected_residual(coeff, beta, masses, true_pes, quad_m)
         added, queried = enrich(gate, nodes, h_ref)
         _kinetic, b_int = kinetic_integrals(coeff, beta, masses)
         panel = hessian_panel(gate, nodes)
-        after = gate.as_dict()
-        records.append(
-            {
-                "outer": outer,
-                "rejected": bool(rejected),
-                "added": int(added),
-                "queried": int(queried),
-                "gp_residual": gp_res,
-                "true_residual": true_res,
-                "b_int": float(b_int),
-                "hessian_error": panel,
-                "calls": {
-                    "gradient": after["gradient"] - before["gradient"],
-                    "hessian": after["hessian"] - before["hessian"],
-                    "displaced_gradients": after["displaced_gradients"]
-                    - before["displaced_gradients"],
-                    "gradient_evaluations": (
-                        after["gradient"] + after["displaced_gradients"]
-                    )
-                    - (before["gradient"] + before["displaced_gradients"]),
-                },
-            }
-        )
-        if true_res < tol and not rejected and b_int >= b_floor:
-            break
-        worse = records[-2]["true_residual"] if len(records) > 1 else true_res + 1.0
-        if (rejected or true_res > 0.9 * worse) and true_res >= tol:
+        record = {
+            "outer": outer,
+            "rejected": bool(rejected),
+            "added": int(added),
+            "queried": int(queried),
+            "gp_residual": gp_res,
+            "true_residual": true_res,
+            "b_int": float(b_int),
+            "hessian_error": panel,
+        }
+        converged = true_res < tol and not rejected and b_int >= b_floor
+        worse = records[-1]["true_residual"] if records else true_res + 1.0
+        if not converged and (rejected or true_res > 0.9 * worse) and true_res >= tol:
             coeff = _true_descent(
                 coeff, beta, masses, raw, gate, quad_m, cap, true_res, b_floor
             )
-            records[-1]["descended"] = True
-            records[-1]["true_residual_after_descent"] = projected_residual(
-                coeff, beta, masses, _true_pes(raw), quad_m
-            )
+            true_res = projected_residual(coeff, beta, masses, true_pes, quad_m)
+            record["descended"] = True
+            record["true_residual_after_descent"] = true_res
+        after = gate.as_dict()
+        record["calls"] = {
+            key: after[key] - before[key]
+            for key in ("gradient", "hessian", "displaced_gradients", "gradient_evaluations")
+        }
+        records.append(record)
+        if converged:
+            break
     return coeff, records, true_res
 
 
@@ -195,6 +192,7 @@ def outer_newton(
     records = []
     true_res = None
     previous = None
+    true_pes = _true_pes(raw, gate)
     for outer in range(int(max_outer)):
         before = gate.as_dict()
         if gate.model.n == 0 or not gate.model._ready:
@@ -215,11 +213,7 @@ def outer_newton(
         gp_res = float(hist[-1]["residual"])
         x = _nodes(coeff, beta, quad_m)
         _energy, _grad, added = gate.observe_true(x)
-        true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad_m)
-        n_nodes = int(x.shape[0])
-        gate.energy += n_nodes
-        gate.gradient += n_nodes
-        gate.true_batches += 1
+        true_res = projected_residual(coeff, beta, masses, true_pes, quad_m)
         descended = False
         # Rejection freezes the coefficients, so the same beads would be
         # appended again and the surrogate would not change. A true steepest
@@ -232,10 +226,7 @@ def outer_newton(
             )
             x = _nodes(coeff, beta, quad_m)
             gate.observe_true(x)
-            true_res = projected_residual(coeff, beta, masses, _true_pes(raw), quad_m)
-            n_nodes = int(x.shape[0])
-            gate.energy += n_nodes
-            gate.gradient += n_nodes
+            true_res = projected_residual(coeff, beta, masses, true_pes, quad_m)
             descended = True
         after = gate.as_dict()
         records.append(
@@ -289,20 +280,12 @@ def _inexact_true_step(coeff, beta, masses, gate, raw, quad_m, cap, base, b_floo
     """
     from .spectral.cc_galerkin import _bordered_step
 
-    counted = {"n": 0}
+    energy_before = gate.energy
+    true_pes = _true_pes(raw, gate)
 
     def pes(x, deriv):
-        if deriv >= 2:
-            _e, _g, hess = gate.mean_pes(x, 2)
-            energy, grad, _ = raw(x, 1)
-        else:
-            energy, grad, _ = raw(x, 1 if deriv >= 1 else 0)
-            hess = None
-        counted["n"] += int(len(energy))
-        gate.energy += int(len(energy))
-        if deriv >= 1:
-            gate.gradient += int(len(energy))
-            gate.true_batches += 1
+        hess = gate.mean_pes(x, 2)[2] if deriv >= 2 else None
+        energy, grad, _ = true_pes(x, deriv)
         return energy, grad, hess
 
     residual, jac, _, _ = galerkin_cc(
@@ -333,20 +316,17 @@ def _inexact_true_step(coeff, beta, masses, gate, raw, quad_m, cap, base, b_floo
             if got < best:
                 best = got
                 best_coeff = trial
-                return best_coeff, best, counted["n"]
+                return best_coeff, best, gate.energy - energy_before
             scale *= 0.5
-    return best_coeff, best, counted["n"]
+    return best_coeff, best, gate.energy - energy_before
 
 
 def _true_descent(coeff, beta, masses, raw, gate, quad_m, cap, base, b_floor=0.0):
     """One capped steepest step on the true projected residual."""
-    pes = _true_pes(raw)
+    pes = _true_pes(raw, gate)
     residual, _, _, _ = galerkin_cc(
         coeff, beta, masses, pes, CallCounter(), False, quad_m
     )
-    n = _nodes(coeff, beta, quad_m).shape[0]
-    gate.energy += n
-    gate.gradient += n
     q = rigid_generators_cc(coeff, beta, masses, quad_m)
     step = -residual
     if q.shape[1]:
@@ -362,9 +342,6 @@ def _true_descent(coeff, beta, masses, raw, gate, quad_m, cap, base, b_floor=0.0
     for _ in range(6):
         trial = coeff + scale * step
         got = projected_residual(trial, beta, masses, pes, quad_m)
-        n = _nodes(trial, beta, quad_m).shape[0]
-        gate.energy += n
-        gate.gradient += n
         if got < best_res and _b_ok(trial, beta, masses, b_floor, None):
             best = trial
             best_res = got
