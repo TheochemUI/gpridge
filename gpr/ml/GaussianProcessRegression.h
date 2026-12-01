@@ -1109,9 +1109,11 @@ public:
      * @brief Alternative optimization via eigendecomposition + noise grid
      * search.
      *
-     * Assembles the noiseless covariance matrix, eigendecomposes it, then
-     * uses FactorizedLikelihood + NoiseGridSearch to find optimal noise.
-     * The analytical prefactor gives the signal variance (magnSigma2).
+     * Assembles the unit signal sexpat kernel without observation noise,
+     * eigendecomposes it, then uses FactorizedLikelihood and
+     * NoiseGridSearch. The analytical prefactor is the signal variance.
+     * The installed observation noise is that prefactor times the
+     * profiled noise to signal ratio.
      *
      * Only works for isotropic lengthscale (single lengthscale for all
      * pairtypes). For ARD, falls back to optimize().
