@@ -24,6 +24,11 @@ The endpoints are the two files of =examples/lj-pentamer/=, =reactant.con= (axis
 [[file:gprn_lj_pentamer.org][First gprn band]] runs the same reaction with the command-line driver, which reports a barrier of 0.6232 eV.
 Its potential is shifted to zero at a 15 Angstrom cutoff; the one here is not, which changes the barrier by much less than the 10 meV the program allows.
 
+#+CAPTION: RMSD reaction-valley landscape for the same Lennard-Jones pentamer. The converged band crosses the square-pyramidal climbing image.
+[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
+
+The [[file:gprn_lj_pentamer.org][pentamer tutorial]] reproduces the contour plot with ChemParsePlot and RgPyCrumbs.
+
 * The program
 
 #+begin_src cpp :expect "gp_oie: +converged 1, barrier 0\\.62"

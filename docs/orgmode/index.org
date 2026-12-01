@@ -23,12 +23,14 @@ The two searches can share their energy and force observations, so evaluations t
   [[https://github.com/TheochemUI/gpridge][Browse the source]]
 
 #+begin_export rst
-.. figure:: ../orgmode/_static/gprn_lj5_profile.png
-   :alt: The energy rises from the reactant to a 0.623 eV barrier, then returns to the reactant energy at the product.
-   :width: 560px
+.. figure:: ../orgmode/_static/gprn_lj5_path_2d.png
+   :alt: Lennard-Jones energy contours in the RMSD reaction valley with a path through the climbing image and the three cluster structures below.
+   :width: 760px
 
-   Minimum-energy path for the Lennard-Jones pentamer. The points are
-   images along the band.
+   Berry pseudorotation of a Lennard-Jones pentamer. The white line follows
+   the converged band through the square-pyramidal climbing image. Black
+   dots mark independent Lennard-Jones evaluations around the band.
+   The structures show the reactant, climbing image, and product.
 #+end_export
 
 ** Choose a tutorial
