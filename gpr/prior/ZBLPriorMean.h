@@ -155,19 +155,27 @@ public:
 
     void addToObservation(Observation& observation) const
     {
-        if (!active_ || observation.E.rows() != observation.R.rows() ||
-            observation.G.rows() != observation.R.rows() ||
-            observation.G.cols() != observation.R.cols() ||
-            observation.E.cols() < 1 ||
-            !dimensionMatches(observation.R.cols())) {
-            return;
-        }
+        if (!active_ || !dimensionMatches(observation.R.cols())) return;
+        // Training rows store one energy per row. calculatePotential stores
+        // the energy of every geometry in one row, and a single geometry is
+        // both shapes at once.
+        const bool energy_column =
+            observation.E.rows() == observation.R.rows() &&
+            observation.E.cols() >= 1;
+        const bool energy_row = observation.E.rows() == 1 &&
+                                observation.E.cols() == observation.R.rows();
+        const bool gradient = observation.G.rows() == observation.R.rows() &&
+                              observation.G.cols() == observation.R.cols();
+        if (!gradient || (!energy_column && !energy_row)) return;
 
         for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
             visitPairs(
                 observation.R.row(row),
                 [&](double pair_energy) {
-                    observation.E(row, 0) += pair_energy;
+                    if (energy_column)
+                        observation.E(row, 0) += pair_energy;
+                    else
+                        observation.E(0, row) += pair_energy;
                 },
                 [&](Eigen::Index component, double value) {
                     observation.G(row, component) += value;
