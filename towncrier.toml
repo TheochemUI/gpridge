@@ -8,6 +8,8 @@ version = "1.0.0"
 directory = "docs/newsfragments"
 filename = "CHANGELOG.md"
 start_string = "<!-- towncrier release notes start -->\n"
+# Retain the source of the published SBOM note for the build documentation checks.
+ignore = ["+build-sbom-provenance.added.md"]
 underlines = ["", "", ""]
 title_format = "## [{version}](https://github.com/TheochemUI/gpridge/tree/v{version}) - {project_date}"
 issue_format = "[#{issue}](https://github.com/TheochemUI/gpridge/issues/{issue})"
