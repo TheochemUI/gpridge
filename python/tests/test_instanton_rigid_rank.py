@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from gpridge.instanton.spectral.cc_galerkin import numerical_rank, rigid_generators_cc
-from gpridge.instanton.spectral.spectral import _eckart_basis
+from gpridge.instanton.spectral.spectral import _eckart_basis, rigid_generators
 
 MASSES = np.repeat([15.999, 12.011, 15.999], 3)
 LINEAR = np.array([[0.0, 0.0, -2.2], [0.0, 0.0, 0.0], [0.0, 0.0, 2.2]])
@@ -32,3 +32,16 @@ def test_rigid_generators_on_an_orbit(x, rank):
     q = rigid_generators_cc(coeff, 3157.75, MASSES)
     assert q.shape == (coeff.size, rank)
     np.testing.assert_allclose(q.T @ q, np.eye(rank), atol=1e-14)
+
+
+@pytest.mark.parametrize("generate", [rigid_generators, rigid_generators_cc])
+def test_linear_orbit_keeps_both_nonzero_rotations(generate):
+    linear_x = LINEAR[:, [2, 0, 1]]
+    path_modes = np.stack([linear_x, 0.1 * linear_x])
+    coeff = path_modes.reshape(2, -1)
+    q = generate(coeff, 3157.75, MASSES, 16)
+
+    assert q.shape == (coeff.size, 5)
+    for axis in ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]):
+        rotation = np.cross(axis, path_modes).reshape(-1)
+        np.testing.assert_allclose(q @ (q.T @ rotation), rotation, atol=1e-14, rtol=0)

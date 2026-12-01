@@ -17,7 +17,7 @@ import numpy as np
 try:
     # Package import. The Hill tests also load this file as a top-level
     # module, after putting this directory on sys.path.
-    from .cc_galerkin import numerical_rank
+    from .cc_galerkin import _rigid_coefficient_basis, numerical_rank
     from .hill import hill_log_ratio
     from .quadrature import (
         fixed_count,
@@ -27,7 +27,7 @@ try:
         start_count,
     )
 except ImportError:
-    from cc_galerkin import numerical_rank
+    from cc_galerkin import _rigid_coefficient_basis, numerical_rank
     from hill import hill_log_ratio
     from quadrature import (
         fixed_count,
@@ -153,44 +153,8 @@ def galerkin(coeff, beta, masses, pes, counter, nq, want_jacobian):
 
 
 def rigid_generators(coeff, beta, masses, nq):
-    """Orthonormal generators of translations and rotations in coefficient space."""
-    d = coeff.shape[1]
-    if d % 3 != 0:
-        return np.zeros((coeff.size, 0))
-    nat = d // 3
-    m_atom = masses.reshape(nat, 3)[:, 0]
-    kcount = coeff.shape[0]
-    tau = np.arange(nq) * beta / nq
-    x, _ = cosine_path(coeff, beta, tau)
-    # translations: constant shift of one Cartesian axis, all atoms
-    gens = []
-    for axis in range(3):
-        g = np.zeros((kcount, d))
-        g[0, axis::3] = 1.0
-        gens.append(g.reshape(-1))
-    # rotations about the path's centroid frame, projected on cosines
-    omega = 2.0 * math.pi / beta
-    com = np.average(x.reshape(nq, nat, 3), axis=1, weights=m_atom)
-    rel = x.reshape(nq, nat, 3) - com[:, None, :]
-    axes = np.eye(3)
-    k = np.arange(kcount)
-    cos = np.cos(omega * np.outer(tau, k))
-    weight = np.full(nq, beta / nq)
-    weight[0] *= 1  # trapezoid already uniform on the periodic grid
-    for axis in range(3):
-        disp = np.cross(axes[axis], rel).reshape(nq, d)
-        # cosine coefficients of disp: (2/beta) int for k>0, (1/beta) int for k=0
-        proj = (weight[:, None] * cos).T @ disp
-        proj[0] /= beta
-        proj[1:] *= 2.0 / beta
-        gens.append(proj.reshape(-1))
-    a = np.column_stack(gens)
-    # mass-weight the coefficient metric? The Newton variables are Cartesian
-    # coefficients and the Jacobian is d^2 S / dc dc, whose kernel is these
-    # generators. Orthonormalize in the Euclidean coefficient metric used by
-    # the bordered solve; a non-orthonormal Q is fine after QR.
-    q, r = np.linalg.qr(a, mode="reduced")
-    return q[:, : numerical_rank(r, a.shape)]
+    """Return the rigid coefficient basis for the full-period solver."""
+    return _rigid_coefficient_basis(coeff, masses)
 
 
 def newton_solve(coeff, beta, masses, pes, counter, nq, tol, max_iter, cap):

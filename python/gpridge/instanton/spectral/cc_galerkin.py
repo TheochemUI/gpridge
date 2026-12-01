@@ -11,6 +11,7 @@ is the discrete cosine orthogonality on this grid.
 import math
 
 import numpy as np
+from scipy.linalg import orth
 
 
 def cc_grid(M, beta):
@@ -93,35 +94,29 @@ def action_from_energies(energy, weights, e_ts, kinetic):
     return float(np.sum(weights * (energy - e_ts)) + kinetic)
 
 
-def rigid_generators_cc(coeff, beta, masses, M=None):
-    """Translations and rotations, projected with the same half-period quadrature."""
-    d = coeff.shape[1]
-    if d % 3 != 0:
+def _rigid_coefficient_basis(coeff, masses):
+    """Orthonormal Cartesian translations and rotations of the cosine path."""
+    n_modes, dimensions = coeff.shape
+    if dimensions % 3 != 0:
         return np.zeros((coeff.size, 0))
-    if M is None:
-        M = dealias_M(coeff.shape[0])
-    nat = d // 3
-    m_atom = masses.reshape(nat, 3)[:, 0]
-    theta, _, weights = cc_grid(M, beta)
-    x = cosine_at(coeff, theta)
-    gens = []
-    for axis in range(3):
-        g = np.zeros_like(coeff)
-        g[0, axis::3] = 1.0
-        gens.append(g.reshape(-1))
-    com = np.average(x.reshape(theta.size, nat, 3), axis=1, weights=m_atom)
-    rel = x.reshape(theta.size, nat, 3) - com[:, None, :]
-    # Coefficient of a displacement: for k>0, (2/beta) * int f cos; for k=0, (1/beta) * int.
-    # project_force returns the integral, so divide by beta/2 or beta.
-    for axis in range(3):
-        disp = np.cross(np.eye(3)[axis], rel).reshape(theta.size, d)
-        integ = project_force(disp, theta, weights, coeff.shape[0])
-        integ[0] /= beta
-        integ[1:] *= 2.0 / beta
-        gens.append(integ.reshape(-1))
-    a = np.column_stack(gens)
-    q, r = np.linalg.qr(a, mode="reduced")
-    return q[:, : numerical_rank(r, a.shape)]
+    atom_count = dimensions // 3
+    positions = coeff.reshape(n_modes, atom_count, 3)
+    atom_masses = masses.reshape(atom_count, 3)[:, 0]
+    centres = np.average(positions, axis=1, weights=atom_masses)
+    relative = positions - centres[:, None, :]
+
+    # Rotation and centre-of-mass subtraction are linear in each mode.
+    generators = np.zeros((n_modes, atom_count, 3, 6))
+    axes = np.eye(3)
+    generators[0, :, :, :3] = axes
+    for axis, direction in enumerate(axes):
+        generators[:, :, :, 3 + axis] = np.cross(direction, relative)
+    return orth(generators.reshape(coeff.size, 6))
+
+
+def rigid_generators_cc(coeff, beta, masses, M=None):
+    """Return the rigid coefficient basis for the half-period solver."""
+    return _rigid_coefficient_basis(coeff, masses)
 
 
 def numerical_rank(r, shape):
