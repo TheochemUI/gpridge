@@ -4620,7 +4620,7 @@ double affineResidualTail(double squared_radius)
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, double sigma2,
-    const AffinePriorDiagonal* unrepresented_prior) const
+    const AffinePriorDiagonal* affine_prior) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index m = A_E.rows();
@@ -4628,10 +4628,12 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         throw BorderedVarianceError(
             "design variance requires a strictly positive noise variance");
     }
-    if (unrepresented_prior && unrepresented_prior->size() != m) {
+    if (affine_prior && affine_prior->size() != m) {
         throw BorderedVarianceError(
-            "unrepresented prior diagonal size mismatch in design variance");
+            "exact prior diagonal size mismatch in design variance");
     }
+    const bool legacy_prior =
+        affine_prior && !linalg::stablePosteriorVarianceEnabled();
     using Extended = DesignVarianceReal;
     using ExtendedMatrix =
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
@@ -4666,9 +4668,17 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         R_m.template triangularView<Eigen::Upper>().solveInPlace(u);
         const ExtendedVector res = a_star - A_train_ext.transpose() * u;
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
-        if (unrepresented_prior) {
-            const Extended missing = (*unrepresented_prior)(i);
-            if (!(missing >= Extended(0)) || !workingIsFinite(missing)) {
+        if (affine_prior) {
+            Extended missing = (*affine_prior)(i);
+            if (legacy_prior) {
+                const Extended a_norm2 = a_star.squaredNorm();
+                if (!(missing >= a_norm2)) {
+                    throw BorderedVarianceError(
+                        "affine prior diagonal is smaller than its truncated "
+                        "design norm");
+                }
+                missing -= a_norm2;
+            } else if (!(missing >= Extended(0)) || !workingIsFinite(missing)) {
                 throw BorderedVarianceError(
                     "unrepresented prior variance is negative or nonfinite");
             }
@@ -4693,14 +4703,16 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     double sigma2) const
 {
     Eigen::MatrixXd A_E;
-    AffinePriorDiagonal unrepresented_prior;
-    designAtAffineEnergy(Ustar, residuals, A_E, &unrepresented_prior);
-    // Form the missing mass independently of the binary64 design entries.
-    // Their rounded squared norm can exceed the prior for near-span queries.
-    for (Eigen::Index i = 0; i < unrepresented_prior.size(); ++i)
-        unrepresented_prior(i) *=
-            DesignVarianceReal(affineResidualTail(residuals.row(i).squaredNorm()));
-    return rangeVarianceFromDesign(A_E, sigma2, &unrepresented_prior);
+    AffinePriorDiagonal affine_prior;
+    designAtAffineEnergy(Ustar, residuals, A_E, &affine_prior);
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        // Form the missing mass independently of the binary64 design entries.
+        // Their rounded squared norm can exceed the prior for near-span queries.
+        for (Eigen::Index i = 0; i < affine_prior.size(); ++i)
+            affine_prior(i) *= DesignVarianceReal(
+                affineResidualTail(residuals.row(i).squaredNorm()));
+    }
+    return rangeVarianceFromDesign(A_E, sigma2, &affine_prior);
 }
 
 double StableBasisND::conditionNumber() const

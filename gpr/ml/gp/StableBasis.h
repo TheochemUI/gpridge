@@ -1049,9 +1049,11 @@ private:
                               AffinePriorDiagonal* kself_exact = nullptr) const;
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
+    // The affine diagonal holds omitted mass in stable mode and the total
+    // prior in legacy mode.
     Eigen::VectorXd rangeVarianceFromDesign(
         const Eigen::MatrixXd& A_E, double sigma2,
-        const AffinePriorDiagonal* unrepresented_prior = nullptr) const;
+        const AffinePriorDiagonal* affine_prior = nullptr) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
