@@ -246,6 +246,6 @@ jobs:
         env:
           GPRIDGE_TEST_WHEEL: ${{ github.workspace }}/wheelhouse
         run: |
-          pixi run -e python python -m build --wheel --no-isolation --outdir wheelhouse
+          pixi run -e python python -m pip wheel --no-build-isolation --no-deps --wheel-dir wheelhouse .
           pixi run -e python python -m pip install --force-reinstall --no-deps wheelhouse/*.whl
           pixi run -e python pytest python/tests/test_wheel_metadata.py -q
