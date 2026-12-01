@@ -295,6 +295,30 @@ def test_gp_predict_before_fit_raises():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_refuses_stateful_operations_without_training(tmp_path):
+    from gpridge.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    state = tmp_path / "gp-state.npz"
+    operations = [
+        (gp.save, (state,)),
+        (gp.train_marginal_likelihood, ()),
+        (gp.append_fixed, ([],)),
+        (gp.calibrate_forces, ([],)),
+        (gp.calibrate_loo, ()),
+        (gp.predict_batch, ([],)),
+        (gp.predict_energy_variance_interval, ([],)),
+        (gp.noise_floor_report, ()),
+    ]
+    for operation, arguments in operations:
+        with pytest.raises(RuntimeError, match="GP not fit yet"):
+            operation(*arguments)
+    assert not state.exists()
+    with pytest.raises(RuntimeError, match="requires template_atoms"):
+        gp.energy([[0.0, 0.0, 0.0]])
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_predict_uses_internal_dispatch_hook():
     from ase import Atoms
     from gpridge.gp import GaussianProcess

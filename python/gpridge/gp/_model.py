@@ -401,6 +401,10 @@ class GaussianProcess(_CALC_BASE):
         self._is_fit = True
         return self
 
+    def _require_fit(self):
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+
     def save(self, path):
         """Write this fitted GP to a ``gp-state.npz`` file."""
         if not self._is_fit or self._atoms_config is None:
@@ -432,8 +436,7 @@ class GaussianProcess(_CALC_BASE):
 
     def train_marginal_likelihood(self) -> dict:
         """Refit the current observations with the marginal-likelihood path."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         return dict(self._gp.train_marginal_likelihood(self.to_observation()))
 
     def append_fixed(self, atoms_list: Sequence):
@@ -443,8 +446,7 @@ class GaussianProcess(_CALC_BASE):
         HS-SVD fits must first call ``train_marginal_likelihood()``, which
         materializes the Cholesky factor required for this update.
         """
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         if self._gp.get_hssvd_backend():
             raise RuntimeError(
                 "append_fixed requires a Cholesky posterior after an HS-SVD "
@@ -485,8 +487,7 @@ class GaussianProcess(_CALC_BASE):
         self, atoms_list: Sequence, nominal_probability: float = 0.95
     ) -> dict:
         """Calibrate force uncertainty against evaluated held-out geometries."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
 
         from gpridge._core import Observation
 
@@ -511,8 +512,7 @@ class GaussianProcess(_CALC_BASE):
 
     def calibrate_loo(self, nominal_probability: float = 0.95) -> dict:
         """Calibrate uncertainty by leave-one-out residuals."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         return dict(self._gp.calibrate_loo(float(nominal_probability)))
 
     # ---- Prediction API --------------------------------------------
@@ -554,17 +554,7 @@ class GaussianProcess(_CALC_BASE):
         """Posterior predictive energy variance."""
         return self.uncertainty(self._atoms_at(x))
 
-    def predict_batch(
-        self, atoms_list: Sequence, *, with_variance: bool = True
-    ) -> tuple[
-        np.ndarray,
-        np.ndarray,
-        np.ndarray | None,
-        np.ndarray | None,
-    ]:
-        """Batch predict energies, forces, and optional variances."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+    def _position_query(self, atoms_list):
         items = list(atoms_list)
         if not items:
             raise ValueError("atoms_list must be non-empty")
@@ -576,6 +566,19 @@ class GaussianProcess(_CALC_BASE):
                 for a in items
             ]
         )
+        return items, pos_matrix
+
+    def predict_batch(
+        self, atoms_list: Sequence, *, with_variance: bool = True
+    ) -> tuple[
+        np.ndarray,
+        np.ndarray,
+        np.ndarray | None,
+        np.ndarray | None,
+    ]:
+        """Batch predict energies, forces, and optional variances."""
+        self._require_fit()
+        items, pos_matrix = self._position_query(atoms_list)
         energies, gradients, var_e, var_g = self._gp.predict_batch(
             pos_matrix, with_variance=bool(with_variance)
         )
@@ -617,8 +620,7 @@ class GaussianProcess(_CALC_BASE):
         return energy_variance
 
     def _empty_query_observation(self, atoms):
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         self._validate_geometry(atoms)
         from gpridge._core import Observation
 
@@ -650,16 +652,14 @@ class GaussianProcess(_CALC_BASE):
 
     def predict_hessian(self, atoms) -> np.ndarray:
         """Return the symmetric (3N, 3N) posterior-mean Hessian at ``atoms``."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         self._validate_geometry(atoms)
         pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
         return np.asarray(self._gp.predict_hessian(pos), dtype=np.float64)
 
     def predict_hessian_action(self, atoms, direction) -> np.ndarray:
         """Return H(atoms) @ direction for the posterior mean."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         self._validate_geometry(atoms)
         pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
         dir_arr = np.asarray(direction, dtype=np.float64)
@@ -679,19 +679,8 @@ class GaussianProcess(_CALC_BASE):
         lower endpoint is clamped to zero when the upper endpoint is
         nonnegative.
         """
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
-        items = list(atoms_list)
-        if not items:
-            raise ValueError("atoms_list must be non-empty")
-        for atoms in items:
-            self._validate_geometry(atoms)
-        pos_matrix = np.vstack(
-            [
-                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
-                for a in items
-            ]
-        )
+        self._require_fit()
+        _, pos_matrix = self._position_query(atoms_list)
         lower, upper = self._gp.predict_energy_variance_interval(pos_matrix)
         return (
             np.asarray(lower, dtype=np.float64).reshape(-1),
@@ -700,8 +689,7 @@ class GaussianProcess(_CALC_BASE):
 
     def noise_floor_report(self) -> dict:
         """Return the condition-floored noise and certificate gap of the fit."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         rep = self._gp.noise_floor_report()
         return {
             "sigma2_requested": float(rep.sigma2_requested),
@@ -730,8 +718,7 @@ class GaussianProcess(_CALC_BASE):
 
     def prediction_factors(self, atoms) -> dict:
         """Return the prediction factors (energy, scale, mean, kstar, weights)."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         self._validate_geometry(atoms)
         pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
         energy, scale, mean, kstar, weights = self._gp.prediction_factors(pos)
@@ -778,8 +765,7 @@ class GaussianProcess(_CALC_BASE):
     @property
     def hyperparameters(self) -> dict:
         """Fitted kernel and noise parameters as owned Python values."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         return {
             "length_scales": np.asarray(
                 self._gp.get_length_scales(), dtype=np.float64
@@ -807,8 +793,7 @@ class GaussianProcess(_CALC_BASE):
     @property
     def noise_report(self) -> NoiseReport:
         """Likelihood floor, fitted noise, jitter, and their effective sum."""
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         likelihood = float(self._gp.get_noise_sigma2())
         jitter = float(self._gp.get_jitter())
         return NoiseReport(
@@ -839,8 +824,7 @@ class GaussianProcess(_CALC_BASE):
         current when this model is refit and retains its fitted core model if
         this Python owner is deleted.
         """
-        if not self._is_fit:
-            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._require_fit()
         from gpridge._core import _make_rgpot_gp_surface
 
         if self._rgpot_surface is None:
