@@ -78,7 +78,9 @@ jobs:
       - name: Build the Python module
         run: pixi run -e python build
 
-      - name: Install matplotlib for the blocks that draw figures
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install matplotlib for the other plotting examples
         run: pixi run -e python pip install matplotlib
 
       - name: Run every code block of every page

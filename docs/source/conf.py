@@ -69,6 +69,7 @@ extensions = [
     "myst_parser",
     "sphinx.ext.napoleon",
     "sphinx_copybutton",
+    "sphinx_design",
     "sphinxcontrib.bibtex",
 ]
 
