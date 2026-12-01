@@ -8,9 +8,12 @@
 
 #include "GradientTest.h"
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "../../../gpr/Enums.h"
+#include "../../../gpr/auxiliary/Distance.h"
 
 namespace gpr {
 namespace tests {
@@ -344,6 +347,139 @@ TEST_F(GradientTest, MovingAtomGradientRejectsAnIndexPastTheMovingSet)
             x, x, conf_info, length_scale, dims, OptionsForGradCalculation::D1,
             derivatives, derivatives_pt),
         std::invalid_argument);
+}
+
+// The requested coordinates mix a same atom pair with different atom
+// pairs. The pair type field is the sum of those pairs. Each block is
+// the mixed partial of the squared inverse distance feature.
+TEST(GradientExactnessTest,
+     DiffDimPairTypeMixedDerivativeMatchesFiniteDifference)
+{
+    aux::Gradient gradient;
+    aux::Distance distance;
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.n_pt = 1;
+
+    gpr::Coord x1(2, 6);
+    gpr::Coord x2(2, 6);
+    x1 << 0.2, -0.4, 0.3, 1.5, 0.2, -0.6, -0.3, 0.5, 0.1, 0.8, -0.4, 0.7;
+    x2 << 0.4, 0.15, -0.25, 1.3, -0.3, 0.4, 0.05, -0.35, 0.2, 1.7, 0.6, -0.15;
+
+    gpr::FieldMatrixd length_scale(1, 1);
+    length_scale(0, 0) = 0.7;
+
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D12 | OptionsForGradCalculation::D12_pt;
+    gpr::FieldMatrixIdx dims1(2, 1);
+    gpr::FieldMatrixIdx dims2(2, 1);
+    dims1(0, 0) = 1;
+    dims1(1, 0) = 4;
+    dims2(0, 0) = 2;
+    dims2(1, 0) = 5;
+
+    auto assemble =
+        [&](const gpr::FieldMatrixIdx& left, const gpr::FieldMatrixIdx& right,
+            gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives,
+            gpr::Derivatives<std::vector<gpr::FieldMatrixd>>& derivatives_pt) {
+            derivatives.D1.clear();
+            derivatives.D2.clear();
+            derivatives.D12.clear();
+            gradient.calculateDerivativesDiffDim(
+                x1, x2, conf, length_scale, left, right, calc_options,
+                Directions::x, derivatives, derivatives_pt);
+        };
+
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> joint;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> joint_pt;
+    assemble(dims1, dims2, joint, joint_pt);
+    ASSERT_EQ(joint.D12.size(), 4u);
+    ASSERT_EQ(joint_pt.D12.size(), 1u);
+
+    auto close = [](double got, double expected, double relative,
+                    const char* label) {
+        const double scale = std::max(1.0, std::fabs(expected));
+        EXPECT_NEAR(got, expected, relative * scale) << label;
+    };
+
+    gpr::FieldMatrixd pair_sum = gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    std::size_t block = 0;
+    for (Eigen::Index a = 0; a < dims1.size(); ++a) {
+        for (Eigen::Index b = 0; b < dims2.size(); ++b) {
+            gpr::FieldMatrixIdx one_left(1, 1);
+            gpr::FieldMatrixIdx one_right(1, 1);
+            one_left(0, 0) = dims1(a, 0);
+            one_right(0, 0) = dims2(b, 0);
+            gpr::Derivatives<std::vector<gpr::FieldMatrixd>> single;
+            gpr::Derivatives<std::vector<gpr::FieldMatrixd>> single_pt;
+            assemble(one_left, one_right, single, single_pt);
+            ASSERT_EQ(single.D12.size(), 1u);
+            ASSERT_EQ(single_pt.D12.size(), 1u);
+            for (Eigen::Index n = 0; n < joint.D12[block].rows(); ++n) {
+                for (Eigen::Index m = 0; m < joint.D12[block].cols(); ++m) {
+                    close(joint.D12[block](n, m), single.D12[0](n, m), 1e-12,
+                          "coordinate block");
+                }
+            }
+            pair_sum += single_pt.D12[0];
+            ++block;
+        }
+    }
+    for (Eigen::Index n = 0; n < joint_pt.D12[0].rows(); ++n) {
+        for (Eigen::Index m = 0; m < joint_pt.D12[0].cols(); ++m) {
+            close(joint_pt.D12[0](n, m), pair_sum(n, m), 1e-12,
+                  "pair type sum");
+        }
+    }
+
+    const double step = 1e-6;
+    gpr::FieldMatrixd finite_sum =
+        gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    block = 0;
+    for (Eigen::Index a = 0; a < dims1.size(); ++a) {
+        for (Eigen::Index b = 0; b < dims2.size(); ++b) {
+            const Eigen::Index left_col = dims1(a, 0) - 1;
+            const Eigen::Index right_col = dims2(b, 0) - 1;
+            gpr::Coord x1_plus = x1;
+            gpr::Coord x1_minus = x1;
+            gpr::Coord x2_plus = x2;
+            gpr::Coord x2_minus = x2;
+            x1_plus.col(left_col).array() += step;
+            x1_minus.col(left_col).array() -= step;
+            x2_plus.col(right_col).array() += step;
+            x2_minus.col(right_col).array() -= step;
+            auto feature = [&](const gpr::Coord& left,
+                               const gpr::Coord& right) {
+                gpr::FieldMatrixd dist;
+                distance.dist_at(left, right, conf, length_scale, dist, false);
+                return dist;
+            };
+            const gpr::FieldMatrixd finite =
+                (feature(x1_plus, x2_plus) - feature(x1_plus, x2_minus) -
+                 feature(x1_minus, x2_plus) + feature(x1_minus, x2_minus)) /
+                (4.0 * step * step);
+            double largest = 0.0;
+            for (Eigen::Index n = 0; n < finite.rows(); ++n) {
+                for (Eigen::Index m = 0; m < finite.cols(); ++m) {
+                    close(joint.D12[block](n, m), finite(n, m), 1e-5,
+                          "finite difference");
+                    largest = std::max(largest, std::fabs(finite(n, m)));
+                }
+            }
+            EXPECT_GT(largest, 1e-4);
+            finite_sum += finite;
+            ++block;
+        }
+    }
+    for (Eigen::Index n = 0; n < joint_pt.D12[0].rows(); ++n) {
+        for (Eigen::Index m = 0; m < joint_pt.D12[0].cols(); ++m) {
+            close(joint_pt.D12[0](n, m), -finite_sum(n, m), 1e-5,
+                  "pair type finite difference");
+        }
+    }
 }
 
 } /* namespace tests */
