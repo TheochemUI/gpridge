@@ -506,22 +506,22 @@ gpr_atoms_t gpr_atoms_create_simple(int n_atoms);
  * All fields have sensible defaults via gpr_model_config_defaults().
  */
 typedef struct {
-    double sigma2;             /**< Physical noise variance. Default: 1e-4 */
-    double jitter_sigma2;      /**< Diagonal jitter. Default: 1e-4 */
-    double magn_sigma2;        /**< Signal variance (0=auto). Default: 0 */
-    double const_sigma2;       /**< Constant covariance term. Default: 0 */
-    double prior_mu;           /**< Prior mean. Default: 0 */
-    double prior_nu;           /**< Prior degrees of freedom. Default: 20 */
-    double prior_s2;           /**< Prior scale. Default: 1 */
+    double sigma2;           /**< Physical noise variance. Default: 1e-4 */
+    double jitter_sigma2;    /**< Diagonal jitter. Default: 1e-4 */
+    double magn_sigma2;      /**< Signal variance (0=auto). Default: 0 */
+    double const_sigma2;     /**< Constant covariance term. Default: 0 */
+    double prior_mu;         /**< Prior mean. Default: 0 */
+    double prior_nu;         /**< Prior degrees of freedom. Default: 20 */
+    double prior_s2;         /**< Prior scale. Default: 1 */
     gpridge_alg_t optim_alg; /**< Optimization algorithm. Default: SCG */
-    int max_iter;              /**< Max optimizer iterations. Default: 400 */
-    double tol_func;           /**< Function tolerance. Default: 1e-3 */
-    double tol_sol;            /**< Solution tolerance. Default: 1e-3 */
-    int report_level;       /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
-    double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
-    double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
-    int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
-    int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    int max_iter;            /**< Max optimizer iterations. Default: 400 */
+    double tol_func;         /**< Function tolerance. Default: 1e-3 */
+    double tol_sol;          /**< Solution tolerance. Default: 1e-3 */
+    int report_level;        /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
+    double tp_hyperprior_a;  /**< TP inverse-gamma shape. Default: 1e-20 */
+    double tp_hyperprior_b;  /**< TP inverse-gamma scale. Default: 1e-20 */
+    int use_zbl_prior_mean;  /**< Residual ZBL GP prior mean. Default: 0 */
+    int use_ff_prior_mean;   /**< Teng Morse FF prior mean. Default: 0 */
     /**
      * Posterior solver, a gpr_hssvd_backend_t value.
      * GPR_HSSVD_BACKEND_DEFAULT (0) leaves the library default, HS-SVD,

@@ -21,10 +21,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "gpr_sbom_digest.h"
 #include "gpridge.hpp"
 #include "gpridge_testing.h"
 #include "gpridge_version.h"
-#include "gpr_sbom_digest.h"
 
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>

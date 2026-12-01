@@ -42,8 +42,7 @@ def require_ase():
         from ase import Atoms
     except ImportError as exc:
         raise ImportError(
-            "ASE is required for gpridge.ase_bridge. "
-            "Install with: pip/pixi install ase"
+            "ASE is required for gpridge.ase_bridge. Install with: pip/pixi install ase"
         ) from exc
     return Atoms
 

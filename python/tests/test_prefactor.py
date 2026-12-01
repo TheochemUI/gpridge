@@ -837,9 +837,7 @@ def test_gp_neb_reports_three_halves_with_atoms_config():
     options.mode = HtstMode.MEASURED
     request_prefactor(options)
     oracle.calls = 0
-    again = gpridge._core.gp_neb(
-        oracle, reactant, product, 5, config, atoms_config=cfg
-    )
+    again = gpridge._core.gp_neb(oracle, reactant, product, 5, config, atoms_config=cfg)
     halves = [search_prefactor(p) for p in HtstPoint]
     assert again.oracle_calls == result.oracle_calls
     assert [h.oracle_calls for h in halves] == [18, 18, 18]
@@ -883,9 +881,7 @@ def test_result_prefactor_outlives_the_next_search():
     config.max_outer_iter = 2
     config.conv_tol = 0.05
     cfg = atoms_config(3)
-    first = gpridge._core.gp_neb(
-        oracle, reactant, product, 3, config, atoms_config=cfg
-    )
+    first = gpridge._core.gp_neb(oracle, reactant, product, 3, config, atoms_config=cfg)
     half = first.prefactor(HtstPoint.REACTANT)
     saved = np.array(half.frequencies, copy=True)
     disabled = HtstOptions()

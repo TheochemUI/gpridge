@@ -59,9 +59,7 @@ def test_run_dimer_path_loads_rows_and_kernel(monkeypatch):
 
     monkeypatch.setattr(_api, "AtomicDimer", FakeDimer)
     monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
-    monkeypatch.setattr(
-        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
-    )
+    monkeypatch.setattr("gpridge._core.apply_saved_gp_state", fake_apply, raising=False)
     dimer = _api.run_dimer(
         {},
         _Rows(count=0),
@@ -109,9 +107,7 @@ def test_run_dimer_fitted_gp_contributes_kernel(monkeypatch):
         applied["kernel"] = path
 
     monkeypatch.setattr(_api, "AtomicDimer", FakeDimer)
-    monkeypatch.setattr(
-        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
-    )
+    monkeypatch.setattr("gpridge._core.apply_saved_gp_state", fake_apply, raising=False)
     _api.run_dimer(
         {},
         _Rows(count=0),
@@ -212,9 +208,7 @@ def test_gpdimer_run_applies_saved_kernel(monkeypatch):
     monkeypatch.setattr("gpridge._core.AtomicDimer", FakeDimer)
     monkeypatch.setattr("gpridge._core.PotentialWrapper", lambda fn: fn)
     monkeypatch.setattr("gpridge._core.load_gp_observations", fake_load)
-    monkeypatch.setattr(
-        "gpridge._core.apply_saved_gp_state", fake_apply, raising=False
-    )
+    monkeypatch.setattr("gpridge._core.apply_saved_gp_state", fake_apply, raising=False)
     monkeypatch.setattr(
         "gpridge.ase_bridge.make_atoms_configuration",
         lambda *args, **kwargs: object(),

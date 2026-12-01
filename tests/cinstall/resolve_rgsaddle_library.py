@@ -189,9 +189,7 @@ def spawn(
 def installed_layout(destdir: Path) -> tuple[Path, Path]:
     ext = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
     cores = sorted(
-        path
-        for path in destdir.rglob("_core*" + ext)
-        if path.parent.name == "gpridge"
+        path for path in destdir.rglob("_core*" + ext) if path.parent.name == "gpridge"
     )
     if len(cores) != 1:
         raise SystemExit(f"expected one installed gpridge/_core, found {cores}")

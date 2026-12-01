@@ -282,9 +282,7 @@ def test_python_modules_and_sboms_are_installed() -> None:
     assert "'gpridge/build_info.py'" in python_meson
     assert "component_registry.py" not in python_meson
     assert "'python-package-sbom'" in python_meson
-    assert (
-        "python_sbom_dir = py.get_install_dir() / 'gpridge' / 'sbom'" in python_meson
-    )
+    assert "python_sbom_dir = py.get_install_dir() / 'gpridge' / 'sbom'" in python_meson
     assert "install_python_sbom.py" not in python_meson
 
 

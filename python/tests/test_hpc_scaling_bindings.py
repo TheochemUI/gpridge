@@ -30,9 +30,7 @@ def test_pair_distance_binding_matches_the_two_atom_analytic_distance():
         measured, [[0.0, expected], [expected, 0.0]], rtol=0, atol=1e-15
     )
     with pytest.raises(ValueError, match="lengthscales must be positive"):
-        gpridge.pair_distance_matrix(
-            coordinates, coordinates, config, np.array([0.0])
-        )
+        gpridge.pair_distance_matrix(coordinates, coordinates, config, np.array([0.0]))
     with pytest.raises(ValueError, match="coordinates must match"):
         gpridge.pair_distance_matrix(
             coordinates[:, :3], coordinates, config, np.array([2.0])

@@ -177,9 +177,7 @@ def main(argv: list[str]) -> int:
             print("_core: libgpridge.so loaded from the build tree", file=sys.stderr)
             failed = True
         elif not optim[0].startswith(stage_root + os.sep):
-            print(
-                "_core: libgpridge.so resolved outside the destdir", file=sys.stderr
-            )
+            print("_core: libgpridge.so resolved outside the destdir", file=sys.stderr)
             failed = True
     if len(saddle) != 1 or not saddle[0]:
         print(

@@ -35,9 +35,7 @@ def test_force_reads_strided_positions_numbers_and_box():
         forces[:] = -np.asarray(pos)
         return 1.25
 
-    energy, forces = gpridge.PotentialWrapper(potential).force(
-        positions, numbers, box
-    )
+    energy, forces = gpridge.PotentialWrapper(potential).force(positions, numbers, box)
     assert energy == 1.25
     np.testing.assert_allclose(seen["pos"], logical_pos)
     np.testing.assert_array_equal(seen["z"], [1, 8])

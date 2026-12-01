@@ -53,9 +53,7 @@ class TestGPRCalculator:
 
         monkeypatch.setattr(builtins, "__import__", import_without_ase)
 
-        module_path = (
-            Path(__file__).resolve().parents[1] / "gpridge" / "_calculator.py"
-        )
+        module_path = Path(__file__).resolve().parents[1] / "gpridge" / "_calculator.py"
         spec = importlib.util.spec_from_file_location(
             "_gpridge_calculator_no_ase_test", module_path
         )

@@ -141,9 +141,7 @@ class EB_gpridge(MesonNinja):
         """Check the installed C header and library against the source ABI ledger."""
         checker = os.path.join(self.start_dir, "scripts", "check_c_abi.py")
         symbols = os.path.join(self.start_dir, "abi", "gpridge_c.symbols")
-        header = os.path.join(
-            self.installdir, "include", "gpr", "capi", "gpridge_c.h"
-        )
+        header = os.path.join(self.installdir, "include", "gpr", "capi", "gpridge_c.h")
         library = os.path.join(
             self.installdir, "lib", "libgpridge.%s" % get_shared_lib_ext()
         )

@@ -276,9 +276,7 @@ def check_fortran(spec: dict) -> dict:
 
 
 def check_rust(spec: dict) -> dict:
-    build_rs = (ROOT / "rust" / "gpridge-sys" / "build.rs").read_text(
-        encoding="utf-8"
-    )
+    build_rs = (ROOT / "rust" / "gpridge-sys" / "build.rs").read_text(encoding="utf-8")
     safe_rs = (ROOT / "rust" / "gpridge-sys" / "src" / "safe.rs").read_text(
         encoding="utf-8"
     )
