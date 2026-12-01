@@ -79,9 +79,10 @@ class Corpus { };
 #include "readcon-core.h"
 #include "structures/Structures.h"
 #ifdef USE_READCON_DB
+#include <rgpot/elements.hpp>
+
 #include "managers/io/ReadconDbAbi.h"
 #include "readcon-db.h"
-#include <rgpot/elements.hpp>
 #endif
 
 #ifdef WITH_HDF5
