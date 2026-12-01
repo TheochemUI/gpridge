@@ -1,6 +1,7 @@
 [build-system]
 requires = [
     "meson-python>=0.18", "meson>=1.8", "nanobind>=2.0",
+    "ninja>=1.11.1",
     # The build SBOM checks license expressions against the SPDX list.
     "license-expression>=30,<31",
 ]
@@ -75,7 +76,7 @@ test = [
     "license-expression>=30,<31",
     "featomic>=0.6.7", "pydseamslib>=2.11.1",
     "pycapnp>=2.1.0", "snakemake>=8.0",
-    "build", "meson>=1.8.0", "meson-python", "nanobind", "ninja",
+    "build", "meson>=1.8.0", "meson-python", "nanobind", "ninja>=1.11.1",
 ]
 
 [project.urls]
@@ -156,7 +157,7 @@ environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PAT
 dev = [
     "meson-python>=0.18",
     "meson>=1.8",
-    "ninja",
+    "ninja>=1.11.1",
     "nanobind>=2.0",
     "license-expression>=30,<31",
     "h5py",
