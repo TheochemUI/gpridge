@@ -313,18 +313,25 @@ public:
     {
         result.energy = value(parameters);
         result.gradient.resize(parameters.size());
+        // A fourth-order centered difference permits a wider stencil and
+        // reduces amplification of covariance-factorization roundoff.
         const double relative_step =
-            std::cbrt(std::numeric_limits<double>::epsilon());
+            std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+        Eigen::VectorXd sample = parameters;
         for (Eigen::Index index = 0; index < parameters.size(); ++index) {
-            const double step =
-                relative_step * std::max(1.0, std::abs(parameters[index]));
-            Eigen::VectorXd left = parameters;
-            Eigen::VectorXd right = parameters;
-            left[index] -= step;
-            right[index] += step;
-            const double left_value = value(left);
-            const double right_value = value(right);
-            result.gradient[index] = (right_value - left_value) / (2.0 * step);
+            const double center = parameters[index];
+            const double step = relative_step * std::max(1.0, std::abs(center));
+            sample[index] = center - step;
+            const double minus = value(sample);
+            sample[index] = center + step;
+            const double plus = value(sample);
+            sample[index] = center - 2.0 * step;
+            const double minus_two = value(sample);
+            sample[index] = center + 2.0 * step;
+            const double plus_two = value(sample);
+            sample[index] = center;
+            result.gradient[index] =
+                (8.0 * (plus - minus) - (plus_two - minus_two)) / (12.0 * step);
         }
     }
 
