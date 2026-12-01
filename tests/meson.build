@@ -2338,12 +2338,13 @@ if sympy_pytest_probe.returncode() == 0
     )
 endif
 
+rgpot_engine_headers = rgpot_dep.partial_dependency(includes: true)
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
     include_directories: gpridge_incdirs,
     # dlsym lives in libdl before glibc 2.34; --no-undefined needs it named.
-    dependencies: dependency('dl', required: false),
+    dependencies: [rgpot_engine_headers, dependency('dl', required: false)],
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
@@ -2352,12 +2353,14 @@ engine_abi_probe = shared_library(
     'engine_abi_probe',
     'gpr/potentials/EngineAbiProbe.cpp',
     include_directories: gpridge_incdirs,
+    dependencies: rgpot_engine_headers,
     install: false,
 )
 engine_abi_legacy = shared_library(
     'engine_abi_legacy',
     'gpr/potentials/EngineAbiLegacy.cpp',
     include_directories: gpridge_incdirs,
+    dependencies: rgpot_engine_headers,
     install: false,
 )
 test_env.set('GPR_ENGINE_PROBE_LIBRARY', engine_abi_probe.full_path())
@@ -2391,8 +2394,7 @@ test(
         engine_abi_stamp_test.full_path(),
         meson.project_build_root(),
         find_program('nm').full_path(),
-        meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
-        meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
+        rgpot_engine_abi_header,
     ],
     depends: [engine_abi_stamp_test] + engine_abi_stamp_libraries,
     env: test_env,

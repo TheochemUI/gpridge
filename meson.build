@@ -1851,6 +1851,7 @@ rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
+rgpot_engine_abi_header = meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h'
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 # A call site for a PotentialConfig arm is compiled only when that arm's
 # name is present in the pinned schema. The probe matches the name, so a
@@ -3764,6 +3765,7 @@ gprd_deps = gpridge_deps
 if get_option('do_install')
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
     install_subdir('include/gpridge', install_dir: get_option('includedir'))
+    install_data(rgpot_engine_abi_header, install_dir: get_option('includedir') / 'rgpot')
 
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
