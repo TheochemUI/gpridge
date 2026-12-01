@@ -360,12 +360,8 @@ class GaussianProcess(_CALC_BASE):
         Cache-free: re-creates the underlying GP each call so flipping
         layered-chain flags between runs has no hidden state.
         """
-        from gpridge._core import (
-            AtomsConfiguration,
-            GaussianProcessRegression,
-            Observation,
-            initialize_atoms_config,
-        )
+        from gpridge._core import GaussianProcessRegression
+        from gpridge.ase_bridge import make_atoms_configuration
 
         if atoms_list is not None:
             for atoms in atoms_list:
@@ -378,34 +374,11 @@ class GaussianProcess(_CALC_BASE):
                 "template_atoms unknown; pass at __init__ or via add_observation"
             )
 
-        n_obs = len(self._positions)
-        obs = Observation()
-        obs.R = np.array(self._positions, dtype=np.float64)
-        obs.E = np.array(self._energies, dtype=np.float64).reshape(n_obs, 1)
-        obs.G = np.array(self._gradients, dtype=np.float64)
+        obs = self.to_observation()
 
-        # Build the AtomsConfiguration from the template
         atoms = self._template_atoms
         self._validate_geometry(atoms)
-        n_atoms = len(atoms)
-        atom_types = atoms.get_atomic_numbers().tolist()
-        unique_types = sorted(set(atom_types))
-        type_map = {t: i for i, t in enumerate(unique_types)}
-        mapped = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
-
-        cfg = AtomsConfiguration()
-        cfg.positions = atoms.get_positions().reshape(1, -1).astype(np.float64)
-        cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
-        cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
-        cfg.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(1, n_atoms)
-        cfg.atomic_masses = np.asarray(atoms.get_masses(), dtype=np.float64)
-        initialize_atoms_config(
-            cfg,
-            mapped,
-            cfg.positions.copy(),
-            float(self._gpr_params.get("actdist_fro", -1.0)),
-            len(unique_types),
-        )
+        cfg = make_atoms_configuration(atoms, gp_params=self._gpr_params)
         self._atoms_config = cfg
 
         parameters = dict(self._gpr_params)

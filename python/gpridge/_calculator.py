@@ -244,7 +244,7 @@ class GPRCalculator(_CALC_BASE):
             GaussianProcessRegression,
             Observation,
         )
-        from gpridge._adapters import atoms_config_from_ase
+        from gpridge._adapters import _initialize_ase_config, atoms_config_from_ase
 
         n_obs = len(self._positions_history)
 
@@ -255,19 +255,10 @@ class GPRCalculator(_CALC_BASE):
 
         self._atoms_config = atoms_config_from_ase(atoms)
 
-        from gpridge._core import initialize_atoms_config
-
-        atom_types = atoms.get_atomic_numbers().tolist()
-        unique_types = sorted(set(atom_types))
-        type_map = {t: i for i, t in enumerate(unique_types)}
-        mapped_types = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
-
-        initialize_atoms_config(
+        _initialize_ase_config(
             self._atoms_config,
-            mapped_types,
             np.atleast_2d(np.asarray(self._positions_history[0], dtype=np.float64)),
             float(self.gpr_params.get("actdist_fro", -1.0)),
-            len(unique_types),
         )
 
         self._gpr_model = GaussianProcessRegression()

@@ -106,6 +106,21 @@ def atoms_config_from_ase(atoms, frozen_indices=None):
     return cfg
 
 
+def _initialize_ase_config(config, reference_positions, active_distance):
+    """Initialize GPRidge's species and pair data for an ASE configuration."""
+    import numpy as np
+    from gpridge._core import initialize_atoms_config
+
+    species, atom_types = np.unique(config.atomic_nrs.reshape(-1), return_inverse=True)
+    initialize_atoms_config(
+        config,
+        atom_types.astype(np.uint32),
+        reference_positions,
+        active_distance,
+        species.size,
+    )
+
+
 def observation_from_ase(atoms_list):
     """Create an :class:`Observation` from a list of ASE ``Atoms`` objects.
 

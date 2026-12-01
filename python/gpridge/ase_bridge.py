@@ -23,6 +23,7 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from gpridge._adapters import (
+    _initialize_ase_config,
     ase_potential as _ase_potential_fn,
     atoms_config_from_ase,
     observation_from_ase,
@@ -245,21 +246,14 @@ def make_atoms_configuration(
 ):
     """Build and fully initialize :class:`AtomsConfiguration` for gp_neb."""
     from gpridge._api import default_gpr_parameters
-    from gpridge._core import initialize_atoms_config
 
     if gp_params is None:
         gp_params = default_gpr_parameters()
     ac = atoms_config_from_ase(atoms, frozen_indices=frozen_indices)
-    atom_types = atoms.get_atomic_numbers().tolist()
-    unique_types = sorted(set(atom_types))
-    type_map = {t: i for i, t in enumerate(unique_types)}
-    mapped = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
-    initialize_atoms_config(
+    _initialize_ase_config(
         ac,
-        mapped,
         ac.positions.copy(),
         float(gp_params.get("actdist_fro", -1.0)),
-        len(unique_types),
     )
     return ac
 
