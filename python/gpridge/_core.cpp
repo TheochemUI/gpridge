@@ -1768,7 +1768,7 @@ gpr::neb::BandLayout prepare_band_layout(
   if (!atoms || initial.size() != 3 * atoms->is_frozen.size())
     return layout;
   const auto n_atoms = atoms->is_frozen.size();
-  const auto n_moving = atoms->countMovingAtoms();
+  const auto n_moving = (atoms->is_frozen.array() == MOVING_ATOM).count();
   if (n_moving == n_atoms)
     return layout;
   if (n_moving == 0)
@@ -1801,7 +1801,8 @@ gpr::neb::BandLayout prepare_band_layout(
   return layout;
 }
 
-Oracle band_oracle(Oracle full_oracle, const gpr::neb::BandLayout &layout) {
+gpr::neb::NEBOracle band_oracle(gpr::neb::NEBOracle full_oracle,
+                                const gpr::neb::BandLayout &layout) {
   if (!layout.packed())
     return full_oracle;
   return [oracle = std::move(full_oracle), layout](const Eigen::VectorXd &x) {
