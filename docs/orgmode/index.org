@@ -58,6 +58,24 @@ Follow the examples to reproduce the pentamer comparison or check the matched Pt
 These ratios measure calls.
 Runtime also includes surrogate fitting and relaxation.
 
+** Published benchmarks
+
+#+begin_export rst
+- In the GPRidge preprint, median energy-and-force calls for Pt(111) rearrangements
+  fell from **778 to 30** for heptamers and from **443 to 23** for islands compared
+  with CI-NEB. On matched Baker–Chan reactions, GPRidge used **7.8× fewer calls**
+  than CI-NEB and **7.0× fewer** than OCI-NEB. Elapsed time, including validation,
+  fell by **41%** compared with CI-NEB. :cite:t:`goswami2026gpridge`
+- In the *Journal of Chemical Theory and Computation* dimer study, the median
+  number of Hartree–Fock calculations fell from **308 to 31** with GP acceleration
+  on a benchmark of 500 molecular starting configurations. :cite:t:`goswami2025efficient`
+- In the *ChemPhysChem* adaptive-pruning study, the modeled median fell from
+  **254 to 28** energy-and-force calls and from **20.5 to 9.0 minutes** compared
+  with the standard dimer on 238 molecular starting configurations. The earlier
+  GP dimer had modeled medians of **30 calls** and **12.8 minutes**.
+  :cite:t:`goswami2025adaptive`
+#+end_export
+
 ** Choose a tutorial
 
 - The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom cluster using the built-in Lennard-Jones potential.
