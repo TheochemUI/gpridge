@@ -14,6 +14,7 @@ import subprocess
 import tomllib
 import uuid
 from collections.abc import Callable
+from functools import cache
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1478,7 +1479,9 @@ def libc_release(compilers: dict[str, Any]) -> str | None:
 
 def resolve_libraries(
     dependency: dict[str, Any],
-    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    system_dirs: tuple[str, ...] | Callable[[], tuple[str, ...]] = (
+        SYSTEM_LIBRARY_DIRECTORIES
+    ),
     openmp: tuple[str, ...] = ("gomp", "omp"),
     unresolved: list[str] | None = None,
 ) -> list[Path]:
@@ -1488,9 +1491,16 @@ def resolve_libraries(
     model cannot find is appended to ``unresolved`` instead of being dropped.
     """
     tokens = _iter_link_tokens(dependency)
-    directories = _search_directories(tokens, system_dirs)
+    directories = _search_directories(tokens, ())
     resolved: list[Path] = []
     seen: set[Path] = set()
+
+    def find(name: str, static: bool) -> Path | None:
+        path = _find_in_directories(name, directories, static)
+        if path is not None:
+            return path
+        fallback = system_dirs() if callable(system_dirs) else system_dirs
+        return _find_in_directories(name, [Path(item) for item in fallback], static)
 
     def add(path: Path) -> None:
         try:
@@ -1516,14 +1526,14 @@ def resolve_libraries(
             elif flag in _DYNAMIC_LINK_FLAGS:
                 static = False
             elif flag.startswith("-l") and len(flag) > 2:
-                found = _find_in_directories(flag[2:], directories, static)
+                found = find(flag[2:], static)
                 if found is None:
                     missing(flag)
                 else:
                     add(found)
         if token == "-fopenmp":
             for name in openmp:
-                found = _find_in_directories(name, directories, static)
+                found = find(name, static)
                 if found is not None:
                     add(found)
                     break
@@ -1665,7 +1675,9 @@ def in_tree_libraries(
 
 def _artifact_candidates(
     dependency: dict[str, Any],
-    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    system_dirs: tuple[str, ...] | Callable[[], tuple[str, ...]] = (
+        SYSTEM_LIBRARY_DIRECTORIES
+    ),
     build_root: Path | None = None,
     targets: dict[str, list[Path]] | None = None,
     openmp: tuple[str, ...] = ("gomp", "omp"),
@@ -1774,7 +1786,9 @@ def collect_components(
     dependencies: list[dict[str, Any]],
     source_root: Path,
     build_root: Path,
-    system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
+    system_dirs: tuple[str, ...] | Callable[[], tuple[str, ...]] = (
+        SYSTEM_LIBRARY_DIRECTORIES
+    ),
     targets: dict[str, list[Path]] | None = None,
     *,
     hash_files: bool = True,
@@ -2921,17 +2935,22 @@ def main() -> None:
     raw_compilers = read_json(args.meson_info, "intro-compilers.json", {})
     compilers = scrub(raw_compilers, root, build_root)
     hash_files = not args.source_distribution
-    toolchain_dirs = compiler_search_directories(raw_compilers) if hash_files else None
-    search_source = "compiler" if toolchain_dirs is not None else "default-list"
+    search_source = "explicit-only"
+
+    @cache
+    def library_search_dirs() -> tuple[str, ...]:
+        nonlocal search_source
+        toolchain_dirs = compiler_search_directories(raw_compilers)
+        search_source = "compiler" if toolchain_dirs is not None else "default-list"
+        return SYSTEM_LIBRARY_DIRECTORIES if toolchain_dirs is None else toolchain_dirs
+
     metadata = SubprojectMetadata(root, project)
     try:
         components = collect_components(
             dependencies,
             root,
             build_root,
-            toolchain_dirs
-            if toolchain_dirs is not None
-            else SYSTEM_LIBRARY_DIRECTORIES,
+            library_search_dirs,
             targets=targets,
             hash_files=hash_files,
             openmp=openmp_runtime(raw_compilers),
@@ -3066,9 +3085,7 @@ def main() -> None:
                     for dependency in dependencies
                     for path in _artifact_candidates(
                         dependency,
-                        toolchain_dirs
-                        if toolchain_dirs is not None
-                        else SYSTEM_LIBRARY_DIRECTORIES,
+                        library_search_dirs,
                         build_root=build_root,
                         targets=targets,
                         openmp=openmp_runtime(raw_compilers),
