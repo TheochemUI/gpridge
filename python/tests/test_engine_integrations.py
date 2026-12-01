@@ -378,6 +378,31 @@ class OracleIsolationTest(unittest.TestCase):
 
 
 class ASEOracleTest(unittest.TestCase):
+    def test_ase_negative_atom_index_fixes_the_same_atom_as_a_mask(self):
+        from ase import Atoms
+        from ase.calculators.emt import EMT
+        from ase.constraints import FixAtoms
+
+        atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.3, 0, 0]])
+        moved = np.array([[0.0, 0.1, 0.0], [2.3, 1.0, 0.0]])
+        atoms.set_constraint(FixAtoms(indices=[-1]))
+        indexed = ASEOracle.from_calculator(atoms, EMT()).evaluate(moved)
+        atoms.set_constraint(FixAtoms(mask=[False, True]))
+        masked = ASEOracle.from_calculator(atoms, EMT()).evaluate(moved)
+
+        self.assertEqual(indexed.energy_eV, masked.energy_eV)
+        np.testing.assert_array_equal(indexed.forces_eV_per_A, masked.forces_eV_per_A)
+        np.testing.assert_array_equal(indexed.forces_eV_per_A[1], [0, 0, 0])
+        self.assertGreater(np.linalg.norm(indexed.forces_eV_per_A[0]), 0.0)
+
+        for invalid in (-3, 2):
+            with (
+                self.subTest(index=invalid),
+                self.assertRaisesRegex(GeometryError, "FixAtoms index is outside"),
+            ):
+                atoms.set_constraint(FixAtoms(indices=[invalid]))
+                ASEOracle.from_calculator(atoms, EMT())
+
     def test_fixatoms_zero_the_reported_force_and_the_template_is_copied(self):
         class FixAtoms:
             def __init__(self, indices):

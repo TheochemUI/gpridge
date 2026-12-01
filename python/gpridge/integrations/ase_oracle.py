@@ -32,15 +32,13 @@ def fixed_mask_from_constraints(constraints, n_atoms: int) -> np.ndarray:
                 f"{type(constraint).__name__} is not a full-atom freeze; "
                 "use FixAtoms for atoms that must stay fixed"
             )
-        indices = np.array(constraint.get_indices(), dtype=np.int64, copy=True).reshape(
-            -1
-        )
-        for index in indices:
-            if index < 0 or index >= n_atoms:
-                raise GeometryError(
-                    f"FixAtoms index {int(index)} is outside 0..{n_atoms - 1}"
-                )
-            mask[int(index)] = True
+        indices = np.asarray(constraint.get_indices(), dtype=np.intp).reshape(-1)
+        try:
+            mask[indices] = True
+        except IndexError as error:
+            raise GeometryError(
+                f"FixAtoms index is outside {-n_atoms}..{n_atoms - 1}"
+            ) from error
     return mask
 
 
