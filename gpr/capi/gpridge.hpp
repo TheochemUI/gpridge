@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -1786,9 +1787,19 @@ public:
             handle_, R_query, R_len, v, v_len, Hv_out, Hv_len, n_coords));
     }
 
+    /// @brief Hessian action at `R_query` along the direction `v`.
+    ///
+    /// `v` must have the same length as `R_query`. A longer buffer is
+    /// rejected: the C extent check would keep the leading coordinates and
+    /// return success.
     [[nodiscard]] std::vector<double> predict_hessian_action(
         const std::vector<double>& R_query, const std::vector<double>& v) const
     {
+        if (R_query.empty() || v.size() != R_query.size() ||
+            R_query.size() >
+                static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+            throw Error(GPR_ERR_INVALID_ARG, "direction length mismatch");
+        }
         const int n_coords = static_cast<int>(R_query.size());
         std::vector<double> hv(static_cast<std::size_t>(n_coords));
         predict_hessian_action(R_query.data(), R_query.size(), v.data(),

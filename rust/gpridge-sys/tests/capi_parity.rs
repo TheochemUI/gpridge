@@ -238,6 +238,13 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         }
         assert!((dot - hv[i]).abs() < 1e-8);
     }
+    let mut v_long = v.to_vec();
+    v_long.push(1.0e6);
+    match model.predict_hessian_action(&q0, &v_long) {
+        Err(err) => assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG),
+        Ok(_) => panic!("a longer direction must not be truncated to the query"),
+    }
+    assert!(model.predict_hessian_action(&q0, &v[..3]).is_err());
 
     let cap = (n_obs * (1 + n_coords)) as i32;
     let (pf_e, _scale, _mean, kstar, weights) = model
