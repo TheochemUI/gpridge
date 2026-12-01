@@ -124,7 +124,8 @@ TEST(LammpsOracle, EngineAgreesWithADirectLammpsRun)
            << "create_atoms 1 single 8.0 5.0 5.0\n"
            << "thermo_style custom step pe\n"
            << "run 0\n"
-           << "write_dump all custom dump.force id type x y z fx fy fz\n";
+           << "write_dump all custom dump.force id type x y z fx fy fz "
+              "modify format float %.17g\n";
     }
     const Proc lmp = run(dir, {lammps_bin, "-in", "in.force", "-log",
                                "log.lammps", "-screen", "none"});
