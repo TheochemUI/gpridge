@@ -386,7 +386,7 @@ atoms or potential handle that is not live fails with =GPR_ERR_NULL_HANDLE=
 | =gpr_neb_result_convergence_status= | Whether the band met the force tolerance (=GPR_NEB_FORCE_TOLERANCE=) or stopped at the resolution of its model (=GPR_NEB_MODEL_NOISE_FLOOR=) (ABI 1.1). | a =gpr_neb_status_t= | As above. | Returns the code; =GPR_NEB_NOT_CONVERGED= for =NULL=. |
 | =gpr_neb_result_oracle_calls= | Total oracle evaluations. | calls | As above. | Returns the count; 0 for =NULL=. |
 | =gpr_neb_result_outer_iterations= | Outer iterations performed. | iterations | As above. | Returns the count; 0 for =NULL=. |
-| =gpr_neb_result_barrier= | Highest image energy minus the lower endpoint energy. | the oracle's energy unit | As above. | Returns the value; 0.0 for =NULL=. |
+| =gpr_neb_result_barrier= | Reported saddle image energy minus reactant energy. | the oracle's energy unit | As above. | Returns the value; 0.0 for =NULL=. |
 | =gpr_neb_result_max_energy_image= | Index of the highest-energy image. | zero-based index | As above. | Returns the index; 0 for =NULL=. |
 | =gpr_neb_result_n_images= | Number of images including the endpoints. | images | As above. | Returns the count; 0 for =NULL=. |
 | =gpr_neb_result_image_positions= | Positions of one image. | =out= holds =n_coords= doubles; at most the image length is copied; a band over moving atoms returns the full layout | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE= for a =NULL= result, a result that is not live, or a live result with no path; =GPR_ERR_INVALID_ARG= for a =NULL= pointer or an index out of range. |
