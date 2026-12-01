@@ -12,4 +12,6 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # librgpot's soversion is 9. use_openmp=false builds rgpot serially with
 # no OpenMP edge on its consumers. fastnlist-local-runtime keeps the Rust
 # runtime inside the static pair-list object local, so it links beside rgmin.
-diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/capnp-flat-message.patch, rgpot/fastnlist-cargo-color.patch
+# The file overlay preserves Cap’n Proto ownership in the factory.
+patch_directory = rgpot/capnp-overlay
+diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/fastnlist-cargo-color.patch
