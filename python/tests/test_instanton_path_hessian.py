@@ -36,3 +36,24 @@ def test_path_hessian_posterior_shares_data_across_equivalent_angles():
     np.testing.assert_allclose(mean, hessians, atol=1e-8, rtol=0)
     np.testing.assert_allclose(reflected_mean, mean, atol=1e-13, rtol=0)
     np.testing.assert_allclose(reflected_std, std, atol=1e-13, rtol=0)
+
+
+def test_cosine_interpolation_requires_three_hessian_samples():
+    hessians = np.repeat(np.eye(2)[None, :, :], 2, axis=0)
+    with pytest.raises(ValueError, match="at least three Clenshaw-Curtis samples"):
+        posterior_mean(1.0, [0.0, np.pi], hessians)
+
+
+def test_one_hessian_sample_pins_the_orbit_angle_and_its_reflection():
+    model = PathHessianGP()
+    sample = np.diag([4.0, 2.0])
+    assert model.add([0.2, 2 * np.pi - 0.2], [sample, sample]) == 1
+    mean, std = model.predict([0.2, -0.2, 1.0])
+    np.testing.assert_allclose(mean[:2], [sample, sample], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(std[0], std[1], atol=1e-12, rtol=0)
+    assert std[0] < 1e-4
+    assert std[2] > 1.0
+    assert model.add(1.0, np.diag([3.0, 2.5])) == 1
+    updated, updated_std = model.predict([1.0])
+    np.testing.assert_allclose(updated[0], np.diag([3.0, 2.5]), atol=1e-8, rtol=0)
+    assert updated_std[0] < 1e-4
