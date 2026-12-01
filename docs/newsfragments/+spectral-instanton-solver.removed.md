@@ -1,1 +1,0 @@
-Use spectral-instanton for bead and spectral rate calculations. The Python distribution keeps the instanton Gaussian-process helpers and warns on import. The native instanton and quantum-path interfaces are also marked experimental work in progress. The archived study checkout retains the benchmark drivers and reproduction instructions.
