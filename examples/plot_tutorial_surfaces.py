@@ -92,6 +92,49 @@ def double_well():
     return fig
 
 
+def frozen_layer():
+    spacing = 2 ** (1 / 6)
+    layer = np.array(
+        [(i * spacing, j * spacing, 0.0) for j in range(4) for i in range(5)]
+    )
+    calculator = LennardJones(epsilon=1.0, sigma=1.0, rc=15.0)
+    substrate = Atoms("Ne20", positions=layer, calculator=calculator)
+    zero = substrate.get_potential_energy()
+    system = Atoms(
+        "Ne21", positions=np.vstack((layer, [0, 0, 0.8])), calculator=calculator
+    )
+
+    def energy(points):
+        values = []
+        for x, y in points:
+            system.positions[-1, :2] = (x, y)
+            values.append(system.get_potential_energy() - zero)
+        return np.asarray(values)
+
+    grid = coordinates(
+        (1.15 * spacing, 2.85 * spacing), (1.05 * spacing, 1.95 * spacing)
+    )
+    trace = spacing * np.array([[1.5, 1.5], [2.0, 1.5], [2.5, 1.5]])
+    fig, ax = plt.subplots(figsize=(7.1, 4.8), layout="constrained")
+    values = energy(grid)
+    panel(ax, grid, values, trace, energy(trace), "Energy relative to the layer")
+    ax.set(
+        xlabel="Adatom x (LJ length units)",
+        ylabel="Adatom y (LJ length units)",
+        aspect="equal",
+    )
+    for point, label in zip(trace, ("Hollow", "Bridge", "Hollow"), strict=True):
+        ax.annotate(
+            label,
+            point,
+            xytext=(0, 9),
+            ha="center",
+            textcoords="offset points",
+            bbox={"facecolor": "white", "alpha": 0.86, "edgecolor": "none"},
+        )
+    return fig
+
+
 def trained_gp():
     template = Atoms(
         "Ar2",
@@ -137,6 +180,7 @@ def trained_gp():
 
 def main():
     plots = {
+        "frozen-layer": frozen_layer,
         "muller-brown": muller_brown,
         "double-well": double_well,
         "gp-fit": trained_gp,
