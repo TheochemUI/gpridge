@@ -11,7 +11,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 <!-- towncrier release notes start -->
 
-## [1.0.0](https://github.com/TheochemUI/gpridge/tree/v1.0.0) - 2026-11-30
+## 1.0.0 - 2026-11-30
 
 ### Security
 
