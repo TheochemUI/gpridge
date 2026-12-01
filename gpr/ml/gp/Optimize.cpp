@@ -78,6 +78,65 @@ std::vector<bool> fullRefitMask(const SexpatCF* kernel,
         true);
 }
 
+// Profile C = sf2 * (Kt + rho * I). Kt is the sexpat kernel at unit signal
+// variance, without the constant kernel and without observation noise.
+// FactorizedLikelihood adds rho to the eigenvalues of Kt and returns sf2.
+// The observation noise of that covariance is sf2 * rho, in training units.
+// scripts/derive_chem_factorized_hyper.py pins the closed form.
+struct ProfiledKernelScale {
+    double signal = 0.0;
+    double noise = 0.0;
+    double nlml = std::numeric_limits<double>::infinity();
+    bool ok = false;
+};
+
+ProfiledKernelScale profileUnitKernelScale(GaussianProcessRegression& model,
+                                           const EigenMatrix& rows,
+                                           const Eigen::VectorXd& indices,
+                                           const Eigen::VectorXd& targets)
+{
+    ProfiledKernelScale scale;
+    if (model.sexpat_cov_func == nullptr || rows.rows() != targets.size() ||
+        rows.rows() == 0 || !targets.allFinite())
+        return scale;
+    const double saved_signal = model.sexpat_cov_func->getMagnSigma2();
+    model.sexpat_cov_func->setMagnSigma2(1.0);
+    struct RestoreSignal {
+        SexpatCF* kernel;
+        double saved;
+        bool armed = true;
+        ~RestoreSignal()
+        {
+            if (armed && kernel != nullptr) kernel->setMagnSigma2(saved);
+        }
+    } restore{model.sexpat_cov_func.get(), saved_signal};
+
+    EigenMatrix kernel;
+    model.evaluateTrainingCovarianceMatrix(rows, indices, kernel, false, false,
+                                           false);
+    if (kernel.rows() != targets.size() || kernel.cols() != targets.size() ||
+        !kernel.allFinite())
+        return scale;
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(kernel);
+    if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite() ||
+        !solver.eigenvectors().allFinite())
+        return scale;
+    FactorizedLikelihood likelihood;
+    likelihood.setEigendecomposition(solver.eigenvalues(),
+                                     solver.eigenvectors(), targets);
+    const NoiseSearchResult result = NoiseGridSearch().searchGP(likelihood);
+    const double signal = result.best_prefactor;
+    const double noise = signal * result.best_noise;
+    if (!std::isfinite(result.best_likelihood) || !(signal > 0.0) ||
+        !std::isfinite(noise) || !(noise > 0.0))
+        return scale;
+    scale.signal = signal;
+    scale.noise = noise;
+    scale.nlml = result.best_likelihood;
+    scale.ok = true;
+    return scale;
+}
+
 // A pair type's length scale is resolved by the fit rows when their
 // inverse-distance features of that type span at least one length scale,
 // where the kernel has fallen by 1/e. Rows that span less see only the
@@ -4453,32 +4512,24 @@ void GaussianProcessRegression::optimizeFactorized(
                                  opt_energy_and_gradient);
     standardizeTargets(opt_energy_and_gradient, observation.E.size());
 
-    // Build the noiseless covariance matrix K_XX
-    EigenMatrix K_XX;
-    evaluateTrainingCovarianceMatrix(opt_R_matrix, opt_R_indices, K_XX);
+    // Kt is the unit signal kernel. The grid variable is rho, and the
+    // observation noise installed below is sf2 * rho.
+    const ProfiledKernelScale scale = profileUnitKernelScale(
+        *this, opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
+    if (!scale.ok) {
+        failedOptimizer = true;
+        return;
+    }
+    failedOptimizer = false;
 
-    // Eigendecompose K_XX
-    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
-    Eigen::VectorXd eigenvalues = solver.eigenvalues();
-    EigenMatrix eigenvectors = solver.eigenvectors();
-
-    // Use FactorizedLikelihood + NoiseGridSearch to find optimal noise
-    FactorizedLikelihood fl;
-    fl.setEigendecomposition(eigenvalues, eigenvectors,
-                             opt_energy_and_gradient);
-
-    NoiseGridSearch searcher;
-    NoiseSearchResult result = searcher.searchGP(fl);
-
-    // Set the optimized parameters back
-    sexpat_cov_func->setMagnSigma2(result.best_prefactor);
-    lik_gaussian->setSigma2(result.best_noise);
+    sexpat_cov_func->setMagnSigma2(scale.signal);
+    lik_gaussian->setSigma2(scale.noise);
+    sigma2 = trainingToPhysicalNoiseVariance(scale.noise);
 
     if (this->report_level >= 2) {
-        log_man << "Factorized optimization: noise=" << result.best_noise
-                << " prefactor=" << result.best_prefactor
-                << " NLML=" << result.best_likelihood
-                << " evals=" << result.total_evaluations << "\n";
+        log_man << "Factorized optimization: noise=" << scale.noise
+                << " prefactor=" << scale.signal << " NLML=" << scale.nlml
+                << "\n";
     }
 
     // Rebuild the model with optimal parameters using the full dataset
@@ -4962,18 +5013,11 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
                              : 0.0;
         const double s = s_center * std::exp(t * kLogSpan);
         fillLengthscales(s);
-        EigenMatrix K_XX;
-        evaluateTrainingCovarianceMatrix(opt_R_matrix, opt_R_indices, K_XX);
-        Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
-        if (solver.info() != Eigen::Success) continue;
-        FactorizedLikelihood fl;
-        fl.setEigendecomposition(solver.eigenvalues(), solver.eigenvectors(),
-                                 opt_energy_and_gradient);
-        NoiseGridSearch searcher;
-        const NoiseSearchResult result = searcher.searchGP(fl);
-        if (!std::isfinite(result.best_likelihood)) continue;
-        candidates.push_back({s, result.best_prefactor, result.best_noise,
-                              result.best_likelihood});
+        const ProfiledKernelScale scale = profileUnitKernelScale(
+            *this, opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
+        if (!scale.ok) continue;
+        // noise is the observation variance sf2 * rho, not the ratio rho.
+        candidates.push_back({s, scale.signal, scale.noise, scale.nlml});
     }
     if (candidates.empty()) {
         performHyperparameterOptimization(observation);
@@ -5009,6 +5053,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
         fillLengthscales(c.s);
         sexpat_cov_func->setMagnSigma2(c.prefactor);
         lik_gaussian->setSigma2(c.noise);
+        sigma2 = trainingToPhysicalNoiseVariance(c.noise);
         updateModelWithFullData(observation);
         const Eigen::Index m = physics_collocation_path_.rows();
         Eigen::VectorXd profile(m);
@@ -5061,6 +5106,7 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
     fillLengthscales(selected->s);
     sexpat_cov_func->setMagnSigma2(selected->prefactor);
     lik_gaussian->setSigma2(selected->noise);
+    sigma2 = trainingToPhysicalNoiseVariance(selected->noise);
     if (this->report_level >= 2) {
         log_man << "Chem-factorized optimization: s=" << selected->s
                 << " noise=" << selected->noise
