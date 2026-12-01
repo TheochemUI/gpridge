@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+/** \file
+ * \warning Experimental instanton and quantum-path work in progress. These interfaces may change.
+ */
 #pragma once
 #include <sstream>
 #include <string>

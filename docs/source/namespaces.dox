@@ -14,6 +14,7 @@
 
 /*! \namespace gpr::quantum
 \brief Models for quantum-path (instanton) searches: arc and tail actions, amplitude continuation.
+\warning Experimental instanton and quantum-path work in progress. These interfaces may change.
 */
 
 /*! \namespace gpr::irc

@@ -19,9 +19,10 @@ and gradients. The backend supplies a dense Hessian with
 {doc}`installed native packages guide </howto/native_packages>` for the
 library and compiler setup.
 
-The base Python package provides **experimental** GP helpers for clients
-that already have orbit geometries and oracle evaluations. Importing
-`gpridge.instanton` emits a warning because these Python APIs may change.
+> **Experimental work in progress.** The instanton and quantum-path interfaces
+> may change. Importing `gpridge.instanton` emits a warning.
+
+The Python GP helpers take orbit geometries and oracle evaluations.
 
 | Helper | Role |
 |---|---|

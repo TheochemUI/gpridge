@@ -1,6 +1,12 @@
 #+TITLE: Potential-independent quantum paths and Gaussian fluctuations
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
 An instanton rate needs an imaginary-time path and the Gaussian fluctuations
 around it, and the path calculation should not depend on which potential
 supplies the energies. This page defines the interface and the mathematics

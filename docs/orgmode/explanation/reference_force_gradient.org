@@ -1,6 +1,12 @@
 #+TITLE: Gaussian-reference force-gradient correction
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
 A path discretised in imaginary time converges to its continuum limit as a
 power of the time step. When the action is split into an exact Gaussian
 reference and a residual potential, the correction on this page raises that

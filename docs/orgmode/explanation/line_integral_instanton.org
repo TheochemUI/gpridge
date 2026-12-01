@@ -1,6 +1,12 @@
 #+TITLE: GP-assisted fixed-energy tunneling paths
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
 A tunnelling path at fixed energy needs many evaluations of the true
 potential, and its native force, not a surrogate's, must decide convergence.
 This page describes a Gaussian-process (GP) assisted search for such paths

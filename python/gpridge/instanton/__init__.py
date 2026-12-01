@@ -4,7 +4,7 @@
 import warnings
 
 warnings.warn(
-    "gpridge.instanton is experimental and its API may change. "
+    "gpridge.instanton is experimental work in progress and its API may change. "
     "Use spectral-instanton for orbit and rate calculations.",
     UserWarning,
     stacklevel=2,

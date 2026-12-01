@@ -85,8 +85,8 @@ measurements that support it, rather than what the model is.
 | Switched ZBL prior mean       | implemented, off by default  | =--gp-zbl-prior-mean true=             |
 | Conditional chart gradients   | implemented, affine charts   | internal: conditional posterior with an affine chart |
 | Objective precision           | implemented                  | the =rgmin:<method>= hyperparameter modes |
-| Molecular instanton reference | benchmark executables only   | =bench/quantum/=                       |
-| Spectral instanton active learning | GP helpers             | [[file:../instanton_active_learning.org][spectral-instanton integration]] |
+| Molecular instanton reference | experimental WIP             | =bench/quantum/=                       |
+| Spectral instanton active learning | experimental GP helpers | [[file:../instanton_active_learning.org][spectral-instanton integration]] |
 
 * Related
 

@@ -365,6 +365,12 @@ exposed outside the dimer.
 
 * Quantum-path library
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
 =gpr/quantum/= holds about 100 headers and sources for instanton and
 imaginary-time work: a GP-assisted fixed-energy line-integral NEB, compact
 arcs, harmonic bath elimination, a Fredholm-determinant prefactor and a

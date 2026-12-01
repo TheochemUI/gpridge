@@ -13,6 +13,16 @@ to the source tree. The C API in =gpr/capi/gpridge_c.h= is the
 versioned boundary (ABI 1.26, see [[file:bindings/c.org][C API]]); the C++
 classes are the same code without a version contract.
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
+This status applies to the quantum-path and instanton headers, including
+=GPLineIntegralNEB.h=, =LineIntegralNEB.h=, and the =Quantum*.h= family.
+See [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
+
 * Where the headers are
 
 The source tree keeps headers under =gpr/=, =structures/=, =backend/=,

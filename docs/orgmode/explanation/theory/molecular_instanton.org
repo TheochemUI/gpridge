@@ -1,6 +1,12 @@
 #+TITLE: Molecular instanton reference calculation
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
+#+begin_export rst
+.. warning::
+
+   Experimental instanton and quantum-path work in progress. These interfaces may change.
+#+end_export
+
 A surrogate instanton search is only as good as the reference it is compared
 with. The reference must use native energies, gradients and Hessians, count
 every potential call, and treat the rigid-body and phase modes of a molecule
