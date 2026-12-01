@@ -68,7 +68,6 @@ keywords = [
 
 [project.optional-dependencies]
 ase = ["ase>=3.23"]
-instanton = ["scipy>=1.10"]
 test = [
     "pytest>=7", "hypothesis>=6", "ase>=3.23", "sympy", "readcon-chemfiles>=0.23.2,<0.24",
     "readcon_db", "scipy>=1.10",

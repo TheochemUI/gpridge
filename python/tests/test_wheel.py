@@ -42,34 +42,22 @@ def _require_installed_gpridge():
 
 
 @pytest.mark.installed_distribution
-def test_instanton_imports_from_the_installed_package(tmp_path):
+def test_instanton_gp_helpers_in_the_installed_package(tmp_path):
     _require_installed_gpridge()
     script = """
 from importlib import import_module
+from importlib.util import find_spec
 
-modules = (
-    'gpridge.instanton',
-    'gpridge.instanton.action_opt',
-    'gpridge.instanton.cbe',
+helpers = (
     'gpridge.instanton.circle_hess',
     'gpridge.instanton.cokriging',
-    'gpridge.instanton.fdstep',
     'gpridge.instanton.gate',
-    'gpridge.instanton.gfn2',
     'gpridge.instanton.manifold_ef',
-    'gpridge.instanton.outer',
-    'gpridge.instanton.solve',
-    'gpridge.instanton.bead',
-    'gpridge.instanton.bead.banded',
-    'gpridge.instanton.bead.continuation',
-    'gpridge.instanton.bead.ring',
-    'gpridge.instanton.spectral',
-    'gpridge.instanton.spectral.cc_galerkin',
-    'gpridge.instanton.spectral.hill',
-    'gpridge.instanton.spectral.spectral',
 )
-for name in modules:
+for name in helpers:
     assert import_module(name).__name__ == name
+for module in ('action_opt', 'bead', 'cbe', 'fdstep', 'gfn2', 'outer', 'solve', 'spectral'):
+    assert find_spec(f'gpridge.instanton.{module}') is None
 """
     result = subprocess.run(
         [sys.executable, "-I", "-c", script],

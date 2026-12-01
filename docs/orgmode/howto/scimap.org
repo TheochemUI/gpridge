@@ -10,6 +10,7 @@ evaluation, read the search results or turn them into figures.
 |---------------------------+-----------------------------------------------------------+---------------------------------------------------|
 | Supply a potential        | [[https://rgpot.rgoswami.me/][rgpot]], [[https://eondocs.org/][eOn]], or ASE                       | Geometry in, energy and forces out                 |
 | Find the path or saddle   | GPRidge                                                   | Endpoints or a saddle guess in, evaluated states out |
+| Compute an instanton rate | [[file:../explanation/instanton_active_learning.org][spectral-instanton with GPRidge]] | Orbit and fluctuation calculation using GP curvature |
 | Read the path and archive | [[https://lode-org.github.io/readcon-core/][ReadCon]] and [[https://docs.rs/readcon-db][readcon-db]]                                   | CON band, frame energies, forces, observation archive |
 | Analyse and plot          | [[https://rgpycrumbs.rgoswami.me/][RgPyCrumbs]] and [[https://chemparseplot.rgoswami.me/][ChemParsePlot]]                       | Image geometries and energies in, figures out      |
 

@@ -172,32 +172,11 @@ py.install_sources(
 
 py.install_sources(
     'gpridge/instanton/__init__.py',
-    'gpridge/instanton/action_opt.py',
-    'gpridge/instanton/cbe.py',
     'gpridge/instanton/circle_hess.py',
     'gpridge/instanton/cokriging.py',
-    'gpridge/instanton/fdstep.py',
     'gpridge/instanton/gate.py',
-    'gpridge/instanton/gfn2.py',
     'gpridge/instanton/manifold_ef.py',
-    'gpridge/instanton/outer.py',
-    'gpridge/instanton/solve.py',
     subdir: 'gpridge/instanton',
-)
-py.install_sources(
-    'gpridge/instanton/bead/__init__.py',
-    'gpridge/instanton/bead/banded.py',
-    'gpridge/instanton/bead/continuation.py',
-    'gpridge/instanton/bead/ring.py',
-    subdir: 'gpridge/instanton/bead',
-)
-py.install_sources(
-    'gpridge/instanton/spectral/__init__.py',
-    'gpridge/instanton/spectral/cc_galerkin.py',
-    'gpridge/instanton/spectral/hill.py',
-    'gpridge/instanton/spectral/quadrature.py',
-    'gpridge/instanton/spectral/spectral.py',
-    subdir: 'gpridge/instanton/spectral',
 )
 
 # Engine adapters import optional packages only when constructed.

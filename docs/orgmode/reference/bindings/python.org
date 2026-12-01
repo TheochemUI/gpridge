@@ -49,7 +49,7 @@ Install the package as described in
 | =gpridge.pyeon_bridge=        | Optional =pyeonclient.Matter= overlay; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
 | =gpridge.ase_active_gp=, =gpridge.engine= | =ActiveGPCalculator= and =ActiveGPEngine=, which call =libgpr_engine= through ctypes; see [[file:../../howto/ase_eon.org][ASE and eOn]] |
 | =gpridge.integrations=        | Oracles for ASE, LAMMPS, OpenMM, PLUMED and GROMACS quantities; see [[file:../../howto/engine_integration.org][Engine oracles]] |
-| =gpridge.instanton=           | Instanton drivers; see [[file:../../explanation/instanton_active_learning.org][Active learning for the spectral instanton]] |
+| =gpridge.instanton=           | Instanton Gaussian-process helpers; see [[file:../../explanation/instanton_active_learning.org][Active learning for the spectral instanton]] |
 | =gpridge.wheel_smoke=         | =python -m gpridge.wheel_smoke= runs a Muller-Brown dimer search as an install check |
 | =gpridge._core=               | The extension: the C++ classes, the runtime switches and the version  |
 
