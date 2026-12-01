@@ -2,9 +2,8 @@
  * Copyright (c) gpridge developers
  * See LICENSE for details.
  *
- * Optional libgpr_engine curvature-session exports. They are not part
- * of the pinned rgpot engine ABI. The vendored copy of that contract
- * is rgpot_engine_c_abi.h.
+ * Optional libgpr_engine curvature-session exports alongside the
+ * pinned rgpot engine ABI.
  */
 #pragma once
 

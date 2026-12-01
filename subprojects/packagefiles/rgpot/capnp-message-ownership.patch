@@ -1,0 +1,57 @@
+diff --git a/CppCore/rgpot/PotentialFactory.cc b/CppCore/rgpot/PotentialFactory.cc
+--- a/CppCore/rgpot/PotentialFactory.cc
++++ b/CppCore/rgpot/PotentialFactory.cc
+@@ -71,18 +71,17 @@
+ }
+ 
+ /// A word-aligned flat-array message whose root is @p root.
+-template <typename Reader> std::vector<capnp::word> flatMessage(Reader root) {
++template <typename Reader> kj::Array<capnp::word> flatMessage(Reader root) {
+   capnp::MallocMessageBuilder message;
+   message.setRoot(root);
+-  const auto words = capnp::messageToFlatArray(message);
+-  return std::vector<capnp::word>(words.begin(), words.end());
++  return capnp::messageToFlatArray(message);
+ }
+ 
+ std::unique_ptr<PotentialBase>
+ enginePot(const std::vector<std::string> &candidates,
+-          const std::vector<capnp::word> &message, std::string label) {
+-  return std::make_unique<EnginePot>(candidates, message.data(),
+-                                     message.size() * sizeof(capnp::word),
++          const kj::Array<capnp::word> &message, std::string label) {
++  const auto bytes = message.asBytes();
++  return std::make_unique<EnginePot>(candidates, bytes.begin(), bytes.size(),
+                                      std::move(label));
+ }
+ 
+@@ -230,7 +229,8 @@
+   case ::PotentialConfig::LAMMPS: {
+     // The lammpc profile reads the whole PotentialConfig with the lammps arm.
+     const auto message = flatMessage(cfg);
+-    return rgpot_lammpc_potential(message.data(), message.size() * sizeof(capnp::word));
++    const auto bytes = message.asBytes();
++    return rgpot_lammpc_potential(bytes.begin(), bytes.size());
+   }
+ 
+   case ::PotentialConfig::D3: {
+@@ -278,7 +278,7 @@
+     builtin.initConfig().setXtb(cfg.getXtb());
+     const auto words = capnp::messageToFlatArray(message);
+     return enginePot(engineCandidates("xtb_engine", "", {"RGPOT_XTB_ENGINE", "XTB_ENGINE"}),
+-                     std::vector<capnp::word>(words.begin(), words.end()), "xtb");
++                     words, "xtb");
+ #endif
+   }
+   case ::PotentialConfig::TBLITE: {
+@@ -347,8 +347,8 @@
+     // liborcac reads the whole PotentialConfig, so it lowers common itself.
+     const auto words = flatMessage(cfg);
+     ORCACConfig c;
+-    const auto *bytes = reinterpret_cast<const unsigned char *>(words.data());
+-    c.message.assign(bytes, bytes + words.size() * sizeof(capnp::word));
++    const auto bytes = words.asBytes();
++    c.message.assign(bytes.begin(), bytes.end());
+     c.potential_config = true;
+     return std::make_unique<ORCACPot>(std::move(c));
+   }
