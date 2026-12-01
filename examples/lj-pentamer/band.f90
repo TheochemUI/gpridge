@@ -78,6 +78,6 @@ contains
     end do
     close (unit)
     calls = band%oracle_calls()
-    print '(a,f0.4,a,i0,a)', name // ': barrier ', barrier, ' eV, ', calls, ' oracle calls'
+    print '(a,f6.4,a,i0,a)', name // ': barrier ', barrier, ' eV, ', calls, ' oracle calls'
   end function run
 end program pentamer_band
