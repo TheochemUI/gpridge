@@ -203,6 +203,11 @@ html_theme_options = {
             "title": "Ecosystem",
             "children": [
                 {
+                    "title": "SciMap",
+                    "url": "https://scimap.rgoswami.me/",
+                    "summary": "Research software and its dependencies",
+                },
+                {
                     "title": "eOn",
                     "url": "https://eondocs.org",
                     "summary": "Saddle point finding on potential energy surfaces",
