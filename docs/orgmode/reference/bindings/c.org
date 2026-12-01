@@ -209,7 +209,7 @@ backend and the linear-algebra mode. The band has seven intermediate
 images and two endpoints, so nine energies follow, then the convergence
 flag, the number of oracle calls and the barrier. Use
 =gpr_neb_result_barrier(result)= to get the highest band energy relative
-to the reactant energy. The default Eigen build produces this output:
+to the lower-energy endpoint. The default Eigen build produces this output:
 
 #+begin_example
 gpridge X.Y.Z, linear algebra: eigen (reproducible)
