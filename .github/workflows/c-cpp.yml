@@ -166,6 +166,8 @@ jobs:
   coverage:
     name: Coverage report
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
@@ -211,20 +213,26 @@ jobs:
                 --txt covdir/meson-logs/coverage.txt \
                 --xml-pretty \
                 --xml covdir/meson-logs/coverage.xml \
+                --lcov covdir/meson-logs/coverage.lcov \
                 --print-summary \
                 --fail-under-line 66.5 \
                 covdir
 
-      - name: Upload coverage
-        if: github.event_name == 'push' && github.ref_name == 'main'
+      - name: Upload C++ coverage
+        id: upload
+        if: ${{ !cancelled() && hashFiles('covdir/meson-logs/coverage.lcov') != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-report
-          path: covdir/meson-logs/coverage.xml
+          name: coverage-cpp
+          path: |
+            covdir/meson-logs/coverage.xml
+            covdir/meson-logs/coverage.lcov
 
   python-bindings:
     name: Python bindings
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
@@ -237,12 +245,25 @@ jobs:
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
-      - name: Build and test Python bindings
-        run: |
-          pixi run -e python build
-          pixi run -e python test-coverage
+      - name: Build Python bindings
+        id: python-build
+        run: pixi run -e python build
+
+      - name: Test Python bindings and collect coverage
+        run: pixi run -e python test-coverage
+
+      - name: Upload Python coverage
+        id: upload
+        if: ${{ !cancelled() && hashFiles('build/coverage-python.lcov') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-python
+          path: |
+            build/coverage-python.xml
+            build/coverage-python.lcov
 
       - name: Check wheel metadata from built wheel
+        if: ${{ !cancelled() && steps.python-build.outcome == 'success' }}
         env:
           GPRIDGE_TEST_WHEEL: ${{ github.workspace }}/wheelhouse
         run: |
@@ -250,3 +271,29 @@ jobs:
           pixi run -e python python -m build --wheel --no-isolation --skip-dependency-check --outdir wheelhouse
           pixi run -e python python -m pip install --force-reinstall --no-deps wheelhouse/*.whl
           pixi run -e python pytest python/tests/test_wheel_metadata.py -q
+
+  combined-coverage:
+    name: Combined C++ and Python coverage
+    needs: [coverage, python-bindings]
+    if: ${{ !cancelled() && needs.coverage.outputs.artifact-id && needs.python-bindings.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download coverage reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: coverage
+
+      - name: Merge LCOV reports
+        run: |
+          sudo apt-get update && sudo apt-get install -y lcov
+          lcov --branch-coverage \
+            --add-tracefile coverage/coverage-cpp/coverage.lcov \
+            --add-tracefile coverage/coverage-python/coverage-python.lcov \
+            --output-file coverage/coverage.lcov
+
+      - name: Upload combined coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/coverage.lcov
