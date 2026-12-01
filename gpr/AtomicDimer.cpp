@@ -81,6 +81,7 @@ class Corpus { };
 #ifdef USE_READCON_DB
 #include "managers/io/ReadconDbAbi.h"
 #include "readcon-db.h"
+#include <rgpot/elements.hpp>
 #endif
 
 #ifdef WITH_HDF5
@@ -428,21 +429,10 @@ const gpr::Coord& selectHssvdModeReference(
 namespace {
 const char* dimerTraceElementSymbol(int atomic_number)
 {
-    static const char* const kSymbols[] = {
-        "X",  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na",
-        "Mg", "Al", "Si", "P",  "S",  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",
-        "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br",
-        "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag",
-        "Cd", "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr",
-        "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu",
-        "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi",
-        "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
-        "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
-    if (atomic_number < 1 || static_cast<size_t>(atomic_number) >=
-                                 sizeof(kSymbols) / sizeof(kSymbols[0])) {
-        return "X";
-    }
-    return kSymbols[atomic_number];
+    constexpr int last_trace_element = 103;
+    if (atomic_number < 1 || atomic_number > last_trace_element) return "X";
+    return rgpot::elements::symbols[static_cast<std::size_t>(atomic_number - 1)]
+        .data();
 }
 
 uint64_t dimerTraceTrajId(const std::string& phase)
