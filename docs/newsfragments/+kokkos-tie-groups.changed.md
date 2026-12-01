@@ -1,1 +1,0 @@
-Inside a tied objective the Kokkos molecular posterior contracts each group of tied length scales once, and an assembly builds its totals without per-type tables, so the memory of a fit no longer grows with the number of environment pair types.

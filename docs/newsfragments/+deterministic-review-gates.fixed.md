@@ -1,1 +1,0 @@
-Deterministic rank/thread tests now select the reproducible ScaLAPACK factorization, vendored SLATE patches can be applied repeatedly, and the runtime-path gate accepts resolved non-conda library prefixes without requiring an unused OpenBLAS dependency.

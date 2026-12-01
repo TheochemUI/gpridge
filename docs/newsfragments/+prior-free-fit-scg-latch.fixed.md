@@ -1,1 +1,0 @@
-`GaussianProcessRegression::optimizeMarginalLikelihood` (the prior-free fit) hands back the SCG-stall latch of the MAP fit it interrupts. It used to clear the latch before saving it, so the next MAP fit retried the stalled SCG instead of starting on L-BFGS.

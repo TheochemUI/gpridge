@@ -1,1 +1,0 @@
-The checked C API fuzzers (`tests/fuzz/CapiCheckedFuzz.cpp`) now initialize their model fixtures in `LLVMFuzzerInitialize` and print `gpr_last_error()` to `stderr` before aborting if any fixture setup step fails, rather than silently returning 0 from `LLVMFuzzerTestOneInput` without fuzzing.

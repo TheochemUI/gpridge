@@ -1,1 +1,0 @@
-gprn, gprd, and the Python searches can start from a saved GP (`--gp-init`, `--restart`, or `gp=` / `init_data=`). The seed rows are prior data, not oracle calls, and the run records a sha256 of the seed file.

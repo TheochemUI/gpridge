@@ -1,1 +1,0 @@
-`gprd` and `gprn` of a Kokkos build close their report with a `Device posterior:` line: the execution space, the fits conditioned on the device and those that fell back to the host factor, factorizations, appends and reuses, the bytes that crossed the host boundary, and any download of the factor or the coefficients.

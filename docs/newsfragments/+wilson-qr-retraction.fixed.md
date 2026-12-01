@@ -1,1 +1,0 @@
-Internal-coordinate retraction takes its anchor row space and Gauss-Newton steps from the same sparse QR and compact-R SVD as the molecular chart, so rigid-body null modes of a free molecule stay out of the row space.

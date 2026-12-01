@@ -1,1 +1,0 @@
-`measureVibrationalIndex` dropped the rotations of a periodic cell when its stencil was vibrational. It asked for the free-molecule directions, so a periodic geometry was measured along 3N-6 directions instead of 3N-3. It now passes that periodicity through. The spectrum still leaves those rotations out, as the stencil along every coordinate does.

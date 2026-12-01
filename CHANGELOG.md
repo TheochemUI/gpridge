@@ -11,6 +11,861 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 <!-- towncrier release notes start -->
 
+## [1.0.0](https://github.com/TheochemUI/gpridge/tree/v1.0.0) - 2026-11-30
+
+### Security
+
+- Bofill no longer dlopens `librgsaddle`. The library is linked, so a working-directory-relative candidate is never opened, including when the process was started as `bin/gprd` or when `dladdr` reports a relative image name.
+
+### Removed
+
+- The cluster campaign workflows, job scripts, workflow-manager configuration and measurement sessions under `bench/` and `scripts/` are no longer in the source tree, nor are the tests that checked them. The benchmarks that users and CI run (`benchmarks/`, `bench/gp`, `bench/quantum`, `bench/determinism`, `bench/baselines`, `bench/instanton_gp`, `bench/omp`, `bench/uma`) stay. The Baker PET-MAD baseline table moves to `bench_data/baker/baker_bench.csv` and the UMA charge and spin table to `bench/determinism/uma_baker_birkholz.json`.
+- The in-tree dimer rotation (the modified-Newton angle step on an L-BFGS rotation plane) and the in-tree L-BFGS translation are removed, together with `gpr::optim::LBFGS` and the `deltaOrient`, `deltaF` and `F_old` members of `gpr::LBFGSInfo`. The rgmin Rayleigh-Ritz and sphere L-BFGS rotation and the bounded rgmin translation step are the only dimer path, so `Dimer::setUseRgminRotation`, `Dimer::setUseRgminTranslation` and `AtomicDimer::setUseRgminTranslation` are gone. `gprd --dimer-rgmin-translation true` is still accepted; `false` is an error that names the removal. A `Dimer` without a bound translation session takes rgmin's empty-memory step.
+- The installed headers no longer ship model potentials: `<gpr_optim/AnalyticalPotentials.h>` and `<gpr_optim/TersoffPotential.h>` are removed. The Si-O Tersoff header moved to the test support tree. The Muller-Brown surface behind `gpr_potential_muller_brown` and `gpr_oracle_muller_brown` is now rgpot's built-in model with the same published parameters; the Lennard-Jones and LEPS C entry points keep their in-tree evaluations, whose header is private to the library. The C ABI is unchanged.
+- `PotentialWrapper::from_rpc_client` and the `PotClient` forward declaration: the factory was declared and never defined, so a call failed at link time. The `_core` module no longer declares `Py_MOD_GIL_NOT_USED`, so a free-threaded interpreter turns the GIL back on when it imports it; the module had no synchronisation to back the declaration.
+- readcon-core is a required dependency for structure I/O: `-Duse_readcon=false` is a configure error, and the code paths that ran without it are gone. The direct chemfiles reader and writer (`ChemfilesManager`, the `use_chemfiles` build and the chemfiles wrap) are removed; `-Duse_chemfiles=true` is a configure error. readcon-core reads the non-CON formats through `rkr_read_chemfiles_first`; gpridge builds readcon-core with its `chemfiles` cargo feature by default, so a default build still reads them.
+
+### Deprecated
+
+- `AtomicDimer.get_final_force_at_mid_point()` returned the gradient, not a force. Use `get_final_gradient_at_mid_point()`; the old name returns the same values and emits a `DeprecationWarning`. In C++, `AtomicDimer::getFinalForceAtMidPoint()` is `[[deprecated]]` in favour of `getFinalGradientAtMidPoint()`.
+
+### Added
+
+- A `-Dlinalg_backend=kokkos` build now has Kokkos kernels that assemble species-environment covariance blocks over environment data held in the execution memory space (`gpr/covariance_functions/EnvironmentKokkosAssembly.h`). They are internal building blocks and only the test suite calls them: no model, optimizer or public API routes through them yet. The blocks equal the host work items bit for bit, and the pairs run in chunks sized from a scratch-memory budget, so the result does not depend on the chunk size.
+- A prior-free marginal-likelihood fit whose first start does not converge restarts once instead of failing, keeping the kernel's prior state across the restart. C ABI 1.15 adds `gpr_model_fit_restarts` to read the restart count, with the C++, Fortran, Python, Rust, R and Julia bindings; after a restart `gpr_model_fit_iterations` and the report's `optimizer_iterations` cover both passes. No struct layout changes.
+- Add a "Methods and design decisions" section that records every scalable-GP and numerical technique tried, with its status, switch and measured outcome. Add how-to guides with runnable examples for the covariance operator layer, automatic random features, the atomic inducing posterior, HS-SVD, derivative providers, the noise floor, the C API model lifecycle and the choice of solver by problem size. Add a per-function C API reference.
+- Add a generic derivative-provider interface for analytic posterior Hessians and
+  finite differences of physical forces, with an opt-in Enzyme toolchain probe.
+- Added Spack packaging updates for gpridge (latest tagged release and `develop`, Fortran/Python/rgpot/UMA/Kokkos variants, and seven install tests), updated companion recipes including `ira@2.2.0`, and Spack installation documentation (`docs/orgmode/howto/spack.org`).
+- Added `gpr_model_get_noise_floor_report` and `gpr_noise_floor_report_t` (C ABI 1.14, Fortran `NoiseFloorReport` and `GPModel%noise_floor_report`). For a trained exact-kernel HS-SVD MAP model the report gives the likelihood noise plus jitter, the condition-floored noise the trained factor inverts, the certificate gap `eps_K - lambda_min_cert` and the floored noise the variance interval certifies. The C++ wrapper, the Rust safe wrapper, the R and Julia packages and the Python `GaussianProcess` expose the report and the interval.
+- Added a public development quick reference, `codemeta.json` generated from `CITATION.cff` via `cffconvert`, build-time `llms.txt` and `llms-full.txt` generation, `robots.txt`, OpenGraph and Twitter card metadata with a `1200x630` social card rendered from `assets/branding/gpridge-saddle-logo.svg`, `schema.org` `SoftwareSourceCode` JSON-LD on the documentation index, and completed package metadata across `pyproject.toml`, Meson/`pkg-config`, `fpm.toml`, `Cargo.toml`, `Project.toml`, and `r/gpridge/DESCRIPTION`.
+- Added opt-in BFGS, SR1, and Bofill Hessian estimates from consecutive true
+  force evaluations. gprn and gprd can check GP directional curvature, use the
+  secant as a quadratic GP mean, and seed band, dimer, and P-RFO curvature. The
+  force-call summary always prints the secant counters. All of these paths
+  remain off by default.
+- Added opt-in rigid-motion nullspace deflation (`use_rigid_null_deflation` / `--gp-rigid-null-deflation` / `setRigidNullDeflation`, default `false`). When enabled, projects each free training geometry's Cartesian gradient block onto its orthonormal rigid-motion complement before dense Cholesky or HS-SVD factorization, reducing the factored order by 6 modes per geometry (5 for linear molecules, 4 for 1D-periodic minimum-image cells, 3 for 2D/3D-periodic minimum-image cells). Closed-form rigid-subspace noise terms reconstruct the posterior mean, posterior variance, and negative log marginal likelihood of that projected factorization. The diagnostic is deflated_exact only when the relative Schur residual (sum_i ||K_i R_i||_F^2 / sigma_i^2) / max(1e-30, ||K_grad||_F) is at most 1e-10, the tolerance at which this reconstruction certifies the undeflated posterior. When the signal-kernel nullspace check passes but that residual is above 1e-10, the diagnostic is deflated_projected and the closed-form terms do not certify that the undeflated posterior mean, variance, and negative log marginal likelihood are unchanged. Deflation activates only with zero frozen atoms in the kernel frame, a complete Cartesian channel layout, uniform per-row gradient noise within each geometry block (checked with a relative tolerance), and a verified signal-kernel nullspace (`||K R||_F` <= 1e-10 * max(1e-30, `||K_grad||_F`), including cross-block checks on incremental Cholesky appends), with deterministic logged diagnostics. Combining `use_rigid_null_deflation = true` with `principled_nugget = true` or running on ScaLAPACK builds is rejected with an explicit error rather than silently ignored. `schema/params.capnp` extends schema version 5, and C ABI 1.22 adds `gpr_model_set_rigid_null_deflation` and `gpr_model_get_rigid_null_deflation` (with matching C++, Fortran, Rust, R, Julia, and Python parity) without changing existing struct layouts.
+- Added the thread-local `gpr_neb_request_sidpp` request (C ABI 1.16), with matching C++, Fortran, Python, Rust, Julia, and R bindings, so the next NEB search can select sequential IDPP (`1`) or classic IDPP (`0`) without changing the released `gpr_neb_config_t` layout. SIDPP remains the library default. Every NEB search entry point consumes the request, including a search that argument validation rejects, and the Python `gp_neb` and `run_ocineb`, which take their settings from `GPNEBConfig`, discard it. `gpr_neb_search_periodic` and `gpr_neb_search_periodic_potential` take their initializer from `gpr_periodic_band_config_t::initial` alone, so the request has no effect on them, and `GPR_PERIODIC_BAND_SIDPP` builds the sequential IDPP path. `gpr_neb_request_index_certificate` keeps its ABI 1.6 behaviour: a rejected search leaves it for the next search.
+- Bayesian quadrature integrates a Lebesgue box, the uniform probability on that box, and a Gaussian measure. Isotropic Matérn moments in any dimension use a one-dimensional gamma mixture of analytic squared-exponential kernel means. The integral report keeps the historical variance and also returns the raw GP, observation-noise, hyperparameter, and numerical contributions separately.
+- Bayesian quadrature training can store an explicit integration box. `gpr_bq_train_bounded_checked` is part of C ABI 1.17, and the C++ model, the RAII wrapper, and the Rust, Python, R, Julia, and Fortran bindings expose the same call. Training without bounds still infers the box from the data extrema.
+- C ABI 1.11 adds `gpr_model_train_checked`, `gpr_model_update_checked`, `gpr_model_predict_checked`, `gpr_model_predict_variance_checked`, `gpr_model_predict_full_checked` and `gpr_model_predict_batch_checked`. Each takes the length of every caller buffer and returns `GPR_ERR_INVALID_ARG`, naming the buffer, for one that is too short; no existing declaration or struct layout changes. The `ForceFn` third argument, `gpr_force_fn` and the Fortran `gpr_force_interface` call it `energy_noise_rms`, which is what it always held (a standard deviation, not a variance).
+- C ABI 1.13 adds prior-free marginal-likelihood fitting with a selected-parameter report, held-out true-force and closed-form leave-one-out residual calibration through one shared report, and fixed-hyperparameter Cholesky block appends. Buffer-taking calls are extent-checked; no existing declaration or struct layout changes.
+- C ABI 1.17 adds heteroscedastic scalar Bayesian quadrature, cumulative integral covariance and seeded joint samples, candidate variance reduction, and leave-one-out z-scores. The in-tree Rust system crate adds an owned safe wrapper with one-dimensional convenience methods.
+- C ABI 1.20 adds harmonic (Vineyard) rate prefactors and the batched posterior derivatives they are built on. `gpr_model_mean_hessian_batch` and `gpr_model_mean_hessian_action_batch` return exact posterior-mean Hessians and Hessian-vector products at many points, with rigid invariance residuals and rigid projection behind a flag. `gpr_model_hessian_bilinear_covariance`, `gpr_model_hessian_trace_variance` and `gpr_model_posterior_variance_batch` give the matching probabilistic uncertainty, and `gpr_model_condition_fixed` conditions a model on new oracle rows without a hyperparameter refit; `gpr_model_condition_fixed_hessian` (and optional `hessian` / `hvp` arguments in the language bindings) additionally accepts a user-supplied exact Hessian or Hessian-vector-product callback `gpr_hvp_fn` at the fixed point, validates its shape, finiteness and symmetry before mutating the model (no silent fallback), and uses it in the Vineyard prefactor instead of GP curvature. Each takes a `gpr_derivative_options_t` with energy and length unit tags and a fail-closed support threshold, which returns the new status `GPR_ERR_OUT_OF_SUPPORT`, and fills a `gpr_derivative_report_t`. `gpr_htst_half`, `gpr_htst_half_from_hessian` and `gpr_htst_ln_prefactor` compute ln nu from a minimum half and a saddle half, each from the GP Hessian refined by oracle Hessian actions until ln nu moves less than a tolerance (`GPR_HTST_REFINED`), from the full central-difference Hessian (`GPR_HTST_MEASURED`) or from the GP alone (`GPR_HTST_SURROGATE`). Every NEB search, including local and periodic bands, and `gpr_minimize` report halves for their stationary points through `gpr_neb_result_prefactor` and `gpr_search_prefactor` only after `gpr_request_prefactor` opts in with `enabled = 1`. `NULL` selects the surrogate at no extra oracle call, and a later call selects another mode or turns the halves off. The NEB saddle half reuses the index certificate's measured stencil when one ran. A half that cannot be formed is stored with status `GPR_HTST_UNAVAILABLE`. `gpr_htst_ln_prefactor` returns `GPR_ERR_INVALID_ARG` unless the minimum half has exactly one more real mode than the saddle half. Each half records the `omega_scale` it was computed with, and `gpr_htst_ln_prefactor` returns the new status `GPR_ERR_UNIT_MISMATCH` for two halves whose scales differ. The C++ wrapper, Fortran, Python, R, Julia and Rust bindings expose all of it.
+- C ABI 1.23 adds `gpr_fes_t`, a Gaussian-process free-energy surrogate on collective variables, with `gpr_fes_create`, `gpr_fes_destroy`, `gpr_fes_dimension`, `gpr_fes_n_observations`, `gpr_fes_train_checked`, `gpr_fes_predict_batch_checked`, `gpr_fes_noise_from_weights_checked` and `gpr_fes_rate_path_checked`, the size-prefixed `gpr_fes_config_t`, `gpr_fes_rate_config_t` and `gpr_fes_rate_report_t`, and their init functions. It trains on free-energy values with optional gradient observations, each with its own noise variance and a per-row gradient mask, and predicts the mean, its gradient and the latent posterior variance of F. The configured noise and jitter add to the F observations only; gradient components take a separate added variance per collective variable, given to `gpr_fes_create` or derived from the value noise and the spread of the training points along each variable, so a change of unit of one variable leaves the predictions unchanged. `gpr_fes_noise_from_weights_checked` turns relative sample weights into variances inversely proportional to the weight, an approximation that ignores correlation between samples. `gpr_fes_rate_path_checked` estimates an overdamped Kramers-Langer rate across a path: it locates the index-one saddle of the posterior mean by eigenvector following from the highest path point, to a gradient tolerance, and returns `GPR_ERR_NOT_CONVERGED` when no such saddle lies on the path. It takes a diagonal diffusion tensor, one coefficient per collective variable in that variable's unit, and samples F and its Hessians at the reactant and the saddle jointly from the posterior, so the barrier carries the covariance between the two points; it reports means and standard deviations of the barrier, prefactor and rate, and equal-tailed intervals of the barrier and the rate only, and returns `GPR_ERR_UNSUPPORTED` when the mean barrier is not positive or fewer than 90% of the draws have a positive barrier, a positive-definite reactant Hessian and an index-one saddle. The C++ wrapper, Rust, Fortran (`FESSurrogate`), Python (`gpr_optim.FreeEnergySurrogate`), R and Julia bindings expose it. The squared-exponential kernel is the only one supported.
+- C ABI 1.24 adds `gpr_model_predict_hessian_checked` and the Fortran `GPModel%predict_hessian` binding, and `libgpr_engine` exposes checked Hessian, Hessian-action and prediction-support entry points alongside the saddle-quadratic residual prior, phase/learn hints and operation counters.
+- Document every public name in the Python `_core` stub, every exported Julia name, and every exported R function. Wheels are built for CPython 3.11, 3.12 and 3.13, so the Python 3.14 classifier is no longer advertised.
+- Exact posterior-mean gradients, Hessian-vector products and Hessians for
+  radial (SE, Matérn 3/2, Matérn 5/2) expansions with energy and gradient
+  observations, computed by four interchangeable methods (hand-derived,
+  derived symbolically in SymPy with common-subexpression elimination,
+  hyper-dual and jet forward-mode AutoDiff) behind one interface, with a
+  deterministic operation counter. The generated
+  coefficients are reproduced by `scripts/codegen/radial_kernel_jets.py`,
+  which the test suite checks against the committed header.
+- Expose trained Gaussian processes as position-based surfaces, ASE calculators, and native rgpot potentials, with fit and training-data inspection.
+- Kokkos GP models retain an owned device factor across posterior queries.
+  Combined covariance solves keep their intermediate on the device, and
+  variance queries return only the column norms. A native benchmark reports
+  operation times and transfer counts for host, stateless, mutable-workspace
+  and immutable-factor routes.
+- Kokkos dense posterior conditioning keeps its covariance, equilibrated factor,
+  coefficients, prediction intermediates and likelihood weights in device memory.
+  Native CPU and GPU checks compare the results with independent dense references.
+- New tutorials take the C API from a GP model to a GP dimer saddle and the shipped `examples/capi_*.c` programs, run a GP-OIE band from C++ with `gpr::neb::gpNEB`, and explain OCI-NEB with a worked comparison of CI-NEB, GP-OIE and `gpr_ocineb_search`; a how-to covers `gpr_minimize` and `gp_minimize`. The C++ GP-NEB how-to, the R and Julia examples and the native-package install steps now run in the documentation test, the R and Julia ones against the installed prefix through the new `:needs-install` header of `scripts/run_doc_examples.py`. The build options reference lists `enzyme`.
+- Precompute 3x3 Cartesian pair-Hessian blocks in `PreparedHssvdHessianVector` (`InverseDistanceDescriptor::computeWeightedHessianPairs`) so repeated HS-SVD posterior mean Hessian-vector and Hessian-block contractions avoid per-direction dense descriptor Hessian allocations, and add prepared analytic mean Hessian operators for `AdditivePairKernel`, `Pullback`, and `Matern52`.
+- Production Scheme II CUDA launch sizes can be compared with Kernel Tuner while checking every result against the CPU reference. The GPU and performance guides distinguish oracle offload, matrix products, dense solves and approximate GP inference.
+- The C ABI 1.12 adds an extent-checked posterior-mean Hessian action and exposes the GP active-learning kernel-support decision through C and Fortran model calls.
+- The C API now exposes the HS-SVD stable-basis posterior solver through
+  `gpr_model_set_hssvd_backend` and `gpr_model_get_hssvd_backend`. Both take
+  `GPR_HSSVD_BACKEND_DEFAULT` (0, the library HS-SVD default),
+  `GPR_HSSVD_BACKEND_HSSVD` (1) and `GPR_HSSVD_BACKEND_CHOLESKY` (2). The
+  setter rejects any other value. A zero-initialized `gpr_model_config_t`
+  keeps the default. GP-NEB and OCINEB honor the same choice.
+- The EasyBuild recipe generator takes `--uma VARIANT` and adds the UMA oracle to a recipe: the engine plugin built against a prebuilt libtorch (`cpu` or a CUDA tag) and Cap'n Proto. `easybuild/uma_dependencies.py` writes the easyconfigs of those two dependencies for the foss/2026.1 generation, whose Python has no torch wheel.
+- The EasyBuild recipe installs the saddle library of rgsaddle, `lib/librgsaddle.so`, built from the revision the wrap pins with its C API, and names it in the module as `RGSADDLE_LIBRARY`; the kappa dimer and the converged-saddle check of an installed module load it. A recipe with the UMA oracle also checks that the engine is installed.
+- The build writes CycloneDX 1.5, SPDX 2.3 and SPDX 3.0.1 SBOMs, selected with the Meson option `-Dsbom` (`auto` by default, `enabled`, `disabled`). The generator checks licenses with the `license-expression` package; without it `enabled` stops configure and `auto` builds without the SBOM, with a Meson message. They install to `share/gpridge/sbom`, a wheel carries them in `gpr_optim/sbom`, and the SHA-256 of the CycloneDX document is compiled into `libgpr_optim`. Every configured Meson subproject is listed, with its version and license read from its own metadata. `gpr_optim.read_build_info()` returns the verified build inventory next to the runtime component registry.
+- The native EasyBuild recipe supports the cuSOLVER backend with a CUDA runtime module and an allocation-local CUDA cache.
+- `--potential orca` (TOML `[oracle] potential = "orca"` with `[oracle.parameters.orca]`) runs ORCA through rgpot's ORCACPot and liborcac: GPRidge hands the `PotentialConfig.orca` arm (method, basis, keywords, charge, multiplicity, nprocs, maxcore, timeout) to liborcac, which writes the ORCA input, runs the orca executable and reads the `.engrad` back. Set `ORCAC_LIBRARY` to `liborcac.so`.
+- `codemeta.json` records the GPRidge paper (arXiv:2611.20591, doi:10.48550/arXiv.2611.20591) as its `referencePublication`, taken from the `preferred-citation` of `CITATION.cff` by `scripts/gen_codemeta.py`.
+- `curvature_mode = nlml_hessian_vector` (`--curvature-mode nlml_hessian_vector`, Cap'n Proto `nlmlHessianVector`) is an opt-in curvature source. rgmin SCG, the length-scale tie screen and the marginal-likelihood stationarity check then take their curvature from the exact Hessian-vector product of the Gaussian negative log marginal likelihood. The optimizer and tie screen add the MAP penalty curvature; the stationarity check uses the unpenalized marginal likelihood. A Student-t process, the residual diagonal correction, a leave-one-out objective, an active HS-SVD Q-form objective and the ScaLAPACK backend have no such product; for them, and for a product that fails during a fit, each site takes the `finite_difference` path (the gradient probe, the tie screen's gradient differences, the stationarity secant), logs it at report level 1 and records it (`RgminScg::hessianVectorFallback`, `GaussianProcessRegression::nlmlHessianVectorFallbacks()`). `exact` stays the default, and `exact` and `finite_difference` run the code they ran before, with the same results. The C ABI does not change.
+- `easybuild/generate_easyconfig.py --backend kokkos` renders a recipe for
+  the portable Kokkos backend against the `Kokkos` and `Kokkos-Kernels`
+  5.1.1 modules of `foss/2026.1`. `--cuda 13.3.0` selects their device
+  installation and writes the Meson native file for `nvcc`.
+  `easybuild/kokkos_pic.py` derives the position-independent Kokkos
+  easyconfigs that recipe depends on. The ScaLAPACK and Kokkos device
+  recipes accept `RUNPATH` in EasyBuild's sanity check.
+  The device recipe stops before configuring when the Kokkos module has no
+  CUDA device, which is what the stock easyconfig installs on EESSI.
+  `kokkos_pic.py --cuda-arch` derives a Kokkos easyconfig that enables the
+  backend for a named GPU architecture.
+- `gp_minimize`, `gp_neb`, `run_ocineb` and `AtomicDimer.set_training_policy` take a training policy. The default is the engine's own decision. The four-argument `gpr::optim::gp_minimize` symbol is unchanged; the policy is a fifth-argument overload. `SizeCapPolicy`, `DistanceDedupPolicy`, `VarianceThresholdPolicy` and `FreezeHyperparametersPolicy` are the four shipped recipes. The C API is unchanged.
+- `gpr::linalg::kokkosTransferAuditStats()` reports every Kokkos copy the library makes: calls and bytes by direction, the logical host/execution crossings, and the largest single crossing. `resetKokkosTransferAuditStats()` starts a new window. Every library copy goes through one audited wrapper, including the status reads and pair, channel and geometry uploads that used to bypass the counters.
+- `gprd` and `gprn` of a Kokkos build close their report with a `Device posterior:` line: the execution space, the fits conditioned on the device and those that fell back to the host factor, factorizations, appends and reuses, the bytes that crossed the host boundary, and any download of the factor or the coefficients.
+- `gprn --gp-endpoint-symmetry true` trains the band GP on the symmetry image of every oracle row for a degenerate rearrangement, whose product is the reactant with like atoms relabelled and rigidly moved. IRA finds the relabelling, and the run refuses to start unless the operation carries each endpoint to within `--trust-radius` of the other, or when the frame has fixed atoms or a periodic cell. Only the OIE and AIE modes accept it. The image row is exact for a potential invariant under relabelling like atoms and rigid (including improper) motion, and it never reaches the observation archive. An image within the endpoint residual or the resolution floor of a row is refused, and the run prints the images admitted and refused. In C++ the switch is `GPNEBConfig::symmetry_permutation`; it is empty by default, which leaves the training set unchanged. The C API is unchanged.
+- `gprn` and `gprd` load any rgpot engine plugin from configuration alone: `[oracle.plugin]` (`library_path`, `params_path`) or `--potential-library` with the new `--potential-params FILE` hands the file's bytes to the engine unread, so a backend needs no engine table entry. `gprd` now honours `[oracle]` of a TOML `--config` as `gprn` does, with command-line flags taking precedence. The unified schema gains `InputParameters.oraclePlugin` (schema version 4).
+- `gprn` takes the per-image IDPP, S-IDPP and inverse-distance S-IDPP seeds from the linked rgsaddle library (C ABI minor 71) and prints `[startup] path_seed engine=rgsaddle`.
+- `scripts/gp_environment_types.py --descriptor bonds` types atoms for `--gp-environment-types` by element and bonded neighbourhood, `--hops` bonds deep, with no dependency beyond ASE. On a 78-atom BODIPY rotary motor, where the knn+soap default gives 59 environments and 1724 pair length scales, it gives 10 and 52 at one hop and 24 and 291 at two, and keeps the hydrogens of each methyl in one type. `docs/environment_types.md` describes how the number of pair length scales grows with the types and lists measured counts. The default descriptor is unchanged.
+- `scripts/gp_environment_types.py --descriptor decaf` types atoms by their DECAF classes in each endpoint when the anneal Python package provides `decaf_atom_classes`. The cutoff defaults to 3.5 A for it, and `--decaf-radius` sets the leader radius. On the BODIPY motor it gives 10 environments and 52 pair length scales, the partition of `bonds` at one hop. Without anneal the descriptor stops with a message and the other descriptors are unchanged.
+- gprn, gprd, and the Python searches can start from a saved GP (`--gp-init`, `--restart`, or `gp=` / `init_data=`). The seed rows are prior data, not oracle calls, and the run records a sha256 of the seed file.
+
+### Developer
+
+- The historical unified fixture layout check and the rest of the parameter tests run on every platform. ([#338](https://github.com/TheochemUI/gpridge/issues/338))
+- "Design variance forms the cross covariance in the working type" adds six
+  queries in the range of the training design, where the variance is near the
+  floored noise and rounding k* to binary64 moves it by about 1e-10 of its
+  value. It checks that the binary64 variances of an evaluation with a binary64
+  k* differ from the pinned ones for some query, so the pin fails for an
+  implementation that rounds k* first under double-double as well as x87; the
+  previous queries differed only in the working-type value, which the final
+  round-up hid for double-double.
+- A static build with OpenMP off no longer inherits `-fopenmp` from rgpot's cell walk or from linkcell's libgomp link. Shared builds keep rgpot's internal OpenMP and still export a consumer dependency without that edge.
+- An installed-package benchmark measures complete C++ GP fits, mean predictions and variances on deterministic energy-and-gradient observations, retaining numerical outputs, individual timings and optimizer status for backend comparisons.
+- Every code block of the tutorials and how-to pages is run by `scripts/run_doc_examples.py`: shell, Python, C, C++ and Fortran blocks under the meson suite `docs` and pytest, with the checked output stated in the block header. A block that cannot run in CI says why (`:eval no :why`, `:needs-env`, `:needs-bin`), and `docs_example_lint` fails on a block with neither. The docs workflow also runs the reference generators in check mode and a coverage check of the C API symbols against the reference page.
+- Secant Hessian seeding is now tested at masses 194, 24 and 1: a measured-step
+  seed of a convex mass-weighted quadratic keeps the sign and the measured
+  curvature in 2000 deterministic cases, and the whole-Hessian seed that the
+  dimer walk uses reproduces the mass-weighted Hessian.
+- The benchmark commenter workflow skips pull requests from forks, never runs pull-request code, takes the commit to comment on from the `workflow_run` event instead of the artifact, checks the size of the comparison it posts, and pins its actions by commit.
+- The bordered eps_K and certificate-gap tests no longer pin values derived
+  again by `tests/gpr/ml/gp/BorderedEpsKReference.h`, which repeated the
+  production derivation step by step with the library's own directed-rounding
+  helpers and so could not catch an error shared with it. They check bounds
+  that follow from the stored kernel alone (`BorderedCertificateEnvelope.h`):
+  the gap is at least the assembly error less lambda_min of the kernel's exact
+  symmetric part from an 80-digit mpmath spectrum, which soundness requires,
+  and at most the resolution of the binary64 eigensolver above it. The Gram
+  residual and latent training-row bounds are checked against their formulas
+  evaluated in binary128, and the reported gap is checked to be the same at
+  every noise level.
+- The default pixi environment no longer installs pytest. Meson configures in that environment, and rgpot registers `ipi_driver_ase` when `import pytest` succeeds; ASE is not installed there, so the test exits 5. pytest stays in the python, symbolic and petmad-assets environments. `test_build_sbom` is registered only when this interpreter can import pytest and the other SBOM modules.
+- The developer guide documents build and test commands, the repository layout, C API and ABI rules, and the language bindings. `scripts/gen_llms_txt.py --validate` now fails when a prose page linked from `llms.txt` is absent from `llms-full.txt`.
+- The exact binary128 oracles of the directed-rounding, Ozaki and training
+  product tests order and take magnitudes of `__float128` values from their
+  encodings (`tests/support/ExactBinary128.h`) instead of with relational
+  operators or `fabsq`. Those operators call the soft-float `__lttf2` family,
+  which the Rust staticlibs on the test link line also define, with a 32-bit
+  return where libgcc's `CMPtype` is 64-bit on x86-64. Whichever archive the
+  linker met first decided the result, so a GCC build could fail 2568
+  assertions of "Directed binary64 operations bound every edge case", and the
+  Ozaki `absError` could return a negative error that passed every tolerance.
+  The test objects no longer reference those symbols.
+- The example runner `scripts/run_doc_examples.py` now covers `README.org`, `python/README.org`, `CONTRIBUTING.org`, `schema/readme.org`, the verification notes and the Markdown pages as well as `docs/orgmode`, and runs Rust blocks. A `#+DOC_OUTPUT:` listing before an output block is asserted against what the block before it prints, with numbers compared to the precision they show and placeholders (`<s>`, `<n>`, `<version>`) for machine-dependent values. `--prefix` links the C and Fortran blocks against an installed `gpr_optim.pc`, `--inventory` and `--coverage` report every block and every uncovered file, and `scripts/ci_docs_tests.sh` (`pixi run -e python docs-tests`) runs the lint, the meson `docs` suite, the installed-library run and the pytest suites. The docstring `Example::` blocks of `gpr_optim` run under pytest with EMT standing in for the exported model. Stale listings were corrected: the CuH2 example, the dimer observer counts, the `gpr_optim` parameter error text, the C++ reference ABI number and the missing `wall_clock_limit` and `uncertified_force_stop` rows of the Python termination table.
+- The free-threaded GIL probe in `python/tests/test_binding_fixes.py` builds against the nanobind that `subprojects/nanobind.wrap` pins and fails, rather than skips, when it cannot preprocess. The probe used a pip-installed nanobind 3, which sets the module GIL slot inside its compiled library, so it never saw the declaration it checks. `python/tests/test_readcon_script_io.py` imports click at module level and `scripts/run_sanitized_pytest.sh` stops with a message naming the test extra when click is missing, so the script tests are never silently skipped.
+- `DerivativeProviderTest` gains a mixed-direction anisotropic Hessian-vector-product check. It evaluates a Gaussian well with unequal lengthscales at `x = (3e-5, 0.5)` along `(1, 1)`, both as written and normalised, and compares the finite-difference action with the closed-form Hessian times the direction. The tolerance sums the Richardson term, the force-roundoff floor and a coordinate-rounding term, and the check fails if the action drops the off-diagonal terms. The roundoff floor of the directional-step tests now follows `finiteDifferenceDirectionStep`. `numerics.org` links the test file in-tree instead of an orphaned commit, and the how-to and design note no longer name the reserved ABI minors 1.14 and 1.15. `scripts/check_install_closure.py` is `ruff format` clean and `test_install_closure_comments` is registered only when the interpreter has pytest.
+- `gpr/linalg/BackendInterface.h` names the memory and execution spaces, the arithmetic class and thread budget of a linear algebra backend and the distributed kernel provider seam, and `Backend.h` checks that the selected backend provides the whole local operation set. `docs/design/linalg-backend.md` records the inventory of dense linear algebra and the residency plan.
+- `scripts/check_c_api_reference.py` now also fails when a C function has no filled row in the function reference or no documentation comment in the header, and runs as the meson tests `docs_c_api_reference` and `docs_c_api_reference_self_test`.
+- `scripts/codegen/radial_kernel_jets.py` now runs only under the SymPy release
+  it pins (`PINNED_SYMPY_VERSION`, the version `pixi.lock` resolves) and exits 77,
+  a Meson skip, under any other version or without SymPy, so
+  `test_radial_kernel_jets_codegen` no longer depends on the host's SymPy.
+  `test_radial_kernel_jets_sympy_gate` exercises both the pass and the skip path
+  without SymPy and fails if the pin and `pixi.lock` disagree.
+- `scripts/run_sanitized_pytest.sh` runs `python/tests` against a sanitized build tree, `tests/sanitizers/ubsan.supp` lists the one third-party report with its justification, the sanitizer matrix runs with leak detection on, and the pytest marker `sanitizer_incompatible` separates the two files that cannot run with a preloaded sanitizer runtime. The readcon test helper loads the library with `dlopen` instead of `dlmopen` in a sanitized build, where `dlmopen` crashed the AddressSanitizer runtime. `meson setup` now refuses a sanitized build with `with_ira=true` when the Fortran compiler that builds IRA is not the C++ compiler, because `libira.so` would link a second sanitizer runtime and `gprn` would abort. Pass `-Dwith_ira=false`.
+- `test_engine_library_loads` and `test_engine_answers_a_cold_query_from_the_oracle` in `python/tests/test_wheel.py` no longer skip when `GPR_ENGINE_LIBRARY` is unset in an uninstalled tree; the engine library must load.
+- `test_install_consumer` builds with a compiler launcher such as `CC='ccache gcc'`: `tests/cinstall/smoke.sh` passes the launcher to CMake as `CMAKE_C_COMPILER_LAUNCHER` and the compiler as `CMAKE_C_COMPILER`, and looks for the C++ compiler's Eigen under the compiler's prefix instead of the launcher's.
+
+### Changed
+
+- Rgpot energy variance is converted to energy-noise RMS. A negative variance
+  within 1e-8 of zero, relative to 1 eV^2, is cancellation and becomes zero
+  RMS; a more negative variance is an error. GP surfaces validate the moving
+  atoms' species and the periodic cell axes. The periodic-cell tolerance is
+  scaled by the periodic lattice vectors only, so a
+  long vacuum direction does not loosen it. `GaussianProcess.as_rgpot()` is the
+  preferred refit-aware construction path; the compatible `RgpotGPSurface(model)`
+  constructor remains available. Third-party rgpot callables must now return
+  energy variance in tuple slot 3; callables that still return RMS there will
+  have its square root applied. `GprMeanPotential` now throws when atomic
+  numbers are missing or the box pointer is null. Its C++ object grows by 8 bytes
+  (`epoch_base_`, `base_factor_epoch_`), so C++ consumers must rebuild. The C
+  ABI is 1.24. This change does not alter it. ([#319](https://github.com/TheochemUI/gpridge/issues/319))
+- A device prediction that reads only the mean no longer copies the cross covariance and runs the triangular solve of its variance; the variance is computed when it is first asked for.
+- Automatic random-feature selection is opt-in (`rff_features = "auto"`, `--rff-features auto`, or C `gpr_model_set_rff_features(model, -1, fraction)`). The count doubles from 1 up to the twice-overdetermined guard until the held-out random-feature posterior matches the exact GP to a fraction of the 0.0514221 eV/Å force tolerance. The default fraction is the gradient-noise standard deviation over that tolerance, so the approximation cannot move a converged decision outside the band the noise already blurs. The exact validation Gram stays under 256 MiB. A count that misses the tolerance is reported and refused. The default remains off, and C ABI 1.9 adds the two calls without changing an existing struct.
+- Builds without an installed Google Benchmark take it from the WrapDB `google-benchmark` wrap, so a toolchain without it (such as EESSI) still configures the tests and benchmarks.
+- Inside a tied objective the Kokkos molecular posterior contracts each group of tied length scales once, and an assembly builds its totals without per-type tables, so the memory of a fit no longer grows with the number of environment pair types.
+- Rigid endpoint alignment and the aligned RMSD (`aux::kabschAlignProductToReactant`, `aux::calculate_aligned_rmsd` and the endpoint connectivity report's labelled RMSD) are computed by rgmin's `rgmin_rigid_align` instead of three in-tree Kabsch copies. `aux::rigidAlignedRmsd` returns that RMSD directly. Results agree with the previous SVD to rounding.
+- The IRC driver steps with rgsaddle (`rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`, `rgsaddle_irc_set_lengths`) and throws if that runtime is not available. Morokuma keeps a fixed length. MorokumaExtended adapts that length in the library. An older librgsaddle without `rgsaddle_irc_set_lengths` throws and does not fall back to a local stepper.
+- The Kokkos molecular posterior assembles its covariance and contracts its hyperparameter gradient over the pairs of each entry's own atoms. A Cartesian slope of an inverse-distance feature is zero for every pair that does not contain its atom, so an entry visited all pairs to add zeros; the squared feature distance of two geometries, which every entry of their block shares, is now computed once. The assembled matrices are unchanged bit for bit.
+  The two slope sums of an entry depend on one row and the geometry of the other, and are tabulated once per assembly, so an entry reads them and loops only over the pairs two coordinates of one atom share.
+- The Kokkos molecular posterior no longer loops over the pair types in a covariance entry or a gradient term: the per-type sums are totalled once per pair of geometries and per row, and the gradient sums the coefficients of its entries into tables before it meets the per-type sums. A model with hundreds of environment pair types costs what one with a few does, apart from the tables.
+- The Python distribution is now named `gpridge` (`pip install gpridge`, https://pypi.org/p/gpridge). The import package is still `gpr_optim`, and `importlib.metadata.version("gpridge")` gives the installed version.
+- The UMA oracle is built through the `with_uma` option of rgpot, against torch alone: the metatensor and metatomic packages are needed only for `use_rgpot_metatomic`. Torch may be a libtorch tree named by `RGPOT_TORCH_ROOT`, and the static OpenBLAS that the build links next to torch is also looked for under `$EBROOTOPENBLAS`, so an EasyBuild toolchain can build the oracle.
+- The `hdf5` dependency in `meson.build` now requires HDF5 1.12 or newer, the first release with `H5Fis_accessible`, which `managers/io/H5Dump.cpp` calls. An older HDF5 found through pkg-config now stops configure with a version message instead of failing later in the compile.
+- The documentation follows the Diataxis split: getting started, tutorials, how-to guides, reference and explanation. The `gprn` and `gprd` flag tables, the TOML key list and the Fortran module reference are generated from the sources and checked in CI, the C and C++ APIs come from Doxygen, and the Python API comes from autoapi. Install routes state their prerequisites, the quickstart runs on the HCN band, and the pages that described `gprn` flags, GP-NEB options, the C API and the ASE and eOn interfaces were corrected against the sources.
+- The documentation is served from https://gpridge.rgoswami.me/. The sitemap, `robots.txt`, package metadata and in-tree links point there, and the published tree carries a `CNAME` file for the custom domain.
+- The minimage subproject is pinned to its main branch, which now carries the exact right-angle CON box and the unique-image radius that the engine uses. Its C functions are named with the `minimage_` prefix there, and the engine calls them by those names. The fixes on that branch include evaluating image shifts in their original order.
+- The records behind the JCIM figures are no longer in git. `paper/jcim/fetch_records.py` downloads them from the public Hugging Face dataset `TheochemUI/gpridge-paper` at a pinned revision and checks each file against `paper/jcim/records/MANIFEST.sha256`; the figure scripts and the documentation runner call it first. The periodic inputs that the tests read stay in the tree.
+- The rgpot pin is develop at 4a5a7321, with rgconf's potential schema and ORCACPot. rgpot's own `use_openmp` switch replaces the consumer OpenMP patches, and the deterministic AOTI export is upstream; `use_openmp` is now passed as true or false.
+- The rgpot subproject is pinned to its develop branch with the UMA device check: an oracle asked to evaluate on a GPU refuses a package that was exported for the CPU, and the other way round, and passes the CUDA device index to the runner. Before, a CPU package ran on the CPU whatever device was requested.
+- The true-oracle Hessian stencil stays the full Cartesian stencil by default: two gradient calls per coordinate, and a resolution that includes the rigid columns. `--vibrational-stencil vibrational`, and `[band] vibrational_stencil`, displaces only the vibrational directions. One opt-in stencil costs `2(3N - 6)` oracle calls for `N` free atoms, `2(3N - 5)` for a linear molecule and `2(3N - 3)` in a periodic cell. Its resolution is the measured block and can call a borderline mode resolved where the full stencil leaves it unresolved. A lone atom is measured in every coordinate either way. The oracle-stencil JSON records those directions as schema 3, and a stencil along every coordinate stays schema 1.
+- `DerivativeProvider::hessian` and `hessianVector` are `noexcept` and accept an optional `std::string* reason` that records why a call failed. Exceptions thrown from force, Hessian-preparation, and Hessian-action callbacks are caught at the provider boundary and reported through that string instead of unwinding into the caller. The standalone finite-difference scale and step helpers also provide non-throwing overloads that reset their output and report invalid options or positions through a reason string. The new `coordinateScales` feature lets finite-difference column steps use `hᵢ = h₀ max(|xᵢ|, scaleᵢ)` with a characteristic scale per coordinate instead of the uniform `coordinateScale`; HVP stencils normalize tiny or huge directions safely and weight each coordinate scale by the normalized direction component. Every provider now rejects a zero or non-finite HVP direction with a reason rather than returning an exact zero or evaluating a callback.
+- `Sexpat` now prepares its posterior-mean Hessian and Hessian-vector product in blocked compensated `double` by default, packing fixed-vocabulary training pair features and gradient contractions into L1-sized blocks with TwoSum compensation across pair and training reductions. Extended-precision (`long double`) setup remains available as an explicit `Sexpat::HessianPrecision::LongDouble` (`setHessianPrecision` / `setUseLongDoubleHessian`) option on `Sexpat` and `SexpatCF`, and invalid primitive configurations or precision selections are refused without silent fallback. A zero signal variance yields the exact zero Hessian and action in either precision, whatever the length scales or coefficients, and the `double` preparation throws `std::range_error` when an inverse squared length scale or a gradient-weight contraction is not representable in binary64.
+- `gp_minimize` and `gpr_minimize` now share `ActiveLearningSession` with the dimer and NEB drivers: the GP is refitted only when training data changes, `hyperparameter_refits` counts completed `refitGP` passes allowed by any training policy (including passes where objective stationarity holds `theta` and refreshes the full posterior without running SCG), hyperparameter fits are warm-started once initial geometries seed the kernel with the objective-stationarity posterior refresh skip enabled (without advancing seed tracking on policy-declined refits), `max_training_points` (anchoring the newest and best-observed rows) and `fps_history` are honoured during active learning, and exact recorded oracle evaluations are retained so convergence confirmation returns the exact `x_final`/`e_final`/`g_final` evaluation and avoids redundant oracle calls when admissions are declined; a trust exit at a measured point that retention or `max_training_points` removed is admitted again from its record instead of being measured again, and `retain_training_rows` runs once after the initial design and once per outer step. Each outer cycle (bounded by `max_iter`) relaxes the GP surrogate in an inner deterministic L-BFGS (`rgmin`) loop of up to `MinimizationConfig::max_inner_steps` (defaulting to `MinimizationConfig::kDefaultMaxInnerSteps`, `200`, rejecting values `< 1` with `std::invalid_argument`, and exposed for `gpr_minimize` without changing `gpr_minimize_config_t` layout via the thread-local C ABI 1.18 request `gpr_minimize_request_max_inner_steps` (taken by the next `gpr_minimize` call when it starts, so a nested call made from an oracle callback does not inherit it and a request made in a callback survives the outer return) with matching C++, Fortran, Python, Rust, R, and Julia bindings, also exported from `gpr_optim`) steps inside the trust region with `max_move` and `trust_radius` applied per atom, checking the whole step against the union of the training rows' trust balls (so a step that crosses the gap between two disjoint balls and ends inside one is truncated where it first leaves the union) and truncating the crossing to that point, resetting the L-BFGS history whenever the surrogate changes or a trial is abandoned, never forming an L-BFGS curvature pair between a surrogate gradient and a held exact gradient, stopping without committing an unmeasured iterate when a training policy declines a `TrustExit` oracle evaluation or when the surrogate posterior is non-finite, and initializing the best-observed state from the lowest-energy initial measurement whose energy and gradient are finite, whether or not a training policy admits that row into the training set. `MinimizationResult::total_iterations` (and Python `MinimizationResult.total_iterations` and `PolicyState.iteration` / `SearchState::iteration` across both oracle and hyperparameter-retraining hooks during minimization) now counts inner surrogate steps taken across outer cycles rather than outer cycles.
+- `gpr_neb_search` and `gpr_neb_search_potential` now run the default GP modes (`GPR_NEB_GP_OIE` and `GPR_NEB_GP_AIE`) when the coordinate length is three times an atom count, which is what `gpr_neb_config_defaults` asks for. Every atom moves and the model is the gprn NEB default. `gpr_neb_search_potential` gives each element its own atom type, in order of first appearance, as gprn does; `gpr_neb_search` has no atomic numbers and uses one type. A length that is not a multiple of three is still `GPR_ERR_INVALID_ARG`. To request model-free behaviour, set `config.mode` to `GPR_NEB_STANDARD`, `GPR_NEB_AIE`, or `GPR_NEB_OIE` before calling either entry point.
+- `gprn` keeps its band in the readcon output and writes `--output` as a GP trace. The first frame of `--write-con` (and of its `.corpus`) carries the run summary under `neb_summary`: forward and reverse barrier, the oracle-call breakdown, convergence and its status, and the maximum-energy image. `--output` holds a small per-outer GP trace by default (root `schema` attribute `gprn-gp-trace/2`): the band energies, measured mask, NEB force norms, acquisition variance, hyperparameters and oracle-call count the loop already holds, at no extra posterior evaluation. `--trace-band-history true` adds the global posterior snapshot (`global_gp`) per outer iteration, `--gp-trace false` turns the trace off, and with neither a trace nor `--full-h5` no HDF5 file is written. It no longer repeats the band or the training set, which are in `--write-con` and the observation archive. `--full-h5 true` writes the whole band to `--output` in the shared NEB band layout (`schema` `neb-band/1`): `/path`, `/metadata` with atomic numbers and cell, 2-D `/training`, `/summary` and `/trace`, rows as whole structures.
+- rgmin is a required dependency. `-Duse_rgmin=disabled` is a configure error. GP hyperparameter SCG and L-BFGS, dimer steps, and the L-BFGS two-loop go through rgmin. The in-tree SCG and L-BFGS solvers are removed. A curvature pair that `rgmin_lbfgs_pairs_push_rho` declines is omitted.
+- rgsaddle is a required dependency. The build cargo-builds the pinned wrap and links `librgsaddle.so`; configure fails when that library cannot be built. Path seeds go through the linked library, and the local IDPP routines are gone. `--rgsaddle-library` and `RGSADDLE_LIBRARY` select the index test. The band engine, the min-mode dimer and the kappa dimer stay opt-in.
+
+### Fixed
+
+- A failed variance check on an engine evaluation, an rgpot potential, or a GP mean surface leaves the caller's forces, energies, energy noise, and force noise unchanged. A means-only batch, including a callable rgpot batch, checks every image before it writes any caller buffer. An eOn GP callback rejects a non-finite raw energy variance, or one below -1e-8, before it writes forces, energies, variances, or the surface epoch; a smaller negative value stays on that raw slot. An rgpot force-noise RMS must be finite and non-negative, or nothing is written. An engine evaluation, whether one system or a batch, an rgpot native batch, a callable means-only batch, and the per-image uncertainty walk reject a non-positive atom count before any call. A null energy pointer on the native batch, and a null energy or force pointer on the callable means-only batch, are left unwritten. An engine batch copies the shared box once per system only when that pointer is non-null, and otherwise passes no cell. A composed geometry and energy-uncertainty pair writes the caller's energy noise only after the uncertainty source returns. ([#319](https://github.com/TheochemUI/gpridge/issues/319))
+- The historical unified Cap'n Proto fixture now has a reproducibility check, uses an atomic same-directory replacement, rejects unsupported schema commit arguments, and pins both historical and current root layouts exactly. Documentation sessions also defer post-processing when their native producer is unavailable. ([#338](https://github.com/TheochemUI/gpridge/issues/338))
+- Publish the Student-t hyperprior defaults (`prior_mu = 0`, `prior_nu = 20`,
+  `prior_s2 = 1`) consistently across `InputParameters`,
+  `applyCanonicalReadconDimerDefaults`, `applyGprdDimerDefaults`,
+  `default_parameters()`, `canonical_dimer_parameters()`, the Cap'n Proto
+  schemas (`schema/gprd_params.capnp` and `schema/params.capnp` via a
+  wire-compatible struct-pointer default on `GprModel.prior`), and the
+  TOML-to-Cap'n Proto converters (`schema/gen_capnp_params.py` and
+  `scripts/prepare_petmad_assets.py`).
+  `GaussianProcessRegression::initialize()` copies this initial triple onto
+  the Student-t magnitude, Gaussian length-scale, and log-normal priors, after
+  which data-bearing `setHyperparameters()` assigns separate scales
+  (`target_variance` for Student-t `s2` and `seed_length_scale_^2` for
+  Gaussian `s2`). `initialize()`, `setHyperparameters()` on classic profiles,
+  and the prior densities (`PriorSqrtt`, `PriorT`, `PriorGaussian`,
+  `PriorLogNormal`) now reject non-positive or non-finite prior scales instead
+  of dividing by zero; refits whose marginal likelihood is non-finite at the
+  input hyperparameters now fail explicitly, increment
+  `nonfiniteMarginalLikelihoodRejections()`, and report `"non-finite marginal
+  likelihood"` as the stop reason. A dimer search now checks its L-BFGS
+  hyperparameter recovery: when the recovered point does not lower the MAP
+  objective by more than an absolute 1e-3, the earlier SCG point is restored,
+  the fit reports failure, and its stop reason is `"restored scg point"`; the
+  setting a caller had before `execute()` is put back afterwards. The Cap'n
+  Proto `schemaVersion` is now 5: a version 5 message that omits `gpr.prior`
+  reads as the published defaults, while a version 4 message (the
+  `oraclePlugin` revision), any older message, or a legacy `gprd_params`
+  message that omits it keeps reading as zeros, which `initialize()` rejects
+  by name. Version 5 also adds `NebParams.vibrationalStencil` and
+  `DimerParams.vibrationalStencil`. `currentSchemaVersion` is the one line
+  that sets this threshold. ([#342](https://github.com/TheochemUI/gpridge/issues/342))
+- Posterior covariances are accepted as rounding only inside a unit-scale backward-error bound, so a correlation entry larger than one no longer widens that allowance. Distributed Schur conditioning sums its residual with an exact cross-rank accumulator, and a resident Kokkos factor download is included in the transfer count. An empty resident factor's Schur error is documented to return machine epsilon. ([#346](https://github.com/TheochemUI/gpridge/issues/346))
+- Fixed R callback re-entrancy and validation of callback status values. ([#391](https://github.com/TheochemUI/gpridge/issues/391))
+- The Eigen thread guard shared by the dense factor and the atomic inducing posterior is now one mutex-protected scope: concurrent fits no longer race on Eigen's global thread count, nested scopes keep one thread until the outermost scope exits, and the previous count is restored when a scope unwinds. The guard's state is never destroyed, so a static destructor that runs late can still use it, its symbols stay hidden in `libgpr_optim`, and `AtomicInducingPosterior::fit` and `evaluate` no longer hold it across an MPI collective. The learned-noise gradient takes its trace from the same guarded factor as the covariance derivatives, so prior-free Eigen fits use the explicit inverse and an HS-SVD Q-form evaluation never reads a stale dense factor, and the Krylov gradient passes no factor. ([#392](https://github.com/TheochemUI/gpridge/issues/392))
+- An R error during construction of a callback-backed potential leaked the C potential and its callback, and successful construction looped when the unwind continuation was not C NULL. Construction now returns the potential, and an unwind frees both. ([#395](https://github.com/TheochemUI/gpridge/issues/395))
+- The SPDX 3.0.1 document's `element` list no longer contains the document. SPDX 3 forbids an element of type SpdxDocument in `element` and in `rootElement`; the document is the collection, and `rootElement` stays the root package. ([#409](https://github.com/TheochemUI/gpridge/issues/409))
+- The linkcell OpenMP patch now applies in source-distribution and wheel builds, so a packed wrap checkout still configures `linkcell:use_openmp`. ([#428](https://github.com/TheochemUI/gpridge/issues/428))
+- `band.lbfgs.newton_agreement` rejects a negative or non-finite value. Zero still leaves the curvature cap at the configured band trust, and a positive value is kept. ([#438](https://github.com/TheochemUI/gpridge/issues/438))
+- A CUDA build against a Kokkos installation that also enables OpenMP compiles its device translation units with OpenMP and links the runtime. Kokkos refused them with `You enabled Kokkos OpenMP support without enabling OpenMP in the compiler`.
+- A GP arc-tail model that implements `prepareHessian` but returns no action
+  now fails the search curvature instead of differencing predicted gradients.
+  Models that do not implement `prepareHessian` still use that difference.
+- A GP-NEB band that the force-stop index certificate resumes now continues on the rows its search measured. Without a caller session each pass of `gpNEB` built an empty model: the resumed band measured both endpoints again and fitted three rows, the two tied endpoint minima and the stepped image, so the hyperprior alone set its length scale and signal variance. With the signal-variance prior floored, the escape case of `test_vibrational_index_path` left the reaction axis on its first resumed relaxation and stopped at its outer budget after 330 oracle calls, or converged by chance after 313 calls and 14 s. `gpNEB` now runs every pass of a GP-mode search that requests the certificate on one session, its own when the caller passes none, as OCI-NEB does: the endpoints are measured once and the case converges in 292 oracle calls, the OCI-NEB count, under OpenBLAS 0.3.26 and 0.3.33 alike.
+- A GP-NEB recovery-growth observation is retained at most once per outer step and counts as one oracle draw. The acquisition batch admits the measured row and the outer step retains it, and an accepted recovery trial admitted the same row again. That asked the training policy a second time, archived the row twice, and merged it into itself, which raised its multiplicity and the training revision. The accepted trial now only records the row's current-chain certificate when the training set still holds it, with or without a policy. A row that retention dropped is admitted again without a second archive entry, the policy is not asked again, and the session revision is marked as retained so the closing refit does not ask either. The C API is unchanged.
+- A GP-OIE band is no longer recalled to an earlier, lower climb when its climbing image carries an oracle energy at its present geometry. The recall rule guards against a barrier that only the surrogate reports; applied to a measured barrier it returned the band to an early corner-cutting climb after each measured step toward the saddle. At four ranks with two threads the Baker set takes 1089 oracle calls in place of 1130.
+- A Kokkos build accepts Kokkos Kernels 5.1 with cuBLAS or rocBLAS enabled. That release does not export the `KokkosKernels_TPLS` CMake variable the build read, so configuration stopped with `requires KokkosKernels_ENABLE_TPL_CUBLAS=ON`; the build now also reads the installed configuration header.
+- A band with no finite interior energy reports quiet NaN forward and reverse barriers. The missing saddle used to be read as image -1.
+- A binary configuration is read as `gprd_params.capnp` dimer input only when its root has the size of a `gprd_params.capnp` revision: 6 data words and 10 pointers, 6 and 14, 7 and 14, or 7 and 15. A root between those sizes, such as 7 data words and 10 pointers, came from no writer and is now refused, with its size in the message. Before, such a root was decoded as dimer input.
+- A binary configuration is read as `gprd_params.capnp` dimer input or as a `params.capnp` message only when its root has a size that some revision of that schema wrote. A larger `params.capnp` root, from a newer writer, still reaches the schema version check. Any other root is refused with its size in the message. Before, a root from the `gprd_params.capnp` revision that numbered `pruning` @13 was decoded with the current field numbers.
+- A build with `use_openmp=true` now gives the bits of a serial build for the triangular solves of a vector. The OpenMP solve sent a vector through Eigen's blocked matrix kernel, where a serial build runs the matrix-vector sweep, and the two round differently, so the OCINEB bands of `test_capi_gp_neb` and `test_fortran_gp_neb` took 53 oracle calls in an OpenMP build and 50 in a serial one. The Cholesky factor, the matrix solves and the inverse already matched. `test_team_kernel_threads` now checks every dense factor operation against the serial Eigen expression.
+- A charted Sexpat gradient that is not given a covariance factor now factors the training covariance itself. Under CHOLMOD the missing factor used to leave the trace term at zero.
+- A classic `gpr_neb_search` on coordinates that are not a whole number of atoms, such as a two-dimensional surface, no longer fails when `gpr_request_prefactor` has opted in. The search runs without halves, the result holds none and `gpr_neb_result_prefactor` returns `GPR_ERR_UNSUPPORTED`, as the Python `gp_neb` does.
+- A climbing-image walk that has stopped above the force tolerance keeps its dimer handoff until the dimer is leased. A fixed-point grant is no longer dropped while the information gate is still waiting for training growth. The harmonic GP-NEB prefactor search records 18 oracle calls where it recorded 17, because the curvature cap shortens one saturated step and that step takes one more true-force evaluation.
+- A dimer force stop counts as converged only after a Cartesian index stencil at the stopped midpoint measures exactly one negative mode. This uses the existing certificate and its default stencil step. A stop that is not certified, such as the zero-force plateau of a Cu2 EMT dimer beyond the cutoff, ends unconverged with the new stop reason `uncertified_force_stop` (`GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP`, C ABI 1.10). The stencil's calls are reported as `n_certificate_calls`, and `GPDimer.oracle_calls` includes them. `gpr_dimer_report_t.certificate_step = 0` now selects the library step. OCI-NEB keeps its band certificate. gprd without `--force-stop-certificate` now runs the dimer's own stencil and prints `Converged: no` for an uncertified force stop; with the flag or `--oracle-stencil`, gprd's certificate decides and `Converged:` reports that certificate. The dimer's `max_oracle_calls` is checked before every oracle call and is never exceeded. A search stopped by the budget reports the best midpoint it measured.
+- A driver that opens a torch engine also loads `libtorch.so` from beside the engine's `libtorch_cpu`. The compiled model of an oracle package needs it, the engine may not link it, and a model whose own run path names its export environment does not search the driver's run paths, so an installed module stopped at its first oracle evaluation with `libtorch.so: cannot open shared object file`.
+- A force-stop index certificate that stepped the climbing image along a negative mode reported the force of the geometry it left; a band now resumes from the stepped image when its measured force is above the tolerance, and the certificate calls of earlier passes stay in the result.
+- A hyperparameter gradient asked for without a covariance factor, an inverse or a trace estimator now throws `std::logic_error` instead of contracting an empty inverse. Under the CHOLMOD backend, which never forms the inverse, that read out of bounds and crashed or returned a wrong trace.
+- A measured-step secant seed of a mass-weighted Hessian now projects onto the
+  mass-weighted steps M^1/2 s instead of the Cartesian steps. The two agree only
+  when every mass is equal.
+- A null argument to the LJ, Muller-Brown or LEPS oracle adapter writes a non-finite energy and returns, which is the failure signal the searches already understand.
+- A prepared posterior-mean Hessian that returns no action, or whose action
+  returns false, is no longer replaced by a Cartesian difference of predicted
+  gradients. A kernel that does not implement an analytic Hessian is not a
+  prepared contraction, and its mean still uses that difference.
+- A recipe whose UMA oracle takes torch from a PyTorch module now records torch's library directory as a run path of every program it links. The compiled model of an oracle package needs `libtorch.so`, which the engine does not keep as a dependency, and the drivers stopped with `libtorch.so: cannot open shared object file` at the first evaluation.
+- A secant curvature seed that cannot be formed is now a typed refusal, not a
+  throw: with no accepted pair, no usable current direction or no resolved
+  negative curvature, the dimer, the climbing-image controller and the GPNEB band
+  keep their current direction and say why. The seed direction is the lowest
+  resolved Ritz mode of the approximate Hessian on the measured-step span, so
+  unmeasured Bofill or SR1 curvature cannot supply a mode. The resolution
+  criteria are unitless, and a seed that is used is scaled to the current length
+  once.
+- A seeded dimer that refits its hyperparameters on its own search footprint
+  no longer moves the length scales those rows do not resolve. The rows of a
+  footprint can lie a few thousandths of an angstrom apart; fitting a length
+  scale on them moved it by an order of magnitude on the priors alone, and
+  the surrogate's curvature at the search became the prior mean's (a
+  saddle search on a ZBL prior went from one negative mode to more than one
+  hundred and stopped converging). A length scale now moves only when the fit
+  rows' inverse-distance features of its pair type span at least one length
+  scale.
+- A stalled SCG step is remembered for one objective, including output normalization, the ZBL prior mean, and which length-scale ties are released, so a later fit on a different objective retries SCG. The reported iteration count includes the SCG steps that preceded an L-BFGS fallback.
+- A static rgpot (`-Drgpot:default_library=static`) links beside rgmin again: the pair-list object keeps its Rust standard library and compiler builtins local, so `libgpr_optim` no longer fails with multiple definitions of `std_detect::detect::cache::CACHE` and the rest of the Rust runtime. Only the four `rgpot_fast_*` entry points stay global.
+- A sum or conditioned kernel now prepares a mean Hessian only when every kernel
+  inside it has a preparation of its own. A composition that contains a kernel
+  without an analytic Hessian, such as the Matern 5/2 kernel or a correction with
+  no Hessian, goes back to the posterior's probe and finite-difference fallback
+  instead of refusing the Hessian. A sum with a chart whose curvature is refused
+  still refuses, through the probe.
+- A surrogate step of the GP band is no longer rewound when its force error is within what a calibrated posterior produces. The cut was the mean of that distribution, which half of all calibrated steps exceed; it is now the upper 95% point for the number of force components (2.09 at 6 components, 1.52 at 24, 1.16 at 234). On a 78-atom band the old cut rewound a step whose squared error was 1.006 times the predicted variance.
+- Added `gpr_model_predict_energy_variance_interval` and its extent-checked
+  variant (C ABI 1.14, Fortran `GPR_C_ABI_MINOR = 14`) backed by
+  `StableBasisND::noisyBorderedVarianceIntervals`, returning two-sided
+  outward-rounded variational/residual enclosures `[lower, upper]` for the
+  HS-SVD MAP energy variance when `M = K + sigma2 I` is certified positive
+  definite (`mu_min = sigma2 + lambda_min_cert - eps_K > 0`). Only exact-kernel
+  factorizations are supported; other paths return `GPR_ERR_UNSUPPORTED`, while
+  failure to certify `M` returns `GPR_ERR_CHOLESKY`. The noise is the model's
+  likelihood variance plus jitter floored by the condition floor the trained
+  mean, log-determinant and LOO routes use, so a noise below that floor, such as
+  the exact 0 of an analytic oracle, is the posterior the model trained on.
+  Both endpoints are that posterior: the noise is not replaced by a larger
+  certificate noise, which would invalidate the lower endpoint. Where `long
+  double` is binary64 the factor runs in double-double arithmetic; a platform
+  without IEEE binary64 reports `certified = 0`. The variance interval clamps
+  a negative lower endpoint to zero when the upper endpoint is nonnegative, and
+  refuses the interval when the upper endpoint is negative.
+  `BorderedSchurSign::PreserveSigned` opts into the signed Schur value.
+  Posterior covariance paths keep their computed signed roundoff.
+- Added opt-in stable posterior variances, enabled with
+  `--stable-posterior-variance` on `gprd` and `gprn` or with
+  `[uncertainty] stable_posterior_variance = true` (Cap'n Proto field
+  `Uncertainty.stablePosteriorVariance`, schema version 6). Dense Cholesky
+  energy, derivative, and directional variances use the bordered Cholesky
+  pivot reduced in one exact sum. HS-SVD variances, joint covariances, and
+  linear actions use nonnegative eigenmode sums at a variance noise floor of
+  `eps * s2_max`, which does not grow with the number of training observations.
+  A stable variance below zero by at most four signal ulps is clamped to zero;
+  a larger negative value, a NaN or infinity, or a stable reduction that cannot
+  run raises `StableVarianceError` instead of reporting the prior or an
+  infinite variance. Default behaviour is unchanged when the option is off.
+- An IRC branch no longer stops when the launch step's first sample is already inside the force tolerance. That sample is the kick, and the walk continues.
+- An IRC step that reaches the force tolerance records the geometry rgsaddle accepted, so a path ends at the minimum rather than at the sample the step started from.
+- An R or Julia callback error is now reported as `GPR_ERR_ORACLE` whatever status the library returned or left as its last status afterwards. The R binding reported `gpr_last_status()` and the Julia band searches read it, so a callback that failed after another gpridge call had been refused (`GPR_ERR_INVALID_ARG`) surfaced as that status on the Gaussian-process band, oCI-NEB and potential searches. The R binding now records the failure through one helper where the callback error is caught, for the oracle, force and force-with-uncertainty callbacks; the Julia `_throw_callback_error` always throws `GPR_ERR_ORACLE`. The Python binding already raises `OracleError` before it reads the last status. The C ABI does not change.
+- An exact posterior-mean Hessian refusal belongs to the call that raised it. A second direction, a reentered action, and a second model each keep their own answer, and a generic miss still falls through to the stencil.
+- An image's local training set keeps its selected rows ahead of any archived
+  neighbours, so a row the image is oracled at and a row removed from the global
+  set both bind to the right local row. Before, a row added behind an archived
+  neighbour was overwritten onto that neighbour by the next repeated draw, and
+  a gprn search with the secant quadratic mean and curvature seed under MMF
+  stopped with "duplicate channel for a geometry" at outer iteration 26.
+- An installed GPRidge built with the UMA or metatomic oracle now has its engine, `libuma_engine.so` or `libmetatomic_engine.so`, in its library directory, where the drivers load it by name; rgpot builds them in a tree a subproject does not install. Every engine the install script copies drops the run path entries that point into the build or source tree and finds what it needs beside it.
+- An installed prefix now carries minimage's headers, library and pkg-config file, because the public C++ headers include `<minimage.h>`. `gpr_optim.pc` names that library when the wrap is used, and requires the system package when minimage comes from pkg-config.
+- BFGS calls `rgmin_bfgs_hessian_update`. The library returns
+  `RGMIN_HESSIAN_UPDATE_SKIPPED` when `y·s` or `|sᵀ B s|` does not clear the
+  absolute 1e-12 floor, and that skip does not move the reference. A repeated
+  relation can still be accepted when a pair is already stored, the residual
+  is inside the relative resolution, and `y·s` is positive, without calling
+  the library. Callers compare the status name. The rgmin minor floor stays
+  43 until Saddle tags the minor that adds the export, and the pin check must
+  require that minor once the tag exists. `has_header_symbol` is the gate
+  until then.
+- Band influence, the score adaptive and budget pruning use, is the worst posterior shift over the energy and every Cartesian force at the band. A row that leaves the energy profile untouched and still moves a force stays in the training set.
+- Bayesian model averaging (`calculatePotentialBMA`, `calculateVarianceBMA`) no longer corrupts the heap in an OpenMP build: the grid fit ran the kernel builder on every thread at once, and each call rewrote the shared length scale, `sigma2` and the covariance function's distance scratch, which AddressSanitizer reported as heap-use-after-free and double free at `OMP_NUM_THREADS=4`. Grid points now build their matrices one at a time; the eigendecompositions still run in parallel.
+- Bayesian quadrature: a covariance that does not factor returns `GPR_ERR_CHOLESKY` again instead of `GPR_ERR_OPTIMIZER`; a refused `gpr_bq_set_extra_sigma2` leaves the stored value and the posterior unchanged; one unbounded observation fits in the Map, TpMarginal and Marginalized modes; an ARD marginalized fit reports its own optimizer iterations; an asymmetric Gaussian measure covariance is refused with `GPR_ERR_INVALID_ARG`; `gpr_bq_fit_hyperparameters_checked` no longer turns `std::bad_alloc` and `std::length_error` into `GPR_ERR_OPTIMIZER`; the cumulative outputs are indexed without `int` overflow; the C++ wrapper passes `NULL` for an emptied vector; the Julia wrappers keep the handle owner alive across each call; `gpr::bo::ScalarGaussianProcess`, which `gpr::bo::minimize` uses, keeps its zero prior mean, and the profiled constant mean is an opt-in through `setUsePriorMean(true)`; the C API reference, the C header and the R and Rust wrappers say that a `gpr_bq_*` call that builds a posterior returns `GPR_ERR_CHOLESKY` when the covariance does not factor and `GPR_ERR_OPTIMIZER` when hyperparameter inference fails.
+- Build SBOM SPDX documents follow SPDX 2.3 more closely: every license and copyright field is written, NOASSERTION where unknown, and the root's copyrightText comes from the project license file. Packages state filesAnalyzed, with a packageVerificationCode for the artifact they contain, and files carry SHA-1. A package contains only its own artifact and depends on the other libraries it links; CycloneDX lists a linked library that no component owns as a file component in dependsOn, and a manifest component keeps the link edges of the Meson dependency it replaces. A curated license is licenseConcluded rather than licenseDeclared, combined license headers keep their parentheses, the root license is the one project() declares, and an expression that is not a valid SPDX expression stops generation. SPDX 2.3 and SPDX 3 carry the build provenance that CycloneDX records as properties. The document namespace and SPDX 3 element identifiers change with SOURCE_DATE_EPOCH and every other recorded input. The source-tree digest covers file kind and the executable bit, and it is recorded as an annotation and the gpridge:source-tree-sha256 property instead of a package checksum. Only allowlisted build options are published, and a secret-named value is withheld. No document names a host path: the build and source roots and the home directory become /build, /source and /home/<user>, including a path glued to a compiler flag or joined with commas, and any other absolute path outside the system directories keeps only its file name. IRA's license is the SPDX expression GPL-3.0-or-later AND Apache-2.0 on a default build, with the drivers left enabled. The recipe SBOM is installed only when do_install is set. A combined -Wl,-Bstatic,-lfoo,-Bdynamic,-lbar group resolves each library in the link mode that precedes it, and the SBOM depfile resolves -fopenmp with the recorded compiler's runtime. SBOM schema checks read the vendored CycloneDX and SPDX schemas. A source distribution does not ship the digest header under share/gpridge/sbom. The anneal static archive is sealed with deterministic ar headers in the build tree, and the pin's generated C header is written beside the build root, so the wrap checkout stays unmodified and two builds share one CycloneDX document. Cargo runs with the cargo and rustc of the Rust compiler Meson found, never another cargo on PATH or a compiler a crate's rust-toolchain.toml selects. The C ABI minor in the pkg-config and CMake package files is the meson variable, so it stays with the header.
+- Builds with rgpot RPC support compile with Clang and Cap’n Proto. The factory keeps serialized configuration in the word-aligned array returned by Cap’n Proto and passes its byte view to the potential engines.
+- Canonical posterior factors, weights, predictions, optimizer contractions, and fixed-tile kernels now produce the same bits across x86-64-v2, x86-64-v3, and native SIMD baselines while preserving the scalar GEBP arithmetic and parallel rank and thread paths.
+- Classic potential-backed NEB searches now retain requested harmonic prefactor
+  halves, and refined prefactor uncertainty avoids quadratic covariance storage.
+- Conditioning an active posterior no longer evaluates chart curvature.
+  The Hessian-vector probe runs only when a Hessian is requested, so a
+  collinear valence angle does not throw while predicting an energy or a
+  force. A chart that does not provide directionalJacobian makes that
+  product refuse instead of differencing the Jacobian.
+- Deterministic rank/thread tests now select the reproducible ScaLAPACK factorization, vendored SLATE patches can be applied repeatedly, and the runtime-path gate accepts resolved non-conda library prefixes without requiring an unused OpenBLAS dependency.
+- Directed binary64 addition now orders operands before recovering the rounding
+  error near overflow, and the double-double variance-scale enclosure retains
+  positive normal binary64 squares at the bottom of that range.
+- Documentation shell examples use the Python interpreter selected by `--python`, including its virtual environment. Example subprocesses release their pipe handles when a page finishes.
+- Every C API `*_destroy` function (`gpr_atoms_destroy`, `gpr_model_destroy`, `gpr_potential_destroy`, `gpr_neb_result_destroy`, and `gpr_bq_destroy`) and every `NULL`-handle accessor (`usable_or_null`) now clears stale non-oracle `gpr_last_status()` and `gpr_last_error()` state to `GPR_SUCCESS`, while all destroy cleanup paths preserve a pending `GPR_ERR_ORACLE` status and message, `gpr_neb_search` / `gpr_neb_search_potential` preserve non-success status across internal `atoms` cleanup, and successful live-handle accessors leave any existing thread-local error state intact. This status-clearing behavior is a contract fix in ABI 1.17 without a minor version bump. `loadAtomsConfigurationFromFrame` now rejects out-of-range `atomic_number` and `atom_id` values in `.con` frames instead of silently narrowing them. `check_gp_neb_args` checks `3 * n_atoms_total` overflow and negative or mismatched `n_coords` before mapping coordinate buffers in `run_c_gp_neb`. `live_handles()` allocates the handle-tracking table on the heap so callbacks and `atexit` handlers running during process teardown do not access a destroyed static table.
+- Failed documentation examples print bounded tails of redirected logs before their temporary directories are removed.
+- Fixed Bayesian quadrature C API, Julia binding, and GP output-scale follow-ups:
+
+  - Documented `GPR_ERR_UNSUPPORTED` on `gpr_bq_create`, `gpr_bq_reset`,
+    `gpr_bq_integrate_measure_checked`, and `gpr_bq_integrate_uncertainty_checked`
+    in `gpr_optim_c.h` and the C binding reference.
+  - Checked handle liveness and trained state before null output pointers in
+    `gpr_bq_integrate_checked`, `gpr_bq_integrate_measure_checked`, and
+    `gpr_bq_integrate_uncertainty_checked`, and reported the public entry point
+    name in `gpr_last_error()`.
+  - Stopped `BayesianQuadratureModel::setLengthscales` and `setSignalVariance`
+    from overwriting the configured hyperparameter mode with `Fixed`.
+  - Resolved `libgpr_optim` at runtime in `GPRidge.__init__()` so precompiled
+    Julia caches relocate across library paths.
+  - Linked `dl` into the `fake_engine` test shared library and removed the
+    duplicate C ABI 1.17 entry from the released `CHANGELOG.md` section.
+  - Rejected non-finite or non-positive output scales and calibration factors in
+    `scaleTrainingVarianceToPhysical`, rejected non-convertible output scales
+    (including underflow and overflow) in posterior covariance scaling
+    consistently with `tryBorderedNoiseReport`, and rejected negative `y_scale`
+    in `varianceScaleEnclosure`.
+  - Scoped the finiteness check in `StableBasisND::floorCertifiedSchurDiagonal`
+    to relevant negative, non-skipped columns so unrelated-column NaNs do not
+    fail closed while relevant-column NaNs still fail closed.
+  - Required `GPR_MPMATH_PYTHON` without silent fallback in
+    `BorderedCertificateEnvelope.h` and launched it via `runExecutable` using the
+    `test_env` mpmath interpreter.
+- Fixed macOS wheel builds on case-insensitive filesystems by separating the vendored vesin header from its version metadata in the source distribution.
+- HPC benchmarks use the installed optimizer API and library thread controls, time independent complete MAP fits, and expose production ARD and model-averaging searches with covariance callbacks. Callback failures propagate as exceptions across parallel searches.
+- HS-SVD posterior and covariance eigenpairs no longer depend on the OpenBLAS kernel the CPU selects: the dual-kernel eigensolve runs Eigen's self-adjoint solver on the host instead of LAPACK `dsyevr`, so GP-NEB and OCINEB take the same steps to the same bits under `OPENBLAS_CORETYPE=Haswell` and the native kernel (the OCINEB curvature test now takes 55 calls on both). The host solver is slower than `dsyevr` (about 1.6x at n=200 and 5x at n=2000); cuSOLVER builds are unchanged.
+- HS-SVD predicted variance keeps an uncertified entry at `+inf` when it is
+  converted to physical units. The conversion multiplied by
+  `y_scale^2 * calibration`, which underflows to 0 for an output scale below
+  about 1e-162, so an uncertified entry became `inf * 0 = NaN` and every finite
+  entry was flushed to 0 though its physical value is representable. When that
+  factor is not a finite normal binary64, each entry is now scaled as
+  `((v * y_scale) * y_scale) * calibration`; otherwise the conversion is the
+  previous product, bit for bit.
+- Internal-coordinate retraction keeps the redundant Gabriel primitive set and solves the Wilson least-squares step from sparse primitive rows. The molecular chart now obtains its stable row space from sparse QR followed by an SVD of the compact R factor, preserving near-linear modes that a Wilson Gram matrix lost. Chart coordinates and Jacobians apply the QR factor's orthogonal transformations before the compact inverse singular values, avoiding a second squaring of the Wilson condition number. A retraction that cannot be formed or solved fails instead of silently returning the Cartesian trial; dimer translation rejects such a trial, while NEB explicitly logs and counts its documented Cartesian fallback. Exact zero dimer steps retain the cycle certificate, and a line search reports a retraction only after an accepted step or a residual within tolerance. A valence-angle target outside [0, pi] still returns that trial and an infinite residual.
+- Internal-coordinate retraction no longer reports success when a line search dies on a tiny step, or when the accepted geometry has an undefined primitive gradient. The length that decides a tiny step is the spread of the involved atoms about their centroid, so translating the molecule does not change the result.
+- Internal-coordinate retraction takes its anchor row space and Gauss-Newton steps from the same sparse QR and compact-R SVD as the molecular chart, so rigid-body null modes of a free molecule stay out of the row space.
+- Isolated Python builds require Ninja 1.11.1 or newer. The manylinux images can provide Ninja 1.8.2, which cannot read Meson’s generated dependency rules with multiple outputs.
+- Kokkos CUDA builds use RUNPATH with supported Linux linkers so the GPU runtime environment can select the installed driver ahead of toolkit stubs used during CPU-node compilation.
+- Kokkos device posteriors and the Krylov gradient path now apply `hyperparameterDataTermScale()` for Student-t models, and `StudentTProcessRegression` reads the log determinant and whitened quadratic form from the resident device posterior when host `L` and `b` are cleared.
+- Kokkos device selection reads the installed CMake device and vendor BLAS metadata. CUDA dependencies stay on the device translation units, while GP callers compile with the host C++ compiler.
+- Lambdas in `gpr/auxiliary/Gradient.cpp`, `gpr/auxiliary/ElementPairContactFloor.h` and two tests no longer capture a structured binding. Clang 18 rejects that capture when it compiles with `-fopenmp`, which a build enables as soon as libomp is installed, so the library did not build with Clang and libomp.
+- MEASURED `gpr_htst_half` applies a supplied model's geometry projection and mass rules, the same rules REFINED and SURROGATE already use.
+- Meson configuration and the `RgminAbi.h` compile-time assertion now require
+  rgmin C ABI 1.43 or newer, matching the optimizer symbols gpr_optim uses.
+- Meson records the generated rgsaddle shared library as a dependency of every consumer, so clean parallel builds can link the Cap’n Proto schema after Cargo produces the library.
+- Minimization now accepts curvature seeding only with BFGS, whose
+  positive-curvature update defines a descent model. Saddle searches reject a
+  BFGS curvature seed so it cannot overwrite their negative mode. Secant
+  consistency checks now use the quadratic Hessian installed on the trained GP.
+- Mixed `Sum` and `ConditionedKernel` composites propagate an exact child's posterior-mean Hessian refusal instead of falling back to a finite-difference stencil, and dispatched HS-SVD MAP Hessian-vector products build the exact `Sexpat` Hessian action only when consumed.
+- OCINEB no longer stalls behind a current-chain measurement while a fixed-image recovery owns the band: the recovery's model-growth proposal now replaces a current-chain pick on another image, as it already replaced idle and rejected-proposal picks. On the adatom band the Eigen backend re-measured one image on 139 of 149 outers and stopped at the oracle budget; it now converges in 27 calls.
+- On Kokkos Serial and OpenMP builds, `cholesky`, `forward_solve_mat`, `back_solve_mat`, `cholesky_inverse` and the vector solves run the Eigen backend's kernels in place on the host matrices instead of copying them into Kokkos views, and a GP model no longer duplicates its training factor into a resident Kokkos factor. The host log determinant is the sum of the logarithms of that Eigen factor's diagonal. A failed factorization releases a device posterior together with the resident factor. Their results have the Eigen backend's bits, so the Kokkos GP-NEB oracle-call counts equal the Eigen pins. CUDA and HIP builds keep the device factorization and solves. Each of these functions starts the Kokkos runtime on first use and throws `std::logic_error` after `Kokkos::finalize`.
+- On `gpr_neb_search_periodic` and `gpr_neb_search_periodic_potential`, a nonzero step of `gpr_neb_request_index_certificate` again takes precedence over `gpr_local_band_config_t::certificate_step`, as it did before the SIDPP request was added. A change that moved the request ahead of the band settings had let `certificate_step` win there. The header and the C, Fortran and Python documentation state the order.
+- Pair-spline neighbor lists reuse pairs with unchanged endpoints and recompute pairs touching changed atoms. Periodic-motion checks compare their energies, gradients and Hessians with fresh lists.
+- Predicted variance on the HS-SVD paths is again never negative, without a
+  silent clamp. A negative computed Schur diagonal is replaced by the smallest
+  nonnegative value of the outward-rounded bordered enclosure of the same
+  quantity: 0 where the enclosure contains zero (counted as floored), and its
+  lower endpoint where it lies entirely above 0, since binary64 cancellation
+  then fell below a true value the enclosure proves positive (counted as
+  raised). Where the enclosure lies entirely below 0 the entry is `+inf` and
+  counted as proven negative, and where no enclosure exists (design-only
+  factorization or an uncertified `M`) it is `+inf` and counted as uncertified.
+  A NaN or `-inf` entry is `+inf` and counted as uncertified.
+  `StableBasisND::schurFloorTotals()` reports the four counts. The latent
+  variance of a training row is floored against a rounding-error bound that
+  counts the whole operation depth of the term; a NaN latent value or a NaN,
+  infinite or negative bound is `+inf` and uncertified. On the paths that use
+  it the latent formula runs before the floor, which skips the channels it
+  replaced. The local HS-SVD posterior covariance takes the same certified
+  floor. Posterior covariance diagonals take the same floor, and off-diagonal
+  entries keep their computed signed roundoff.
+- Pytest prefers an installed gpr_optim when one is already on sys.path. The
+  version test names the imported file when that metadata is missing, and the
+  wheel test builds one wheel and checks its single METADATA record.
+- Python C-API NEB searches now clear a pending SIDPP initializer request when binding-level argument validation rejects the search. The request can no longer affect the next NEB search on that thread.
+- Python GP marginal-likelihood training and fixed-hyperparameter append now
+  reject invalid inputs before mutating a fitted model. HS-SVD append failures
+  now explain that marginal-likelihood training must materialize a Cholesky
+  posterior, and R wrapper documentation describes the related update and
+  calibration calls.
+- Python bindings and the C and Fortran surfaces: `logfile` takes an `os.PathLike`; `verbose=False` and `report_level=0` silence the dimer's `std::clog` progress report; `use_idpp=False` now seeds a linear band where the session builds the path, and an IDPP-family `path_method` with `use_idpp=False` raises `ValueError`; `NEBPath.image`, `neb_force`, `tangent_at` and `GPNEBResult.image_positions` raise `IndexError` for an index out of range (a bad `image_positions` index used to crash the process); a wrongly typed parameter-dict value raises `InvalidArgumentError` naming the key instead of `InternalError: std::bad_cast`; `actdist_fro` keeps its fraction when set from Python, and `default_parameters()` and `canonical_dimer_parameters()` report the 30.3 the engine uses instead of a truncated 30.3 instead of 30 (it only matters for frozen atoms between 30 and 30.3 Angstrom from a moving atom); `convergence_force_norm` is a parameter key and a `GPDimer` argument; `from_rgpot(None)` raises `NullHandleError`; `gp_neb` and `gpNEB` with `GP_AIE` or `GP_OIE` and no `gp_setup` throw instead of running without a Gaussian process; the Fortran `GPModel` wrappers take assumed-shape arrays and refuse a buffer shorter than the call needs with `GPR_ERR_INVALID_ARG`. Default numerical behaviour is unchanged.
+- Python bindings now read NumPy arrays by logical element. A transposed,
+  sliced, or Fortran-ordered view of positions, forces, a cell, atomic
+  numbers, or a parameter array was walked as a packed buffer, which returned
+  the wrong values and could read past the allocation when a stride was negative.
+- RFF feature selection, the layered-RFF rebuild on a noise update and the SCG stall-latch scope now treat the ZBL, Morse and secant quadratic prior means alike. Selection no longer refuses the Morse prior, a noise update rebuilds layered features under any prior mean, and a change of the Morse or secant mean ends the stall latch.
+
+  The GP minimizer's finite-difference consistency probe now reports its real trust distance to the oracle policy, and it moves the current point to a lower measured probe. A probe whose gradient meets `conv_tol` ends the run converged. The secant Newton seed is clipped to the trust radius and the maximum move. A secant that is not positive definite is refused with a status: the run keeps the surrogate step and reports the refusal in `secant_curvature_seed_refusals` and `last_secant_seed_status` instead of throwing.
+
+  An OCI-NEB climbing-image burst keeps the mode seeded from the image's own secant; the dimer's band-wide replay no longer overwrites it. GP-NEB clears the secant climb direction whenever the climbing image's secant cannot resolve a mode, so the climb follows the live tangent.
+- Rank-invariance integration searches use separate output directories for independent processes, preventing concurrent serial searches from sharing observation archives.
+- Re-factoring the design for an SVGD prediction or Hessian sets the fitted
+  targets on a resident device posterior again. The factorization conditions
+  that posterior on placeholder zero targets, so a fit that fell back to the
+  MAP mean read zero weights, a zero Hessian, and left the posterior
+  corrupted.
+- Require true-PES local-maximum evidence before treating an evaluated climbing image as a measured barrier, restoring the documented Lennard-Jones pentamer trajectory and certification.
+- Restore exact internal-coordinate chart curvature after the chart's anchor
+  operator moved to its compact sparse-QR representation.
+- SLATE (`--linalg-mode library`), distributed GP/HS-SVD/RFF/Laplace reductions, local OpenMP/TBB/Kokkos reductions, and external engine-plugin OpenMP scopes now preserve canonical fixed-tile summation order, producing byte-identical `.con` band trajectories and posterior energies, forces, variances, and fitted hyperparameters across thread counts, MPI rank counts, and 2D BLACS process grids unless `GPR_UNCONSTRAINED_REDUCTIONS=1` is explicitly requested.
+- SR1 calls `rgmin_sr1_hessian_update`, which is `sr1_hessian_update` with
+  no second copy of its arithmetic. The library leaves the matrix untouched
+  when any step or gradient entry is non-finite, when `δ·s` is non-finite,
+  when `|δ·s|` is at most 1e-12, or when `|δ·s|` is below `1e-8 ‖δ‖ ‖s‖`.
+  `δ·s` is the ndarray dot. That skip does not move the reference. A
+  negative-mode seed at Hessian scale 1e-12 is one of those skips; scales
+  above the floor still resolve. The local Nocedal–Wright acceptance check
+  is gone. Upstream reserves 7 for
+  `RGMIN_NOT_CONVERGED`, so the carried name is 8. Callers compare
+  `RGMIN_HESSIAN_UPDATE_SKIPPED` by name.
+- Search harmonic prefactors are now opt-in. Explicit requests retain their
+  results and report failures; enabled prefactors add about 2x geometric-mean wall
+  time and up to about 12x on individual systems without adding oracle calls.
+  Refined uncertainty (`ln_sum_std`) is the root-sum-square, over the positive
+  modes with a component outside the measured directions, of
+  `sqrt(var)/(2 lambda)`, using each mode's diagonal curvature variance rather
+  than the full cross-mode covariance quadratic form, which avoids quadratic
+  temporary storage.
+- Secant curvature now seeds saddle directions and the surrogate-index probe's
+  model Hessian only from the measured-step Rayleigh--Ritz projection, defers
+  unavailable consistency probes, and respects the dimer oracle budget. The
+  dimer's mass-weighted Hessian walk keeps seeding from the whole secant
+  Hessian, because restricting it to the measured steps moved the Ne pentamer
+  MMF search onto higher-energy saddles and past its oracle budget. Band and MMF
+  models no longer apply a quadratic mean across image histories; consistency
+  checks and curvature seeds remain available.
+- Secant pair decisions and estimates are unit independent, and the secant
+  finiteness guards are tested. A disabled secant never reaches the GP minimizer,
+  which a leak of any secant field into a disabled run would now fail.
+- Seeding a model Hessian from a secant now takes the measured-step restriction
+  as an explicit `SecantSeedSupport` option at each call site. The default and
+  the dimer walk seed from the whole secant Hessian as before, and the
+  surrogate-index probe asks for the measured-step projection.
+- Shared Pixi native-build tasks take library and pkg-config paths from the
+  selected environment, so GPU environments retain their own numerical libraries.
+- Source archives carry only Cargo's registry and Git caches and omit dependency
+  instruction files, cache locks and local cache databases.
+- Source distributions select their packaged Rust crate cache for every Meson
+  subproject, so plain pip builds work with Cargo offline and an empty external
+  cache, without requiring the platform wheel wrappers.
+- Source-distribution preparation removes generated Meson redirects into
+  dependency checkouts it refreshes, allowing vendoring from a configured
+  tree. Project-tracked redirects and redirects to other checkouts remain
+  intact.
+- Squared-exponential Bayesian quadrature uses a fixed error-function evaluation order, so changes in the system math library do not shift the pinned one-dimensional posterior variances.
+- The Bayesian-model-averaging grid builds each hyperparameter point's
+  kernel one at a time. The grid fit ran those builds from an OpenMP loop
+  while they set the model's length scale and noise, which raced under
+  `-Duse_openmp=true`. The factorizations and likelihoods of the grid points
+  still run in parallel, and the threaded result equals the serial one.
+- The Bofill update reports the rgsaddle ABI it requires, major 1 and minor 3, and the major and minor (or stamp status) the linked library returned.
+- The C API and the `.con` frame loader reject a coordinate count that does not fit in `int`, a null atom pointer, and a second destroy or a later call on a handle that was already destroyed.
+- The C++ GP-NEB howto names `<gpr_optim/GPNEB.h>` for an installed prefix. The Muller-Brown helper in that example stays in the library sources, and the installed C API evaluates the surface with `gpr_potential_muller_brown`.
+- The CHOLMOD backend factors with the simplicial up-looking Cholesky instead of the supernodal one, which ran dense supernodes through OpenBLAS `dpotrf`, `dsyrk` and `dgemm`; a dense covariance of order 64 or more now factors to the same bits under every `OPENBLAS_CORETYPE`. Dense factors are slower: 0.002 s instead of 0.001 s at n=200, 0.3 s instead of 0.055 s at n=1200 and 1.4 s instead of 0.15 s at n=2000.
+- The CUDA tests and the molecular benchmark of a Kokkos build compile again. They include `KokkosBackend.h`, which needs the execution and memory kinds from the build, and only the library target passed them to the CUDA compiler.
+  The CUDA build of `bench_molecular_posterior` no longer hands the host `-march` argument to the CUDA compiler.
+  The shared library of a CUDA build contains the Kokkos environment assembly, which only its test calls and a plain static link left out.
+- The Cartesian stencil record writes a bound that the refinement did not establish as null. It was written as inf, which is not JSON, and a reader of the record of an unresolved stencil failed.
+- The EasyBuild test step compiles a registered Cargo test that is already locked without passing the flag a second time, which stopped the step before any test ran.
+- The EasyBuild test step of the CUDA recipes drops the driver stub directory from the library path, so tests run against the driver of the node and no longer stop at their first CUDA call.
+- The Fortran tutorial program that reads the hyperparameters now deallocates its arrays. gfortran does not free the allocatable arrays of a main program at exit, so the program leaked 360 bytes in 3 allocations, which LeakSanitizer reports.
+- The GP mean potential's Hessian-vector product acquires the session's global model before it prepares the action. A parked or stale global factor is rebuilt first, as the energy and the gradient already are, so the action is the current posterior rather than the factor left in place.
+- The GP mean potential's Hessian-vector product follows the prepared posterior-mean Hessian. When an exact kernel refuses at a query, that product is an error rather than a finite-difference stencil of the predicted gradient. A refusal belongs to that call: the next direction is not refused because the previous one was. The dispatched product evaluates an exact MAP preparation, and an empty or false action is a refusal rather than a stencil. A prepared HS-SVD block that does not apply is a final refusal of the dense matrix. The C API returns GPR_ERR_UNSUPPORTED and does not write the matrix, and Python raises UnsupportedError. The action columns and the fourth-order stencil are not substitutes. The C header and the C function reference describe that refusal. The prepared HS-SVD block is tried before the exact MAP kernel. Without it, the dense MAP matrix keeps a refusal by an exact term final, while a generic kernel term without an analytic contraction, alone or beside an exact `Sexpat` summand, is not a refusal and takes the columns of the prepared action.
+- The Gaussian NLML directional-curvature and exact-Hessian oracles (`evaluateDirectionalCurvature`, `assembleHessianInDirections`, and `assembleExactHessianLocalDense`) now return `false` when `hyperparameterEnergyIsGaussian()` is `false`, so Student-t models do not silently receive a Gaussian Hessian under SCG, Laplace/INLA, or Hessian-based optimizers.
+- The Gram, symmetry, eigen and QR residual bounds of the bordered variance
+  certificate scale their Frobenius norms by a power of two when an entry lies
+  outside [2^-450, 2^450], in the manner of LAPACK `dnrm2`. A double-double
+  working type has the binary64 exponent range, so a nonzero residual with
+  entries near 1e-200 used to square to zero and bound to exactly 0. Entries too
+  small to square are covered by an explicit absolute term, and a bound that
+  lands below the normal range when it is scaled back is pushed outward, so the
+  bound stays above the exact norm and is positive for any nonzero residual.
+  Residuals with every entry inside that range keep the previous bound bit for
+  bit.
+- The IRC driver uses the linked librgsaddle. `RGSADDLE_LIBRARY` and `GPR_TEST_RGSADDLE_LIBRARY` are not paths the process opens.
+- The Kokkos backend uses status-returning cuSOLVER and rocSOLVER Cholesky on CUDA and HIP, retaining the GP jitter retry for non-positive covariance matrices. Vector solves use the portable matrix triangular-solve interface.
+- The Lanczos IRC launch draws its seed from `sketch_seed` and drops rigid translations, and rotations of a free molecule with three or more atoms. A returned mode that is not imaginary is rejected.
+- The Laplace mixture Hessian is computed only when some rank contracted a
+  factor. A mixture with no contractible factor refuses instead of reporting
+  a zero product.
+- The Laplace mixture posterior-mean Hessian-vector product is the weighted
+  sum of exact pair-kernel products at each CCD factor, scaled back to
+  physical units. It no longer differences four gradient predictions. A
+  factor whose exact contraction refuses fails the product instead of
+  falling through to that stencil.
+- The Laplace mixture posterior-mean Hessian-vector product now also
+  differentiates the block-assembled mean, not only the alpha-K contraction.
+  Both are the weighted sum of exact pair-kernel products. A factor that
+  cannot be contracted fails the product instead of differencing four
+  gradient predictions. A posterior that is not available uses the MAP
+  mean's own derivative.
+- The Python `_core` extension now retains the GIL on free-threaded CPython with
+  all supported nanobind versions, preventing its shared mutable state from
+  being advertised as GIL-independent.
+- The Python extension and the GIL probe use the nanobind imported by the
+  interpreter that builds _core. A missing import fails configuration instead
+  of falling back to the vendored headers, and the probe fails when its
+  version or headers differ from the ones linked into _core.
+- The Python test extra, wheel tests and contributor environment select the
+  chemfiles-enabled readcon distribution, so XYZ reader tests exercise the
+  installed feature without colliding with a base readcon installation.
+- The R and Julia `model_init` take `use_hssvd_backend`, and they and `model_set_hssvd_backend` pass a `gpr_hssvd_backend_t` value to the C API unchanged, so `GPR_HSSVD_BACKEND_DEFAULT` can be selected and -1, 3 or any other value outside the enum is refused with `GPR_ERR_INVALID_ARG`. The R setter used to send `NA` or a logical vector to Cholesky and truncate 2.5 to 2; it now refuses them. `TRUE`/`true` still selects HS-SVD and `FALSE`/`false` Cholesky.
+- The R and Julia binding page, the C page, the Python binding page, the HS-SVD guide, the methods catalog and the numerics record now describe C ABI 1.19. They no longer say that the packages expose the 1.18 surface, that the Julia package pins minor 18, or that the C API has no HS-SVD switch. The HS-SVD guide lists the C, Fortran, R, Julia and Rust solver selectors, the methods catalog names the C setter, and the Python extension table lists `HssvdBackend`.
+- The R and Julia packages load the installed librgpot SONAME from pkg-config and from the library itself. Julia package tests run on 1.10 and 1.11. The wheel-metadata policy test takes its version from meson.build. The C++ GP-NEB how-to states that gpr_neb_search accepts GPR_NEB_GP_OIE and GPR_NEB_GP_AIE when n_coords is a multiple of 3, and that only GPR_NEB_GP_LOCAL returns GPR_ERR_INVALID_ARG. The Richardson curvature bound is spelled with abs() so the generated API page is not an RST substitution.
+- The SVGD and Bayesian-model-averaging posterior-mean Hessian-vector
+  products are the weighted sums of exact pair-kernel products at the same
+  factors the predictive mean uses. They no longer difference four gradient
+  predictions. A mixture component whose contraction refuses fails the
+  product; a fit that falls back to the MAP mean leaves that mean's own
+  derivative in place.
+- The Sexpat posterior-mean Hessian and its Hessian-vector product scale each pair by the atomistic pair length, the same length the energy and gradient kernel use. A fitted chart length no longer replaces that scale.
+- The Student-t hyperparameter gradient now records its data-term scale with the posterior weights, so an update, append, retain, refit, or geometry evaluation cannot reuse an earlier training vector's quadratic form.
+- The Student-t process fit now optimizes the gradient of its own objective. With the HS-SVD objective contractions on, which is the default, the energy was the Student-t one and the gradient was the Gaussian one, so the hyperparameter fit stopped at an unconverged point with a gradient norm of 27 to 60 against a tolerance of 1e-4, and the stopping point moved with the compiler's floating-point contraction. The Gaussian gradient now scales its data term by the Student-t weight `(a + n/2) / (b + S/2)` on the shared assembly, and the Student-t energy no longer reads the Gaussian HS-SVD energy shortcut. `get_tp_prefactor()` after a fit changes accordingly.
+- The UMA package checker takes atomic numbers from ASE, so magnesium and bromine in the grignard cell resolve instead of raising KeyError.
+- The `fake_engine` test fixture calls `dlsym` but was not linked against `libdl`, so the engine tests that load it failed to resolve the symbol on platforms where `libdl` is separate from libc (glibc older than 2.34). It now depends on `dl`.
+- The bordered variance certificate bounds the rounding of its formed factor
+  `B = D V sqrt(Lambda)` when entries of `B` fall below the range where the
+  working type is accurate to its unit roundoff (2^-968 for double-double, the
+  smallest normal for long double). The relative `gamma_3` model alone gave
+  `bb ||B||_F^2`, which is 0 when the squares underflow, while each such entry
+  can be off by a subnormal step. Those entries now add an absolute allowance
+  `H`, and the bound becomes `bb (N + H)^2 + H (2N + 3H)` with `N` a scaled
+  upper bound on `||B||_F`, which the QR term of eps_K uses as well. A factor
+  with no entry near underflow keeps the previous bound bit for bit.
+- The bordered variance certificate is rigorous where rounding hid error. The
+  condition floor is stored rounded up. The Gram, symmetry, eigen and QR
+  residual bounds add a gamma times the sum of absolute values of the terms to
+  the computed norm, so a sum that cancels to zero still carries a positive
+  bound. The `eps_K` margin counts the operations of the norm of the factor and
+  adds the rounding of the factor's own entries. The noise report scales by the
+  outward enclosure of `y_scale^2`, in the units of `gpr_model_get_sigma2`, a
+  scaled bound beyond binary64 is `+inf` instead of NaN, an underflowed outward
+  product no longer reports a lower bound below zero, and rounding a NaN or a
+  double-double with a non-finite limb to binary64 raises an error. The design
+  variance forms its cross covariance in the working type.
+- The bordered-variance enclosure runs its mpmath reference with the Python Meson configured, which must provide the mpmath module.
+- The chart branch of `GaussianProcessRegression::evaluateDirectionalCurvature` read only the first two entries of the direction, so a learned-noise direction contributed nothing to the curvature: on a bond-chart case with learned noise its pure-noise curvature was 0 where the true value is 0.393, and its mixed-direction curvature was 5.725 where the true value is 5.971. The curvature and `evaluateNlmlHessianVector` now build the first and second covariance derivatives for the chart from one routine, so every covariance direction and the learned log noise variance enter. The exact Hessian-vector product has tests on the chart path, with and without learned noise, against Richardson-extrapolated differences of the gradient and of the objective. A charted covariance with fixed likelihood noise now rejects a trailing noise direction, so its HVP remains exactly the covariance-parameter dimension. `test_sympy_nlml_hvp` now runs in the meson suite and as `pixi run -e symbolic derive-nlml-hvp`. The ScaLAPACK Hessian-vector wrapper in `Optimize.cpp` could not be reached, because the backend never advertises the product; it is removed, and the tie screen asks for the product through `funcmin::holderNlmlHessianVector`. `bench_scg_curvature` no longer passes a `const bool` to `benchmark::DoNotOptimize`. The installed C++ layouts changed with the exact Hessian-vector product: `gpr::GaussianProcessRegression` gained the virtual `exactNlmlHessianVectorAvailable()` and five data members, `funcmin::RgminScg` gained `hessianVectorFallback`, and `ScgCurvatureMode` gained an enumerator. The project versions only the C ABI, which does not change, and the C++ classes carry no version contract, so this breaks no documented guarantee; a C++ program built against the headers of an earlier revision has to be rebuilt. The C++ API page now says so. One measured example of the cost of `nlml_hessian_vector` is in the SCG curvature-mode note; it is not a benchmark claim.
+- The checked C API fuzzers (`tests/fuzz/CapiCheckedFuzz.cpp`) now initialize their model fixtures in `LLVMFuzzerInitialize` and print `gpr_last_error()` to `stderr` before aborting if any fixture setup step fails, rather than silently returning 0 from `LLVMFuzzerTestOneInput` without fuzzing.
+- The command-line quickstart uses prepared Lennard-Jones pentamer endpoints and checks convergence and the IRC certificate on the matching potential.
+- The conditioning-aware allowance for a negative stable Schur complement now
+  reaches the full joint ScaLAPACK covariance, resident Kokkos factors, the
+  resident device posterior and the local GP. They used a fixed four-ulp
+  allowance and raised `StableVarianceError` on a valid ill-conditioned case
+  that the host path accepts. The joint covariance and the diagonal-only path
+  share one helper, `requireStableSchurDiagonal`. A Kokkos factor reduces
+  `||L||_F` on the device and estimates `||L^-1||_1` with its own forward and
+  backward solves, so no host copy is read. A Schur complement that is negative
+  by more than the bound, or not finite, still raises. The maintainer notes now
+  state that stable mode is process-global.
+  A bound of one or more is now treated as no certified digit, and an allowance
+  of one or more no longer clamps a negative value to zero. The conditional
+  posterior's `predictVariance` takes the plain subtraction with stable mode
+  off, as `predictCovariance` does, and the active and local posteriors pass
+  their factor's allowance instead of the fixed one. `ExactSum.h` no longer
+  warns under `-Wpedantic`.
+- The cuSOLVER backend records Cholesky and triangular-solve wall times,
+  including device transfers, in the GP phase timers. Matrix-inverse
+  construction contributes to the solve time.
+- The default MAP hyperparameter prior weight stays annealed. The half-Cauchy on the signal amplitude and the Student-t on each length scale are scaled by the signal-variance barrier, `1e-4 + 1e-3` per data point, and that barrier keeps its own schedule. Full weight (1) remains available when a setup selects it. A full-weight default moves the pinned MAP fits: the SCG reference hyperparameters, the H2CO rotation fit, the GP-NEB oracle budgets, the default lifecycle iteration count, the harmonic GP-OIE composition trace, and the numbers printed by the C, Fortran, and RFF examples.
+- The default `reproducible` linalg mode now runs the HS-SVD kernel eigensolve with Eigen's own symmetric solver on every rank and keeps the basis product whole on each rank. It used the linked LAPACK `dsyevr`, whose last bits differ between reference LAPACK and the OpenBLAS kernel sets, and from order 512 across ranks ScaLAPACK `pdsyev` and a column-split product, whose bits follow the process grid. The OCINEB bands of `test_capi_gp_neb` and `test_fortran_gp_neb` took 49, 53 or 62 oracle calls depending on `OPENBLAS_CORETYPE`, and now take the same count under every kernel set and with reference LAPACK. A failure of Eigen's solver now reaches the caller instead of falling back to LAPACK. `library` mode keeps cuSOLVER when a GPU is present, Eigen's self-adjoint solver on the host, and `pdsyev` from order 1 when unconstrained reductions are enabled. The basis product stays distributed from order 512.
+- The default build (`scalar_eigen=true`) defines `EIGEN_DONT_VECTORIZE` and forces `gpr/linalg/ScalarGebpKernel.h` ahead of each library translation unit. The header specializes Eigen's scalar double product kernel so four columns of a panel stay in one vector while each entry keeps that kernel's rounding. `test_scalar_gebp_kernel` builds one source with and without the header and requires the same bits. `-Dscalar_eigen=false` opts into vectorized Eigen and forces neither the macro nor the header.
+- The default build installs librgsaddle next to libgpr_optim, and a wheel installs it in the gpr_optim package directory. The drivers link that library. An installed executable finds it through the RUNPATH entry from bindir to libdir, and an installed library finds the sibling through `$ORIGIN`. The shared-library suffix follows the host.
+- The default build matches develop. It compiles Eigen with `EIGEN_DONT_VECTORIZE`, pins alignment to the vectorized build, and forces `gpr/linalg/ScalarGebpKernel.h`, so dense products round from the matrix sizes alone at every `simd_baseline`. `-ffp-contract=off` stays required. `-Dscalar_eigen=false` opts into vectorized Eigen, whose packet order follows `simd_baseline` and is not the bit-stable default. `simd_baseline=auto` is `x86-64-v3` on x86-64 and the compiler default elsewhere, and a level the compiler rejects stops `meson setup`. The GP-NEB tests pin 32 oracle calls on the GP-OIE band and 55 on the OCINEB band, the counts develop measures with this scalar arithmetic.
+- The deferred residual-Hessian probe resolves once for the posterior state
+  that copies of a model share, so concurrent first requests no longer see a
+  half-written capability. A kernel reports whether its chart supplies exact
+  curvature, so a chart nested in a sum or a conditioning refuses the
+  product as a top-level chart does. A refusal is no longer latched from the
+  curvature at one training row: a geometry where the curvature is undefined
+  refuses that query only.
+- The design-variance accumulation in `StableBasisND::rangeVarianceFromDesign`
+  and the kernel assembly bound now run in the working type (`WorkingReal`)
+  instead of a native `long double`, so they keep their extra precision where
+  `long double` is binary64. The directed margin on the bordered factor's
+  `eps_K` now counts the rounded operations inside its inline `eps_pos` and
+  `eps_qr` terms as well as the four additions that combine them.
+- The device gradient contraction reduces the length derivatives of at most 30 pair types per pass, so an environment model with hundreds of pair types no longer exceeds the scratch memory of a CUDA reduction.
+- The documentation example runner compiles C++ blocks with the `-march` flag of the library build. A block that allocates an Eigen matrix that the library frees no longer corrupts the heap.
+- The documentation text index describes the Lennard-Jones pentamer
+  quickstart and validates its heading against the source page title.
+- The energy-variance interval gate scales training-unit endpoints by
+  `y_scale^2` times the calibration factor, and the bordered noise report by
+  `y_scale^2` alone, in the working type (`WorkingReal`) instead of a native
+  `long double`, which is binary64 on some platforms and never rounded outward
+  there. The scale is enclosed with one working step on each side and each
+  endpoint is pushed outward to binary64.
+  `StableBasisND::borderedNoiseReport(sigma2, y_scale, calibration)` returns the
+  scaled report and decides `certified` from the scaled endpoints, `floored`
+  rounded down and `certificate_gap` rounded up, so a one-ulp gap that survives
+  in training units is no longer certified when it collapses under the
+  multiply.
+- The engine ABI stamp check reads the major, minor and layout revision from the pinned rgpot header and requires this tree's copy of that header, and every engine plugin, to match it exactly. The ASE/eOn example and the ABI table state that stamp, 1.11 with layout revision 1.
+- The engine Taylor jet contract says that inputs and output must not overlap, which includes overlaps between the input ranges.
+- The engine plugins built here (`libgpr_engine`, `libcpmd_engine`,
+  `libcp2k_engine` and `liblammps_engine`) export `rgpot_engine_abi_stamp` with
+  the stamp of the rgpot engine header they are compiled against. The engine
+  loader of the pinned rgpot serves a plugin without that symbol as 1.0,
+  layout revision 1, without the later optional symbols.
+- The environment executor header resolves its batch type correctly when cuSOLVER's backend details namespace is present.
+- The finite-difference Hessian-vector product no longer loses a coordinate that the direction moves by less than the floating-point spacing of its position. At `x = (1e8, 1)` along `(1e-3, 1)` the directional step moved `x_0` by 6e-9, below the spacing 1.5e-8, so the stencil dropped that coordinate and returned a 99.95 percent error. `finiteDifferenceDirectionStep` now multiplies the base step `h_0 / M` by `max(1, cbrt(||x||_2 M / 4))`, with `M = max_i(|u_i| / max(|x_i|, scale_i))`. At the default `h_0` this is `max(cbrt(eps) / M, h_r)` for `h_r = cbrt(eps ||x||_2 / (4 M^2))`, the minimum of the error model `E(h) = (h M)^2 + eps ||x||_2 / (2 h)`, truncation plus the rounding of the displacement over the whole vector: `E'(h) = 2 h M^2 - eps ||x||_2 / (2 h^2)` vanishes where `4 M^2 h^3 = eps ||x||_2`, and `E''` is `6 M^2 > 0` there. Because the rounding term belongs to the whole vector, the step is bounded and continuous in the direction: a small component of the direction on a coordinate of order one does not move it, which it did when the floor divided by `|u_i|`. The step is proportional to `relativeStep`, so the stencils at `h` and `2h` of a Richardson comparison differ. In the example the step is 1.8e-3 and the relative error 1.5e-3. Tests pin the step to this closed form, solved with sympy, check that it is continuous across `sqrt(eps)` in the direction weight, and check the Lennard-Jones cluster of the how-to with a component of `5e-8` against the analytic product to 1e-7. The step also validates `coordinateScales` once per call instead of once per coordinate, so a Hessian-vector product is O(n) in the dimension rather than O(n^2).
+- The forces section of `--write-con` and `--trace-con` frames holds forces. It held the gradients, with the opposite sign, while the observation archive and readers of CON files take forces.
+- The forces section of `gprd --gp-dimer-trace` frames (corpus and `trace.con`) holds forces. It held the gradients, with the opposite sign, as `gprn --write-con` frames did before.
+- The hierarchical hyperparameter prior of the default `extended` model profile centres the log signal variance on the robust spread of the training energies, 1.4826 times their median absolute deviation, only when its square exceeds the likelihood noise variance, and on the variance of the energies otherwise. When more than half the energies tied, as the two symmetry-equivalent endpoints of a band do at its first fit, the median absolute deviation was their round-off: the prior held the signal variance near 1e-28 eV², the GP predicted forces near zero, and a GP-NEB between symmetry-equivalent endpoints took more oracle calls than it needed.
+- The host copy of the rgpot engine header, the engine loader and the stamp check now match the pinned engine C ABI 1.11, layout revision 1. The loader accepts a plugin when the major and layout revision match and the plugin minor is at most 11, treats a missing stamp as 1.0 layout 1, and calls `rgpot_engine_available` when the plugin exports it. Caps reads stop at the size the plugin writes, so `jet_order` is zero on an older struct; `rgpot_engine_hvp` runs only when `analytic_hvp` is set; `rgpot_engine_taylor_jet` runs only up to `jet_order`; and `rgpot_engine_unload_policy` is honoured only from minor 7.
+- The in-tree build SBOM records `scalar_eigen` with the other project options. The option changes numerical results, so the published build provenance keeps the value that produced the binaries, alongside `simd_baseline`.
+- The install consumer calls `minimage_version`, the symbol minimage exports, instead of `mi_version`. The install smoke test builds `tests/cinstall/minimage_consumer.cpp`.
+- The internal-coordinate retraction counts the gradient recheck of an accepted geometry in its Wilson-row total.
+- The linkcell wrap is d-SEAMS/linkcell `36ae8eb7` (crate 0.4.3), the
+  merge of PR #39 on main. `f345776`, the merge of PR #38, is an ancestor,
+  and a Clang build links one OpenMP runtime instead of two. Clang builds
+  need LLVM's `libomp` and `omp.h` at configure time. The Spack recipe
+  stays at `f345776`.
+- The local HS-SVD posterior covariance no longer runs the certified Schur floor
+  when `--stable-posterior-variance` is on. The stable reduction marks an entry
+  it cannot certify with NaN for its caller to refuse, and the floor had turned
+  that NaN into `+inf` and counted it in the process-wide floor totals before the
+  refusal.
+- The local leave-one-out hyperparameter gradient is the derivative of each
+  neighborhood's predictive density, holding that neighborhood fixed. It no
+  longer differences the scalar objective. A directional block that does not
+  assemble makes the objective non-finite instead of falling back to that
+  difference.
+- The mean-Hessian dispatch takes the random-feature route before any
+  uncertainty-mode arm, the same order the predictive mean uses. A model
+  whose exact solve was replaced by random features no longer contracts the
+  Laplace, SVGD or BMA factors it dropped, which disagreed with the mean by
+  a few percent. The mixture and chart arms run only when the mean does.
+- The measured soft-mode walk that follows a refused saddle certificate in the dimer allows a model error of the force tolerance times the Euclidean length of a step. It used the dual norm of the configured force norm, the sum of the step lengths of every atom, which on a molecule absorbed a model that predicted the wrong sign of the energy change; the walk then accepted and widened steps whose force rose many times. On the Birkholz set the dimer of Grignard takes 656 calls instead of 848 and oxirane 301 instead of 356; every other reaction is unchanged.
+- The measured walk off a soft second negative mode lets its per-atom step bound grow under the trust-region rule: a step on the bound whose energy the model predicted and whose measured gradient it reproduced within the force tolerance doubles the bound, and a refused step halves it back toward the limit. The four-point curvature check before the stencil covers every model mode inside the stencil resolution. Oxirane takes 311 oracle calls at four ranks with two threads in place of 409.
+- The noise floor report (`tryBorderedNoiseReport`,
+  `gpr_model_get_noise_floor_report`) rejects an output scale that cannot
+  convert training units to `gpr_model_get_sigma2` units: one that is not
+  finite and positive, or whose square overflows or falls below the normal
+  binary64 range. It used to fall back to a scale of 1 there and return the
+  training-unit noise, floor and certificate gap as physical values. The C API
+  returns `GPR_ERR_INVALID_ARG` for it. A scale of exactly 1, disabled output
+  normalization, is still reported in the training units, which then coincide
+  with the physical ones.
+- The one-shot `[hssvd]` line now reads `[hssvd] dual-kernel rank=R of nobs=N cond(Psi)=C`. It used to print `rank=R/0`, where the 0 was the Mercer mode count that the dual-kernel basis never has, so a rank-5 basis on 551 observations read as a rank-0 one.
+- The pair-type, species-environment, additive-pair and geodesic-heat kernels
+  report an exact mean curvature. A sum of one of them with a chart pullback is
+  therefore exact and is not probed at a training row where the chart curvature
+  is undefined.
+- The pinned rgpot engine loader refuses a newer ABI minor, or a different
+  major or layout.
+- The posterior-mean Hessian-vector product of a random-feature (RFF) mean,
+  used when RFF replaces the exact GP or carries the Laplace-slice mean, is now
+  exact: cosine-feature curvature through the descriptor Jacobian plus the
+  inverse-distance descriptor curvature. It previously differenced four
+  gradient predictions.
+- The prior-free marginal-likelihood gradient no longer gathers a replicated N x N inverse under ScaLAPACK or SLATE. Those backends take the trace from the distributed factor and never read it, so the gradient values are unchanged and only the per-rank memory goes down.
+- The random-feature replacement fits the residual of every prior mean that is
+  added back at prediction, not only the ZBL one. With the Morse prior or the
+  secant quadratic mean active and ZBL off, the prior used to be counted in both
+  the features and the prediction, and the validation copy used to ignore the
+  Morse and secant priors.
+- The rgpot engine header copied into this tree matches the pinned revision 4a5a7321: ABI 1.11, layout revision 1, including the jet order on the capability struct and the optional cache, Taylor-jet and unload symbols. That revision contains eba7181d, so rgpot:ipi_driver_ase is registered only when the Python that runs the suite can import pytest, numpy and ase.
+- The rgpot fast pair-list build strips Cargo color sequences from Rust’s native linker flags, so forced-color logs do not corrupt the libc link argument.
+- The rgpot wrap pins a revision whose UMA oracle compiles against torch 2.8, the torch of the `scalapack` environment. The revision pinned before called an AOTI runner member that torch 2.8 does not have, so a build with `use_rgpot_uma` failed.
+- The secant consistency probe is an oracle call like any other. GPNEB measures
+  it through the band evaluator, so an oracle that refuses it counts toward the
+  consecutive-failure bound and leaves the probe unbought instead of ending the
+  search with an error, the dimer skips it once its oracle budget is spent, and
+  a probe that was not delivered is not counted as a Hessian-vector product.
+- The secant quadratic GP mean now layers on an active ZBL or Morse prior.
+  The quadratic is fitted to the residual of that prior, and the composite
+  energy, gradient, and Hessian are exact. Combining the two is no longer
+  refused.
+- The stable posterior variance check no longer applies a fixed four-ulp
+  allowance to a Schur complement that follows a rounded triangular solve. A
+  valid but ill-conditioned case (Gram condition number near 9e5, exact Schur
+  complement one ulp of a prior near 5e9) rounds to a negative value past four
+  ulps and was refused with `StableVarianceError`. The allowance is now a
+  forward-error bound built from the Cholesky factor: `gamma_m m nu` for the
+  substitution and `gamma_{m+1} m^2 nu^2` for the factorization, with `nu =
+  ||L||_F ||L^-1||_1` and `||L^-1||_1` estimated by Hager's method, evaluated
+  only when a negative value appears. It applies to the dense, StdPar, Kokkos,
+  cuSOLVER and ScaLAPACK backends and to the posterior, functional, Laplace and
+  conditional-posterior callers that hold the factor. A Schur complement that is
+  negative by more than the bound, or whose factor has no certified digit
+  (a bound of one or more), still raises.
+- The stable range posterior variance of the HS-SVD basis,
+  `StableBasisND::stableRangePosteriorDiagonal`, now reorthogonalizes the
+  projection of the cross covariance onto the retained basis with a second
+  classical Gram-Schmidt pass, as the other stable variance reductions already
+  did. A single `Psi^T k` left an error of the size of the basis's loss of
+  orthogonality in the eigenmode coordinates, which a nearly resolved
+  unresolved tail turned into a relative variance error many orders above
+  rounding. A test now compares it with an 80-digit QR projection on a basis
+  with `1e-4` loss of orthogonality, where one pass misses by 7 to 20 percent.
+- The stencil index certificate can bound oracle noise in its refined weak-mode curvatures. With a noisy oracle the difference of the two refinement stencils is a noise sample, not a truncation estimate, and a soft mode inside the noise could be certified negative, reporting a first-order saddle as higher order. `gprd --oracle-stencil-noise M` adds M times the measured spread to every refined error; 3.6 is three standard deviations. The default of 0 keeps the previous behaviour.
+- The wheel metadata test now resolves its Python build prerequisites outside the
+  checkout, fails clearly when they or Linux patchelf are unavailable, and reads
+  the wheel named by `GPRIDGE_TEST_WHEEL`. CI builds that wheel once into
+  `wheelhouse/` and passes it in; without the variable the test builds a single
+  wheel itself. Coverage and cibuildwheel avoid redundant rebuilds.
+- The workstation batch runners resolve their source checkout from the Slurm
+  submission directory or `GPRIDGE_ROOT`, and write logs in the submission
+  directory. They support Slurm's spooled script location and submission
+  from a checkout subdirectory.
+- Three C API tests held the optimizer to an exact iteration count and one to a minimum number of oracle calls. The count follows the last bits of the linear algebra library; it is now held to within three iterations of the measured one, the report and the model still agree exactly, and the oracle calls are bounded from above only. The documentation coverage check runs in an unpacked release archive, where it lists the documents of the tree.
+- Three tests that bracket a value with an mpmath spectrum fail when `GPRIDGE_REQUIRE_MPMATH` is set and the test interpreter has no mpmath module. `meson test` sets that variable, so an official run does not treat a missing module as a pass. A process started without the variable skips those tests and exits 77, which Meson records as a skip. Configure points `GPR_TEST_PYTHON` and `GPR_MPMATH_PYTHON` at the python3 that has the mpmath module. `test_stable_basis_nd` is not one of them. Two tests that compared a device result with a host result bit for bit now allow a few units in the last place. On an H100 the Kokkos CUDA build failed these in the EasyBuild test step.
+- True-force secant curvature now counts each measurement once and keeps its
+  reference consistent. A dimer midpoint supplied by the caller, a staged or
+  harvested band row and a per-image secant stream no longer add a second pair
+  to the counters. A refused or energy-less pair no longer replaces the
+  reference energy of the quadratic mean, and the quadratic mean now enters the
+  mean Hessian on the prepared and active-posterior paths. A negative seed is
+  the lowest resolved Ritz mode of the Hessian projected onto an orthonormal
+  basis of measured unit-step directions. An unresolved seed keeps the current
+  direction normalised, and the BFGS curvature floor scales
+  with the gradient change and step it judges. Leasing a GP's quadratic prior
+  keeps its use counter.
+- When a kernel prepares its own exact posterior-mean Hessian, a refusal of that operator at a query is now reported as a failure. Before, the Hessian action and the dimer's midpoint Hessian silently replaced it with a finite-difference stencil of the predicted gradient. A preparation that yields no action at the query is the same refusal as an action that returns false, for `prepareMeanHessian` and `calculateMeanHessian`. In an active posterior with one exact term and one generic term, refusal of the exact term refuses the composed mean. A sum or a conditioned kernel is exact only when every child prepares its own Hessian; a child without one still uses the stencil. Kernels without an analytic Hessian contraction still use the stencil.
+- When an internal-coordinate retraction fails, the NEB Cartesian fallback keeps each image's minimum-distance cap and internal-trust scaling. An empty primitive set or a failed Gauss-Newton solve no longer drops those limits and hands the raw band step to the contact floor.
+- When internal-trust scaling cannot evaluate a collinear angle or a non-finite step, the NEB Cartesian fallback still applies that image's minimum-distance cap and does not rethrow.
+- With `--stable-posterior-variance` on a ScaLAPACK or SLATE build, a stable
+  variance that one rank refuses while it sums its Laplace factors no longer
+  leaves the other ranks waiting in the collective. The refusing rank marks the
+  sum invalid, every rank completes the collective, and every rank then raises
+  the same `StableVarianceError`. A two-rank test covers the covariance, the
+  integrated functional and the per-factor moments.
+- With `--stable-posterior-variance`, the covariance form of the HS-SVD
+  training-row latent identity now accumulates the diagonal exactly, as the
+  diagonal form does, and refuses a value that is not finite and nonnegative
+  within roundoff. It used to subtract in binary64 and floor a negative result
+  to 0 through the certificate, which hid a variance that should have been
+  refused.
+- With the UMA oracle and no conda environment, the copy of the IRA library that drops a shared OpenBLAS keeps the run path of the library it copies, as an RPATH; it lost FlexiBLAS from it, and programs that load IRA stopped with `libflexiblas.so.3: cannot open shared object file`. The install smoke test also finds Eigen through an EasyBuild module, and the two Cap'n Proto parameter tests that run under pytest are left out where the interpreter has no pytest.
+- With the dimer's analytic-curvature option on, a mode just installed from
+  the posterior-mean spectrum still reports that mode's Ritz value. After
+  the orientation leaves the mode, `AtomicDimer::calculateCurvature` takes
+  `v^T H_mu v` from
+  `GaussianProcessRegression::calculateExactDirectionalCurvature` when
+  `KernelOperator::meanCurvature()` is `Exact`. A `Pullback` whose chart
+  provides `CoordinateChart::directionalJacobian` is Exact, and so is a
+  `ConditionedKernel` of `GeodesicHeat`. A mean that is not Exact uses the
+  posterior-mean Hessian action and logs that once per search. The exact
+  value contracts the direction once, through the HS-SVD product first for a
+  spectral model, and does not assemble a dense Hessian. A Laplace, SVGD, or
+  BMA mean is a mixture, so its exact curvature is refused and the dimer uses
+  that mixture's Hessian action. The forward difference
+  of the image gradients is no longer that curvature. No C symbol or struct
+  changes, so the C ABI stays 1.19.
+- `--rgsaddle-library` and `RGSADDLE_LIBRARY` store the selection that turns the post-convergence index test on. The linked librgsaddle runs the test, and `RgsaddleClient::load` checks its ABI stamp.
+- `-Drgpot:default_library=static` with `use_openmp=false` no longer puts `libgomp.so.1` in the `DT_NEEDED` of `libgpr_optim`, `gprd` and `gprn`. Without an OpenMP request gpridge now passes `use_openmp=shared` to rgpot, which compiles its cell-walk OpenMP regions only when rgpot itself is a shared library; the decision used to follow the top-level `default_library`, so a shared gpridge over a static rgpot linked the archive's OpenMP references. A `default_library=both` build now also keeps the static archive serial.
+- `GPNEBResult::returned_true_force` is now the oracle force, in the stopping norm, at the geometry the result returns on every exit, and infinity when that geometry has no oracle row. It was set only when a GP-OIE or GP-AIE band converged: a band stopped by its outer budget or by the wall-clock limit reported NaN, as did every Standard, AIE, OIE and GP_LOCAL band. A GP band that does not converge reports the oracle row at the image it returns from its measured anchor band.
+- `GaussianProcessRegression::optimizeMarginalLikelihood` (the prior-free fit) hands back the SCG-stall latch of the MAP fit it interrupts. It used to clear the latch before saving it, so the next MAP fit retried the stalled SCG instead of starting on L-BFGS.
+- `GaussianProcessRegression`, `BackendContext`, `GPNEBConfig`, `Dimer` and `AtomicDimer` have the same size and member offsets whether or not a consumer defines `GPR_LINALG_KOKKOS`, `USE_RGMIN` or `USE_READCON_DB`. A consumer compiled without the library's configuration macros used to disagree with the library about these classes, which crashed the HS-SVD documentation example. `KokkosWorkspace` moves to its own installed header, and its execution-space state is created once even when two threads make the first call together.
+- `Pullback::meanHessianVector` on internal-coordinate charts now uses the
+  exact directional derivative of the chart Jacobian, computed by
+  forward-over-forward AutoDiff of each bond, angle, dihedral and linear-bend
+  primitive, instead of a four-point difference of the Jacobian.
+  `CoordinateChart` gains `directionalJacobian`; a chart that does not
+  provide it makes the Hessian-vector product refuse instead of differencing.
+- `bench/baselines/baker_irc_rg.py` opens the librgsaddle mapped by importing `gpr_optim`, including the copy in a meson build tree and the copy beside `libgpr_optim` in a prefix install. `RGSADDLE_LIBRARY` names an explicit file.
+- `bq_train()` and `bq_train_bounded()` take `noise_var` of length `nrow(x)`, one variance per observation. Any other length is an error and leaves the model unchanged. Each exported C API wrapper now has its own manual page, and `model_set_hssvd_backend()` documents `enabled` as a `GPR_HSSVD_BACKEND_*` value.
+- `gp_neb`, `run_ocineb` and `gp_minimize` no longer change the reference count of the Python oracle while the GIL is released. The search copied a function that held the oracle by value, which is undefined behaviour and aborts a nanobind build without `NDEBUG` with an `incref_check` error.
+- `gpr::potentials::tersoffForces` returns the exact negative gradient of `tersoffEnergy` through forward-mode Eigen AutoDiff on each bond and angle term instead of central differences of the energy. Forces now conserve momentum to rounding, and one force call costs O(N^3) rather than 6N energy evaluations. The `step` argument is removed.
+- `gpr_backend_name()` returns `"cholmod"` for a `-Dlinalg_backend=cholmod` build instead of `"eigen"`, and the CHOLMOD factor now counts toward the phase-timer factor total like the other dense backends. No C ABI symbol is added or changed.
+- `gpr_minimize` and `gp_minimize` report convergence only when the oracle gradient norm at the returned point is below `conv_tol`. A small GP-predicted gradient now only proposes the stop. `x_final`, `E_final` and `G_final` are always an oracle evaluation, the best one measured when the run does not converge. `max_oracle_calls` is checked before every oracle call and is never exceeded.
+- `gpr_model_init` on an already initialised C API model now rebuilds it, so a refit starts from the configured hyperparameters and matches a fresh fit. A failed re-initialisation keeps the previous model. The rgmin scaled conjugate gradient path now reports its step count when a stop request follows a finished run, instead of 0; error statuses still report none.
+- `gpr_search_prefactor`, `gpr_neb_result_prefactor` and their checked variants return `GPR_ERR_INVALID_ARG` for a negative `n_coords`, and the C++ wrapper throws that status before it sizes a buffer. Posterior energy and curvature variances that are negative beyond `kNegativeVarianceTolerance` (`sqrt(eps)`) of the functional's prior scale are refused as unsupported. Before, they were set to zero, so they counted as in support and as a converged prefactor spread. Smaller negatives are round-off and still read as zero.
+- `gprn --max-iterations 0` now exits with status 0 and logs `setup only (max-iterations 0): band built, not relaxed` instead of `Converged: no`, treating zero iterations as a deliberate band-setup request rather than a failed relaxation. A setup-only run spends no oracle calls beyond the band setup: the post-search IRC certificate walk (logged as `Endpoint connectivity: skipped` and `IRC time: 0s`, with no `irc_certificate.txt`), the rgsaddle index test and the `gp_local` retries are all skipped, and the barrier lines are annotated as not evaluated when the saddle image was never evaluated. A negative `--max-iterations` is now rejected with `--max-iterations must be nonnegative` and exit status 1. Nonzero `--max-iterations` runs that do not converge continue to exit with status 2 and log `Converged: no`.
+- `gprn --sidpp true` and `gprn --sidpp-geodesic true` now seed the band on
+  their own. Both were read only when `--idpp true` was also given, so either
+  flag alone left the band at the linear interpolation; the same holds for
+  `sidpp = true` and `sidpp_geodesic = true` in the `[band]` table of a run
+  file. `--idpp true` with no `--sidpp` still selects the sequential variant,
+  and a run with none of the three flags still starts from the linear band.
+- `gprn` and `gprd` now enforce `--max-wall-seconds` inside surrogate, hyperparameter, dimer and IRC work and before oracle calls. Expiry returns the best measured state, reports the distinct `wall-clock limit` stop reason and prints `wall-clock limit reached`.
+- `gprn` no longer starts the IRC certificate after a search that did not
+  converge. The walk begins with a measured Hessian, 6N oracle calls, and ran
+  on the highest image of an unconverged band for as long as the oracle took;
+  it now prints `IRC certificate skipped: the search did not converge` and
+  reports `IRC time: 0s`.
+- `measureVibrationalIndex` dropped the rotations of a periodic cell when its stencil was vibrational. It asked for the free-molecule directions, so a periodic geometry was measured along 3N-6 directions instead of 3N-3. It now passes that periodicity through. The spectrum still leaves those rotations out, as the stencil along every coordinate does.
+- `scripts/con_io.py` reads a gas-phase `.con` frame with a zero box as non-periodic in `read_structure`, `read_atoms`, `read_frame_atoms` and the `readcon-con` ASE hook. readcon reports such a frame periodic along all three axes. The baseline scripts and `GPLocalBand.from_con` get the same handling.
+- `scripts/gp_environment_types.py` again types a gas-phase `.con` molecule as non-periodic. The readcon reader returns its zero box as periodic, which changed the neighbour lists and the types: the Baker Diels-Alder endpoints gave 12 environments instead of 8. Periodicity along a cell vector of zero length is dropped.
+- `scripts/posterior_noise_baker.py` falls back to the `scalapack` pixi environment of its own checkout when `CONDA_PREFIX` is unset, not to a fixed absolute path.
+- `scripts/run_doc_examples.py` now preloads the ASan and UBSan runtimes of a sanitized build tree into the Rust and compiled examples even when `GPR_SANITIZER_PRELOAD` is unset, and refuses to run an example that the loader would start without them.
+- `test_stable_basis_nd` is the only Catch2 test that needs a Python with mpmath, and the default pixi environment provides that module. Configuring with Catch2 but without mpmath still succeeds and says that this test will fail. The test is not skipped.
+- runOCINEB leaves the climbing-image position empty when the band has no saddle image. That missing image used to be read as index -1.
+
+
 ## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-17
 
 ### Added

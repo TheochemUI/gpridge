@@ -1,1 +1,0 @@
-The one-shot `[hssvd]` line now reads `[hssvd] dual-kernel rank=R of nobs=N cond(Psi)=C`. It used to print `rank=R/0`, where the 0 was the Mercer mode count that the dual-kernel basis never has, so a rank-5 basis on 551 observations read as a rank-0 one.

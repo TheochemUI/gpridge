@@ -1,1 +1,0 @@
-`gpr_model_init` on an already initialised C API model now rebuilds it, so a refit starts from the configured hyperparameters and matches a fresh fit. A failed re-initialisation keeps the previous model. The rgmin scaled conjugate gradient path now reports its step count when a stop request follows a finished run, instead of 0; error statuses still report none.

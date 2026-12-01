@@ -1,1 +1,0 @@
-The rgpot subproject is pinned to its develop branch with the UMA device check: an oracle asked to evaluate on a GPU refuses a package that was exported for the CPU, and the other way round, and passes the CUDA device index to the runner. Before, a CPU package ran on the CPU whatever device was requested.

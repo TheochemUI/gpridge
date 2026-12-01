@@ -1,1 +1,0 @@
-Bayesian quadrature training can store an explicit integration box. `gpr_bq_train_bounded_checked` is part of C ABI 1.17, and the C++ model, the RAII wrapper, and the Rust, Python, R, Julia, and Fortran bindings expose the same call. Training without bounds still infers the box from the data extrema.

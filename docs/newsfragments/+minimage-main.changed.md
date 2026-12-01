@@ -1,1 +1,0 @@
-The minimage subproject is pinned to its main branch, which now carries the exact right-angle CON box and the unique-image radius that the engine uses. Its C functions are named with the `minimage_` prefix there, and the engine calls them by those names. The fixes on that branch include evaluating image shifts in their original order.

@@ -1,1 +1,0 @@
-`gpr::potentials::tersoffForces` returns the exact negative gradient of `tersoffEnergy` through forward-mode Eigen AutoDiff on each bond and angle term instead of central differences of the energy. Forces now conserve momentum to rounding, and one force call costs O(N^3) rather than 6N energy evaluations. The `step` argument is removed.

@@ -1,1 +1,0 @@
-`test_engine_library_loads` and `test_engine_answers_a_cold_query_from_the_oracle` in `python/tests/test_wheel.py` no longer skip when `GPR_ENGINE_LIBRARY` is unset in an uninstalled tree; the engine library must load.

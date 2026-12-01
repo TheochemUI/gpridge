@@ -1,1 +1,0 @@
-The Gaussian NLML directional-curvature and exact-Hessian oracles (`evaluateDirectionalCurvature`, `assembleHessianInDirections`, and `assembleExactHessianLocalDense`) now return `false` when `hyperparameterEnergyIsGaussian()` is `false`, so Student-t models do not silently receive a Gaussian Hessian under SCG, Laplace/INLA, or Hessian-based optimizers.

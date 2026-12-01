@@ -1,1 +1,0 @@
-`AtomicDimer.get_final_force_at_mid_point()` returned the gradient, not a force. Use `get_final_gradient_at_mid_point()`; the old name returns the same values and emits a `DeprecationWarning`. In C++, `AtomicDimer::getFinalForceAtMidPoint()` is `[[deprecated]]` in favour of `getFinalGradientAtMidPoint()`.

@@ -1,1 +1,0 @@
-`scripts/con_io.py` reads a gas-phase `.con` frame with a zero box as non-periodic in `read_structure`, `read_atoms`, `read_frame_atoms` and the `readcon-con` ASE hook. readcon reports such a frame periodic along all three axes. The baseline scripts and `GPLocalBand.from_con` get the same handling.

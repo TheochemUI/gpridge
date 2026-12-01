@@ -1,1 +1,0 @@
-An exact posterior-mean Hessian refusal belongs to the call that raised it. A second direction, a reentered action, and a second model each keep their own answer, and a generic miss still falls through to the stencil.

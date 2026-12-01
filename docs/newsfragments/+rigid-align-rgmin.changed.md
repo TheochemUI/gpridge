@@ -1,1 +1,0 @@
-Rigid endpoint alignment and the aligned RMSD (`aux::kabschAlignProductToReactant`, `aux::calculate_aligned_rmsd` and the endpoint connectivity report's labelled RMSD) are computed by rgmin's `rgmin_rigid_align` instead of three in-tree Kabsch copies. `aux::rigidAlignedRmsd` returns that RMSD directly. Results agree with the previous SVD to rounding.

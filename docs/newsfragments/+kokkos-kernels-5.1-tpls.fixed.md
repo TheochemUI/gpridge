@@ -1,1 +1,0 @@
-A Kokkos build accepts Kokkos Kernels 5.1 with cuBLAS or rocBLAS enabled. That release does not export the `KokkosKernels_TPLS` CMake variable the build read, so configuration stopped with `requires KokkosKernels_ENABLE_TPL_CUBLAS=ON`; the build now also reads the installed configuration header.

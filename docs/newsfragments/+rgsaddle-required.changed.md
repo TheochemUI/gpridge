@@ -1,1 +1,0 @@
-rgsaddle is a required dependency. The build cargo-builds the pinned wrap and links `librgsaddle.so`; configure fails when that library cannot be built. Path seeds go through the linked library, and the local IDPP routines are gone. `--rgsaddle-library` and `RGSADDLE_LIBRARY` select the index test. The band engine, the min-mode dimer and the kappa dimer stay opt-in.

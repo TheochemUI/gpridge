@@ -1,1 +1,0 @@
-Kokkos device posteriors and the Krylov gradient path now apply `hyperparameterDataTermScale()` for Student-t models, and `StudentTProcessRegression` reads the log determinant and whitened quadratic form from the resident device posterior when host `L` and `b` are cleared.

@@ -1,1 +1,0 @@
-The Fortran tutorial program that reads the hyperparameters now deallocates its arrays. gfortran does not free the allocatable arrays of a main program at exit, so the program leaked 360 bytes in 3 allocations, which LeakSanitizer reports.

@@ -1,1 +1,0 @@
-The C++ GP-NEB howto names `<gpr_optim/GPNEB.h>` for an installed prefix. The Muller-Brown helper in that example stays in the library sources, and the installed C API evaluates the surface with `gpr_potential_muller_brown`.

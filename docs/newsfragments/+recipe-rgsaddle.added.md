@@ -1,1 +1,0 @@
-The EasyBuild recipe installs the saddle library of rgsaddle, `lib/librgsaddle.so`, built from the revision the wrap pins with its C API, and names it in the module as `RGSADDLE_LIBRARY`; the kappa dimer and the converged-saddle check of an installed module load it. A recipe with the UMA oracle also checks that the engine is installed.

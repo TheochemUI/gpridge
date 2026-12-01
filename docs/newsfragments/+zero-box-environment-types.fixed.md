@@ -1,1 +1,0 @@
-`scripts/gp_environment_types.py` again types a gas-phase `.con` molecule as non-periodic. The readcon reader returns its zero box as periodic, which changed the neighbour lists and the types: the Baker Diels-Alder endpoints gave 12 environments instead of 8. Periodicity along a cell vector of zero length is dropped.

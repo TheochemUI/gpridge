@@ -1,1 +1,0 @@
-The `fake_engine` test fixture calls `dlsym` but was not linked against `libdl`, so the engine tests that load it failed to resolve the symbol on platforms where `libdl` is separate from libc (glibc older than 2.34). It now depends on `dl`.

@@ -1,5 +1,0 @@
-RFF feature selection, the layered-RFF rebuild on a noise update and the SCG stall-latch scope now treat the ZBL, Morse and secant quadratic prior means alike. Selection no longer refuses the Morse prior, a noise update rebuilds layered features under any prior mean, and a change of the Morse or secant mean ends the stall latch.
-
-The GP minimizer's finite-difference consistency probe now reports its real trust distance to the oracle policy, and it moves the current point to a lower measured probe. A probe whose gradient meets `conv_tol` ends the run converged. The secant Newton seed is clipped to the trust radius and the maximum move. A secant that is not positive definite is refused with a status: the run keeps the surrogate step and reports the refusal in `secant_curvature_seed_refusals` and `last_secant_seed_status` instead of throwing.
-
-An OCI-NEB climbing-image burst keeps the mode seeded from the image's own secant; the dimer's band-wide replay no longer overwrites it. GP-NEB clears the secant climb direction whenever the climbing image's secant cannot resolve a mode, so the climb follows the live tangent.

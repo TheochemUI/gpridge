@@ -1,1 +1,0 @@
-The prior-free marginal-likelihood gradient no longer gathers a replicated N x N inverse under ScaLAPACK or SLATE. Those backends take the trace from the distributed factor and never read it, so the gradient values are unchanged and only the per-rank memory goes down.

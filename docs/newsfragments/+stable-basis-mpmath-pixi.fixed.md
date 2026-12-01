@@ -1,1 +1,0 @@
-`test_stable_basis_nd` is the only Catch2 test that needs a Python with mpmath, and the default pixi environment provides that module. Configuring with Catch2 but without mpmath still succeeds and says that this test will fail. The test is not skipped.

@@ -1,1 +1,0 @@
-The rgpot engine header copied into this tree matches the pinned revision 4a5a7321: ABI 1.11, layout revision 1, including the jet order on the capability struct and the optional cache, Taylor-jet and unload symbols. That revision contains eba7181d, so rgpot:ipi_driver_ase is registered only when the Python that runs the suite can import pytest, numpy and ase.

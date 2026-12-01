@@ -1,1 +1,0 @@
-A force-stop index certificate that stepped the climbing image along a negative mode reported the force of the geometry it left; a band now resumes from the stepped image when its measured force is above the tolerance, and the certificate calls of earlier passes stay in the result.

@@ -1,1 +1,0 @@
-The engine ABI stamp check reads the major, minor and layout revision from the pinned rgpot header and requires this tree's copy of that header, and every engine plugin, to match it exactly. The ASE/eOn example and the ABI table state that stamp, 1.11 with layout revision 1.

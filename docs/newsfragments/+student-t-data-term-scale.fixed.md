@@ -1,1 +1,0 @@
-The Student-t hyperparameter gradient now records its data-term scale with the posterior weights, so an update, append, retain, refit, or geometry evaluation cannot reuse an earlier training vector's quadratic form.

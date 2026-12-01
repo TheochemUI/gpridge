@@ -1,1 +1,0 @@
-Lambdas in `gpr/auxiliary/Gradient.cpp`, `gpr/auxiliary/ElementPairContactFloor.h` and two tests no longer capture a structured binding. Clang 18 rejects that capture when it compiles with `-fopenmp`, which a build enables as soon as libomp is installed, so the library did not build with Clang and libomp.

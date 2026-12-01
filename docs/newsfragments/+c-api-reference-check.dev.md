@@ -1,1 +1,0 @@
-`scripts/check_c_api_reference.py` now also fails when a C function has no filled row in the function reference or no documentation comment in the header, and runs as the meson tests `docs_c_api_reference` and `docs_c_api_reference_self_test`.

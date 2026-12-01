@@ -1,1 +1,0 @@
-A recipe whose UMA oracle takes torch from a PyTorch module now records torch's library directory as a run path of every program it links. The compiled model of an oracle package needs `libtorch.so`, which the engine does not keep as a dependency, and the drivers stopped with `libtorch.so: cannot open shared object file` at the first evaluation.

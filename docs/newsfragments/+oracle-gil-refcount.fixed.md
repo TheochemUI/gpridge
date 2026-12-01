@@ -1,1 +1,0 @@
-`gp_neb`, `run_ocineb` and `gp_minimize` no longer change the reference count of the Python oracle while the GIL is released. The search copied a function that held the oracle by value, which is undefined behaviour and aborts a nanobind build without `NDEBUG` with an `incref_check` error.

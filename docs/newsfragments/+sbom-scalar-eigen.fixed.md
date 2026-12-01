@@ -1,1 +1,0 @@
-The in-tree build SBOM records `scalar_eigen` with the other project options. The option changes numerical results, so the published build provenance keeps the value that produced the binaries, alongside `simd_baseline`.

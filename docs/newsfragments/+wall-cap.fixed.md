@@ -1,1 +1,0 @@
-`gprn` and `gprd` now enforce `--max-wall-seconds` inside surrogate, hyperparameter, dimer and IRC work and before oracle calls. Expiry returns the best measured state, reports the distinct `wall-clock limit` stop reason and prints `wall-clock limit reached`.

@@ -1,1 +1,0 @@
-A binary configuration is read as `gprd_params.capnp` dimer input only when its root has the size of a `gprd_params.capnp` revision: 6 data words and 10 pointers, 6 and 14, 7 and 14, or 7 and 15. A root between those sizes, such as 7 data words and 10 pointers, came from no writer and is now refused, with its size in the message. Before, such a root was decoded as dimer input.

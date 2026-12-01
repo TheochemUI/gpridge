@@ -1,1 +1,0 @@
-The rgpot pin is develop at 4a5a7321, with rgconf's potential schema and ORCACPot. rgpot's own `use_openmp` switch replaces the consumer OpenMP patches, and the deterministic AOTI export is upstream; `use_openmp` is now passed as true or false.

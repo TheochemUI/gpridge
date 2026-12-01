@@ -1,1 +1,0 @@
-`codemeta.json` records the GPRidge paper (arXiv:2611.20591, doi:10.48550/arXiv.2611.20591) as its `referencePublication`, taken from the `preferred-citation` of `CITATION.cff` by `scripts/gen_codemeta.py`.

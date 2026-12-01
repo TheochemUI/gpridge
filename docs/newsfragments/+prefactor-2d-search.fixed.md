@@ -1,1 +1,0 @@
-A classic `gpr_neb_search` on coordinates that are not a whole number of atoms, such as a two-dimensional surface, no longer fails when `gpr_request_prefactor` has opted in. The search runs without halves, the result holds none and `gpr_neb_result_prefactor` returns `GPR_ERR_UNSUPPORTED`, as the Python `gp_neb` does.

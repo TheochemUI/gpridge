@@ -1,1 +1,0 @@
-Canonical posterior factors, weights, predictions, optimizer contractions, and fixed-tile kernels now produce the same bits across x86-64-v2, x86-64-v3, and native SIMD baselines while preserving the scalar GEBP arithmetic and parallel rank and thread paths.

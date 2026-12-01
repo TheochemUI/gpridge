@@ -1,1 +1,0 @@
-The Python distribution is now named `gpridge` (`pip install gpridge`, https://pypi.org/p/gpridge). The import package is still `gpr_optim`, and `importlib.metadata.version("gpridge")` gives the installed version.

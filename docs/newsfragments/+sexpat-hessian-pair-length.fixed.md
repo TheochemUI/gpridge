@@ -1,1 +1,0 @@
-The Sexpat posterior-mean Hessian and its Hessian-vector product scale each pair by the atomistic pair length, the same length the energy and gradient kernel use. A fitted chart length no longer replaces that scale.

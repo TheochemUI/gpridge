@@ -1,1 +1,0 @@
-C ABI 1.24 adds `gpr_model_predict_hessian_checked` and the Fortran `GPModel%predict_hessian` binding, and `libgpr_engine` exposes checked Hessian, Hessian-action and prediction-support entry points alongside the saddle-quadratic residual prior, phase/learn hints and operation counters.

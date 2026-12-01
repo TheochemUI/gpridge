@@ -1,1 +1,0 @@
-A stalled SCG step is remembered for one objective, including output normalization, the ZBL prior mean, and which length-scale ties are released, so a later fit on a different objective retries SCG. The reported iteration count includes the SCG steps that preceded an L-BFGS fallback.

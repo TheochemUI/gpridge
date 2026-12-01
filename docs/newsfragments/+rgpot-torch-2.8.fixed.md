@@ -1,1 +1,0 @@
-The rgpot wrap pins a revision whose UMA oracle compiles against torch 2.8, the torch of the `scalapack` environment. The revision pinned before called an AOTI runner member that torch 2.8 does not have, so a build with `use_rgpot_uma` failed.

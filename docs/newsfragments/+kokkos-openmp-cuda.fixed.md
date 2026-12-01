@@ -1,1 +1,0 @@
-A CUDA build against a Kokkos installation that also enables OpenMP compiles its device translation units with OpenMP and links the runtime. Kokkos refused them with `You enabled Kokkos OpenMP support without enabling OpenMP in the compiler`.

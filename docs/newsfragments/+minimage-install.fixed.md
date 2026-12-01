@@ -1,1 +1,0 @@
-An installed prefix now carries minimage's headers, library and pkg-config file, because the public C++ headers include `<minimage.h>`. `gpr_optim.pc` names that library when the wrap is used, and requires the system package when minimage comes from pkg-config.

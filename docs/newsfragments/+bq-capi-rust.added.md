@@ -1,1 +1,0 @@
-C ABI 1.17 adds heteroscedastic scalar Bayesian quadrature, cumulative integral covariance and seeded joint samples, candidate variance reduction, and leave-one-out z-scores. The in-tree Rust system crate adds an owned safe wrapper with one-dimensional convenience methods.

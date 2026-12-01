@@ -1,1 +1,0 @@
-C ABI 1.13 adds prior-free marginal-likelihood fitting with a selected-parameter report, held-out true-force and closed-form leave-one-out residual calibration through one shared report, and fixed-hyperparameter Cholesky block appends. Buffer-taking calls are extent-checked; no existing declaration or struct layout changes.

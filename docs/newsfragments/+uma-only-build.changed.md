@@ -1,1 +1,0 @@
-The UMA oracle is built through the `with_uma` option of rgpot, against torch alone: the metatensor and metatomic packages are needed only for `use_rgpot_metatomic`. Torch may be a libtorch tree named by `RGPOT_TORCH_ROOT`, and the static OpenBLAS that the build links next to torch is also looked for under `$EBROOTOPENBLAS`, so an EasyBuild toolchain can build the oracle.

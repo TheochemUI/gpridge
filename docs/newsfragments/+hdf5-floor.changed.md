@@ -1,1 +1,0 @@
-The `hdf5` dependency in `meson.build` now requires HDF5 1.12 or newer, the first release with `H5Fis_accessible`, which `managers/io/H5Dump.cpp` calls. An older HDF5 found through pkg-config now stops configure with a version message instead of failing later in the compile.

@@ -1,1 +1,0 @@
-Precompute 3x3 Cartesian pair-Hessian blocks in `PreparedHssvdHessianVector` (`InverseDistanceDescriptor::computeWeightedHessianPairs`) so repeated HS-SVD posterior mean Hessian-vector and Hessian-block contractions avoid per-direction dense descriptor Hessian allocations, and add prepared analytic mean Hessian operators for `AdditivePairKernel`, `Pullback`, and `Matern52`.

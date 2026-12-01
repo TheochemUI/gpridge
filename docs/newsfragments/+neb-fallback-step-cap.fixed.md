@@ -1,1 +1,0 @@
-When an internal-coordinate retraction fails, the NEB Cartesian fallback keeps each image's minimum-distance cap and internal-trust scaling. An empty primitive set or a failed Gauss-Newton solve no longer drops those limits and hands the raw band step to the contact floor.

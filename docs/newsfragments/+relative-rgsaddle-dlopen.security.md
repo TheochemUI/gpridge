@@ -1,1 +1,0 @@
-Bofill no longer dlopens `librgsaddle`. The library is linked, so a working-directory-relative candidate is never opened, including when the process was started as `bin/gprd` or when `dladdr` reports a relative image name.

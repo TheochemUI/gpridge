@@ -1,1 +1,0 @@
-`bq_train()` and `bq_train_bounded()` take `noise_var` of length `nrow(x)`, one variance per observation. Any other length is an error and leaves the model unchanged. Each exported C API wrapper now has its own manual page, and `model_set_hssvd_backend()` documents `enabled` as a `GPR_HSSVD_BACKEND_*` value.

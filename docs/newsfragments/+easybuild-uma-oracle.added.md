@@ -1,1 +1,0 @@
-The EasyBuild recipe generator takes `--uma VARIANT` and adds the UMA oracle to a recipe: the engine plugin built against a prebuilt libtorch (`cpu` or a CUDA tag) and Cap'n Proto. `easybuild/uma_dependencies.py` writes the easyconfigs of those two dependencies for the foss/2026.1 generation, whose Python has no torch wheel.

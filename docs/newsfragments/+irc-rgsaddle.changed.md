@@ -1,1 +1,0 @@
-The IRC driver steps with rgsaddle (`rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`, `rgsaddle_irc_set_lengths`) and throws if that runtime is not available. Morokuma keeps a fixed length. MorokumaExtended adapts that length in the library. An older librgsaddle without `rgsaddle_irc_set_lengths` throws and does not fall back to a local stepper.

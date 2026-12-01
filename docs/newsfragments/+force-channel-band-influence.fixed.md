@@ -1,1 +1,0 @@
-Band influence, the score adaptive and budget pruning use, is the worst posterior shift over the energy and every Cartesian force at the band. A row that leaves the energy profile untouched and still moves a force stays in the training set.

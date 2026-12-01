@@ -1,1 +1,0 @@
-A hyperparameter gradient asked for without a covariance factor, an inverse or a trace estimator now throws `std::logic_error` instead of contracting an empty inverse. Under the CHOLMOD backend, which never forms the inverse, that read out of bounds and crashed or returned a wrong trace.

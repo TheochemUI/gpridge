@@ -1,1 +1,0 @@
-Mixed `Sum` and `ConditionedKernel` composites propagate an exact child's posterior-mean Hessian refusal instead of falling back to a finite-difference stencil, and dispatched HS-SVD MAP Hessian-vector products build the exact `Sexpat` Hessian action only when consumed.

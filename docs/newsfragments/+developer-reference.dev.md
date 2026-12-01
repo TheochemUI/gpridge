@@ -1,1 +1,0 @@
-The developer guide documents build and test commands, the repository layout, C API and ABI rules, and the language bindings. `scripts/gen_llms_txt.py --validate` now fails when a prose page linked from `llms.txt` is absent from `llms-full.txt`.

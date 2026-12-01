@@ -1,1 +1,0 @@
-A static rgpot (`-Drgpot:default_library=static`) links beside rgmin again: the pair-list object keeps its Rust standard library and compiler builtins local, so `libgpr_optim` no longer fails with multiple definitions of `std_detect::detect::cache::CACHE` and the rest of the Rust runtime. Only the four `rgpot_fast_*` entry points stay global.

@@ -1,1 +1,0 @@
-The device gradient contraction reduces the length derivatives of at most 30 pair types per pass, so an environment model with hundreds of pair types no longer exceeds the scratch memory of a CUDA reduction.

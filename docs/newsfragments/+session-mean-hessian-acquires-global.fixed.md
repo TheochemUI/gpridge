@@ -1,1 +1,0 @@
-The GP mean potential's Hessian-vector product acquires the session's global model before it prepares the action. A parked or stale global factor is rebuilt first, as the energy and the gradient already are, so the action is the current posterior rather than the factor left in place.

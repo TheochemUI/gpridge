@@ -1,1 +1,0 @@
-Document every public name in the Python `_core` stub, every exported Julia name, and every exported R function. Wheels are built for CPython 3.11, 3.12 and 3.13, so the Python 3.14 classifier is no longer advertised.

@@ -1,1 +1,0 @@
-`test_install_consumer` builds with a compiler launcher such as `CC='ccache gcc'`: `tests/cinstall/smoke.sh` passes the launcher to CMake as `CMAKE_C_COMPILER_LAUNCHER` and the compiler as `CMAKE_C_COMPILER`, and looks for the C++ compiler's Eigen under the compiler's prefix instead of the launcher's.

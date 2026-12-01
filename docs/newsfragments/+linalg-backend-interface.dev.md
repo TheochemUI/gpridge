@@ -1,1 +1,0 @@
-`gpr/linalg/BackendInterface.h` names the memory and execution spaces, the arithmetic class and thread budget of a linear algebra backend and the distributed kernel provider seam, and `Backend.h` checks that the selected backend provides the whole local operation set. `docs/design/linalg-backend.md` records the inventory of dense linear algebra and the residency plan.

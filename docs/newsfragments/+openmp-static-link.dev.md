@@ -1,1 +1,0 @@
-A static build with OpenMP off no longer inherits `-fopenmp` from rgpot's cell walk or from linkcell's libgomp link. Shared builds keep rgpot's internal OpenMP and still export a consumer dependency without that edge.

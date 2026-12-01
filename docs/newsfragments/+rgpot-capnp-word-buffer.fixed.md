@@ -1,1 +1,0 @@
-Builds with rgpot RPC support compile with Clang and Cap’n Proto. The factory keeps serialized configuration in the word-aligned array returned by Cap’n Proto and passes its byte view to the potential engines.
