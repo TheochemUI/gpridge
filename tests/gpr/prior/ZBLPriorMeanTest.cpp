@@ -143,6 +143,34 @@ TEST(ZBLPriorMean, TargetSubtractAndPredictionRestoreRoundTrips)
     EXPECT_TRUE(residual.G.isApprox(raw.G, raw.G.norm() * 1.0e-12));
 }
 
+// calculatePotential writes every geometry energy into one row, then adds
+// the prior. A column check drops that prior for more than one geometry
+// while a single geometry, where the two shapes coincide, still receives it.
+TEST(ZBLPriorMean, RestoresPriorOnABatchEnergyRow)
+{
+    const gpr::priors::ZBLPriorMean prior(make_h2_config());
+    gpr::Observation batch;
+    batch.R.resize(2, 6);
+    batch.R.row(0) = h2_positions(0.30);
+    batch.R.row(1) = h2_positions(0.40);
+    batch.E = gpr::FieldMatrixd::Zero(1, 2);
+    batch.G = gpr::FieldMatrixd::Zero(2, 6);
+
+    prior.addToObservation(batch);
+
+    const auto first = prior.evaluate(batch.R.row(0));
+    const auto second = prior.evaluate(batch.R.row(1));
+    ASSERT_GT(std::abs(first.energy), 0.0);
+    ASSERT_GT(std::abs(second.energy), 0.0);
+    EXPECT_NEAR(batch.E(0, 0), first.energy, std::abs(first.energy) * 1.0e-12);
+    EXPECT_NEAR(batch.E(0, 1), second.energy,
+                std::abs(second.energy) * 1.0e-12);
+    EXPECT_TRUE(batch.G.row(0).isApprox(first.gradient,
+                                        first.gradient.norm() * 1.0e-12));
+    EXPECT_TRUE(batch.G.row(1).isApprox(second.gradient,
+                                        second.gradient.norm() * 1.0e-12));
+}
+
 TEST(ZBLPriorMean, UnknownAtomicNumbersDoNotContribute)
 {
     const gpr::priors::ZBLPriorMean prior(make_unknown_dimer_config());
