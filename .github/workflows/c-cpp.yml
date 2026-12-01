@@ -250,7 +250,7 @@ jobs:
         run: pixi run -e python build
 
       - name: Test Python bindings and collect coverage
-        run: pixi run -e python test-coverage
+        run: pixi run -e python --skip-deps test-coverage
 
       - name: Upload Python coverage
         id: upload
