@@ -152,7 +152,10 @@ def main():
                 dv = 1.0 / np.linalg.norm(mic(y[i] - y[frozen_index], box), axis=1)
                 diff = du - dv
                 image_ties = np.isclose(
-                    np.abs(rx), side_length / 2, rtol=0, atol=4 * np.spacing(side_length)
+                    np.abs(rx),
+                    side_length / 2,
+                    rtol=0,
+                    atol=4 * np.spacing(side_length),
                 ).any(axis=1)
                 if np.any(image_ties & (diff != 0)):
                     gradient_defined = False
