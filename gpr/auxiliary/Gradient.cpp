@@ -727,7 +727,8 @@ void Gradient::calculateDerivativesDiffDim(
         for (Eigen::Index dim_counter_2 = 0; dim_counter_2 < dims2.size();
              ++dim_counter_2) {
             // A later coordinate pair must not keep an earlier pair.
-            // The D12 sign flip below then applies only to this pair.
+            // D12 holds only this pair. The pair type field is the running
+            // sum, so the two negations below flip only this pair.
             D1.setZero();
             D2.setZero();
             D12.setZero();
@@ -806,6 +807,19 @@ void Gradient::calculateDerivativesDiffDim(
                         D1, D2, D12, derivatives_pt);
                 }
 
+                // The pair-type field sums every coordinate pair. Negate it
+                // before this pair is added and again afterwards, so only
+                // this pair changes sign. One negation would also reverse
+                // every earlier pair.
+                if (calc_options & OptionsForGradCalculation::D12_pt) {
+                    for (size_t n = 0; n < derivatives_pt.D12.size(); ++n) {
+                        for (Eigen::Index m = 0;
+                             m < derivatives_pt.D12[n].size(); ++m) {
+                            *(derivatives_pt.D12[n].data() + m) *= -1.;
+                        }
+                    }
+                }
+
                 calculateGradientBetweenMovingAtoms(
                     x1, x2, conf_info, lengthScale, xyz_1, xyz_2, {i_1, i_2},
                     calc_options & (OptionsForGradCalculation::D12 |
@@ -813,10 +827,9 @@ void Gradient::calculateDerivativesDiffDim(
                     {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
                     deriv2_scratch);
 
-                // We need to multiply D12 and D12_pt by -1, because
-                // calculateGradientBetweenMovingAndFrozenAtoms function
-                // evaluates gradient of x2 with opposite sign (according to the
-                // Matlab code)
+                // The cross derivative of two different atoms comes back
+                // with the opposite sign from the Matlab convention. D12
+                // holds only this pair, so one negation corrects it.
                 for (Eigen::Index n = 0; n < D12.size(); ++n) {
                     *(D12.data() + n) *= -1;
                 }
