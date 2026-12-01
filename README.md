@@ -97,6 +97,9 @@ and a
     [API and bindings](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/bindings/index.org) ·
     [Native packages](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/native_packages.org) ·
     [Python usage](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/python_usage.org)
+-   **Ecosystem**.
+    [SciMap](https://scimap.rgoswami.me/) maps the software used with GPRidge.
+    The [integration guide](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/scimap.org) follows a band from calculation to visualization.
 -   **Developers**.
     [Development quick reference](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/maintainer/development.md)
 
