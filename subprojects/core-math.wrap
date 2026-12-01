@@ -1,5 +1,6 @@
 [wrap-git]
-url = https://gitlab.inria.fr/core-math/core-math.git
+# This mirror serves the pinned commit from https://gitlab.inria.fr/core-math/core-math.
+url = https://github.com/nak5124/core-math.git
 revision = 660067dfd3e751c8f07acc31c899ff410aa7206e
 depth = 1
 patch_directory = core-math
