@@ -215,6 +215,7 @@ gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 gfortran_linux-64 = ">=14"
 rust = ">=1.88"
+libclang = ">=20,<22"
 tbb-devel = ">=2023.1.0,<2024"
 numpy = ">=2.4.2,<3"
 pip = ">=26.0.1,<27"
@@ -231,6 +232,9 @@ pyyaml = ">=6,<7"
 h5py = ">=3.15.1,<4"
 click = ">=8.1,<9"
 scikit-learn = ">=1.9.1,<2"
+
+[feature.python.activation]
+scripts = ["scripts/activate_bindgen.sh"]
 
 [feature.python.pypi-dependencies]
 jsonschema = ">=4,<5"
