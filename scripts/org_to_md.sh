@@ -41,7 +41,24 @@ fi
 # Emacs command to export Org file to Markdown
 emacs --batch "$EXPORT_FILE" \
     --eval "(require 'ox-md nil t)" \
-    --eval "(org-md-export-to-markdown)" \
+    --eval '(defun gpridge-md-src-block (block contents info)
+      (if (org-export-read-attribute :attr_md block :fenced)
+          (let ((code (org-remove-indentation (org-export-format-code-default block info)))
+                (language (org-element-property :language block))
+                (parameters (org-element-property :parameters block))
+                (fence "```"))
+            (while (string-match-p (regexp-quote fence) code)
+              (setq fence (concat fence "`")))
+            (format "%s%s%s\n%s\n%s" fence language
+                    (if parameters (concat " " parameters) "")
+                    (string-trim-right code "\n+") fence))
+        (org-md-example-block block contents info)))' \
+    --eval '(defun gpridge-md-final-output (output _backend _info)
+      (concat (string-trim-right output) "\n"))' \
+    --eval "(org-export-define-derived-backend 'gpridge-md 'md
+               :translate-alist '((src-block . gpridge-md-src-block))
+               :filters-alist '((:filter-final-output . gpridge-md-final-output)))" \
+    --eval "(org-export-to-file 'gpridge-md (org-export-output-file-name \".md\" nil))" \
     --kill
 
 # Cleanup: remove temporary Org file if it was created
