@@ -186,9 +186,13 @@ as =example_capi_neb_muller_brown=.
 #+begin_src bash :exports none :expect "converged 1 after [0-9]+ oracle calls, barrier 10[0-9]\\."
 cc="${CC:-cc}"
 source="$GPRIDGE_ROOT/examples/capi_neb_muller_brown.c"
-if [ -n "${GPRIDGE_BUILD_DIR:-}" ]; then
+libdir="${GPRIDGE_BUILD_DIR:-}"
+if [ -z "$libdir" ] && [ -n "${GPR_ENGINE_LIBRARY:-}" ]; then
+    libdir=$(dirname "$GPR_ENGINE_LIBRARY")
+fi
+if [ -n "$libdir" ]; then
     "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
-        "$source" -L"$GPRIDGE_BUILD_DIR" -lgpridge -lm -o muller-brown
+        "$source" -L"$libdir" -Wl,-rpath,"$libdir" -lgpridge -lm -o muller-brown
 else
     "$cc" -std=c11 "$source" $(pkg-config --define-prefix --cflags --libs gpridge) \
         -lm -o muller-brown
