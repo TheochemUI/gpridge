@@ -12,6 +12,10 @@ The Python program declares its dependencies for =uv run --script=.
 The C and C++ examples check the library's ABI with =GPR_ABI_CHECK()= and =GPR_SUCCESS=.
 The Fortran module exposes the same check as =gpr_check_abi=.
 
+#+begin_export rst
+The reference surface comes from :cite:t:`muller1979paths`. :cite:t:`goswami2026gpridge` describes the band searches used in the binding examples.
+#+end_export
+
 * Band on the Muller–Brown surface
 
 A standard nudged elastic band (NEB) finds the path between two minima of the two-dimensional Muller–Brown potential.

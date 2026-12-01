@@ -8,6 +8,10 @@ This tutorial runs =GPDimer= on a two-atom potential defined in the script, then
 It then checks the saddle against a GP-NEB band between the same two minima and records every evaluation of the true potential in a log and a trajectory file.
 Nothing here needs an input file, a model download or a GPU.
 
+#+begin_export rst
+The molecular GP dimer algorithm and its benchmarks are described by :cite:t:`goswami2025efficient`.
+#+end_export
+
 * What you need
 
 - The Python bindings of =gpridge= and ASE 3.23 or newer.

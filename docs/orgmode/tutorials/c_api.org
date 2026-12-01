@@ -6,6 +6,10 @@ It creates a Gaussian-process (GP) model, trains it on a handful of energies and
 It ends by compiling and running the three example programs in =examples/=.
 Every program on this page is compiled and run by the documentation test.
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` describes the Gaussian-process saddle and path algorithms exposed by the C API.
+#+end_export
+
 * What you need
 
 - A build tree of GPRidge (=meson setup builddir= and =meson compile -C builddir=) or an installed prefix.
