@@ -13,7 +13,12 @@ authors:
     given-names: Satish
     affiliation: "SURF B.V., Amsterdam"
 title: "GPRidge: shared-observation Gaussian-process searches from reaction paths to first-order saddles"
+# [[[cog
+# from project_version import project_version
+# cog.outl(f"version: {project_version()}")
+# ]]]
 version: 1.0.0
+# [[[end]]]
 license: MIT
 date-released: 2026-11-30
 abstract: |

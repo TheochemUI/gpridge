@@ -4,8 +4,8 @@
 *Status:* implemented. The version has one source, the =version= line of the
 =project()= call in =meson.build=. Files that can hold a [[https://cog.readthedocs.io/en/latest/][Cog]] block
 get their copy generated from that line. The version fields of the native
-package manifests are written by the same script. =CITATION.cff= is edited by
-hand and checked.
+package manifests are written by the same script. Cog also writes the
+=CITATION.cff= version.
 
 * Bump the version
 
@@ -18,10 +18,9 @@ pixi run --locked -e docs python scripts/check_version_sot.py --write
 The script runs Cog over every tracked file that has a Cog block. Each block
 calls =scripts/project_version.py=, which parses the =meson.build= line, and
 Cog replaces the block's output with the new version. With =--write= the
-script also rewrites the version field of each native package manifest listed
-below. It does not write =CITATION.cff=: set its =version= and
-=date-released= fields by hand. The script fails until the =version= field
-matches the =meson.build= line.
+script also rewrites the native package version fields and regenerates
+=codemeta.json= from =CITATION.cff=. Set =date-released= in =CITATION.cff=
+before running this command for a release.
 
 * Copies of the version
 
@@ -29,8 +28,8 @@ matches the =meson.build= line.
 |-------------------------------------+---------------------------------+---------------------|
 | =meson.build=                       | =version= in =project()=        | hand                |
 | =pyproject.toml=                    | dynamic field, no static copy   | meson-python        |
-| =CITATION.cff=                      | =version=                       | hand, checked       |
-| =codemeta.json=                     | =version=                       | =gen_codemeta.py --write=, checked |
+| =CITATION.cff=                      | =version=                       | Cog                 |
+| =codemeta.json=                     | =version=                       | =--write= via =gen_codemeta.py= |
 | =pixi.toml=                         | =version= in =[workspace]=      | Cog                 |
 | =towncrier.toml=                    | =version= in =[tool.towncrier]= | Cog                 |
 | =docs/source/Doxyfile_gproptim.cfg= | =PROJECT_NUMBER=                | Cog                 |
@@ -86,9 +85,8 @@ A release moves the version, the changelog and the tag together. The steps
 below follow what the repository does; nothing in them is automatic apart
 from the checks and the publish job.
 
-1. Decide the version and edit the =meson.build= line. Run
-   =check_version_sot.py --write=, then set the =version= and =date-released=
-   fields of =CITATION.cff= by hand.
+1. Decide the version and edit the =meson.build= line. Set =date-released= in
+   =CITATION.cff=, then run =check_version_sot.py --write=.
 2. Preview the changelog with =towncrier build --draft=. A build without
    =--draft= writes the section after the marker line in =CHANGELOG.md= and
    asks before it deletes the fragments; =--yes= skips the question and

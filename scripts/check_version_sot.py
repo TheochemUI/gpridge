@@ -4,9 +4,9 @@
 The version line of project() in meson.build is the source of the version.
 Cog writes the copies that sit in a cog block, so the check runs cog over
 every tracked file that has one, with scripts/ on the import path.
-CITATION.cff, codemeta.json and .zenodo.json hold citation metadata. CITATION.cff
-is edited by hand and codemeta.json is generated from it with cffconvert
-(scripts/gen_codemeta.py); the check compares their version fields and reads
+CITATION.cff, codemeta.json and .zenodo.json hold citation metadata. Cog
+writes the CITATION.cff version and cffconvert generates codemeta.json from it
+(scripts/gen_codemeta.py). The check compares their version fields and reads
 .zenodo.json only when the file exists. Any other occurrence of the
 version string fails the check, except the meson.build line, those
 fields, a registered native package version field, a published changelog
@@ -18,7 +18,7 @@ search skips them.
 
 Native package manifests and the Rust package's own lockfile entry carry
 literal version fields. The check compares them too; --write updates those
-fields and the cog blocks. Citation fields remain read-only.
+fields and the cog blocks, then regenerates CodeMeta from the citation.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from gen_codemeta import expected_codemeta
 from project_version import ROOT, VERSION_LINE, project_version
 
 # Split so that cog does not find a block in this file.
@@ -218,7 +219,7 @@ def main() -> int:
     parser.add_argument(
         "--write",
         action="store_true",
-        help="rewrite the cog blocks instead of checking them",
+        help="regenerate the Cog blocks, native package versions, and CodeMeta",
     )
     write = parser.parse_args().write
     version = project_version()
@@ -228,6 +229,8 @@ def main() -> int:
     status = run_cog(cogged, write)
     if status:
         errors.append(f"cog exited with status {status}")
+    elif write:
+        CODEMETA.write_text(expected_codemeta(), encoding="utf-8")
     errors += citation_errors(version)
     errors += zenodo_errors(version)
     errors += codemeta_errors(version)
