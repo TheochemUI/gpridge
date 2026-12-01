@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["numpy"]
+# dependencies = ["ase", "numpy"]
 # ///
 """Far-field inverse-distance kernel: fixed hop, bounds, cost, gradients.
 
@@ -13,30 +13,20 @@ that long step while the exact sum still uses the minimum image.
 import time
 
 import numpy as np
+from ase.build import bulk
+from ase.geometry import find_mic
 
 A = 5.431
-BASIS = np.array(
-    [
-        [0, 0, 0],
-        [0, 0.5, 0.5],
-        [0.5, 0, 0.5],
-        [0.5, 0.5, 0],
-        [0.25, 0.25, 0.25],
-        [0.25, 0.75, 0.75],
-        [0.75, 0.25, 0.75],
-        [0.75, 0.75, 0.25],
-    ]
-)
 
 
 def mic(d, box):
-    return d - box * np.round(d / box)
+    vectors, _ = find_mic(d, np.diag(box))
+    return vectors
 
 
 def supercell(n):
-    cells = np.array([[i, j, k] for i in range(n) for j in range(n) for k in range(n)])
-    pos = (cells[:, None, :] + BASIS[None, :, :]).reshape(-1, 3) * A
-    return pos, np.full(3, n * A)
+    atoms = bulk("Si", "diamond", a=A, cubic=True).repeat((n, n, n))
+    return atoms.get_positions(), atoms.cell.lengths()
 
 
 def tensor_from_vectors(r):

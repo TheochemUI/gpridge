@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["sympy>=1.13", "numpy>=1.26"]
+# dependencies = ["sympy>=1.13", "numpy>=1.26", "scipy"]
 # ///
 """Symbolic + numeric derivations for the scale-free trust region.
 
@@ -35,7 +35,7 @@ properties make this well posed; each is shored up below.
     accept a surrogate step iff predicted sigma <= kappa * max|grad component|,
     bounding extrapolation to the calibrated region with no hand-set distance.
 
-Run:  pixi run -e symbolic python scripts/derive_scalefree_trust.py
+Run with `uv run --script scripts/derive_scalefree_trust.py`.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ if not __debug__:
 
 import numpy as np
 import sympy as sp
+from scipy.spatial.distance import pdist
 
 
 # --- C++ parity helpers (mirror ScaleFreeTrustRegion.cpp exactly) ----------
@@ -55,14 +56,9 @@ import sympy as sp
 def median_pairwise_distance(R: np.ndarray) -> float:
     """Mirror of gpr::medianPairwiseDistance: median of strict-upper-triangle
     Euclidean row distances. Even count -> average of the two central values."""
-    n = R.shape[0]
-    if n < 2:
-        return 0.0
-    d = [float(np.linalg.norm(R[i] - R[j])) for i in range(n) for j in range(i + 1, n)]
-    d = [x for x in d if np.isfinite(x)]
-    if not d:
-        return 0.0
-    return float(np.median(d))  # numpy median = average of two central for even m
+    distances = pdist(R)
+    finite = distances[np.isfinite(distances)]
+    return float(np.median(finite)) if finite.size else 0.0
 
 
 def update_radius_from_rho(radius, rho, cfg):
