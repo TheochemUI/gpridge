@@ -533,6 +533,7 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
+readcon-chemfiles = ">=0.23.2, <0.24"
 pycapnp = "==2.1.0"
 # Workflow driver and dataset fetch live in the same env so a campaign
 # worker runs natively in scalapack (no nested pixi run when a task

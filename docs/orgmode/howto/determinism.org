@@ -330,7 +330,7 @@ new output on every call. That commit is in the pinned rgpot
 such a package. The archived packages repeat bit for bit.
 
 #+begin_src bash :eval no :why needs-uma-package
-python3 bench/determinism/check_package.py PACKAGE.pt2 GEOMETRY.con 5
+pixi run --locked -e scalapack python bench/determinism/check_package.py PACKAGE.pt2 GEOMETRY.con 5
 #+end_src
 
 ** Perturbed repeats

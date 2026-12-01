@@ -38,6 +38,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import readcon
+
 from run_uma_cells import (
     HERE,
     argv_path,
@@ -47,11 +49,6 @@ from run_uma_cells import (
     rewrite,
     sha256,
 )
-
-ELEMENTS = (
-    "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni "
-    "Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe"
-).split()
 
 ROLES = ("reactant", "product")
 
@@ -66,37 +63,35 @@ COLUMNS = (
 @dataclass
 class Con:
     lines: list[str]
-    rows: list[int]
     positions: list[list[float]]
     numbers: list[int]
     fixed: list[bool]
 
 
 def read_con(path: Path) -> Con:
-    return read_con_lines(path.read_text().splitlines())
+    contents = path.read_text()
+    frame = readcon.read_con_string(contents)[0]
+    numbers = [readcon.symbol_to_atomic_number(atom.symbol) for atom in frame]
+    if 0 in numbers:
+        raise ValueError(f"{path}: element without an atomic number")
+    fixed = [any(atom.fixed) for atom in frame]
+    positions = frame.coords_array().reshape(-1, 3)
+    return Con(contents.splitlines(), positions.tolist(), numbers, fixed)
 
 
-def read_con_lines(lines: list[str]) -> Con:
+def _coordinate_rows(lines: list[str]):
+    """Locate the original coordinate lines so only their XYZ fields change."""
     ntypes = int(lines[6].split()[0])
-    counts = [int(x) for x in lines[7].split()[:ntypes]]
-    rows, positions, numbers, fixed = [], [], [], []
-    i = 9
-    for t in range(ntypes):
-        symbol = lines[i].split()[0]
-        i += 2
-        for _ in range(counts[t]):
-            fields = lines[i].split()
-            rows.append(i)
-            positions.append([float(v) for v in fields[:3]])
-            numbers.append(ELEMENTS.index(symbol) + 1)
-            fixed.append(len(fields) > 3 and fields[3] != "0")
-            i += 1
-    return Con(lines, rows, positions, numbers, fixed)
+    row = 9
+    for count in map(int, lines[7].split()[:ntypes]):
+        row += 2
+        yield from range(row, row + count)
+        row += count
 
 
 def write_con(con: Con, positions: list[list[float]], path: Path) -> None:
     lines = list(con.lines)
-    for row, xyz in zip(con.rows, positions):
+    for row, xyz in zip(_coordinate_rows(lines), positions, strict=True):
         rest = lines[row].split()[3:]
         lines[row] = " ".join([*(repr(float(v)) for v in xyz), *rest])
     path.write_text("\n".join(lines) + "\n")
