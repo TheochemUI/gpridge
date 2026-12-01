@@ -778,13 +778,14 @@ def vendor_git_packages(home: Path, roots: list[Path], env: dict[str, str]) -> N
 
 
 def _wheel_features(crate: Path, cargo_options: dict[str, str]) -> str:
-    # readcon's cdylib adds local_dynamic_tls to its Meson cargo_features.
-    for project in ("readcon-core", "readcon-db"):
+    readcon_features = {
+        "readcon-core": "local_dynamic_tls",
+        "readcon-db": "capi",
+    }
+    for project, required in readcon_features.items():
         if crate.name == project or crate.name.startswith(f"{project}-"):
             configured = cargo_options[f"{project}:cargo_features"]
-            return (
-                f"{configured},local_dynamic_tls" if configured else "local_dynamic_tls"
-            )
+            return f"{required},{configured}" if configured else required
     if crate.name == "rgmin" or crate.name.startswith("rgmin-"):
         return "capi,highs"
     # The capi cdylib is what the default build compiles. The checkout
@@ -829,8 +830,10 @@ def prune_cargo_home(home: Path, roots: list[Path]) -> None:
             if features:
                 cmd.extend(["--features", features])
             proc = subprocess.run(
-                cmd, env=env, check=True, capture_output=True, text=True
+                cmd, env=env, check=False, capture_output=True, text=True
             )
+            if proc.returncode != 0:
+                raise SystemExit(f"{' '.join(cmd)} failed:\n{proc.stderr}")
             data = json.loads(proc.stdout)
             for pkg in data["packages"]:
                 needed.add(f"{pkg['name']}-{pkg['version']}")
