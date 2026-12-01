@@ -1,7 +1,13 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["click>=8.1", "h5py>=3.10", "numpy>=1.26", "readcon>=0.23.2"]
+# dependencies = [
+#     "click>=8.1",
+#     "h5py>=3.10",
+#     "numpy>=1.26",
+#     "readcon-chemfiles>=0.23.2,<0.24",
+#     "scipy>=1.10",
+# ]
 # ///
 """Inspect a gpridge NEB HDF5 band without applying convergence thresholds."""
 
@@ -11,11 +17,13 @@ import csv
 import json
 import math
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 import click
 import numpy as np
+from scipy.spatial.distance import pdist
 
 
 @dataclass(frozen=True)
@@ -91,19 +99,16 @@ def load_neb_band(path: Path, group_name: str) -> NebBand:
 
 
 def pair_indices(n_atoms: int) -> list[tuple[int, int]]:
-    return [(i, j) for i in range(n_atoms) for j in range(i + 1, n_atoms)]
+    return list(combinations(range(n_atoms), 2))
 
 
 def pair_distance_matrix(
     positions: np.ndarray,
 ) -> tuple[list[tuple[int, int]], np.ndarray]:
-    n_images, n_atoms, _ = positions.shape
-    pairs = pair_indices(n_atoms)
-    distances = np.zeros((n_images, len(pairs)), dtype=float)
-    for pair_idx, (i, j) in enumerate(pairs):
-        distances[:, pair_idx] = np.linalg.norm(
-            positions[:, i, :] - positions[:, j, :], axis=1
-        )
+    pairs = pair_indices(positions.shape[1])
+    distances = np.empty((len(positions), len(pairs)))
+    for image, distances_at_image in zip(positions, distances, strict=True):
+        pdist(image, out=distances_at_image)
     return pairs, distances
 
 
