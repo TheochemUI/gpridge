@@ -47,6 +47,7 @@ def test_instanton_gp_helpers_in_the_installed_package(tmp_path):
     script = """
 from importlib import import_module
 from importlib.util import find_spec
+import warnings
 
 helpers = (
     'gpridge.instanton.circle_hess',
@@ -54,8 +55,15 @@ helpers = (
     'gpridge.instanton.gate',
     'gpridge.instanton.manifold_ef',
 )
-for name in helpers:
-    assert import_module(name).__name__ == name
+with warnings.catch_warnings(record=True) as captured:
+    warnings.simplefilter("always")
+    import_module("gpridge")
+    assert not any("gpridge.instanton is experimental" in str(w.message) for w in captured)
+    for name in helpers:
+        assert import_module(name).__name__ == name
+messages = [w for w in captured if "gpridge.instanton is experimental" in str(w.message)]
+assert len(messages) == 1
+assert issubclass(messages[0].category, UserWarning)
 for module in ('action_opt', 'bead', 'cbe', 'fdstep', 'gfn2', 'outer', 'solve', 'spectral'):
     assert find_spec(f'gpridge.instanton.{module}') is None
 """

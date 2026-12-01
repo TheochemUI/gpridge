@@ -1,2 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Gaussian-process helpers for fitting instanton energies, forces and Hessians."""
+"""Experimental GP helpers for fitting instanton energies, forces and Hessians."""
+
+import warnings
+
+warnings.warn(
+    "gpridge.instanton is experimental and its API may change. "
+    "Use spectral-instanton for orbit and rate calculations.",
+    UserWarning,
+    stacklevel=2,
+)
