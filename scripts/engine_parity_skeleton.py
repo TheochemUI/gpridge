@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["readcon-chemfiles>=0.23.2,<0.24"]
+# ///
 """Write an engine-parity reference skeleton (geometry, no energies) from
 a .con reactant/product and an optional .xyz saddle.
 
@@ -9,41 +13,30 @@ The energies and forces are filled in by `engine_parity --write`.
 
 import sys
 
-Z = {
-    "H": 1,
-    "He": 2,
-    "Li": 3,
-    "Be": 4,
-    "B": 5,
-    "C": 6,
-    "N": 7,
-    "O": 8,
-    "F": 9,
-    "Ne": 10,
-    "Na": 11,
-    "Mg": 12,
-    "Al": 13,
-    "Si": 14,
-    "P": 15,
-    "S": 16,
-    "Cl": 17,
-    "Ar": 18,
-    "K": 19,
-    "Ca": 20,
-}
 BOX = [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
+SUPPORTED_ATOMIC_NUMBERS = range(1, 21)
+
+
+def _positions(frame, *, skip_unsupported=False):
+    import readcon
+
+    numbers, positions = [], []
+    for atom in frame.atoms:
+        number = readcon.symbol_to_atomic_number(atom.symbol)
+        if number not in SUPPORTED_ATOMIC_NUMBERS:
+            if skip_unsupported:
+                continue
+            raise KeyError(atom.symbol)
+        numbers.append(number)
+        positions.extend((atom.x, atom.y, atom.z))
+    return numbers, positions
 
 
 def read_con(path):
     """Atomic numbers and flat coordinates of the first .con frame."""
     import readcon
 
-    frame = readcon.read_con(str(path))[0]
-    z, pos = [], []
-    for atom in frame.atoms:
-        z.append(Z[atom.symbol])
-        pos.extend((atom.x, atom.y, atom.z))
-    return z, pos
+    return _positions(readcon.read_first_frame(str(path)))
 
 
 def order_like(reference_z, z, pos):
@@ -62,13 +55,9 @@ def order_like(reference_z, z, pos):
 
 
 def read_xyz(path):
-    z, pos = [], []
-    for line in open(path):
-        fields = line.split()
-        if len(fields) == 4 and fields[0] in Z:
-            z.append(Z[fields[0]])
-            pos += [float(x) for x in fields[1:]]
-    return z, pos
+    import readcon
+
+    return _positions(readcon.read_chemfiles(str(path))[0], skip_unsupported=True)
 
 
 def main():
