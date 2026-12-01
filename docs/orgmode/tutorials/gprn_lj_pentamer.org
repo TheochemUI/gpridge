@@ -34,8 +34,7 @@ Set =GPRIDGE_ROOT= to the path of your source checkout.
 Work in a fresh directory:
 
 #+begin_src bash
-mkdir -p lj-pentamer
-cd lj-pentamer
+mkdir lj-pentamer && cd lj-pentamer
 #+end_src
 
 * Step 1: check the build
@@ -125,6 +124,9 @@ It compares the chord-discretisation leak and the chord-perpendicular residual a
 The run above printed =FAILS= and still ended =Converged: yes= and =Certified: yes=, because the leak is only a requirement with =--band-leak-bound true= (default false).
 
 * Step 4: compare with a true-force band
+:PROPERTIES:
+:CUSTOM_ID: compare-oracle-calls
+:END:
 
 =--nebmode standard= runs the same band with the oracle alone, no surrogate.
 It gets its own directory.
@@ -140,7 +142,10 @@ gprn --reactant reactant.con --product product.con \
 grep -E '^(Oracle calls:|Barrier energy|Converged:)' standard/gprn.log
 gp=$(sed -n 's/^Oracle calls: \([0-9]*\) .*/\1/p' gp/gprn.log)
 std=$(sed -n 's/^Oracle calls: \([0-9]*\) .*/\1/p' standard/gprn.log)
-test "$gp" -lt "$std"
+test "$gp" -gt 0 && test "$gp" -lt "$std"
+awk -v standard="$std" -v gp="$gp" 'BEGIN {
+    printf "True-potential energy/force calls: standard %d, GP %d (%.1fx reduction)\n", standard, gp, standard / gp
+}'
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' standard/gprn.log
 #+end_src
 
@@ -149,10 +154,11 @@ awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' standa
 Oracle calls: 93  (neb=93, dimer=0, certificate=0, transition=0)
 Barrier energy (eV): 0.623232  (forward: E_saddle - E_reactant)
 Converged: yes
+True-potential energy/force calls: standard 93, GP 17 (5.5x reduction)
 #+end_example
 
 The two barriers differ by 5e-6 eV.
-The GP band asked the oracle 17 times, the true-force band 93 times.
+The GP band asked the oracle 17 times, the true-force band 93 times, a 5.5× reduction in energy and force evaluations.
 The block asserts that the GP band used fewer calls and that both barriers lie within 1e-3 eV of 0.6232 eV.
 The =Search time:= line of =standard/gprn.log= reads under 0.01 s against 12 s for the GP band: a Lennard-Jones call costs microseconds, so the surrogate is overhead here and the saving is in calls only.
 

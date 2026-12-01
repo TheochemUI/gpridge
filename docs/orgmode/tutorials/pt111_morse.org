@@ -127,6 +127,9 @@ True 20 0.5897 eV
 The product lies 0.012 eV below the reactant.
 
 * Check against the campaign record
+:PROPERTIES:
+:CUSTOM_ID: compare-oracle-calls-pt111
+:END:
 
 The repository holds the result of the same search for these endpoints, run with =gprn=.
 =heptamer/band.con= is the converged band from that run, one frame per geometry with its energy.
@@ -157,6 +160,7 @@ assert abs(recorded_barrier - float(gp_local["barrier_eV"])) < 1e-5
 assert abs(band.oracle_calls - int(gp_local["calls"])) <= 5
 assert abs(band.barrier - recorded_barrier) < 0.005
 assert int(ci_neb["calls"]) > 10 * band.oracle_calls
+print(f"Recorded call reduction: {int(ci_neb['calls']) / int(gp_local['calls']):.1f}x")
 #+end_src
 
 #+DOC_OUTPUT:
@@ -164,9 +168,11 @@ assert int(ci_neb["calls"]) > 10 * band.oracle_calls
 recorded gp_local: 20 calls, 0.5887 eV; band.con: 0.5887 eV
 recorded ci_neb: 442 calls, 0.5887 eV
 this run: 20 calls, 0.5897 eV, difference 0.0011 eV
+Recorded call reduction: 22.1x
 #+end_example
 
-The Python run uses 20 calls, as the recorded =gprn= run does, against 442 for the true-force CI-NEB.
+The matched campaign runs record 442 calls for true-force CI-NEB and 20 for GP, a 22.1× reduction.
+The Python run also uses 20 calls.
 The barrier from the Python run is 0.0011 eV above the recorded one, small next to the barrier itself.
 The two runs use different Morse implementations (see above) and are separate entry points (=GPLocalBand= and =gprn=), so the page does not claim an exact match.
 The assertions allow 5 calls and 0.005 eV to absorb differences between builds.
