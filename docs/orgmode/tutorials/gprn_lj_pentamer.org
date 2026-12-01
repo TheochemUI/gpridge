@@ -251,12 +251,12 @@ In one run all four bindings reported 0.6232 eV and 93 oracle calls for the stan
 
 * Step 5: plot the band
 
-ChemParsePlot draws the 1D energy profile and colors the 2D trajectory by energy.
-RgPyCrumbs computes the two interatomic distances used in the 2D view.
-At the reactant, atoms 0 and 1 occupy the axial sites.
-At the product, atoms 3 and 4 occupy them.
-Using those two distances keeps the atom identities visible as the pairs exchange roles.
-The 2D panel shows the sampled band in these coordinates.
+Use the [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojections2026/][two-dimensional RMSD projection]] also used in the [[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html#visual-interpretation][Atomistic Cookbook]].
+RgPyCrumbs aligns each structure with the two reference structures and computes the RMSDs.
+The endpoints are equivalent under atom permutation, so this example holds the correspondence fixed to follow the two pairs of atoms as they exchange axial sites.
+ChemParsePlot rotates the two RMSD axes into progress along the reaction valley and deviation across it.
+The contours interpolate independent ASE Lennard-Jones evaluations of contracted and expanded clusters around the band.
+This audit uses extra oracle evaluations for visualization and does not change the search or its call count.
 
 The plot script declares its dependencies inline.
 =uv= resolves them when the script runs, including the =readcon= import supplied by =readcon-chemfiles=.
@@ -269,7 +269,7 @@ From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.
 To plot the standard band, pass =standard.dat= or =standard/band.con= and give it a different output directory.
 The script writes =profile.png= and =path-2d.png=.
 
-#+CAPTION: The first and last points are the equivalent trigonal bipyramids. The distance between each numbered pair shows how the two pairs exchange axial sites through the saddle.
+#+CAPTION: The white band crosses the square-pyramidal climbing image (SP). The black dots are the separate Lennard-Jones evaluations used to draw the contours. The three structures are the reactant (R), climbing image (SP), and product (P).
 [[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
 
 The endpoints and climbing image carry oracle energies in the GP band.

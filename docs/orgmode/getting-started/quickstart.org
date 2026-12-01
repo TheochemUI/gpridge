@@ -119,6 +119,11 @@ The files are:
   =--trace-band-history true= adds a global posterior snapshot per outer iteration, =--full-h5 true= the band, the run summary and the training set, and =--gp-trace false= leaves the file out.
 - =obs-archive/=: every energy and gradient the oracle returned, which is the GP training set, and the certificate record.
 
+#+CAPTION: RMSD reaction-valley landscape for the same Lennard-Jones pentamer. The converged band crosses the square-pyramidal climbing image.
+[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
+
+The [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]] reproduces the contour plot with ChemParsePlot and RgPyCrumbs.
+
 * Next steps
 
 - To run a molecular reaction with a machine-learned potential, follow [[file:../tutorials/uma_band.org][the UMA band tutorial]].
