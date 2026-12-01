@@ -6,6 +6,10 @@ The cell is periodic, the lower layers are fixed, and the oracle is the Morse pa
 The result is a barrier in eV and the number of oracle calls it took, which the page checks against the recorded campaign for the same endpoints.
 The search runs in a few seconds.
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` reports the periodic Pt(111) benchmarks. The figure uses the RMSD reaction-valley projection of :cite:t:`goswami2026rmsd`.
+#+end_export
+
 * What you need
 
 - The Python bindings of =gpridge=, ASE 3.23 or newer and the =readcon= package.

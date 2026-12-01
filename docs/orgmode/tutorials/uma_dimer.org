@@ -10,6 +10,10 @@ Steps 1 and 3 need only this repository and run in the documentation test.
 Step 2 calls UMA and is gated on =GPRIDGE_UMA_MODEL=; the test skips it when the variable is unset.
 No UMA run is part of the test, and the repository holds no recorded =gprd= run for HCN, so this page states no dimer call count.
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` describes the HCN calculation and the shared observations that pass from the band to the dimer. The landscape follows :cite:t:`goswami2026rmsd`.
+#+end_export
+
 * What you need
 
 - The UMA setup of the band tutorial: a =gprd= built with =-Duse_rgpot_uma=true= and =-Duse_capnp=true=, the engine's libraries on =LD_LIBRARY_PATH=, and the =01_hcn.pt2= package.

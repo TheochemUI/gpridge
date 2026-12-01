@@ -13,6 +13,10 @@ The system is the two-atom double well of the first tutorial, defined again here
 
 The [[file:first_gp_dimer.org][companion tutorial]] includes the command to regenerate the figure.
 
+#+begin_export rst
+The molecular GP dimer implementation is described by :cite:t:`goswami2025efficient`.
+#+end_export
+
 * What you need
 
 - The Python bindings of =gpridge= and ASE 3.23 or newer.

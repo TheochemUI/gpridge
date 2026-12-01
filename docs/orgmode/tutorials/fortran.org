@@ -16,6 +16,10 @@ Each program is complete and is compiled and run by the documentation test (=scr
 The tutorial needs no knowledge of the C API.
 The searches (dimer, NEB, minimizer) are in the how-to [[file:../howto/fortran_capi.org][Use the searches from Fortran]].
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` describes the library behind the Fortran interface. The test surface comes from :cite:t:`muller1979paths`.
+#+end_export
+
 * Before you start
 
 You need three things:

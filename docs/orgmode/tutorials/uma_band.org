@@ -25,6 +25,10 @@ Three parts of the page depend on what your build and machine have:
 - A plain checkout has none of this.
   =gprn --list-potentials= lists =uma= as =not compiled=, the repository ships no =.pt2= package, and =--potential uma= on such a build prints =Potential unavailable: uma= and exits with status 1.
 
+#+begin_export rst
+The archived HCN run is from :cite:t:`goswami2026gpridge`. The landscape uses the RMSD projection of :cite:t:`goswami2026rmsd`.
+#+end_export
+
 * What you need
 
 ** A gprn with the UMA engine

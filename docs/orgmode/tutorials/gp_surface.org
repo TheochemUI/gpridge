@@ -13,6 +13,10 @@ From the repository root, reproduce the figure with the dependencies declared in
 uv run --script examples/plot_tutorial_surfaces.py gp-fit gp-fit.png
 #+end_src
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` describes how the fitted GP is used as a surrogate potential during path and saddle searches.
+#+end_export
+
 * Build training data
 
 The four configurations use ASE's Lennard-Jones calculator as the true potential.

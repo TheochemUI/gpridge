@@ -10,6 +10,10 @@ You write the two endpoints, run one GP-accelerated band and one band on the ora
 
 Oracle call counts and timings can vary with the build and machine.
 
+#+begin_export rst
+The GP band algorithm follows :cite:t:`goswami2026gpridge`. The landscape uses the RMSD projection of :cite:t:`goswami2026rmsd`.
+#+end_export
+
 * What you need
 
 Set =GPRIDGE_ROOT= to the path of your source checkout.
@@ -255,7 +259,8 @@ Use the [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojectio
 RgPyCrumbs aligns each structure with the two reference structures and computes the RMSDs.
 The endpoints are equivalent under atom permutation, so this example holds the correspondence fixed to follow the two pairs of atoms as they exchange axial sites.
 ChemParsePlot rotates the two RMSD axes into progress along the reaction valley and deviation across it.
-The contours interpolate independent ASE Lennard-Jones evaluations of contracted and expanded clusters around the band.
+The contours show the fitted energy across the displayed RMSD plane.
+The black dots show the independent ASE Lennard-Jones evaluations used in the fit.
 This audit uses extra oracle evaluations for visualization and does not change the search or its call count.
 
 The plot script declares its dependencies inline.

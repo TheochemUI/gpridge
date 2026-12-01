@@ -8,6 +8,10 @@ The program is compiled and run by the documentation test.
 The C++ classes have no version contract; the versioned boundary is the [[file:../reference/bindings/c.org][C API]].
 [[file:../howto/gpneb_cpp.org][Run a GP-NEB band from C++]] lists the fields of =GPNEBConfig=, and [[file:../howto/gpneb.org][Run a GP-NEB band]] describes every mode.
 
+#+begin_export rst
+The GP band method follows :cite:t:`goswami2026gpridge`. The figure uses the reaction-valley coordinates from :cite:t:`goswami2026rmsd`.
+#+end_export
+
 * What you need
 
 - A build tree of GPRidge.

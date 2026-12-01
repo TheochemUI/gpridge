@@ -4,7 +4,9 @@
 OCI-NEB is the /off-path climbing image nudged elastic band/ method.
 It runs a climbing-image nudged elastic band (CI-NEB) and, once the band has relaxed far enough, hands the climbing image to a minimum-mode dimer search for a short /burst/.
 The dimer follows the lowest curvature mode and is free to leave the band, which is the "off-path" of the name; the band then resumes around the point the dimer reached.
-The method is described in R. Goswami, M. Gunde and H. Jónsson, "Enhanced climbing image nudged elastic band method with Hessian eigenmode alignment", Frontiers in Chemistry (2026), [[https://doi.org/10.3389/fchem.2026.1807063][doi:10.3389/fchem.2026.1807063]].
+#+begin_export rst
+:cite:t:`goswami2026ocineb` describes the OCI-NEB method and its trigger and alignment criteria.
+#+end_export
 GPRidge's controller, =gpr/neb/OCINEBController.h=, is a port of the eOn =NEBOcinebController=.
 
 This tutorial explains how OCI-NEB relates to the =gp_oie= band, then runs plain CI-NEB, a GP-OIE band and OCI-NEB on the same reaction through the C API and reads their reports.
