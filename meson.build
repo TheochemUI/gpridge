@@ -3765,7 +3765,10 @@ gprd_deps = gpridge_deps
 if get_option('do_install')
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
     install_subdir('include/gpridge', install_dir: get_option('includedir'))
-    install_data(rgpot_engine_abi_header, install_dir: get_option('includedir') / 'rgpot')
+    install_data(
+        rgpot_engine_abi_header,
+        install_dir: get_option('includedir') / 'rgpot',
+    )
 
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that
