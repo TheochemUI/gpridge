@@ -6633,10 +6633,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     const bool certified =
         outcome.certified &&
         forceNormForConvergence(middle_point_final) < stop_citeria_dimer.force;
-    if (certified) {
-        curvature_final = measured_curvature;
-        latest_mode_curvature_ = measured_curvature;
-    }
+    if (certified) curvature_final = measured_curvature;
     return certified;
 }
 

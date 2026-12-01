@@ -832,7 +832,9 @@ public:
     }
 
     /**
-     * @brief Curvature of the converged min-mode (negative at a saddle).
+     * @brief Latest min-mode curvature from a dimer rotation.
+     * The force-stop stencil records the returned curvature separately in
+     * getFinalCurvature().
      */
     double getLatestModeCurvature() const noexcept
     {
