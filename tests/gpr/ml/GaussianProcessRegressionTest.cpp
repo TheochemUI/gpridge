@@ -441,6 +441,77 @@ gpr::Observation makeZblPriorObservation(
     return obs;
 }
 
+gpr::AtomsConfiguration makeMovingH2Config(double distance_angstrom)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(distance_angstrom);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    return cfg;
+}
+
+template <typename Prior>
+gpr::Observation priorObservation(const Prior& prior,
+                                  const std::vector<double>& distances)
+{
+    gpr::Observation obs;
+    const auto n = static_cast<Eigen::Index>(distances.size());
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        obs.R.row(row) =
+            h2ZblPositions(distances[static_cast<std::size_t>(row)]);
+        const auto evaluation = prior.evaluate(obs.R.row(row));
+        obs.E(row, 0) = evaluation.energy;
+        obs.G.row(row) = evaluation.gradient;
+    }
+    return obs;
+}
+
+// Batch and each geometry alone go through calculatePotentialDispatched.
+// Relative 1e-10. The single geometry carries the prior on either side of
+// the row layout fix, so a batch that drops the prior cannot match it.
+template <typename Prior>
+void expectDispatchedBatchParity(gpr::GaussianProcessRegression& model,
+                                 const Prior& prior,
+                                 const std::vector<double>& queries)
+{
+    const auto n = static_cast<Eigen::Index>(queries.size());
+    ASSERT_GE(n, 2);
+    gpr::Observation batch;
+    batch.R.resize(n, 6);
+    for (Eigen::Index i = 0; i < n; ++i)
+        batch.R.row(i) = h2ZblPositions(queries[static_cast<std::size_t>(i)]);
+    model.calculatePotentialDispatched(batch);
+    ASSERT_EQ(batch.E.rows(), 1);
+    ASSERT_EQ(batch.E.cols(), n);
+    ASSERT_EQ(batch.G.rows(), n);
+    ASSERT_EQ(batch.G.cols(), 6);
+
+    for (Eigen::Index i = 0; i < n; ++i) {
+        SCOPED_TRACE(queries[static_cast<std::size_t>(i)]);
+        gpr::Observation one;
+        one.R.resize(1, 6);
+        one.R.row(0) = batch.R.row(i);
+        model.calculatePotentialDispatched(one);
+        const auto reference = prior.evaluate(one.R.row(0));
+        ASSERT_GT(std::abs(reference.energy), 1.0e-3);
+        ASSERT_TRUE(std::isfinite(one.E(0, 0)));
+        ASSERT_TRUE(std::isfinite(batch.E(0, i)));
+        const double energy_scale = std::max(1.0, std::abs(one.E(0, 0)));
+        EXPECT_NEAR(batch.E(0, i), one.E(0, 0), energy_scale * 1.0e-10);
+        const double gradient_scale = std::max(1.0, one.G.norm());
+        EXPECT_LE((batch.G.row(i) - one.G.row(0)).norm(),
+                  gradient_scale * 1.0e-10);
+        EXPECT_LT(std::abs(one.E(0, 0) - reference.energy),
+                  0.5 * std::abs(reference.energy));
+        EXPECT_LT((one.G.row(0) - reference.gradient).norm(),
+                  0.5 * std::max(1.0e-8, reference.gradient.norm()));
+    }
+}
+
 // A quadratic bond term plus a uniform force on both atoms, which no
 // inverse-distance kernel represents.
 void addUniformForceToH2Targets(gpr::Observation& training)
@@ -1494,6 +1565,68 @@ TEST_F(GaussianProcessRegressionTest,
                 std::abs(expected.energy) * 1.0e-12);
     EXPECT_TRUE(query.G.isApprox(expected.gradient,
                                  expected.gradient.norm() * 1.0e-12));
+}
+
+// Two geometries in one call and each geometry alone. With no features
+// requested the dispatcher does not build an RFF model. D_rff = 8 on three
+// geometries is 21 design rows against a cutoff of 16, so that call goes
+// through calculatePotentialRFF and adds the same prior on the way out.
+TEST_F(GaussianProcessRegressionTest,
+       DispatchedBatchMatchesEachGeometryWithThePhysicalPrior)
+{
+    const struct Spec {
+        bool morse;
+        bool rff;
+        const char* name;
+        double bond;
+        std::vector<double> train;
+        std::vector<double> query;
+    } cases[] = {
+        {false, false, "ZBL exact", 0.36, {0.30, 0.36, 0.42}, {0.33, 0.38}},
+        {true, false, "Morse exact", 0.80, {0.74, 0.80, 0.86}, {0.77, 0.83}},
+        {false, true, "ZBL RFF", 0.36, {0.30, 0.36, 0.42}, {0.33, 0.38}},
+        {true, true, "Morse RFF", 0.80, {0.74, 0.80, 0.86}, {0.77, 0.83}},
+    };
+    for (const Spec& spec: cases) {
+        SCOPED_TRACE(spec.name);
+        const gpr::AtomsConfiguration cfg = makeMovingH2Config(spec.bond);
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        this->initialize(params, cfg);
+        this->setUseZBLPriorMean(!spec.morse);
+        this->setUseFFPriorMean(spec.morse);
+        this->setDisableOutputNormalization(true);
+        if (spec.rff) this->setRFFFeaturesRequested(8);
+        if (spec.morse) {
+            const gpr::priors::MorsePriorMean prior(cfg);
+            ASSERT_TRUE(prior.active());
+            const gpr::Observation obs = priorObservation(prior, spec.train);
+            this->setHyperparameters(obs, cfg);
+            this->updateModelWithFullData(obs);
+            if (spec.rff) {
+                EXPECT_TRUE(this->isRFFBuilt());
+                EXPECT_EQ(this->getRFFFeatures(), 8);
+            } else {
+                EXPECT_FALSE(this->isRFFBuilt());
+                EXPECT_EQ(this->getRFFFeatures(), 0);
+            }
+            expectDispatchedBatchParity(*this, prior, spec.query);
+        } else {
+            const gpr::priors::ZBLPriorMean prior(cfg);
+            ASSERT_TRUE(prior.active());
+            const gpr::Observation obs = priorObservation(prior, spec.train);
+            this->setHyperparameters(obs, cfg);
+            this->updateModelWithFullData(obs);
+            if (spec.rff) {
+                EXPECT_TRUE(this->isRFFBuilt());
+                EXPECT_EQ(this->getRFFFeatures(), 8);
+            } else {
+                EXPECT_FALSE(this->isRFFBuilt());
+                EXPECT_EQ(this->getRFFFeatures(), 0);
+            }
+            expectDispatchedBatchParity(*this, prior, spec.query);
+        }
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest, SecantQuadraticLayersOnTheZblPrior)
