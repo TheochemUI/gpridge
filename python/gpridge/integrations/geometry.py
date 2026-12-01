@@ -30,7 +30,7 @@ def as_atomic_numbers(values, n_atoms: int) -> np.ndarray:
     numbers = np.array(values, dtype=np.int32, copy=True).reshape(-1)
     if numbers.shape != (n_atoms,):
         raise GeometryError(
-            f"atomic numbers have length {numbers.size}; expected {n_atoms}"
+            f"atomic_numbers has length {numbers.size}; expected {n_atoms}"
         )
     if np.any(numbers < 1):
         raise GeometryError("atomic numbers are positive integers")
