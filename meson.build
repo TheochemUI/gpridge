@@ -2043,13 +2043,15 @@ endif
 # is already in the build tree.
 cpmd_engine_lib = disabler()
 if get_option('use_capnp')
+    # The plugins consume the generated schema and the Cap'n Proto headers.
+    rgpot_rpc_headers = rgpot_proj.get_variable('ptlrpc_hdr_dep')
     cpmd_engine_lib = shared_library(
         'cpmd_engine',
         [
             'gpr/potentials/CpmdEngineAbi.cc',
             rgpot_engine_abi_stamp_source,
         ],
-        dependencies: rgpot_dep,
+        dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpr_optim_args,
         install: false,
     )
@@ -2077,7 +2079,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
             'gpr/potentials/Cp2kEngineAbi.cc',
             rgpot_engine_abi_stamp_source,
         ],
-        dependencies: rgpot_dep,
+        dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpr_optim_args,
         install: false,
     )
@@ -2107,6 +2109,7 @@ if build_lammps_engine
         ],
         dependencies: [
             rgpot_dep,
+            rgpot_rpc_headers,
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpr_optim_args,
