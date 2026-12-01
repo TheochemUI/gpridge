@@ -35,6 +35,15 @@ Here the oracle is a double-well along the distance \(r\) between two atoms,
 It has a minimum with \(V = 0\) at each of \(r_1\) and \(r_2\) and a barrier top at \(r = 1.5\ \mathrm{\AA}\) with \(V = 0.25\ \mathrm{eV}\).
 A correct search ends there.
 
+#+CAPTION: A slice of the double-well potential in the moving atom’s xy plane. The arc of maximum energy between the two circular minima is the barrier. The markers join the input geometry to the analytical barrier along the starting bond direction.
+[[file:../../orgmode/_static/double-well.png]]
+
+From the repository root, reproduce the figure with the dependencies declared in the script.
+
+#+begin_src bash :eval no :why regenerates the published figure
+uv run --script examples/plot_tutorial_surfaces.py double-well double-well.png
+#+end_src
+
 #+begin_src python
 import numpy as np
 from ase import Atoms

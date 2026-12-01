@@ -16,6 +16,15 @@ The Fortran module exposes the same check as =gpr_check_abi=.
 
 A standard nudged elastic band (NEB) finds the path between two minima of the two-dimensional Muller–Brown potential.
 
+#+CAPTION: The converged band crosses the Muller–Brown saddle. Contours use the same oracle as the four example programs, with the colour scale capped at 145 energy units above the reactant.
+[[file:../../orgmode/_static/muller-brown.png]]
+
+From the repository root, reproduce the figure with the dependencies declared in the script.
+
+#+begin_src bash :eval no :why regenerates the published figure
+uv run --script examples/plot_tutorial_surfaces.py muller-brown muller-brown.png
+#+end_src
+
 #+begin_export rst
 .. tab-set::
    :sync-group: gpridge-language

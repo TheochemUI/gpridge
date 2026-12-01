@@ -312,6 +312,11 @@ capi_periodic_band: converged 1 oracle <n> certificate 0 index 0 certified 0 bar
 #+end_example
 
 The Muller-Brown band crosses the barrier of about 106 energy units between the two lowest minima.
+
+#+CAPTION: Muller–Brown energy contours and the converged band, in the Cartesian coordinates passed to the bindings.
+[[file:../../orgmode/_static/muller-brown.png]]
+
+The [[file:binding_examples.org][companion tutorial]] includes the command to regenerate the figure.
 The local bands report zeros in the certificate fields because neither program requests an index certificate.
 
 * Where to go next

@@ -8,6 +8,11 @@ Use it when you need those getters or need to build the =Observation= inputs you
 
 The system is the two-atom double well of the first tutorial, defined again here because every page runs on its own.
 
+#+CAPTION: The same double-well slice as in the Python dimer tutorial, showing the input and the analytical barrier along the bond direction.
+[[file:../../orgmode/_static/double-well.png]]
+
+The [[file:first_gp_dimer.org][companion tutorial]] includes the command to regenerate the figure.
+
 * What you need
 
 - The Python bindings of =gpridge= and ASE 3.23 or newer.

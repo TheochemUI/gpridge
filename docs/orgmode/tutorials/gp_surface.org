@@ -4,6 +4,15 @@
 This tutorial trains a small Gaussian process, inspects it, and uses the same surface through its position API, ASE, and rgpot.
 It ends by comparing the GP with the Lennard-Jones oracle along a path.
 
+#+CAPTION: The Lennard–Jones oracle and the trained GP posterior mean on the same Cartesian slice and energy scale. The four points on the horizontal axis are the training geometries.
+[[file:../../orgmode/_static/gp-fit.png]]
+
+From the repository root, reproduce the figure with the dependencies declared in the script.
+
+#+begin_src bash :eval no :why regenerates the published figure
+uv run --script examples/plot_tutorial_surfaces.py gp-fit gp-fit.png
+#+end_src
+
 * Build training data
 
 The four configurations use ASE's Lennard-Jones calculator as the true potential.
