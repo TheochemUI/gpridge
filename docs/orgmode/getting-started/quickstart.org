@@ -1,29 +1,24 @@
 #+TITLE: Quickstart: a band on a Lennard-Jones pentamer
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This page runs one GP-accelerated NEB search from the command line and
-shows how to read what it prints and writes. Five atoms exchange places
-between two equivalent trigonal bipyramids through a square-pyramidal
-saddle. The endpoints in =examples/lj-pentamer/= are relaxed structures
-of the built-in Lennard-Jones model (=lj=), which needs no model file.
+This page runs one GP-accelerated NEB search from the command line and shows how to read what it prints and writes.
+Five atoms exchange places between two equivalent trigonal bipyramids through a square-pyramidal saddle.
+The endpoints in =examples/lj-pentamer/= are relaxed structures of the built-in Lennard-Jones model (=lj=), which needs no model file.
 Its barrier is about 0.6232 eV for the model parameters used here.
 
-The element label is Ne, but the oracle uses the same pair potential for
-every atom: epsilon is 1 eV and sigma is 1 Angstrom. This is a cluster
-model. [[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the
-HCN to HNC reaction with a machine-learned potential.
+The element label is Ne, but the oracle uses the same pair potential for every atom: epsilon is 1 eV and sigma is 1 Angstrom.
+This is a cluster model.
+[[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the HCN to HNC reaction with a machine-learned potential.
 
 * What you need
 
-- A built =gprn=. [[file:installation.org][Installation]] lists the build
-  routes and what each one needs. =gprn --help= prints the flag listing
-  when the build works.
-- A build with readcon-db, enabled by default when its dependency
-  resolves. The observation archive and certificate record below need it.
-- A checkout of this repository, for the endpoint files. The commands
-  below read it through =GPRIDGE_ROOT=; export the path of your clone if
-  you run them by hand (=export GPRIDGE_ROOT=$PWD= from the repository
-  root).
+- A built =gprn=.
+  [[file:installation.org][Installation]] lists the build routes and what each one needs.
+  =gprn --help= prints the flag listing when the build works.
+- A build with readcon-db, enabled by default when its dependency resolves.
+  The observation archive and certificate record below need it.
+- A checkout of this repository, for the endpoint files.
+  The commands below read it through =GPRIDGE_ROOT=; export the path of your clone if you run them by hand (=export GPRIDGE_ROOT=$PWD= from the repository root).
 
 * Step 1: check the build
 
@@ -34,12 +29,10 @@ gprn --list-potentials | grep -E "^lj[[:space:]]"
 #+end_src
 
 The second command lists the potentials compiled into this binary.
-=lj= must appear with the backend =compiled=. Other entries, such as
-=uma= and =metatomic=, appear as =not compiled= unless the build enabled
-them.
+=lj= must appear with the backend =compiled=.
+Other entries, such as =uma= and =metatomic=, appear as =not compiled= unless the build enabled them.
 
-If you installed the Python module, this check runs a short dimer search
-on the Muller-Brown surface and needs no input files:
+If you installed the Python module, this check runs a short dimer search on the Muller-Brown surface and needs no input files:
 
 #+begin_src bash :requires gpridge :expect "gpridge"
 python -m gpridge.wheel_smoke
@@ -54,12 +47,11 @@ test -s reactant.con && test -s product.con
 head -n 14 reactant.con
 #+end_src
 
-A =.con= file holds one structure: a header with the cell, then one block
-per element with the atomic positions in Angstrom. The cell is a
-30 Angstrom cube. The cluster is smaller than the box and does not
-interact with its periodic copies. The two files keep the same five
-atom identities. Two axial atoms exchange with two equatorial atoms;
-the fifth atom stays in place.
+A =.con= file holds one structure: a header with the cell, then one block per element with the atomic positions in Angstrom.
+The cell is a 30 Angstrom cube.
+The cluster is smaller than the box and does not interact with its periodic copies.
+The two files keep the same five atom identities.
+Two axial atoms exchange with two equatorial atoms; the fifth atom stays in place.
 
 * Step 3: the band
 
@@ -74,24 +66,19 @@ grep -q '^Converged: yes' gprn.log
 The flags, one by one:
 
 - =--reactant= and =--product= name the endpoint geometries.
-- =--potential lj= selects the oracle, the function that returns energy
-  and forces. Each call to it is an oracle call and is the cost the
-  search tries to minimise.
-- =--nimages 7= puts seven movable images between the endpoints, a band
-  of nine.
-- =--gp-model-profile gprd_zbl= selects the model profile used in the
-  [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]], including
-  a short-range repulsive prior.
+- =--potential lj= selects the oracle, the function that returns energy and forces.
+  Each call to it is an oracle call and is the cost the search tries to minimise.
+- =--nimages 7= puts seven movable images between the endpoints, a band of nine.
+- =--gp-model-profile gprd_zbl= selects the model profile used in the [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]], including a short-range repulsive prior.
 - =--output= and =--write-con= name the HDF5 and =.con= result files.
 
-The CLI reference lists every flag with its default:
-[[file:../reference/cli_reference.org][gprn and gprd flags]].
+The CLI reference lists every flag with its default: [[file:../reference/cli_reference.org][gprn and gprd flags]].
 
 * Step 4: read the result
 
-=gprn.log= holds the full run log. The last block of it is a summary,
-and the lines printed above are the ones to look at first. A
-representative run prints:
+=gprn.log= holds the full run log.
+The last block of it is a summary, and the lines printed above are the ones to look at first.
+A representative run prints:
 
 #+DOC_OUTPUT:
 #+begin_example
@@ -107,24 +94,17 @@ The IRC certificate file is written by the rgmin connectivity walk.
 test -s obs-archive/irc_certificate.txt
 #+end_src
 
-The oracle-call count in your run can differ with the build and the
-hardware. Run the quickstart in an empty directory: if =obs-archive/=
-exists, the search can reuse its observations and start from a larger
-training set. The lines mean:
+The oracle-call count in your run can differ with the build and the hardware.
+Run the quickstart in an empty directory: if =obs-archive/= exists, the search can reuse its observations and start from a larger training set.
+The lines mean:
 
-- =Converged: yes= says that the band reached the force tolerance
-  (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing
-  image.
-- =Certified: yes= says that the default IRC check walked downhill in
-  both directions and reached the two endpoints. Its record is
-  =obs-archive/irc_certificate.txt=.
+- =Converged: yes= says that the band reached the force tolerance (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing image.
+- =Certified: yes= says that the default IRC check walked downhill in both directions and reached the two endpoints.
+  Its record is =obs-archive/irc_certificate.txt=.
   [[file:../explanation/irc_certificate.org][Saddle-point certificates]]
-  explains the checks, and [[file:../howto/irc_certificate.org][the how-to]]
-  shows how to request an independent Hessian check.
-- =Barrier energy= is the climbing-image oracle energy relative to
-  the reactant, in eV.
-- =Oracle calls= is the number of true-potential evaluations, split by
-  the part of the search that asked for them.
+explains the checks, and [[file:../howto/irc_certificate.org][the how-to]] shows how to request an independent Hessian check.
+- =Barrier energy= is the climbing-image oracle energy relative to the reactant, in eV.
+- =Oracle calls= is the number of true-potential evaluations, split by the part of the search that asked for them.
 
 #+begin_src bash
 test -s band.con
@@ -134,26 +114,15 @@ grep -c '"role"' band.con
 
 The files are:
 
-- =band.con=: the final band, nine frames, each with its energy in the
-  frame header and the forces in a second block.
-- =neb.h5=: the per-outer GP trace (schema =gprn-gp-trace/2=): band
-  energies, measured mask, NEB force norms, acquisition variance,
-  hyperparameters and oracle calls. =--trace-band-history true= adds a
-  global posterior snapshot per outer iteration, =--full-h5 true= the band,
-  the run summary and the training set, and =--gp-trace false= leaves the
-  file out.
-- =obs-archive/=: every energy and gradient the oracle returned, which is
-  the GP training set, and the certificate record.
+- =band.con=: the final band, nine frames, each with its energy in the frame header and the forces in a second block.
+- =neb.h5=: the per-outer GP trace (schema =gprn-gp-trace/2=): band energies, measured mask, NEB force norms, acquisition variance, hyperparameters and oracle calls.
+  =--trace-band-history true= adds a global posterior snapshot per outer iteration, =--full-h5 true= the band, the run summary and the training set, and =--gp-trace false= leaves the file out.
+- =obs-archive/=: every energy and gradient the oracle returned, which is the GP training set, and the certificate record.
 
 * Next steps
 
-- To run a molecular reaction with a machine-learned potential, follow
-  [[file:../tutorials/uma_band.org][the UMA band tutorial]]. It needs a
-  model file and a build with the UMA engine.
-- To compare the GP band with a true-force band and verify the barrier
-  against the pair potential, follow
-  [[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
-- To run a saddle search from Python with ASE, follow
-  [[file:../tutorials/first_gp_dimer.org][the Python API tutorial]].
-- To understand what the search is doing, read
-  [[file:../explanation/method.org][how GPRidge finds a saddle]].
+- To run a molecular reaction with a machine-learned potential, follow [[file:../tutorials/uma_band.org][the UMA band tutorial]].
+  It needs a model file and a build with the UMA engine.
+- To compare the GP band with a true-force band and verify the barrier against the pair potential, follow [[file:../tutorials/gprn_lj_pentamer.org][the first gprn band]].
+- To run a saddle search from Python with ASE, follow [[file:../tutorials/first_gp_dimer.org][the Python API tutorial]].
+- To understand what the search is doing, read [[file:../explanation/method.org][how GPRidge finds a saddle]].

@@ -1,47 +1,36 @@
 #+TITLE: UMA HCN band
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial runs =gprn=, the double-ended band driver, on the
-isomerisation of hydrogen cyanide to hydrogen isocyanide (HCN to HNC)
-with the UMA-S-1.1 neural-network potential, task head =omol=. The
-barrier, about 2 eV, is large enough that a straight line between the
-endpoints is a poor start and the surrogate has real work to do.
+This tutorial runs =gprn=, the double-ended band driver, on the isomerisation of hydrogen cyanide to hydrogen isocyanide (HCN to HNC) with the UMA-S-1.1 neural-network potential, task head =omol=.
+The barrier, about 2 eV, is large enough that a straight line between the endpoints is a poor start and the surrogate has real work to do.
 
 Three parts of the page depend on what your build and machine have:
 
-- Steps 1 and 3 need only this repository. They run in the documentation
-  test and assert their output.
-- Step 2 calls UMA. It needs a build with the UMA engine, the engine's
-  libraries on the loader path and a model package. The block is gated
-  on =GPRIDGE_UMA_MODEL= and the documentation test skips it when the
-  variable is unset. No UMA run is part of the test, so the UMA numbers
-  below are recorded results of the published runs, not output of this
-  page.
-- A plain checkout has none of this. =gprn --list-potentials= lists
-  =uma= as =not compiled=, the repository ships no =.pt2= package, and
-  =--potential uma= on such a build prints =Potential unavailable: uma=
-  and exits with status 1.
+- Steps 1 and 3 need only this repository.
+  They run in the documentation test and assert their output.
+- Step 2 calls UMA.
+  It needs a build with the UMA engine, the engine's libraries on the loader path and a model package.
+  The block is gated on =GPRIDGE_UMA_MODEL= and the documentation test skips it when the variable is unset.
+  No UMA run is part of the test, so the UMA numbers below are recorded results of the published runs, not output of this page.
+- A plain checkout has none of this.
+  =gprn --list-potentials= lists =uma= as =not compiled=, the repository ships no =.pt2= package, and =--potential uma= on such a build prints =Potential unavailable: uma= and exits with status 1.
 
 * What you need
 
 ** A gprn with the UMA engine
 
-UMA runs through the engine plugin =libuma_engine.so=, which
-=gprn= loads when =--oracle-path= is =engine=, the default for UMA. That
-path needs Cap'n Proto in the =gprn= build. The build options are
-=-Duse_rgpot_uma=true= and =-Duse_capnp=true= (with =-Duse_readcon=true=
-and =-Duse_anneal=enabled=, as for every build in the
-[[file:../getting-started/installation.org][Installation page]]). The
-tested route is =bench/determinism/build_uma.sh=. It runs inside the
-=scalapack= pixi environment (CPU torch 2.8, metatomic, static OpenBLAS),
-uses GCC, and builds both =gprn= and =libuma_engine.so=:
+UMA runs through the engine plugin =libuma_engine.so=, which =gprn= loads when =--oracle-path= is =engine=, the default for UMA.
+That path needs Cap'n Proto in the =gprn= build.
+The build options are =-Duse_rgpot_uma=true= and =-Duse_capnp=true= (with =-Duse_readcon=true= and =-Duse_anneal=enabled=, as for every build in the [[file:../getting-started/installation.org][Installation page]]).
+The tested route is =bench/determinism/build_uma.sh=.
+It runs inside the =scalapack= pixi environment (CPU torch 2.8, metatomic, static OpenBLAS), uses GCC, and builds both =gprn= and =libuma_engine.so=:
 
 #+begin_src bash :eval no :why builds-torch-environment
 PATH=$HOME/.pixi/bin:$PATH bench/determinism/build_uma.sh . build-uma
 #+end_src
 
-The check below lists the potentials of the binary on =PATH=. A UMA build
-lists =uma= as =compiled=; a plain build lists it as =not compiled=.
+The check below lists the potentials of the binary on =PATH=.
+A UMA build lists =uma= as =compiled=; a plain build lists it as =not compiled=.
 
 #+begin_src bash :expect "^uma"
 gprn --list-potentials | grep -E '^uma'
@@ -49,16 +38,11 @@ gprn --list-potentials | grep -E '^uma'
 
 ** The engine's libraries
 
-=libuma_engine.so= is linked against libtorch (=libtorch_cpu.so=,
-=libc10.so=), which is not on the default loader path. The engine in the
-archive's runtime tarball is also linked against Cap'n Proto 1.4.0, and
-Cap'n Proto 1.0.1 from a distribution package cannot stand in for it.
-=gprn= looks for the engine in =--engine-dir=, then in the colon-separated
-=RGPOT_ENGINE_PATH=, then in =../lib=, =../lib64= and the directory of the
-executable, and in the build tree's =subprojects/rgpot= directory.
+=libuma_engine.so= is linked against libtorch (=libtorch_cpu.so=, =libc10.so=), which is not on the default loader path.
+The engine in the archive's runtime tarball is also linked against Cap'n Proto 1.4.0, and Cap'n Proto 1.0.1 from a distribution package cannot stand in for it.
+=gprn= looks for the engine in =--engine-dir=, then in the colon-separated =RGPOT_ENGINE_PATH=, then in =../lib=, =../lib64= and the directory of the executable, and in the build tree's =subprojects/rgpot= directory.
 
-The environment that the determinism harness sets for a =build_uma.sh=
-build (=bench/determinism/run_uma_cells.py=, function =environment=) is:
+The environment that the determinism harness sets for a =build_uma.sh= build (=bench/determinism/run_uma_cells.py=, function =environment=) is:
 
 #+begin_src bash :eval no :why needs-uma-build
 BUILD=$PWD/build-uma
@@ -69,28 +53,21 @@ export LD_LIBRARY_PATH=$BUILD:$RGPOT_ENGINE_PATH:$PREFIX/lib:$SITE/torch/lib:$SI
 ldd "$RGPOT_ENGINE_PATH/libuma_engine.so" | grep -E 'not found' || echo "all libraries found"
 #+end_src
 
-A run that has loaded the engine prints
-=[startup] oracle path=engine potential=uma= near the top of the log.
-A build without Cap'n Proto prints
-=[startup] oracle path=direct potential=uma reason="default: this binary has no Cap'n Proto"=
-instead, and then fails.
+A run that has loaded the engine prints =[startup] oracle path=engine potential=uma= near the top of the log.
+A build without Cap'n Proto prints =[startup] oracle path=direct potential=uma reason="default: this binary has no Cap'n Proto"= instead, and then fails.
 
 ** The model
 
-UMA takes an exported AOTInductor package, a =.pt2= file, not a
-TorchScript =.pt= model. Each package is exported for one composition,
-charge and spin, so HCN has its own. Set =GPRIDGE_UMA_MODEL= to its path.
+UMA takes an exported AOTInductor package, a =.pt2= file, not a TorchScript =.pt= model.
+Each package is exported for one composition, charge and spin, so HCN has its own.
+Set =GPRIDGE_UMA_MODEL= to its path.
 There are two sources.
 
-The archived package is in the Zenodo record
-[[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]],
-which is the dataset cited in =CITATION.cff=. The record holds one
-archive, =gpridge-jcim-repro-2026.10.29.tar.gz= (1,906,525,901 bytes,
-SHA-256 =d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4=).
-The member =data/uma/baker24_fr/01_hcn.pt2= is 29,271,737 bytes with
-SHA-256 =493e1c88a793409ddf3d912cb99e4b459b78613418ca1c164e4b8243986d586e=.
-The members have no leading directory. The extraction reads the whole
-compressed archive:
+The archived package is in the Zenodo record [[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]], which is the dataset cited in =CITATION.cff=.
+The record holds one archive, =gpridge-jcim-repro-2026.10.29.tar.gz= (1,906,525,901 bytes, SHA-256 =d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4=).
+The member =data/uma/baker24_fr/01_hcn.pt2= is 29,271,737 bytes with SHA-256 =493e1c88a793409ddf3d912cb99e4b459b78613418ca1c164e4b8243986d586e=.
+The members have no leading directory.
+The extraction reads the whole compressed archive:
 
 #+begin_src bash :eval no :why downloads-1.9-GB-archive
 tar -xzf gpridge-jcim-repro-2026.10.29.tar.gz data/uma/baker24_fr/01_hcn.pt2
@@ -98,48 +75,31 @@ echo "493e1c88a793409ddf3d912cb99e4b459b78613418ca1c164e4b8243986d586e  data/uma
 export GPRIDGE_UMA_MODEL=$PWD/data/uma/baker24_fr/01_hcn.pt2
 #+end_src
 
-To export a package yourself, use =scripts/export_uma_aoti.py= of the
-rgpot subproject (present under =subprojects/rgpot= after the first
-=meson setup=), which the =umaexport= pixi environment of that project
-runs; its how-to is
-=subprojects/rgpot/docs/orgmode/howto/uma-export.org=. It needs the UMA
-checkpoint, which you obtain from the model's publisher. Check an
-exported package with =bench/determinism/check_package.py PACKAGE.pt2
-GEOMETRY.con=. The pinned rgpot is =4a5a7321=
-(=subprojects/rgpot.wrap=) and contains =ef558571=, which makes the
-AOTI export deterministic. A package exported with several OpenMP
-threads by an exporter without that commit gives a different result on
-every call.
+To export a package yourself, use =scripts/export_uma_aoti.py= of the rgpot subproject (present under =subprojects/rgpot= after the first =meson setup=), which the =umaexport= pixi environment of that project runs; its how-to is =subprojects/rgpot/docs/orgmode/howto/uma-export.org=.
+It needs the UMA checkpoint, which you obtain from the model's publisher.
+Check an exported package with =bench/determinism/check_package.py PACKAGE.pt2 GEOMETRY.con=.
+The pinned rgpot is =4a5a7321= (=subprojects/rgpot.wrap=) and contains =ef558571=, which makes the AOTI export deterministic.
+A package exported with several OpenMP threads by an exporter without that commit gives a different result on every call.
 
 ** The UMA license
 
-The UMA weights come under the FAIR Chemistry License v1 (May 14, 2025)
-and its acceptable-use policy. The archive's README states that the
-compiled UMA packages keep that license and that the deposit does not
-relicense them. The two texts are in the archive as
-=analysis/publication/UMA-LICENSE.txt= and
-=analysis/publication/UMA-USE-POLICY.txt=. Read them before you use or
-pass on a package.
+The UMA weights come under the FAIR Chemistry License v1 (May 14, 2025) and its acceptable-use policy.
+The archive's README states that the compiled UMA packages keep that license and that the deposit does not relicense them.
+The two texts are in the archive as =analysis/publication/UMA-LICENSE.txt= and =analysis/publication/UMA-USE-POLICY.txt=.
+Read them before you use or pass on a package.
 
 * Step 1: the endpoints
 
 The repository ships three endpoint sets for the Baker systems:
 
-- =bench_data/baker/endpoints/= holds the PET-MAD v1.1.0 relaxed
-  geometries from Materials Cloud. The
-  [[file:../getting-started/quickstart.org][quickstart]] uses them.
-- =bench_data/baker/endpoints-uma/= holds the same geometries relaxed
-  with UMA-S-1.1 (=omol=) to a force of 0.0514221 eV/Angstrom
-  (=manifest.json= in that directory).
-- =bench_data/baker/endpoints-irc/= holds the endpoints derived from UMA
-  IRC walks (=bench_data/baker/dest_irc_uma.json=). The published runs
-  start from this set,
-  and it is the one used here.
+- =bench_data/baker/endpoints/= holds the PET-MAD v1.1.0 relaxed geometries from Materials Cloud.
+  The [[file:../getting-started/quickstart.org][quickstart]] uses them.
+- =bench_data/baker/endpoints-uma/= holds the same geometries relaxed with UMA-S-1.1 (=omol=) to a force of 0.0514221 eV/Angstrom (=manifest.json= in that directory).
+- =bench_data/baker/endpoints-irc/= holds the endpoints derived from UMA IRC walks (=bench_data/baker/dest_irc_uma.json=).
+  The published runs start from this set, and it is the one used here.
 
-The files of =endpoints-irc/01_hcn= are byte-identical to the inputs of
-the published HCN band run, which records their SHA-256 sums in
-=results/gpridge-0.5.0-baker-r1/baker/01_hcn/result.json= in the Zenodo
-archive. The block copies them and checks the sums.
+The files of =endpoints-irc/01_hcn= are byte-identical to the inputs of the published HCN band run, which records their SHA-256 sums in =results/gpridge-0.5.0-baker-r1/baker/01_hcn/result.json= in the Zenodo archive.
+The block copies them and checks the sums.
 
 #+begin_src bash :expect "reactant.con: OK"
 cp "$GPRIDGE_ROOT/bench_data/baker/endpoints-irc/01_hcn/reactant.con" reactant.con
@@ -157,11 +117,9 @@ reactant.con: OK
 product.con: OK
 #+end_example
 
-A =.con= file holds one structure. These two have a cell of
-\(0 \times 0 \times 0\) Angstrom, which means no cell, so the runs below
-pass =--gp-nonperiodic true=. The next block reads both files and prints
-the bond lengths, which shows that the hydrogen atom moves from the
-carbon end to the nitrogen end.
+A =.con= file holds one structure.
+These two have a cell of \(0 \times 0 \times 0\) Angstrom, which means no cell, so the runs below pass =--gp-nonperiodic true=.
+The next block reads both files and prints the bond lengths, which shows that the hydrogen atom moves from the carbon end to the nitrogen end.
 
 #+begin_src bash :expect "reactant.con.*C-H 1\.067"
 cat > bonds.py <<'EOF'
@@ -192,28 +150,20 @@ product.con: C-N 1.163, C-H 2.160, N-H 0.997 Angstrom
 
 * Step 2: the band
 
-The command needs the UMA setup above. =GPRIDGE_UMA_MODEL= holds the path
-of the =01_hcn.pt2= package.
+The command needs the UMA setup above.
+=GPRIDGE_UMA_MODEL= holds the path of the =01_hcn.pt2= package.
 
-- =--potential uma= selects UMA. =--model= is the package, =--device cpu=
-  runs it on the CPU, and =--task-name omol= is the task head (the
-  default). =--uma-charge 0= and =--uma-spin 1= give the total charge and
-  the spin multiplicity of HCN (both are the defaults).
-- =--gp-nonperiodic true= treats the molecule as isolated and ignores the
-  CON vacuum box, which these files do not have anyway.
-- =--nimages 18= puts 18 movable images between the endpoints, a band of
-  20 frames, as in the published run.
-- =--idpp true= builds the starting band by image-dependent pair
-  potential interpolation. A straight line moves the hydrogen atom
-  through the heavy atoms.
-- =--converged-force 0.0514221= is the convergence limit on the true
-  force, in eV/Angstrom. It is 0.001 hartree/bohr, the tolerance of the
-  published runs.
-- =--gp-model-profile gprd_zbl --gp-zbl-prior-mean true= are the GP
-  settings of the published UMA runs.
+- =--potential uma= selects UMA.
+  =--model= is the package, =--device cpu= runs it on the CPU, and =--task-name omol= is the task head (the default).
+  =--uma-charge 0= and =--uma-spin 1= give the total charge and the spin multiplicity of HCN (both are the defaults).
+- =--gp-nonperiodic true= treats the molecule as isolated and ignores the CON vacuum box, which these files do not have anyway.
+- =--nimages 18= puts 18 movable images between the endpoints, a band of 20 frames, as in the published run.
+- =--idpp true= builds the starting band by image-dependent pair potential interpolation.
+  A straight line moves the hydrogen atom through the heavy atoms.
+- =--converged-force 0.0514221= is the convergence limit on the true force, in eV/Angstrom. It is 0.001 hartree/bohr, the tolerance of the published runs.
+- =--gp-model-profile gprd_zbl --gp-zbl-prior-mean true= are the GP settings of the published UMA runs.
 - =--output band.h5= and =--write-con band.con= name the result files.
-  =--gp-observation-archive= defaults to =auto=, so the archive of every
-  oracle evaluation goes to =obs-archive= next to =band.h5=.
+  =--gp-observation-archive= defaults to =auto=, so the archive of every oracle evaluation goes to =obs-archive= next to =band.h5=.
 
 #+begin_src bash :needs-env GPRIDGE_UMA_MODEL
 test -s "$GPRIDGE_UMA_MODEL"
@@ -228,47 +178,34 @@ grep -E '^(Oracle calls:|Barrier energy|Reverse barrier|Converged:|Certified:|IR
 test -s band.con
 #+end_src
 
-=gprn= exits with status 0 when the run converged and 2 otherwise, so the
-block fails on a run that did not converge. The flag list is shorter than
-the one of the published runs, whose full list is in the archive. This
-page does not claim that your call count equals theirs. To replay the
-published run itself, follow [[file:../howto/reproducing.org][Reproducing the paper]] and
-=bench/determinism/README.md=.
+=gprn= exits with status 0 when the run converged and 2 otherwise, so the block fails on a run that did not converge.
+The flag list is shorter than the one of the published runs, whose full list is in the archive.
+This page does not claim that your call count equals theirs.
+To replay the published run itself, follow [[file:../howto/reproducing.org][Reproducing the paper]] and =bench/determinism/README.md=.
 
 * Step 3: read the result
 
 A run writes four things:
 
-- =gprn.log=, the run log. The summary lines at its end are the ones the
-  grep above prints.
-- =band.con=, the final band as 20 frames. Each frame header carries the
-  image's energy in eV, its =neb_bead= index and its =role=, and the forces
-  section holds the forces. The first frame also carries the run summary
-  under =neb_summary= (barriers, oracle calls, convergence), and
-  =band.con.corpus= holds the same frames as a readcon-db corpus. An image
-  the oracle did not evaluate carries the surrogate's prediction instead
-  of an oracle energy. [[file:gprn_lj_pentamer.org][The pentamer tutorial]] checks
-  this on a Lennard-Jones band.
+- =gprn.log=, the run log.
+  The summary lines at its end are the ones the grep above prints.
+- =band.con=, the final band as 20 frames.
+  Each frame header carries the image's energy in eV, its =neb_bead= index and its =role=, and the forces section holds the forces.
+  The first frame also carries the run summary under =neb_summary= (barriers, oracle calls, convergence), and =band.con.corpus= holds the same frames as a readcon-db corpus.
+  An image the oracle did not evaluate carries the surrogate's prediction instead of an oracle energy.
+  [[file:gprn_lj_pentamer.org][The pentamer tutorial]] checks this on a Lennard-Jones band.
 - =band.h5=, the per-outer GP trace (schema =gprn-gp-trace/2=).
-  =--trace-band-history true= adds a global posterior snapshot per outer
-  iteration, =--full-h5 true= writes the band, the run summary and the
-  training set instead (schema =neb-band/1=), and =--gp-trace false= leaves
-  the file out.
-- =obs-archive/=, every energy and gradient the oracle returned, the
-  training set of the surrogate. With the IRC certificate on, which is
-  the default, it also holds =irc_certificate.txt=. The log line
-  =IRC certificate record:= prints the path. With
-  =--gp-observation-archive off= the record goes to =./irc_certificate.txt=.
+  =--trace-band-history true= adds a global posterior snapshot per outer iteration, =--full-h5 true= writes the band, the run summary and the training set instead (schema =neb-band/1=), and =--gp-trace false= leaves the file out.
+- =obs-archive/=, every energy and gradient the oracle returned, the training set of the surrogate.
+  With the IRC certificate on, which is the default, it also holds =irc_certificate.txt=.
+  The log line =IRC certificate record:= prints the path.
+  With =--gp-observation-archive off= the record goes to =./irc_certificate.txt=.
 
-The lines to read are =Converged: yes=, which says the true force on the
-climbing image fell below the limit, and =Certified: yes=, which says
-the IRC walk from the saddle reached the reactant and the product (see
-[[file:../howto/irc_certificate.org][Get an IRC certificate for a saddle]]). =Barrier energy (eV)= is the
-highest image above the reactant, and =Reverse barrier (eV)= is the
-highest image above the product.
+The lines to read are =Converged: yes=, which says the true force on the climbing image fell below the limit, and =Certified: yes=, which says the IRC walk from the saddle reached the reactant and the product (see [[file:../howto/irc_certificate.org][Get an IRC certificate for a saddle]]).
+=Barrier energy (eV)= is the highest image above the reactant, and =Reverse barrier (eV)= is the highest image above the product.
 
-The published HCN band run is on record. Its log, in the Zenodo archive
-as =results/gpridge-0.5.0-baker-r1/baker/01_hcn/band/gprn.log=, reads
+The published HCN band run is on record.
+Its log, in the Zenodo archive as =results/gpridge-0.5.0-baker-r1/baker/01_hcn/band/gprn.log=, reads
 
 #+DOC_OUTPUT:
 #+begin_example
@@ -281,14 +218,10 @@ Converged: yes
 Certified: yes
 #+end_example
 
-The 19 validation calls are the Cartesian stencil that run measured at its
-saddle because it passed =--oracle-stencil=; the command above does not,
-so a run of it has none. The run used 0.0514221 eV/Angstrom, 18 images
-and the archived =endpoints-irc= pair, with the longer flag list. The
-repository also keeps the band it wrote,
-=paper/jcim/records/band/hcn/band.con=. The block below reads the energy
-of every frame of a band file, prints the barriers, and asserts the
-recorded ones.
+The 19 validation calls are the Cartesian stencil that run measured at its saddle because it passed =--oracle-stencil=; the command above does not, so a run of it has none.
+The run used 0.0514221 eV/Angstrom, 18 images and the archived =endpoints-irc= pair, with the longer flag list.
+The repository also keeps the band it wrote, =paper/jcim/records/band/hcn/band.con=.
+The block below reads the energy of every frame of a band file, prints the barriers, and asserts the recorded ones.
 
 #+begin_src bash :needs-bin uv :expect "forward barrier 2\.03374 eV"
 cat > barrier.py <<'EOF'
@@ -318,25 +251,20 @@ reverse barrier 1.49633 eV
 reaction energy 0.53741 eV
 #+end_example
 
-Run the same script on your =band.con=. Compare its barrier with
-2.03374 eV. Both runs use the same potential and the same endpoints, so a
-difference measures how well each run located the saddle.
+Run the same script on your =band.con=.
+Compare its barrier with 2.03374 eV.
+Both runs use the same potential and the same endpoints, so a difference measures how well each run located the saddle.
 
 #+begin_src bash :needs-bin uv :needs-env GPRIDGE_UMA_MODEL
 uv run --script barrier.py band.con
 #+end_src
 
-The UMA energies are total energies, about -2542 eV for this molecule,
-and only differences mean anything. The UMA-relaxed endpoints of
-=bench_data/baker/endpoints-uma/manifest.json= have energies of
--2542.43395 eV and -2541.89654 eV, which gives the same reaction energy,
-0.53741 eV.
+The UMA energies are total energies, about -2542 eV for this molecule, and only differences mean anything.
+The UMA-relaxed endpoints of =bench_data/baker/endpoints-uma/manifest.json= have energies of -2542.43395 eV and -2541.89654 eV, which gives the same reaction energy, 0.53741 eV.
 
 * What to try next
 
 - [[file:uma_dimer.org][The UMA HCN dimer]] refines the saddle of this band with =gprd=.
-- [[file:../howto/gpneb.org][Run a GP-NEB band]] covers the acquisition and trust
-  options.
+- [[file:../howto/gpneb.org][Run a GP-NEB band]] covers the acquisition and trust options.
 - [[file:../howto/determinism.org][Check run-to-run determinism]] explains what repeats between runs.
-- [[file:../howto/hpc.org][Run on an HPC cluster]] and [[file:../howto/mpi.org][Run a search across MPI ranks]]
-  cover larger jobs.
+- [[file:../howto/hpc.org][Run on an HPC cluster]] and [[file:../howto/mpi.org][Run a search across MPI ranks]] cover larger jobs.

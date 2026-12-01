@@ -12,18 +12,14 @@ GPRidge
 
 * Find reaction paths and saddle points
 
-GPRidge uses Gaussian processes to reduce the number of energy and
-force evaluations in minimum-energy path and first-order saddle point
-searches. Use =gprn= to find a path between two structures and =gprd= to
-refine a saddle. The two searches can share their energy and force
-observations, so evaluations that place the band also train the saddle
-search.
+GPRidge uses Gaussian processes to reduce the number of energy and force evaluations in minimum-energy path and first-order saddle point searches.
+Use =gprn= to find a path between two structures and =gprd= to refine a saddle.
+The two searches can share their energy and force observations, so evaluations that place the band also train the saddle search.
 
 - [[file:getting-started/installation.org][Install GPRidge]]
 - [[file:getting-started/quickstart.org][Run your first path search]]
 - [[file:tutorials/first_gp_dimer.org][Refine a saddle with Python and ASE]]
-- [[https://arxiv.org/abs/2611.20591][Read the paper]] ·
-  [[file:howto/reproducing.org][Reproduce the calculations]] ·
+- [[https://arxiv.org/abs/2611.20591][Read the paper]] · [[file:howto/reproducing.org][Reproduce the calculations]] ·
   [[https://github.com/TheochemUI/gpridge][Browse the source]]
 
 #+begin_export rst
@@ -37,19 +33,13 @@ search.
 
 ** Choose a tutorial
 
-- The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom
-  cluster using the built-in Lennard-Jones potential. It explains the
-  barrier, convergence status, and output files.
-- The [[file:tutorials/first_gp_dimer.org][Python dimer tutorial]] refines a saddle
-  on an analytical two-atom potential using ASE.
-- The [[file:tutorials/pt111_morse.org][Pt(111) tutorial]] finds a diffusion path
-  on a periodic slab with a Morse potential.
-- The [[file:tutorials/uma_band.org][UMA band tutorial]] uses a machine-learned
-  potential to calculate a molecular reaction path.
+- The [[file:getting-started/quickstart.org][quickstart]] finds a path for a five-atom cluster using the built-in Lennard-Jones potential.
+  It explains the barrier, convergence status, and output files.
+- The [[file:tutorials/first_gp_dimer.org][Python dimer tutorial]] refines a saddle on an analytical two-atom potential using ASE.
+- The [[file:tutorials/pt111_morse.org][Pt(111) tutorial]] finds a diffusion path on a periodic slab with a Morse potential.
+- The [[file:tutorials/uma_band.org][UMA band tutorial]] uses a machine-learned potential to calculate a molecular reaction path.
 
-[[file:explanation/method.org][How GPRidge finds a saddle]] explains where the
-surrogate saves evaluations and where the search calls the underlying
-potential.
+[[file:explanation/method.org][How GPRidge finds a saddle]] explains where the surrogate saves evaluations and where the search calls the underlying potential.
 
 ** Interfaces and API reference
 
@@ -63,21 +53,18 @@ potential.
 | Rust      | =rust/gpridge-sys=                                 | [[file:reference/bindings/rust.org][Rust bindings]]                                |
 | C++       | headers under =gpr/=                                 | [[file:reference/cpp_api.org][C++ API]]                                      |
 
-Install the Python bindings with =python -m pip install gpridge= and use
-=import gpridge=.
-The installed C library is =libgpridge=, with =gpridge.pc= for pkg-config
-and a CMake package for =find_package(gpridge)=. The R, Julia, Fortran
-and Rust bindings use the C API.
+Install the Python bindings with =python -m pip install gpridge= and use =import gpridge=.
+The installed C library is =libgpridge=, with =gpridge.pc= for pkg-config and a CMake package for =find_package(gpridge)=.
+The R, Julia, Fortran and Rust bindings use the C API.
 
 ** How these pages are organised
 
-The pages fall into four kinds. A tutorial is a lesson that ends in a
-finished search. A how-to guide is a recipe for one task. An explanation
-says why the method works and what it assumes. A reference lists every
-flag, key and symbol, and most of it is generated from the sources so that
-it cannot drift. Code blocks on the tutorial and how-to pages run in the
-documentation tests unless the block says why it cannot (a missing model
-file, a GPU, a scheduler); [[file:development/docs.org][the documentation build page]] says how.
+The pages fall into four kinds.
+A tutorial is a lesson that ends in a finished search.
+A how-to guide is a recipe for one task.
+An explanation says why the method works and what it assumes.
+A reference lists every flag, key and symbol, and most of it is generated from the sources so that it cannot drift.
+Code blocks on the tutorial and how-to pages run in the documentation tests unless the block says why it cannot (a missing model file, a GPU, a scheduler); [[file:development/docs.org][the documentation build page]] says how.
 
 * Getting started
 
@@ -193,8 +180,7 @@ Recipes for one task each.
 
 * Explanation
 
-Why the surrogate loop works, the mathematics behind the kernels and
-priors, and where the time goes.
+Why the surrogate loop works, the mathematics behind the kernels and priors, and where the time goes.
 
 #+begin_export rst
 .. toctree::
@@ -239,10 +225,8 @@ Every command-line flag, TOML key, binding and API symbol.
    api/index
 #+end_export
 
-The C++ pages are the Doxygen XML tree folded into this site via
-doxyrest. A standalone doxyYoda HTML tree (inline source, treeview)
-is published beside this site as
-[[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]].
+The C++ pages are the Doxygen XML tree folded into this site via doxyrest.
+A standalone doxyYoda HTML tree (inline source, treeview) is published beside this site as [[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]].
 
 * Project
 
@@ -257,8 +241,7 @@ is published beside this site as
 
 * Development
 
-How to contribute, how the documentation is built, and the design notes
-that fix the internal contracts.
+How to contribute, how the documentation is built, and the design notes that fix the internal contracts.
 
 #+begin_export rst
 .. toctree::
@@ -279,4 +262,5 @@ that fix the internal contracts.
 #+end_export
 
 * License
-MIT. See the LICENSE file in the repository root.
+MIT.
+See the LICENSE file in the repository root.

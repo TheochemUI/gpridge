@@ -7,44 +7,35 @@
    Experimental instanton and quantum-path work in progress. These interfaces may change.
 #+end_export
 
-A path discretised in imaginary time converges to its continuum limit as a
-power of the time step. When the action is split into an exact Gaussian
-reference and a residual potential, the correction on this page raises that
-power for the thermal trace and leaves the Gaussian reference unchanged. In
-the controls below, the error ratio per doubling of the nodes rises from four
-to 16.
+A path discretised in imaginary time converges to its continuum limit as a power of the time step.
+When the action is split into an exact Gaussian reference and a residual potential, the correction on this page raises that power for the thermal trace and leaves the Gaussian reference unchanged.
+In the controls below, the error ratio per doubling of the nodes rises from four to 16.
 
-*Status:* implemented in =gpr/quantum/ReferenceForceGradient.h=. It is
-library code with no command-line flag.
+*Status:* implemented in =gpr/quantum/ReferenceForceGradient.h=.
+It is library code with no command-line flag.
 
-=ReferenceForceGradient.h= supplies a closed-trace correction for the
-symmetric split of an exact Gaussian reference and a residual potential.
-The force-squared trace construction follows
-[[https://doi.org/10.1143/JPSJ.53.3765][Takahashi and Imada, JPSJ 53, 3765 (1984)]];
-[[https://arxiv.org/abs/2310.18809][Chin, JCP 159, 134109 (2023)]] gives an algebraic Gaussian trace analysis.
-The formulas below use mass coordinates, with a positive Gaussian
-reference curvature K and consistent energy and imaginary-time units.
+=ReferenceForceGradient.h= supplies a closed-trace correction for the symmetric split of an exact Gaussian reference and a residual potential.
+The force-squared trace construction follows [[https://doi.org/10.1143/JPSJ.53.3765][Takahashi and Imada, JPSJ 53, 3765 (1984)]]; [[https://arxiv.org/abs/2310.18809][Chin, JCP 159, 134109 (2023)]] gives an algebraic Gaussian trace analysis.
+The formulas below use mass coordinates, with a positive Gaussian reference curvature K and consistent energy and imaginary-time units.
 
 * Residual and derivative
 
-Let U(q)=V(q)-q^T K q/2 and r=gradient U. For a uniform time step h,
-the corrected potential and its gradient contribution are
+Let U(q)=V(q)-q^T K q/2 and r=gradient U. For a uniform time step h, the corrected potential and its gradient contribution are
 
 \[
  V_h=V+\frac{h^2}{24}r^T r,\qquad
  \delta g=\frac{h^2}{12}(H_V-K)r.
 \]
 
-=referenceForceGradient= takes r, an action of H_V-K, and h. It returns
-the scalar potential correction and its gradient. A physical derivative
-requires the physical Hessian action. A search Hessian supplies a
-proposal derivative. For V equal to the reference, both corrections
-vanish exactly; resolved harmonic frequencies retain the exact bridge.
+=referenceForceGradient= takes r, an action of H_V-K, and h.
+It returns the scalar potential correction and its gradient.
+A physical derivative requires the physical Hessian action.
+A search Hessian supplies a proposal derivative.
+For V equal to the reference, both corrections vanish exactly; resolved harmonic frequencies retain the exact bridge.
 
 * Leading action error and endpoint terms
 
-On an exact Euclidean trajectory, the Gaussian-reference split has
-local error
+On an exact Euclidean trajectory, the Gaussian-reference split has local error
 
 \[
  h^3\left[\frac{g^Tg-q^TK^2q}{24}
@@ -52,24 +43,19 @@ local error
  =-\frac{h^3}{24}r^Tr+\frac{h^3}{12}\frac{d}{dt}(r^Tv).
 \]
 
-The derivative term cancels around a smooth closed trajectory with a
-uniform step. An open arc retains the endpoint contribution
-h^2[r^Tv]_left^right/12. An arc closed by a different tail model needs
-its endpoint and matching terms checked explicitly. Closed-trace order
-does not establish fourth-order accuracy of an open-endpoint kernel,
-a stationary instanton, or a rate prefactor.
+The derivative term cancels around a smooth closed trajectory with a uniform step.
+An open arc retains the endpoint contribution h^2[r^Tv]_left^right/12.
+An arc closed by a different tail model needs its endpoint and matching terms checked explicitly.
+Closed-trace order does not establish fourth-order accuracy of an open-endpoint kernel, a stationary instanton, or a rate prefactor.
 
 * Coupled quadratic trace
 
-For a physical quadratic curvature H, put D=H-K. The corrected Gaussian
-link retains its off-diagonal block and normalization, while adding
-hD/2+h^3 D^2/24 to each reference endpoint block.
-=referenceForceGradientQuadratic= constructs this link. This expression
-does not assume that H and K commute.
+For a physical quadratic curvature H, put D=H-K.
+The corrected Gaussian link retains its off-diagonal block and normalization, while adding hD/2+h^3 D^2/24 to each reference endpoint block.
+=referenceForceGradientQuadratic= constructs this link.
+This expression does not assume that H and K commute.
 
-The C++ control (=tests/gpr/quantum/ReferenceForceGradientTest.cpp=) uses
-two coupled coordinates with noncommuting H and K. The absolute errors in
-the logarithm of its thermal trace, as the test prints them, are:
+The C++ control (=tests/gpr/quantum/ReferenceForceGradientTest.cpp=) uses two coupled coordinates with noncommuting H and K. The absolute errors in the logarithm of its thermal trace, as the test prints them, are:
 
 | Nodes | Symmetric residual | Corrected residual |
 |-------+--------------------+--------------------|
@@ -79,44 +65,30 @@ the logarithm of its thermal trace, as the test prints them, are:
 |    64 |       1.0344471e-3 |       1.7685128e-7 |
 |   128 |       2.5882307e-4 |       1.1064898e-8 |
 
-Doubling the resolution approaches an error ratio of four for the
-symmetric residual and 16 for the correction. A separate coupled
-quartic control checks the nonlinear correction gradient against
-independent finite differences. Rotation and exactly matched Gaussian
-reference controls retain their assertions. These are trace and
-derivative controls; they do not supply a material tunnelling rate.
+Doubling the resolution approaches an error ratio of four for the symmetric residual and 16 for the correction.
+A separate coupled quartic control checks the nonlinear correction gradient against independent finite differences.
+Rotation and exactly matched Gaussian reference controls retain their assertions.
+These are trace and derivative controls; they do not supply a material tunnelling rate.
 
 * Gaussian bath and reduced memory
 
-Partition the mass coordinates into a reaction coordinate q and bath b,
-and write the Gaussian reference curvature as blocks A, C, B. Eliminating
-a positive bath at frequency nu gives the reduced precision
+Partition the mass coordinates into a reaction coordinate q and bath b, and write the Gaussian reference curvature as blocks A, C, B. Eliminating a positive bath at frequency nu gives the reduced precision
 
 \[
  K_{\rm eff}(\nu)=\nu^2 I+A-C(\nu^2 I+B)^{-1}C^T.
 \]
 
-If the residual potential U depends only on q, its double commutator
-with the Gaussian Hamiltonian is hbar^2 times the squared norm of the
-reaction-coordinate gradient of U. The
-bath coupling commutes with U. The correction therefore remains local
-to q and leaves the Gaussian bath operator and normalization unchanged.
-This statement requires a positive specified bath and a reaction-only
-residual; it does not establish either premise for measured material data.
+If the residual potential U depends only on q, its double commutator with the Gaussian Hamiltonian is hbar^2 times the squared norm of the reaction-coordinate gradient of U. The bath coupling commutes with U. The correction therefore remains local to q and leaves the Gaussian bath operator and normalization unchanged.
+This statement requires a positive specified bath and a reaction-only residual; it does not establish either premise for measured material data.
 
-The C++ GLE control (=tests/gpr/quantum/ReferenceForceGradientGLETest.cpp=)
-compares a full three-coordinate Gaussian trace with an independent
-frequency-domain bath Schur reduction. Across eight to 64 images, the test
-asserts agreement within 1e-9; the traces it prints differ by 1.3e-13 or
-less. The corrected trace error decreases by factors approaching 16. Its 500
-checks also verify that the bath block and its normalization remain
-unchanged. It uses the finite-step Gaussian
-precision directly, rather than replacing it with the continuum formula.
+The C++ GLE control (=tests/gpr/quantum/ReferenceForceGradientGLETest.cpp=) compares a full three-coordinate Gaussian trace with an independent frequency-domain bath Schur reduction.
+Across eight to 64 images, the test asserts agreement within 1e-9; the traces it prints differ by 1.3e-13 or less.
+The corrected trace error decreases by factors approaching 16.
+Its 500 checks also verify that the bath block and its normalization remain unchanged.
+It uses the finite-step Gaussian precision directly, rather than replacing it with the continuum formula.
 
 * Related
 
-- Explanation: [[file:quantum_paths.org][Potential-independent quantum paths and Gaussian fluctuations]]
-  places this correction in the path calculation;
-  [[file:theory/molecular_instanton.org][the molecular instanton reference calculation]] is the reference it
-  is compared with.
-- How-to: none. No command-line driver uses this correction.
+- Explanation: [[file:quantum_paths.org][Potential-independent quantum paths and Gaussian fluctuations]] places this correction in the path calculation; [[file:theory/molecular_instanton.org][the molecular instanton reference calculation]] is the reference it is compared with.
+- How-to: none.
+  No command-line driver uses this correction.

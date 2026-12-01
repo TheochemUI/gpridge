@@ -1,42 +1,28 @@
 #+TITLE: C++: a GP-NEB band on a Lennard-Jones cluster
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial calls the C++ entry point =gpr::neb::gpNEB= twice on the same
-reaction: once as a plain climbing-image nudged elastic band (NEB), which
-evaluates the potential at every image of every iteration, and once in the
-=GP_OIE= mode, which relaxes the band on a Gaussian-process (GP) surrogate
-and evaluates one image per outer iteration. Both find the same barrier; the
-GP band needs a fraction of the oracle calls. The program is compiled and
-run by the documentation test.
+This tutorial calls the C++ entry point =gpr::neb::gpNEB= twice on the same reaction: once as a plain climbing-image nudged elastic band (NEB), which evaluates the potential at every image of every iteration, and once in the =GP_OIE= mode, which relaxes the band on a Gaussian-process (GP) surrogate and evaluates one image per outer iteration.
+Both find the same barrier; the GP band needs a fraction of the oracle calls.
+The program is compiled and run by the documentation test.
 
-The C++ classes have no version contract; the versioned boundary is the
-[[file:../reference/bindings/c.org][C API]]. [[file:../howto/gpneb_cpp.org][Run a GP-NEB band from C++]] lists the fields of
-=GPNEBConfig=, and [[file:../howto/gpneb.org][Run a GP-NEB band]] describes every mode.
+The C++ classes have no version contract; the versioned boundary is the [[file:../reference/bindings/c.org][C API]].
+[[file:../howto/gpneb_cpp.org][Run a GP-NEB band from C++]] lists the fields of =GPNEBConfig=, and [[file:../howto/gpneb.org][Run a GP-NEB band]] describes every mode.
 
 * What you need
 
-- A build tree of GPRidge. A C++ program that includes =gpr/neb/GPNEB.h=
-  needs the include paths and macros that the build gives
-  =gpr/neb/GPNEB.cpp=; take them from =compile_commands.json= in the build
-  directory, add the source root and the build directory to the include
-  path, and link with =-lgpridge=. The documentation test builds the
-  program below that way. With an installed prefix the headers are under
-  =<gpridge/...>=; see [[file:../reference/cpp_api.org][C++ API]].
+- A build tree of GPRidge.
+  A C++ program that includes =gpr/neb/GPNEB.h= needs the include paths and macros that the build gives =gpr/neb/GPNEB.cpp=; take them from =compile_commands.json= in the build directory, add the source root and the build directory to the include path, and link with =-lgpridge=.
+  The documentation test builds the program below that way.
+  With an installed prefix the headers are under =<gpridge/...>=; see [[file:../reference/cpp_api.org][C++ API]].
 - A C++20 compiler.
 
 * The reaction
 
-Five atoms bound by a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV
-and \(\sigma = 1\) Angstrom form a trigonal bipyramid. The lowest path
-between two orientations of the bipyramid is a Berry pseudorotation: two
-axial atoms move into the equatorial plane while two equatorial atoms take
-the axis, and the fifth atom pivots in place. The endpoints are the two
-files of =examples/lj-pentamer/=, =reactant.con= (axis along \(z\)) and
-=product.con= (axis along \(y\)), copied into the program.
-[[file:gprn_lj_pentamer.org][First gprn band]] runs the same reaction with the command-line driver,
-which reports a barrier of 0.6232 eV. Its potential is shifted to zero at a
-15 Angstrom cutoff; the one here is not, which changes the barrier by much
-less than the 10 meV the program allows.
+Five atoms bound by a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) Angstrom form a trigonal bipyramid.
+The lowest path between two orientations of the bipyramid is a Berry pseudorotation: two axial atoms move into the equatorial plane while two equatorial atoms take the axis, and the fifth atom pivots in place.
+The endpoints are the two files of =examples/lj-pentamer/=, =reactant.con= (axis along \(z\)) and =product.con= (axis along \(y\)), copied into the program.
+[[file:gprn_lj_pentamer.org][First gprn band]] runs the same reaction with the command-line driver, which reports a barrier of 0.6232 eV.
+Its potential is shifted to zero at a 15 Angstrom cutoff; the one here is not, which changes the barrier by much less than the 10 meV the program allows.
 
 * The program
 
@@ -157,65 +143,46 @@ standard: converged 1, barrier 0.6232 eV, <n> oracle calls
 gp_oie:   converged 1, barrier <s> eV, <n> oracle calls, <n> refits
 #+end_example
 
-In the run that checked this page the plain band took 93 oracle calls and
-the GP band 13, with 4 hyperparameter refits. The counts can differ by a few
-with another build or BLAS library; the program fails unless the GP band
-needs fewer calls and agrees on the barrier to 10 meV.
+In the run that checked this page the plain band took 93 oracle calls and the GP band 13, with 4 hyperparameter refits.
+The counts can differ by a few with another build or BLAS library; the program fails unless the GP band needs fewer calls and agrees on the barrier to 10 meV.
 
 * What each piece does
 
 ** The oracle
 
-=gpNEB= takes any callable that maps a flat position vector
-\((x_1, y_1, z_1, \dots, x_5, y_5, z_5)\) to an energy and its gradient
-\(\partial E / \partial x\). =lennardJones= wraps
-=gpr::potentials::lj_energy_gradient= from
-=gpr/potentials/AnalyticalPotentials.h=. The lambda counts its calls, so the
-program can compare that count with =oracle_calls= of the result.
+=gpNEB= takes any callable that maps a flat position vector \((x_1, y_1, z_1, \dots, x_5, y_5, z_5)\) to an energy and its gradient \(\partial E / \partial x\).
+=lennardJones= wraps =gpr::potentials::lj_energy_gradient= from =gpr/potentials/AnalyticalPotentials.h=.
+The lambda counts its calls, so the program can compare that count with =oracle_calls= of the result.
 
 ** The configuration
 
-=n_atoms= and =atomic_numbers= describe the atoms. =climbing_image= turns
-on the climbing image, which converges to the saddle instead of sitting next
-to it, and =conv_tol= is the force tolerance in eV per Angstrom. The band
-has 7 intermediate images between the fixed endpoints.
+=n_atoms= and =atomic_numbers= describe the atoms.
+=climbing_image= turns on the climbing image, which converges to the saddle instead of sitting next to it, and =conv_tol= is the force tolerance in eV per Angstrom.
+The band has 7 intermediate images between the fixed endpoints.
 
-=NEBMode::Standard= needs nothing else. =NEBMode::GP_OIE=, the default mode,
-also needs =gp_setup=: a callback that fills the =gpr::InputParameters= and
-the =gpr::AtomsConfiguration= the GP is built from. Without it =gpNEB= throws
-=std::invalid_argument=.
+=NEBMode::Standard= needs nothing else.
+=NEBMode::GP_OIE=, the default mode, also needs =gp_setup=: a callback that fills the =gpr::InputParameters= and the =gpr::AtomsConfiguration= the GP is built from.
+Without it =gpNEB= throws =std::invalid_argument=.
 
 ** The GP setup
 
-=gpr::applyGprdDimerDefaults= from =gpr/ParameterDefaults.h= fills the
-parameter block with the values an unflagged =gprd= run uses: the kernel,
-its priors, the hyperparameter optimiser and the trust settings.
+=gpr::applyGprdDimerDefaults= from =gpr/ParameterDefaults.h= fills the parameter block with the values an unflagged =gprd= run uses: the kernel, its priors, the hyperparameter optimiser and the trust settings.
 =report_level = 0= silences the fit.
 
-=fiveMovingAtoms= builds the atom configuration of the kernel: the positions
-of one geometry, every atom moving (=MOVING_ATOM=), every atom of type 0,
-and one pair type (=pairtype= is the \(1 \times 1\) matrix 0 and =n_pt= is
-1). The kernel compares geometries by their inverse interatomic distances,
-so the pair types decide which distances share a length scale; one type
-gives every pair the same one. A system with frozen atoms lists them in
-=is_frozen= and in =atoms_froz_active=; =gprn= builds this structure from
-the =.con= frame.
+=fiveMovingAtoms= builds the atom configuration of the kernel: the positions of one geometry, every atom moving (=MOVING_ATOM=), every atom of type 0, and one pair type (=pairtype= is the \(1 \times 1\) matrix 0 and =n_pt= is 1).
+The kernel compares geometries by their inverse interatomic distances, so the pair types decide which distances share a length scale; one type gives every pair the same one.
+A system with frozen atoms lists them in =is_frozen= and in =atoms_froz_active=; =gprn= builds this structure from the =.con= frame.
 
 ** The result
 
-=converged= is true when the climbing-image band meets =conv_tol= on the
-true potential. =barrier_energy= is the energy of the highest image minus
-that of the reactant, and =reverse_barrier_energy= the same from the
-product. =oracle_calls= counts every call of the oracle, the two endpoints
-included, and =hyperparameter_refits= the fits of the GP. =path= holds the
-final band. The full list of fields is the =GPNEBResult= declaration in
-=gpr/neb/GPNEB.h=.
+=converged= is true when the climbing-image band meets =conv_tol= on the true potential.
+=barrier_energy= is the energy of the highest image minus that of the reactant, and =reverse_barrier_energy= the same from the product.
+=oracle_calls= counts every call of the oracle, the two endpoints included, and =hyperparameter_refits= the fits of the GP.
+=path= holds the final band.
+The full list of fields is the =GPNEBResult= declaration in =gpr/neb/GPNEB.h=.
 
 * Where to go next
 
-- [[file:../howto/gpneb.org][Run a GP-NEB band]] describes the modes, acquisition rules and the
-  command-line flags of =gprn=.
-- [[file:ocineb.org][OCI-NEB: a climbing image with dimer bursts]] adds dimer refinement of
-  the climbing image to a GP-OIE band through the C API.
-- [[file:c_api.org][C API: from a GP model to a saddle point]] uses the versioned C
-  interface.
+- [[file:../howto/gpneb.org][Run a GP-NEB band]] describes the modes, acquisition rules and the command-line flags of =gprn=.
+- [[file:ocineb.org][OCI-NEB: a climbing image with dimer bursts]] adds dimer refinement of the climbing image to a GP-OIE band through the C API.
+- [[file:c_api.org][C API: from a GP model to a saddle point]] uses the versioned C interface.

@@ -6,12 +6,9 @@ C++ API
 =======
 #+end_export
 
-The pages under /C++ API reference/ are generated from the Doxygen
-comments in the headers, so they change when the headers change. This
-page says where to start in them and how the installed header names map
-to the source tree. The C API in =gpr/capi/gpridge_c.h= is the
-versioned boundary (ABI 1.26, see [[file:bindings/c.org][C API]]); the C++
-classes are the same code without a version contract.
+The pages under /C++ API reference/ are generated from the Doxygen comments in the headers, so they change when the headers change.
+This page says where to start in them and how the installed header names map to the source tree.
+The C API in =gpr/capi/gpridge_c.h= is the versioned boundary (ABI 1.26, see [[file:bindings/c.org][C API]]); the C++ classes are the same code without a version contract.
 
 #+begin_export rst
 .. warning::
@@ -19,21 +16,17 @@ classes are the same code without a version contract.
    Experimental instanton and quantum-path work in progress. These interfaces may change.
 #+end_export
 
-This status applies to the quantum-path and instanton headers, including
-=GPLineIntegralNEB.h=, =LineIntegralNEB.h=, and the =Quantum*.h= family.
+This status applies to the quantum-path and instanton headers, including =GPLineIntegralNEB.h=, =LineIntegralNEB.h=, and the =Quantum*.h= family.
 See [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
 
 * Where the headers are
 
-The source tree keeps headers under =gpr/=, =structures/=, =backend/=,
-=data_types/= and =managers/=. A generated page shows the source path,
-for example =gpr/ml/GaussianProcessRegression.h=.
+The source tree keeps headers under =gpr/=, =structures/=, =backend/=, =data_types/= and =managers/=.
+A generated page shows the source path, for example =gpr/ml/GaussianProcessRegression.h=.
 
-An installed prefix (=do_install=, the default) also carries
-forwarding headers in =include/gpridge/=. Each one is a single
-=#include= of the source header, and the implementation headers they
-reach are installed beside them under the same relative paths, so
-relative includes resolve. A consumer writes
+An installed prefix (=do_install=, the default) also carries forwarding headers in =include/gpridge/=.
+Each one is a single =#include= of the source header, and the implementation headers they reach are installed beside them under the same relative paths, so relative includes resolve.
+A consumer writes
 
 #+begin_src cpp
 #include <gpridge/GaussianProcessRegression.h>
@@ -42,34 +35,23 @@ relative includes resolve. A consumer writes
 int main() { return 0; }
 #+end_src
 
-and links =libgpridge=. The =gpridge.pc= file and the CMake package
-=gpridge= (=find_package(gpridge)=) add the include directory and
-the library. =scripts/check_install_closure.py= checks that every header
-reachable from =include/gpridge/*.h= is installed.
+and links =libgpridge=.
+The =gpridge.pc= file and the CMake package =gpridge= (=find_package(gpridge)=) add the include directory and the library.
+=scripts/check_install_closure.py= checks that every header reachable from =include/gpridge/*.h= is installed.
 
-Signatures use Eigen and standard-library types, so a C++ program has to
-be built with the compiler, standard library and Eigen version that built
-=libgpridge=. A program that cannot do that links the C API instead.
+Signatures use Eigen and standard-library types, so a C++ program has to be built with the compiler, standard library and Eigen version that built =libgpridge=.
+A program that cannot do that links the C API instead.
 
-No C++ ABI is versioned. =abi/gpridge_c.symbols= records the C functions
-only, and there is no record of C++ class layouts. Adding a data member or
-a virtual function to an installed class changes its size, member offsets
-or virtual table, so a program built against earlier headers has to be
-rebuilt with the library. The exact NLML Hessian-vector product did this:
-=gpr::GaussianProcessRegression= gained the virtual
-=exactNlmlHessianVectorAvailable()= and five data members,
-=funcmin::RgminScg= gained =hessianVectorFallback=,
-=gpr::StudentTProcessRegression= overrides the new virtual, and
-=gpr::ScgCurvatureMode= gained =NLML_HESSIAN_VECTOR=. The C ABI is
-unchanged.
+No C++ ABI is versioned.
+=abi/gpridge_c.symbols= records the C functions only, and there is no record of C++ class layouts.
+Adding a data member or a virtual function to an installed class changes its size, member offsets or virtual table, so a program built against earlier headers has to be rebuilt with the library.
+The exact NLML Hessian-vector product did this: =gpr::GaussianProcessRegression= gained the virtual =exactNlmlHessianVectorAvailable()= and five data members, =funcmin::RgminScg= gained =hessianVectorFallback=, =gpr::StudentTProcessRegression= overrides the new virtual, and =gpr::ScgCurvatureMode= gained =NLML_HESSIAN_VECTOR=.
+The C ABI is unchanged.
 
 Exact posterior-mean curvature changes the C++ surface again.
-=gpr::KernelOperator= gains the =MeanCurvature= status and the virtual
-=meanCurvature()=. The =gpr::geometry::CoordinateChart= base gains the
-virtual =providesDirectionalJacobian()= and =directionalJacobian()= methods;
-charts that cannot provide the latter leave it empty instead of inviting a
-finite-difference fallback. The exact forward-mode implementation of
-=gpr::tersoffForces(parameters, atoms)= also drops its former =step= argument.
+=gpr::KernelOperator= gains the =MeanCurvature= status and the virtual =meanCurvature()=.
+The =gpr::geometry::CoordinateChart= base gains the virtual =providesDirectionalJacobian()= and =directionalJacobian()= methods; charts that cannot provide the latter leave it empty instead of inviting a finite-difference fallback.
+The exact forward-mode implementation of =gpr::tersoffForces(parameters, atoms)= also drops its former =step= argument.
 Programs built against the earlier C++ declarations must be rebuilt.
 
 * Entry points
@@ -105,18 +87,14 @@ Programs built against the earlier C++ declarations must be rebuilt.
      - ``include/gpridge/*.h``
 #+end_export
 
-The namespaces a reader meets first: =gpr= (the GP, kernels, priors and
-the surrogate-driven searches), =gpr::neb= (path, driver, acquisition),
-=atmd= (the dimer), =pot= (potential wrappers) and =gpr::linalg= (solver
-and backend selection). The index page lists the rest.
+The namespaces a reader meets first: =gpr= (the GP, kernels, priors and the surrogate-driven searches), =gpr::neb= (path, driver, acquisition), =atmd= (the dimer), =pot= (potential wrappers) and =gpr::linalg= (solver and backend selection).
+The index page lists the rest.
 
 * The standalone tree
 
-A second HTML tree built from the same comments, with inline source and
-a tree view, is published beside this site as
-[[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]]. Both
-trees leave out private members, the =detail= and =tests= namespaces and
-the =*_for_testing= hooks. Those stay in the headers.
+A second HTML tree built from the same comments, with inline source and a tree view, is published beside this site as [[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]].
+Both trees leave out private members, the =detail= and =tests= namespaces and the =*_for_testing= hooks.
+Those stay in the headers.
 
 * Rebuilding the pages
 
@@ -125,7 +103,5 @@ pixi run -e docs doxybuild      # Doxygen XML, then doxyrest into docs/source/ap
 pixi run -e docs install-doxyhtml
 #+end_src
 
-The configuration is =docs/source/Doxyfile_gpridge.cfg=; the namespace
-summaries are in =docs/source/namespaces.dox=. The
-[[file:../development/docs.org][documentation build]] page gives the
-full sequence.
+The configuration is =docs/source/Doxyfile_gpridge.cfg=; the namespace summaries are in =docs/source/namespaces.dox=.
+The [[file:../development/docs.org][documentation build]] page gives the full sequence.

@@ -1,15 +1,14 @@
 #+TITLE: Use a trained GP as a potential
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial trains a small Gaussian process, inspects it, and uses the same
-surface through its position API, ASE, and rgpot. It ends by comparing the GP
-with the Lennard-Jones oracle along a path.
+This tutorial trains a small Gaussian process, inspects it, and uses the same surface through its position API, ASE, and rgpot.
+It ends by comparing the GP with the Lennard-Jones oracle along a path.
 
 * Build training data
 
-The four configurations use ASE's Lennard-Jones calculator as the true
-potential. =observe= reads both energy and forces. Setting =max_iter= to zero
-keeps this documentation example short; it still conditions the posterior.
+The four configurations use ASE's Lennard-Jones calculator as the true potential.
+=observe= reads both energy and forces.
+Setting =max_iter= to zero keeps this documentation example short; it still conditions the posterior.
 
 #+begin_src python
 import numpy as np
@@ -39,13 +38,13 @@ gp.fit()
 assert gp.is_fit and gp.n_observations == 4
 #+end_src
 
-If a search result supplies a trained =GaussianProcess=, start with that
-object instead. The surface API does not import or depend on a result class.
+If a search result supplies a trained =GaussianProcess=, start with that object instead.
+The surface API does not import or depend on a result class.
 
 * Inspect the fit
 
-=training_set= uses ASE force signs. Its arrays are copies, so inspection
-cannot change the model.
+=training_set= uses ASE force signs.
+Its arrays are copies, so inspection cannot change the model.
 
 #+begin_src python
 training = gp.training_set
@@ -60,14 +59,13 @@ assert noise.effective_variance >= noise.fitted_likelihood_variance
 assert fit.iterations >= 0
 #+end_src
 
-GPRidge does not currently serialize a trained posterior. Keep the
-=GaussianProcess= object, or reconstruct it from its training data and fit
-settings.
+GPRidge does not currently serialize a trained posterior.
+Keep the =GaussianProcess= object, or reconstruct it from its training data and fit settings.
 
 * Evaluate the surface
 
-Every scalar method accepts an ASE =Atoms= object or an =(N, 3)= position
-array. Forces use the ASE convention and point downhill.
+Every scalar method accepts an ASE =Atoms= object or an =(N, 3)= position array.
+Forces use the ASE convention and point downhill.
 
 #+begin_src python
 query = template.copy()
@@ -87,8 +85,8 @@ assert np.isfinite(variance)
 
 * Minimise with ASE
 
-=as_calculator()= returns the surface through ASE's calculator interface. The
-same handoff works with ASE optimizers, molecular dynamics, and NEB.
+=as_calculator()= returns the surface through ASE's calculator interface.
+The same handoff works with ASE optimizers, molecular dynamics, and NEB.
 
 #+begin_src python
 from ase.optimize import FIRE
@@ -102,10 +100,9 @@ assert np.isfinite(relaxed.get_potential_energy())
 
 * Use the rgpot interface
 
-=as_rgpot()= returns a native =rgpot::PotentialBase= adapter. Its Python call
-surface is the rgpot convention: positions, atomic numbers, and the cell
-produce energy, forces, and energy variance. Native rgpot consumers receive
-the same =PotentialBase=.
+=as_rgpot()= returns a native =rgpot::PotentialBase= adapter.
+Its Python call surface is the rgpot convention: positions, atomic numbers, and the cell produce energy, forces, and energy variance.
+Native rgpot consumers receive the same =PotentialBase=.
 
 #+begin_src python
 rgpot_surface = gp.as_rgpot()
@@ -123,14 +120,13 @@ variance_tolerance = np.finfo(np.float64).eps * max(
 assert abs(rg_variance - variance) <= variance_tolerance
 #+end_src
 
-The scalar variance is the energy variance. rgpot has no standard
-per-component force-variance output. Use =predict_with_uncertainty= when that
-array is needed.
+The scalar variance is the energy variance. rgpot has no standard per-component force-variance output.
+Use =predict_with_uncertainty= when that array is needed.
 
 * Compare the GP and true path
 
-The path below stays within the training interval. Each row contains the
-distance, GP energy, true energy, and GP energy variance.
+The path below stays within the training interval.
+Each row contains the distance, GP energy, true energy, and GP energy variance.
 
 #+begin_src python
 rows = []

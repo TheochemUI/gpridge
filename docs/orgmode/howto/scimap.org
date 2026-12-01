@@ -1,10 +1,9 @@
 #+TITLE: Use GPRidge with the SciMap tools
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-[[https://scimap.rgoswami.me/][SciMap]] maps the research software behind
-this workflow. GPRidge controls the search and decides when it needs a
-new energy and force evaluation. The other tools can supply that
-evaluation, read the search results or turn them into figures.
+[[https://scimap.rgoswami.me/][SciMap]] maps the research software behind this workflow.
+GPRidge controls the search and decides when it needs a new energy and force evaluation.
+The other tools can supply that evaluation, read the search results or turn them into figures.
 
 | Task                      | Tool                                                      | What passes between tools                         |
 |---------------------------+-----------------------------------------------------------+---------------------------------------------------|
@@ -24,31 +23,25 @@ For a machine-learned potential, see the [[https://docs.metatensor.org/metatomic
 
 * Follow one band across the tools
 
-Run the [[file:../tutorials/gprn_lj_pentamer.org][Lennard-Jones pentamer]]
-with =gprn=. It calls an rgpot potential compiled into the driver and
-writes =gp/band.con= in the same CON frame format used by eOn. The frame
-header records the energy and image role. The observation archive, when
-enabled, preserves the oracle measurements made during the search.
+Run the [[file:../tutorials/gprn_lj_pentamer.org][Lennard-Jones pentamer]] with =gprn=.
+It calls an rgpot potential compiled into the driver and writes =gp/band.con= in the same CON frame format used by eOn.
+The frame header records the energy and image role.
+The observation archive, when enabled, preserves the oracle measurements made during the search.
 
-ReadCon loads the band and preserves atom order. RgPyCrumbs computes
-pair distances from each geometry. ChemParsePlot draws the profile and
-the path in the two distances that describe the exchange of axial atoms.
-The tutorial uses the same plot script with the Python, C++, C and
-Fortran results so you can compare them on the same axes.
+ReadCon loads the band and preserves atom order.
+RgPyCrumbs computes pair distances from each geometry.
+ChemParsePlot draws the profile and the path in the two distances that describe the exchange of axial atoms.
+The tutorial uses the same plot script with the Python, C++, C and Fortran results so you can compare them on the same axes.
 
 * Keep the workflow and change the oracle
 
-[[file:engine_integration.org][Engine oracles]] shows how to use an rgpot
-engine with GPRidge. The [[file:ase_eon.org][ASE and eOn guide]] shows how
-to use an ASE calculator and exchange CON files with eOn. In Python,
-=readcon.ConTrajectory= also opens the final band for use in an ASE
-workflow. Set periodicity for the simulated system when converting a CON
-frame into ASE atoms.
+[[file:engine_integration.org][Engine oracles]] shows how to use an rgpot engine with GPRidge.
+The [[file:ase_eon.org][ASE and eOn guide]] shows how to use an ASE calculator and exchange CON files with eOn.
+In Python, =readcon.ConTrajectory= also opens the final band for use in an ASE workflow.
+Set periodicity for the simulated system when converting a CON frame into ASE atoms.
 
 * Keep track of the source of each energy
 
-The GP band can contain surrogate energies between the oracle-evaluated
-endpoints and climbing image. Use the final band's role metadata and the
-readcon-db observation archive to distinguish the plotted band from the
-measurements used to fit it. For an example with a different force
-provider, see the [[file:../tutorials/uma_band.org][UMA reaction path tutorial]].
+The GP band can contain surrogate energies between the oracle-evaluated endpoints and climbing image.
+Use the final band's role metadata and the readcon-db observation archive to distinguish the plotted band from the measurements used to fit it.
+For an example with a different force provider, see the [[file:../tutorials/uma_band.org][UMA reaction path tutorial]].

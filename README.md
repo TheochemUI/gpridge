@@ -5,11 +5,9 @@
   </picture>
 </p>
 
-**GPRidge** is a C++ library, command-line suite, and Python package for
-minimum energy path and first-order saddle point searches. It uses
-Gaussian process regression to reduce energy and gradient evaluations from
-electronic-structure codes and machine-learned potentials. The nudged elastic band
-(NEB) and dimer method share observations between the path and saddle point search.
+**GPRidge** is a C++ library, command-line suite, and Python package for minimum energy path and first-order saddle point searches.
+It uses Gaussian process regression to reduce energy and gradient evaluations from electronic-structure codes and machine-learned potentials.
+The nudged elastic band (NEB) and dimer method share observations between the path and saddle point search.
 
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/c-cpp.yml)
 [![img](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpridge/actions/workflows/docbuilder.yml)
@@ -20,8 +18,8 @@ electronic-structure codes and machine-learned potentials. The nudged elastic ba
 
 ## C++ library and command-line tools
 
-On Linux x86-64, install Pixi, Rust 1.88 or newer, and libclang. Build
-`gprn` for path searches and `gprd` for saddle refinement.
+On Linux x86-64, install Pixi, Rust 1.88 or newer, and libclang.
+Build `gprn` for path searches and `gprd` for saddle refinement.
 
 ```bash :eval no :why clones and builds the full project in the native CI job
 git clone https://github.com/TheochemUI/gpridge.git
@@ -34,23 +32,19 @@ pixi run -e python meson compile -C builddir gprn gprd
 
 ## Python bindings
 
-[PyPI wheels](https://pypi.org/project/gpridge/) cover CPython 3.11–3.13
-on Linux (x86-64 and AArch64) and macOS (Intel and
-Apple silicon).
+[PyPI wheels](https://pypi.org/project/gpridge/) cover CPython 3.11–3.13 on Linux (x86-64 and AArch64) and macOS (Intel and Apple silicon).
 
 ```bash :eval no :why the release wheel workflow installs and tests the distribution
 python -m pip install gpridge
 ```
 
-The [installation guide](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/getting-started/installation.org)
-covers source distributions, library-only builds, and native packages.
+The [installation guide](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/getting-started/installation.org) covers source distributions, library-only builds, and native packages.
 
 
 # A first search
 
-From the repository root, with `builddir/gprn` built, this runs a GP-NEB band
-between two relaxed Lennard-Jones pentamer structures. The built-in
-Lennard-Jones potential needs no model file:
+From the repository root, with `builddir/gprn` built, this runs a GP-NEB band between two relaxed Lennard-Jones pentamer structures.
+The built-in Lennard-Jones potential needs no model file:
 
 ```bash
 mkdir pentamer-band && cd pentamer-band
@@ -61,41 +55,40 @@ cp ../examples/lj-pentamer/reactant.con \
     --output neb.h5 --write-con band.con
 ```
 
-The run ends with a summary that includes `Oracle calls:`, `Converged: yes`
-and `Certified: yes`. The call count differs with the build and the
-hardware. The model barrier is about 0.6232 eV with epsilon of 1 eV and
-sigma of 1 Angstrom. The
+The run ends with a summary that includes `Oracle calls:`, `Converged: yes` and `Certified: yes`.
+The call count differs with the build and the hardware.
+The model barrier is about 0.6232 eV with epsilon of 1 eV and sigma of 1 Angstrom.
+The
 [quickstart](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/getting-started/quickstart.org)
-explains each flag and each output file. The tutorials continue with a
+explains each flag and each output file.
+The tutorials continue with a
 [GP dimer in Python](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/first_gp_dimer.org)
-and a
-[gprn band on a pentamer](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/gprn_lj_pentamer.org).
+and a [gprn band on a pentamer](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/gprn_lj_pentamer.org).
 
 
 # About
 
--   **Path and saddle searches**. `gprn` searches for a path between two endpoint
-    structures. `gprd` refines a saddle from a structure and dimer orientation.
-    Both use a Gaussian process surrogate and check candidate geometries against
-    the underlying potential.
--   **Library and bindings**. Use the C++ or C interfaces from your application,
-    or call `GPNEB` and `GPDimer` from Python with ASE calculators. The repository
-    also contains Fortran, R, Julia, and Rust bindings.
--   **Potentials and solvers**. Built-in model potentials run without data files.
-    External calculators and models include UMA, PET-MAD, NWChem, CP2K, and
-    LAMMPS. Eigen is the default linear algebra backend.
+-   **Path and saddle searches**.
+    `gprn` searches for a path between two endpoint structures.
+    `gprd` refines a saddle from a structure and dimer orientation.
+    Both use a Gaussian process surrogate and check candidate geometries against the underlying potential.
+-   **Library and bindings**.
+    Use the C++ or C interfaces from your application, or call `GPNEB` and `GPDimer` from Python with ASE calculators.
+    The repository also contains Fortran, R, Julia, and Rust bindings.
+-   **Potentials and solvers**.
+    Built-in model potentials run without data files.
+    External calculators and models include UMA, PET-MAD, NWChem, CP2K, and LAMMPS.
+    Eigen is the default linear algebra backend.
 
 
 # Documentation
 
 -   **Full site**. [gpridge.rgoswami.me](https://gpridge.rgoswami.me/)
 -   **On GitHub**.
-    [Documentation index](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/index.org) ·
-    [CLI reference](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/cli_reference.org) ·
+    [Documentation index](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/index.org) · [CLI reference](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/cli_reference.org) ·
     [Build options](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/build_options.org)
 -   **Library users**.
-    [API and bindings](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/bindings/index.org) ·
-    [Native packages](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/native_packages.org) ·
+    [API and bindings](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/bindings/index.org) · [Native packages](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/native_packages.org) ·
     [Python usage](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/python_usage.org)
 -   **Ecosystem**.
     [SciMap](https://scimap.rgoswami.me/) maps the software used with GPRidge.
@@ -106,17 +99,16 @@ and a
 
 # Citation
 
-If you use GPRidge, cite the preprint and record the software version used
-for your calculation.
+If you use GPRidge, cite the preprint and record the software version used for your calculation.
 
-> Goswami, R., Masterov, M., Kamath, S., Peña-Torres, A., Vishart, A. L.,
-> Bligaard, T., and Jónsson, H. (2026). GPRidge: Gaussian-process Accelerated
-> Calculations of Minimum Energy Paths and First-order Saddle Points. arXiv.
+> Goswami, R., Masterov, M., Kamath, S., Peña-Torres, A., Vishart, A. L., Bligaard, T., and Jónsson, H. (2026).
+> GPRidge: Gaussian-process Accelerated Calculations of Minimum Energy Paths and First-order Saddle Points.
+> arXiv.
 > [arXiv:2611.20591](https://arxiv.org/abs/2611.20591).
 
 [Citing GPRidge](https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/citing.org)
-lists the software, methods and reproduction data. GitHub also exports
-the preprint citation from [CITATION.cff](https://github.com/TheochemUI/gpridge/blob/HEAD/CITATION.cff).
+lists the software, methods and reproduction data.
+GitHub also exports the preprint citation from [CITATION.cff](https://github.com/TheochemUI/gpridge/blob/HEAD/CITATION.cff).
 
 
 ## BibTeX
@@ -141,11 +133,10 @@ the preprint citation from [CITATION.cff](https://github.com/TheochemUI/gpridge/
 
 # Contributing
 
-See [CONTRIBUTING](CONTRIBUTING.md) for the development setup and the
-checks to run before a pull request, and
-[Code of Conduct](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING](CONTRIBUTING.md) for the development setup and the checks to run before a pull request, and [Code of Conduct](CODE_OF_CONDUCT.md).
 
 
 # License
 
-[MIT](https://spdx.org/licenses/MIT.html). See `LICENSE`.
+[MIT](https://spdx.org/licenses/MIT.html).
+See `LICENSE`.

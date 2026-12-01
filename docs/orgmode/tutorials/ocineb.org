@@ -1,93 +1,64 @@
 #+TITLE: OCI-NEB: a climbing image with dimer bursts
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-OCI-NEB is the /off-path climbing image nudged elastic band/ method. It runs
-a climbing-image nudged elastic band (CI-NEB) and, once the band has relaxed
-far enough, hands the climbing image to a minimum-mode dimer search for a
-short /burst/. The dimer follows the lowest curvature mode and is free to
-leave the band, which is the "off-path" of the name; the band then resumes
-around the point the dimer reached. The method is described in R. Goswami,
-M. Gunde and H. Jónsson, "Enhanced climbing image nudged elastic band method
-with Hessian eigenmode alignment", Frontiers in Chemistry (2026),
-[[https://doi.org/10.3389/fchem.2026.1807063][doi:10.3389/fchem.2026.1807063]]. GPRidge's controller,
-=gpr/neb/OCINEBController.h=, is a port of the eOn =NEBOcinebController=.
+OCI-NEB is the /off-path climbing image nudged elastic band/ method.
+It runs a climbing-image nudged elastic band (CI-NEB) and, once the band has relaxed far enough, hands the climbing image to a minimum-mode dimer search for a short /burst/.
+The dimer follows the lowest curvature mode and is free to leave the band, which is the "off-path" of the name; the band then resumes around the point the dimer reached.
+The method is described in R. Goswami, M. Gunde and H. Jónsson, "Enhanced climbing image nudged elastic band method with Hessian eigenmode alignment", Frontiers in Chemistry (2026), [[https://doi.org/10.3389/fchem.2026.1807063][doi:10.3389/fchem.2026.1807063]].
+GPRidge's controller, =gpr/neb/OCINEBController.h=, is a port of the eOn =NEBOcinebController=.
 
-This tutorial explains how OCI-NEB relates to the =gp_oie= band, then runs
-plain CI-NEB, a GP-OIE band and OCI-NEB on the same reaction through the C
-API and reads their reports. The program is compiled and run by the
-documentation test.
+This tutorial explains how OCI-NEB relates to the =gp_oie= band, then runs plain CI-NEB, a GP-OIE band and OCI-NEB on the same reaction through the C API and reads their reports.
+The program is compiled and run by the documentation test.
 
 * How a burst works
 
-Each outer iteration of the band ends at a hook where the controller decides
-whether to fire a burst on the climbing image. The controls are the fields of
-=gpr_ocineb_config_t=, from =gpr_ocineb_config_defaults()=:
+Each outer iteration of the band ends at a hook where the controller decides whether to fire a burst on the climbing image.
+The controls are the fields of =gpr_ocineb_config_t=, from =gpr_ocineb_config_defaults()=:
 
-- *Trigger.* The controller records the band force at the first eligible
-  outer iteration as a baseline and fires once the force has fallen to
-  =trigger_factor= times that baseline (0.31 by default, the optimum of the
-  paper). A positive =trigger_force= replaces the relative rule by an
-  absolute force; the paper shows that a fixed early handover can send the
-  dimer to a saddle off the reaction path.
-- *Alignment.* The dimer starts along the band tangent, displaced by
-  =perturb_along_tangent= (0.05). The burst continues while the absolute
-  cosine between the rotated dimer axis and the tangent stays at or above
-  =alignment_cos_tol= (0.85), and stops when it drops below.
-- *Outcome.* A burst that converges hands the dimer's position back to the
-  band as the new climbing image. A burst that finds positive curvature, or
-  whose true-surface force does not improve, restores or hands back the
-  image and the band continues. =dimer_max_rot_iter= (10) bounds the
-  rotations per translation; =dimer_max_phases=, =dimer_max_inner_iter= and
-  =max_steps= are condition-driven at 0.
-- *Convergence.* The run converges when the band meets =conv_tol= of
-  =gpr_neb_config_t=; =force_tolerance= (0.05) is the dimer's own force
-  criterion.
+- *Trigger.*
+  The controller records the band force at the first eligible outer iteration as a baseline and fires once the force has fallen to =trigger_factor= times that baseline (0.31 by default, the optimum of the paper).
+  A positive =trigger_force= replaces the relative rule by an absolute force; the paper shows that a fixed early handover can send the dimer to a saddle off the reaction path.
+- *Alignment.*
+  The dimer starts along the band tangent, displaced by =perturb_along_tangent= (0.05).
+  The burst continues while the absolute cosine between the rotated dimer axis and the tangent stays at or above =alignment_cos_tol= (0.85), and stops when it drops below.
+- *Outcome.*
+  A burst that converges hands the dimer's position back to the band as the new climbing image.
+  A burst that finds positive curvature, or whose true-surface force does not improve, restores or hands back the image and the band continues.
+  =dimer_max_rot_iter= (10) bounds the rotations per translation; =dimer_max_phases=, =dimer_max_inner_iter= and =max_steps= are condition-driven at 0.
+- *Convergence.*
+  The run converges when the band meets =conv_tol= of =gpr_neb_config_t=; =force_tolerance= (0.05) is the dimer's own force criterion.
 
 * How it relates to =gp_oie=
 
-=gp_oie= is the default band mode of =gprn= and of =gpr_neb_config_defaults()=
-(=GPR_NEB_GP_OIE=). Its band relaxes on a Gaussian-process (GP) surrogate,
-and each outer iteration evaluates the true potential at one image, chosen
-by an acquisition rule; [[file:../howto/gpneb.org][Run a GP-NEB band]] describes it.
+=gp_oie= is the default band mode of =gprn= and of =gpr_neb_config_defaults()= (=GPR_NEB_GP_OIE=).
+Its band relaxes on a Gaussian-process (GP) surrogate, and each outer iteration evaluates the true potential at one image, chosen by an acquisition rule; [[file:../howto/gpneb.org][Run a GP-NEB band]] describes it.
 
-OCI-NEB is not a band mode. It is the burst controller laid over a band.
+OCI-NEB is not a band mode.
+It is the burst controller laid over a band.
 In GPRidge the band can be:
 
-- The true potential, =--nebmode standard= in =gprn=: classical OCI-NEB as
-  in the paper. Every image is evaluated at every iteration.
-- A GP band, =GPR_NEB_GP_OIE= or =GPR_NEB_GP_AIE=: GP-assisted OCI-NEB. The
-  bursts borrow the band's GP session, so the dimer reads every observation
-  the band made, and the band reads the dimer's
-  ([[file:../development/design/gp_neb_dimer_handoff.org][GP-NEB to GP-Dimer state transfer]]). On a GP band the first burst
-  waits until the band's own state shows that the dimer is the next useful
-  step (=MmfHandoffPolicy=, =--mmf-handoff-policy auto=).
+- The true potential, =--nebmode standard= in =gprn=: classical OCI-NEB as in the paper.
+  Every image is evaluated at every iteration.
+- A GP band, =GPR_NEB_GP_OIE= or =GPR_NEB_GP_AIE=: GP-assisted OCI-NEB.
+  The bursts borrow the band's GP session, so the dimer reads every observation the band made, and the band reads the dimer's ([[file:../development/design/gp_neb_dimer_handoff.org][GP-NEB to GP-Dimer state transfer]]).
+  On a GP band the first burst waits until the band's own state shows that the dimer is the next useful step (=MmfHandoffPolicy=, =--mmf-handoff-policy auto=).
 
-=gpr_ocineb_search= takes the same arguments as =gpr_neb_search_gp= plus a
-=gpr_ocineb_config_t=, and requires a GP mode. In =gprn= the switch is
-=--use-mmf true=, with =--mmf-trigger-factor=, =--mmf-angle-tol= and the
-other =--mmf-*= flags of the [[file:../reference/cli_reference_gprn.org][gprn reference]]. On a GP band =gprn=
-lowers the alignment tolerance from 0.85 to 0.3 unless =--mmf-angle-tol= is
-given, because the GP band tangent is less reliable than the true one; the C
-API keeps the value of =alignment_cos_tol=.
+=gpr_ocineb_search= takes the same arguments as =gpr_neb_search_gp= plus a =gpr_ocineb_config_t=, and requires a GP mode.
+In =gprn= the switch is =--use-mmf true=, with =--mmf-trigger-factor=, =--mmf-angle-tol= and the other =--mmf-*= flags of the [[file:../reference/cli_reference_gprn.org][gprn reference]].
+On a GP band =gprn= lowers the alignment tolerance from 0.85 to 0.3 unless =--mmf-angle-tol= is given, because the GP band tangent is less reliable than the true one; the C API keeps the value of =alignment_cos_tol=.
 
 * The reaction
 
-One Lennard-Jones atom (\(\epsilon = \sigma = 1\), reduced units) hops
-between two hollow sites of a frozen 5 by 4 square layer, across the bridge
-between them. The layer spacing is the pair minimum, \(2^{1/6}\), and the
-energies are relative to the layer alone. The same system is the C API's
-own test of these entries (=test_capi_gp_neb=).
+One Lennard-Jones atom (\(\epsilon = \sigma = 1\), reduced units) hops between two hollow sites of a frozen 5 by 4 square layer, across the bridge between them.
+The layer spacing is the pair minimum, \(2^{1/6}\), and the energies are relative to the layer alone.
+The same system is the C API's own test of these entries (=test_capi_gp_neb=).
 
-The plain CI-NEB oracle takes only the adatom's three coordinates and holds
-the layer fixed. The GP searches take all 21 atoms, with the layer marked
-frozen in a =gpr_atoms_t=: frozen atoms stay at their =R_initial= positions,
-and the kernel sees the ones within =actdist_fro= of the moving atom.
+The plain CI-NEB oracle takes only the adatom's three coordinates and holds the layer fixed.
+The GP searches take all 21 atoms, with the layer marked frozen in a =gpr_atoms_t=: frozen atoms stay at their =R_initial= positions, and the kernel sees the ones within =actdist_fro= of the moving atom.
 
 * The program
 
-The program runs the three searches on a band of 5 intermediate images with
-=conv_tol= 0.05 and checks that both GP searches converge on the CI-NEB
-barrier, to 0.02, in fewer oracle calls.
+The program runs the three searches on a band of 5 intermediate images with =conv_tol= 0.05 and checks that both GP searches converge on the CI-NEB barrier, to 0.02, in fewer oracle calls.
 
 #+begin_src c :expect "both GP bands used fewer oracle calls than CI-NEB"
 #include <gpr/capi/gpridge_c.h>
@@ -270,8 +241,8 @@ int main(void)
 }
 #+end_src
 
-The lines that start with =[ocineb]= are the controller's report of each
-burst. The run that checked this page printed:
+The lines that start with =[ocineb]= are the controller's report of each burst.
+The run that checked this page printed:
 
 #+DOC_OUTPUT:
 #+begin_example
@@ -285,18 +256,13 @@ both GP bands used fewer oracle calls than CI-NEB
 
 * Reading the result
 
-In the run that checked this page, plain CI-NEB took 137 oracle calls, the
-GP-OIE band 19, and OCI-NEB 27: 21 for the band and 6 for two bursts. Both
-bursts ended with =status=-1=. The two symmetry-equivalent endpoints tie, so
-the signal-variance prior is the variance of the energies rather than their
-round-off median absolute deviation; the dimer steps then exceed the
-surrogate's displacement trust radius, the controller hands the image back,
-and the band goes on. It still converges to the same bridge saddle. A prior centred
-on that round-off used to hold the signal variance near 1e-28 eV², and that
-longer search was the one whose third burst ended at =status=0=.
+In the run that checked this page, plain CI-NEB took 137 oracle calls, the GP-OIE band 19, and OCI-NEB 27: 21 for the band and 6 for two bursts.
+Both bursts ended with =status=-1=.
+The two symmetry-equivalent endpoints tie, so the signal-variance prior is the variance of the energies rather than their round-off median absolute deviation; the dimer steps then exceed the surrogate's displacement trust radius, the controller hands the image back, and the band goes on.
+It still converges to the same bridge saddle.
+A prior centred on that round-off used to hold the signal variance near 1e-28 eV², and that longer search was the one whose third burst ended at =status=0=.
 
-The fields of =gpr_neb_report_t=, from =gpr_neb_result_report=, that matter
-here:
+The fields of =gpr_neb_report_t=, from =gpr_neb_result_report=, that matter here:
 
 | Field                 | Meaning                                                          |
 |-----------------------+------------------------------------------------------------------|
@@ -309,16 +275,12 @@ here:
 | =dimer_ran=           | 1 when at least one burst ran                                     |
 | =outer_iterations=    | Outer iterations of the band                                     |
 
-On this small system the GP band alone already converges in fewer calls than
-OCI-NEB, and on this symmetric hop the bursts are rejected while the band's
-own climbing image is the saddle. When a GP band stalls next to the saddle,
-or its climbing image converges onto a ridge instead of the saddle, a burst
-the surrogate trusts is what moves the image. Measure both on your system
-before choosing.
+On this small system the GP band alone already converges in fewer calls than OCI-NEB, and on this symmetric hop the bursts are rejected while the band's own climbing image is the saddle.
+When a GP band stalls next to the saddle, or its climbing image converges onto a ridge instead of the saddle, a burst the surrogate trusts is what moves the image.
+Measure both on your system before choosing.
 
 * Where to go next
 
-- [[file:../reference/bindings/c.org][The C API reference]] documents =gpr_neb_search_gp= and
-  =gpr_ocineb_search= with the conventions for frozen atoms.
+- [[file:../reference/bindings/c.org][The C API reference]] documents =gpr_neb_search_gp= and =gpr_ocineb_search= with the conventions for frozen atoms.
 - [[file:cpp_gpneb.org][C++: a GP-NEB band on a Lennard-Jones cluster]] runs =GP_OIE= from C++.
 - [[file:first_gp_dimer.org][Python API: a first dimer search]] runs the dimer on its own.

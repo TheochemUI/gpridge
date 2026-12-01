@@ -6,30 +6,26 @@ Tutorial: Fortran interop
 =========================
 #+end_export
 
-This tutorial calls =libgpridge= from Fortran through the module
-=fortran/gpridge.f90=. It builds three programs. The first checks the
-library and evaluates analytical potentials. The second trains a Gaussian
-process on Lennard-Jones data and predicts with it. The third reads the
-fitted hyperparameters and adds an observation to the trained model. Each
-program is complete and is compiled and run by the documentation test
-(=scripts/run_doc_examples.py=) against the build tree.
+This tutorial calls =libgpridge= from Fortran through the module =fortran/gpridge.f90=.
+It builds three programs.
+The first checks the library and evaluates analytical potentials.
+The second trains a Gaussian process on Lennard-Jones data and predicts with it.
+The third reads the fitted hyperparameters and adds an observation to the trained model.
+Each program is complete and is compiled and run by the documentation test (=scripts/run_doc_examples.py=) against the build tree.
 
-The tutorial needs no knowledge of the C API. The searches (dimer, NEB,
-minimizer) are in the how-to
-[[file:../howto/fortran_capi.org][Use the searches from Fortran]].
+The tutorial needs no knowledge of the C API.
+The searches (dimer, NEB, minimizer) are in the how-to [[file:../howto/fortran_capi.org][Use the searches from Fortran]].
 
 * Before you start
 
 You need three things:
 
-- The shared library =libgpridge=, built from this repository (see the
-  [[file:../getting-started/installation.org][installation page]]). The commands
-  below assume the build directory is =builddir=.
-- =gfortran=. The module is a Fortran 2018 module over the C API.
-- The module source =fortran/gpridge.f90= from the same checkout as the
-  library. The module and the library must come from one version: the
-  module records the C ABI version it binds, and
-  =gpr_check_abi= (step 1) compares it with the library at run time.
+- The shared library =libgpridge=, built from this repository (see the [[file:../getting-started/installation.org][installation page]]).
+  The commands below assume the build directory is =builddir=.
+- =gfortran=.
+  The module is a Fortran 2018 module over the C API.
+- The module source =fortran/gpridge.f90= from the same checkout as the library.
+  The module and the library must come from one version: the module records the C ABI version it binds, and =gpr_check_abi= (step 1) compares it with the library at run time.
 
 Compile the module and your program in one command, and link the library:
 
@@ -39,21 +35,18 @@ gfortran -I fortran -J . fortran/gpridge.f90 program.f90 -o program \
 ./program
 #+end_src
 
-=-J .= writes =gpridge.mod= to the current directory. For an installed
-library use =$(pkg-config --libs gpridge)= in place of the =-L= and
-=-l= flags. The repository also holds a Fortran Package Manager manifest,
-=fpm.toml=, which builds the module and links =gpridge= and =stdc++=; its
-header comment names the two environment variables it needs.
+=-J .= writes =gpridge.mod= to the current directory.
+For an installed library use =$(pkg-config --libs gpridge)= in place of the =-L= and =-l= flags.
+The repository also holds a Fortran Package Manager manifest, =fpm.toml=, which builds the module and links =gpridge= and =stdc++=; its header comment names the two environment variables it needs.
 
 Each program below is the whole content of =program.f90=.
 
 * Step 1: Check the library and call a potential
 
-=use gpridge= makes the module procedures and derived types visible. It
-does not re-export the =iso_c_binding= names, so import =c_double=
-yourself. The module has three analytical test potentials, which need no
-external calculator: =gpr_muller_brown_energy=, =gpr_lj_energy= and
-=gpr_leps_energy=. Each returns the energy and the gradient.
+=use gpridge= makes the module procedures and derived types visible.
+It does not re-export the =iso_c_binding= names, so import =c_double= yourself.
+The module has three analytical test potentials, which need no external calculator: =gpr_muller_brown_energy=, =gpr_lj_energy= and =gpr_leps_energy=.
+Each returns the energy and the gradient.
 
 #+begin_src fortran :needs-bin gfortran :expect "Muller-Brown energy =\\s+-146\\.700"
 program potentials
@@ -95,44 +88,36 @@ gradient            =  -1.11E-03  1.02E-03
 LJ pair energy      =  -1.00000
 #+end_example
 
-=gpr_check_abi= compares the ABI version the module was written for with
-the one the loaded library reports. Without a =stat= argument it stops the
-program with the library's message on a mismatch; with =stat= it returns
-the status instead. The version line shows =X.Y.Z= and =1.N= here because
-the exact numbers belong to your build.
+=gpr_check_abi= compares the ABI version the module was written for with the one the loaded library reports.
+Without a =stat= argument it stops the program with the library's message on a mismatch; with =stat= it returns the status instead.
+The version line shows =X.Y.Z= and =1.N= here because the exact numbers belong to your build.
 
-=gpr_lj_energy(x, n_atoms, epsilon, sigma, energy, gradient)= takes the
-\(3 n_{\mathrm{atoms}}\) coordinates in one array, atom by atom. The
-library converts no units. With \(\epsilon = \sigma = 1\) the
-Lennard-Jones energy is in units of \(\epsilon\) and the length in units of
-\(\sigma\). The Muller-Brown surface is the standard two-dimensional test
-surface in arbitrary units.
+=gpr_lj_energy(x, n_atoms, epsilon, sigma, energy, gradient)= takes the \(3 n_{\mathrm{atoms}}\) coordinates in one array, atom by atom.
+The library converts no units.
+With \(\epsilon = \sigma = 1\) the Lennard-Jones energy is in units of \(\epsilon\) and the length in units of \(\sigma\).
+The Muller-Brown surface is the standard two-dimensional test surface in arbitrary units.
 
 * Step 2: Train a model and predict
 
-The Gaussian process kernel works on pair distances. This step trains it on
-a Lennard-Jones pair at six separations. Each training row holds the
-energy and the gradient, so one observation gives \(1 + n_{\mathrm{coords}}\)
-numbers.
+The Gaussian process kernel works on pair distances.
+This step trains it on a Lennard-Jones pair at six separations.
+Each training row holds the energy and the gradient, so one observation gives \(1 + n_{\mathrm{coords}}\) numbers.
 
 Three objects are involved:
 
-- =AtomsConfig(n_atoms)= describes the atoms. With one argument, all atoms
-  are identical and all move. It is the Fortran form of
-  =gpr_atoms_create_simple=.
-- =ModelConfig()= holds the model settings and returns the library
-  defaults (=gpr_model_config_defaults=).
-- =GPModel(GPR_MODEL_GP)= is the model. =GPR_MODEL_TP= selects a Student-t
-  process.
+- =AtomsConfig(n_atoms)= describes the atoms.
+  With one argument, all atoms are identical and all move.
+  It is the Fortran form of =gpr_atoms_create_simple=.
+- =ModelConfig()= holds the model settings and returns the library defaults (=gpr_model_config_defaults=).
+- =GPModel(GPR_MODEL_GP)= is the model.
+  =GPR_MODEL_TP= selects a Student-t process.
 
-The model procedures return their status in an optional =ierr=. If you omit
-=ierr=, a failure is not reported to the caller, so check it. The message of
-the failing call is =gpr_error_message()=.
+The model procedures return their status in an optional =ierr=.
+If you omit =ierr=, a failure is not reported to the caller, so check it.
+The message of the failing call is =gpr_error_message()=.
 
-Arrays are flat. The training positions =R= hold the observations one after
-another, \(n_{\mathrm{coords}} = 3 n_{\mathrm{moving\ atoms}}\) values each;
-=E= holds one energy per observation; =G= holds \(n_{\mathrm{coords}}\)
-gradient components per observation (the gradient, not the force).
+Arrays are flat.
+The training positions =R= hold the observations one after another, \(n_{\mathrm{coords}} = 3 n_{\mathrm{moving\ atoms}}\) values each; =E= holds one energy per observation; =G= holds \(n_{\mathrm{coords}}\) gradient components per observation (the gradient, not the force).
 
 #+begin_src fortran :needs-bin gfortran :expect "variance at 3\\.0 = +[0-9.E+-]+"
 program train_and_predict
@@ -206,34 +191,27 @@ variance at 1.2 =  1.44E-04
 variance at 3.0 =  4.87E+00
 #+end_example
 
-The program asserts three things: the predicted energy at separation 1.2
-agrees with the potential to 0.01, the variance there is smaller than the
-variance at separation 3.0, which lies outside the training range, and
-every library call succeeds. The digits above come from the reference
-x86-64 build and may differ in your build.
+The program asserts three things: the predicted energy at separation 1.2 agrees with the potential to 0.01, the variance there is smaller than the variance at separation 3.0, which lies outside the training range, and every library call succeeds.
+The digits above come from the reference x86-64 build and may differ in your build.
 
-The first training call prints one diagnostic line starting with
-=[hssvd]= on standard error. It does not affect the result.
+The first training call prints one diagnostic line starting with =[hssvd]= on standard error.
+It does not affect the result.
 
-=AtomsConfig=, =GPModel= and the search result =NEBResult= are
-reference-counted wrappers with finalizers. Assignment (=a = b=) shares the
-underlying handle and each wrapper releases its own reference. =release=
-frees a reference at once. The programs call it at the end to show the
-call; the finalizer does the same when the variable goes out of scope.
+=AtomsConfig=, =GPModel= and the search result =NEBResult= are reference-counted wrappers with finalizers.
+Assignment (=a = b=) shares the underlying handle and each wrapper releases its own reference.
+=release= frees a reference at once.
+The programs call it at the end to show the call; the finalizer does the same when the variable goes out of scope.
 
 * Step 3: Read the hyperparameters and add an observation
 
 After =train=, the optimiser has fitted the kernel hyperparameters.
-=n_lengthscales=, =get_lengthscales=, =get_magn_sigma2=, =get_sigma2=,
-=get_jitter= and =get_alpha= read them and the posterior weights. The
-accessors with a buffer take its size from the array you pass. A buffer
-that is too small is refused with =GPR_ERR_INVALID_ARG= and is not
-written.
+=n_lengthscales=, =get_lengthscales=, =get_magn_sigma2=, =get_sigma2=, =get_jitter= and =get_alpha= read them and the posterior weights.
+The accessors with a buffer take its size from the array you pass.
+A buffer that is too small is refused with =GPR_ERR_INVALID_ARG= and is not written.
 
-=update= appends observations to a trained model and fits the model again on
-the whole set. It is not a rank-one update. The arrays have the same layout
-as for =train=: with =n_new = 1=, =R_new= and =G_new= each hold
-\(n_{\mathrm{coords}}\) values and =E_new= holds one.
+=update= appends observations to a trained model and fits the model again on the whole set.
+It is not a rank-one update.
+The arrays have the same layout as for =train=: with =n_new = 1=, =R_new= and =G_new= each hold \(n_{\mathrm{coords}}\) values and =E_new= holds one.
 
 The reproduction check below is the rgmin optimizer's posterior.
 
@@ -333,34 +311,23 @@ now 7 observations
 variance at 1.2: 2.52E-06 -> 1.89E-06
 #+end_example
 
-The fitted lengthscale and signal variance come from the optimiser and are
-the digits of the reference build; the program asserts only that they are
-positive. =sigma2= and =jitter= are explicitly set for this noiseless analytic
-example; the production defaults are documented above. =sigma2= is the noise
-variance of the observations and =jitter= is the numerical term added to the
-diagonal of the covariance matrix. The model's =magn_sigma2= and
-lengthscale setters, =set_magn_sigma2= and =set_lengthscales=, store the new
-values but do not recompute the posterior of a trained model.
+The fitted lengthscale and signal variance come from the optimiser and are the digits of the reference build; the program asserts only that they are positive.
+=sigma2= and =jitter= are explicitly set for this noiseless analytic example; the production defaults are documented above.
+=sigma2= is the noise variance of the observations and =jitter= is the numerical term added to the diagonal of the covariance matrix.
+The model's =magn_sigma2= and lengthscale setters, =set_magn_sigma2= and =set_lengthscales=, store the new values but do not recompute the posterior of a trained model.
 =set_sigma2= does refresh the noise-dependent posterior state.
 
-The variance at the new point drops from the value before the update
-because the model now holds an observation there. It does not fall to
-zero: the model keeps the noise and jitter terms.
+The variance at the new point drops from the value before the update because the model now holds an observation there.
+It does not fall to zero: the model keeps the noise and jitter terms.
 
-Fortran does not free the allocatable arrays of a main program when it ends,
-so the program deallocates them. A leak checker such as AddressSanitizer
-reports them otherwise.
+Fortran does not free the allocatable arrays of a main program when it ends, so the program deallocates them.
+A leak checker such as AddressSanitizer reports them otherwise.
 
 * Next steps
 
-- [[file:../howto/fortran_capi.org][How to use the searches from Fortran]]: minimise with your own potential,
-  run a dimer search, handle errors.
-- [[file:../reference/bindings/fortran.org][Fortran module]]: a band on the Muller-Brown surface and the local and
-  periodic bands.
+- [[file:../howto/fortran_capi.org][How to use the searches from Fortran]]: minimise with your own potential, run a dimer search, handle errors.
+- [[file:../reference/bindings/fortran.org][Fortran module]]: a band on the Muller-Brown surface and the local and periodic bands.
 - [[file:binding_examples.org][Language tabs]] show those complete programs with their C counterparts.
-- [[file:../reference/fortran_api.org][Fortran API reference]]: every procedure, type and enumerator, generated
-  from =fortran/gpridge.f90=.
-- [[file:../reference/bindings/c.org][C API]]: the library underneath, including the ownership and error rules the
-  module follows.
-- [[file:../howto/tprocess.org][How to use the T-process]]: the Student-t model, selected with
-  =GPR_MODEL_TP=.
+- [[file:../reference/fortran_api.org][Fortran API reference]]: every procedure, type and enumerator, generated from =fortran/gpridge.f90=.
+- [[file:../reference/bindings/c.org][C API]]: the library underneath, including the ownership and error rules the module follows.
+- [[file:../howto/tprocess.org][How to use the T-process]]: the Student-t model, selected with =GPR_MODEL_TP=.

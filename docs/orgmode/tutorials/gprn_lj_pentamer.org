@@ -1,13 +1,9 @@
 #+TITLE: First NEB band: Berry pseudorotation of a Lennard-Jones pentamer
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-Run a Gaussian-process nudged elastic band (GP-NEB) for five atoms bound
-by a Lennard-Jones potential. The trigonal bipyramid exchanges
-its two axial atoms with two equatorial ones through a square-pyramidal
-saddle, a Berry pseudorotation. You write the two endpoints, run one
-GP-accelerated band and one band on the oracle alone, compare the
-barrier and the number of oracle calls, and check the energies against
-the potential.
+Run a Gaussian-process nudged elastic band (GP-NEB) for five atoms bound by a Lennard-Jones potential.
+The trigonal bipyramid exchanges its two axial atoms with two equatorial ones through a square-pyramidal saddle, a Berry pseudorotation.
+You write the two endpoints, run one GP-accelerated band and one band on the oracle alone, compare the barrier and the number of oracle calls, and check the energies against the potential.
 
 #+CAPTION: Energy along the band that gprn returns for the pentamer. The endpoints and the climbing image carry oracle energies, the other images the surrogate's.
 [[file:../../orgmode/_static/gprn_lj5_profile.png]]
@@ -18,25 +14,18 @@ Oracle call counts and timings can vary with the build and machine.
 
 Set =GPRIDGE_ROOT= to the path of your source checkout.
 
-- A built =gprn=. The documentation CI builds it with
-  =bash scripts/install_cbindgen_pixi.sh=, then
-  =meson setup builddir -Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled --buildtype=release=
-  and =meson compile -C builddir gprn gprd=
-  (=.github/workflows/docbuilder.yml=, job =examples=). The
-  [[file:../getting-started/installation.org][Installation page]] lists the other routes. The commands below call
-  the program as =gprn=; put =builddir= on your =PATH= or write
-  =./builddir/gprn=.
-- A build with readcon-db (=-Duse_readcon_db=, default =auto=, on when the
-  wrap resolves). The commands below keep the default
-  =--gp-observation-archive auto=. Without readcon-db, =gprn= prints
-  =--gp-observation-archive requested but this build has no readcon-db=
-  and exits with status 2. Add =--gp-observation-archive off= to every
-  command if your build lacks it.
-- [[https://docs.astral.sh/uv/][uv]] for the Python binding example and
-  the plots. The scripts declare their dependencies inline.
-- Some familiarity with =gprn=. The
-  [[file:../getting-started/quickstart.org][quickstart]] explains the log
-  lines using the same cluster and prepared endpoint files.
+- A built =gprn=.
+  The documentation CI builds it with =bash scripts/install_cbindgen_pixi.sh=, then =meson setup builddir -Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled --buildtype=release= and =meson compile -C builddir gprn gprd= (=.github/workflows/docbuilder.yml=, job =examples=).
+  The [[file:../getting-started/installation.org][Installation page]] lists the other routes.
+  The commands below call the program as =gprn=; put =builddir= on your =PATH= or write =./builddir/gprn=.
+- A build with readcon-db (=-Duse_readcon_db=, default =auto=, on when the wrap resolves).
+  The commands below keep the default =--gp-observation-archive auto=.
+  Without readcon-db, =gprn= prints =--gp-observation-archive requested but this build has no readcon-db= and exits with status 2.
+  Add =--gp-observation-archive off= to every command if your build lacks it.
+- [[https://docs.astral.sh/uv/][uv]] for the Python binding example and the plots.
+  The scripts declare their dependencies inline.
+- Some familiarity with =gprn=.
+  The [[file:../getting-started/quickstart.org][quickstart]] explains the log lines using the same cluster and prepared endpoint files.
 
 Work in a fresh directory:
 
@@ -51,32 +40,24 @@ cd lj-pentamer
 gprn --list-potentials | grep -E '^lj[[:space:]]'
 #+end_src
 
-The command prints one row, =lj= with the backend =compiled=, when this
-binary has the Lennard-Jones oracle built in. If the shell reports that
-=gprn= is not found, put the build directory on =PATH=.
+The command prints one row, =lj= with the backend =compiled=, when this binary has the Lennard-Jones oracle built in.
+If the shell reports that =gprn= is not found, put the build directory on =PATH=.
 
 * Step 2: use the two supplied endpoints
 
-The reactant is the relaxed bipyramid with its axis along \(z\); the
-product is the same bipyramid with its axis along \(y\), after atoms 0
-and 1 have moved into the equatorial plane and atoms 3 and 4 onto the
-axis. Atom 2 is the pivot and stays put.
+The reactant is the relaxed bipyramid with its axis along \(z\); the product is the same bipyramid with its axis along \(y\), after atoms 0 and 1 have moved into the equatorial plane and atoms 3 and 4 onto the axis.
+Atom 2 is the pivot and stays put.
 
-The oracle is a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and
-\(\sigma = 1\) Angstrom for every pair, shifted to zero at a 15 Angstrom
-cutoff (the defaults in
-=subprojects/rgpot/CppCore/rgpot/LennardJones/LJPot.hpp=). The element
-label is therefore arbitrary for the oracle. The files use Ne. The label
-does reach =gprn='s element-dependent settings, so the call counts below
-belong to Ne labels. Labelling the same atoms Ar also converges
-(=ArgonPentamerAcquiresAndConverges= in
-=tests/gpr/GprnLennardJonesTest.cpp= asserts it). In the run that checked
-this page, Ar labels gave a barrier of 0.623209 eV and took 28 oracle
-calls instead of 17.
+The oracle is a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) Angstrom for every pair, shifted to zero at a 15 Angstrom cutoff (the defaults in =subprojects/rgpot/CppCore/rgpot/LennardJones/LJPot.hpp=).
+The element label is therefore arbitrary for the oracle.
+The files use Ne.
+The label does reach =gprn='s element-dependent settings, so the call counts below belong to Ne labels.
+Labelling the same atoms Ar also converges (=ArgonPentamerAcquiresAndConverges= in =tests/gpr/GprnLennardJonesTest.cpp= asserts it).
+In the run that checked this page, Ar labels gave a barrier of 0.623209 eV and took 28 oracle calls instead of 17.
 
-The repository includes both endpoints as CON files. GPRidge reads them
-through ReadCon. The 30 Å cell gives the cluster room on every side, and
-all five atoms can move.
+The repository includes both endpoints as CON files.
+GPRidge reads them through ReadCon.
+The 30 Å cell gives the cluster room on every side, and all five atoms can move.
 
 #+begin_src bash
 examples="$GPRIDGE_ROOT/examples/lj-pentamer"
@@ -85,14 +66,11 @@ cp "$examples/reactant.con" "$examples/product.con" .
 
 * Step 3: run the GP-accelerated band
 
-=--potential lj= selects the Lennard-Jones oracle. =--nimages 7= puts seven
-movable images between the endpoints, a band of nine.
-=--gp-model-profile gprd_zbl= selects the GP model profile that the
-published UMA Baker runs use; the default is
-=extended=. =--output gp/neb.h5= names the HDF5 result, and because
-=--gp-observation-archive= defaults to =auto=, the archive of every oracle
-evaluation goes to =gp/obs-archive=, next to it. =--write-con= stores the
-final band, one frame per image with its energy in the frame header.
+=--potential lj= selects the Lennard-Jones oracle.
+=--nimages 7= puts seven movable images between the endpoints, a band of nine.
+=--gp-model-profile gprd_zbl= selects the GP model profile that the published UMA Baker runs use; the default is =extended=.
+=--output gp/neb.h5= names the HDF5 result, and because =--gp-observation-archive= defaults to =auto=, the archive of every oracle evaluation goes to =gp/obs-archive=, next to it.
+=--write-con= stores the final band, one frame per image with its energy in the frame header.
 
 #+begin_src bash :expect "Certified: yes"
 mkdir -p gp
@@ -103,8 +81,7 @@ grep -E '^(Oracle calls:|Barrier energy|Converged:|Certified:|Outer relaxation i
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' gp/gprn.log
 #+end_src
 
-The run on the machine that produced this page took 11 to 14 s and
-printed
+The run on the machine that produced this page took 11 to 14 s and printed
 
 #+DOC_OUTPUT:
 #+begin_example
@@ -121,53 +98,34 @@ The IRC certificate file is written by the rgmin connectivity walk.
 test -f gp/obs-archive/irc_certificate.txt
 #+end_src
 
-The =awk= line asserts the barrier to 1e-3 eV around 0.6232 eV, the
-tolerance that =tests/gpr/GprnLennardJonesTest.cpp= uses for this system.
+The =awk= line asserts the barrier to 1e-3 eV around 0.6232 eV, the tolerance that =tests/gpr/GprnLennardJonesTest.cpp= uses for this system.
 The lines mean:
 
-- =Oracle calls= counts evaluations of the Lennard-Jones potential: 2 for
-  the endpoints and 15 chosen by the search. This count is the cost the
-  surrogate tries to minimise.
-- =Barrier energy= is the energy of the highest image above the reactant,
-  evaluated on the oracle.
-- =Converged: yes= says that the true force on the climbing image fell
-  below =--converged-force= (0.05 eV/Angstrom by default).
-- =Certified: yes= says that the IRC certificate (=--irc-certificate=, on
-  by default) walked downhill from the saddle in both directions and
-  reached the reactant and the product. The record is in
-  =gp/obs-archive/irc_certificate.txt=, and the log line
-  =IRC certificate record:= prints its path. See
-  [[file:../explanation/irc_certificate.org][Saddle-point certificates]] for what the check tests.
+- =Oracle calls= counts evaluations of the Lennard-Jones potential: 2 for the endpoints and 15 chosen by the search.
+  This count is the cost the surrogate tries to minimise.
+- =Barrier energy= is the energy of the highest image above the reactant, evaluated on the oracle.
+- =Converged: yes= says that the true force on the climbing image fell below =--converged-force= (0.05 eV/Angstrom by default).
+- =Certified: yes= says that the IRC certificate (=--irc-certificate=, on by default) walked downhill from the saddle in both directions and reached the reactant and the product.
+  The record is in =gp/obs-archive/irc_certificate.txt=, and the log line =IRC certificate record:= prints its path.
+  See [[file:../explanation/irc_certificate.org][Saddle-point certificates]] for what the check tests.
 
-The exit status follows the same rule: =gprn= exits with 0 when the search
-converged (or when =--max-iterations 0= requested band setup only, which
-builds the initial band without relaxing it, skips the IRC walk and logs
-=setup only (max-iterations 0): band built, not relaxed=) and the oracle
-stencil check, if requested, passed, with 2 when it did not (also when the
-observation archive is misconfigured), and with 1 on an error such as an
-unreadable input file or a negative =--max-iterations=. A job script can
-branch on it.
+The exit status follows the same rule: =gprn= exits with 0 when the search converged (or when =--max-iterations 0= requested band setup only, which builds the initial band without relaxing it, skips the IRC walk and logs =setup only (max-iterations 0): band built, not relaxed=) and the oracle stencil check, if requested, passed, with 2 when it did not (also when the observation archive is misconfigured), and with 1 on an error such as an unreadable input file or a negative =--max-iterations=.
+A job script can branch on it.
 
-Wall time says little here. The log's =Oracle time= line reports the
-oracle's share of the run, which is far below a millisecond for 17
-Lennard-Jones evaluations, so almost all of the 11 to 14 s is the
-surrogate. The saving appears with an oracle that costs seconds per call.
+Wall time says little here.
+The log's =Oracle time= line reports the oracle's share of the run, which is far below a millisecond for 17 Lennard-Jones evaluations, so almost all of the 11 to 14 s is the surrogate.
+The saving appears with an oracle that costs seconds per call.
 
-The log also carries a line =Band discretization certificate: FAILS=
-with a leak and a residual. It compares the chord-discretisation leak
-and the chord-perpendicular residual at the climbing image's neighbours
-with the force tolerance. The run above printed =FAILS= and still ended
-=Converged: yes= and =Certified: yes=, because the leak is only a
-requirement with =--band-leak-bound true= (default false).
+The log also carries a line =Band discretization certificate: FAILS= with a leak and a residual.
+It compares the chord-discretisation leak and the chord-perpendicular residual at the climbing image's neighbours with the force tolerance.
+The run above printed =FAILS= and still ended =Converged: yes= and =Certified: yes=, because the leak is only a requirement with =--band-leak-bound true= (default false).
 
 * Step 4: compare with a true-force band
 
-=--nebmode standard= runs the same band with the oracle alone, no
-surrogate. It gets its own directory. A run adopts the rows that are
-already in the observation archive next to its =--output= file, so a
-second run in =gp/= would start from the first run's points and its call
-count would no longer be a cost. In the run that checked this page, the
-standard band took 86 calls in =gp/= and 93 in a fresh directory.
+=--nebmode standard= runs the same band with the oracle alone, no surrogate.
+It gets its own directory.
+A run adopts the rows that are already in the observation archive next to its =--output= file, so a second run in =gp/= would start from the first run's points and its call count would no longer be a cost.
+In the run that checked this page, the standard band took 86 calls in =gp/= and 93 in a fresh directory.
 
 #+begin_src bash :expect "Converged: yes"
 mkdir -p standard
@@ -189,25 +147,21 @@ Barrier energy (eV): 0.623232  (forward: E_saddle - E_reactant)
 Converged: yes
 #+end_example
 
-The two barriers differ by 5e-6 eV. The GP band asked the oracle 17
-times, the true-force band 93 times. The block asserts that the GP band
-used fewer calls and that both barriers lie within 1e-3 eV of 0.6232 eV.
-The =Search time:= line of =standard/gprn.log= reads under 0.01 s against
-12 s for the GP band: a Lennard-Jones call costs microseconds, so the
-surrogate is overhead here and the saving is in calls only.
+The two barriers differ by 5e-6 eV.
+The GP band asked the oracle 17 times, the true-force band 93 times.
+The block asserts that the GP band used fewer calls and that both barriers lie within 1e-3 eV of 0.6232 eV.
+The =Search time:= line of =standard/gprn.log= reads under 0.01 s against 12 s for the GP band: a Lennard-Jones call costs microseconds, so the surrogate is overhead here and the saving is in calls only.
 
 * Run the same reaction through a binding
 
-Choose Python, C++, C or Fortran. Each program runs both bands with the
-same endpoints and force tolerance, keeps all nine images, checks a
-forward barrier of 0.6232 eV within 1 meV, and verifies that the GP
-band uses fewer oracle calls. The bindings use the analytical
-Lennard-Jones function, with gradients converted to forces at the oracle
-boundary. The CLI uses a cutoff with a constant energy shift. All ten
-pairs stay within that cutoff, so the shift cancels in the barrier.
+Choose Python, C++, C or Fortran.
+Each program runs both bands with the same endpoints and force tolerance, keeps all nine images, checks a forward barrier of 0.6232 eV within 1 meV, and verifies that the GP band uses fewer oracle calls.
+The bindings use the analytical Lennard-Jones function, with gradients converted to forces at the oracle boundary.
+The CLI uses a cutoff with a constant energy shift.
+All ten pairs stay within that cutoff, so the shift cancels in the barrier.
 
-The Python tab opens both CON files with ReadCon. For the native
-examples, use the same ReadCon reader to prepare a coordinate stream.
+The Python tab opens both CON files with ReadCon.
+For the native examples, use the same ReadCon reader to prepare a coordinate stream.
 Each output line contains one atom's coordinate triplet in Å.
 
 #+begin_src bash :needs-bin uv
@@ -230,10 +184,10 @@ PY
 #+end_src
 
 The Python tab uses =uv= to install the Python package for the script.
-The native tabs use the installed shared library and its =pkg-config=
-file. The C and C++ programs check =GPR_ABI_CHECK()= against
-=GPR_SUCCESS=. Fortran makes the same check through =gpr_check_abi=. See
-[[file:../getting-started/installation.org][Installation]] for both.
+The native tabs use the installed shared library and its =pkg-config= file.
+The C and C++ programs check =GPR_ABI_CHECK()= against =GPR_SUCCESS=.
+Fortran makes the same check through =gpr_check_abi=.
+See [[file:../getting-started/installation.org][Installation]] for both.
 
 The source files are in [[https://github.com/TheochemUI/gpridge/tree/HEAD/examples/lj-pentamer][examples/lj-pentamer]].
 
@@ -290,41 +244,37 @@ The source files are in [[https://github.com/TheochemUI/gpridge/tree/HEAD/exampl
          :language: fortran
 #+end_export
 
-All four programs write =gp.dat= and =standard.dat=. Each row holds an
-image's energy in eV followed by its 15 Cartesian coordinates in Å. Run
-one tab per working directory to retain the results from multiple languages.
-In one run all four bindings reported 0.6232 eV and 93 oracle calls for
-the standard band and 0.6227 eV and 13 calls for the GP band.
+All four programs write =gp.dat= and =standard.dat=.
+Each row holds an image's energy in eV followed by its 15 Cartesian coordinates in Å.
+Run one tab per working directory to retain the results from multiple languages.
+In one run all four bindings reported 0.6232 eV and 93 oracle calls for the standard band and 0.6227 eV and 13 calls for the GP band.
 
 * Step 5: plot the band
 
-ChemParsePlot draws the 1D energy profile and colors the 2D trajectory
-by energy. RgPyCrumbs computes the two interatomic distances used in the
-2D view. At the reactant, atoms 0 and 1 occupy the axial sites. At the
-product, atoms 3 and 4 occupy them. Using those two distances keeps the
-atom identities visible as the pairs exchange roles. The 2D panel shows
-the sampled band in these coordinates.
+ChemParsePlot draws the 1D energy profile and colors the 2D trajectory by energy.
+RgPyCrumbs computes the two interatomic distances used in the 2D view.
+At the reactant, atoms 0 and 1 occupy the axial sites.
+At the product, atoms 3 and 4 occupy them.
+Using those two distances keeps the atom identities visible as the pairs exchange roles.
+The 2D panel shows the sampled band in these coordinates.
 
-The plot script declares its dependencies inline. =uv= resolves them
-when the script runs, including the =readcon= import supplied by
-=readcon-chemfiles=.
+The plot script declares its dependencies inline.
+=uv= resolves them when the script runs, including the =readcon= import supplied by =readcon-chemfiles=.
 
 #+begin_src bash :needs-bin uv :expect "9 images, barrier 0\\.62"
 MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/lj-pentamer/plot_band.py" gp/band.con --output figures
 #+end_src
 
-From any of the four binding examples, pass =gp.dat= in place of
-=gp/band.con=. To plot the standard band, pass =standard.dat= or
-=standard/band.con= and give it a different output directory.
+From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.
+To plot the standard band, pass =standard.dat= or =standard/band.con= and give it a different output directory.
 The script writes =profile.png= and =path-2d.png=.
 
 #+CAPTION: The first and last points are the equivalent trigonal bipyramids. The distance between each numbered pair shows how the two pairs exchange axial sites through the saddle.
 [[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
 
 The endpoints and climbing image carry oracle energies in the GP band.
-The other six are the surrogate's estimates. ReadCon supplies the
-geometries to ASE, which independently evaluates the three oracle
-energies with the same shifted Lennard-Jones potential.
+The other six are the surrogate's estimates.
+ReadCon supplies the geometries to ASE, which independently evaluates the three oracle energies with the same shifted Lennard-Jones potential.
 
 #+begin_src python :requires readcon :expect "climbing"
 import readcon
@@ -343,16 +293,13 @@ for frame in readcon.read_con("lj-pentamer/gp/band.con"):
         assert abs(frame.energy - direct) < 1e-6
 #+end_src
 
-The reactant energy of −9.1038 eV is the bipyramid's. The climbing
-image at −8.4806 eV is the square pyramid, 0.6232 eV above it.
+The reactant energy of −9.1038 eV is the bipyramid's.
+The climbing image at −8.4806 eV is the square pyramid, 0.6232 eV above it.
 
 * What to try next
 
 - [[file:../howto/scimap.org][Use GPRidge with the SciMap tools]] follows the band from the oracle to analysis and plotting.
-- [[file:../howto/gpneb.org][Run a GP-NEB band]] covers the acquisition and trust
-  options that decide which image the oracle evaluates next.
-- [[file:../reference/cli_reference.org][The command-line reference]] lists every =gprn= flag, and
-  [[file:../reference/config_keys.org][the TOML keys]] give the same settings in a file.
+- [[file:../howto/gpneb.org][Run a GP-NEB band]] covers the acquisition and trust options that decide which image the oracle evaluates next.
+- [[file:../reference/cli_reference.org][The command-line reference]] lists every =gprn= flag, and [[file:../reference/config_keys.org][the TOML keys]] give the same settings in a file.
 - [[file:first_gp_dimer.org][The first GP dimer search]] refines a saddle from Python.
-- [[file:uma_band.org][The UMA HCN band]] runs the same driver with a machine-learned
-  potential.
+- [[file:uma_band.org][The UMA HCN band]] runs the same driver with a machine-learned potential.
