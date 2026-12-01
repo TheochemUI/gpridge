@@ -97,6 +97,11 @@ The library converts no units.
 With \(\epsilon = \sigma = 1\) the Lennard-Jones energy is in units of \(\epsilon\) and the length in units of \(\sigma\).
 The Muller-Brown surface is the standard two-dimensional test surface in arbitrary units.
 
+#+CAPTION: Muller–Brown energy contours with the band and climbing image from the binding example.
+[[file:../../orgmode/_static/muller-brown.png]]
+
+The [[file:binding_examples.org][companion tutorial]] includes the command to regenerate the figure.
+
 * Step 2: Train a model and predict
 
 The Gaussian process kernel works on pair distances.
