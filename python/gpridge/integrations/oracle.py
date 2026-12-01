@@ -218,7 +218,8 @@ class Oracle:
 
         ``forces`` receives ``-dE/dR``. On success ``variance[0]`` is 0
         when ``variance`` is present. ``box``, when present, is nine
-        row-major cell components and must match the stored cell. A
+        row-major cell components and must match the stored cell. With
+        no box buffer, the callback uses the stored cell directly. A
         rejected evaluation writes non-finite energy, forces, and
         variance, and leaves ``box`` unchanged.
         """
@@ -233,7 +234,7 @@ class Oracle:
             None if variance is None else _floating_buffer(variance, 1, "variance")
         )
         box_buf = None if box is None else _box_buffer(box)
-        cell_argument = None if box_buf is None else box_buf.reshape(3, 3)
+        cell_argument = _UNSET if box_buf is None else box_buf.reshape(3, 3)
         try:
             evaluation = self.evaluate(
                 positions,

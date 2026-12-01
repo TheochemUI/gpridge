@@ -278,6 +278,29 @@ class OracleContractTest(unittest.TestCase):
         self.assertTrue(math.isnan(energy[0]))
         self.assertTrue(np.array_equal(box, original))
 
+    def test_force_callback_uses_stored_periodic_cell_without_a_box_buffer(self):
+        cell = np.diag([10.0, 12.0, 14.0])
+
+        def evaluator(positions, stored_cell):
+            np.testing.assert_array_equal(stored_cell, cell)
+            return 1.5, np.array([[0.25, 0.0, 0.0]])
+
+        oracle = Oracle(
+            evaluator,
+            atomic_numbers=(8,),
+            reference_positions_A=[0.0, 0.0, 0.0],
+            cell_A=cell,
+            pbc=(True, True, True),
+        )
+        energy, forces, variance = np.full(1, np.nan), np.full(3, np.nan), np.ones(1)
+        oracle.write_force(
+            1, oracle.reference_positions_A, [8], forces, energy, variance
+        )
+        np.testing.assert_array_equal(energy, [1.5])
+        np.testing.assert_array_equal(forces, [0.25, 0.0, 0.0])
+        np.testing.assert_array_equal(variance, [0.0])
+        self.assertIsNone(oracle.last_failure)
+
     def test_atomic_numbers_and_lifecycle(self):
         oracle = build_oracle()
         with self.assertRaises(GeometryError):
