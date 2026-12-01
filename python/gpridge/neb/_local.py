@@ -119,6 +119,13 @@ class GPLocalBand:
         if self._moving.size == 0:
             raise ValueError("every atom is fixed in both endpoints")
         self._frozen = np.flatnonzero(fixed)
+        if not np.allclose(
+            reactant.get_positions()[fixed],
+            product.get_positions()[fixed],
+            rtol=0.0,
+            atol=1e-12,
+        ):
+            raise ValueError("positions of fixed atoms must match at both endpoints")
         self._template = reactant.copy()
         self._product = product.copy()
         self._numbers = numbers

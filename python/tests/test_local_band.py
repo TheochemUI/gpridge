@@ -100,6 +100,18 @@ def test_band_rejects_a_partially_fixed_atom_in_either_endpoint():
             GPLocalBand(left, right, morse())
 
 
+def test_band_rejects_fixed_atoms_with_different_endpoint_positions():
+    from ase.constraints import FixAtoms
+
+    reactant = ase.Atoms("Pt2", positions=[[0, 0, 0], [3, 0, 0]], cell=[15] * 3)
+    reactant.set_constraint(FixAtoms(indices=[0]))
+    product = reactant.copy()
+    product.positions[0, 0] = 0.2
+
+    with pytest.raises(ValueError, match="positions of fixed atoms must match"):
+        GPLocalBand(reactant, product, morse())
+
+
 def test_local_band_reaches_the_saddle_of_the_true_force_band():
     reactant, product = endpoints()
 

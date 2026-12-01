@@ -92,6 +92,7 @@ Use =atoms.set_constraint(FixAtoms(indices=[0, 1]))= to freeze atoms with ASE.
 You can also pass a Boolean =mask= or use negative indices counted from the end.
 =GPDimer= raises =ValueError= for other constraint types or when every atom is fixed.
 =GPLocalBand= holds an atom fixed when a =FixAtoms= constraint fixes it in both endpoints.
+The fixed positions must match at both endpoints.
 
 =GPNEB= and =GPNEBSession= hold the atoms named by =FixAtoms= at their reference positions throughout the search.
 Use the same fixed atom indices and positions in every image.
