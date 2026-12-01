@@ -1,0 +1,1 @@
+The Rust and C++ Gaussian process wrappers reject a Hessian action whose direction length differs from the query. A longer direction used to succeed, and the product was taken from the leading coordinates only.

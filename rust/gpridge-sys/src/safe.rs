@@ -1910,8 +1910,14 @@ impl Model {
         Ok(h)
     }
 
+    /// The direction `v` must have the same length as `r_query`. A longer
+    /// slice is not passed through: the checked C call accepts any buffer
+    /// at least `n_coords` long and would multiply only the leading entries.
     pub fn predict_hessian_action(&self, r_query: &[f64], v: &[f64]) -> Result<Vec<f64>> {
-        let n_coords = r_query.len() as i32;
+        if r_query.is_empty() || v.len() != r_query.len() {
+            return Err(invalid_arg("direction length mismatch"));
+        }
+        let n_coords = len_to_i32(r_query.len(), "r_query")?;
         let mut hv = vec![0.0f64; r_query.len()];
         check(unsafe {
             raw::gpr_model_predict_hessian_action_checked(
