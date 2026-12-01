@@ -38,15 +38,15 @@ and readcon-db and without the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.52/5"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.77/7"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
+[startup] abi library=rgmin header=1.77/7 loaded=1.77/7 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
-[startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
+[startup] abi library=readcon-db header=1.3/1 loaded=1.3/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
 [startup] abi library=gpridge header=2/920/1064 loaded=2/920/1064 status=verified
 #+end_example

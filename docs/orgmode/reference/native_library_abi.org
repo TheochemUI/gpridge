@@ -28,17 +28,11 @@ additions. The layout revision changes when a struct layout changes.
 ** rgmin
 
 GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
-The source file states why that minor is the floor. Minor 43 declares
-=rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to
-preserve the caller-computed reciprocal curvature. =rgmin_bfgs_hessian_update=
-is the BFGS Hessian update gpridge calls, and =rgmin_sr1_hessian_update= is
-the SR1 update. Neither is in minor 43, and the changelog of the pinned
-minor 52 does not list them. Meson turns each call on with
-=has_header_symbol= until Saddle tags the minor that adds the export.
-=GPR_RGMIN_ABI_MIN_MINOR= must require that minor once the tag exists. A
-skipped update returns =RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers compare
-that name. Upstream reserves 7 for =RGMIN_NOT_CONVERGED=, so the carried
-name is 8. BFGS skips when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips
+Minor 43 declares =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to preserve the caller-computed reciprocal curvature.
+Meson also checks the header for the BFGS and SR1 update exports.
+The bundled rgmin supplies both.
+A skipped update returns =RGMIN_HESSIAN_UPDATE_SKIPPED=.
+BFGS skips when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips
 when an entry of =s= or =y= is non-finite, when =δ·s= is non-finite, when
 =|δᵀs|= is at most 1e-12, or when =|δᵀs|= is below =1e-8 ‖δ‖ ‖s‖=. =δ·s= is
 the ndarray dot. A repeated BFGS
@@ -160,17 +154,14 @@ for line in gpridge.abi_report():
 gpridge.check_abi()
 #+end_src
 
-A default build of this tree printed the lines below on 2026-11-17. The
-rgmin 1.43 value is the minimum accepted minor, while the current wrap pins
-a revision that declares 1.52 with layout revision 5. All reported numbers
-follow the revisions pinned in =subprojects/*.wrap= and =gpr/OptimAbi.h=, so
-a later tree can print different ones.
+The default wrapped build reports the versions from =subprojects/*.wrap= and the result layout from =gpr/OptimAbi.h=.
+An installed dependency can report a different compatible version.
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
+[startup] abi library=rgmin header=1.77/7 loaded=1.77/7 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
-[startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
+[startup] abi library=readcon-db header=1.3/1 loaded=1.3/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
 [startup] abi library=gpridge header=2/920/1064 loaded=2/920/1064 status=verified
 #+end_example

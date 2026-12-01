@@ -186,16 +186,16 @@ as =example_capi_neb_muller_brown=.
 #+begin_src bash :exports none :expect "converged 1 after [0-9]+ oracle calls, barrier 10[0-9]\\."
 cc="${CC:-cc}"
 source="$GPRIDGE_ROOT/examples/capi_neb_muller_brown.c"
-libdir="${GPRIDGE_BUILD_DIR:-}"
-if [ -z "$libdir" ] && [ -n "${GPR_ENGINE_LIBRARY:-}" ]; then
-    libdir=$(dirname "$GPR_ENGINE_LIBRARY")
-fi
-if [ -n "$libdir" ]; then
-    "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
-        "$source" -L"$libdir" -Wl,-rpath,"$libdir" -lgpridge -lm -o muller-brown
-else
+if [ -n "${GPRIDGE_BUILD_DIR:-}" ]; then
+    "$cc" -std=c11 -I"$GPRIDGE_ROOT" "$source" -L"$GPRIDGE_BUILD_DIR" \
+        -Wl,-rpath,"$GPRIDGE_BUILD_DIR" -lgpridge -lm -o muller-brown
+elif pkg-config --exists gpridge; then
     "$cc" -std=c11 "$source" $(pkg-config --define-prefix --cflags --libs gpridge) \
         -lm -o muller-brown
+else
+    library="${GPR_ENGINE_LIBRARY:-$(python -c 'from gpridge.engine import _default_library_path; print(_default_library_path())')}"
+    "$cc" -std=c11 -I"$GPRIDGE_ROOT" "$source" "$library" \
+        -Wl,-rpath,"$(dirname "$library")" -lm -o muller-brown
 fi
 LD_PRELOAD="${GPR_SANITIZER_PRELOAD:+$GPR_SANITIZER_PRELOAD:}${LD_PRELOAD:-}" ./muller-brown
 #+end_src
