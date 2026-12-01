@@ -2580,7 +2580,7 @@ void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
 void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                                          const Eigen::MatrixXd& residuals,
                                          Eigen::MatrixXd& A_E,
-                                         AffinePriorDiagonal* kself_exact) const
+                                         AffineVariancePrior* prior) const
 {
     Eigen::MatrixXd Phi;
     std::vector<Eigen::MatrixXd> dPhi;
@@ -2589,17 +2589,18 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
     const Eigen::Index N = midx_.rows();
     Eigen::MatrixXd Phi_s =
         Phi.array().rowwise() * sqrt_lam_.transpose().array();
-    if (kself_exact) {
+    if (prior) {
         // The residual kernel is one on the diagonal. The prior diagonal
         // therefore equals the span feature norm in the working type.
-        kself_exact->resize(m);
+        prior->stable = linalg::stablePosteriorVarianceEnabled();
+        prior->diagonal.resize(m);
         using Work = gpr::extended::WorkingReal;
-        if (linalg::stablePosteriorVarianceEnabled()) {
+        if (prior->stable) {
             for (Eigen::Index i = 0; i < m; ++i)
-                (*kself_exact)(i) = Phi_s.row(i).cast<Work>().squaredNorm();
+                prior->diagonal(i) = Phi_s.row(i).cast<Work>().squaredNorm();
         } else {
             for (Eigen::Index i = 0; i < m; ++i)
-                (*kself_exact)(i) =
+                prior->diagonal(i) =
                     static_cast<Work>(Phi_s.row(i).squaredNorm());
         }
     }
@@ -4620,7 +4621,7 @@ double affineResidualTail(double squared_radius)
 
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, double sigma2,
-    const AffinePriorDiagonal* affine_prior) const
+    const AffineVariancePrior* affine_prior) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     const Eigen::Index m = A_E.rows();
@@ -4628,12 +4629,10 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         throw BorderedVarianceError(
             "design variance requires a strictly positive noise variance");
     }
-    if (affine_prior && affine_prior->size() != m) {
+    if (affine_prior && affine_prior->diagonal.size() != m) {
         throw BorderedVarianceError(
             "exact prior diagonal size mismatch in design variance");
     }
-    const bool legacy_prior =
-        affine_prior && !linalg::stablePosteriorVarianceEnabled();
     using Extended = DesignVarianceReal;
     using ExtendedMatrix =
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
@@ -4669,8 +4668,8 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         const ExtendedVector res = a_star - A_train_ext.transpose() * u;
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
         if (affine_prior) {
-            Extended missing = (*affine_prior)(i);
-            if (legacy_prior) {
+            Extended missing = affine_prior->diagonal(i);
+            if (!affine_prior->stable) {
                 const Extended a_norm2 = a_star.squaredNorm();
                 if (!(missing >= a_norm2)) {
                     throw BorderedVarianceError(
@@ -4703,13 +4702,13 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     double sigma2) const
 {
     Eigen::MatrixXd A_E;
-    AffinePriorDiagonal affine_prior;
+    AffineVariancePrior affine_prior;
     designAtAffineEnergy(Ustar, residuals, A_E, &affine_prior);
-    if (linalg::stablePosteriorVarianceEnabled()) {
+    if (affine_prior.stable) {
         // Form the missing mass independently of the binary64 design entries.
         // Their rounded squared norm can exceed the prior for near-span queries.
-        for (Eigen::Index i = 0; i < affine_prior.size(); ++i)
-            affine_prior(i) *= DesignVarianceReal(
+        for (Eigen::Index i = 0; i < affine_prior.diagonal.size(); ++i)
+            affine_prior.diagonal(i) *= DesignVarianceReal(
                 affineResidualTail(residuals.row(i).squaredNorm()));
     }
     return rangeVarianceFromDesign(A_E, sigma2, &affine_prior);

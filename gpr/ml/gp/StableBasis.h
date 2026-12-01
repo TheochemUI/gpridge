@@ -893,13 +893,13 @@ public:
         Eigen::VectorXd& kself) const
     {
         Eigen::MatrixXd energy;
-        AffinePriorDiagonal exact;
+        AffineVariancePrior exact;
         designAtAffineEnergy(Ustar, residuals, energy, &exact);
-        kself.resize(exact.size());
+        kself.resize(exact.diagonal.size());
         // The variance path keeps this diagonal unrounded. Callers that
         // rebuild a reference in binary64 get an upper bound on it.
-        for (Eigen::Index i = 0; i < exact.size(); ++i)
-            kself(i) = gpr::extended::roundUpToDouble(exact(i));
+        for (Eigen::Index i = 0; i < exact.diagonal.size(); ++i)
+            kself(i) = gpr::extended::roundUpToDouble(exact.diagonal(i));
         return energy;
     }
     /// Significand digits of the working type the design-variance
@@ -1040,20 +1040,21 @@ private:
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
-    // Working-precision span prior and omitted affine residual mass.
-    using AffinePriorDiagonal =
-        Eigen::Matrix<gpr::extended::WorkingReal, Eigen::Dynamic, 1>;
+    struct AffineVariancePrior {
+        Eigen::Matrix<gpr::extended::WorkingReal, Eigen::Dynamic, 1> diagonal;
+        bool stable = false;
+    };
     void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                               const Eigen::MatrixXd& residuals,
                               Eigen::MatrixXd& A_E,
-                              AffinePriorDiagonal* kself_exact = nullptr) const;
+                              AffineVariancePrior* prior = nullptr) const;
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
     // The affine diagonal holds omitted mass in stable mode and the total
     // prior in legacy mode.
     Eigen::VectorXd rangeVarianceFromDesign(
         const Eigen::MatrixXd& A_E, double sigma2,
-        const AffinePriorDiagonal* affine_prior = nullptr) const;
+        const AffineVariancePrior* affine_prior = nullptr) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
