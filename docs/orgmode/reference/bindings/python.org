@@ -113,9 +113,12 @@ trajectory files that =GPDimer= writes hold absolute energies.
 
 =GPDimer= supports =ase.constraints.FixAtoms= and raises =ValueError= for any
 other constraint or when every atom is fixed. =GPLocalBand= holds an atom fixed
-when a =FixAtoms= constraint fixes it in both endpoints. =GPNEB= and
-=GPNEBSession= take the images as given and need them filled before a run, with
-=interpolate()= or =from_endpoints()=.
+when a =FixAtoms= constraint fixes it in both endpoints.
+
+=GPNEB= and =GPNEBSession= hold the atoms named by =FixAtoms= at their reference
+positions throughout the search. Use the same fixed atom indices and positions
+in every image. The ASE calculator receives the full geometry, and the native
+band optimizes only the moving coordinates.
 
 * Searches
 

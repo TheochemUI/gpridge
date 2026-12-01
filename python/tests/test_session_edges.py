@@ -132,6 +132,18 @@ def test_native_neb_keeps_ase_fixed_atoms_at_their_reference_positions(use_ocine
         np.testing.assert_array_equal(atoms.positions, positions)
 
 
+def test_native_neb_can_seed_a_fixed_band_from_full_ase_observations():
+    session = _session(verbose=False)
+    for image in session.images:
+        image.set_constraint(FixAtoms(indices=[0]))
+    seed = session.images[1].copy()
+    seed.calc = EMT()
+    session.gp.observe(seed)
+    session.compute(0.5, 2, fit_gp=False)
+    assert session.result.neb_result.prior_observations == 1
+    np.testing.assert_array_equal(session.images[1].positions[0], seed.positions[0])
+
+
 @pytest.mark.parametrize("mismatch", ["membership", "positions", "partial"])
 def test_prepare_refuses_inconsistent_ase_constraints(mismatch):
     session = _session()
