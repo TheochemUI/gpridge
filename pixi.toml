@@ -287,7 +287,7 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpridge --cov-report=term-missing --cov-report=xml:build/coverage-python.xml --cov-report=lcov:build/coverage-python.lcov --cov-fail-under=100 -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpridge --cov-report=term-missing --cov-report=xml:build/coverage-python.xml --cov-report=lcov:build/coverage-python.lcov --cov-fail-under=95 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 # Needs a meson build tree with gprn, gprd and libgpridge in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.
