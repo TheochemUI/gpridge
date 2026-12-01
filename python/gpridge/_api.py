@@ -6,6 +6,7 @@
 
 import os
 import sys
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -364,47 +365,36 @@ def install_dimer_kernel(dimer, gp, init_data=None):
     """
     path = _file_path(gp)
     fitted = gp is not None and getattr(gp, "_is_fit", False) and hasattr(gp, "save")
-    temporary = None
     if path is None and fitted:
-        import tempfile
-
-        handle = tempfile.NamedTemporaryFile(
-            prefix="gp-state-", suffix=".npz", delete=False
-        )
-        handle.close()
-        temporary = handle.name
-        gp.save(temporary)
-        path = temporary
+        with TemporaryDirectory(prefix="gp-state-", ignore_cleanup_errors=True) as tmp:
+            path = os.path.join(tmp, "gp-state.npz")
+            gp.save(path)
+            _apply_dimer_kernel(dimer, path)
+        return
     if path is None:
         path = _file_path(init_data)
-    if path is None:
-        return
-    try:
-        model = dimer.get_gpr_model()
-        if model is None:
-            return
-        from gpridge._core import apply_saved_gp_state
-        from gpridge.errors import InternalError
+    if path is not None:
+        _apply_dimer_kernel(dimer, path)
 
-        try:
-            apply_saved_gp_state(model, path)
-        except InternalError as error:
-            # The same words the gpr binary prints. The rows are already
-            # on the dimer; only a matching kernel is preserved.
-            if (
-                str(error) != "saved GP kernel does not match this search; seed "
-                "observations were loaded"
-            ):
-                raise
-            print(str(error), file=sys.stderr)
-        else:
-            dimer.preserve_seed_kernel()
-    finally:
-        if temporary is not None:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
+
+def _apply_dimer_kernel(dimer, path):
+    model = dimer.get_gpr_model()
+    if model is None:
+        return
+    from gpridge._core import apply_saved_gp_state
+    from gpridge.errors import InternalError
+
+    try:
+        apply_saved_gp_state(model, path)
+    except InternalError as error:
+        if (
+            str(error) != "saved GP kernel does not match this search; seed "
+            "observations were loaded"
+        ):
+            raise
+        print(str(error), file=sys.stderr)
+    else:
+        dimer.preserve_seed_kernel()
 
 
 def run_dimer(

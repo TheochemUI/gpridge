@@ -2,6 +2,8 @@
 # Copyright (c) gpridge developers
 """gp= on run_dimer and GPDimer loads rows and the fitted kernel."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -27,6 +29,38 @@ def test_gp_path_is_not_dropped(monkeypatch):
     assert loaded["path"] == "saved/gp-state.npz"
     assert np.asarray(rows.R).shape == (1, 3)
     assert np.asarray(rows.E)[0, 0] == pytest.approx(-1.5)
+
+
+def test_explicit_and_fitted_seed_rows_are_combined():
+    explicit = _Rows()
+    explicit.R[0] = 0
+    empty = _Rows(count=0)
+
+    class Fitted:
+        n_observations = 1
+
+        def to_observation(self):
+            return _Rows()
+
+    rows = _api._seed_observations(explicit, Fitted(), empty)
+    np.testing.assert_array_equal(rows.R, [[0, 0, 0], [1, 1, 1]])
+    np.testing.assert_array_equal(rows.E, [[-1.5], [-1.5]])
+    np.testing.assert_array_equal(rows.G, np.zeros((2, 3)))
+
+
+def test_dimer_kernel_save_failure_removes_partial_state():
+    class Fitted:
+        _is_fit = True
+
+        def save(self, path):
+            self.path = Path(path)
+            self.path.write_bytes(b"partial state")
+            raise OSError("could not write the saved GP seed")
+
+    gp = Fitted()
+    with pytest.raises(OSError, match="could not write the saved GP seed"):
+        _api.install_dimer_kernel(object(), gp)
+    assert not gp.path.exists()
 
 
 def test_unknown_gp_is_an_error():
