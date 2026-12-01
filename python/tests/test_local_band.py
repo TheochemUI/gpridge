@@ -87,6 +87,19 @@ def test_band_holds_the_moving_atoms_and_pins_the_fixed_ones():
     assert cfg.convergence_force_norm == ConvergenceNorm.L2
 
 
+def test_band_rejects_a_partially_fixed_atom_in_either_endpoint():
+    from ase.constraints import FixCartesian
+
+    reactant = ase.Atoms("Pt2", positions=[[0, 0, 0], [3, 0, 0]], cell=[15] * 3)
+    product = reactant.copy()
+    product.positions[1, 0] = 4
+    reactant.set_constraint(FixCartesian(0, mask=(True, False, False)))
+
+    for left, right in ((reactant, product), (product, reactant)):
+        with pytest.raises(ValueError, match="FixCartesian.*FixAtoms"):
+            GPLocalBand(left, right, morse())
+
+
 def test_local_band_reaches_the_saddle_of_the_true_force_band():
     reactant, product = endpoints()
 

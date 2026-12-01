@@ -22,20 +22,6 @@ import numpy as np
 _NORMS = ("l2", "linf", "max_force_on_atom")
 
 
-def _fixed_indices(atoms: Any) -> set:
-    """Indices that an ASE ``FixAtoms`` constraint holds."""
-    fixed = set()
-    for constraint in getattr(atoms, "constraints", ()) or ():
-        indices = getattr(constraint, "index", None)
-        if indices is None:
-            raise ValueError(
-                "GPLocalBand reads FixAtoms constraints only; "
-                f"got {type(constraint).__name__}"
-            )
-        fixed.update(int(i) for i in np.atleast_1d(indices))
-    return fixed
-
-
 class GPLocalBand:
     """Periodic band with fixed atoms, relaxed with the local band mode.
 
@@ -119,13 +105,20 @@ class GPLocalBand:
         if n_images < 1:
             raise ValueError("n_images must be at least 1")
 
-        fixed = _fixed_indices(reactant) & _fixed_indices(product)
-        self._moving = np.array(
-            [i for i in range(len(reactant)) if i not in fixed], dtype=int
-        )
+        from gpridge.integrations import GeometryError, fixed_mask_from_constraints
+
+        try:
+            fixed = fixed_mask_from_constraints(
+                getattr(reactant, "constraints", ()) or (), len(reactant)
+            ) & fixed_mask_from_constraints(
+                getattr(product, "constraints", ()) or (), len(product)
+            )
+        except GeometryError as error:
+            raise ValueError(str(error)) from error
+        self._moving = np.flatnonzero(~fixed)
         if self._moving.size == 0:
             raise ValueError("every atom is fixed in both endpoints")
-        self._frozen = np.array(sorted(fixed), dtype=int)
+        self._frozen = np.flatnonzero(fixed)
         self._template = reactant.copy()
         self._product = product.copy()
         self._numbers = numbers

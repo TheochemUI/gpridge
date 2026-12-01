@@ -56,19 +56,15 @@ def _frozen_indices(atoms) -> list[int]:
     nothing narrower, and silently moving atoms the caller constrained is
     worse than an error.
     """
-    from ase.constraints import FixAtoms
+    from gpridge.integrations import GeometryError, fixed_mask_from_constraints
 
-    frozen: set[int] = set()
-    for constraint in atoms.constraints:
-        if not isinstance(constraint, FixAtoms):
-            raise ValueError(
-                f"GPDimer cannot honour the constraint {type(constraint).__name__}; "
-                "only ase.constraints.FixAtoms is supported"
-            )
-        frozen.update(int(i) for i in constraint.index)
-    if len(frozen) >= len(atoms):
+    try:
+        fixed = fixed_mask_from_constraints(atoms.constraints, len(atoms))
+    except GeometryError as error:
+        raise ValueError(str(error)) from error
+    if fixed.all():
         raise ValueError("GPDimer needs at least one atom that is not fixed")
-    return sorted(frozen)
+    return np.flatnonzero(fixed).tolist()
 
 
 class GPDimer(ObservableDriver):
