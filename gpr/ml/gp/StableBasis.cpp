@@ -4603,8 +4603,7 @@ double affineResidualTail(double squared_radius)
     // from zero to x.
     const double x = 2.0 * squared_radius;
     if (x >= 48.0) return 1.0;
-    if (x >= 1.0 / 16.0)
-        return std::fma(-x, std::exp(-x), -std::expm1(-x));
+    if (x >= 1.0 / 16.0) return std::fma(-x, std::exp(-x), -std::expm1(-x));
 
     // Integrate the exponential series through degree eight. For this
     // interval the first omitted term is below binary64 unit roundoff
@@ -4706,7 +4705,8 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     designAtAffineEnergy(Ustar, residuals, A_E, &affine_prior);
     if (affine_prior.stable) {
         // Form the missing mass independently of the binary64 design entries.
-        // Their rounded squared norm can exceed the prior for near-span queries.
+        // Their rounded squared norm can exceed the prior for near-span
+        // queries.
         for (Eigen::Index i = 0; i < affine_prior.diagonal.size(); ++i)
             affine_prior.diagonal(i) *= DesignVarianceReal(
                 affineResidualTail(residuals.row(i).squaredNorm()));

@@ -141,8 +141,7 @@ if add_languages('rust', native: false, required: false)
         input: 'scripts/cargo_zstd.sh.in',
         output: 'cargo_zstd.sh',
         configuration: {
-            'ZSTD_ENVIRONMENT': zstd_pc.found() ?
-                'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+            'ZSTD_ENVIRONMENT': zstd_pc.found() ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
         },
     )
     meson.override_find_program(
