@@ -303,12 +303,13 @@ WHEEL_PLATFORMS = (
 # requires docs/check_c_symbols.py at configure time. The directory is
 # a handful of notes, not the xckernel fixtures under CppCore/tests.
 KEEP_PREFIXES = (Path("rgpot/docs"),)
-# Dependency self-tests consume these inputs even in a parent build.
+# Dependency builds and self-tests read these inputs from the source tree.
 # rgpot's CppCore/meson.build reads tests/registry.txt at configure time
 # whatever with_tests says, so without it the sdist does not configure.
 KEEP_TEST_INPUTS = (
     Path("anneal/.github/workflows/ci.yml"),
     Path("anneal/.github/workflows/release.yml"),
+    Path("anneal/docs/orgmode/reference/rust-api.org"),
     Path("anneal/paper/seeds.toml"),
     Path("anneal/CHANGELOG.md"),
     Path("rgpot/CppCore/tests/registry.txt"),

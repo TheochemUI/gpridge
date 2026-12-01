@@ -58,6 +58,14 @@ class DependencyTestInputs(unittest.TestCase):
         self.assertEqual(changelog.read_bytes(), content)
         self.assertFalse(notes.exists())
 
+    def test_pruning_keeps_the_anneal_rustdoc_input(self):
+        content = b"#+title: Anneal Rust API\n"
+        api = self.write("anneal/docs/orgmode/reference/rust-api.org", content)
+        unrelated = self.write("anneal/docs/orgmode/reference/other.org")
+        vendor.prune_unneeded_trees()
+        self.assertEqual(api.read_bytes(), content)
+        self.assertFalse(unrelated.exists())
+
     def test_pruning_retains_files_touched_by_active_wrap_diffs(self):
         path = "docs/orgmode/howto/c-abi.org"
         content = b"patched interface description\n"
