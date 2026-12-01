@@ -4,6 +4,16 @@
 This tutorial runs =gprn=, the double-ended band driver, on the isomerisation of hydrogen cyanide to hydrogen isocyanide (HCN to HNC) with the UMA-S-1.1 neural-network potential, task head =omol=.
 The barrier, about 2 eV, is large enough that a straight line between the endpoints is a poor start and the surrogate has real work to do.
 
+#+CAPTION: The HCN band in RMSD reaction-valley coordinates. Black dots are archived UMA oracle evaluations, including the saddle neighborhood. The contours use their recorded energies, and the structures identify the reactant, highest-energy image, and product.
+[[file:../../orgmode/_static/hcn-rmsd.png]]
+
+After [[file:../howto/reproducing.org][fetching the figure records]], draw the landscape from the recorded band and the HDF5 oracle evaluations.
+
+#+begin_src bash :eval no :why renders the archived observations
+uv run --script examples/plot_neb_rmsd.py paper/jcim/records/band/hcn/band.con \
+  --system hcn --observations paper/jcim/records/band/hcn/band.h5 --output figures/hcn
+#+end_src
+
 Three parts of the page depend on what your build and machine have:
 
 - Steps 1 and 3 need only this repository.

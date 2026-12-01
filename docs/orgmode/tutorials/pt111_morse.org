@@ -15,6 +15,17 @@ The search runs in a few seconds.
   The endpoints are the files in =paper/jcim/records/periodic/inputs/heptamer/=.
   The first block reads the environment variable =GPRIDGE_ROOT= for the clone and falls back to the current directory, so run the page from the repository root or set the variable.
 
+#+CAPTION: The Pt island hop in RMSD reaction-valley coordinates. The strip shows the moving region of the island above the frozen layers. Black dots mark Morse evaluations that displace the most mobile atom normal to the slab while holding the other atoms at their band geometry.
+[[file:../../orgmode/_static/pt111-rmsd.png]]
+
+The plotting script unwraps the moving atoms with the minimum-image convention before aligning them.
+After [[file:../howto/reproducing.org][fetching the figure records]], run it on the archived band.
+
+#+begin_src bash :eval no :why renders the archived band and Morse samples
+uv run --script examples/plot_neb_rmsd.py paper/jcim/records/periodic/heptamer/band.con \
+  --system pt111 --output figures/pt111
+#+end_src
+
 * The system
 
 The endpoints are =reactant.con= and =product.con=.

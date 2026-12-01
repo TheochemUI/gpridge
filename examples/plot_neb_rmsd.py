@@ -2,33 +2,40 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "ase",
-#     "chemparseplot[plot]>=1.14.1,<2",
+#     "chemparseplot[plot] @ git+https://github.com/HaoZeke/chemparseplot@530bd8ea3800056975a567e96bb233eb63d1a23c",
+#     "h5py",
 #     "jax[cpu]",
 #     "numpy",
+#     "polars",
 #     "readcon-chemfiles>=0.23.2,<0.24",
 #     "rgpycrumbs>=1.14,<2",
 #     "scipy",
 # ]
 # ///
-"""Plot a pentamer band from GPRidge's CON output or any binding example."""
+"""Plot a GPRidge band and its sampled energy landscape in RMSD coordinates."""
 
 import argparse
 from pathlib import Path
 
+import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
 import numpy as np
 import readcon
 from ase import Atoms
 from ase.calculators.lj import LennardJones
+from ase.calculators.morse import MorsePotential
+from ase.geometry import find_mic
 from chemparseplot.parse.projection import compute_projection_basis, project_to_sd
+from chemparseplot.parse.trajectory.band_h5 import read_observations
 from chemparseplot.plot.neb import (
     plot_energy_path,
     plot_landscape_surface,
     plot_structure_strip,
     profile_strip_payload,
 )
-from matplotlib.contour import ContourSet
+from matplotlib.cm import ScalarMappable
 from matplotlib.patches import Polygon
+from matplotlib.ticker import MaxNLocator
 from rgpycrumbs.geom.api.alignment import calculate_rmsd_from_ref
 from scipy.spatial import ConvexHull
 
@@ -37,53 +44,90 @@ def read_band(path):
     if path.suffix == ".con":
         frames = readcon.read_con(str(path))
         energies = np.array([frame.energy for frame in frames], dtype=float)
-        positions = np.array([frame.coords_array() for frame in frames]).reshape(
-            len(frames), 5, 3
-        )
+        structures = [frame.to_ase() for frame in frames]
     else:
         data = np.loadtxt(path, ndmin=2)
         if data.shape[1] != 16:
-            raise ValueError("each band row needs an energy and 15 coordinates")
+            raise ValueError(
+                "each pentamer band row needs an energy and 15 coordinates"
+            )
         energies = data[:, 0]
-        positions = data[:, 1:].reshape(len(data), 5, 3)
-    if len(energies) < 2 or not np.isfinite(energies).all():
-        raise ValueError("use a GPRidge band with at least two stored image energies")
-    return energies - energies[0], positions
+        structures = [Atoms("Ne5", positions=row.reshape(5, 3)) for row in data[:, 1:]]
+    if len(energies) < 3 or not np.isfinite(energies).all():
+        raise ValueError("use a GPRidge band with at least three stored image energies")
+    return energies, structures
 
 
-def plot_rmsd_landscape(positions, output):
-    structures = [Atoms("Ne5", positions=image) for image in positions]
-    calculator = LennardJones(epsilon=1.0, sigma=1.0, rc=15.0)
-    reference = structures[0].copy()
-    reference.calc = calculator
-    zero = reference.get_potential_energy()
+def evaluate_cloud(structures, system):
+    if system == "lj5":
+        calculator = LennardJones(epsilon=1.0, sigma=1.0, rc=15.0)
+        offsets = np.r_[np.linspace(0.94, 1.0, 6), np.linspace(1.0, 1.08, 6)[1:]]
+        for atoms in structures:
+            atoms.pbc = False
+        selection = slice(None)
+    else:
+        depth, r0, cutoff = 0.7102, 2.897, 9.5
+        calculator = MorsePotential(
+            epsilon=depth,
+            rho0=1.6047 * r0,
+            r0=r0,
+            rcut1=(cutoff - 0.5) / r0,
+            rcut2=cutoff / r0,
+        )
+        offsets = np.linspace(-0.22, 0.22, 9)
+        displacement = np.linalg.norm(
+            structures[-1].positions - structures[0].positions, axis=1
+        )
+        selection = displacement > 0.1
+        probe_atom = int(np.argmax(displacement))
 
-    # Sample the oracle to either side of the band by breathing the cluster.
-    # These evaluations provide off-path support for the interpolated surface.
     cloud = []
-    cloud_energy = []
-    scales = np.r_[np.linspace(0.94, 1.0, 6), np.linspace(1.0, 1.08, 6)[1:]]
+    energies = []
     for atoms in structures:
-        for scale in scales:
+        for offset in offsets:
             sample = atoms.copy()
-            center = sample.positions.mean(axis=0)
-            sample.positions = center + scale * (sample.positions - center)
+            if system == "lj5":
+                center = sample.positions.mean(axis=0)
+                sample.positions = center + offset * (sample.positions - center)
+            else:
+                sample.positions[probe_atom, 2] += offset
             sample.calc = calculator
             cloud.append(sample)
-            cloud_energy.append(sample.get_potential_energy() - zero)
-    path_energy = []
-    for atoms in structures:
-        sample = atoms.copy()
-        sample.calc = calculator
-        path_energy.append(sample.get_potential_energy() - zero)
-    path_energy = np.asarray(path_energy)
-    cloud_energy = np.asarray(cloud_energy)
+            energies.append(sample.get_potential_energy())
+    reference = structures[0].copy()
+    reference.calc = calculator
+    return cloud, np.asarray(energies) - reference.get_potential_energy(), selection
 
-    # The endpoints are equivalent under atom permutation. Preserve the
-    # labeled correspondence while aligning rotations and translations.
-    samples = structures + cloud
-    rmsd_r = np.asarray(calculate_rmsd_from_ref(samples, None, structures[0], 1.8))
-    rmsd_p = np.asarray(calculate_rmsd_from_ref(samples, None, structures[-1], 1.8))
+
+def recorded_cloud(path, template):
+    observations = read_observations(
+        str(path), atomic_numbers=template.numbers, cell=template.cell
+    )
+    finite = np.isfinite(observations.energies)
+    cloud = []
+    for positions in observations.positions[finite]:
+        image = template.copy()
+        image.positions = positions
+        cloud.append(image)
+    return cloud, observations.energies[finite], slice(None)
+
+
+def plot_rmsd_landscape(
+    structures, path_energy, cloud, cloud_energy, selection, output
+):
+    # Keep the band's atom correspondence while aligning overall rotation and translation.
+    samples = [image[selection] for image in structures + cloud]
+    reference = samples[0]
+    for sample in samples:
+        if sample.cell.rank == 3 and sample.pbc.any():
+            delta = sample.positions - reference.positions
+            unwrapped, _ = find_mic(delta, sample.cell, sample.pbc)
+            sample.positions = reference.positions + unwrapped
+        sample.pbc = False
+    rmsd_r = np.asarray(calculate_rmsd_from_ref(samples, None, samples[0], 1.8))
+    rmsd_p = np.asarray(
+        calculate_rmsd_from_ref(samples, None, samples[len(structures) - 1], 1.8)
+    )
     band = slice(0, len(structures))
     points = slice(len(structures), None)
     basis = compute_projection_basis(rmsd_r[band], rmsd_p[band])
@@ -92,9 +136,10 @@ def plot_rmsd_landscape(positions, output):
         raise ValueError("the labeled endpoints do not define an RMSD valley")
     x = progress[points]
     y = deviation[points]
-    padding = 0.025
+    padding = max(np.ptp(x) * 0.04, 0.01)
+    vertical_padding = max(np.ptp(y) * 0.14, 0.004)
     xlim = (x.min() - padding, x.max() + padding)
-    ylim = (y.min() - 0.008, y.max() + 0.014)
+    ylim = (y.min() - vertical_padding, y.max() + vertical_padding)
     gradients = np.zeros(len(cloud))
 
     fig = plt.figure(figsize=(7.5, 6.3), layout="constrained", facecolor="white")
@@ -116,20 +161,24 @@ def plot_rmsd_landscape(positions, output):
         basis=basis,
         xlim=xlim,
         ylim=ylim,
+        show_variance_contours=False,
+        auto_thin=True,
+        max_surface_points=128,
+        fade_distance_above=max(np.ptp(x) * 0.075, 0.022),
     )
     sample_coordinates = np.column_stack((x, y))
     hull = ConvexHull(sample_coordinates)
-    for collection in tuple(ax.collections):
-        if isinstance(collection, ContourSet):
-            if collection.filled:
-                contours = collection
-            else:
-                collection.remove()
+    contours = ax.collections[0]
     contours.set_clim(cloud_energy.min(), cloud_energy.max())
     contours.set_clip_path(
         Polygon(sample_coordinates[hull.vertices], transform=ax.transData)
     )
-    fig.colorbar(contours, ax=ax, label="Lennard–Jones energy above reactant (eV)")
+    fig.colorbar(
+        ScalarMappable(norm=contours.norm, cmap=contours.cmap),
+        ax=ax,
+        label="Energy above reactant (eV)",
+        ticks=MaxNLocator(nbins=6),
+    )
     ax.plot(
         progress[band],
         deviation[band],
@@ -141,6 +190,7 @@ def plot_rmsd_landscape(positions, output):
         markersize=5,
         zorder=45,
         label="NEB band",
+        path_effects=[path_effects.withStroke(linewidth=3.3, foreground="#17354d")],
     )
     saddle = int(np.argmax(path_energy[1:-1]) + 1)
     for index, label, alignment in (
@@ -169,7 +219,11 @@ def plot_rmsd_landscape(positions, output):
     plot_structure_strip(
         strip,
         profile_strip_payload(
-            structures, progress[band], path_energy, "crit_points", "energy"
+            [atoms[selection] for atoms in structures],
+            progress[band],
+            path_energy,
+            "crit_points",
+            "energy",
         ),
         renderer="ase",
         zoom=0.38,
@@ -183,13 +237,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("band", type=Path)
     parser.add_argument("--output", type=Path, default=Path("."))
+    parser.add_argument("--system", choices=("lj5", "pt111", "hcn"), default="lj5")
+    parser.add_argument(
+        "--observations", type=Path, help="archived GPRidge band.h5 for HCN"
+    )
     args = parser.parse_args()
     try:
-        energies, positions = read_band(args.band)
+        energies, structures = read_band(args.band)
+        if args.system == "hcn":
+            if args.observations is None:
+                parser.error("--system hcn needs --observations band.h5")
+            for atoms in structures:
+                atoms.pbc = False
+            cloud, cloud_energy, selection = recorded_cloud(
+                args.observations, structures[0]
+            )
+            cloud_energy -= energies[0]
+        else:
+            cloud, cloud_energy, selection = evaluate_cloud(structures, args.system)
+        energies = energies - energies[0]
     except (OSError, ValueError) as error:
         parser.error(str(error))
     args.output.mkdir(parents=True, exist_ok=True)
-    flattened = positions.reshape(len(positions), -1)
+    flattened = np.array([atoms.positions.ravel() for atoms in structures])
     length = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(flattened, axis=0), axis=1))]
     saddle = int(np.argmax(energies))
     color = "#136f63"
@@ -207,7 +277,14 @@ def main():
     fig.savefig(args.output / "profile.png", dpi=200)
     plt.close(fig)
 
-    plot_rmsd_landscape(positions, args.output / "path-2d.png")
+    plot_rmsd_landscape(
+        structures,
+        energies,
+        cloud,
+        cloud_energy,
+        selection,
+        args.output / "path-2d.png",
+    )
     print(f"{len(energies)} images, barrier {energies[saddle]:.4f} eV")
 
 

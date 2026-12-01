@@ -177,6 +177,11 @@ The saddle energy of the recorded band is -2540.400241 eV, the energy of its hig
 A converged dimer on the same potential should land on the same stationary point, so its =Saddle energy (eV)= and its bond lengths should be close to these values.
 The two searches end at different force residuals, so they do not agree to the last digit.
 
+#+CAPTION: The archived UMA landscape around the band used to choose the dimer's starting geometry. SP marks the highest-energy band image.
+[[file:../../orgmode/_static/hcn-rmsd.png]]
+
+The [[file:uma_band.org][UMA band tutorial]] reproduces this landscape from the saved oracle evaluations.
+
 * What to try next
 
 - [[file:../tutorials/gprn_lj_pentamer.org][The first gprn band]] explains the band side of the workflow without a model file.

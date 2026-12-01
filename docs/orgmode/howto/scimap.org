@@ -29,8 +29,9 @@ The frame header records the energy and image role.
 The observation archive, when enabled, preserves the oracle measurements made during the search.
 
 ReadCon loads the band and preserves atom order.
-RgPyCrumbs computes pair distances from each geometry.
-ChemParsePlot draws the profile and the path in the two distances that describe the exchange of axial atoms.
+RgPyCrumbs aligns each geometry with the endpoints and computes the two RMSDs.
+ChemParsePlot projects them into reaction-valley coordinates, draws the energy contours from oracle samples, and overlays the band and critical structures.
+The [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojections2026/][RMSD projection paper]] explains the coordinates.
 The tutorial uses the same plot script with the Python, C++, C and Fortran results so you can compare them on the same axes.
 
 * Keep the workflow and change the oracle
