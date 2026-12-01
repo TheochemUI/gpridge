@@ -91,5 +91,7 @@ def test_quartic_spectral_instanton_recovers_the_one_mode_stationary_action():
     action = kinetic + potential_integral(
         coefficients, beta, evaluate, evaluations, e_ts=0.25, M=4
     )
-    expected = beta * ((omega**2 - 1.0) * amplitude**2 / 4.0 + 3.0 * amplitude**4 / 32.0)
+    expected = beta * (
+        (omega**2 - 1.0) * amplitude**2 / 4.0 + 3.0 * amplitude**4 / 32.0
+    )
     assert action == pytest.approx(expected, rel=1e-12)

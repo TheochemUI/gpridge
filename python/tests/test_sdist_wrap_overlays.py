@@ -394,5 +394,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
         self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
         return root
 
+
 if __name__ == "__main__":
     unittest.main()

@@ -3817,7 +3817,8 @@ int gpr_neb_result_oracle_calls(gpr_neb_t result);
 /** @brief Number of outer iterations performed. */
 int gpr_neb_result_outer_iterations(gpr_neb_t result);
 
-/** @brief Forward barrier (reported saddle image energy minus reactant energy). */
+/** @brief Forward barrier (reported saddle image energy minus reactant energy).
+ */
 double gpr_neb_result_barrier(gpr_neb_t result);
 
 /** @brief Index of highest-energy image. */
