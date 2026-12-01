@@ -25,25 +25,7 @@ from gpridge._core import (
     PotentialWrapper,
     initialize_atoms_config,
 )
-
-
-def muller_brown(xy: np.ndarray) -> tuple[float, np.ndarray]:
-    """Energy and Cartesian gradient of the standard Muller-Brown surface."""
-    a = np.array([-200.0, -100.0, -170.0, 15.0])
-    b = np.array([-1.0, -1.0, -6.5, 0.7])
-    c = np.array([0.0, 0.0, 11.0, 0.6])
-    d = np.array([-10.0, -10.0, -6.5, 0.7])
-    x0 = np.array([1.0, 0.0, -0.5, -1.0])
-    y0 = np.array([0.0, 0.5, 1.5, 1.0])
-    dx, dy = xy[0] - x0, xy[1] - y0
-    terms = a * np.exp(b * dx**2 + c * dx * dy + d * dy**2)
-    gradient = np.array(
-        [
-            float(np.sum(terms * (2 * b * dx + c * dy))),
-            float(np.sum(terms * (c * dx + 2 * d * dy))),
-        ]
-    )
-    return float(np.sum(terms)), gradient
+from gpridge._core import potential_muller_brown as muller_brown
 
 
 def _configuration(positions: np.ndarray) -> AtomsConfiguration:
