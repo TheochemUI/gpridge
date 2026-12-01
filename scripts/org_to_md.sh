@@ -41,6 +41,7 @@ fi
 # Emacs command to export Org file to Markdown
 emacs --batch "$EXPORT_FILE" \
     --eval "(require 'ox-md nil t)" \
+    --eval '(setq org-md-link-org-files-as-md nil)' \
     --eval '(defun gpridge-md-src-block (block contents info)
       (if (org-export-read-attribute :attr_md block :fenced)
           (let ((code (org-remove-indentation (org-export-format-code-default block info)))

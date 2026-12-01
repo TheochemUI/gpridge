@@ -41,7 +41,7 @@ pixi run -e python meson compile -C builddir gprn gprd
 python -m pip install gpridge
 #+end_src
 
-The [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/getting-started/installation.org][installation guide]] covers source distributions, library-only builds, and native packages.
+The [[file:docs/orgmode/getting-started/installation.org][installation guide]] covers source distributions, library-only builds, and native packages.
 
 * A first search
 
@@ -63,11 +63,11 @@ The run ends with a summary that includes =Oracle calls:=, =Converged: yes= and 
 The call count differs with the build and the hardware.
 The model barrier is about 0.6232 eV with epsilon of 1 eV and sigma of 1 Angstrom.
 The
-[[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/getting-started/quickstart.org][quickstart]]
+[[file:docs/orgmode/getting-started/quickstart.org][quickstart]]
 explains each flag and each output file.
 The tutorials continue with a
-[[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/first_gp_dimer.org][GP dimer in Python]]
-and a [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentamer]].
+[[file:docs/orgmode/tutorials/first_gp_dimer.org][GP dimer in Python]]
+and a [[file:docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentamer]].
 
 * About
 
@@ -87,16 +87,16 @@ and a [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/tutorials/g
 
 - *Full site*. [[https://gpridge.rgoswami.me/][gpridge.rgoswami.me]]
 - *On GitHub*.
-  [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/index.org][Documentation index]] · [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/cli_reference.org][CLI reference]] ·
-  [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/build_options.org][Build options]]
+  [[file:docs/orgmode/index.org][Documentation index]] · [[file:docs/orgmode/reference/cli_reference.org][CLI reference]] ·
+  [[file:docs/orgmode/reference/build_options.org][Build options]]
 - *Library users*.
-  [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/bindings/index.org][API and bindings]] · [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/native_packages.org][Native packages]] ·
-  [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/python_usage.org][Python usage]]
+  [[file:docs/orgmode/reference/bindings/index.org][API and bindings]] · [[file:docs/orgmode/howto/native_packages.org][Native packages]] ·
+  [[file:docs/orgmode/howto/python_usage.org][Python usage]]
 - *Ecosystem*.
   [[https://scimap.rgoswami.me/][SciMap]] maps the software used with GPRidge.
-  The [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/howto/scimap.org][integration guide]] follows a band from calculation to visualization.
+  The [[file:docs/orgmode/howto/scimap.org][integration guide]] follows a band from calculation to visualization.
 - *Developers*.
-  [[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/maintainer/development.md][Development quick reference]]
+  [[file:docs/maintainer/development.md][Development quick reference]]
 
 * Citation
 
@@ -109,9 +109,9 @@ arXiv.
 [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]].
 #+end_quote
 
-[[https://github.com/TheochemUI/gpridge/blob/HEAD/docs/orgmode/reference/citing.org][Citing GPRidge]]
+[[file:docs/orgmode/reference/citing.org][Citing GPRidge]]
 lists the software, methods and reproduction data.
-GitHub also exports the preprint citation from [[https://github.com/TheochemUI/gpridge/blob/HEAD/CITATION.cff][CITATION.cff]].
+GitHub also exports the preprint citation from [[file:CITATION.cff][CITATION.cff]].
 
 ** BibTeX
 
