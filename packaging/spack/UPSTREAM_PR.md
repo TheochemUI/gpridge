@@ -86,9 +86,9 @@ These projects are not in `spack-packages` yet. This commit adds companion recip
 - `minimage@0.2.0` (recipe `78246fa3e9bdd1c392560674125189de790eaa1a`; wrap `a65d6ff7963abb1332b3b06b79c461b1da64865b`)
 - `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`)
 - `readcon-db@0.2.5` (`d7a6d17b1f223afb6437cd812df17257b488f6fc`)
-- `rgmin@0.6.0` (`2e77a578a9967d1ca28b9951c6c957229863d5ab`; the archive sha256 is checked, `spack install` has not been re-run since the revision bump from `4ee5151f437380ae0f47ea18d289e9e9d0117157`)
+- `rgmin@0.9.1` (`713ec05d8ccc0ee23b5644c4f49c597e6f5b0040`)
 - `rgpot@3.7.0` (recipe `eb3576308e9d31df8ebfc573c206ebe3da69805d` + 5 recipe patches; wrap `4a5a73212d650c73733c6b6751bc6d3d84675120`)
-- `rgsaddle-headers@0.6.0` (recipe `e75745f73d75297dcf7ec96d1aacaac17ed294d2`; wrap `e75745f73d75297dcf7ec96d1aacaac17ed294d2` + `irc-controls.patch`; gpridge cargo-builds that pin with `--features capi` and links the shared library)
+- `rgsaddle-headers@0.8.0` (`dc4de8fb2eea96232cf65a5be541297298587756`; GPRidge builds the shared library with `--features capi`)
 
 `gpridge` does not declare `depends_on()` on these companion recipes because `rgpot` and `readcon-core` are unconditional `subproject()` calls and several wraps apply local `diff_files` patches that a `pkg-config` match would bypass; `MesonPackage`'s `-Dwrap_mode=nodownload` is overridden with `-Dwrap_mode=default`. Splitting companion packages into separate follow-up PRs is straightforward.
 

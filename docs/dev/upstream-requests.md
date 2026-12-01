@@ -60,8 +60,7 @@ when it collapses them.
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is
-`subprojects/rgmin.wrap` revision `2e77a578` (ABI 1.52, layout revision 5),
-rgmin develop. That revision carries the HiGHS callback wrapper, the
+`subprojects/rgmin.wrap` revision `713ec05d` (ABI 1.77, layout revision 7). That revision carries the HiGHS callback wrapper, the
 caller-rho pair push and the SCG plateau stop, and it computes the FIRE
 fill step cap with iterators. It still carries the roundoff window under every
 acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
@@ -120,12 +119,9 @@ solver's gamma, not the caller's.
 
 ## rgsaddle
 
-The IRC controls MorokumaExtended needs are not in the pinned revision
-`e75745f`. `subprojects/packagefiles/rgsaddle/irc-controls.patch` carries
-them: an adaptive Morokuma length, a kick length separate from `dx`,
-`RGSADDLE_FORCE_MW_L2`, and `dr` / `krylov_dim` / `eigen_kind` on
-`rgsaddle_irc_create_from_surface`. `rgsaddle_irc_set_lengths` is linked
-with the other IRC entry points. A missing symbol fails at process start.
+The revision in `subprojects/rgsaddle.wrap` provides the IRC controls for MorokumaExtended.
+These include an adaptive Morokuma length, a kick length separate from `dx`, `RGSADDLE_FORCE_MW_L2`, and `dr`, `krylov_dim`, and `eigen_kind` on `rgsaddle_irc_create_from_surface`.
+The build links `rgsaddle_irc_set_lengths` with the other IRC entry points.
 The launch mode is still the lowest mode. The Morokuma 8 dx reversal
 keeps a restored geometry only when that force is inside the tolerance;
 otherwise the predictor-corrector continues.

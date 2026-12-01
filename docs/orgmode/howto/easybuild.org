@@ -261,10 +261,7 @@ Keep the module list, the configure, build and test logs, the generated
 recipe and the provenance file with the installation record. The recipe
 fixes the source, and only the logs show that the build and tests passed.
 
-The pinned rgmin source is the revision in =subprojects/rgmin.wrap=
-(=2e77a578=, ABI 1.52). That revision computes the FIRE fill step cap
-with iterators, so the wrap no longer lists
-=scale-cap-comparison.patch=.
+The revision in =subprojects/rgmin.wrap= provides the FIRE step cap and the dense BFGS and SR1 updates used by GPRidge.
 
 ** Check the installation
 

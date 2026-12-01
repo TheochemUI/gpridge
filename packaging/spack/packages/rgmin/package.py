@@ -22,8 +22,8 @@ class Rgmin(MesonPackage):
     """Local optimization used by the gpridge GP fit and dimer step.
 
     This is the rgmin revision pinned by the gpridge Meson wrap
-    (OmniPotentRPC/rgmin 2e77a578a9967d1ca28b9951c6c957229863d5ab, crate
-    0.6.0). gpridge builds that wrap during configure and does not depend
+    (OmniPotentRPC/rgmin 713ec05d8ccc0ee23b5644c4f49c597e6f5b0040, crate
+    0.9.1). gpridge builds that wrap during configure and does not depend
     on this package, because an installed copy would skip the wrap pin.
     """
 
@@ -34,11 +34,11 @@ class Rgmin(MesonPackage):
     license("MIT", checked_by="HaoZeke")
 
     version(
-        "0.6.0",
-        sha256="0d6198d176b4ebbf8de5404d6e56cafb5dfa9600699d0ada04221178d070b5b9",
+        "0.9.1",
+        sha256="2240e19d1bc4d2f9e7ef97e0292556cc520c7680954b92cba1a933627b53a058",
         url=(
             "https://github.com/OmniPotentRPC/rgmin/archive/"
-            "2e77a578a9967d1ca28b9951c6c957229863d5ab.tar.gz"
+            "713ec05d8ccc0ee23b5644c4f49c597e6f5b0040.tar.gz"
         ),
     )
 
