@@ -1,1 +1,0 @@
-Mixed derivatives of two different atoms no longer change the sign of pair type derivatives accumulated for earlier coordinates. Each coordinate pair keeps its own sign, and the pair type field remains the sum of those pairs.
