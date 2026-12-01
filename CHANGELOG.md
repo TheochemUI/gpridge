@@ -125,6 +125,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - A static build with OpenMP off no longer inherits `-fopenmp` from rgpot's cell walk or from linkcell's libgomp link. Shared builds keep rgpot's internal OpenMP and still export a consumer dependency without that edge.
 - An installed-package benchmark measures complete C++ GP fits, mean predictions and variances on deterministic energy-and-gradient observations, retaining numerical outputs, individual timings and optimizer status for backend comparisons.
 - Every code block of the tutorials and how-to pages is run by `scripts/run_doc_examples.py`: shell, Python, C, C++ and Fortran blocks under the meson suite `docs` and pytest, with the checked output stated in the block header. A block that cannot run in CI says why (`:eval no :why`, `:needs-env`, `:needs-bin`), and `docs_example_lint` fails on a block with neither. The docs workflow also runs the reference generators in check mode and a coverage check of the C API symbols against the reference page.
+- Python coverage includes subprocesses used by documented examples and package checks.
 - Secant Hessian seeding is now tested at masses 194, 24 and 1: a measured-step
   seed of a convex mass-weighted quadratic keeps the sign and the measured
   curvature in 2000 deterministic cases, and the whole-Hessian seed that the
