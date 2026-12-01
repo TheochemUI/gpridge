@@ -27,7 +27,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from apply_wrap_overlays import diff_targets
+from apply_wrap_overlays import apply_diff, diff_targets
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "wheel-vendor"
@@ -97,8 +97,17 @@ def download_wraps() -> None:
     )
 
 
-def isolate_vesin_header() -> None:
+def prepare_rgpot_for_wheels() -> None:
     rgpot = ROOT / "subprojects" / "rgpot"
+    packagefiles = ROOT / "subprojects" / "packagefiles" / "rgpot"
+    # Apple libc++ does not provide floating-point std::from_chars on
+    # the wheel deployment target.
+    apply_diff(rgpot, packagefiles / "plugin-float-charconv.patch")
+    shutil.copyfile(
+        ROOT / "thirdparty" / "fast_float.h",
+        rgpot / "CppCore" / "rgpot" / "plugin" / "builtins" / "fast_float.h",
+    )
+
     vesin = rgpot / "third_party" / "vesin"
     # On case-insensitive filesystems, vesin's VERSION shadows C++ <version>
     # when the vendor directory itself is on the compiler's include path.
@@ -925,7 +934,7 @@ def main() -> int:
     refresh_stale_wraps()
     download_wraps()
     stamp_wrap_revisions()
-    isolate_vesin_header()
+    prepare_rgpot_for_wheels()
     setup_wheel_build()
     # A configure can pull a wrap that was not on disk yet.
     download_wraps()

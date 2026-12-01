@@ -246,7 +246,7 @@ def _fail_unclean(
     )
 
 
-def _apply_diff(directory: Path, patch_file: Path) -> None:
+def apply_diff(directory: Path, patch_file: Path) -> None:
     forward, backward = _patch_directions(directory, patch_file)
     state = _patch_state(forward, backward)
     if state == "absent":
@@ -336,7 +336,7 @@ def _apply_diffs(directory: Path, patch_files: list[Path]) -> None:
     if not patch_files:
         return
     if len(patch_files) == 1:
-        _apply_diff(directory, patch_files[0])
+        apply_diff(directory, patch_files[0])
         return
     if _series_reverses(directory, patch_files):
         if _series_forwards(directory, patch_files):

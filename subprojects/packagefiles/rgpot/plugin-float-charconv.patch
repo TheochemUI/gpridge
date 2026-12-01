@@ -1,0 +1,20 @@
+--- a/CppCore/rgpot/plugin/builtins/lj_plugin.cpp
++++ b/CppCore/rgpot/plugin/builtins/lj_plugin.cpp
+@@ -11,7 +11,7 @@
+ #include "rgpot/EAMTable/EAMTablePot.hpp"
+ #endif
+ 
+-#include <charconv>
++#include "fast_float.h"
+ #include <cmath>
+ #include <exception>
+ #include <limits>
+@@ -83,7 +83,7 @@
+ bool parseNumber(const char *&p, const char *end, double &out,
+                  std::string &error) {
+   const char *start = p;
+-  auto parsed = std::from_chars(start, end, out);
++  auto parsed = fast_float::from_chars(start, end, out);
+   if (parsed.ec != std::errc{} || parsed.ptr == start) {
+     error = "invalid parameter: config value is invalid";
+     return false;

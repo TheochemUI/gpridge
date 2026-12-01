@@ -750,6 +750,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   The quadratic is fitted to the residual of that prior, and the composite
   energy, gradient, and Hessian are exact. Combining the two is no longer
   refused.
+- The source distribution uses a portable floating-point parser for rgpot plug-in configuration, including on macOS.
 - The stable posterior variance check no longer applies a fixed four-ulp
   allowance to a Schur complement that follows a rounded triangular solve. A
   valid but ill-conditioned case (Gram condition number near 9e5, exact Schur
