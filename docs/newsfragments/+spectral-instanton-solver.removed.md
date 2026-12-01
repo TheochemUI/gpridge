@@ -1,0 +1,1 @@
+The Python distribution keeps the instanton Gaussian-process helpers. Use spectral-instanton for bead and spectral rate calculations. The archived study checkout retains the benchmark drivers and their reproduction instructions.
