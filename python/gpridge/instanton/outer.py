@@ -166,7 +166,12 @@ def retrain_loop(
         after = gate.as_dict()
         record["calls"] = {
             key: after[key] - before[key]
-            for key in ("gradient", "hessian", "displaced_gradients", "gradient_evaluations")
+            for key in (
+                "gradient",
+                "hessian",
+                "displaced_gradients",
+                "gradient_evaluations",
+            )
         }
         records.append(record)
         if converged:
