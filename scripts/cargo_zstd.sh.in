@@ -1,0 +1,2 @@
+# zstd-sys links the same system library as the Meson consumers.
+@ZSTD_ENVIRONMENT@

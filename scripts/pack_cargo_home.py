@@ -25,9 +25,10 @@ def main() -> None:
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    # Cargo reconstructs registry/src from the cache. The Git source
-    # replacements are standalone packages, so no Git cache is required.
-    for relative in ("registry/cache", "registry/index", "git-vendor"):
+    # Cargo reconstructs registry/src from the registry cache and Git working
+    # copies from the Git object cache or the standalone source replacements.
+    git_cache = "git-vendor" if (src / "git-vendor").is_dir() else "git/db"
+    for relative in ("registry/cache", "registry/index", git_cache):
         cache = src / relative
         if cache.is_dir():
             shutil.copytree(cache, dest / relative)

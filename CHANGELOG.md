@@ -522,6 +522,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - Source distributions select their packaged Rust crate cache for every Meson
   subproject, so plain pip builds work with Cargo offline and an empty external
   cache, without requiring the platform wheel wrappers.
+- Source distributions support both standalone Cargo source replacements and a Cargo Git object cache. Cargo uses Meson's configured zstd selection. Python metadata lists the bundled license files explicitly.
 - Source-distribution preparation removes generated Meson redirects into
   dependency checkouts it refreshes, allowing vendoring from a configured
   tree. Project-tracked redirects and redirects to other checkouts remain

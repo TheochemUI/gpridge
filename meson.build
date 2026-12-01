@@ -137,6 +137,14 @@ if add_languages('rust', native: false, required: false)
             )
         endif
     endforeach
+    configure_file(
+        input: 'scripts/cargo_zstd.sh.in',
+        output: 'cargo_zstd.sh',
+        configuration: {
+            'ZSTD_ENVIRONMENT': zstd_pc.found() ?
+                'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+        },
+    )
     meson.override_find_program(
         'cargo',
         find_program(
@@ -147,7 +155,6 @@ if add_languages('rust', native: false, required: false)
                     'CARGO': _cargo_path,
                     'RUSTC': _rustc_path,
                     'SOURCE_ROOT': _source_root,
-                    'ZSTD_PKGCONFIG': zstd_pc.found() ? '1' : '',
                 },
             ),
         ),
