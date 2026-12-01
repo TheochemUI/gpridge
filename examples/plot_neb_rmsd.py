@@ -10,6 +10,7 @@
 #     "readcon-chemfiles>=0.23.2,<0.24",
 #     "rgpycrumbs>=1.14,<2",
 #     "scipy",
+#     "xyzrender",
 # ]
 # ///
 """Plot a GPRidge band and its sampled energy landscape in RMSD coordinates."""
@@ -33,11 +34,11 @@ from chemparseplot.plot.neb import (
     plot_structure_strip,
     profile_strip_payload,
 )
+from chemparseplot.plot.theme import get_theme, setup_global_theme
 from matplotlib.cm import ScalarMappable
-from matplotlib.patches import Polygon
 from matplotlib.ticker import MaxNLocator
 from rgpycrumbs.geom.api.alignment import calculate_rmsd_from_ref
-from scipy.spatial import ConvexHull
+from xyzrender import build_config
 
 
 def read_band(path):
@@ -143,9 +144,11 @@ def plot_rmsd_landscape(
     gradients = np.zeros(len(cloud))
 
     fig = plt.figure(figsize=(7.5, 6.3), layout="constrained", facecolor="white")
-    grid = fig.add_gridspec(2, 1, height_ratios=(4.2, 1.3))
+    grid = fig.add_gridspec(3, 1, height_ratios=(4.2, 1.45, 0.24), hspace=0.015)
     ax = fig.add_subplot(grid[0])
     strip = fig.add_subplot(grid[1])
+    labels = fig.add_subplot(grid[2])
+    labels.set_axis_off()
     plot_landscape_surface(
         ax,
         rmsd_r[points],
@@ -155,7 +158,7 @@ def plot_rmsd_landscape(
         cloud_energy,
         method="rbf",
         rbf_smooth=0.002,
-        cmap="viridis",
+        cmap="ruhi_diverging",
         show_pts=True,
         project_path=True,
         basis=basis,
@@ -164,19 +167,12 @@ def plot_rmsd_landscape(
         show_variance_contours=False,
         auto_thin=True,
         max_surface_points=128,
-        fade_distance_above=max(np.ptp(x) * 0.075, 0.022),
     )
-    sample_coordinates = np.column_stack((x, y))
-    hull = ConvexHull(sample_coordinates)
     contours = ax.collections[0]
-    contours.set_clim(cloud_energy.min(), cloud_energy.max())
-    contours.set_clip_path(
-        Polygon(sample_coordinates[hull.vertices], transform=ax.transData)
-    )
     fig.colorbar(
         ScalarMappable(norm=contours.norm, cmap=contours.cmap),
         ax=ax,
-        label="Energy above reactant (eV)",
+        label="Fitted energy above reactant (eV)",
         ticks=MaxNLocator(nbins=6),
     )
     ax.plot(
@@ -214,8 +210,11 @@ def plot_rmsd_landscape(
         xlim=xlim,
         ylim=ylim,
     )
-    ax.legend(loc="upper right", framealpha=0.95)
+    ax.legend(loc="upper right", facecolor="white", framealpha=0.97).set_zorder(60)
     strip.set_axis_off()
+    # The monatomic cluster and island show positions without inferred bonds.
+    monatomic = len(np.unique(structures[0].numbers)) == 1
+    structure_style = build_config("paton", hide_bonds=monatomic)
     plot_structure_strip(
         strip,
         profile_strip_payload(
@@ -225,7 +224,10 @@ def plot_rmsd_landscape(
             "crit_points",
             "energy",
         ),
-        renderer="ase",
+        renderer="xyzrender",
+        xyzrender_config=structure_style,
+        label_ax=labels,
+        show_dividers=True,
         zoom=0.38,
         rotation="15x,55y,0z",
     )
@@ -242,6 +244,7 @@ def main():
         "--observations", type=Path, help="archived GPRidge band.h5 for HCN"
     )
     args = parser.parse_args()
+    setup_global_theme(get_theme("ruhi"))
     try:
         energies, structures = read_band(args.band)
         if args.system == "hcn":
@@ -262,7 +265,7 @@ def main():
     flattened = np.array([atoms.positions.ravel() for atoms in structures])
     length = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(flattened, axis=0), axis=1))]
     saddle = int(np.argmax(energies))
-    color = "#136f63"
+    color = plt.rcParams["axes.prop_cycle"].by_key()["color"][0]
     fig, ax = plt.subplots(figsize=(5.5, 3.6), layout="constrained")
     plot_energy_path(ax, length, energies, None, color, 1, 2, method="none")
     ax.set(xlabel="Distance along the band (Å)", ylabel="Energy above reactant (eV)")

@@ -124,6 +124,10 @@ The files are:
 
 The [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]] reproduces the contour plot with ChemParsePlot and RgPyCrumbs.
 
+#+begin_export rst
+:cite:t:`goswami2026gpridge` describes the GP band search, and :cite:t:`goswami2026rmsd` describes the two-dimensional projection.
+#+end_export
+
 * Next steps
 
 - To run a molecular reaction with a machine-learned potential, follow [[file:../tutorials/uma_band.org][the UMA band tutorial]].

@@ -14,6 +14,7 @@ from ase import Atoms
 from ase.calculators.lj import LennardJones
 from band_examples import standard_band
 from chemparseplot.plot.neb import plot_landscape_path_overlay
+from chemparseplot.plot.theme import get_theme, setup_global_theme
 from gpridge.gp import GaussianProcess
 from matplotlib.ticker import MaxNLocator
 
@@ -28,7 +29,7 @@ def panel(ax, grid, values, trace, trace_values, energy_label, bounds=None):
         ax,
         *trace.T,
         trace_values,
-        "viridis",
+        "ruhi_diverging",
         energy_label,
         project_path=False,
         all_r=grid[:, 0],
@@ -189,6 +190,7 @@ def main():
     parser.add_argument("figure", choices=plots)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    setup_global_theme(get_theme("ruhi"))
     figure = plots[args.figure]()
     figure.savefig(args.output, dpi=180, facecolor="white")
     plt.close(figure)
