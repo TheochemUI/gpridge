@@ -1,9 +1,8 @@
-#+TITLE: First gprn band: Berry pseudorotation of a Lennard-Jones pentamer
+#+TITLE: First NEB band: Berry pseudorotation of a Lennard-Jones pentamer
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This tutorial runs =gprn=, the GP-accelerated nudged elastic band
-driver, on a system that needs no external calculator: five atoms bound
-by the built-in Lennard-Jones oracle. The trigonal bipyramid exchanges
+Run a Gaussian-process nudged elastic band (GP-NEB) for five atoms bound
+by a Lennard-Jones potential. The trigonal bipyramid exchanges
 its two axial atoms with two equatorial ones through a square-pyramidal
 saddle, a Berry pseudorotation. You write the two endpoints, run one
 GP-accelerated band and one band on the oracle alone, compare the
@@ -13,10 +12,7 @@ the potential.
 #+CAPTION: Energy along the band that gprn returns for the pentamer. The endpoints and the climbing image carry oracle energies, the other images the surrogate's.
 [[file:../../orgmode/_static/gprn_lj5_profile.png]]
 
-The tutorial runs as written: the repository's documentation test
-executes every block on this page and asserts the results it states.
-Counts and times depend on the build and the machine. The numbers shown
-come from a release build on an 8-core Intel Xeon.
+Oracle call counts and timings can vary with the build and machine.
 
 * What you need
 
@@ -241,125 +237,147 @@ The =Search time:= line of =standard/gprn.log= reads under 0.01 s against
 12 s for the GP band: a Lennard-Jones call costs microseconds, so the
 surrogate is overhead here and the saving is in calls only.
 
-* Step 5: read the band
+* Run the same reaction through a binding
 
-=band.con= holds one frame per image. The =role= field of the frame
-header marks =reactant=, =product=, =climbing= and =intermediate= images.
-The first block writes a small reader that skips the forces section of
-each frame. The second plots each image at its cumulative distance along
-the band, with energies relative to the reactant.
+Choose Python, C++, C or Fortran. Each program runs both bands with the
+same endpoints and force tolerance, keeps all nine images, checks a
+forward barrier of 0.6232 eV within 1 meV, and verifies that the GP
+band uses fewer oracle calls. The bindings use the analytical
+Lennard-Jones function, with gradients converted to forces at the oracle
+boundary. The CLI uses a cutoff with a constant energy shift. All ten
+pairs stay within that cutoff, so the shift cancels in the barrier.
+
+Set =GPRIDGE_ROOT= to the source checkout. From your working directory,
+extract the coordinates from the two supplied one-component endpoint
+files. Each line of =endpoints.dat= contains one
+atom's \(x\), \(y\) and \(z\) coordinates in Å.
 
 #+begin_src bash
-cat > bandcon.py <<'EOF'
-import json
-
-
-def frames(path):
-    """Yield (metadata, atoms) for each frame of a one-element-block CON file.
-
-    atoms is a list of (x, y, z, fixed). The forces section after the
-    coordinates is skipped.
-    """
-    lines = open(path).read().splitlines()
-    i = 0
-    while i < len(lines):
-        meta = json.loads(lines[i + 1])
-        count = int(lines[i + 7].split()[0])
-        atoms = []
-        for row in lines[i + 11:i + 11 + count]:
-            x, y, z, fixed = row.split()[:4]
-            atoms.append((float(x), float(y), float(z), fixed != "0"))
-        j = i + 11 + count
-        while j < len(lines) and not lines[j].startswith("{"):
-            j += 1
-        yield meta, atoms
-        i = len(lines) if j >= len(lines) else j - 1
-EOF
+examples="$GPRIDGE_ROOT/examples/lj-pentamer"
+awk 'FNR > 11 {print $1, $2, $3}' "$examples/reactant.con" "$examples/product.con" > endpoints.dat
 #+end_src
 
-#+begin_src bash :requires matplotlib :expect "9 images, barrier 0\.62"
-cat > plot_profile.py <<'EOF'
-import math
+The Python tab uses =uv= to install the Python package for the script.
+The native tabs use the installed shared library and its =pkg-config=
+file. The C and C++ programs check =GPR_ABI_CHECK()= against
+=GPR_SUCCESS=. Fortran makes the same check through =gpr_check_abi=. See
+[[file:../getting-started/installation.org][Installation]] for both.
 
-import matplotlib
+The source files are in [[https://github.com/TheochemUI/gpridge/tree/HEAD/examples/lj-pentamer][examples/lj-pentamer]].
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+#+begin_export rst
+.. tab-set::
+   :sync-group: gpridge-language
 
-from bandcon import frames
+   .. tab-item:: Python
+      :sync: python
 
-energies, distance, previous = [], [0.0], None
-for meta, atoms in frames("gp/band.con"):
-    coords = [c for x, y, z, fixed in atoms if not fixed for c in (x, y, z)]
-    energies.append(meta["energy"])
-    if previous is not None:
-        distance.append(distance[-1] + math.dist(coords, previous))
-    previous = coords
-relative = [e - energies[0] for e in energies]
-print(f"{len(energies)} images, barrier {max(relative):.4f} eV")
+      .. code-block:: bash
 
-fig, ax = plt.subplots(figsize=(5, 3.2))
-ax.plot(distance, relative, "o-", color="#004D40")
-ax.set_xlabel("Distance along the band (Angstrom)")
-ax.set_ylabel("Energy relative to reactant (eV)")
-fig.tight_layout()
-fig.savefig("profile.png", dpi=150)
-EOF
-python3 plot_profile.py
+         uv run --script "$GPRIDGE_ROOT/examples/lj-pentamer/band.py" < endpoints.dat
+
+      .. literalinclude:: ../../../examples/lj-pentamer/band.py
+         :language: python
+
+   .. tab-item:: C++
+      :sync: cpp
+
+      .. code-block:: bash
+
+         c++ -std=c++20 "$GPRIDGE_ROOT/examples/lj-pentamer/band.cpp" \
+             $(pkg-config --cflags --libs gpridge) -o band
+         ./band < endpoints.dat
+
+      .. literalinclude:: ../../../examples/lj-pentamer/band.cpp
+         :language: cpp
+
+   .. tab-item:: C
+      :sync: c
+
+      .. code-block:: bash
+
+         cc -std=c11 "$GPRIDGE_ROOT/examples/lj-pentamer/band.c" \
+             $(pkg-config --cflags --libs gpridge) -o band
+         ./band < endpoints.dat
+
+      .. literalinclude:: ../../../examples/lj-pentamer/band.c
+         :language: c
+
+   .. tab-item:: Fortran
+      :sync: fortran
+
+      .. code-block:: bash
+
+         gfortran "$GPRIDGE_ROOT/fortran/gpridge.f90" \
+             "$GPRIDGE_ROOT/examples/lj-pentamer/band.f90" \
+             $(pkg-config --libs gpridge) -o band
+         ./band < endpoints.dat
+
+      .. literalinclude:: ../../../examples/lj-pentamer/band.f90
+         :language: fortran
+#+end_export
+
+All four programs write =gp.dat= and =standard.dat=. Each row holds an
+image's energy in eV followed by its 15 Cartesian coordinates in Å. Run
+one tab per working directory to retain the results from multiple languages.
+In one run all four bindings reported 0.6232 eV and 93 oracle calls for
+the standard band and 0.6227 eV and 13 calls for the GP band.
+
+* Step 5: plot the band
+
+ChemParsePlot draws the 1D energy profile and colors the 2D trajectory
+by energy. RgPyCrumbs computes the two interatomic distances used in the
+2D view. At the reactant, atoms 0 and 1 occupy the axial sites. At the
+product, atoms 3 and 4 occupy them. Using those two distances keeps the
+atom identities visible as the pairs exchange roles. The 2D panel shows
+the sampled band in these coordinates.
+
+The plot script declares its dependencies inline. =uv= resolves them
+when the script runs, including the =readcon= import supplied by
+=readcon-chemfiles=.
+
+#+begin_src bash :needs-bin uv :expect "9 images, barrier 0\\.62"
+MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/lj-pentamer/plot_band.py" gp/band.con --output figures
 #+end_src
 
-#+DOC_OUTPUT:
-#+begin_example
-9 images, barrier 0.6232 eV
-#+end_example
+From any of the four binding examples, pass =gp.dat= in place of
+=gp/band.con=. To plot the standard band, pass =standard.dat= or
+=standard/band.con= and give it a different output directory.
+The script writes =profile.png= and =path-2d.png=.
 
-=profile.png= matches the figure at the top of this page. The energies of
-the intermediate images in =gp/band.con= are not oracle values: the oracle
-evaluated the endpoints and the climbing image, and the other six energies
-are the surrogate's. In the run that checked this page they differed from
-the Lennard-Jones energy of the same coordinates by 0.006 to 0.26 eV. The
-last block computes the shifted Lennard-Jones energy of the three
-oracle-evaluated frames from their coordinates alone, and asserts that it
-equals the energy stored in the file to 1e-6 eV.
+#+CAPTION: The first and last points are the equivalent trigonal bipyramids. The distance between each numbered pair shows how the two pairs exchange axial sites through the saddle.
+[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
 
-#+begin_src bash :expect "climbing"
-cat > check_energies.py <<'EOF'
-import itertools
-import math
+The endpoints and climbing image carry oracle energies in the GP band.
+The other six are the surrogate's estimates. The following check reads
+the stored frames with ReadCon and computes the shifted Lennard-Jones
+energy directly for the three oracle-evaluated images.
 
-from bandcon import frames
+#+begin_src python :requires readcon :expect "climbing"
+from itertools import combinations
+from math import dist
 
-CUTOFF = 15.0
-shift = 4 * (CUTOFF ** -12 - CUTOFF ** -6)
+import readcon
 
-def lj(atoms):
-    total = 0.0
-    for a, b in itertools.combinations(atoms, 2):
-        r = math.dist(a[:3], b[:3])
-        total += 4 * (r ** -12 - r ** -6) - shift
-    return total
+cutoff = 15.0
+shift = 4 * (cutoff ** -12 - cutoff ** -6)
 
-for meta, atoms in frames("gp/band.con"):
-    if meta["role"] in ("reactant", "climbing", "product"):
-        direct = lj(atoms)
-        print(f"{meta['role']:9s} stored {meta['energy']:.6f}  direct {direct:.6f} eV")
-        assert abs(meta["energy"] - direct) < 1e-6
-EOF
-python3 check_energies.py
+for frame in readcon.read_con("lj-pentamer/gp/band.con"):
+    role = frame.metadata["role"]
+    if role in ("reactant", "climbing", "product"):
+        pairs = combinations(frame.coords_array().reshape(5, 3), 2)
+        distances = (dist(a, b) for a, b in pairs)
+        direct = sum(4 * (r ** -12 - r ** -6) - shift for r in distances)
+        print(f"{role:9s} stored {frame.energy:.6f}  direct {direct:.6f} eV")
+        assert abs(frame.energy - direct) < 1e-6
 #+end_src
 
-#+DOC_OUTPUT:
-#+begin_example
-reactant  stored -9.103849  direct -9.103849 eV
-climbing  stored <s>  direct <s> eV
-product   stored -9.103849  direct -9.103849 eV
-#+end_example
-
-The reactant energy of -9.1038 eV is the bipyramid's, and the climbing
-image at -8.4806 eV is the square pyramid, 0.6232 eV above it.
+The reactant energy of −9.1038 eV is the bipyramid's. The climbing
+image at −8.4806 eV is the square pyramid, 0.6232 eV above it.
 
 * What to try next
 
+- [[file:../howto/scimap.org][Use GPRidge with the SciMap tools]] follows the band from the oracle to analysis and plotting.
 - [[file:../howto/gpneb.org][Run a GP-NEB band]] covers the acquisition and trust
   options that decide which image the oracle evaluates next.
 - [[file:../reference/cli_reference.org][The command-line reference]] lists every =gprn= flag, and

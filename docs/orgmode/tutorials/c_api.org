@@ -310,7 +310,8 @@ How to read the report:
 * Step 4: build the example programs
 
 =examples/= holds three complete C programs. Each states its build command
-for an installed library in its header comment.
+for an installed library in its header comment. The same examples are
+available in [[file:binding_examples.org][language tabs]] with their Fortran counterparts.
 
 | Program                   | What it runs                                                        |
 |---------------------------+---------------------------------------------------------------------|

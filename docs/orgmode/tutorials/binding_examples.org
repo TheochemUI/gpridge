@@ -1,0 +1,83 @@
+#+TITLE: Compare the GPRidge binding examples
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Each example below solves the same problem in the languages shown. The
+selected language carries across the examples. For the same GP-NEB
+calculation in Python, C++, C and Fortran, see the
+[[file:gprn_lj_pentamer.org][Lennard-Jones pentamer]].
+
+Build against an installed GPRidge shared library as described in
+[[file:../getting-started/installation.org][Installation]]. The build
+command for each program is in its opening comment. The C examples
+check the library's ABI with =GPR_ABI_CHECK()= and =GPR_SUCCESS=.
+The Fortran module exposes the same check as =gpr_check_abi=.
+
+* Band on the Muller–Brown surface
+
+A standard nudged elastic band (NEB) finds the path between two minima
+of the two-dimensional Muller–Brown potential.
+
+#+begin_export rst
+.. tab-set::
+   :sync-group: gpridge-language
+
+   .. tab-item:: C
+      :sync: c
+
+      .. literalinclude:: ../../../examples/capi_neb_muller_brown.c
+         :language: c
+
+   .. tab-item:: Fortran
+      :sync: fortran
+
+      .. literalinclude:: ../../../examples/fortran_neb_muller_brown.f90
+         :language: fortran
+#+end_export
+
+* Local band on a one-atom bowl
+
+The local band calls the supplied oracle for the harmonic energy and
+gradient of a single atom. The result reports the oracle call count and
+the certificate status.
+
+#+begin_export rst
+.. tab-set::
+   :sync-group: gpridge-language
+
+   .. tab-item:: C
+      :sync: c
+
+      .. literalinclude:: ../../../examples/capi_local_band.c
+         :language: c
+
+   .. tab-item:: Fortran
+      :sync: fortran
+
+      .. literalinclude:: ../../../examples/fortran_local_band.f90
+         :language: fortran
+#+end_export
+
+* Periodic band with a frozen neighbour
+
+The periodic local band takes a cell and an atom descriptor. The frozen
+atom stays fixed while the moving atom relaxes across the band.
+
+#+begin_export rst
+.. tab-set::
+   :sync-group: gpridge-language
+
+   .. tab-item:: C
+      :sync: c
+
+      .. literalinclude:: ../../../examples/capi_periodic_band.c
+         :language: c
+
+   .. tab-item:: Fortran
+      :sync: fortran
+
+      .. literalinclude:: ../../../examples/fortran_periodic_band.f90
+         :language: fortran
+#+end_export
+
+The examples are in the repository's
+[[https://github.com/TheochemUI/gpridge/tree/HEAD/examples][examples directory]].

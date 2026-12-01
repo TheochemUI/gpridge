@@ -357,6 +357,7 @@ reports them otherwise.
   run a dimer search, handle errors.
 - [[file:../reference/bindings/fortran.org][Fortran module]]: a band on the Muller-Brown surface and the local and
   periodic bands.
+- [[file:binding_examples.org][Language tabs]] show those complete programs with their C counterparts.
 - [[file:../reference/fortran_api.org][Fortran API reference]]: every procedure, type and enumerator, generated
   from =fortran/gpridge.f90=.
 - [[file:../reference/bindings/c.org][C API]]: the library underneath, including the ownership and error rules the

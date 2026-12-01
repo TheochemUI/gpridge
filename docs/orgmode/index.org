@@ -112,6 +112,7 @@ Lessons that end in a completed search.
    tutorials/c_api
    tutorials/cpp_gpneb
    tutorials/ocineb
+   tutorials/binding_examples
 #+end_export
 
 * How-to guides
@@ -176,6 +177,7 @@ Recipes for one task each.
    :caption: How-to: use with other programs
 
    howto/ase_eon
+   howto/scimap
    howto/engine_plugins
    howto/engine_integration
    howto/fortran_capi
