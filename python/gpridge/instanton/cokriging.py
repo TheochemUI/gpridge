@@ -306,10 +306,13 @@ class JointEFH:
         return diag
 
     def log_marginal(self, ell, sigma_e, sigma_f, sigma_h):
+        ell = float(ell)
+        if not self.points.shape[0] or not np.isfinite(ell) or ell <= 0.0:
+            return -np.inf, None
         self.sigma_e = float(sigma_e)
         self.sigma_f = float(sigma_f)
         self.sigma_h = float(sigma_h)
-        K = self._cov_block(float(ell))
+        K = self._cov_block(ell)
         nug = self._nugget_diag(K.shape[0] - len(self.forms))
         # Equilibrate by the diagonal scale of signal+noise so blocks share a magnitude.
         scale = np.sqrt(np.maximum(np.diag(K), 0.0) + nug)
