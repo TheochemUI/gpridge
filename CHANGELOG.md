@@ -55,6 +55,22 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - C ABI 1.20 adds harmonic (Vineyard) rate prefactors and the batched posterior derivatives they are built on. `gpr_model_mean_hessian_batch` and `gpr_model_mean_hessian_action_batch` return exact posterior-mean Hessians and Hessian-vector products at many points, with rigid invariance residuals and rigid projection behind a flag. `gpr_model_hessian_bilinear_covariance`, `gpr_model_hessian_trace_variance` and `gpr_model_posterior_variance_batch` give the matching probabilistic uncertainty, and `gpr_model_condition_fixed` conditions a model on new oracle rows without a hyperparameter refit; `gpr_model_condition_fixed_hessian` (and optional `hessian` / `hvp` arguments in the language bindings) additionally accepts a user-supplied exact Hessian or Hessian-vector-product callback `gpr_hvp_fn` at the fixed point, validates its shape, finiteness and symmetry before mutating the model (no silent fallback), and uses it in the Vineyard prefactor instead of GP curvature. Each takes a `gpr_derivative_options_t` with energy and length unit tags and a fail-closed support threshold, which returns the new status `GPR_ERR_OUT_OF_SUPPORT`, and fills a `gpr_derivative_report_t`. `gpr_htst_half`, `gpr_htst_half_from_hessian` and `gpr_htst_ln_prefactor` compute ln nu from a minimum half and a saddle half, each from the GP Hessian refined by oracle Hessian actions until ln nu moves less than a tolerance (`GPR_HTST_REFINED`), from the full central-difference Hessian (`GPR_HTST_MEASURED`) or from the GP alone (`GPR_HTST_SURROGATE`). Every NEB search, including local and periodic bands, and `gpr_minimize` report halves for their stationary points through `gpr_neb_result_prefactor` and `gpr_search_prefactor` only after `gpr_request_prefactor` opts in with `enabled = 1`. `NULL` selects the surrogate at no extra oracle call, and a later call selects another mode or turns the halves off. The NEB saddle half reuses the index certificate's measured stencil when one ran. A half that cannot be formed is stored with status `GPR_HTST_UNAVAILABLE`. `gpr_htst_ln_prefactor` returns `GPR_ERR_INVALID_ARG` unless the minimum half has exactly one more real mode than the saddle half. Each half records the `omega_scale` it was computed with, and `gpr_htst_ln_prefactor` returns the new status `GPR_ERR_UNIT_MISMATCH` for two halves whose scales differ. The C++ wrapper, Fortran, Python, R, Julia and Rust bindings expose all of it.
 - C ABI 1.23 adds `gpr_fes_t`, a Gaussian-process free-energy surrogate on collective variables, with `gpr_fes_create`, `gpr_fes_destroy`, `gpr_fes_dimension`, `gpr_fes_n_observations`, `gpr_fes_train_checked`, `gpr_fes_predict_batch_checked`, `gpr_fes_noise_from_weights_checked` and `gpr_fes_rate_path_checked`, the size-prefixed `gpr_fes_config_t`, `gpr_fes_rate_config_t` and `gpr_fes_rate_report_t`, and their init functions. It trains on free-energy values with optional gradient observations, each with its own noise variance and a per-row gradient mask, and predicts the mean, its gradient and the latent posterior variance of F. The configured noise and jitter add to the F observations only; gradient components take a separate added variance per collective variable, given to `gpr_fes_create` or derived from the value noise and the spread of the training points along each variable, so a change of unit of one variable leaves the predictions unchanged. `gpr_fes_noise_from_weights_checked` turns relative sample weights into variances inversely proportional to the weight, an approximation that ignores correlation between samples. `gpr_fes_rate_path_checked` estimates an overdamped Kramers-Langer rate across a path: it locates the index-one saddle of the posterior mean by eigenvector following from the highest path point, to a gradient tolerance, and returns `GPR_ERR_NOT_CONVERGED` when no such saddle lies on the path. It takes a diagonal diffusion tensor, one coefficient per collective variable in that variable's unit, and samples F and its Hessians at the reactant and the saddle jointly from the posterior, so the barrier carries the covariance between the two points; it reports means and standard deviations of the barrier, prefactor and rate, and equal-tailed intervals of the barrier and the rate only, and returns `GPR_ERR_UNSUPPORTED` when the mean barrier is not positive or fewer than 90% of the draws have a positive barrier, a positive-definite reactant Hessian and an index-one saddle. The C++ wrapper, Rust, Fortran (`FESSurrogate`), Python (`gpr_optim.FreeEnergySurrogate`), R and Julia bindings expose it. The squared-exponential kernel is the only one supported.
 - C ABI 1.24 adds `gpr_model_predict_hessian_checked` and the Fortran `GPModel%predict_hessian` binding, and `libgpr_engine` exposes checked Hessian, Hessian-action and prediction-support entry points alongside the saddle-quadratic residual prior, phase/learn hints and operation counters.
+- C ABI 1.26 adds the scalar surrogate and the parameter search. A `gpr_sgp_t`
+  (`gpr_sgp_create`, `gpr_sgp_destroy`, `gpr_sgp_n_observations`,
+  `gpr_sgp_set_kernel`, `gpr_sgp_set_mean_basis`,
+  `gpr_sgp_set_hyperparameters_checked`, `gpr_sgp_get_hyperparameters_checked`,
+  `gpr_sgp_observe_checked`, `gpr_sgp_fit_checked`, `gpr_sgp_predict_checked`)
+  observes rows with one noise variance each, fits its hyperparameters by
+  marginal likelihood and predicts the mean with the latent or the noisy
+  standard deviation. A `gpr_psearch_t` (`gpr_psearch_create`,
+  `gpr_psearch_destroy`, `gpr_psearch_set_allowed_values_checked`,
+  `gpr_psearch_observe_checked`, `gpr_psearch_propose_checked`,
+  `gpr_psearch_best_checked`) proposes batches over linear, logarithmic, integer
+  and listed axes, with optional constraint values and a noise-aware incumbent.
+  The Python package exposes them as `gpr_optim.ScalarSurrogate`,
+  `gpr_optim.ParameterSearch` and `gpr_optim.PsearchAxis`; the C++ wrapper, the
+  Fortran module, the Rust crate and the R and Julia packages bind the same
+  functions.
 - Document every public name in the Python `_core` stub, every exported Julia name, and every exported R function. Wheels are built for CPython 3.11, 3.12 and 3.13, so the Python 3.14 classifier is no longer advertised.
 - Exact posterior-mean gradients, Hessian-vector products and Hessians for
   radial (SE, Matérn 3/2, Matérn 5/2) expansions with energy and gradient
@@ -102,6 +118,59 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   `kokkos_pic.py --cuda-arch` derives a Kokkos easyconfig that enables the
   backend for a named GPU architecture.
 - `gp_minimize`, `gp_neb`, `run_ocineb` and `AtomicDimer.set_training_policy` take a training policy. The default is the engine's own decision. The four-argument `gpr::optim::gp_minimize` symbol is unchanged; the policy is a fifth-argument overload. `SizeCapPolicy`, `DistanceDedupPolicy`, `VarianceThresholdPolicy` and `FreezeHyperparametersPolicy` are the four shipped recipes. The C API is unchanged.
+- `gpr::bo::ParameterBound` gains `integer`, `allowed_values` and `categorical`.
+  `gpr::bo::minimize` rounds candidates to the lattice of such axes inside the
+  acquisition, never evaluates a lattice point twice, and stops when a small
+  lattice is exhausted. An allowed-values list, such as the divisors of a core
+  count, is ordered by position; a categorical list is compared for equality
+  through the new categorical flags of `ScaledEuclideanDistance`, which
+  `ScalarLikelihoodData` and `ScalarSurrogate` carry as well. `unitToParameter`,
+  `parameterToUnit`, `snapUnit`, `isDiscrete` and `validateBound` expose the
+  mapping.
+- `gpr::bo::ParameterObservation` gains a `constraint` value, feasible at or
+  below zero. `gpr::bo::ParameterSearch` fits a second scalar GP to it and
+  multiplies expected improvement by the probability of feasibility; before a
+  feasible loss exists it proposes by that probability alone. A run without a
+  loss is recorded with a non-finite loss and a positive constraint.
+  `predictFeasibility()` returns the probability, and
+  `probabilityOfFeasibility` and `constrainedExpectedImprovementForMinimum`
+  are the scalar formulas. The feasibility model is a regression on the
+  constraint value or on -1/+1 labels, not a classification likelihood.
+- `gpr::bo::ParameterSearchConfig::noisy_objective` makes the incumbent of
+  `gpr::bo::ParameterSearch` the smallest posterior mean at the evaluated
+  points instead of the smallest observed loss, the plug-in form of expected
+  improvement for a noisy oracle. A single lucky run then does not capture the
+  search, an evaluated point can be proposed again as a replicate, and `best()`
+  reports the posterior mean.
+- `gpr::bo::ParameterSearch` is an ask-and-tell parameter search: `observe`
+  records an evaluated parameter vector, with its noise variance when known,
+  and `propose(q)` returns up to `q` vectors to evaluate together. The batch is
+  built with the constant liar heuristic, with the incumbent as the lie.
+  `best()`, `predict()` and `hyperparameters()` read the state.
+  `ParameterSearchConfig` gains `radial`, `fit_hyperparameters` and
+  `fit_starts` for it.
+- `gpr::bo::ScalarGaussianProcess::fit(x, y, noise_variances)` takes one noise
+  variance per observation row and adds it to that row's diagonal entry, and
+  `fit(x, y, noise_variance)` keeps the shared form. `predict` returns the
+  standard deviation of the latent function, and the new `predictObservation`
+  adds the noise variance of a new run. `noiseVariance()` and
+  `observationNoiseVariances()` read the stored values.
+- `gpr::bo::ScalarGaussianProcess::setMeanBasis` sets a mean
+  `m(x) = phi(x)^T beta` from caller-supplied basis functions. `fit` estimates
+  `beta` by generalized least squares together with the process, and `predict`
+  adds the variance term from the uncertainty of `beta`. `meanCoefficients()`
+  and `meanCoefficientCovariance()` return the estimate and its covariance. The
+  zero mean stays the default, and `setUsePriorMean(true)` is the constant
+  basis.
+- `gpr::bo::fitScalarHyperparameters` maximizes the log marginal likelihood of
+  the scalar GP over one length scale per axis, the signal variance and, when
+  the rows carry no noise variance of their own, the noise variance. It runs
+  the rgmin L-BFGS solver from several starts inside a box, with the analytic
+  gradient of `scalarLogMarginalLikelihood`. The new `gpr::bo::ScalarSurrogate`
+  holds a scalar GP whose radial shape (`RadialKind`), hyperparameters and mean
+  basis are run-time values, and `optimizeHyperparameters()` fits them.
+  `ScalarGaussianProcess::logMarginalLikelihood()` reports the value at the last
+  fit.
 - `gpr::linalg::kokkosTransferAuditStats()` reports every Kokkos copy the library makes: calls and bytes by direction, the logical host/execution crossings, and the largest single crossing. `resetKokkosTransferAuditStats()` starts a new window. Every library copy goes through one audited wrapper, including the status reads and pair, channel and geometry uploads that used to bypass the counters.
 - `gprd` and `gprn` of a Kokkos build close their report with a `Device posterior:` line: the execution space, the fits conditioned on the device and those that fell back to the host factor, factorizations, appends and reuses, the bytes that crossed the host boundary, and any download of the factor or the coefficients.
 - `gprn --gp-endpoint-symmetry true` trains the band GP on the symmetry image of every oracle row for a degenerate rearrangement, whose product is the reactant with like atoms relabelled and rigidly moved. IRA finds the relabelling, and the run refuses to start unless the operation carries each endpoint to within `--trust-radius` of the other, or when the frame has fixed atoms or a periodic cell. Only the OIE and AIE modes accept it. The image row is exact for a potential invariant under relabelling like atoms and rigid (including improper) motion, and it never reaches the observation archive. An image within the endpoint residual or the resolution floor of a row is refused, and the run prints the images admitted and refused. In C++ the switch is `GPNEBConfig::symmetry_permutation`; it is empty by default, which leaves the training set unchanged. The C API is unchanged.
