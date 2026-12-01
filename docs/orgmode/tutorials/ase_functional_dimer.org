@@ -155,7 +155,7 @@ oracle calls: 16
 of which index stencil: 12
 surrogate calls: 30
 bond length at the saddle: 1.499 A
-curvature along the dimer: -7.81 eV/A^2
+curvature along the dimer: -8.00 eV/A^2
 #+end_example
 
 =get_total_force_calls()= counts evaluations of the true potential and
