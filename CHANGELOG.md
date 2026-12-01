@@ -520,6 +520,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
   selected environment, so GPU environments retain their own numerical libraries.
 - Source archives carry only Cargo's registry and Git caches and omit dependency
   instruction files, cache locks and local cache databases.
+- Source archives omit local configuration and hooks from legacy Cargo Git caches. The installation guide identifies the release source distribution as the source build route on macOS.
 - Source distributions select their packaged Rust crate cache for every Meson
   subproject, so plain pip builds work with Cargo offline and an empty external
   cache, without requiring the platform wheel wrappers.

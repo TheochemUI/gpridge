@@ -31,7 +31,12 @@ def main() -> None:
     for relative in ("registry/cache", "registry/index", git_cache):
         cache = src / relative
         if cache.is_dir():
-            shutil.copytree(cache, dest / relative)
+            ignore = None
+            if relative == "git/db":
+                ignore = shutil.ignore_patterns(
+                    "config", "config.worktree", "hooks", "logs", "FETCH_HEAD", "*.lock"
+                )
+            shutil.copytree(cache, dest / relative, ignore=ignore)
     config = src / "config.toml"
     if config.is_file():
         shutil.copy2(config, dest / config.name)

@@ -12,7 +12,8 @@ pick an installation route and check what it provides.
 |----------------------------------------------+------------------------------------------------------------------------+-------------------------------------------------------------------+----------------------------------------------------------------------------------------------|
 | Pixi environment and Meson                | =gprn=, =gprd=, =libgpr_optim=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
 | Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
-| pip from a source checkout                 | Python module =gpr_optim=, no drivers                                  | Linux and macOS (the platforms of the wheel job)                  | Configured in =pyproject.toml=; the =install_sdist= job of =wheels.yml= installs an sdist this way |
+| pip from a Git checkout                    | Python module =gpr_optim=, no drivers                                  | Linux                                                             | Configured in =pyproject.toml= and built by the Python bindings job                                           |
+| pip from the release source distribution   | Python module =gpr_optim=, no drivers                                  | Linux and macOS                                                   | The Linux source install and all wheel builds use this archive                                                |
 | Prebuilt wheel                               | Python module =gpr_optim=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by the wheel workflow for stable releases; see [[https://pypi.org/project/gpridge/][PyPI]] for available versions                                 |
 | Conda recipe                               | =libgpr_optim=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
@@ -188,7 +189,7 @@ tree.
 python -m pip install .
 #+end_src
 
-Run it in a checkout, in an environment that has the prerequisites above:
+Run it in a Linux checkout, in an environment that has the prerequisites above:
 a C++ compiler, Rust 1.88 or newer, libclang, cbindgen on =PATH=, OpenBLAS
 development files, and network access. The Meson arguments are in
 =[tool.meson-python.args]= of =pyproject.toml=. They build static libraries,
@@ -201,7 +202,11 @@ A pip build from a checkout uses the default =simd_baseline=, which is
 =x86-64-v3= on x86-64. The wheel jobs pass =-Dsimd_baseline== (empty) through
 =[tool.cibuildwheel.config-settings]= to keep the compiler default.
 
-CI builds a source distribution with =python scripts/vendor_sdist_deps.py=
+On macOS, install a prebuilt wheel or build from the release source
+distribution. The source distribution contains the portability changes for
+the packaged rgpot dependency.
+
+CI builds the source distribution with =python scripts/vendor_sdist_deps.py=
 followed by =python -m build --sdist=. The script downloads the wraps and the
 crates that the wheel configuration resolves, so that the sdist installs
 without access to crates.io. The =install_sdist= job installs it on an Ubuntu
