@@ -1,0 +1,1 @@
+Python NEB and dimer searches honor ASE `FixAtoms` constraints. The native NEB optimizes only the moving atoms and sends the full geometry to the calculator. `GPRCalculator` lets ASE apply its own constraints once to the underlying energy and forces.
