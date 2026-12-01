@@ -1,1 +1,0 @@
-Use GPRidge consistently across the Python module, native library, headers, build targets, and language bindings. Python users install and import `gpridge`. Native users link `libgpridge` and find it through the `gpridge` pkg-config or CMake package. The C function symbols and data layouts stay the same.
