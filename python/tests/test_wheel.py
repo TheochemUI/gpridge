@@ -66,7 +66,6 @@ modules = (
     'gpr_optim.instanton.spectral',
     'gpr_optim.instanton.spectral.cc_galerkin',
     'gpr_optim.instanton.spectral.hill',
-    'gpr_optim.instanton.spectral.median',
     'gpr_optim.instanton.spectral.spectral',
 )
 for name in modules:
