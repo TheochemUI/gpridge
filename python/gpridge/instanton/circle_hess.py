@@ -15,6 +15,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.fft import dct
 
+_ANGLE_TOLERANCE = 1e-8
+
 
 def posterior_mean(beta, theta_query, hessians):
     """hessians (M+1, d, d) at the Clenshaw-Curtis nodes -> values at theta_query.
@@ -70,9 +72,9 @@ class PathHessianGP:
         keep_t = []
         keep_v = []
         for i, th in enumerate(theta):
-            if self.n and np.min(np.abs(self.theta - th)) < 1e-8:
+            if self.n and np.min(np.abs(self.theta - th)) < _ANGLE_TOLERANCE:
                 continue
-            if keep_t and np.min(np.abs(np.asarray(keep_t) - th)) < 1e-8:
+            if keep_t and np.min(np.abs(np.asarray(keep_t) - th)) < _ANGLE_TOLERANCE:
                 continue
             keep_t.append(th)
             keep_v.append(flat[i])
@@ -141,6 +143,12 @@ class PathHessianGP:
         d = int(round(self.values.shape[1] ** 0.5))
         if not self._ready:
             self.fit()
+        if self.n:
+            # Use the same equivalence tolerance for queries as for training.
+            distances = np.abs(query[:, None] - self.theta)
+            nearest = np.argmin(distances, axis=1)
+            on_node = distances[np.arange(query.size), nearest] < _ANGLE_TOLERANCE
+            query[on_node] = self.theta[nearest[on_node]]
         c_q = np.cos(query)
         c_t = np.cos(self.theta)
         delta = c_q[:, None] - c_t[None, :]
