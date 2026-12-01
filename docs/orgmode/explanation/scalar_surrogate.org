@@ -81,7 +81,7 @@ A variance supplied per row is data and is not fitted.
 =optimizeHyperparameters= maximizes the log marginal likelihood
 
 \[ \log p(y \mid X, \theta) = -\tfrac12 y^\top K_y^{-1} y
-   - \tfrac12 \log |K_y| - \tfrac n2 \log 2\pi \]
+   -\tfrac12 \log \det K_y - \tfrac n2 \log 2\pi \]
 
 with the gradient
 
@@ -94,8 +94,8 @@ Rasmussen and Williams (2006), equations (5.8) and (5.9). With a mean basis
 of \(p\) functions the coefficients are integrated out under the vague
 prior, equation (2.45):
 
-\[ \log p(y \mid X, \theta) = -\tfrac12 y^\top P y - \tfrac12 \log |K_y|
-   - \tfrac12 \log |A| - \tfrac{n - p}{2} \log 2\pi, \qquad
+\[ \log p(y \mid X, \theta) = -\tfrac12 y^\top P y - \tfrac12 \log \det K_y
+   -\tfrac12 \log \det A - \tfrac{n - p}{2} \log 2\pi, \qquad
    P = K_y^{-1} - K_y^{-1} H A^{-1} H^\top K_y^{-1}, \]
 
 and the gradient keeps its form with \(\alpha = P y\) and \(P\) in place of
