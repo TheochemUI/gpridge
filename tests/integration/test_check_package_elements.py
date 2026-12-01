@@ -9,6 +9,9 @@ import sys
 import tempfile
 import unittest
 
+import readcon
+from ase.data import atomic_numbers, chemical_symbols
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bench" / "determinism"))
 
@@ -35,15 +38,14 @@ def _listed_elements() -> list[tuple[str, list[str]]]:
 
 
 def _write_con(path: Path, symbols: list[str]) -> None:
-    lines = ["header"] * 6
-    lines.append(str(len(symbols)))
-    lines.append(" ".join("1" for _ in symbols))
-    lines.append("")
-    for index, symbol in enumerate(symbols):
-        lines.append(symbol)
-        lines.append("1.0")
-        lines.append(f"{index}.0 0.0 0.0")
-    path.write_text("\n".join(lines) + "\n")
+    atoms = [
+        readcon.Atom(symbol, float(index), 0.0, 0.0, atom_id=index)
+        for index, symbol in enumerate(symbols)
+    ]
+    frame = readcon.ConFrame(
+        cell=[20.0, 20.0, 20.0], angles=[90.0, 90.0, 90.0], atoms=atoms
+    )
+    readcon.write_con(str(path), [frame])
 
 
 def _reactant(root: Path, cell: str) -> Path:
@@ -76,21 +78,25 @@ class CheckPackageElementsTest(unittest.TestCase):
                 _write_con(path, symbols)
                 _, numbers = check_package.read_con(str(path))
                 self.assertEqual(
-                    numbers, [check_package.atomic_number(symbol) for symbol in symbols]
+                    numbers.tolist(), [atomic_numbers[symbol] for symbol in symbols]
                 )
                 self.assertTrue(all(number > 0 for number in numbers), cell)
         symbols = {symbol for _, group in rows for symbol in group}
         self.assertEqual(
-            check_package.atomic_number("Mg"),
+            atomic_numbers["Mg"],
             12,
         )
-        self.assertEqual(check_package.atomic_number("Br"), 35)
+        self.assertEqual(atomic_numbers["Br"], 35)
         self.assertIn("Mg", symbols)
         self.assertIn("Br", symbols)
 
     def test_unknown_symbol_is_rejected(self):
-        with self.assertRaises(KeyError):
-            check_package.atomic_number("Xx")
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "unknown.con"
+            _write_con(path, ["Cu"])
+            path.write_text(path.read_text().replace("\nCu\n", "\nXx\n"))
+            with self.assertRaises(KeyError):
+                check_package.read_con(str(path))
 
     def test_listed_elements_match_the_archived_geometries(self):
         root = Path(os.environ.get("GPRIDGE_ZENODO_EXTRACT", "/var/tmp/zenodo/extract"))
@@ -98,7 +104,8 @@ class CheckPackageElementsTest(unittest.TestCase):
             self.skipTest(f"no Zenodo extract at {root}")
         for cell, symbols in _listed_elements():
             path = _reactant(root, cell)
-            self.assertEqual(check_package.element_symbols(str(path)), symbols, cell)
             _, numbers = check_package.read_con(str(path))
+            actual = list(dict.fromkeys(chemical_symbols[number] for number in numbers))
+            self.assertEqual(actual, symbols, cell)
             self.assertGreater(len(numbers), 0, cell)
             self.assertTrue(all(number > 0 for number in numbers), cell)

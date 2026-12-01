@@ -19,14 +19,18 @@ import sys
 import readcon
 
 
+def read_con(path: str):
+    atoms = readcon.read_first_frame(path).to_ase()
+    return atoms.positions, atoms.numbers
+
+
 def main() -> int:
     import torch
 
     package, geometry = sys.argv[1], sys.argv[2]
     repeats = int(sys.argv[3]) if len(sys.argv) > 3 else 8
     torch.set_num_threads(1)
-    atoms = readcon.read_first_frame(geometry).to_ase()
-    pos, z = atoms.positions, atoms.numbers
+    pos, z = read_con(geometry)
     model = torch._inductor.aoti_load_package(package)
     box = float(model.get_metadata().get("molecular_box", "30.0"))
     pos = pos - pos.mean(0) + box / 2
