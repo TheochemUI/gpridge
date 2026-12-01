@@ -5,6 +5,7 @@
 #include "PsisLaplace.h"
 
 #include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -95,13 +96,14 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
     const Eigen::Index p = theta_map.size();
     if (p == 0 || hessian.rows() != p || hessian.cols() != p) return false;
 
-    // Cholesky of the proposal covariance. Sigma = H^{-1}; we want L
-    // such that Sigma = L L^T. Compute L by factoring H = U U^T (U
-    // upper-triangular in Eigen's matrixL() convention), then
-    // L = (U^T)^{-1} which we obtain by solving U^T L = I in two
-    // steps. Equivalent and cheaper: Cholesky-factor H and form
-    // L = U_H^{-T}; sample x = theta_map + L z for z ~ N(0, I) gives
-    // x ~ N(theta_map, H^{-1}).
+    // Proposal covariance Sigma = H^{-1}, with H the jittered precision
+    // below. Eigen's default LLT stores H = U^T U (matrixU() is that
+    // upper factor). logGaussianDensity and the random draws need a
+    // lower factor L with L L^T = Sigma. U^{-T} is not that factor:
+    // U^{-T} U^{-1} = (U U^T)^{-1}, which differs from H^{-1} once H
+    // has correlation. Form Sigma by solves against the LLT, then take
+    // its lower Cholesky. The upper triangle of L is explicit zero so
+    // that L * z uses only the factor.
     Eigen::MatrixXd H = hessian;
     Eigen::LLT<Eigen::MatrixXd> llt_H(H);
     if (llt_H.info() != Eigen::Success) {
@@ -121,14 +123,14 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
         if (!ok) return false;
     }
 
-    // U_H is upper triangular with H = U_H U_H^T.
-    // L = U_H^{-T} satisfies L L^T = (U_H^T)^{-1} U_H^{-1} = (U_H U_H^T)^{-1} =
-    // H^{-1}. Solve U_H^T L = I for L.
-    const Eigen::MatrixXd U_H = llt_H.matrixU();
     const Eigen::MatrixXd I =
         Eigen::MatrixXd::Identity(static_cast<int>(p), static_cast<int>(p));
-    const Eigen::MatrixXd L =
-        U_H.transpose().template triangularView<Eigen::Lower>().solve(I);
+    const Eigen::MatrixXd sigma = llt_H.solve(I);
+    Eigen::LLT<Eigen::MatrixXd> llt_sigma(sigma);
+    if (llt_sigma.info() != Eigen::Success) return false;
+    Eigen::MatrixXd L =
+        Eigen::MatrixXd::Zero(static_cast<int>(p), static_cast<int>(p));
+    L.triangularView<Eigen::Lower>() = llt_sigma.matrixL();
 
     out.theta_map = theta_map;
     out.proposal_cov_chol = L;
@@ -150,10 +152,17 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
         K = 1 + 2 * static_cast<int>(p);
         sample_positions.reserve(K);
         sample_positions.push_back(theta_map);
+        // e_j is an eigenvector of the jittered precision H, which is
+        // also an axis of the proposal covariance H^{-1}. The standard
+        // deviation on that axis is 1/sqrt(lambda_j). A column of the
+        // Cholesky factor L equals that step only when H is diagonal.
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(H);
+        if (eigen.info() != Eigen::Success) return false;
         for (Eigen::Index j = 0; j < p; ++j) {
-            Eigen::VectorXd e_j = Eigen::VectorXd::Zero(p);
-            e_j(j) = 1.0;
-            const Eigen::VectorXd step = L * e_j;
+            const double lambda = eigen.eigenvalues()(j);
+            if (!(lambda > 0.0) || !std::isfinite(lambda)) return false;
+            const Eigen::VectorXd step =
+                eigen.eigenvectors().col(j) / std::sqrt(lambda);
             sample_positions.push_back(theta_map + step);
             sample_positions.push_back(theta_map - step);
         }

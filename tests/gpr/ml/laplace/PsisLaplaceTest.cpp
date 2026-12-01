@@ -164,4 +164,139 @@ TEST(PsisLaplaceFit, MismatchedProposalRecoversTargetMoment)
         << "IS estimator of E_p[||theta||^2] should recover 2";
 }
 
+TEST(PsisLaplaceFit, DeterministicAxialGridFollowsPrincipalAxes)
+{
+    // Correlated precision. Columns of chol(H^{-1}) are not the
+    // principal axes, so a grid stepped along those columns misses
+    // theta_MAP +/- sigma_j e_j.
+    Eigen::VectorXd theta_map(2);
+    theta_map << 0.3, -0.7;
+    Eigen::MatrixXd hessian(2, 2);
+    hessian << 4.0, 1.5, 1.5, 2.0;
+
+    auto log_target = [](const Eigen::VectorXd&) { return 0.0; };
+    auto alpha_fn = [](const Eigen::VectorXd&) { return Eigen::VectorXd(); };
+
+    gpr::laplace::PsisLaplaceOptions opts;
+    opts.deterministic_axial_grid = true;
+    opts.n_samples = 4;
+    gpr::laplace::PsisLaplace sampler(opts);
+    gpr::laplace::PsisLaplaceState state;
+    ASSERT_TRUE(sampler.fit(theta_map, hessian, log_target, alpha_fn, state));
+    ASSERT_TRUE(state.valid);
+    ASSERT_EQ(state.theta_samples.size(), 5u);
+
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(hessian);
+    ASSERT_EQ(eigen.info(), Eigen::Success);
+
+    std::vector<Eigen::VectorXd> expected;
+    expected.push_back(theta_map);
+    for (Eigen::Index j = 0; j < hessian.cols(); ++j) {
+        const double lambda = eigen.eigenvalues()(j);
+        ASSERT_GT(lambda, 0.0);
+        const Eigen::VectorXd step =
+            eigen.eigenvectors().col(j) / std::sqrt(lambda);
+        expected.push_back(theta_map + step);
+        expected.push_back(theta_map - step);
+    }
+
+    std::vector<bool> matched(expected.size(), false);
+    for (const Eigen::VectorXd& sample: state.theta_samples) {
+        bool found = false;
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            if (matched[i]) continue;
+            if ((sample - expected[i]).norm() <= 1e-8) {
+                matched[i] = true;
+                found = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(found) << sample.transpose();
+    }
+    for (bool used: matched)
+        EXPECT_TRUE(used);
+}
+
+// log N(theta_map, H^{-1}) at theta. This is the proposal the sampler
+// claims to use, written from H itself so it does not depend on the
+// stored factor.
+double logTrueProposal(const Eigen::VectorXd& theta,
+                       const Eigen::VectorXd& theta_map,
+                       const Eigen::MatrixXd& hessian)
+{
+    const Eigen::VectorXd delta = theta - theta_map;
+    const double quad = delta.dot(hessian * delta);
+    const double log_det_H = std::log(hessian.determinant());
+    constexpr double LOG_2PI =
+        1.8378770664093454835606594728112352797227949472756;
+    return -0.5 * quad + 0.5 * log_det_H -
+           0.5 * static_cast<double>(theta.size()) * LOG_2PI;
+}
+
+void expectUniformWeights(const std::vector<double>& weights, int K)
+{
+    ASSERT_EQ(static_cast<int>(weights.size()), K);
+    const double uniform = 1.0 / static_cast<double>(K);
+    double sum = 0.0;
+    for (double w: weights) {
+        sum += w;
+        EXPECT_NEAR(w, uniform, 1e-8);
+    }
+    EXPECT_NEAR(sum, 1.0, 1e-12);
+}
+
+TEST(PsisLaplaceFit, ExactGaussianTargetGetsUniformWeights)
+{
+    // Correlated precision. A factor with L L^T != H^{-1} scores the
+    // principal-axis nodes at the wrong Mahalanobis length, so an
+    // exact Gaussian target does not get weight 1/K.
+    Eigen::VectorXd theta_map(2);
+    theta_map << 0.3, -0.7;
+    Eigen::MatrixXd hessian(2, 2);
+    hessian << 4.0, 1.5, 1.5, 2.0;
+
+    auto log_target = [&](const Eigen::VectorXd& theta) {
+        return logTrueProposal(theta, theta_map, hessian);
+    };
+    auto alpha_fn = [](const Eigen::VectorXd&) { return Eigen::VectorXd(); };
+
+    gpr::laplace::PsisLaplaceOptions axial;
+    axial.deterministic_axial_grid = true;
+    axial.n_samples = 4;
+    gpr::laplace::PsisLaplace axial_sampler(axial);
+    gpr::laplace::PsisLaplaceState axial_state;
+    ASSERT_TRUE(axial_sampler.fit(theta_map, hessian, log_target, alpha_fn,
+                                  axial_state));
+    ASSERT_TRUE(axial_state.valid);
+    expectUniformWeights(axial_state.weights, 5);
+
+    gpr::laplace::PsisLaplaceOptions random_opts;
+    random_opts.deterministic_axial_grid = false;
+    random_opts.n_samples = 24;
+    random_opts.seed = 12345;
+    gpr::laplace::PsisLaplace random_sampler(random_opts);
+    gpr::laplace::PsisLaplaceState random_state;
+    ASSERT_TRUE(random_sampler.fit(theta_map, hessian, log_target, alpha_fn,
+                                   random_state));
+    ASSERT_TRUE(random_state.valid);
+    expectUniformWeights(random_state.weights, 24);
+
+    // A node one true standard deviation along an eigenvector of H has
+    // Mahalanobis length 1, so log q drops by exactly 1/2 from the mode.
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(hessian);
+    ASSERT_EQ(eigen.info(), Eigen::Success);
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(theta_map.size());
+    const double log_mode =
+        gpr::laplace::logGaussianDensity(zero, axial_state.proposal_cov_chol);
+    for (Eigen::Index j = 0; j < hessian.cols(); ++j) {
+        const double lambda = eigen.eigenvalues()(j);
+        ASSERT_GT(lambda, 0.0);
+        const Eigen::VectorXd step =
+            eigen.eigenvectors().col(j) / std::sqrt(lambda);
+        const double log_q = gpr::laplace::logGaussianDensity(
+            step, axial_state.proposal_cov_chol);
+        EXPECT_NEAR(log_q, log_mode - 0.5, 1e-8);
+    }
+}
+
 }  // namespace
