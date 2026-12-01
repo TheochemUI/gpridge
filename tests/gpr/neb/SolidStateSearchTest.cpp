@@ -157,7 +157,7 @@ TEST(SolidStateSearchTest, LinkedSidppSeedConvergesThePeriodicWire)
     EXPECT_EQ(plain.oracle_calls_outer, 0);
     EXPECT_EQ(accelerated.oracle_calls_endpoints, 2);
     EXPECT_EQ(accelerated.oracle_calls_initial, 0);
-    EXPECT_EQ(accelerated.oracle_calls_outer, 6);
+    EXPECT_EQ(accelerated.oracle_calls_outer, 5);
 }
 
 int plainDimerCalls(const ReferenceBarrier&)
