@@ -63,7 +63,8 @@ of the two-dimensional Muller–Brown potential.
 
 The local band calls the supplied oracle for the harmonic energy and
 gradient of a single atom. The result reports the oracle call count and
-the certificate status.
+the certificate status. The example limits the search to two outer
+iterations to show this report without waiting for convergence.
 
 #+begin_export rst
 .. tab-set::
