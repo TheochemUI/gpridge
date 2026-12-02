@@ -256,7 +256,11 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     if (y.size() != n || !(tolerances.objective > 0.0))
         throw std::invalid_argument("invalid Krylov objective request");
     variance_cache_.reset();
-    y_ = y;
+    // Published only after every column is certified and its Lanczos
+    // coefficients still belong to that solve. A failed prepare must not
+    // leave solve() able to return the previous weights.
+    y_.resize(0);
+    alpha_.resize(0);
     flops_ = 0.0;
     const auto kernel = std::make_shared<ShiftedOperator>(
         covariance_, Eigen::VectorXd(-added_diagonal_));
@@ -296,7 +300,10 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         const BatchSolve solved =
             batchConjugateGradients(*covariance_, preconditioner_, B, settings);
         flops_ += solved.flops;
-        if (!solved.converged) return false;
+        // A restarted column's CG coefficients are not the process that
+        // produced X, so the log determinant quadrature would not be the
+        // probe's quadratic form. Decline and let the dense factor answer.
+        if (!solved.converged || !solved.lanczos_intact) return false;
         if (first) alpha_ = solved.X.col(0);
         first = false;
         const Eigen::MatrixXd Zp = preconditioner_.solve(Z);
@@ -339,6 +346,7 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         }
         wanted = needed;
     }
+    y_ = y;
     return true;
 }
 
@@ -350,7 +358,10 @@ Eigen::Index KrylovCovarianceSolver::order() const
 Eigen::VectorXd KrylovCovarianceSolver::solve(const Eigen::VectorXd& y) const
 {
     if (y.size() == y_.size() && y == y_) return alpha_;
-    return solveColumns(y, residual_).X.col(0);
+    const BatchSolve solved = solveColumns(y, residual_);
+    if (!solved.converged)
+        throw std::runtime_error("Krylov solve missed its residual tolerance");
+    return solved.X.col(0);
 }
 
 double KrylovCovarianceSolver::logDeterminant() const
@@ -387,6 +398,9 @@ Eigen::VectorXd KrylovCovarianceSolver::quadraticDiagonal(
     if (cached.within_tolerance) return cached.value;
     const BatchSolve solved =
         solveColumns(B, std::sqrt(variance_tolerance_ * noise_floor_));
+    if (!solved.converged)
+        throw std::runtime_error(
+            "Krylov variance solve missed its residual tolerance");
     return (B.array() * solved.X.array()).colwise().sum().transpose();
 }
 
@@ -396,11 +410,14 @@ BatchSolve KrylovCovarianceSolver::solveColumns(const Eigen::MatrixXd& B,
     const Eigen::Index n = order(), m = B.cols();
     BatchSolveSettings settings;
     settings.tolerance = Eigen::VectorXd::Constant(m, residual);
-    settings.flop_budget =
-        preconditioner_.solveFlops(m) +
-        static_cast<double>(n) *
-            (covariance_->applyFlops(m) + preconditioner_.solveFlops(m) +
-             10.0 * static_cast<double>(n * m));
+    const double per = covariance_->applyFlops(m) +
+                       preconditioner_.solveFlops(m) +
+                       10.0 * static_cast<double>(n * m);
+    // n CG iterations, plus one explicit product so the last iteration can
+    // be certified without spending a sibling column's step.
+    settings.flop_budget = preconditioner_.solveFlops(m) +
+                           static_cast<double>(n) * per +
+                           covariance_->applyFlops(m);
     return batchConjugateGradients(*covariance_, preconditioner_, B, settings);
 }
 

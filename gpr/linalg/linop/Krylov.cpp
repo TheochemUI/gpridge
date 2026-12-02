@@ -56,6 +56,9 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
         K.applyFlops(m) + P.solveFlops(m) + 10.0 * static_cast<double>(n * m);
     out.flops = P.solveFlops(m);
     Eigen::MatrixXd KD;
+    std::vector<char> record(static_cast<std::size_t>(m), 1);
+    Eigen::VectorXd last_explicit =
+        Eigen::VectorXd::Constant(m, std::numeric_limits<double>::infinity());
     for (;;) {
         bool any = false;
         for (const bool a: active)
@@ -80,11 +83,71 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             const double a = rz(j) / curvature;
             out.X.col(j).noalias() += a * D.col(j);
             R.col(j).noalias() -= a * KD.col(j);
-            out.step[s].push_back(a);
+            if (record[s]) out.step[s].push_back(a);
             out.residual_norm(j) = R.col(j).norm();
-            if (out.residual_norm(j) <= settings.tolerance(j)) {
-                active[s] = false;
-                continue;
+        }
+        bool pending = false;
+        for (Eigen::Index j = 0; j < m; ++j)
+            if (active[static_cast<std::size_t>(j)] &&
+                out.residual_norm(j) <= settings.tolerance(j))
+                pending = true;
+        std::vector<char> restart(static_cast<std::size_t>(m), 0);
+        if (pending) {
+            // The recurrence residual drifts off b - K x. Accept a column
+            // only when the explicit product meets the tolerance. A miss
+            // restarts conjugacy from that product while the budget remains.
+            // An infinite budget still stops when a restart does not shrink
+            // the explicit residual, so the recurrence cannot spin.
+            const double certify = K.applyFlops(m);
+            if (out.flops + certify <= settings.flop_budget) {
+                Eigen::MatrixXd KX;
+                K.apply(out.X, KX);
+                out.flops += certify;
+                for (Eigen::Index j = 0; j < m; ++j) {
+                    const auto s = static_cast<std::size_t>(j);
+                    if (!active[s] ||
+                        !(out.residual_norm(j) <= settings.tolerance(j)))
+                        continue;
+                    const double explicit_norm =
+                        (B.col(j) - KX.col(j)).stableNorm();
+                    if (std::isfinite(explicit_norm) &&
+                        explicit_norm <= settings.tolerance(j)) {
+                        out.residual_norm(j) = explicit_norm;
+                        active[s] = false;
+                        continue;
+                    }
+                    if (!(explicit_norm < last_explicit(j))) {
+                        out.residual_norm(j) =
+                            std::isfinite(explicit_norm)
+                                ? explicit_norm
+                                : std::numeric_limits<double>::infinity();
+                        active[s] = false;
+                        continue;
+                    }
+                    last_explicit(j) = explicit_norm;
+                    R.col(j) = B.col(j) - KX.col(j);
+                    out.residual_norm(j) = explicit_norm;
+                    // The steps already stored belong to the drifted
+                    // recurrence. Later steps are a new process and must
+                    // not extend that tridiagonal.
+                    out.step[s].clear();
+                    out.update[s].clear();
+                    record[s] = 0;
+                    out.lanczos_intact = false;
+                    restart[s] = 1;
+                }
+            } else {
+                // The certifying product does not fit. The recurrence is
+                // not the residual, so these columns are not solved.
+                for (Eigen::Index j = 0; j < m; ++j) {
+                    const auto s = static_cast<std::size_t>(j);
+                    if (!active[s] ||
+                        !(out.residual_norm(j) <= settings.tolerance(j)))
+                        continue;
+                    out.residual_norm(j) =
+                        std::numeric_limits<double>::infinity();
+                    active[s] = false;
+                }
             }
         }
         Z = P.solve(R);
@@ -92,9 +155,20 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             const auto s = static_cast<std::size_t>(j);
             if (!active[s]) continue;
             const double rz_new = R.col(j).dot(Z.col(j));
+            if (restart[s]) {
+                if (!(rz_new > 0.0) || !std::isfinite(rz_new)) {
+                    active[s] = false;
+                    out.residual_norm(j) =
+                        std::numeric_limits<double>::infinity();
+                    continue;
+                }
+                rz(j) = rz_new;
+                D.col(j) = Z.col(j);
+                continue;
+            }
             const double b = rz_new / rz(j);
             rz(j) = rz_new;
-            out.update[s].push_back(b);
+            if (record[s]) out.update[s].push_back(b);
             D.col(j) = Z.col(j) + b * D.col(j);
         }
     }

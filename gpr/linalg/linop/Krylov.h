@@ -40,10 +40,15 @@ struct BatchSolve {
     int iterations = 0;
     double flops = 0.0;
     bool converged = false;
+    /// False after a residual restart. The CG coefficients of that process
+    /// are discarded, so a log determinant quadrature must not use them.
+    bool lanczos_intact = true;
 };
 
 /// Preconditioned CG on K X = B, all columns advanced by one block apply per
-/// iteration until each meets its tolerance or the budget is spent.
+/// iteration until each meets its tolerance or the budget is spent. A column
+/// meets the tolerance only when the 2-norm of B minus K X does. The vector
+/// carried by the recurrence is not that residual.
 [[nodiscard]] BatchSolve batchConjugateGradients(
     const SymmetricOperator& K, const PivotedCholeskyPreconditioner& P,
     const Eigen::MatrixXd& B, const BatchSolveSettings& settings);

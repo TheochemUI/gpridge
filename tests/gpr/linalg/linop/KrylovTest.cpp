@@ -6,6 +6,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -173,6 +174,84 @@ TEST(LinopKrylovTest, BatchConjugateGradientsStopAtTheBudget)
         K, P, Eigen::VectorXd::Ones(60), settings);
     EXPECT_FALSE(solved.converged);
     EXPECT_LE(solved.flops, settings.flop_budget);
+}
+
+TEST(LinopKrylovTest, BatchConjugateGradientsCertifyTheExplicitResidual)
+{
+    // Jacobi preconditioning of a spectrum with condition number 1e6.
+    // A dense factor of this Gram leaves an explicit residual of a few
+    // times 1e-11, so the absolute tolerance is 1e-10. The recurrence
+    // still falls through that tolerance while K times the solution is
+    // about twice as far from the right hand side.
+    const Eigen::Index n = 20;
+    const double kappa = 1e6;
+    const double tol = 1e-10;
+    Eigen::VectorXd lam(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        lam(i) = std::pow(kappa, -static_cast<double>(i) / (n - 1));
+    const Eigen::MatrixXd G = linop::standardNormalProbes(n, n, 0);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(G);
+    const Eigen::MatrixXd Q =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, n);
+    Eigen::MatrixXd Kmat = Q * lam.asDiagonal() * Q.transpose();
+    Kmat = 0.5 * (Kmat + Kmat.transpose());
+    const Eigen::VectorXd shift = Kmat.diagonal().cwiseMax(1e-30);
+    const linop::DenseOperator K(Kmat);
+    const linop::PivotedCholeskyPreconditioner P(Eigen::MatrixXd(n, 0), shift);
+    const Eigen::MatrixXd B = linop::standardNormalProbes(n, 1, 100);
+    linop::BatchSolveSettings settings;
+    settings.tolerance = Eigen::VectorXd::Constant(1, tol);
+    const double per = K.applyFlops(1) + P.solveFlops(1) + 10.0 * n;
+    settings.flop_budget = P.solveFlops(1) + 400.0 * per;
+    const auto solved = linop::batchConjugateGradients(K, P, B, settings);
+    Eigen::MatrixXd KX;
+    K.apply(solved.X, KX);
+    const double truth = (B - KX).norm();
+    ASSERT_TRUE(solved.converged) << truth;
+    EXPECT_LE(truth, tol) << truth;
+}
+
+TEST(LinopKrylovTest, PrepareAndSolveDoNotReturnAnUncertifiedColumn)
+{
+    // Same Gram. The residual asked of prepare is 1e-10, which the
+    // restarted batch reaches, but the restarted CG coefficients are not
+    // a log determinant quadrature. prepare declines. solve then has only
+    // the n step budget and must not return that column.
+    const Eigen::Index n = 20;
+    const double kappa = 1e6;
+    Eigen::VectorXd lam(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        lam(i) = std::pow(kappa, -static_cast<double>(i) / (n - 1));
+    const Eigen::MatrixXd G = linop::standardNormalProbes(n, n, 0);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(G);
+    const Eigen::MatrixXd Q =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, n);
+    Eigen::MatrixXd Kmat = Q * lam.asDiagonal() * Q.transpose();
+    Kmat = 0.5 * (Kmat + Kmat.transpose());
+    const Eigen::VectorXd shift = Kmat.diagonal().cwiseMax(1e-30);
+    auto op = std::make_shared<linop::DenseOperator>(Kmat);
+    const Eigen::VectorXd y = linop::standardNormalProbes(n, 1, 100);
+    const double residual = 1e-10;
+    {
+        linop::KrylovCovarianceSolver solver(op, shift);
+        linop::KrylovTolerances tol;
+        tol.objective = residual * residual / shift.minCoeff();
+        ASSERT_FALSE(solver.prepare(
+            y, 0, tol, std::numeric_limits<double>::infinity(), 1));
+        EXPECT_THROW((void)solver.solve(y), std::runtime_error);
+    }
+    {
+        // A loose residual certifies the weights. The variance tolerance
+        // is then far below what n CG steps can certify, so the direct
+        // fallback must refuse the column.
+        linop::KrylovCovarianceSolver solver(op, shift);
+        linop::KrylovTolerances tol;
+        tol.objective = 1.0;
+        ASSERT_TRUE(solver.prepare(y, 0, tol,
+                                   std::numeric_limits<double>::infinity(), 1));
+        solver.setVarianceTolerance(1e-18);
+        EXPECT_THROW((void)solver.quadraticDiagonal(y), std::runtime_error);
+    }
 }
 
 TEST(LinopKrylovTest, LanczosQuadratureFromCgCoefficientsIsTheLogQuadraticForm)
