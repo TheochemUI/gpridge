@@ -8,10 +8,10 @@ where effort is worth spending. This page gives one measured split, describes
 the code path that dominates the GP side, and states how the distributed
 kernels keep their arithmetic fixed.
 
-*Status:* explanation. Every timing on this page comes from a file under
-=bench/= that is named next to it. The numbers describe one system on one
-host with one MPI rank. They are not a statement about other systems, oracles
-or rank counts. To measure your own run, see
+*Status:* explanation. The d016 split comes from a file under =bench/= that
+is named next to it: one system, one host, one MPI rank. The LJ38 table is
+the wall time of one refit and one dimer step, reproduced by the command in
+that section. To measure your own run, see
 [[file:../howto/profiling.org][Find where a search spends its time]].
 
 * One measured split
@@ -242,10 +242,93 @@ repeated wall measurements with their spread. Agreement across ranks on one
 CPU family tests the partition dependence. Agreement across CPU families
 tests portability.
 
+* BLAS backends on one LJ38 refit
+
+Five Lennard-Jones 38-atom geometries enter one hyperparameter refit.
+Each geometry contributes one energy and 114 force components, 115 columns,
+so the joint covariance has 575 rows. The profile is =gprd_zbl=, HS-SVD is
+off, the farthest-point history is 10 (the canonical =gprd= default,
+=fps_history=), and the hyperparameter solver is rgmin L-BFGS. The run uses
+one thread.
+
+The library is a release build, so the compiler uses =-O3=.
+=-Dscalar_eigen=false= compiles Eigen with vectorisation on, and the compile
+line has no =EIGEN_DONT_VECTORIZE=. =-Dsimd_baseline=native= passes
+=-march=native=. =-Deigen_use_blas=true= defines =EIGEN_USE_BLAS= and
+=EIGEN_USE_LAPACKE= and links =liblapacke=. With =-Duse_openblas=false=,
+FlexiBLAS supplies the BLAS. The setup line is on
+[[file:../getting-started/installation.org][Install GPRidge]].
+The default build leaves =eigen_use_blas= false and is the reference:
+=traceInverseProduct= stays on Eigen's triangular solve, and the call
+counts in the rest of the documentation are measured on that build.
+The times below are the =-Deigen_use_blas=true= build.
+There =traceInverseProduct= calls the rank-local =dtrsm= on the factor
+held by that rank, and the other dense kernels call BLAS.
+The optimiser trajectories move at rounding level, so a call count
+differs slightly between MKL, BLIS, OpenBLAS and the reference BLAS.
+
+Seconds:
+
+| Backend        | Refit, max_iter 1 | Refit, max_iter 20 | Dimer step |
+|----------------+-------------------+--------------------+------------|
+| MKL            |             0.119 |              0.358 |      4.899 |
+| BLIS           |             0.131 |              0.373 |      5.434 |
+| OpenBLAS       |             0.158 |              0.443 |      5.100 |
+| reference BLAS |             0.875 |               2.75 |      24.93 |
+
+The Refit, max_iter 1 column is that refit with =max_iter= 1. The
+Refit, max_iter 20 column is the same refit with =max_iter= 20. The dimer
+column is one outer iteration on the first geometry, eight force calls,
+with the same profile.
+
+Before the rank-local =dtrsm= change, the scalar triangular solve inside
+=traceInverseProduct= took about 0.52 s per call with vectorisation off.
+The BLAS =dtrsm= takes about 0.015 s.
+
+** Reproduce
+
+=lj38.con= is the first of the five geometries. =lj38-refit.toml= sets the
+iteration cap, turns the HS-SVD solver off and keeps one linear-algebra
+thread. =max_iter= 1 is the Refit, max_iter 1 column. The same file with
+=max_iter= 20 is the Refit, max_iter 20 column. =FLEXIBLAS= selects the
+row: =MKL=, =BLIS=, =OPENBLAS=, or =NETLIB= for the reference BLAS that
+FlexiBLAS compiles in.
+The MKL row preloads =libmkl_gf_lp64=, =libmkl_sequential= and
+=libmkl_core=. =OPENBLAS_NUM_THREADS= and =MKL_NUM_THREADS= are 1.
+
+#+begin_src bash :eval no :why needs-flexiblas-mkl-and-an-lj38-geometry
+cat > lj38-refit.toml << 'EOF'
+[gp]
+max_iter = 1
+
+[gp.hssvd]
+use_solver = false
+
+[linalg]
+threads = 1
+EOF
+FLEXIBLAS=MKL \
+OPENBLAS_NUM_THREADS=1 \
+MKL_NUM_THREADS=1 \
+LD_PRELOAD="libmkl_gf_lp64.so:libmkl_sequential.so:libmkl_core.so" \
+gprd --pos lj38.con --potential lj \
+    --gp-model-profile gprd_zbl \
+    --gp-hssvd false \
+    --hyperparameter-mode rgmin:lbfgs \
+    --linalg-threads 1 \
+    --config lj38-refit.toml
+#+end_src
+
+The TOML file needs a build with =-Duse_capnp=true=, which is how =gprd=
+reads a =.toml= configuration. The build on the installation page supplies
+the Eigen and FlexiBLAS settings. The dimer column is this search stopped
+after one outer iteration, eight force calls.
+
 * Related
 
 - [[file:../howto/profiling.org][Find where a search spends its time]] for the timers and profiler tasks.
 - [[file:../reference/build_options.org][Build options]] for the backends and parallel runtimes.
+- [[file:../getting-started/installation.org][Install GPRidge]] for the Eigen BLAS and FlexiBLAS build.
 - [[file:../development/developer/performance.org][Performance development guidelines]] for rules on changing the hot path.
 - [[file:../development/design/cutlass_rff_kernelinverse.org][CUTLASS backend design for RFF and KernelInverse]] for the CUDA GEMM path.
 - [[file:../howto/mpi.org][MPI-parallel saddle point search]] for running under MPI.

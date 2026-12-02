@@ -152,6 +152,56 @@ Add =--libdir=lib= to =meson setup= for the plain layout.
 Checked: =meson install --destdir= of a finished tree on an Ubuntu host wrote the files above under =lib/x86_64-linux-gnu=.
 The pkg-config and CMake consumer checks of [[file:../howto/native_packages.org][Native packages and downstream bindings]] ran against that tree.
 
+* Fast dense linear algebra
+
+The default build compiles Eigen with =EIGEN_DONT_VECTORIZE= (=-Dscalar_eigen=true=) and leaves =EIGEN_USE_BLAS= unset, so dense products and triangular solves run in Eigen's own kernels.
+That default is the reference build: the call counts in this documentation are its trajectories.
+A fast build turns vectorisation on and sends those kernels through BLAS and LAPACKE.
+
+The project default build type is =release=, which compiles at =-O3=.
+=-Dsimd_baseline=native= passes =-march=native=.
+=-Dscalar_eigen=false= leaves =EIGEN_DONT_VECTORIZE= out of the compile line.
+=-Deigen_use_blas=true= defines =EIGEN_USE_BLAS= and =EIGEN_USE_LAPACKE= and links =liblapacke=.
+=-Deigen_blas_libdir=DIR= is the directory searched first for =libflexiblas= and =liblapacke=.
+With =-Duse_openblas=false= (the default) configure links FlexiBLAS when that library is found, and the environment variable =FLEXIBLAS= selects MKL, OpenBLAS, BLIS or the reference BLAS at run time.
+
+#+begin_src bash :eval no :why long-build-needs-flexiblas
+CC=gcc CXX=g++ FC=gfortran meson setup builddir \
+    -Dscalar_eigen=false \
+    -Dsimd_baseline=native \
+    -Deigen_use_blas=true \
+    -Duse_openblas=false
+meson compile -C builddir
+#+end_src
+
+The default build is the reference. Its optimiser trajectories are the Eigen ones the documentation and the test suite pin.
+With =-Deigen_use_blas=true= those trajectories move at rounding level, so call counts differ slightly from one BLAS backend to another.
+On that build =traceInverseProduct= solves the rank-local inverse product with two =dtrsm= calls.
+The canonical tile library keeps its own Eigen instantiation and drops these two macros, so the reproducible distributed kernels stay on that instantiation.
+The measured cost of one LJ38 refit is on [[file:../explanation/performance.org][Where the time goes]].
+
+FlexiBLAS loads a backend with a local binding.
+For sequential MKL, list =libmkl_gf_lp64=, =libmkl_sequential= and =libmkl_core= in =LD_PRELOAD=, so the AVX kernel can see the sequential library.
+Use the LP64 BLIS together with a FlexiBLAS built for 32-bit integers.
+An ILP64 BLIS faults under that FlexiBLAS.
+A per-rank run sets =OPENBLAS_NUM_THREADS=1= and =MKL_NUM_THREADS=1=.
+
+A distribution that ships no FlexiBLAS package can build FlexiBLAS from source and pass its library directory as =-Deigen_blas_libdir=.
+The same machine can link MKL directly with =-Duse_mkl=true=, which defines =EIGEN_USE_MKL_ALL= and requires the =mkl-dynamic-ilp64-iomp= pkg-config module.
+
+#+begin_src bash :eval no :why needs-sequential-mkl
+export FLEXIBLAS=MKL
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export LD_PRELOAD="libmkl_gf_lp64.so:libmkl_sequential.so:libmkl_core.so"
+#+end_src
+
+A PyPI wheel is a separate artifact.
+=[tool.meson-python.args]= in =pyproject.toml= passes =-Dwith_drivers=disabled=.
+That wheel build installs the Python module.
+=[tool.cibuildwheel]= builds CPython 3.11, 3.12 and 3.13 for manylinux_2_28 on x86_64 and aarch64, and for macOS arm64 and x86_64.
+The route table at the top of this page lists the same platforms.
+
 * Install the Python module with pip
 
 #+begin_src bash :eval no :why long-build-from-a-clone
@@ -296,6 +346,7 @@ Use =find_package(gpridge CONFIG)= as shown in [[file:../howto/native_packages.o
 
 - [[file:quickstart.org][Quickstart]]: a first band search with =gprn= and the built-in =lj= potential.
 - [[file:../reference/build_options.org][Build options]]: every Meson option with its type and default.
+- [[file:../explanation/performance.org][Where the time goes]]: one LJ38 refit timed on MKL, BLIS, OpenBLAS and the reference BLAS.
 - [[file:../howto/native_packages.org][Native packages and downstream bindings]]: use the installed library from C, C++, Fortran, Rust, R and Julia.
 - [[file:../reference/native_library_abi.org][Native library ABI checks]]: what the build and the start-up report verify.
 - [[file:../howto/engine_plugins.org][Use an rgpot engine plugin]]: UMA, CPMD, CP2K and LAMMPS libraries at run time.

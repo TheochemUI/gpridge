@@ -1,0 +1,1 @@
+The installation page describes a release build with vectorisation, Eigen BLAS and FlexiBLAS, and states that the default build is the reference. The performance page records one LJ38 refit and one dimer step on MKL, BLIS, OpenBLAS and the reference BLAS, and states that the BLAS build moves optimiser trajectories at rounding level so call counts differ slightly by backend.
