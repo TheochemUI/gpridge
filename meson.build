@@ -579,6 +579,23 @@ if torch_in_process
         endif
     endif
 endif
+# liblapacke is shared. It loads libblas.so.3, and that soname brings
+# libopenblas.so and cblas_sgemm_batch back in front of Torch. The load
+# is present on a FlexiBLAS link and on the static libopenblas.a link.
+# Refuse eigen_use_blas whenever Torch is in the process, and name the
+# option that turned Torch on.
+if get_option('eigen_use_blas') and torch_in_process
+    _torch_opts = []
+    if get_option('use_rgpot_uma')
+        _torch_opts += ['use_rgpot_uma']
+    endif
+    if get_option('use_rgpot_metatomic')
+        _torch_opts += ['use_rgpot_metatomic']
+    endif
+    error(
+        'eigen_use_blas=true with ' + ' and '.join(_torch_opts) + ' links liblapacke. liblapacke loads libopenblas.so through libblas.so.3 and brings the shared cblas_sgemm_batch load back. Leave eigen_use_blas false on that build.',
+    )
+endif
 # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/dgemm_ as
 # well, and those Fortran LAPACK symbols are referenced by
 # libgpridge.so. Hide only the CBLAS entries torch AOTI binds.
@@ -601,8 +618,9 @@ if get_option('use_openblas')
     # off, the GP factor, triangular solve and hyperparameter gradient
     # use Eigen's own blocked kernels, and that build is the reference.
     # Turning the macros on routes the hyperparameter product through
-    # the linked BLAS. Optimiser trajectories then move at rounding
-    # level, so call counts differ slightly by backend. The stable-basis
+    # the linked BLAS. That can move an optimiser trajectory at rounding
+    # level. The default build remains the reference for call counts.
+    # The stable-basis
     # eigenpairs stay on the LAPACK the build linked. Threaded reductions
     # stay off in configureLinalgThreads.
     if torch_in_process
@@ -667,8 +685,9 @@ endif
 
 # Opt-in. The default build leaves Eigen on its own kernels and is the
 # reference trajectory. Routing the hyperparameter product and the
-# rank-local inverse trace through a BLAS moves optimiser trajectories
-# at rounding level, so call counts differ slightly by backend.
+# rank-local inverse trace through a BLAS can move an optimiser
+# trajectory at rounding level. The default build remains the reference
+# for call counts.
 # eigen_use_blas defines the two macros and links LAPACKE. With
 # use_openblas=false the BLAS and LAPACK symbols come from FlexiBLAS when
 # that library was found above.
