@@ -154,7 +154,8 @@ bool parseCliBool(std::string_view flag, std::string_view value)
 
 #ifdef GPRD_HAS_RGPOT_CUH2
 void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
-                      bool gp_nonperiodic = false)
+                      bool gp_nonperiodic = false,
+                      int max_outer_iterations = -1)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
     std::map<std::string, gpr::FieldMatrixd*> dict_field;
@@ -227,6 +228,8 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
     init_middle_point.clear();
     init_middle_point.R = R_init;
 
+    if (max_outer_iterations > 0)
+        parameters.num_bigiter.value = max_outer_iterations;
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient_init, atoms_config);
 }
@@ -255,7 +258,7 @@ void setUpProblemFromCon(
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
     int report_level_override = -1, bool seed_con_forces = false,
-    const char* gp_state_path = nullptr)
+    const char* gp_state_path = nullptr, int max_outer_iterations = -1)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -513,6 +516,8 @@ void setUpProblemFromCon(
         dimer_seed.hash = gpr::sha256File(gp_state_path);
     }
 
+    if (max_outer_iterations > 0)
+        parameters.num_bigiter.value = max_outer_iterations;
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
 }
@@ -767,6 +772,7 @@ struct CliArgs {
     int rff_features = 0;                 // --rff-features <D_rff> (-1 = auto)
     double rff_force_tol_fraction = 0.0;  // --rff-force-tol-fraction
     bool profile_dimer_times = false;     // --profile-dimer-times [true|false]
+    int max_outer_iterations = -1;        // --max-outer-iterations
     // --uncertainty-aware-rotation: UA-Dimer rotational projection in the
     // surrogate's Sigma^-1 force-variance metric (arXiv 2605.24401).
     double dimer_kappa_beta = 0.0;
@@ -1839,6 +1845,22 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::optional<std::string_view> v) {
                        args.profile_dimer_times =
                            !v || parseCliBool("--profile-dimer-times", *v);
+                   }));
+    parser.add(Option("--max-outer-iterations")
+                   .argName("N")
+                   .help("positive cap on the dimer outer loop, on the "
+                         "legacy path and on the --pos path. Omit the "
+                         "flag to keep the configured cap, which starts "
+                         "at 300. A cap of 1 stops after the opening "
+                         "outer iteration. The wall time from iteration "
+                         "0 to iteration 1 needs a cap of at least 2.")
+                   .handler([&](std::string_view value) {
+                       const int n = parseCliInt(value);
+                       if (n < 1)
+                           throw std::invalid_argument(
+                               "--max-outer-iterations expects a positive "
+                               "integer");
+                       args.max_outer_iterations = n;
                    }));
     parser.add(
         Option("--dimer-kappa-beta")
@@ -3863,7 +3885,8 @@ static int runGprd(int argc, char** argv)
             cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
             cli.report_level_provided ? cli.report_level : -1,
             cli.gp_seed_con_forces,
-            gp_state_path.empty() ? nullptr : gp_state_path.c_str());
+            gp_state_path.empty() ? nullptr : gp_state_path.c_str(),
+            cli.max_outer_iterations);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);
@@ -4036,7 +4059,8 @@ static int runGprd(int argc, char** argv)
         }
         // Legacy CuH2 path (no --pos)
 #ifdef GPRD_HAS_RGPOT_CUH2
-        setUpProblemCuH2(atomic_dimer, cli.gp_nonperiodic);
+        setUpProblemCuH2(atomic_dimer, cli.gp_nonperiodic,
+                         cli.max_outer_iterations);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel =
@@ -4063,8 +4087,13 @@ static int runGprd(int argc, char** argv)
             return 2;
         }
 #else
-        std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
-                     "pass --pos for other potentials\n";
+        if (cli.max_outer_iterations > 0)
+            std::cerr << "Error: --max-outer-iterations applies on a dimer "
+                         "search. This build has no legacy CuH2 path; pass "
+                         "--pos.\n";
+        else
+            std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
+                         "pass --pos for other potentials\n";
         mpi_lifetime.finalize();
         return 1;
 #endif
