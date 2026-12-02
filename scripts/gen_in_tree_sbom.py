@@ -877,6 +877,8 @@ PROJECT_OPTIONS = (
     "with_drivers",
     "with_python",
     "use_openblas",
+    "eigen_use_blas",
+    "eigen_blas_libdir",
     "linalg_backend",
     "use_highway",
     "use_openmp",

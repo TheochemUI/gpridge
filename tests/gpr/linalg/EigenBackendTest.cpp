@@ -258,10 +258,12 @@ TEST(EigenBackendTest, CholeskyInverse)
 TEST(EigenBackendTest, RankLocalDenseFactorTraceUsesEigen)
 {
     // The SVGD particle gradient holds a dense LLT on this rank.
-    // trace_solve_product and dense_factor_inverse_trace solve that
-    // factor with Eigen. They must not call the backend solve: under
-    // ScaLAPACK that solve scatters the factor into the distributed
-    // cache.
+    // With EIGEN_USE_BLAS, trace_solve_product uses two rank-local
+    // dtrsm calls. The default build solves with Eigen's triangular
+    // view, and that path is the reference. dense_factor_inverse_trace
+    // solves with Eigen. Under ScaLAPACK the backend solve scatters
+    // the factor into the distributed cache, so this rank keeps the
+    // factor.
     const gpr::EigenMatrix covariance = make_spd_3x3();
     const Eigen::LLT<gpr::EigenMatrix> factor(covariance);
     ASSERT_EQ(factor.info(), Eigen::Success);

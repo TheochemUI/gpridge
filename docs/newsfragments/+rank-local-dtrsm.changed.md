@@ -1,0 +1,1 @@
+`traceInverseProduct` solves the rank-local inverse product with two BLAS `dtrsm` calls when `-Deigen_use_blas=true`. The default build keeps Eigen's triangular solve, and that build is the reference trajectory.

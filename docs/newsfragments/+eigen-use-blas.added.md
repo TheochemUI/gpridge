@@ -1,0 +1,1 @@
+`-Deigen_use_blas=true` defines `EIGEN_USE_BLAS` and `EIGEN_USE_LAPACKE` and links `liblapacke`. The default stays off and is the reference. With the option on, optimiser trajectories move at rounding level, so call counts differ slightly by BLAS backend, and the tests that pin one rounding exit 77. Documentation examples link `liblapacke` when the option is set.
