@@ -166,7 +166,7 @@ The setup below needs Meson 1.8 or newer (=meson_version: '>=1.8.0'=).
 =-Deigen_use_blas=true= defines =EIGEN_USE_BLAS= and =EIGEN_USE_LAPACKE= and links =liblapacke=.
 =-Deigen_blas_libdir=DIR= is the directory =find_library= uses for =libflexiblas= after =dependency('flexiblas')= misses, and for =liblapacke= when the option is on.
 Point that directory at an LP64 BLAS. An ILP64 library faults.
-With =-Duse_openblas=false= (the default) configure links FlexiBLAS when that library is found, and the environment variable =FLEXIBLAS= selects MKL, OpenBLAS, BLIS or the reference BLAS at run time.
+With =-Duse_openblas=false= (the default) configure links FlexiBLAS when that library is found. On FlexiBLAS 3.4 the backend names that load OpenBLAS and BLIS are =OPENBLASPTHREAD= and =BLISPTHREAD=. =FLEXIBLAS=MKL= and =FLEXIBLAS=NETLIB= resolve.
 =-Duse_hdf5=false= configures where the HDF5 headers are older than 1.12 (Ubuntu 24.04 =libhdf5-dev= is 1.10 and has no =H5Fis_accessible=). HDF5 1.12 or newer can leave the option at its default.
 =-Duse_capnp=true= is what lets =gprd= read the TOML file on the performance page.
 
@@ -358,7 +358,7 @@ Use =find_package(gpridge CONFIG)= as shown in [[file:../howto/native_packages.o
 
 - [[file:quickstart.org][Quickstart]]: a first band search with =gprn= and the built-in =lj= potential.
 - [[file:../reference/build_options.org][Build options]]: every Meson option with its type and default.
-- [[file:../explanation/performance.org][Where the time goes]]: one LJ38 refit timed on MKL, BLIS, OpenBLAS and the reference BLAS.
+- [[file:../explanation/performance.org][Where the time goes]]: one LJ38 refit timed on the option-off Eigen build, serial BLIS, OpenBLAS and the reference BLAS.
 - [[file:../howto/native_packages.org][Native packages and downstream bindings]]: use the installed library from C, C++, Fortran, Rust, R and Julia.
 - [[file:../reference/native_library_abi.org][Native library ABI checks]]: what the build and the start-up report verify.
 - [[file:../howto/engine_plugins.org][Use an rgpot engine plugin]]: UMA, CPMD, CP2K and LAMMPS libraries at run time.

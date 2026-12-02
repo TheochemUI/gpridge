@@ -10,8 +10,8 @@ kernels keep their arithmetic fixed.
 
 *Status:* explanation. The d016 split comes from a file under =bench/= that
 is named next to it: one system, one host, one MPI rank. The LJ38 table is
-the wall time of one refit and one dimer step, reproduced by the command in
-that section. To measure your own run, see
+the wall time of the first 575-row refit and of the first outer iteration,
+reproduced by the command in that section. To measure your own run, see
 [[file:../howto/profiling.org][Find where a search spends its time]].
 
 * One measured split
@@ -244,77 +244,131 @@ tests portability.
 
 * BLAS backends on one LJ38 refit
 
-Five Lennard-Jones 38-atom geometries enter one hyperparameter refit.
-Each geometry contributes one energy and 114 force components, 115 columns,
-so the joint covariance has 575 rows. The profile is =gprd_zbl=, HS-SVD is
+One displaced Lennard-Jones 38-atom geometry starts the search.
+It is a 38-atom truncated octahedron at the Lennard-Jones minimum, the Wales
+point file in its atom order, energy -173.928427 in reduced units, centre of
+mass at the origin. The coordinates are translated by 15 into a 30 angstrom
+box, and each Cartesian coordinate is then displaced by an independent
+Normal(0, 0.08) draw from a NumPy 1.26 Generator with seed 1. The minimum
+pair distance after that displacement is 0.791. The profile is =gprd_zbl=, HS-SVD is
 off, the farthest-point history is 10 (the canonical =gprd= default,
 =fps_history=), and the hyperparameter solver is rgmin L-BFGS. The run uses
-one thread.
+one thread, pinned to one CPU.
+
+The search admits observations as it proceeds. The refit in the table is
+the first log line =Starting optimization with 575 data points=.
+That design is five observations, one energy and 114 force components each,
+so 575 rows and 115 columns. The same fit then logs
+=Full-data rebuild: assembled design rows==575= and
+=Final model updated with 5 data points=.
 
 The library is a release build, so the compiler uses =-O3=.
 =-Dscalar_eigen=false= compiles Eigen with vectorisation on, and the compile
 line has no =EIGEN_DONT_VECTORIZE=. =-Dsimd_baseline=native= passes
 =-march=native=. =-Deigen_use_blas=true= defines =EIGEN_USE_BLAS= and
 =EIGEN_USE_LAPACKE= and links =liblapacke=. With =-Duse_openblas=false=,
-FlexiBLAS supplies the BLAS. The setup line is on
+configure links FlexiBLAS when that library is found, and otherwise links
+=libblas= and =liblapacke=. The setup line is on
 [[file:../getting-started/installation.org][Install GPRidge]].
 The default build leaves =eigen_use_blas= false and is the reference:
 =traceInverseProduct= stays on Eigen's triangular solve, and the call
 counts in the rest of the documentation are measured on that build.
-The times below are the =-Deigen_use_blas=true= build.
+The Eigen row below is that default path with vectorisation on
+(=-Dscalar_eigen=false=, no =EIGEN_USE_BLAS=, and the binary's NEEDED list
+leaves =liblapacke= out). The other rows are the =-Deigen_use_blas=true= build.
 There =traceInverseProduct= calls the rank-local =dtrsm= on the factor
 held by that rank, and the other dense kernels call BLAS.
 A BLAS build can move an optimiser trajectory at rounding level.
 The default build remains the reference for documented call counts.
 A call-count comparison across these backends is outside this page.
 
-The table is one campaign on an Intel Xeon with 8 CPUs, one thread.
-FlexiBLAS is 3.4.4, linked to the reference LAPACKE wrappers. MKL is
-the sequential Ubuntu 2020.4 library (=libmkl_gf_lp64=,
-=libmkl_sequential=, =libmkl_core=). OpenBLAS is 0.3.26. BLIS is the
-serial LP64 library. The reference row is the NETLIB implementation
-FlexiBLAS compiles in. An ILP64 BLIS faults under that FlexiBLAS.
+The table is this measurement on an Intel Xeon with 8 CPUs, one thread,
+pinned to one CPU. OpenBLAS is 0.3.26, the pthread library. BLIS is the
+serial LP64 library, version 0.9.0. The reference row is BLAS 3.12.0. LAPACKE on the
+BLAS build is 3.12.0. Eigen is 3.4.0. =OPENBLAS_NUM_THREADS=,
+=MKL_NUM_THREADS=, =BLIS_NUM_THREADS= and =OMP_NUM_THREADS= are 1.
+One warm-up process was discarded. Each cell is the median of the next
+three processes.
 
-Seconds. The Refit, max_iter 20 cell is the middle of the recorded
-runs. The other cells are one run each. Warm-up for these cells is
-unrecorded.
+Seconds. Cap 1 sets =max_iter= to 1. That 575-row refit takes one rgmin
+L-BFGS step and the log reports =Success: 0=. Cap 20 sets =max_iter= to 20.
+The same refit logs =rgmin MAP optimizer: warm start= and returns after
+four L-BFGS steps, with =Success: 1=. The cap is a limit. On this search
+the first 575-row refit returns after four steps.
+The first outer iteration is the wall time from the log line
+=Outer relaxation iteration: 0= to =Outer relaxation iteration: 1= on the
+cap 1 search. Those lines report oracle calls 2 and 3. Printing both
+lines needs a dimer cap of at least 2.
 
-| Backend        | Refit, max_iter 1 | Refit, max_iter 20 | Dimer step |
-|----------------+-------------------+--------------------+------------|
-| MKL            |             0.119 |              0.358 |      4.899 |
-| BLIS           |             0.131 |              0.373 |      5.434 |
-| OpenBLAS       |             0.158 |              0.443 |      5.100 |
-| reference BLAS |             0.875 |               2.75 |      24.93 |
+| Backend              | Cap 1, 1 step | Cap 20, 4 steps | First outer iteration |
+|----------------------+---------------+-----------------+-----------------------|
+| Eigen, option off    |         0.132 |           0.155 |                 0.528 |
+| serial BLIS 0.9.0    |         0.150 |           0.170 |                 0.399 |
+| OpenBLAS 0.3.26      |         0.181 |           0.209 |                 0.473 |
+| reference BLAS 3.12.0|         1.177 |           1.375 |                 0.588 |
 
-The Refit, max_iter 1 column is that refit with =max_iter= 1, one run
-per backend. The recorded Refit, max_iter 20 runs are MKL 0.357, 0.359
-and 0.358 (spread 0.002 s), BLIS 0.372 and 0.374 (spread 0.002 s),
-OpenBLAS 0.442 and 0.444 (spread 0.002 s), and the reference BLAS
-2.762 and 2.729 (spread 0.033 s). The dimer column is one outer
-iteration on the first geometry, eight force calls, one run per
-backend. Its spread is unrecorded.
+The cap 20 median is above the cap 1 median on every backend. At both caps
+the order is the Eigen build, then serial BLIS, then OpenBLAS, then the
+reference BLAS.
+Dividing each cap 1 median by the Eigen cap 1 median gives 1.13 for BLIS,
+1.37 for OpenBLAS and 8.91 for the reference BLAS.
+
+The three cap 1 repeats are Eigen 0.130, 0.154 and 0.132, BLIS 0.304, 0.150
+and 0.146, OpenBLAS 0.182, 0.178 and 0.181, and the reference BLAS 1.177,
+1.200 and 1.176. The three cap 20 repeats are Eigen 0.155, 0.152 and 0.164,
+BLIS 0.170, 0.170 and 0.171, OpenBLAS 0.211, 0.209 and 0.209, and the
+reference BLAS 1.366, 1.375 and 1.385. The three first-outer-iteration
+repeats are Eigen 0.524, 0.528 and 0.599, BLIS 0.402, 0.399 and 0.396,
+OpenBLAS 0.473, 0.479 and 0.470, and the reference BLAS 0.796, 0.588 and
+0.583.
+
+The next refit of those same 575 rows, still under the cap of 20, returns
+after two L-BFGS steps. Its medians are Eigen 0.067 (repeats 0.067, 0.066
+and 0.067), BLIS 0.074 (0.074, 0.074 and 0.075), OpenBLAS 0.092 (0.092,
+0.092 and 0.092) and the reference BLAS 0.581 (0.581, 0.581 and 0.609).
+Those medians are 0.43, 0.44, 0.44 and 0.42 of the first cap 20 refit.
+
+On the cap 20 search the same first outer iteration has medians Eigen
+0.877, BLIS 0.985, OpenBLAS 1.058 and reference BLAS 1.070. The opening
+refit of 230 rows is logged before =Outer relaxation iteration: 0=, and
+that refit sits outside this interval. The opening refit takes more
+L-BFGS steps when the cap is 20.
+
+The first outer iteration divided by the cap 1 575-row refit is 3.99 on
+Eigen, 2.66 on BLIS, 2.61 on OpenBLAS and 0.50 on the reference BLAS.
+The two times are different points in the search. The outer iteration is
+the opening step, at two oracle calls, and the 575-row refit is the first
+fit of five observations.
 
 With vectorisation off, =-O3=, one thread and n = 575, Eigen's
 triangular solve inside =traceInverseProduct= takes 0.048 s per call
-on an Intel Xeon with 8 CPUs (11 repeats after 5 warm-up calls, from
-0.047 s to 0.050 s). The two =dtrsm= calls take 0.012 s per call on
-OpenBLAS 0.3.26 with one thread (the same repeats, from 0.011 s to
-0.012 s), about 4.1 times faster. The two traces agree.
+on an Intel Xeon with 8 CPUs (median 0.0478 s, 11 repeats after 5 warm-up
+calls, from 0.047 s to 0.050 s). The two =dtrsm= calls take 0.012 s per
+call on OpenBLAS 0.3.26 with one thread (median 0.0117 s, the same
+repeats, from 0.011 s to 0.012 s). The median ratio is 4.07. The two
+traces agree.
 
 ** Reproduce
 
-The five geometries are the first five frames of the minimization/lj38
-archive. Each frame contributes one energy and 114 force components,
-and the five frames together are the 575-row seed. The dimer step uses
-the first of those five frames.
+The geometry above is the =--pos= file. The 575-row refit is the first
+=Optimization finished in= line that follows
+=Starting optimization with 575 data points=. =--report-level 2= is what
+prints that line and the =[map-rgmin] step== lines.
+=--max-outer-iterations 80= is a cap large enough for this geometry to reach five observations.
+An omitted flag leaves the configured cap, which starts at 300.
 
 The setup needs Meson 1.8 or newer. =-Duse_hdf5=false= configures on
 HDF5 1.10, which has no =H5Fis_accessible=. HDF5 1.12 or newer can
 leave that option at its default. =-Duse_capnp=true= is what lets
 =gprd= read the TOML file. The same flags are on
 [[file:../getting-started/installation.org][Install GPRidge]].
+The measurement that filled the table linked =libblas= and =liblapacke=
+and selected each row by preloading that backend's LP64 =libblas=.
+On a FlexiBLAS 3.4 link the backend names that load OpenBLAS and BLIS
+are =OPENBLASPTHREAD= and =BLISPTHREAD=. =FLEXIBLAS=MKL= and
+=FLEXIBLAS=NETLIB= resolve on that loader.
 
-#+begin_src bash :eval no :why long-build-needs-flexiblas-and-the-lj38-archive
+#+begin_src bash :eval no :why long-build-needs-a-blas-and-the-lj38-geometry
 CC=gcc CXX=g++ FC=gfortran meson setup builddir \
     -Dscalar_eigen=false \
     -Dsimd_baseline=native \
@@ -326,21 +380,14 @@ meson compile -C builddir
 #+end_src
 
 =lj38-refit.toml= sets the hyperparameter cap, turns the HS-SVD solver
-off and keeps one linear-algebra thread. =max_iter= 1 is the Refit,
-max_iter 1 column. The same file with =max_iter= 20 is the Refit,
-max_iter 20 column. =--gp-fit-only= writes =fit_seconds=, which is the
-cell. =--gp-seed-archive= is the archive of those five frames, and
-=--pos= is the first frame. =--gp-fit-full-data= fits every archived
-observation. Discard one warm-up process, repeat the command, and
-report the spread of =fit_seconds=.
+off and keeps one linear-algebra thread. =max_iter= 1 is the cap 1
+column. The same file with =max_iter= 20 is the cap 20 column.
+Discard one warm-up process, repeat the command three times, and report
+the median and the spread. The cell is the =Optimization finished in=
+seconds for the 575-row start, and the first outer iteration is the wall
+time between the two log lines named above.
 
-=FLEXIBLAS= selects the row: =MKL=, =BLIS=, =OPENBLAS=, or =NETLIB=
-for the reference BLAS that FlexiBLAS compiles in. Set
-=OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS= and =BLIS_NUM_THREADS= to 1
-for every backend. The preload of =libmkl_gf_lp64=,
-=libmkl_sequential= and =libmkl_core= belongs to the MKL row alone.
-
-#+begin_src bash :eval no :why needs-the-lj38-seed-archive
+#+begin_src bash :eval no :why needs-the-displaced-lj38-geometry
 cat > lj38-refit.toml << 'EOF'
 [gp]
 max_iter = 1
@@ -354,46 +401,54 @@ EOF
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export BLIS_NUM_THREADS=1
-export FLEXIBLAS=OPENBLAS
+export OMP_NUM_THREADS=1
+export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/openblas-pthread/libblas.so.3
+gprd --pos lj38.con --potential lj \
+    --gp-model-profile gprd_zbl \
+    --gp-hssvd false \
+    --hyperparameter-mode rgmin:lbfgs \
+    --linalg-threads 1 \
+    --report-level 2 \
+    --max-outer-iterations 80 \
+    --config lj38-refit.toml
+#+end_src
+
+=lj38.con= is the displaced truncated octahedron described above.
+The serial BLIS row preloads
+=/usr/lib/x86_64-linux-gnu/blis-serial/libblas.so.3=.
+The reference row preloads
+=/usr/lib/x86_64-linux-gnu/blas/libblas.so.3=.
+The Eigen row is the same command against a build configured with
+=-Deigen_use_blas=false=.
+
+For a sequential MKL backend, set =FLEXIBLAS=MKL= and add the LP64
+preload. That preload belongs to the MKL backend alone.
+
+#+begin_src bash :eval no :why needs-sequential-mkl
+export FLEXIBLAS=MKL
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export BLIS_NUM_THREADS=1
+export LD_PRELOAD="libmkl_gf_lp64.so:libmkl_sequential.so:libmkl_core.so"
+#+end_src
+
+=--gp-fit-only= writes =fit_seconds= for a seed archive. The cells above
+are the in-search =Optimization finished in= line, which is the line that
+carries the L-BFGS step count. A five-frame archive can be timed with the
+same cap:
+
+#+begin_src bash :eval no :why needs-a-five-frame-lj38-seed-archive
 gprd --gp-fit-only lj38-fit.json \
-    --pos minimization/lj38/first.con \
-    --gp-seed-archive minimization/lj38/obs-archive \
+    --pos lj38.con \
+    --gp-seed-archive lj38-observations \
     --gp-fit-full-data \
     --potential lj \
     --gp-model-profile gprd_zbl \
     --gp-hssvd false \
     --hyperparameter-mode rgmin:lbfgs \
     --linalg-threads 1 \
+    --report-level 2 \
     --config lj38-refit.toml
-#+end_src
-
-=minimization/lj38/first.con= and =minimization/lj38/obs-archive= stand
-for the first frame and the seed archive of the five frames.
-
-For the MKL row, set =FLEXIBLAS=MKL= and add the sequential preload.
-
-#+begin_src bash :eval no :why needs-sequential-mkl
-export FLEXIBLAS=MKL
-export LD_PRELOAD="libmkl_gf_lp64.so:libmkl_sequential.so:libmkl_core.so"
-#+end_src
-
-The dimer column is one outer iteration on the first frame, eight
-force calls. =--max-outer-iterations 1= is that cap. An omitted flag
-leaves the configured cap, which starts at 300. Time that process
-after the same warm-up and repeats. The wall time of the process is
-the dimer cell.
-
-#+begin_src bash :eval no :why needs-the-first-lj38-frame
-export FLEXIBLAS=OPENBLAS
-unset LD_PRELOAD
-gprd --pos minimization/lj38/first.con --potential lj \
-    --max-outer-iterations 1 \
-    --gp-model-profile gprd_zbl \
-    --gp-hssvd false \
-    --hyperparameter-mode rgmin:lbfgs \
-    --linalg-threads 1 \
-    --config lj38-refit.toml \
-    --profile-dimer-times
 #+end_src
 
 * Related
