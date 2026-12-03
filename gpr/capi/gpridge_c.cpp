@@ -74,7 +74,10 @@ static thread_local bool g_error_string_destroyed = false;
 
 struct ThreadErrorString {
     std::string message;
-    ~ThreadErrorString() { g_error_string_destroyed = true; }
+    ~ThreadErrorString()
+    {
+        g_error_string_destroyed = true;
+    }
 };
 
 static thread_local ThreadErrorString g_last_error;
