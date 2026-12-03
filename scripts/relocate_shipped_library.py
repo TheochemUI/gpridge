@@ -4,12 +4,15 @@
 
 The rgpot subproject records DT_RUNPATH with $ORIGIN meaning the
 directory of librgpot.so.<version> in CppCore. gpridge copies that file
-to the build root under the SONAME and installs the copy. $ORIGIN in
-those two places is not CppCore, so the relative prefix no longer names
-the directory that holds libcapnp-rpc. Resolve each $ORIGIN entry
-against the source file, drop entries that land inside the build tree,
-and keep the absolute directory. $ORIGIN stays first so a sibling
-installed beside the copy is still found.
+to the build root under the SONAME. $ORIGIN there is not CppCore, so the
+relative prefix no longer names the directory that holds libcapnp-rpc.
+The build-tree copy resolves that entry to an absolute directory.
+
+The installed file must not record that directory. A wheel or a conda
+package would otherwise carry the build host's pixi path. custom_target
+has no install_rpath, and Meson leaves a custom target's run path alone
+at install time, so --install writes the prefix copy itself and keeps
+only $ORIGIN-relative entries that stay inside the prefix.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 def _resolved(entry: str, source_dir: str) -> str:
@@ -29,6 +33,16 @@ def _resolved(entry: str, source_dir: str) -> str:
         if entry.startswith(prefix):
             return os.path.normpath(os.path.join(source_dir, entry[len(prefix) :]))
     return entry
+
+
+def _origin_suffix(entry: str) -> str | None:
+    for token in ("$ORIGIN", "${ORIGIN}"):
+        if entry == token:
+            return ""
+        prefix = token + "/"
+        if entry.startswith(prefix):
+            return entry[len(prefix) :]
+    return None
 
 
 def run_path(current: str, source: str, build_root: str) -> str:
@@ -50,29 +64,187 @@ def run_path(current: str, source: str, build_root: str) -> str:
     return ":".join(kept)
 
 
-def main() -> int:
-    if len(sys.argv) != 3:
-        print(
-            "usage: relocate_shipped_library.py SOURCE DEST",
-            file=sys.stderr,
-        )
-        return 2
-    source, dest = sys.argv[1], sys.argv[2]
+def install_run_path(current: str) -> str:
+    """$ORIGIN, then relative entries that do not leave its directory.
+
+    Absolute directories are the build host and are dropped. An entry
+    whose path climbs out of the installed file's directory can leave
+    the prefix, so it is dropped too.
+    """
+    kept = ["$ORIGIN"]
+    for entry in current.split(":"):
+        if not entry:
+            continue
+        suffix = _origin_suffix(entry)
+        if suffix is None or suffix == "":
+            continue
+        norm = os.path.normpath(suffix)
+        if norm == ".." or norm.startswith(".." + os.sep):
+            continue
+        if entry not in kept:
+            kept.append(entry)
+    return ":".join(kept)
+
+
+def _patchelf() -> str:
     patchelf = shutil.which("patchelf")
     if patchelf is None:
         print("relocate_shipped_library: patchelf is required", file=sys.stderr)
-        return 1
-    os.makedirs(os.path.dirname(os.path.abspath(dest)) or ".", exist_ok=True)
-    shutil.copy2(source, dest)
-    os.chmod(dest, os.stat(dest).st_mode | stat.S_IWUSR)
-    current = subprocess.run(
-        [patchelf, "--print-rpath", source],
+        sys.exit(1)
+    return patchelf
+
+
+def _print_rpath(patchelf: str, path: str) -> str:
+    return subprocess.run(
+        [patchelf, "--print-rpath", path],
         check=True,
         capture_output=True,
         text=True,
     ).stdout.strip()
-    updated = run_path(current, source, os.environ.get("MESON_BUILD_ROOT", ""))
+
+
+def _place(patchelf: str, source: str, dest: str, updated: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(dest)) or ".", exist_ok=True)
+    shutil.copy2(source, dest)
+    os.chmod(dest, os.stat(dest).st_mode | stat.S_IWUSR)
     subprocess.run([patchelf, "--set-rpath", updated, dest], check=True)
+
+
+def _install_dest(dest: str) -> str:
+    if os.path.isabs(dest):
+        destdir = os.environ.get("DESTDIR", "")
+        if destdir:
+            return os.path.join(destdir, dest.lstrip(os.sep))
+        return dest
+    prefix = os.environ.get("MESON_INSTALL_DESTDIR_PREFIX", "")
+    if not prefix:
+        print(
+            "relocate_shipped_library: --install needs MESON_INSTALL_DESTDIR_PREFIX",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return os.path.join(prefix, dest)
+
+
+def _dyn(path: str, tag: str) -> str:
+    proc = subprocess.run(
+        ["readelf", "-d", path],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    needle = f"({tag})"
+    for line in proc.stdout.splitlines():
+        if needle not in line:
+            continue
+        start = line.find("[")
+        end = line.rfind("]")
+        if start >= 0 and end > start:
+            return line[start + 1 : end]
+    return ""
+
+
+def check_soversion(source: str) -> int:
+    """Retarget a copy whose SONAME is librgpot.so.11.
+
+    The pending rgpot bump sets kCxxSoversion to 11. The filename is an
+    argument, not a constant in this script. The installed run path is
+    $ORIGIN and contains no absolute directory.
+    """
+    if shutil.which("readelf") is None:
+        print("relocate_shipped_library: readelf is required", file=sys.stderr)
+        return 1
+    patchelf = _patchelf()
+    tmp = tempfile.mkdtemp(prefix="rgpot-so11-")
+    try:
+        stamped = os.path.join(tmp, "in.so")
+        shutil.copy2(source, stamped)
+        os.chmod(stamped, os.stat(stamped).st_mode | stat.S_IWUSR)
+        subprocess.run(
+            [patchelf, "--set-soname", "librgpot.so.11", stamped],
+            check=True,
+        )
+        build_root = os.path.join(tmp, "build")
+        build_dest = os.path.join(build_root, "librgpot.so.11")
+        current = _print_rpath(patchelf, source)
+        _place(
+            patchelf,
+            stamped,
+            build_dest,
+            run_path(current, source, build_root),
+        )
+        install_dest = os.path.join(tmp, "prefix", "lib", "librgpot.so.11")
+        _place(
+            patchelf,
+            build_dest,
+            install_dest,
+            install_run_path(_print_rpath(patchelf, build_dest)),
+        )
+        errors: list[str] = []
+        if os.path.basename(build_dest) != "librgpot.so.11":
+            errors.append("build filename")
+        if os.path.basename(install_dest) != "librgpot.so.11":
+            errors.append("install filename")
+        for label, path in (("build", build_dest), ("install", install_dest)):
+            soname = _dyn(path, "SONAME")
+            if soname != "librgpot.so.11":
+                errors.append(f"{label} SONAME {soname}")
+        build_rp = _dyn(build_dest, "RUNPATH") or _dyn(build_dest, "RPATH")
+        install_rp = _dyn(install_dest, "RUNPATH") or _dyn(install_dest, "RPATH")
+        if install_rp != "$ORIGIN":
+            errors.append(f"install run path {install_rp}")
+        if any(part.startswith("/") for part in install_rp.split(":")):
+            errors.append("absolute install entry")
+        if not build_rp.startswith("$ORIGIN"):
+            errors.append(f"build run path {build_rp}")
+        if not any(part.startswith("/") for part in build_rp.split(":")):
+            errors.append(f"build copy has no host directory: {build_rp}")
+        if errors:
+            print(
+                "relocate_shipped_library: soversion 11 check failed: "
+                + "; ".join(errors),
+                file=sys.stderr,
+            )
+            return 1
+        print(f"soversion 11 build RUNPATH {build_rp}")
+        print(f"soversion 11 install RUNPATH {install_rp}")
+        return 0
+    finally:
+        shutil.rmtree(tmp)
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] == "--check-soversion":
+        if len(args) != 2:
+            print(
+                "usage: relocate_shipped_library.py --check-soversion SOURCE",
+                file=sys.stderr,
+            )
+            return 2
+        return check_soversion(args[1])
+    install = False
+    if args and args[0] == "--install":
+        install = True
+        args = args[1:]
+    if len(args) != 2:
+        print(
+            "usage: relocate_shipped_library.py [--install] SOURCE DEST",
+            file=sys.stderr,
+        )
+        return 2
+    if install and os.environ.get("MESON_INSTALL_DRY_RUN"):
+        return 0
+    source, dest = args
+    if install:
+        dest = _install_dest(dest)
+    patchelf = _patchelf()
+    current = _print_rpath(patchelf, source)
+    if install:
+        updated = install_run_path(current)
+    else:
+        updated = run_path(current, source, os.environ.get("MESON_BUILD_ROOT", ""))
+    _place(patchelf, source, dest, updated)
     return 0
 
 

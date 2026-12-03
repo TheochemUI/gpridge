@@ -1979,27 +1979,51 @@ if get_option('do_install')
             endif
         endforeach
         # The output is what the loader opens. The build root is on the
-        # run path ahead of CppCore, and install ships this file. A plain
-        # copy keeps CppCore's $ORIGIN, which does not name the Cap'n Proto
-        # prefix from the build root or from the installed libdir. The
-        # script rewrites that entry against the source file. The output
-        # name is rgpot's kCxxSoversion. This pin is 9. The pending rgpot
-        # bump moves it to 11, so the name is not a literal.
+        # run path ahead of CppCore. A plain copy keeps CppCore's $ORIGIN,
+        # which does not name the Cap'n Proto prefix from the build root.
+        # The script resolves that entry for the build-tree copy only.
+        # custom_target has no install_rpath, and installing this output
+        # would ship the build host's absolute directory. The install
+        # script writes the prefix copy with an $ORIGIN-relative run path.
+        # The output name is rgpot's kCxxSoversion. This pin is 9. The
+        # pending rgpot bump moves it to 11, so the name is not a literal.
         _relocate_shipped = find_program(
             'scripts/relocate_shipped_library.py',
         )
+        _rgpot_soname_copy = disabler()
         foreach _shipped : _rgpot_shipped
             if rgpot_soname != ''
-                cinstall_targets += custom_target(
+                _copied = custom_target(
                     _shipped[1].underscorify(),
                     input: _shipped[0],
                     output: _shipped[1],
                     command: [_relocate_shipped, '@INPUT@', '@OUTPUT@'],
-                    install: true,
-                    install_dir: get_option('libdir'),
+                    env: environment(
+                        {'MESON_BUILD_ROOT': meson.project_build_root()},
+                    ),
+                    build_by_default: true,
+                    install: false,
                 )
+                cinstall_targets += _copied
+                meson.add_install_script(
+                    _relocate_shipped,
+                    '--install',
+                    _copied.full_path(),
+                    get_option('libdir') / _shipped[1],
+                )
+                if _shipped[1] == rgpot_soname
+                    _rgpot_soname_copy = _copied
+                endif
             endif
         endforeach
+        if get_option('with_tests') and not is_disabler(_rgpot_soname_copy)
+            test(
+                'relocate_shipped_soversion',
+                _relocate_shipped,
+                args: ['--check-soversion', _rgpot_soname_copy.full_path()],
+                depends: _rgpot_soname_copy,
+            )
+        endif
     endif
 endif
 # The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a

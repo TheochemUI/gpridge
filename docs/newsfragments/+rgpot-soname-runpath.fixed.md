@@ -1,1 +1,1 @@
-The SONAME copy of librgpot resolves its run path from the copy, not from CppCore. libcapnp-rpc loads with `LD_LIBRARY_PATH` unset, in the build tree and from an installed prefix. The filename remains rgpot's soversion.
+The SONAME copy of librgpot resolves its run path from the copy, not from CppCore. The build-tree copy records the directory that held libcapnp-rpc. The installed file keeps only an `$ORIGIN`-relative run path, so a prefix does not record the build host. The filename remains rgpot's soversion.
