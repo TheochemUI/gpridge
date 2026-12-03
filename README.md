@@ -32,7 +32,7 @@ pixi run -e python meson compile -C builddir gprn gprd
 
 ## Python bindings
 
-[PyPI wheels](https://pypi.org/project/gpridge/) cover CPython 3.11–3.13 on Linux (x86-64 and AArch64) and macOS (Intel and Apple silicon).
+The [PyPI release files](https://pypi.org/project/gpridge/#files) list the available wheels by Python version and platform.
 
 ```bash :eval no :why the release wheel workflow installs and tests the distribution
 python -m pip install gpridge

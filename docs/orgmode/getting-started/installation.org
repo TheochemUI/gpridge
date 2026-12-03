@@ -12,7 +12,7 @@ Use the table to pick an installation route and check what it provides.
 | Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
 | pip from a Git checkout                    | Python module =gpridge=, no drivers                                  | Linux                                                             | Configured in =pyproject.toml= and built by the Python bindings job                                           |
 | pip from the release source distribution   | Python module =gpridge=, no drivers                                  | Linux and macOS                                                   | The Linux source install and all wheel builds use this archive                                                |
-| Prebuilt wheel                               | Python module =gpridge=, no drivers                                  | CPython 3.11 to 3.13 on Linux x86-64 and aarch64 (manylinux_2_28), macOS arm64 and x86-64 | Built by the wheel workflow for stable releases; see [[https://pypi.org/project/gpridge/][PyPI]] for available versions                                 |
+| Prebuilt wheel                               | Python module =gpridge=, no drivers                                  | See the [[https://pypi.org/project/gpridge/#files][files for the selected PyPI release]]. | Wheels are published by platform for supported CPython versions. |
 | Conda recipe                               | =libgpridge=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
 | [[file:../howto/eessi_overlay.org][EESSI overlay]]                              | the library and drivers against the EESSI software stack               | Linux x86-64 with =/cvmfs/software.eessi.io= (the overlay manifest declares =linux-64=) | In the tree; no CI job                                                                       |
@@ -167,7 +167,8 @@ Build isolation downloads =meson-python=, =meson= and =nanobind= from the packag
 A pip build from a checkout uses the default =simd_baseline=, which is =x86-64-v3= on x86-64.
 The wheel jobs pass =-Dsimd_baseline== (empty) through =[tool.cibuildwheel.config-settings]= to keep the compiler default.
 
-On macOS, install a prebuilt wheel or build from the release source distribution.
+On macOS, use a wheel if the selected release has one for your Python and architecture.
+Otherwise, build from the release source distribution.
 The source distribution contains the portability changes for the packaged rgpot dependency.
 
 CI builds the source distribution with =python scripts/vendor_sdist_deps.py= followed by =python -m build --sdist=.
@@ -179,7 +180,8 @@ The =install_sdist= job of =.github/workflows/wheels.yml= installs an sdist and 
 
 ** Prebuilt wheels
 
-=.github/workflows/wheels.yml= builds wheels with cibuildwheel for CPython 3.11, 3.12 and 3.13 on manylinux_2_28 (x86-64 and aarch64) and macOS (arm64 and x86-64).
+The wheel workflow in =.github/workflows/wheels.yml= targets CPython 3.11, 3.12 and 3.13 on manylinux_2_28 (x86-64 and aarch64) and macOS (arm64 and x86-64).
+Published files are listed on the [[https://pypi.org/project/gpridge/#files][PyPI release page]].
 Windows wheels are not built.
 The =publish= job uploads to PyPI only when the repository is public and the ref is a stable =v*= tag (no hyphen).
 The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
