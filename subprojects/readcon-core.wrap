@@ -5,7 +5,10 @@ directory = readcon-core-524d878f93539f19e442490c934b53e2d96758db
 # object that absorbs the archive can be dlopened.
 # frame-energy.patch keeps each frame's metadata in a packed write.
 # 524d878 reuses the first frame's energy when the atom skeleton matches.
-diff_files = readcon-core/frame-energy.patch, readcon-core/local-dynamic-staticlib.patch
+# macos-set-len.patch extends a ranked scratch with set_len on every host
+# that is not Linux. libSystem does not export posix_fallocate, so the
+# pin's extern declaration does not link.
+diff_files = readcon-core/frame-energy.patch, readcon-core/local-dynamic-staticlib.patch, readcon-core/macos-set-len.patch
 source_url = https://github.com/lode-org/readcon-core/archive/524d878f93539f19e442490c934b53e2d96758db.tar.gz
 source_filename = readcon-core-524d878f93539f19e442490c934b53e2d96758db.tar.gz
 source_hash = feaeb33df49e58bea962f3639d0c3593adcec3156bd2a0b140d6327b849f8d3d

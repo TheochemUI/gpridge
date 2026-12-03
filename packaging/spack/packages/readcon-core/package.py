@@ -43,6 +43,7 @@ class ReadconCore(MesonPackage):
 
     patch("frame-energy.patch")
     patch("local-dynamic-staticlib.patch")
+    patch("macos-set-len.patch")
 
     depends_on("c", type="build")
     depends_on("cxx", type="build")
