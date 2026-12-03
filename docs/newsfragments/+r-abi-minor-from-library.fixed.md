@@ -1,0 +1,1 @@
+The R package test takes the expected C ABI minor from the loaded library (`abi_version()`, the minor the header compiled into `libgpridge`) and checks that `gpr_constants()` matches it, instead of a hardcoded minor.
