@@ -9581,7 +9581,8 @@ gpr::Observation pairLocalObservation(const gpr::AtomsConfiguration& cfg,
                                       Eigen::Index n_conf,
                                       Eigen::Index drawn = 4)
 {
-    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, drawn, 29);
+    const PairLocalTrainingSet set =
+        makePairLocalTrainingSet(cfg, std::max(drawn, n_conf), 29);
     gpr::Observation observation;
     observation.R.resize(n_conf, 9);
     observation.E.resize(1, n_conf);
