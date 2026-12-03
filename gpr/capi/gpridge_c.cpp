@@ -68,7 +68,16 @@
 // Thread-local error string
 // ---------------------------------------------------------------------------
 
-static thread_local std::string g_last_error;
+// Static handle owners can call the C API during process shutdown, when the
+// current thread's error string has already been destroyed.
+static thread_local bool g_error_string_destroyed = false;
+
+struct ThreadErrorString {
+    std::string message;
+    ~ThreadErrorString() { g_error_string_destroyed = true; }
+};
+
+static thread_local ThreadErrorString g_last_error;
 static thread_local int g_last_status = 0;
 
 // The version entry point reads this volatile pointer, so the generated
@@ -125,15 +134,16 @@ using gpr::capi::detail::MinimizeRequestScope;
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
 {
+    if (g_error_string_destroyed) return;
     try {
-        g_last_error = msg ? msg : "";
+        g_last_error.message = msg ? msg : "";
     } catch (...) {
-        g_last_error.clear();
+        g_last_error.message.clear();
     }
 }
 static void clear_error() noexcept
 {
-    g_last_error.clear();
+    if (!g_error_string_destroyed) g_last_error.message.clear();
     g_last_status = 0;
 }
 
@@ -759,7 +769,7 @@ int gpr_abi_check(int header_major, int header_minor)
 
 const char* gpr_last_error(void)
 {
-    return g_last_error.c_str();
+    return g_error_string_destroyed ? "" : g_last_error.message.c_str();
 }
 
 const char* gpr_last_error_message(void)
@@ -769,10 +779,11 @@ const char* gpr_last_error_message(void)
 
 size_t gpr_last_error_copy(char* buf, size_t capacity)
 {
-    const std::size_t length = g_last_error.size();
+    const char* message = gpr_last_error();
+    const std::size_t length = std::strlen(message);
     if (buf && capacity > 0) {
         const std::size_t n = std::min(length, capacity - 1);
-        std::memcpy(buf, g_last_error.data(), n);
+        std::memcpy(buf, message, n);
         buf[n] = '\0';
     }
     return length;
