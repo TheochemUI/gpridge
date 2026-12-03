@@ -1721,35 +1721,76 @@ if anneal_opt.enabled() and rgmin_found
         endif
         if get_option('with_tests')
             anneal_test_cargo = find_program('cargo', required: true)
-            anneal_test_args = [
-                'test',
-                '--manifest-path',
-                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
-            ]
+            anneal_test_manifest = (
+                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml'
+            )
+            # One target directory for the harness build and the run. The
+            # test profile keeps debug assertions and overflow checks, so it
+            # is a separate graph from the release archive above.
+            anneal_test_target_dir = meson.current_build_dir() / 'anneal-cargo-target'
             anneal_test_env = [
                 'CARGO_PROFILE_TEST_OPT_LEVEL=3',
                 'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
                 'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
             ]
-            # Cargo tracks changes to the Rust inputs. Compile the suite as a
-            # test dependency so the timeout measures execution.
+            anneal_cargo_tests_py = files('scripts/anneal_cargo_tests.py')
+            # Harnesses are built with the library. The timed test runs the
+            # short binaries. Packaging, compile-fail probes, the replica
+            # ladder, and the longer Lennard-Jones searches are
+            # anneal_slow_tests.
             anneal_test_build = custom_target(
                 'anneal-cargo-test-build',
-                output: 'anneal-cargo-test-build.log',
-                command: [anneal_test_cargo, anneal_test_args, '--no-run'],
+                output: 'anneal-cargo-tests.json',
+                command: [
+                    find_program('python3'),
+                    anneal_cargo_tests_py,
+                    'build',
+                    '--cargo',
+                    anneal_test_cargo.full_path(),
+                    '--manifest',
+                    anneal_test_manifest,
+                    '--target-dir',
+                    anneal_test_target_dir,
+                    '--list',
+                    '@OUTPUT@',
+                ],
                 env: anneal_test_env,
-                capture: true,
-                build_always_stale: true,
+                build_by_default: true,
+                console: true,
             )
+            anneal_test_run = [
+                anneal_cargo_tests_py,
+                'run',
+                '--cargo',
+                anneal_test_cargo.full_path(),
+                '--manifest',
+                anneal_test_manifest,
+                '--target-dir',
+                anneal_test_target_dir,
+                '--list',
+                anneal_test_build,
+            ]
             test(
                 'anneal-cargo-tests',
-                anneal_test_cargo,
-                args: anneal_test_args,
+                find_program('python3'),
+                args: anneal_test_run + ['--select', 'fast'],
                 env: anneal_test_env,
                 depends: [anneal_test_build],
                 is_parallel: false,
-                timeout: 900,
+                timeout: 60,
             )
+            if get_option('anneal_slow_tests')
+                test(
+                    'anneal-cargo-slow',
+                    find_program('python3'),
+                    args: anneal_test_run + ['--select', 'slow'],
+                    env: anneal_test_env,
+                    depends: [anneal_test_build],
+                    is_parallel: false,
+                    suite: 'anneal-slow',
+                    timeout: 1200,
+                )
+            endif
         endif
     endif
 elif anneal_opt.enabled()

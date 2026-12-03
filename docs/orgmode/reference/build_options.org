@@ -67,6 +67,7 @@ selected at run time with =--training-product-library=.
 |----------------+---------+------------+---------------------------------------------------------------------------------------------------------------------|
 | =use_rgmin=    | feature | =enabled=  | Required. GP parameter fitting, dimer steps and the L-BFGS two-loop go through =rgmin=. =-Duse_rgmin=disabled= is a configure error. The option remains so =-Duse_rgmin=enabled= keeps working. =use_anneal=auto= follows it. |
 | =use_anneal=   | feature | =auto=     | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=, which is required. auto follows =rgmin=. The stage still runs only when requested. |
+| =anneal_slow_tests= | boolean | =false= | Also run the anneal packaging contract, the compile-fail probes, the replica ladder, and the Lennard-Jones searches that do not fit the 60 second =anneal-cargo-tests= budget. |
 | =use_ceres=    | boolean | =false=    | Enable Ceres for hyperparameter optimisation. A system Ceres is tried first, then the subproject.                    |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic= | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |

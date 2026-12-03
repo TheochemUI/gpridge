@@ -887,6 +887,7 @@ PROJECT_OPTIONS = (
     "use_readcon",
     "use_readcon_db",
     "use_anneal",
+    "anneal_slow_tests",
     "use_rgmin",
     "with_ira",
     "ira_libdir",

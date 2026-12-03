@@ -1,0 +1,1 @@
+The anneal cargo harnesses are built with the library. `anneal-cargo-tests` runs the short harnesses with a 60 second limit. The packaging contract, the compile-fail probes, the replica ladder, and the longer Lennard-Jones searches run when `-Danneal_slow_tests=true`.
