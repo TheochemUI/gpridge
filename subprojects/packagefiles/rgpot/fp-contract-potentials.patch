@@ -1,0 +1,17 @@
+diff --git a/CppCore/meson.build b/CppCore/meson.build
+--- a/CppCore/meson.build
++++ b/CppCore/meson.build
+@@ -235,6 +235,13 @@ endif
+ _fp_contract_off = cppc.get_supported_arguments(
+     ['-ffp-contract=off', '/fp:precise'],
+ )
++# The core objects add this flag on their own compile line. Potentials and
++# frontends built later take _args as their whole compile line and do not.
++# GCC's default is -ffp-contract=fast, so on an FMA baseline (x86-64-v3)
++# those translation units fuse multiply-adds. The fused Muller-Brown force
++# differs in the last bits, and the outer-iteration band then stays on its
++# initial barrier instead of taking the unfused step.
++_args += _fp_contract_off
+ _c99_args = cc.get_supported_arguments(['-std=gnu99'])
+ # Lets GCC if-convert the exp clamps and use sqrtpd: neither flag changes a
+ # computed value (no errno from sqrt, no FP traps assumed), and the vector
