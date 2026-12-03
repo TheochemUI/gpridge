@@ -143,6 +143,7 @@ jobs:
           test -n "${pc}"
           libdir=$(PKG_CONFIG_PATH="$(dirname "${pc}")" pkg-config --define-prefix --variable=libdir gpridge)
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
+          export GPRIDGE_LIBDIR="${libdir}"
           export LD_LIBRARY_PATH="${libdir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
           for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
             case ${dir} in
