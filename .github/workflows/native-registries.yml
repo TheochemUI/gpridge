@@ -166,11 +166,13 @@ jobs:
           sudo apt-get install -y r-base r-base-dev r-cran-testthat \
             gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
           # The PDF manual loads xkeyval from texlive-latex-recommended
-          # (Inconsolata requires it) and Inconsolata (zi4) from
-          # texlive-fonts-extra. devscripts provides checkbashisms, which
-          # R CMD check --as-cran runs.
+          # (Inconsolata requires it), Inconsolata (zi4) from
+          # texlive-fonts-extra, and the Times and Helvetica metrics
+          # (ptmr8t, phvr8t) from texlive-fonts-recommended.
+          # devscripts provides checkbashisms, which R CMD check --as-cran runs.
           sudo apt-get install -y --no-install-recommends \
-            texlive-latex-recommended texlive-fonts-extra devscripts
+            texlive-latex-recommended texlive-fonts-recommended \
+            texlive-fonts-extra devscripts
 
       - uses: actions/download-artifact@v4
         with:
