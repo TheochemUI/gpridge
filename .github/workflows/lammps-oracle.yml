@@ -56,7 +56,7 @@ jobs:
           export LAMMPC_LIBRARY="$RUNNER_TEMP/lammpc/build/liblammpc.so"
           export LAMMPS_BIN="$RUNNER_TEMP/lammps/prefix/bin/lmp"
           export LAMMPS_POTENTIALS="$RUNNER_TEMP/lammps/potentials"
-          export LD_LIBRARY_PATH="$RUNNER_TEMP/lammps/prefix/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/lammps/prefix/lib:$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           meson setup builddir -Dwith_tests=true \
                                -Duse_readcon=true \
                                -Duse_capnp=true \
