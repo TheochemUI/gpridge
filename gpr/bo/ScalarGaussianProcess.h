@@ -342,6 +342,69 @@ public:
     }
 
     /**
+     * @brief Latent variance gain at query from separately reducing each row's
+     * observation noise by the corresponding entry of reductions.
+     *
+     * Entry i is the decrease in posterior variance for a change to row i
+     * alone. The kernel, mean basis and conditioning nugget stay fixed.
+     * The vector of gains uses the fitted covariance factor and requires
+     * one triangular solve with multiple right-hand sides.
+     */
+    [[nodiscard]] Eigen::VectorXd varianceReductionFromNoise(
+        const Eigen::VectorXd& query, const Eigen::VectorXd& reductions) const
+    {
+        if (!fitted_) {
+            throw std::logic_error("scalar GP is not fitted");
+        }
+        const Eigen::Index n = x_.rows();
+        if (query.size() != x_.cols() || reductions.size() != n) {
+            throw std::invalid_argument("noise reduction dimensions differ");
+        }
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double noise = observation_noise_variances_.size() == 0
+                                     ? noise_variance_
+                                     : observation_noise_variances_[i];
+            if (!(reductions[i] >= 0.0 && reductions[i] <= noise)) {
+                throw std::invalid_argument(
+                    "noise reduction must be between zero and the observation noise");
+            }
+        }
+
+        Eigen::VectorXd cross(n);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            cross[i] = covariance(x_.row(i), query);
+        }
+        Eigen::VectorXd weights = gpr::linalg::back_solve(
+            factor_, gpr::linalg::forward_solve(factor_, cross));
+        Eigen::VectorXd precision =
+            gpr::linalg::forward_solve_mat_colwise_squared_norm(
+                factor_, EigenMatrix::Identity(n, n));
+        if (mean_basis_) {
+            const Eigen::VectorXd query_basis = mean_basis_(query);
+            if (query_basis.size() != mean_coefficients_.size()) {
+                throw std::invalid_argument("mean basis length differs");
+            }
+            const EigenMatrix projected = precision_basis_ * mean_covariance_;
+            weights += projected * (query_basis - precision_basis_.transpose() * cross);
+            precision -= (projected.array() * precision_basis_.array())
+                             .rowwise().sum().matrix();
+        }
+
+        // The affine correction projects out the fitted mean directions
+        // from the precision. The diagonal update then uses Sherman–Morrison.
+        Eigen::VectorXd gains(n);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double denominator =
+                1.0 - reductions[i] * std::max(0.0, precision[i]);
+            if (!(denominator > 0.0)) {
+                throw std::domain_error("noise reduction yields a singular covariance");
+            }
+            gains[i] = reductions[i] * weights[i] * weights[i] / denominator;
+        }
+        return gains;
+    }
+
+    /**
      * @brief Predict a new noisy observation at each query row.
      *
      * The mean is the latent mean. The variance is the latent variance

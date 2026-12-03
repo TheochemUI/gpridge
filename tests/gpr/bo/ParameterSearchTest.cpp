@@ -236,6 +236,53 @@ TEST(ScalarGaussianProcess, AddsNoNuggetWhenConditioningDoesNotRequireIt)
     EXPECT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
 }
 
+TEST(ScalarGaussianProcess, ScoresReducedObservationNoiseWithOneFactor)
+{
+    Eigen::MatrixXd inputs(4, 1);
+    inputs << 0.1, 0.2, 0.4, 0.8;
+    Eigen::VectorXd outputs(4);
+    outputs << 1.0, -1.0, 0.5, 0.4;
+    Eigen::VectorXd noise(4);
+    noise << 0.01, 0.5, 0.02, 0.0;
+    const Eigen::VectorXd reductions = noise / 4.0;
+    const Eigen::VectorXd query = Eigen::VectorXd::Zero(1);
+    const auto kernel = gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.4)),
+        gpr::bo::SquaredExponential(1.3));
+    for (const bool affine : {false, true}) {
+        gpr::bo::ScalarGaussianProcess process(kernel);
+        if (affine) {
+            process.setMeanBasis([](const auto& point) {
+                Eigen::Vector2d basis;
+                basis << 1.0, point[0];
+                return basis;
+            });
+        }
+        ASSERT_TRUE(process.fit(inputs, outputs, noise));
+        ASSERT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
+        double mean, deviation;
+        process.predict(query, mean, deviation);
+        const auto gains = process.varianceReductionFromNoise(query, reductions);
+        ASSERT_EQ(gains.size(), noise.size());
+        EXPECT_DOUBLE_EQ(gains[3], 0.0);
+        for (Eigen::Index i = 0; i < gains.size(); ++i) {
+            auto modified = process;
+            Eigen::VectorXd adjusted = noise;
+            adjusted[i] -= reductions[i];
+            ASSERT_TRUE(modified.fit(inputs, outputs, adjusted));
+            ASSERT_DOUBLE_EQ(modified.effectiveNugget(), 0.0);
+            double new_deviation;
+            modified.predict(query, mean, new_deviation);
+            EXPECT_NEAR(gains[i], deviation * deviation -
+                                     new_deviation * new_deviation, 2e-14);
+        }
+        Eigen::VectorXd invalid = noise;
+        invalid[0] *= 2.0;
+        EXPECT_THROW((void)process.varianceReductionFromNoise(query, invalid),
+                     std::invalid_argument);
+    }
+}
+
 TEST(ScalarGaussianProcess, AddsEachRowNoiseToItsDiagonalEntry)
 {
     Eigen::MatrixXd inputs(4, 1);
