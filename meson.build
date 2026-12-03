@@ -1978,13 +1978,23 @@ if get_option('do_install')
                 _rgpot_shipped += [[_lib, _candidate[1]]]
             endif
         endforeach
+        # The output is what the loader opens. The build root is on the
+        # run path ahead of CppCore, and install ships this file. A plain
+        # copy keeps CppCore's $ORIGIN, which does not name the Cap'n Proto
+        # prefix from the build root or from the installed libdir. The
+        # script rewrites that entry against the source file. The output
+        # name is rgpot's kCxxSoversion. This pin is 9. The pending rgpot
+        # bump moves it to 11, so the name is not a literal.
+        _relocate_shipped = find_program(
+            'scripts/relocate_shipped_library.py',
+        )
         foreach _shipped : _rgpot_shipped
             if rgpot_soname != ''
                 cinstall_targets += custom_target(
                     _shipped[1].underscorify(),
                     input: _shipped[0],
                     output: _shipped[1],
-                    command: ['cp', '@INPUT@', '@OUTPUT@'],
+                    command: [_relocate_shipped, '@INPUT@', '@OUTPUT@'],
                     install: true,
                     install_dir: get_option('libdir'),
                 )
