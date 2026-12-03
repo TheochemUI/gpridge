@@ -174,7 +174,7 @@ jobs:
       - name: R CMD build and R CMD check --as-cran
         run: |
           set -eux
-          pc=$(find cinstall-root -name gpridge.pc -print -quit)
+          pc=$(find "${GITHUB_WORKSPACE}/cinstall-root" -name gpridge.pc -print -quit)
           test -n "${pc}"
           export PKG_CONFIG_PATH="$(dirname "${pc}")"
           libdir=$(pkg-config --define-prefix --variable=libdir gpridge)
@@ -185,7 +185,10 @@ jobs:
             esac
           done
           R CMD build r/gpridge
-          R CMD check --as-cran gpridge_*.tar.gz
+          if ! R CMD check --as-cran gpridge_*.tar.gz; then
+            cat gpridge.Rcheck/00install.out
+            exit 1
+          fi
           # The test build compiles the GPRIDGE_TESTING unwind hooks, which
           # test-capi.R requires whenever GPRIDGE_TEST_CPPFLAGS asks for them.
           mkdir -p check-testing
