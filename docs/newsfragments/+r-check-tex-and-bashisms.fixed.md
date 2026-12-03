@@ -1,0 +1,1 @@
+The R registry job installs `texlive-latex-recommended`, `texlive-fonts-extra`, and `devscripts`, so `R CMD check --as-cran` can load `xkeyval` and Inconsolata when it builds the PDF manual and can run `checkbashisms`.
