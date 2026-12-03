@@ -5,7 +5,6 @@
 #pragma once
 
 #include <Eigen/Core>
-
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
@@ -17,7 +16,10 @@ struct BandLayout {
     std::vector<int> moving_index;
     Eigen::VectorXd full_template;
 
-    bool packed() const { return !moving_index.empty(); }
+    bool packed() const
+    {
+        return !moving_index.empty();
+    }
 
     Eigen::VectorXd pack(const Eigen::VectorXd& full) const
     {

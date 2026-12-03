@@ -4,10 +4,10 @@
 
 #include "SecantHessian.h"
 
-#include "../ml/RgminAbi.h"
-
 #include <cstdint>
 #include <vector>
+
+#include "../ml/RgminAbi.h"
 
 // BFGS has no local update. rgmin is required, and the export has to be
 // visible. A header that does not declare it stops the build here.
