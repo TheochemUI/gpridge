@@ -78,6 +78,23 @@ FakeBatchPointers lastFakeBatchPointers()
     return seen;
 }
 
+// Independent of EnginePotential. resolvedPath is dladdr of the force
+// export, and an empty dladdr result keeps the path passed to dlopen.
+std::string loaderRecordedPath(const std::string& library)
+{
+    void* handle = dlopen(library.c_str(), RTLD_NOW | RTLD_NOLOAD);
+    if (handle == nullptr) return {};
+    void* symbol = dlsym(handle, "rgpot_engine_force");
+    Dl_info info{};
+    std::string recorded;
+    if (symbol != nullptr && dladdr(symbol, &info) != 0 &&
+        info.dli_fname != nullptr && info.dli_fname[0] != '\0') {
+        recorded = info.dli_fname;
+    }
+    dlclose(handle);
+    return recorded;
+}
+
 }  // namespace
 
 TEST(EnginePotential, CudaDeviceRefusesAnEngineWithoutTorch)
@@ -115,6 +132,17 @@ TEST(EnginePotential, EvaluatesEnergyForcesAndVariance)
     EXPECT_DOUBLE_EQ(var, 0.25);
     EXPECT_EQ(engine->abiVersion(), 1);
     EXPECT_FALSE(engine->resolvedPath().empty());
+}
+
+TEST(EnginePotential, ResolvedPathMatchesTheLoaderRecord)
+{
+    ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
+    auto engine = openFake(1.0);
+    ASSERT_NE(engine, nullptr);
+    const std::string recorded = loaderRecordedPath(fakeLibrary());
+    EXPECT_FALSE(recorded.empty());
+    EXPECT_EQ(engine->resolvedPath(), recorded);
+    EXPECT_NE(recorded.find("fake_engine"), std::string::npos) << recorded;
 }
 
 TEST(EnginePotential, ReportsTheLibraryWhenCreateFails)
