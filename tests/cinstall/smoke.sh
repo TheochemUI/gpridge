@@ -208,8 +208,13 @@ includedir=$(pkgc --variable=includedir)
 reject_source_include() {
     for flag in $1; do
         case $flag in
-        -I*)
-            dir=${flag#-I}
+        -I* | -isystem*)
+            # -isystem keeps a third-party directory (Eigen) out of -Werror.
+            # The token is glued (-isystem/path), the same way -I/path is.
+            case $flag in
+            -isystem*) dir=${flag#-isystem} ;;
+            *) dir=${flag#-I} ;;
+            esac
             case $dir in
             "$build" | "$build"/*) continue ;;
             esac
@@ -448,7 +453,12 @@ for candidate in \
             continue
             ;;
         esac
-        eigen_cflags="-I$candidate"
+        # Eigen 3.4's AVX PacketMath.h leaves Packet8bf r unused. A
+        # compiler whose default arch is x86-64-v3 (Ubuntu 26.04) compiles
+        # that header, and -Werror on this consumer then fails the install
+        # smoke. The directory is not project source, so it is a system
+        # include: warnings in it are not errors in this translation unit.
+        eigen_cflags="-isystem$candidate"
         break
     fi
 done

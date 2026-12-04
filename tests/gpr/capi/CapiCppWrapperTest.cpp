@@ -165,6 +165,11 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
         }
         EXPECT_NEAR(dot, Hv[i], 1e-8);
     }
+    std::vector<double> v_long = v;
+    v_long.push_back(1.0e6);
+    EXPECT_THROW(model.predict_hessian_action(q0, v_long), capi::Error);
+    const std::vector<double> v_short = {0.1, -0.2, 0.3};
+    EXPECT_THROW(model.predict_hessian_action(q0, v_short), capi::Error);
 
     // Prediction factors.
     double pf_e = 0.0, pf_scale = 0.0, pf_mean = 0.0;

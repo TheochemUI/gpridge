@@ -13,4 +13,6 @@ revision = 4a5a73212d650c73733c6b6751bc6d3d84675120
 # no OpenMP edge on its consumers. fastnlist-local-runtime keeps the Rust
 # runtime inside the static pair-list object local, so it links beside rgmin.
 # The message-ownership patch keeps Cap’n Proto buffers owned by KJ.
-diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/fastnlist-cargo-color.patch, rgpot/engine-abi-header.patch, rgpot/capnp-message-ownership.patch
+# fp-contract-potentials passes -ffp-contract=off to potentials built from
+# _args. GCC contracts by default, and on x86-64-v3 that fuses Muller-Brown.
+diff_files = rgpot/fastnlist-local-runtime.patch, rgpot/fastnlist-cargo-color.patch, rgpot/engine-abi-header.patch, rgpot/capnp-message-ownership.patch, rgpot/fp-contract-potentials.patch

@@ -5,7 +5,6 @@
 #include "EnginePotential.h"
 
 #include <dlfcn.h>
-#include <link.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -348,10 +347,10 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->oracle_threads_ = oracle_threads;
     self->library_ = library;
     self->resolved_path_ = library;
-    struct link_map* map = nullptr;
-    if (dlinfo(handle, RTLD_DI_LINKMAP, &map) == 0 && map != nullptr &&
-        map->l_name != nullptr && map->l_name[0] != '\0') {
-        self->resolved_path_ = map->l_name;
+    Dl_info engine_info{};
+    if (dladdr(self->force_, &engine_info) != 0 &&
+        engine_info.dli_fname != nullptr && engine_info.dli_fname[0] != '\0') {
+        self->resolved_path_ = engine_info.dli_fname;
     }
     try {
         self->setThreadCount(oracle_threads);

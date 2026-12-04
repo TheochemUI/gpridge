@@ -482,5 +482,81 @@ TEST(GradientExactnessTest,
     }
 }
 
+// Two moving atoms share one pair type. One frozen atom of that pair
+// type sits off the moving pair, so the coordinates are not symmetric
+// and the two mixed partials do not cancel. dims1 is {1} and dims2 is
+// {2, 5}: one same atom pair and one distinct atom pair accumulate
+// into D12_pt. The summed finite difference stays away from zero, so
+// an all zero D12_pt cannot pass.
+TEST(GradientExactnessTest, DiffDimPairTypeMixedDerivativeDoesNotCancel)
+{
+    aux::Gradient gradient;
+    aux::Distance distance;
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.atoms_froz_active.resize(1);
+    conf.atoms_froz_active.type.setZero();
+    conf.atoms_froz_active.positions(0, 0) = 0.35;
+    conf.atoms_froz_active.positions(0, 1) = -1.25;
+    conf.atoms_froz_active.positions(0, 2) = 0.55;
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.n_pt = 1;
+
+    gpr::Coord x1(2, 6);
+    gpr::Coord x2(2, 6);
+    x1 << 0.2, -0.4, 0.3, 1.5, 0.2, -0.6, -0.3, 0.5, 0.1, 0.8, -0.4, 0.7;
+    x2 << 0.4, 0.15, -0.25, 1.3, -0.3, 0.4, 0.05, -0.35, 0.2, 1.7, 0.6, -0.15;
+
+    gpr::FieldMatrixd length_scale(1, 1);
+    length_scale(0, 0) = 0.7;
+
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D12 | OptionsForGradCalculation::D12_pt;
+    gpr::FieldMatrixIdx dims1(1, 1);
+    gpr::FieldMatrixIdx dims2(2, 1);
+    dims1(0, 0) = 1;
+    dims2(0, 0) = 2;
+    dims2(1, 0) = 5;
+
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> joint;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> joint_pt;
+    gradient.calculateDerivativesDiffDim(x1, x2, conf, length_scale, dims1,
+                                         dims2, calc_options, Directions::x,
+                                         joint, joint_pt);
+    ASSERT_EQ(joint_pt.D12.size(), 1u);
+
+    const double step = 1e-6;
+    gpr::FieldMatrixd finite_sum =
+        gpr::FieldMatrixd::Zero(x1.rows(), x2.rows());
+    for (Eigen::Index b = 0; b < dims2.size(); ++b) {
+        const Eigen::Index left_col = dims1(0, 0) - 1;
+        const Eigen::Index right_col = dims2(b, 0) - 1;
+        gpr::Coord x1_plus = x1;
+        gpr::Coord x1_minus = x1;
+        gpr::Coord x2_plus = x2;
+        gpr::Coord x2_minus = x2;
+        x1_plus.col(left_col).array() += step;
+        x1_minus.col(left_col).array() -= step;
+        x2_plus.col(right_col).array() += step;
+        x2_minus.col(right_col).array() -= step;
+        auto feature = [&](const gpr::Coord& left, const gpr::Coord& right) {
+            gpr::FieldMatrixd dist;
+            distance.dist_at(left, right, conf, length_scale, dist, false);
+            return dist;
+        };
+        finite_sum +=
+            (feature(x1_plus, x2_plus) - feature(x1_plus, x2_minus) -
+             feature(x1_minus, x2_plus) + feature(x1_minus, x2_minus)) /
+            (4.0 * step * step);
+    }
+
+    EXPECT_GT(std::fabs(finite_sum(0, 0)), 1e-4);
+    const double expected = -finite_sum(0, 0);
+    const double scale = std::max(1.0, std::fabs(expected));
+    EXPECT_NEAR(joint_pt.D12[0](0, 0), expected, 1e-5 * scale);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

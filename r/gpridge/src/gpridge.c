@@ -38,7 +38,9 @@ static void cb_fail(callback_context_t* cb, const char* message)
     cb->failed = 1;
 }
 
-static NORET void gpr_r_error_msg(int status, const char* custom_msg)
+/* C23 defines NORET as [[noreturn]]. GCC rejects that attribute after
+ * static, so the attribute stays in front of the storage class. */
+NORET static void gpr_r_error_msg(int status, const char* custom_msg)
 {
     char msg[8192];
     char name[128];
@@ -71,12 +73,12 @@ static NORET void gpr_r_error_msg(int status, const char* custom_msg)
     Rf_error("%s", msg);
 }
 
-static NORET void gpr_r_error(int status)
+NORET static void gpr_r_error(int status)
 {
     gpr_r_error_msg(status, NULL);
 }
 
-static NORET void cb_r_error(const callback_context_t* cb)
+NORET static void cb_r_error(const callback_context_t* cb)
 {
     gpr_r_error_msg(GPR_ERR_ORACLE,
                     cb->message[0] ? cb->message : "callback failed");
@@ -2533,7 +2535,7 @@ static SEXP derivative_report_to_r(const gpr_derivative_report_t* r)
 }
 
 /* GPR_ERR_OUT_OF_SUPPORT names the posterior std the threshold refused. */
-static NORET void derivative_error(int status,
+NORET static void derivative_error(int status,
                                    const gpr_derivative_report_t* report)
 {
     char msg[512];

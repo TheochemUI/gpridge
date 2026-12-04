@@ -307,16 +307,19 @@ test_that("a dimer search converges to the bond maximum", {
   expect_gt(result$n_force_calls, 0)
 })
 
-test_that("ABI 1.25 constants, HVP, support, RFF, uncertainty, certificate and minimize work", {
+test_that("ABI constants match the loaded library, and HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 25L)
+  av <- abi_version()
+  expect_identical(av$major, 1L)
+  expect_identical(consts$GPR_C_ABI_MAJOR, av$major)
+  expect_identical(consts$GPR_C_ABI_MINOR, av$minor)
+  # This block exercises the 1.25 surface. The loaded minor is newer when
+  # later additions land; the constant table has to follow the library.
+  expect_gte(av$minor, 25L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
-  av <- abi_version()
-  expect_identical(av$major, 1L)
-  expect_gte(av$minor, 12L)
   expect_gte(omp_max_threads(), 1L)
 
   n_obs <- 5L

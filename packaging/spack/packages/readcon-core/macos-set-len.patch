@@ -1,0 +1,57 @@
+diff --git a/src/writer.rs b/src/writer.rs
+--- a/src/writer.rs
++++ b/src/writer.rs
+@@ -3097,9 +3097,11 @@
+     if total == 0 {
+         return Ok(());
+     }
+-    // `fallocate` is Linux. macOS has `posix_fallocate`. Every other host,
+-    // including Windows, extends the named scratch with `set_len`. A
+-    // filesystem that rejects the preallocate call uses that same extend.
++    // `fallocate` is Linux. macOS libSystem does not export
++    // `posix_fallocate`, so declaring that symbol does not link. Every
++    // other host, including macOS and Windows, extends the named scratch
++    // with `set_len`. A filesystem that rejects the preallocate call uses
++    // that same extend.
+     #[cfg(target_os = "linux")]
+     {
+         use std::os::unix::io::AsRawFd;
+@@ -3117,24 +3119,7 @@
+             _ => Err(err),
+         }
+     }
+-    #[cfg(target_os = "macos")]
+-    {
+-        use std::os::unix::io::AsRawFd;
+-        // libc does not re-export `posix_fallocate` for Apple targets.
+-        unsafe extern "C" {
+-            fn posix_fallocate(fd: i32, offset: libc::off_t, len: libc::off_t) -> i32;
+-        }
+-        let rc = unsafe { posix_fallocate(file.as_raw_fd(), 0, total as libc::off_t) };
+-        if rc == 0 {
+-            return Ok(());
+-        }
+-        if rc == libc::EOPNOTSUPP || rc == libc::ENOSYS || rc == libc::EINVAL {
+-            file.set_len(total)
+-        } else {
+-            Err(io::Error::from_raw_os_error(rc))
+-        }
+-    }
+-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
++    #[cfg(not(target_os = "linux"))]
+     {
+         file.set_len(total)
+     }
+@@ -5722,9 +5707,9 @@
+ mod publish_on_every_host {
+     use super::publish_ranked_slices;
+ 
+-    /// macOS renames a scratch preallocated with `posix_fallocate`. Windows
+-    /// renames a scratch extended with `set_len`. Linux may use an unnamed
+-    /// file. The published bytes and the absence of a scratch are the same.
++    /// macOS and Windows rename a scratch extended with `set_len`. Linux
++    /// may preallocate with `fallocate` and may use an unnamed file. The
++    /// published bytes and the absence of a scratch are the same.
+     #[test]
+     fn ranked_slices_replace_the_destination_and_leave_no_scratch() {
+         let dir = tempfile::tempdir().unwrap();

@@ -1,0 +1,1 @@
+The R registry job installs `texlive-fonts-recommended` with the other manual packages, so `R CMD check --as-cran` can load the Times and Helvetica metrics (`ptmr8t`, `phvr8t`) when it builds the PDF manual.

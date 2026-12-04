@@ -1746,24 +1746,24 @@ gpr_htst_half_t half_to_c(const htst::Half &half) {
 // the thread's prefactor request is enabled.
 template <class Oracle>
 Oracle recording_oracle(const Oracle &oracle, htst::EvaluationRecord &record,
-                        bool enabled,
-                        const gpr::neb::BandLayout &layout = {}) {
+                        bool enabled, const gpr::neb::BandLayout &layout = {}) {
   if (!enabled)
     return oracle;
   return [oracle, &record, layout](const Eigen::VectorXd &x) {
     auto evaluated = oracle(x);
     if (layout.packed() && x.size() == layout.full_template.size())
-      record.add(layout.pack(x), evaluated.first, layout.pack(evaluated.second));
+      record.add(layout.pack(x), evaluated.first,
+                 layout.pack(evaluated.second));
     else
       record.add(x, evaluated.first, evaluated.second);
     return evaluated;
   };
 }
 
-gpr::neb::BandLayout prepare_band_layout(
-    gpr::neb::GPNEBConfig &config,
-    const std::optional<gpr::AtomsConfiguration> &atoms,
-    const Eigen::VectorXd &initial) {
+gpr::neb::BandLayout
+prepare_band_layout(gpr::neb::GPNEBConfig &config,
+                    const std::optional<gpr::AtomsConfiguration> &atoms,
+                    const Eigen::VectorXd &initial) {
   gpr::neb::BandLayout layout;
   if (!atoms || initial.size() != 3 * atoms->is_frozen.size())
     return layout;
@@ -1814,8 +1814,8 @@ gpr::neb::NEBOracle band_oracle(gpr::neb::NEBOracle full_oracle,
   };
 }
 
-gpr::io::TrainedGpState pack_band_seed(
-    gpr::io::TrainedGpState seed, const gpr::neb::BandLayout &layout) {
+gpr::io::TrainedGpState pack_band_seed(gpr::io::TrainedGpState seed,
+                                       const gpr::neb::BandLayout &layout) {
   if (!layout.packed() || seed.observations.R.rows() == 0 ||
       seed.observations.R.cols() != layout.full_template.size())
     return seed;
@@ -1853,8 +1853,8 @@ void unpack_band_result(gpr::neb::GPNEBResult &result,
   for (int image = 0; image < n_images; ++image)
     positions.row(image) =
         layout.unpack(result.path->image(image).positions).transpose();
-  auto full = std::make_unique<gpr::neb::NEBPath>(positions,
-                                                 config.spring_constant);
+  auto full =
+      std::make_unique<gpr::neb::NEBPath>(positions, config.spring_constant);
   full->setMovingAtoms(std::move(moving));
   full->setPeriodicCell(config.cell);
   full->setConvergenceForceNorm(config.convergence_force_norm);
@@ -5512,7 +5512,8 @@ NB_MODULE(_core, m) {
         };
         cpp_oracle = band_oracle(std::move(cpp_oracle), layout);
         bool seeded = false;
-        const auto seed = pack_band_seed(pythonGpSeed(gp, init_data, seeded), layout);
+        const auto seed =
+            pack_band_seed(pythonGpSeed(gp, init_data, seeded), layout);
         gpr::neb::ActiveLearningSession session;
         gpr::neb::ActiveLearningSession *session_ptr = nullptr;
         if (seeded) {
@@ -5524,7 +5525,8 @@ NB_MODULE(_core, m) {
         const htst::SearchRequest request = htst::takeSearchRequest();
         htst::lastSearchHalves() = {};
         if (search_atoms)
-          htst::validateSearchRequest(request, *search_atoms, band_initial.size());
+          htst::validateSearchRequest(request, *search_atoms,
+                                      band_initial.size());
         htst::EvaluationRecord record;
         const gpr::neb::NEBOracle search_oracle =
             recording_oracle(cpp_oracle, record, request.enabled, layout);
@@ -5538,8 +5540,9 @@ NB_MODULE(_core, m) {
           gpr::neb::GPNEBResult result =
               gpr::neb::gpNEB(search_oracle, band_initial, band_final, n_images,
                               config, session_ptr);
-          store_band_halves(record, band_initial, band_final, result, search_params,
-                            search_atoms, prefactor_gradient, request);
+          store_band_halves(record, band_initial, band_final, result,
+                            search_params, search_atoms, prefactor_gradient,
+                            request);
           result.harmonic_halves = htst::lastSearchHalves();
           unpack_band_result(result, layout, config);
           return result;
@@ -5734,7 +5737,8 @@ NB_MODULE(_core, m) {
         const htst::SearchRequest request = htst::takeSearchRequest();
         htst::lastSearchHalves() = {};
         if (search_atoms)
-          htst::validateSearchRequest(request, *search_atoms, band_initial.size());
+          htst::validateSearchRequest(request, *search_atoms,
+                                      band_initial.size());
         htst::EvaluationRecord record;
         const gpr::neb::NEBOracle search_oracle =
             recording_oracle(cpp_oracle, record, request.enabled, layout);
@@ -5747,7 +5751,8 @@ NB_MODULE(_core, m) {
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
         bool seeded = false;
-        const auto seed = pack_band_seed(pythonGpSeed(gp, init_data, seeded), layout);
+        const auto seed =
+            pack_band_seed(pythonGpSeed(gp, init_data, seeded), layout);
         if (seeded)
           gpr::io::seedSession(session, seed, seed.has_pair_kernel,
                                band_initial.size());
@@ -5756,9 +5761,9 @@ NB_MODULE(_core, m) {
           // Refined variant so the bindings share the CLI's certificate-driven
           // band refinement; with config.band_refinement_max == 0 (default)
           // it is exactly runOCINEB.
-          gpr::neb::OCINEBResult result =
-              gpr::neb::runOCINEBRefined(search_oracle, band_initial, band_final,
-                                         n_images, config, oci_config, session);
+          gpr::neb::OCINEBResult result = gpr::neb::runOCINEBRefined(
+              search_oracle, band_initial, band_final, n_images, config,
+              oci_config, session);
           result.neb_result.prior_observations = session.priorObservations();
           store_band_halves(record, band_initial, band_final, result.neb_result,
                             search_params, search_atoms, prefactor_gradient,

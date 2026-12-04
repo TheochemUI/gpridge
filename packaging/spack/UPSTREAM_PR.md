@@ -84,7 +84,7 @@ These projects are not in `spack-packages` yet. This commit adds companion recip
 - `ira@2.2.0` (`4bfee92d9cb3e5fced982549646cd2d2a04dac97`, `Apache-2.0 OR GPL-3.0-or-later`)
 - `linkcell@0.4.3` (recipe `f345776edab1259a6cd6401da4ed1ca5d75ccb03`; wrap `216df974b3da24b1adfbb75971521dfbb52aac82`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.4.0)
 - `minimage@0.2.0` (recipe `78246fa3e9bdd1c392560674125189de790eaa1a`; wrap `a65d6ff7963abb1332b3b06b79c461b1da64865b`)
-- `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`)
+- `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`, `macos-set-len.patch`)
 - `readcon-db@0.2.5` (`d7a6d17b1f223afb6437cd812df17257b488f6fc`)
 - `rgmin@0.9.1` (`713ec05d8ccc0ee23b5644c4f49c597e6f5b0040`)
 - `rgpot@3.7.0` (recipe `eb3576308e9d31df8ebfc573c206ebe3da69805d` + 5 recipe patches; wrap `4a5a73212d650c73733c6b6751bc6d3d84675120`)

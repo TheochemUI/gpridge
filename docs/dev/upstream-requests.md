@@ -52,10 +52,16 @@ int lc_knearest_pbc(const double *xyz, size_t n, const lc_cell *cell,
 
 ## readcon-core
 
-No gap. CON reads and writes go through `rkr_read_first_frame`,
-`rkr_frame_to_c_frame`, and `rkr_writer_extend`. Per-axis fixed flags
-are on `CAtom`; gpridge's configuration is all-or-nothing and says so
-when it collapses them.
+No gap in the calls gpridge makes. CON reads and writes go through
+`rkr_read_first_frame`, `rkr_frame_to_c_frame`, and `rkr_writer_extend`.
+Per-axis fixed flags are on `CAtom`; gpridge's configuration is
+all-or-nothing and says so when it collapses them.
+
+The pin's `allocate_len` declared `posix_fallocate` on macOS. libSystem
+does not export that symbol, so the cdylib failed to link on macos-15
+and macos-15-intel. `subprojects/packagefiles/readcon-core/macos-set-len.patch`
+extends the scratch with `set_len` on every host that is not Linux, the
+same call the pin already uses when preallocation is unavailable.
 
 ## rgmin
 

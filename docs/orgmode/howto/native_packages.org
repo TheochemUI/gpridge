@@ -201,7 +201,13 @@ Yggdrasil has no =GPRidge= directory (probed 2026-11-17).
 Checked: the two blocks above run in the installed-library step of
 =scripts/ci_docs_tests.sh= where =Rscript= and =julia= are on the =PATH=. The
 =r-package= and =julia-package= jobs of =native-registries.yml= run =R CMD
-check --as-cran= and =Pkg.test()= against an installed prefix.
+check --as-cran= and =Pkg.test()= against an installed prefix. The R job
+installs =texlive-latex-recommended=, =texlive-fonts-recommended=, and
+=texlive-fonts-extra= so the PDF manual can load =xkeyval=, Inconsolata
+(=zi4=), and the Times and Helvetica metrics (=ptmr8t=, =phvr8t=), and
+=devscripts= so =--as-cran= can run =checkbashisms=.
+=texlive-fonts-recommended= supplies those metrics. The other two packages
+do not.
 
 * Ownership and errors
 
