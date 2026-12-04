@@ -98,6 +98,21 @@ class NativePackageVersionsTest(unittest.TestCase):
         )
         self.assertFalse(self.checker.allowed_line(path, 'version = "1.2.3"', "2.3.4"))
 
+    def test_dependency_versions_do_not_hide_project_versions_in_docs(self):
+        version = "2.3.4"
+        docs = self.root / "docs/model.org"
+        lake = self.root / "proofs/lean/lake-manifest.json"
+        inputs = {
+            docs: f"PET-MAD v{version}.\n",
+            lake: f'{{"version": "{version}"}}',
+        }
+        self.assertEqual(self.checker.stray_copies(inputs, version), [])
+        inputs[docs] = f"PET-MAD v{version} with GPRidge v{version}.\n"
+        self.assertEqual(
+            self.checker.stray_copies(inputs, version),
+            [f"docs/model.org:1: PET-MAD v{version} with GPRidge v{version}."],
+        )
+
     def test_codemeta_version_is_checked_and_exempt_only_on_version_line(self):
         codemeta = self.root / "codemeta.json"
         with patch.object(self.checker, "CODEMETA", codemeta):
