@@ -387,7 +387,8 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
         Eigen::MatrixXd physical = rotation_basis_;
         if (physical.rows() == 0)
             physical = Eigen::MatrixXd::Identity(R.cols(), R.cols());
-        if (!rotinfo.sphere_rotation || !rotinfo.sphere_rotation.unique()) {
+        if (!rotinfo.sphere_rotation ||
+            rotinfo.sphere_rotation.use_count() != 1) {
             // The measured Rayleigh-Ritz initializer resolves a two-mode
             // quadratic directly. The sphere session retains curvature
             // across all subsequent tangent directions.
