@@ -21,6 +21,8 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1037,6 +1039,45 @@ std::size_t Operand::bytes() const noexcept
                  : 0;
 }
 
+namespace {
+
+// A zero inner dimension or a zero scale writes every output entry. The
+// store addresses that entry in bytes: column j starts at
+// j * ldc * sizeof(double), and the last column holds m doubles. The byte
+// span is ((n - 1) * ldc + m) * sizeof(double). An element index that fits
+// in int64 is not enough. m = 2, n = 3, ldc = 2^61 passes that test, then
+// ldc * sizeof(double) is 2^64, the stride wraps, and the zero-fill lands
+// on column 0. The span has to fit in ptrdiff_t and in size_t. Divide those
+// limits by sizeof(double) before forming a product. The k > 0 path indexes
+// C as c + i + j * ldc and writes each column at c + j * ldc, which stays
+// inside this same span.
+bool outputSpanFits(std::int64_t m, std::int64_t n, std::int64_t ldc)
+{
+    if (m <= 0 || n <= 0) return true;
+    const std::uint64_t elem = sizeof(double);
+    const std::uint64_t ptr_elems =
+        static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()) /
+        elem;
+    const std::uint64_t size_elems =
+        std::numeric_limits<std::size_t>::max() / elem;
+    const std::uint64_t limit = ptr_elems < size_elems ? ptr_elems : size_elems;
+    const std::uint64_t rows = static_cast<std::uint64_t>(m);
+    if (rows > limit) return false;
+    if (n == 1) return true;
+    // (n - 1) * ldc <= limit - m, without forming the product.
+    const std::uint64_t room = limit - rows;
+    const std::uint64_t cols = static_cast<std::uint64_t>(n - 1);
+    const std::uint64_t stride = static_cast<std::uint64_t>(ldc);
+    return stride <= room / cols;
+}
+
+bool productFits(std::int64_t a, std::int64_t b)
+{
+    return a <= 0 || b <= std::numeric_limits<std::int64_t>::max() / a;
+}
+
+}  // namespace
+
 struct Context::Impl {
     Options options;
     std::unique_ptr<Int8Gemm> int8;
@@ -1201,7 +1242,8 @@ struct Context::Impl {
                     const int* exponents, bool host_residues = false,
                     bool borrow = false) const
     {
-        if (extent < 0 || depth < 0 || (extent * depth > 0 && !x))
+        if (extent < 0 || depth < 0 || !productFits(extent, depth) ||
+            (extent > 0 && depth > 0 && !x))
             throw std::invalid_argument("invalid Scheme II operand");
         const PhaseTimer timer(profile, Phase::PrepareWall);
         // Element (e, l): e indexes rows of op(A) or columns of op(B), l the
@@ -2040,7 +2082,8 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                    std::int64_t ldc) const
 {
     if (m < 0 || n < 0 || k < 0 || ldc < std::max<std::int64_t>(1, m) ||
-        !std::isfinite(alpha) || !std::isfinite(beta))
+        !std::isfinite(alpha) || !std::isfinite(beta) ||
+        !outputSpanFits(m, n, ldc))
         throw std::invalid_argument("invalid Scheme II product");
     if (m == 0 || n == 0) return;
     if (k == 0 || alpha == 0.0) {
@@ -2049,6 +2092,8 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                 c[i + j * ldc] = beta == 0.0 ? 0.0 : beta * c[i + j * ldc];
         return;
     }
+    if (!productFits(m, k) || !productFits(n, k))
+        throw std::invalid_argument("invalid Scheme II product");
     const Plan p = plan(k);
     const std::size_t per_entry =
         p.moduli.size() *
