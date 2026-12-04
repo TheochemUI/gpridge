@@ -261,7 +261,10 @@ gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 # packs the build-tree binary and keeps the previous link line, including
 # the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
 _origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
-if get_option('with_python') and not get_option('do_install')
+gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
+macos_wheel = gpr_wheel_libs and host_machine.system() == 'darwin'
+macos_wheel_rust_libraries = []
+if gpr_wheel_libs
     add_project_link_arguments(
         '-Wl,-rpath,' + _origin,
         '-Wl,-rpath,' + _origin / '../lib',
@@ -1460,6 +1463,17 @@ readcon_proj = subproject(
     ],
 )
 readcon_dep = readcon_proj.get_variable('readcon_dep')
+if macos_wheel
+    readcon_shared = readcon_proj.get_variable('readcon_cargo')[0]
+    macos_wheel_rust_libraries += readcon_shared
+    readcon_dep = declare_dependency(
+        dependencies: readcon_dep.partial_dependency(
+            compile_args: true,
+            includes: true,
+        ),
+        link_with: readcon_shared,
+    )
+endif
 gpridge_deps += readcon_dep
 
 readcon_db_opt = get_option('use_readcon_db')
@@ -1478,10 +1492,23 @@ if not readcon_db_opt.disabled()
     )
     if readcon_db_dep.found()
         gpridge_args += ['-DUSE_READCON_DB']
-        gpridge_deps += readcon_db_dep
         if readcon_db_dep.type_name() == 'internal'
             readcon_db_built_here = true
+            if macos_wheel
+                readcon_db_shared = subproject('readcon-db').get_variable(
+                    'readcon_cargo',
+                )[0]
+                macos_wheel_rust_libraries += readcon_db_shared
+                readcon_db_dep = declare_dependency(
+                    dependencies: readcon_db_dep.partial_dependency(
+                        compile_args: true,
+                        includes: true,
+                    ),
+                    link_with: readcon_db_shared,
+                )
+            endif
         endif
+        gpridge_deps += readcon_db_dep
         use_readcon_db = true
     endif
 endif
@@ -1557,7 +1584,13 @@ if rgmin_dep.found()
     gpridge_args += ['-DUSE_RGMIN']
     # Headers and -DUSE_RGMIN stay on every target. The static
     # archive is linked into libgpridge, which exports rgmin_*.
-    rgmin_link_dep = [rgmin_dep]
+    if macos_wheel and rgmin_dep.type_name() == 'internal'
+        rgmin_shared = rgmin_sub.get_variable('rgmin_cargo')[0]
+        macos_wheel_rust_libraries += rgmin_shared
+        rgmin_link_dep = [declare_dependency(link_with: rgmin_shared)]
+    else
+        rgmin_link_dep = [rgmin_dep]
+    endif
     gpridge_deps += rgmin_dep.partial_dependency(
         includes: true,
         compile_args: true,
@@ -2166,7 +2199,6 @@ core_math_project = subproject(
 # meson-python packs the build-tree binaries without applying
 # install_rpath, so _core (built one directory below the libraries) also
 # carries the origin as a build_rpath (python/meson.build).
-gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
 gpr_wheel_libdir = get_option('libdir')
 gpr_wheel_origin = ''
 gpr_wheel_rpath = ''
@@ -2181,11 +2213,20 @@ if gpr_wheel_libs
     # each carry a copy of the Rust allocator and, for two of them, mimalloc's
     # mi_version. A shared wheel library links those archives into one DSO.
     # They are built with one rustc, so the duplicates are the same runtime.
-    if host_machine.system() == 'darwin'
-        # ld64 dropped -multiply_defined. ld-classic still honors it.
-        gpridge_deps += declare_dependency(
-            link_args: ['-Wl,-ld_classic,-multiply_defined,suppress'],
-        )
+    if macos_wheel
+        # Each Cargo cdylib owns its Rust runtime. The wheel installs its
+        # dylibs beside the extension so their @rpath install names resolve
+        # through @loader_path, including when subproject installs are skipped.
+        foreach dylib : macos_wheel_rust_libraries
+            custom_target(
+                'wheel-' + dylib.full_path().split('/')[-1],
+                input: dylib,
+                output: '@PLAINNAME@',
+                command: ['cp', '@INPUT@', '@OUTPUT@'],
+                install: true,
+                install_dir: gpr_wheel_libdir,
+            )
+        endforeach
     else
         gpridge_deps += declare_dependency(
             link_args: ['-Wl,--allow-multiple-definition'],
