@@ -11,8 +11,9 @@ The build-tree copy resolves that entry to an absolute directory.
 The installed file must not record that directory. A wheel or a conda
 package would otherwise carry the build host's pixi path. custom_target
 has no install_rpath, and Meson leaves a custom target's run path alone
-at install time, so --install writes the prefix copy itself and keeps
-only $ORIGIN-relative entries that stay inside the prefix.
+at install time, so --origin-only writes the prefix bytes and Meson
+installs that file. --install does the same write at install time.
+Both keep only $ORIGIN-relative entries that stay inside the prefix.
 """
 
 from __future__ import annotations
@@ -152,8 +153,11 @@ def check_soversion(source: str) -> int:
     $ORIGIN and contains no absolute directory.
     """
     if shutil.which("readelf") is None:
-        print("relocate_shipped_library: readelf is required", file=sys.stderr)
-        return 1
+        print(
+            "relocate_shipped_library: readelf was not found; skipping soversion check",
+            file=sys.stderr,
+        )
+        return 77
     patchelf = _patchelf()
     tmp = tempfile.mkdtemp(prefix="rgpot-so11-")
     try:
@@ -195,10 +199,11 @@ def check_soversion(source: str) -> int:
             errors.append(f"install run path {install_rp}")
         if any(part.startswith("/") for part in install_rp.split(":")):
             errors.append("absolute install entry")
+        expected_build = run_path(current, source, build_root)
+        if build_rp != expected_build:
+            errors.append(f"build run path {build_rp} != {expected_build}")
         if not build_rp.startswith("$ORIGIN"):
             errors.append(f"build run path {build_rp}")
-        if not any(part.startswith("/") for part in build_rp.split(":")):
-            errors.append(f"build copy has no host directory: {build_rp}")
         if errors:
             print(
                 "relocate_shipped_library: soversion 11 check failed: "
@@ -223,24 +228,24 @@ def main() -> int:
             )
             return 2
         return check_soversion(args[1])
-    install = False
-    if args and args[0] == "--install":
-        install = True
+    mode = "build"
+    if args and args[0] in ("--install", "--origin-only"):
+        mode = args[0][2:]
         args = args[1:]
     if len(args) != 2:
         print(
-            "usage: relocate_shipped_library.py [--install] SOURCE DEST",
+            "usage: relocate_shipped_library.py [--install|--origin-only] SOURCE DEST",
             file=sys.stderr,
         )
         return 2
-    if install and os.environ.get("MESON_INSTALL_DRY_RUN"):
+    if mode == "install" and os.environ.get("MESON_INSTALL_DRY_RUN"):
         return 0
     source, dest = args
-    if install:
+    if mode == "install":
         dest = _install_dest(dest)
     patchelf = _patchelf()
     current = _print_rpath(patchelf, source)
-    if install:
+    if mode in ("install", "origin-only"):
         updated = install_run_path(current)
     else:
         updated = run_path(current, source, os.environ.get("MESON_BUILD_ROOT", ""))
