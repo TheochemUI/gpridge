@@ -105,6 +105,11 @@ class NativePackageVersionsTest(unittest.TestCase):
         inputs = {
             docs: f"PET-MAD v{version}.\n",
             lake: f'{{"version": "{version}"}}',
+            self.root / "bench_data/baker/manifest.json": (
+                f'      "pet_mad_version": "v{version}",\n'
+                '      "checkpoint_url": "https://huggingface.co/lab-cosmo/pet-mad/'
+                f'resolve/v{version}/models/pet-mad-v{version}.ckpt",\n'
+            ),
         }
         self.assertEqual(self.checker.stray_copies(inputs, version), [])
         inputs[docs] = f"PET-MAD v{version} with GPRidge v{version}.\n"

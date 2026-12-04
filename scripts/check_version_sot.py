@@ -163,6 +163,21 @@ def output_spans(text: str) -> list[tuple[int, int]]:
 
 def allowed_line(path: Path, line: str, version: str) -> bool:
     name = path.relative_to(ROOT).as_posix()
+    if name == "bench_data/baker/manifest.json":
+        model_version = re.escape(version)
+        return (
+            re.fullmatch(
+                rf'\s*"pet_mad_version": "v{model_version}",?',
+                line,
+            )
+            is not None
+            or re.fullmatch(
+                rf'\s*"checkpoint_url": "https://huggingface\.co/lab-cosmo/pet-mad/'
+                rf'resolve/v{model_version}/models/pet-mad-v{model_version}\.ckpt",?',
+                line,
+            )
+            is not None
+        )
     if name == "meson.build":
         return VERSION_LINE.fullmatch(line) is not None
     if name == "CHANGELOG.md":
