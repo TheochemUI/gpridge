@@ -1497,6 +1497,10 @@ test_array = [  #
     # test_gpminimizer registered separately below with extended timeout
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     [
+        'test_virtual_observation_noise',
+        files('gpr/observation_models/VirtualObservationNoiseTest.cpp'),
+    ],
+    [
         'test_analytical_potentials',
         files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
     ],

@@ -67,14 +67,18 @@ Eigen::VectorXd LikGaussian::evaluateTrainingVariance(const Coord& x)
             if ((x.row(i).head(d).array() == virtual_geometries_.row(v).array())
                     .all()) {
                 // Derivative-only constraint: the energy row of a
-                // virtual geometry is effectively removed (the raw
-                // energy scale is absorbed by the constant-offset
-                // block, so a prior-mean energy target would build an
-                // artificial wall); the derivative rows carry the soft
-                // pin noise.
+                // virtual geometry is effectively removed (its
+                // standardized residual is absorbed by the mean, so a
+                // prior-mean energy target would build an artificial
+                // wall). The removal constant stays in training units.
+                // The derivative rows carry the soft pin, converted
+                // from the registered physical variance into the same
+                // units as sigma2.
                 const bool is_energy_row = has_block_column && x(i, d) == 0.0;
-                variance(i) += is_energy_row ? kVirtualEnergyRowNoise
-                                             : virtual_noise_sigma2_;
+                const double pin_noise =
+                    virtual_noise_sigma2_ / training_output_variance_scale_;
+                variance(i) +=
+                    is_energy_row ? kVirtualEnergyRowNoise : pin_noise;
                 break;
             }
         }
