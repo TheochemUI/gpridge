@@ -261,7 +261,10 @@ gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 # packs the build-tree binary and keeps the previous link line, including
 # the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
 _origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
-if get_option('with_python') and not get_option('do_install')
+gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
+macos_wheel = gpr_wheel_libs and host_machine.system() == 'darwin'
+macos_wheel_rust_libraries = []
+if gpr_wheel_libs
     add_project_link_arguments(
         '-Wl,-rpath,' + _origin,
         '-Wl,-rpath,' + _origin / '../lib',
@@ -1460,6 +1463,17 @@ readcon_proj = subproject(
     ],
 )
 readcon_dep = readcon_proj.get_variable('readcon_dep')
+if macos_wheel
+    readcon_shared = readcon_proj.get_variable('readcon_cargo')[0]
+    macos_wheel_rust_libraries += readcon_shared
+    readcon_dep = declare_dependency(
+        dependencies: readcon_dep.partial_dependency(
+            compile_args: true,
+            includes: true,
+        ),
+        link_with: readcon_shared,
+    )
+endif
 gpridge_deps += readcon_dep
 
 readcon_db_opt = get_option('use_readcon_db')
@@ -1478,10 +1492,23 @@ if not readcon_db_opt.disabled()
     )
     if readcon_db_dep.found()
         gpridge_args += ['-DUSE_READCON_DB']
-        gpridge_deps += readcon_db_dep
         if readcon_db_dep.type_name() == 'internal'
             readcon_db_built_here = true
+            if macos_wheel
+                readcon_db_shared = subproject('readcon-db').get_variable(
+                    'readcon_cargo',
+                )[0]
+                macos_wheel_rust_libraries += readcon_db_shared
+                readcon_db_dep = declare_dependency(
+                    dependencies: readcon_db_dep.partial_dependency(
+                        compile_args: true,
+                        includes: true,
+                    ),
+                    link_with: readcon_db_shared,
+                )
+            endif
         endif
+        gpridge_deps += readcon_db_dep
         use_readcon_db = true
     endif
 endif
@@ -1557,7 +1584,13 @@ if rgmin_dep.found()
     gpridge_args += ['-DUSE_RGMIN']
     # Headers and -DUSE_RGMIN stay on every target. The static
     # archive is linked into libgpridge, which exports rgmin_*.
-    rgmin_link_dep = [rgmin_dep]
+    if macos_wheel and rgmin_dep.type_name() == 'internal'
+        rgmin_shared = rgmin_sub.get_variable('rgmin_cargo')[0]
+        macos_wheel_rust_libraries += rgmin_shared
+        rgmin_link_dep = [declare_dependency(link_with: rgmin_shared)]
+    else
+        rgmin_link_dep = [rgmin_dep]
+    endif
     gpridge_deps += rgmin_dep.partial_dependency(
         includes: true,
         compile_args: true,
@@ -1721,34 +1754,74 @@ if anneal_opt.enabled() and rgmin_found
         endif
         if get_option('with_tests')
             anneal_test_cargo = find_program('cargo', required: true)
-            anneal_test_args = [
-                'test',
-                '--manifest-path',
-                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml',
-            ]
+            anneal_test_manifest = (
+                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml'
+            )
+            # One target directory for the harness build and the run. The
+            # test profile keeps debug assertions and overflow checks, so it
+            # is a separate graph from the release archive above.
+            anneal_test_target_dir = meson.current_build_dir() / 'anneal-cargo-target'
             anneal_test_env = [
                 'CARGO_PROFILE_TEST_OPT_LEVEL=3',
                 'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
                 'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
             ]
-            # Cargo tracks changes to the Rust inputs. Compile the suite as a
-            # test dependency so the timeout measures execution.
+            anneal_cargo_tests_py = files('scripts/anneal_cargo_tests.py')
+            # Harnesses are built with the library. The timed test runs the
+            # short binaries. Packaging, compile-fail probes, the replica
+            # ladder, and the longer Lennard-Jones searches run in the
+            # separate anneal-slow suite.
             anneal_test_build = custom_target(
                 'anneal-cargo-test-build',
-                output: 'anneal-cargo-test-build.log',
-                command: [anneal_test_cargo, anneal_test_args, '--no-run'],
+                output: 'anneal-cargo-tests.json',
+                command: [
+                    find_program('python3'),
+                    anneal_cargo_tests_py,
+                    'build',
+                    '--cargo',
+                    anneal_test_cargo.full_path(),
+                    '--manifest',
+                    anneal_test_manifest,
+                    '--target-dir',
+                    anneal_test_target_dir,
+                    '--list',
+                    '@OUTPUT@',
+                ],
                 env: anneal_test_env,
-                capture: true,
                 build_always_stale: true,
+                build_by_default: true,
+                console: true,
             )
+            anneal_test_run = [
+                anneal_cargo_tests_py,
+                'run',
+                '--cargo',
+                anneal_test_cargo.full_path(),
+                '--manifest',
+                anneal_test_manifest,
+                '--target-dir',
+                anneal_test_target_dir,
+                '--list',
+                anneal_test_build,
+            ]
             test(
                 'anneal-cargo-tests',
-                anneal_test_cargo,
-                args: anneal_test_args,
+                find_program('python3'),
+                args: anneal_test_run + ['--select', 'fast'],
                 env: anneal_test_env,
                 depends: [anneal_test_build],
                 is_parallel: false,
-                timeout: 900,
+                timeout: 60,
+            )
+            test(
+                'anneal-cargo-slow',
+                find_program('python3'),
+                args: anneal_test_run + ['--select', 'slow'],
+                env: anneal_test_env,
+                depends: [anneal_test_build],
+                is_parallel: false,
+                suite: 'anneal-slow',
+                timeout: 1200,
             )
         endif
     endif
@@ -1978,18 +2051,73 @@ if get_option('do_install')
                 _rgpot_shipped += [[_lib, _candidate[1]]]
             endif
         endforeach
-        foreach _shipped : _rgpot_shipped
-            if rgpot_soname != ''
-                cinstall_targets += custom_target(
-                    _shipped[1].underscorify(),
-                    input: _shipped[0],
-                    output: _shipped[1],
-                    command: ['cp', '@INPUT@', '@OUTPUT@'],
-                    install: true,
-                    install_dir: get_option('libdir'),
+        # The output is what the loader opens. The build root is on the
+        # run path ahead of CppCore. A plain copy keeps CppCore's $ORIGIN,
+        # which does not name the Cap'n Proto prefix from the build root.
+        # The script resolves that entry for the build-tree copy only.
+        # custom_target has no install_rpath, and installing this output
+        # would ship the build host's absolute directory. A second target
+        # writes the prefix bytes with an $ORIGIN-relative run path, and
+        # meson installs that file, so uninstall removes it. The output
+        # name is rgpot's kCxxSoversion. This pin is 9. The pending rgpot
+        # bump moves it to 11, so the name is not a literal.
+        # patchelf rewrites both copies. Without it, both are a plain copy
+        # and Linux do_install does not fail the configure.
+        _rgpot_soname_copy = disabler()
+        _rgpot_prefix_copies = []
+        if rgpot_soname != '' and _rgpot_shipped.length() > 0
+            patchelf = find_program('patchelf', required: false)
+            if patchelf.found()
+                _relocate_shipped = find_program(
+                    'scripts/relocate_shipped_library.py',
+                )
+            else
+                message(
+                    'patchelf was not found; skipping librgpot RUNPATH relocation',
                 )
             endif
-        endforeach
+            foreach _shipped : _rgpot_shipped
+                if patchelf.found()
+                    _copied = custom_target(
+                        _shipped[1].underscorify(),
+                        input: _shipped[0],
+                        output: _shipped[1],
+                        command: [_relocate_shipped, '@INPUT@', '@OUTPUT@'],
+                        env: environment(
+                            {'MESON_BUILD_ROOT': meson.project_build_root()},
+                        ),
+                        build_by_default: true,
+                        install: false,
+                    )
+                    cinstall_targets += _copied
+                    _rgpot_prefix_copies += [[_copied, _shipped[1]]]
+                    if _shipped[1] == rgpot_soname
+                        _rgpot_soname_copy = _copied
+                    endif
+                else
+                    cinstall_targets += custom_target(
+                        _shipped[1].underscorify(),
+                        input: _shipped[0],
+                        output: _shipped[1],
+                        command: ['cp', '@INPUT@', '@OUTPUT@'],
+                        build_by_default: true,
+                        install: true,
+                        install_dir: get_option('libdir'),
+                    )
+                endif
+            endforeach
+            if patchelf.found()
+                subdir('rgpot-ship')
+            endif
+        endif
+        if get_option('with_tests') and not is_disabler(_rgpot_soname_copy)
+            test(
+                'relocate_shipped_soversion',
+                _relocate_shipped,
+                args: ['--check-soversion', _rgpot_soname_copy.full_path()],
+                depends: _rgpot_soname_copy,
+            )
+        endif
     endif
 endif
 # The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a
@@ -2166,7 +2294,6 @@ core_math_project = subproject(
 # meson-python packs the build-tree binaries without applying
 # install_rpath, so _core (built one directory below the libraries) also
 # carries the origin as a build_rpath (python/meson.build).
-gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
 gpr_wheel_libdir = get_option('libdir')
 gpr_wheel_origin = ''
 gpr_wheel_rpath = ''
@@ -2181,11 +2308,20 @@ if gpr_wheel_libs
     # each carry a copy of the Rust allocator and, for two of them, mimalloc's
     # mi_version. A shared wheel library links those archives into one DSO.
     # They are built with one rustc, so the duplicates are the same runtime.
-    if host_machine.system() == 'darwin'
-        # ld64 dropped -multiply_defined. ld-classic still honors it.
-        gpridge_deps += declare_dependency(
-            link_args: ['-Wl,-ld_classic,-multiply_defined,suppress'],
-        )
+    if macos_wheel
+        # Each Cargo cdylib owns its Rust runtime. The wheel installs its
+        # dylibs beside the extension so their @rpath install names resolve
+        # through @loader_path, including when subproject installs are skipped.
+        foreach dylib : macos_wheel_rust_libraries
+            custom_target(
+                'wheel-' + dylib.full_path().split('/')[-1],
+                input: dylib,
+                output: '@PLAINNAME@',
+                command: ['cp', '@INPUT@', '@OUTPUT@'],
+                install: true,
+                install_dir: gpr_wheel_libdir,
+            )
+        endforeach
     else
         gpridge_deps += declare_dependency(
             link_args: ['-Wl,--allow-multiple-definition'],

@@ -260,7 +260,8 @@ private:
     static bool sameRequestPoint(const Eigen::VectorXd& a,
                                  const Eigen::VectorXd& b)
     {
-        return a.size() == b.size() && (a - b).lpNorm<Eigen::Infinity>() == 0.0;
+        return a.size() == b.size() &&
+               (a - b).template lpNorm<Eigen::Infinity>() == 0.0;
     }
 
     static bool sameRepresentedPoint(const Eigen::VectorXd& a,
