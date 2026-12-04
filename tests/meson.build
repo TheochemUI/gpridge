@@ -1,6 +1,39 @@
 test_args = gpridge_args
 test_deps = gpridge_deps
 
+# Pins that record one Eigen rounding: an oracle count, a bit pattern, or
+# a digest. With eigen_use_blas the same binary follows the linked BLAS,
+# the count and the bits move, and the test prints one line and exits 77.
+# Meson records that exit as a skip. The binary is still built. The
+# default build, which is the reference, runs the test.
+eigen_blas_rounding_pins = [
+    'test_endpoint_connectivity',
+    'test_capi_bq',
+    'test_capi_lifecycle',
+    'test_ocineb_curvature',
+    'test_gpneb',
+    'test_bayesian_quadrature_bounds',
+    'test_free_energy_rate',
+    'test_predict_product',
+    'test_atomic_dimer',
+    'test_linop_krylov',
+    'test_team_kernel_threads',
+    'test_rigid_null_deflation',
+    'test_objective_backend',
+    'test_scg',
+    'test_gpr',
+    'test_fortran_bayesian_quadrature',
+    'test_capi_gp_neb',
+    'test_fortran_gp_neb',
+    'test_gp_neb_invariance',
+    'test_fixed_order_coretype',
+    'test_gprn_lennard_jones',
+]
+eigen_blas_pin_skip_args = [
+    '-c',
+    'print("eigen_use_blas moves this pin with BLAS rounding"); raise SystemExit(77)',
+]
+
 # Same include paths and architecture flags as the library, and none of its
 # -D configuration macros. Eigen alignment follows -march; the public class
 # layout must not follow GPR_LINALG_KOKKOS / USE_RGMIN / the other macros.
@@ -493,9 +526,19 @@ fortran_bq_test = executable(
     dependencies: test_deps,
     link_with: libgpridge,
 )
+_bq_cmd = fortran_bq_test
+_bq_args = []
+if (
+    get_option('eigen_use_blas')
+    and eigen_blas_rounding_pins.contains('test_fortran_bayesian_quadrature')
+)
+    _bq_cmd = find_program('python3')
+    _bq_args = eigen_blas_pin_skip_args
+endif
 test(
     'test_fortran_bayesian_quadrature',
-    fortran_bq_test,
+    _bq_cmd,
+    args: _bq_args,
     env: test_env,
     timeout: 300,
 )
@@ -571,8 +614,11 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # band and dimer bursts together, over every MPI rank. The counts are exact.
 # They do not move with simd_baseline, use_highway, the BLAS or LAPACK build,
 # the OpenBLAS kernel set, the thread count or the rank count, and
-# test_gp_neb_invariance below runs those variants. They differ between the
-# backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
+# test_gp_neb_invariance below runs those variants. eigen_use_blas routes
+# the same kernels through BLAS. The counts then move with that rounding,
+# and the meson tests named in eigen_blas_rounding_pins exit 77. The
+# default leaves the option false, and these pins are that reference
+# build. They differ between the backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
 # with the tile-ordered kernels that give every process grid the same bits,
 # one rank included. The two orders round differently and the OCINEB bands
 # part. A backend without a measured count takes the Eigen counts, and its
@@ -622,7 +668,22 @@ foreach _capi_c : [
         link_language: 'cpp',
         build_rpath: env_libdir,
     )
-    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    _capi_cmd = _capi_c_exe
+    _capi_args = []
+    if (
+        get_option('eigen_use_blas')
+        and eigen_blas_rounding_pins.contains(_capi_c[0])
+    )
+        _capi_cmd = find_program('python3')
+        _capi_args = eigen_blas_pin_skip_args
+    endif
+    test(
+        _capi_c[0],
+        _capi_cmd,
+        args: _capi_args,
+        env: test_env,
+        timeout: 600,
+    )
     if _capi_c[0] == 'test_capi_gp_neb'
         capi_gp_neb_exe = _capi_c_exe
     endif
@@ -669,9 +730,19 @@ fortran_gp_neb_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
+_fortran_gp_neb_cmd = fortran_gp_neb_test
+_fortran_gp_neb_args = []
+if (
+    get_option('eigen_use_blas')
+    and eigen_blas_rounding_pins.contains('test_fortran_gp_neb')
+)
+    _fortran_gp_neb_cmd = find_program('python3')
+    _fortran_gp_neb_args = eigen_blas_pin_skip_args
+endif
 test(
     'test_fortran_gp_neb',
-    fortran_gp_neb_test,
+    _fortran_gp_neb_cmd,
+    args: _fortran_gp_neb_args,
     env: test_env,
     timeout: 600,
 )
@@ -701,15 +772,22 @@ if linalg_backend in ['scalapack', 'slate']
         '--ranks=4',
     ]
 endif
+_gp_neb_invariance_args = [
+    meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+    '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+    '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+    '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test]
+if (
+    get_option('eigen_use_blas')
+    and eigen_blas_rounding_pins.contains('test_gp_neb_invariance')
+)
+    _gp_neb_invariance_args = eigen_blas_pin_skip_args
+endif
 test(
     'test_gp_neb_invariance',
     find_program('python3'),
-    args: [
-        meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
-        '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
-        '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
-        '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
-    ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+    args: _gp_neb_invariance_args,
     env: test_env,
     timeout: 1200,
     is_parallel: false,
@@ -1799,9 +1877,19 @@ if linalg_backend not in ['scalapack', 'slate']
         cpp_args: test_args,
         link_language: 'cpp',
     )
+    _coretype_cmd = fixed_order_coretype_exe
+    _coretype_args = []
+    if (
+        get_option('eigen_use_blas')
+        and eigen_blas_rounding_pins.contains('test_fixed_order_coretype')
+    )
+        _coretype_cmd = find_program('python3')
+        _coretype_args = eigen_blas_pin_skip_args
+    endif
     test(
         'test_fixed_order_coretype',
-        fixed_order_coretype_exe,
+        _coretype_cmd,
+        args: _coretype_args,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
@@ -2520,10 +2608,19 @@ foreach test : test_array
     gtest_args = []
     test_case_env = test_env
     test_case_depends = runtime_dependencies
+    _case_cmd = test_executable
+    _case_args = gtest_args
+    if (
+        get_option('eigen_use_blas')
+        and eigen_blas_rounding_pins.contains(test.get(0))
+    )
+        _case_cmd = find_program('python3')
+        _case_args = eigen_blas_pin_skip_args
+    endif
     test(
         test.get(0),
-        test_executable,
-        args: gtest_args,
+        _case_cmd,
+        args: _case_args,
         workdir: meson.project_source_root(),
         env: test_case_env,
         depends: test_case_depends,
@@ -2997,10 +3094,19 @@ foreach slow_test : [
         link_language: 'cpp',
     )
     slow_test_args = []
+    _slow_cmd = slow_executable
+    _slow_args = slow_test_args
+    if (
+        get_option('eigen_use_blas')
+        and eigen_blas_rounding_pins.contains(slow_test.get(0))
+    )
+        _slow_cmd = find_program('python3')
+        _slow_args = eigen_blas_pin_skip_args
+    endif
     test(
         slow_test.get(0),
-        slow_executable,
-        args: slow_test_args,
+        _slow_cmd,
+        args: _slow_args,
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 600,

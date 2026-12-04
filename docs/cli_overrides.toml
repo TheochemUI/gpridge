@@ -283,6 +283,12 @@ verify = ["gpr/ParameterDefaults.cpp::return use_hssvd;", "gpr/AtomicDimer.cpp::
 description = "Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search."
 verify = ["gpr/AtomicDimer.cpp::void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)", "main.cpp::if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);"]
 
+[gprd.flag."--max-outer-iterations"]
+description = "Positive cap on the dimer outer loop, on the legacy path and on the --pos path. A cap of 1 stops after the opening outer iteration. The wall time from iteration 0 to iteration 1 needs a cap of at least 2. An omitted flag leaves the configured cap."
+default = "`300`"
+reason = "CliArgs stores -1 so an omitted flag leaves parameters.num_bigiter. The canonical dimer default of that field is 300."
+verify = ["main.cpp::int max_outer_iterations = -1;", "gpr/ParameterDefaults.cpp::constexpr int kDimerOuterIterations = 300;"]
+
 [[gprd.group]]
 name = "Input and output"
 flags = [
@@ -461,6 +467,7 @@ flags = [
   "--version",
   "--report-level",
   "--profile-dimer-times",
+  "--max-outer-iterations",
   "--profile-energy-split",
   "--profile-gradient-split",
   "--mlflow-store",

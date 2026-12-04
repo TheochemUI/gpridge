@@ -38,6 +38,7 @@ An option in the last column removes the requirement it names, at the cost state
 | libclang                                            | every build                                 | bindgen runs in rgmin's =highs= cargo feature (default =rgmin_features=capi,highs=). rgmin is required. Set =LIBCLANG_PATH= to the directory holding =libclang.so=. |
 | cbindgen 0.29 or newer                              | default =use_anneal=enabled=                | =subprojects/anneal/meson.build= requires =>=0.29.0=. =scripts/install_cbindgen_pixi.sh= installs 0.29.4. =-Duse_anneal=disabled= removes it.                                           |
 | HDF5 1.12 or newer (C library and headers)          | default =use_hdf5=true=                     | =version: '>=1.12'= on the =hdf5= dependency in =meson.build=. =managers/io/H5Dump.cpp= calls =H5Fis_accessible=, which first appeared in HDF5 1.12.0 (declared in its [[https://github.com/HDFGroup/hdf5/blob/hdf5-1_12_0/src/H5Fpublic.h][=H5Fpublic.h=]]), released on 2020-02-28 ([[https://github.com/HDFGroup/hdf5/blob/hdf5-1_12_0/release_docs/RELEASE.txt][release notes]]); the 1.10 series, for example the =libhdf5-dev= 1.10.10 of Ubuntu 24.04, does not declare it. A library taken from =$CONDA_PREFIX/lib= is not version-checked. =-Duse_hdf5=false= removes it. |
+| Cap'n Proto (=capnproto=, =libcapnp-dev=)           | =-Duse_capnp=true=                          | The =capnp= compiler and the =capnp-rpc= library. Ubuntu packages =capnproto= and =libcapnp-dev= supply them. The performance-page setup passes =-Duse_capnp=true=, which builds rgpot's RPC schema. The default leaves =use_capnp= false. |
 | Fortran compiler (gfortran)                         | the drivers (default =with_drivers=auto= on a top-level build) | IRA, which the drivers need, is a Fortran library. rgpot builds its Fortran potentials whenever it finds a Fortran compiler (its =with_fortran_pots= option is =auto=), and a comment in =pixi.toml= states that =gprd= does not link without them (CuH2). =-Dwith_drivers=disabled= makes the compiler optional. |
 | Eigen                                               | every build                                 | Found through its CMake package (=Eigen3::Eigen=) when installed, otherwise built from the =subprojects/eigen= wrap. No system install is required.                                                     |
 | CMake                                               | optional                                    | Meson uses it to look up dependencies that ship CMake packages and to build the vendored IRA subproject. |
@@ -151,6 +152,67 @@ Add =--libdir=lib= to =meson setup= for the plain layout.
 
 Checked: =meson install --destdir= of a finished tree on an Ubuntu host wrote the files above under =lib/x86_64-linux-gnu=.
 The pkg-config and CMake consumer checks of [[file:../howto/native_packages.org][Native packages and downstream bindings]] ran against that tree.
+
+* Fast dense linear algebra
+
+The default build compiles Eigen with =EIGEN_DONT_VECTORIZE= (=-Dscalar_eigen=true=) and leaves =EIGEN_USE_BLAS= unset, so dense products and triangular solves run in Eigen's own kernels.
+That default is the reference build: the call counts in this documentation are its trajectories.
+A fast build turns vectorisation on and sends those kernels through BLAS and LAPACKE.
+
+The project default build type is =release=, which compiles at =-O3=.
+The setup below needs Meson 1.8 or newer (=meson_version: '>=1.8.0'=).
+=-Dsimd_baseline=native= passes =-march=native=.
+=-Dscalar_eigen=false= leaves =EIGEN_DONT_VECTORIZE= out of the compile line.
+=-Deigen_use_blas=true= defines =EIGEN_USE_BLAS= and =EIGEN_USE_LAPACKE= and links =liblapacke=.
+=-Deigen_blas_libdir=DIR= is the directory =find_library= uses for =libflexiblas= after =dependency('flexiblas')= misses, and for =liblapacke= when the option is on.
+Point that directory at an LP64 BLAS. An ILP64 library faults.
+With =-Duse_openblas=false= (the default) configure links FlexiBLAS when that library is found. On FlexiBLAS 3.4 the backend names that load OpenBLAS and BLIS are =OPENBLASPTHREAD= and =BLISPTHREAD=. =FLEXIBLAS=MKL= and =FLEXIBLAS=NETLIB= resolve.
+=-Duse_hdf5=false= configures where the HDF5 headers are older than 1.12 (Ubuntu 24.04 =libhdf5-dev= is 1.10 and has no =H5Fis_accessible=). HDF5 1.12 or newer can leave the option at its default.
+=-Duse_capnp=true= is what lets =gprd= read the TOML file on the performance page.
+
+#+begin_src bash :eval no :why long-build-needs-flexiblas
+CC=gcc CXX=g++ FC=gfortran meson setup builddir \
+    -Dscalar_eigen=false \
+    -Dsimd_baseline=native \
+    -Deigen_use_blas=true \
+    -Duse_openblas=false \
+    -Duse_hdf5=false \
+    -Duse_capnp=true
+meson compile -C builddir
+#+end_src
+
+The default build is the reference. Its optimiser trajectories are the Eigen ones the documentation and the test suite pin.
+With =-Deigen_use_blas=true= a trajectory can move at rounding level. The default build remains the reference for documented call counts.
+On that build =traceInverseProduct= solves the rank-local inverse product with two =dtrsm= calls.
+The canonical tile library keeps its own Eigen instantiation and drops these two macros, so the reproducible distributed kernels stay on that instantiation.
+The shared library then has a NEEDED entry for =liblapacke.so.3=. =gpridge.pc= still lists =-lgpridge=, and the C API ABI is unchanged. The default build leaves =liblapacke= out.
+The measured cost of one LJ38 refit is on [[file:../explanation/performance.org][Where the time goes]].
+
+=-Deigen_use_blas=true= stops at configure time when =-Duse_rgpot_uma=true= or =-Duse_rgpot_metatomic=true= is on.
+The message names each of those options that is on. =liblapacke= loads =libopenblas.so= through =libblas.so.3= on that build, on a FlexiBLAS link and on the static =libopenblas.a= link.
+
+FlexiBLAS loads a backend with a local binding.
+For sequential MKL, list =libmkl_gf_lp64=, =libmkl_sequential= and =libmkl_core= in =LD_PRELOAD=, so the AVX kernel can see the sequential library.
+Use the LP64 BLIS together with a FlexiBLAS built for 32-bit integers.
+An ILP64 BLIS faults under that FlexiBLAS.
+A per-rank run sets =OPENBLAS_NUM_THREADS=1=, =MKL_NUM_THREADS=1=, =OMP_NUM_THREADS=1= and =RAYON_NUM_THREADS=1=. Export =BLIS_NUM_THREADS=1= in the environment.
+
+A distribution that ships no FlexiBLAS package can build FlexiBLAS from source and pass its library directory as =-Deigen_blas_libdir=.
+The same machine can link MKL directly with =-Duse_mkl=true=, which defines =EIGEN_USE_MKL_ALL= and requires the =mkl-dynamic-ilp64-iomp= pkg-config module.
+
+#+begin_src bash :eval no :why needs-sequential-mkl
+export FLEXIBLAS=MKL
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export BLIS_NUM_THREADS=1
+export LD_PRELOAD="libmkl_gf_lp64.so:libmkl_sequential.so:libmkl_core.so"
+#+end_src
+
+A PyPI wheel is a separate artifact.
+=[tool.meson-python.args]= in =pyproject.toml= passes =-Dwith_drivers=disabled=.
+That wheel build installs the Python module.
+Wheels ship for manylinux_2_28 x86_64 and aarch64, and for macOS arm64 and x86_64, on CPython 3.11, 3.12 and 3.13.
+The route table at the top of this page lists the same platforms.
 
 * Install the Python module with pip
 
@@ -298,6 +360,7 @@ Use =find_package(gpridge CONFIG)= as shown in [[file:../howto/native_packages.o
 
 - [[file:quickstart.org][Quickstart]]: a first band search with =gprn= and the built-in =lj= potential.
 - [[file:../reference/build_options.org][Build options]]: every Meson option with its type and default.
+- [[file:../explanation/performance.org][Where the time goes]]: one LJ38 refit timed on the option-off Eigen build, serial BLIS, OpenBLAS and the reference BLAS.
 - [[file:../howto/native_packages.org][Native packages and downstream bindings]]: use the installed library from C, C++, Fortran, Rust, R and Julia.
 - [[file:../reference/native_library_abi.org][Native library ABI checks]]: what the build and the start-up report verify.
 - [[file:../howto/engine_plugins.org][Use an rgpot engine plugin]]: UMA, CPMD, CP2K and LAMMPS libraries at run time.

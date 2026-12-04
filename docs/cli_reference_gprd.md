@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 148 options.
+The page lists 149 options.
 
 ## Build and invoke
 
@@ -212,6 +212,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--version` | flag | off | Print version information. |
 | `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
 | `--profile-dimer-times [<BOOL>]` | bool | `false` | Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search. |
+| `--max-outer-iterations <N>` | int | `300` | Positive cap on the dimer outer loop, on the legacy path and on the --pos path. A cap of 1 stops after the opening outer iteration. The wall time from iteration 0 to iteration 1 needs a cap of at least 2. An omitted flag leaves the configured cap. |
 | `--profile-energy-split [<BOOL>]` | bool | `false` | Time-split the energy prediction path. |
 | `--profile-gradient-split [<BOOL>]` | bool | `false` | Time-split the gradient prediction path. |
 | `--mlflow-store <DIR>` | path | unset | MLflow file store directory (mlruns) written directly by this process. |

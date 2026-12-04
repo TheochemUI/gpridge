@@ -429,6 +429,43 @@ def build_cxx_flags(build: Path) -> list[str]:
     return flags
 
 
+def eigen_blas_link_flags(build: Path | None) -> list[str]:
+    """Libraries an example needs when it is compiled with Eigen's BLAS macros.
+
+    The example calls LAPACKE_dpotrf and dgemv_. libgpridge has already
+    resolved those symbols, so the example link names liblapacke and libblas
+    itself. The tokens are the ones the library link used, so the link reads
+    a custom eigen_blas_libdir from the ninja file.
+    """
+    fallback = ["-llapacke", "-lblas"]
+    if build is None:
+        return fallback
+    ninja = build / "build.ninja"
+    try:
+        text = ninja.read_text(errors="replace")
+    except OSError:
+        return fallback
+    idx = text.find("\nbuild libgpridge.so")
+    if idx < 0:
+        return fallback
+    start = text.find("LINK_ARGS", idx)
+    if start < 0:
+        return fallback
+    line = text[start : text.find("\n", start)]
+    keep: list[str] = []
+    for tok in line.split():
+        low = tok.lower()
+        if tok in ("-llapacke", "-lblas", "-llapack", "-lflexiblas"):
+            keep.append(tok)
+        elif "liblapacke" in low or "libflexiblas" in low:
+            keep.append(tok)
+        elif tok.startswith("-L") and any(
+            s in low for s in ("lapack", "blas", "flexi")
+        ):
+            keep.append(tok)
+    return keep or fallback
+
+
 def build_dependency_libs(build: Path, name: str) -> list[str]:
     """Link arguments of one dependency as meson resolved it for the build."""
     try:
@@ -851,6 +888,10 @@ class Session:
             rgpot = rgpot_shared_library(self.build)
             if rgpot is not None:
                 link += [str(rgpot), f"-Wl,-rpath,{rgpot.parent}"]
+        if b.kind == "cpp" and (
+            "-DEIGEN_USE_LAPACKE" in flags or "-DEIGEN_USE_BLAS" in flags
+        ):
+            link += eigen_blas_link_flags(self.build)
         cmd = cc + flags + [str(src), "-o", str(exe)] + link
         r = subprocess.run(
             cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True
