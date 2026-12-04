@@ -1,0 +1,1 @@
+A Linux install does not require patchelf. When patchelf is absent the SONAME copy of librgpot is installed unchanged and the run path rewrite is skipped. Meson records the installed copy, so uninstall removes it. The soversion check skips when readelf is absent.
