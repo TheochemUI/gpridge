@@ -984,17 +984,16 @@ TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
     int free_polls = 0;
     const auto free_run = run(std::numeric_limits<int>::max(), free_polls);
     ASSERT_FALSE(free_run.first);
-    // Scalar Eigen's summation order replaces packet order in the
-    // finite-difference curvature products, so this fixture takes 58 steps
-    // where packet order took 54. The run still succeeds. The objective
-    // polls the stop request once per evaluation and the optimizer once
-    // after the run.
-    EXPECT_EQ(free_run.second, 58);
+    // rgmin SCG reaches ||grad||^2 < eps on step 54 under both scalar and
+    // packet Eigen summation now that stationary trials within the objective
+    // rounding floor exit without spinning lambda. The objective polls the
+    // stop request once per evaluation and the optimizer once after the run.
+    EXPECT_EQ(free_run.second, 54);
 
     int stopped_polls = 0;
     const auto stopped_run = run(free_polls - 1, stopped_polls);
     EXPECT_TRUE(stopped_run.first);
-    EXPECT_EQ(stopped_run.second, 58);
+    EXPECT_EQ(stopped_run.second, 54);
 }
 
 TEST_F(SCGTest, ClassicGpFitIsStationaryForTheModelPrior)
