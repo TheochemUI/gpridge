@@ -425,8 +425,11 @@ struct ActiveLearningSession {
     gpr::Observation virtual_obs;
     /// Per-row coordinate-norm retire radii, aligned with ~virtual_obs~.
     std::vector<double> virtual_retire_radii;
-    /// Extra heteroscedastic noise sigma^2 on virtual rows (energy in
-    /// eV^2, forces in (eV/A)^2 under the raw-target classic stack).
+    /// Extra heteroscedastic noise sigma^2 on virtual derivative rows,
+    /// in physical units (eV^2, and (eV/A)^2 on forces). A standardized
+    /// surrogate divides the pin by the squared output scale before it
+    /// enters the training diagonal, the same conversion as the
+    /// likelihood noise. A raw-target fit leaves the number as given.
     /// Soft pins: large against the learned data noise (~1e-3) so a
     /// pin biases the posterior toward the prior without forcing an
     /// interpolation constraint through it; hard pins bend the

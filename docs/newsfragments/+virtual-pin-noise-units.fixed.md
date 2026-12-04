@@ -1,0 +1,1 @@
+A virtual observation's derivative noise is a physical variance. On a standardized surrogate it is divided by the squared output scale before it is added to the training diagonal, the same conversion the likelihood noise uses. A raw-target fit is unchanged.
