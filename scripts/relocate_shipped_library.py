@@ -159,6 +159,21 @@ def check_soversion(source: str) -> int:
         )
         return 77
     patchelf = _patchelf()
+    filename = os.path.basename(source)
+    soname = _dyn(source, "SONAME")
+    if soname != filename:
+        print(
+            f"relocate_shipped_library: {filename} has SONAME {soname!r}",
+            file=sys.stderr,
+        )
+        return 1
+    build_runpath = _dyn(source, "RUNPATH") or _dyn(source, "RPATH")
+    if build_runpath.split(":", 1)[0] != "$ORIGIN":
+        print(
+            f"relocate_shipped_library: {filename} has RUNPATH {build_runpath!r}",
+            file=sys.stderr,
+        )
+        return 1
     tmp = tempfile.mkdtemp(prefix="rgpot-so11-")
     try:
         stamped = os.path.join(tmp, "in.so")
