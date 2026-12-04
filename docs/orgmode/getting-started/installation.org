@@ -184,7 +184,7 @@ The wheel workflow in =.github/workflows/wheels.yml= targets CPython 3.11, 3.12 
 Published files are listed on the [[https://pypi.org/project/gpridge/#files][PyPI release page]].
 Windows wheels are not built.
 The =publish= job uploads to PyPI only when the repository is public and the ref is a stable =v*= tag (no hyphen).
-The macOS wheels target macOS 14.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
+The macOS wheels target macOS 15.0 or newer (=MACOSX_DEPLOYMENT_TARGET= in =pyproject.toml=) and the Linux wheels glibc 2.28 or newer (manylinux_2_28).
 Check [[https://pypi.org/project/gpridge/][PyPI]] for available releases.
 Install with =python -m pip install 'gpridge>=1.0.0'= to exclude the =0.0.0= name reservation, then import =gpridge=.
 
