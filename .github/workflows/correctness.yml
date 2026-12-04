@@ -200,4 +200,7 @@ jobs:
           CC: clang
           CXX: clang++
           FC: /usr/bin/gfortran
+          # Cargo's native C dependencies must use the same sysroot as
+          # the Rust linker exported by the Pixi compiler activation.
+          CC_x86_64_unknown_linux_gnu: x86_64-conda-linux-gnu-cc
         run: scripts/run_sanitizer_matrix.sh
