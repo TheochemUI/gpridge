@@ -959,6 +959,23 @@ TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
     }
 }
 
+TEST(GprdCliTest, MaxOuterIterationsRequiresACompletePositiveInteger)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--max-outer-iterations"),
+        const_cast<char*>("2"),
+    };
+    EXPECT_EQ(parseCli(argv.size(), argv.data()).max_outer_iterations, 2);
+    for (const char* invalid: {"0", "2iterations", "2147483648"}) {
+        SCOPED_TRACE(invalid);
+        argv.back() = const_cast<char*>(invalid);
+        EXPECT_THROW(parseCli(argv.size(), argv.data()), std::invalid_argument);
+    }
+}
+
 TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
 {
     std::array<char*, 7> argv = {
