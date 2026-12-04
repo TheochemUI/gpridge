@@ -26,7 +26,7 @@ struct RgminLbfgsCtx {
     void evalAt(const Eigen::VectorXd& w)
     {
         if (cache_ok && cached_w.size() == w.size() &&
-            (cached_w - w).lpNorm<Eigen::Infinity>() == 0.0) {
+            (cached_w - w).template lpNorm<Eigen::Infinity>() == 0.0) {
             return;
         }
         cache_ok = false;
