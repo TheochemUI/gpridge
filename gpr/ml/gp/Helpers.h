@@ -124,7 +124,8 @@ inline bool factorCovarianceOrSymmetricPart(EigenMatrix& covariance,
 {
     if (covariance.rows() != covariance.cols() || !covariance.allFinite())
         return false;
-    if ((covariance - covariance.transpose()).lpNorm<Eigen::Infinity>() > 0.0) {
+    if ((covariance - covariance.transpose())
+            .template lpNorm<Eigen::Infinity>() > 0.0) {
         covariance = (0.5 * (covariance + covariance.transpose())).eval();
         if (!covariance.allFinite()) return false;
     }
