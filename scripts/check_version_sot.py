@@ -43,6 +43,7 @@ CITATION_VERSION = re.compile(
 ZENODO = ROOT / ".zenodo.json"
 CODEMETA = ROOT / "codemeta.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/", "tests/integration/sbom-schemas/")
+LOCK_MANIFESTS = {"proofs/lean/lake-manifest.json"}
 UPSTREAM_NOTES = (
     "UPSTREAM.md",
     "packaging/spack/UPSTREAM_PR.md",
@@ -162,6 +163,21 @@ def output_spans(text: str) -> list[tuple[int, int]]:
 
 def allowed_line(path: Path, line: str, version: str) -> bool:
     name = path.relative_to(ROOT).as_posix()
+    if name == "bench_data/baker/manifest.json":
+        model_version = re.escape(version)
+        return (
+            re.fullmatch(
+                rf'\s*"pet_mad_version": "v{model_version}",?',
+                line,
+            )
+            is not None
+            or re.fullmatch(
+                rf'\s*"checkpoint_url": "https://huggingface\.co/lab-cosmo/pet-mad/'
+                rf'resolve/v{model_version}/models/pet-mad-v{model_version}\.ckpt",?',
+                line,
+            )
+            is not None
+        )
     if name == "meson.build":
         return VERSION_LINE.fullmatch(line) is not None
     if name == "CHANGELOG.md":
@@ -198,7 +214,11 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
     hits = []
     for path, text in sorted(texts.items()):
         name = path.relative_to(ROOT).as_posix()
-        if name.startswith(THIRD_PARTY) or name.endswith(".lock"):
+        if (
+            name.startswith(THIRD_PARTY)
+            or name.endswith(".lock")
+            or name in LOCK_MANIFESTS
+        ):
             continue
         if name in UPSTREAM_NOTES:
             continue
@@ -210,6 +230,8 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
             if any(start <= pos < end for start, end in spans):
                 continue
             first = text.rfind("\n", 0, pos) + 1
+            if name.startswith("docs/") and text[first:pos].endswith("PET-MAD "):
+                continue
             last = text.find("\n", pos)
             line = text[first : last if last >= 0 else len(text)]
             if not allowed_line(path, line, version):

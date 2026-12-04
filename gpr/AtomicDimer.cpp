@@ -8005,6 +8005,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             last_nonterminal_certificate_r_.resize(0);
         };
     measured_rotation_basis_.resize(0, 0);
+    totalIterations = 0;
 
     for (outer_iter = 0;
          dimerPhaseBudgetAllows(outer_iter, max_iter_new_pairs.outer);
@@ -8930,7 +8931,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         log_man << "Maximum number of outer iterations ("
                 << max_iter_new_pairs.outer << ") reached.\n";
     }
-    totalIterations = outer_iter + 1;
 
     // A requested comparison that the search never formed is not a result.
     // Deferral while the posterior is still missing is retried here; a model

@@ -264,7 +264,9 @@ _origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
 gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
 macos_wheel = gpr_wheel_libs and host_machine.system() == 'darwin'
 macos_wheel_rust_libraries = []
+gpr_wheel_libdir = get_option('libdir')
 if gpr_wheel_libs
+    gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpridge'
     add_project_link_arguments(
         '-Wl,-rpath,' + _origin,
         '-Wl,-rpath,' + _origin / '../lib',
@@ -1738,7 +1740,32 @@ if anneal_opt.enabled() and rgmin_found
                 ]
             endif
         endif
-        if get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
+        if macos_wheel
+            # Anneal's archive embeds its own Rust dependencies. Expose only
+            # the Anneal C ABI so consumers bind to their selected libraries.
+            anneal_exports = [
+                '_anneal_box_config_default',
+                '_anneal_box_minimize',
+                '_anneal_last_error',
+            ]
+            anneal_link_args = []
+            foreach symbol : anneal_exports
+                anneal_link_args += '-Wl,-u,' + symbol + ',-exported_symbol,' + symbol
+            endforeach
+            anneal_wheel_library = shared_library(
+                'gpr_anneal',
+                dependencies: [dependency('threads'), dependency('libzstd')],
+                link_with: anneal_archive,
+                link_args: anneal_link_args,
+                link_language: 'cpp',
+                install: true,
+                install_dir: gpr_wheel_libdir,
+            )
+            gpridge_deps += declare_dependency(
+                sources: anneal_header,
+                link_with: anneal_wheel_library,
+            )
+        elif get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
             # A static libgpridge is a thin archive, and ar refuses to
             # absorb the cargo-built archive handed over as a source. The
             # archive stays a link argument; link_depends orders it.
@@ -2294,11 +2321,9 @@ core_math_project = subproject(
 # meson-python packs the build-tree binaries without applying
 # install_rpath, so _core (built one directory below the libraries) also
 # carries the origin as a build_rpath (python/meson.build).
-gpr_wheel_libdir = get_option('libdir')
 gpr_wheel_origin = ''
 gpr_wheel_rpath = ''
 if gpr_wheel_libs
-    gpr_wheel_libdir = import('python').find_installation(pure: false).get_install_dir() / 'gpridge'
     gpr_wheel_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
     gpr_wheel_rpath = gpr_wheel_origin
     if env_libdir != ''
@@ -2559,7 +2584,10 @@ if sbom_enabled
     endif
     if is_variable('readcon_proj')
         _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
-        _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
+        _readcon_lib = _readcon_cargo[0]
+        if not macos_wheel and get_option('default_library') == 'static'
+            _readcon_lib = _readcon_cargo[1]
+        endif
         sbom_library_targets += _readcon_lib
         sbom_library_specs += 'readcon-core@@readcon-core@@readcon-core@@' + _readcon_lib.full_path()
     endif
@@ -2567,17 +2595,20 @@ if sbom_enabled
         _readcon_db_cargo = subproject('readcon-db').get_variable(
             'readcon_cargo',
         )
-        _readcon_db_lib = get_option('default_library') == 'static' ? _readcon_db_cargo[1] : _readcon_db_cargo[0]
+        _readcon_db_lib = _readcon_db_cargo[0]
+        if not macos_wheel and get_option('default_library') == 'static'
+            _readcon_db_lib = _readcon_db_cargo[1]
+        endif
         sbom_library_targets += _readcon_db_lib
         sbom_library_specs += 'readcon-db@@readcon-db@@readcon-db@@' + _readcon_db_lib.full_path()
     endif
     if is_variable('rgmin_dep') and rgmin_dep.found() and rgmin_dep.type_name() == 'internal'
-        _rgmin_lib = subproject('rgmin').get_variable('rgmin_cargo')[1]
+        _rgmin_lib = subproject('rgmin').get_variable('rgmin_cargo')[macos_wheel ? 0 : 1]
         sbom_library_targets += _rgmin_lib
         sbom_library_specs += 'rgmin@@rgmin@@rgmin@@' + _rgmin_lib.full_path()
     endif
     if is_variable('anneal_project')
-        _anneal_lib = anneal_archive
+        _anneal_lib = macos_wheel ? anneal_wheel_library : anneal_archive
         sbom_library_targets += _anneal_lib
         sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif

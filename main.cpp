@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1855,8 +1856,11 @@ CliArgs parseCli(int argc, char** argv)
                          "outer iteration. The wall time from iteration "
                          "0 to iteration 1 needs a cap of at least 2.")
                    .handler([&](std::string_view value) {
-                       const int n = parseCliInt(value);
-                       if (n < 1)
+                       int n = 0;
+                       const char* end = value.data() + value.size();
+                       const auto [ptr, error] =
+                           std::from_chars(value.data(), end, n);
+                       if (error != std::errc{} || ptr != end || n < 1)
                            throw std::invalid_argument(
                                "--max-outer-iterations expects a positive "
                                "integer");
