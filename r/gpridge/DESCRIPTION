@@ -1,7 +1,7 @@
 Package: gpridge
 Type: Package
 Title: Gaussian Process Minimum Energy Path and Saddle Point Searches
-Version: 1.0.0
+Version: 1.1.0
 Authors@R: c(
     person("Rohit", "Goswami", email = "rgoswami@ieee.org",
            role = c("aut", "cre"),
