@@ -8,6 +8,42 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.1.0 - 2026-12-04
+
+### Added
+
+- `gprd --max-outer-iterations N` sets a positive cap on the dimer outer loop on the legacy path and on the `--pos` path. A cap of 1 stops after the opening outer iteration. The wall time from iteration 0 to iteration 1 needs a cap of at least 2. An omitted flag leaves the configured cap, whose canonical default is 300.
+
+### Developer
+
+- A Linux install does not require patchelf. When patchelf is absent the SONAME copy of librgpot is installed unchanged and the run path rewrite is skipped. Meson records the installed copy, so uninstall removes it. The soversion check skips when readelf is absent.
+- The engine loader test checks the recorded path against the dynamic loader's own record. An empty dladdr result keeps the path passed to dlopen.
+
+### Changed
+
+- The macOS wheels require macOS 15 or newer on Intel and Apple silicon. The bundled Fortran runtime requires macOS 15.
+- The rgmin pin accepts a stationary rejected SCG trial whose objective rise stays inside eight machine epsilons of the larger magnitude. The finite-difference SCG fixture stops at 54 steps.
+
+### Fixed
+
+- Analytic potentials from rgpot, including Muller-Brown, are compiled with `-ffp-contract=off`, the same pin as the rest of the library. On an x86-64-v3 compiler the previous build fused their multiply-adds, and the outer-iteration trace stayed on the initial barrier.
+- Batched preconditioned conjugate gradients treated a column as converged when the residual carried by the recurrence fell under the absolute tolerance, and they kept that solution when an explicit product still missed the tolerance. On an ill conditioned system the recurrence is then far smaller than the product of the operator with the solution. A miss now replaces the residual with that product, resets the search direction, and continues while the budget remains. A column is accepted only when the explicit residual meets the tolerance. The Krylov objective declines a restarted quadrature, and a later solve or variance diagonal refuses a column that is still short of the tolerance.
+- Build Anneal test harnesses before timing them. Meson runs both the short and long groups, including the packaging, compile-fail, and documentation tests.
+- Build the shared zstd library for manylinux wheels from the vendored Rust crate so the native and Python libraries use the same zstd ABI.
+- The PSIS Laplace proposal now uses a lower Cholesky factor L of the inverse hyperparameter Hessian, so L L^T = H^{-1}. Eigen stores H = U^T U, and the previous factor was U^{-T}, whose Gram matrix is (U U^T)^{-1}. Importance weights and random draws therefore used a different covariance whenever the Hessian was correlated. The deterministic axial grid remains on the principal axes of that covariance.
+- The R package places R's `NORET` attribute before `static`, so `R CMD INSTALL` compiles `src/gpridge.c` when the compiler defaults to C23 (`[[noreturn]]`), as GCC 15 and R 4.5 do.
+- The R package test takes the expected C ABI minor from the loaded library (`abi_version()`, the minor the header compiled into `libgpridge`) and checks that `gpr_constants()` matches it, instead of a hardcoded minor.
+- The R registry job installs `texlive-fonts-recommended` with the other manual packages, so `R CMD check --as-cran` can load the Times and Helvetica metrics (`ptmr8t`, `phvr8t`) when it builds the PDF manual.
+- The R registry job installs `texlive-latex-recommended`, `texlive-fonts-extra`, and `devscripts`, so `R CMD check --as-cran` can load `xkeyval` and Inconsolata when it builds the PDF manual and can run `checkbashisms`.
+- The Rust and C++ Gaussian process wrappers reject a Hessian action whose direction length differs from the query. A longer direction used to succeed, and the product was taken from the leading coordinates only.
+- The SONAME copy of librgpot resolves its run path from the copy, not from CppCore. The build-tree copy records the directory that held libcapnp-rpc. The installed file keeps only an `$ORIGIN`-relative run path, so a prefix does not record the build host. The filename remains rgpot's soversion.
+- The ZBL and Morse prior means are added back when a posterior mean is predicted for several geometries at once. That prediction now carries the same prior as predicting each geometry on its own.
+- The install smoke test names the Eigen include directory as a system header, so Eigen 3.4's unused variable in the AVX bfloat16 conversion is not an error when the consumer is built with `-Werror` on a compiler that defaults to x86-64-v3.
+- Use the C++20 shared ownership API for dimer rotations so the Python extension builds with libc++ on macOS.
+- macOS wheels link readcon-core. The pinned crate declared posix_fallocate, which libSystem does not provide, so the cdylib failed to link on macos-15 and macos-15-intel. The wrap now extends that scratch with set_len on every host that is not Linux.
+- macOS wheels link the bundled readcon and rgmin shared libraries so Apple’s linker sees only one Rust static runtime in each library it links.
+
+
 ## 1.0.0 - 2026-11-30
 
 ### Security
