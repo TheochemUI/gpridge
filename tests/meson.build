@@ -3773,6 +3773,18 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_install_destinations',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_install_destinations.py',
+            '--builddir',
+            meson.global_build_root(),
+            '--meson',
+            find_program('meson', required: true).full_path(),
+        ],
+        workdir: meson.project_source_root(),
+    )
     # pytest is probed on its own and is not one of these. The default
     # pixi environment does not install it: Meson's python3 is what a
     # subproject probes, and rgpot registers ipi_driver_ase when that
