@@ -915,10 +915,11 @@ struct OCINEBConfig {
     double max_burst_displacement = 0.0;
 
     /// Dimer posterior-variance acceptance gate, expressed as a
-    /// fraction of the GP signal variance (magnSigma2). When > 0, a
+    /// fraction of the physical GP signal variance. When > 0, a
     /// dimer outer phase that would query the true potential first
     /// probes the posterior variance at the candidate; if it is below
-    /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP mean replaces
+    /// ~dimer_variance_tau_rel * output_scale^2 * magnSigma2(now)~ the
+    /// GP mean replaces
     /// the oracle call. A finite value is authoritative, including 0
     /// to disable the relative gate. The NaN sentinel leaves the gate
     /// disabled unless the caller supplies an explicit threshold.

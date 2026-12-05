@@ -2853,8 +2853,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
     // Posterior-variance acceptance gate + IMSPE soft-skip. The
     // variance gate is the primary control on dimer oracle traffic:
     // a dimer outer phase only queries the true potential where the
-    // GP posterior variance exceeds dimer_variance_tau_rel *
-    // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
+    // GP posterior variance exceeds dimer_variance_tau_rel times the
+    // physical signal variance, output_scale^2 * magnSigma2 (or the
+    // absolute cap dimer_variance_tau_abs).
     // Without it every dimer outer phase fires an oracle call up to
     // the phase budget. The IMSPE soft-skip is an optional second
     // filter: candidates that pass the variance gate are scored over

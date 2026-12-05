@@ -1755,6 +1755,23 @@ public:
     {
         return y_scale_;
     }
+    /**
+     * @brief Signal variance in physical output units.
+     *
+     * SexpatCF::getMagnSigma2() is the kernel amplitude in training units.
+     * Posterior variances are reported in physical units, so a fraction of
+     * the signal is output_scale^2 times that amplitude. An output scale of
+     * exactly 1 returns the training amplitude unchanged. Returns 0 without
+     * a kernel, or when the output scale does not convert units, since no
+     * physical signal is defined then.
+     */
+    [[nodiscard]] double physicalSignalVariance() const noexcept
+    {
+        if (sexpat_cov_func == nullptr || !outputScaleConvertsUnits())
+            return 0.0;
+        return trainingToPhysicalNoiseVariance(
+            sexpat_cov_func->getMagnSigma2());
+    }
     [[nodiscard]] bool outputMeanFrozen() const noexcept
     {
         return y_mean_frozen_;
