@@ -39,6 +39,7 @@ class ChirpSchedule:
     alpha: float = 0.0
     delta1: float = 0.0
     delta2: float = 0.0
+    delta3: float = 0.0
     u0: float = 0.0
 
     @classmethod
@@ -122,17 +123,56 @@ class ChirpSchedule:
         """Alias for :meth:`goswami`."""
         return cls.goswami(half_period, omega_ref, delta1, delta2)
 
+    @classmethod
+    def goswami_harmonic3(
+        cls,
+        half_period: float,
+        omega_ref: float = 2.0,
+        delta1: float = 0.25,
+        delta2: float = 0.08,
+        delta3: float = -0.02,
+    ) -> "ChirpSchedule":
+        """Three-harmonic Goswami deformed-cosine hyperbolic chirp schedule."""
+        if not (
+            half_period > 0.0
+            and omega_ref > 0.0
+            and abs(delta1) + abs(delta2) + abs(delta3) <= 0.95
+        ):
+            raise ValueError("invalid goswami_harmonic3 parameters")
+        tau_core = math.pi * math.sqrt(3.0) / omega_ref
+        theta_prime_0 = 1.0 - delta1 - delta2 - delta3
+        target = (half_period / tau_core) * theta_prime_0
+        if target <= 1.000001:
+            return cls.uniform()
+        lo, hi = 1e-6, 50.0
+        for _ in range(80):
+            mid = 0.5 * (lo + hi)
+            if math.sinh(mid) / mid < target:
+                lo = mid
+            else:
+                hi = mid
+        return cls(
+            kind="goswami_deformed_cosine",
+            alpha=0.5 * (lo + hi),
+            delta1=float(delta1),
+            delta2=float(delta2),
+            delta3=float(delta3),
+            u0=0.0,
+        )
+
     def _deformed_v(self, u: float) -> tuple[float, float]:
         if self.kind == "goswami_deformed_cosine":
             v = (
                 u
                 - (self.delta1 / math.pi) * math.sin(math.pi * u)
                 - (self.delta2 / (2.0 * math.pi)) * math.sin(2.0 * math.pi * u)
+                - (self.delta3 / (3.0 * math.pi)) * math.sin(3.0 * math.pi * u)
             )
             dv = (
                 1.0
                 - self.delta1 * math.cos(math.pi * u)
                 - self.delta2 * math.cos(2.0 * math.pi * u)
+                - self.delta3 * math.cos(3.0 * math.pi * u)
             )
             return v, dv
         return u, 1.0
@@ -318,10 +358,76 @@ def chirped_action_bayesian_quadrature(
     }
 
 
+def goswami_factor_two_moment(
+    energy: float,
+    barrier_energy: float,
+    reactant_energy: float,
+    one_way_action: float,
+    half_period: float,
+    moment_i3: float | None = None,
+    hbar: float = 1.0,
+) -> dict[str, float]:
+    """Two-moment conformal Abel-Dunham Goswami factor."""
+    delta_v = barrier_energy - reactant_energy
+    delta_e_top = barrier_energy - energy
+    delta_e_react = energy - reactant_energy
+    if not (delta_v > 0.0 and delta_e_top > 0.0 and delta_e_react > 0.0 and hbar > 0.0):
+        raise ValueError("invalid energies or hbar for goswami_factor_two_moment")
+    eps = delta_e_top / delta_v
+    r = math.sqrt(max(0.0, min(1.0, delta_e_react / delta_v)))
+    zeta = (1.0 - r) / (1.0 + r)
+    s0 = 2.0 * one_way_action
+    eta1 = one_way_action / (2.0 * delta_e_top * half_period)
+    d1 = 1.0 - 2.0 * eta1
+    if moment_i3 is not None:
+        eta2 = moment_i3 / (3.0 * delta_e_top * one_way_action)
+        d2 = 1.0 - 2.0 * eta2
+        eckart_null = d1 - 3.0 * d2
+        q1 = 3.0 * (4.0 * d2 - d1)
+        x_inv = 0.25 * (math.sqrt(max(0.0, 1.0 + 8.0 * q1)) - 1.0)
+        z0_inv = 0.25 * (math.sqrt(max(0.0, 1.0 + 8.0 * zeta)) - 1.0)
+        w_anh = (x_inv / z0_inv) + 40.0 * (eckart_null / eps) if z0_inv > 1e-15 else 0.0
+        w_anh = max(0.0, min(4.0, w_anh))
+    else:
+        eta2 = float("nan")
+        eckart_null = 0.0
+        w_anh = max(0.0, min(1.0, d1 / zeta)) if zeta > 1e-12 else 0.0
+
+    alpha_e = 2.0 * delta_e_react * half_period / hbar
+    b0 = 0.5 * s0 / hbar + alpha_e
+    d_eff = math.sqrt(max(0.0, 4.0 * b0 * b0 - math.pi * math.pi))
+    one_minus_exp = 1.0 - math.exp(-2.0 * alpha_e)
+    if alpha_e > 1e-12 and w_anh > 0.0 and one_minus_exp > 0.0:
+        cosh_tail = 2.0 * math.log1p(math.exp(-d_eff))
+        delta_sigma = w_anh * (d_eff - 2.0 * b0 + cosh_tail - 2.0 * math.log(one_minus_exp))
+    else:
+        delta_sigma = 0.0
+
+    sigma_eff = s0 / hbar + delta_sigma
+    log_one_plus_exp = (
+        sigma_eff + math.exp(-sigma_eff)
+        if sigma_eff > 40.0
+        else math.log1p(math.exp(sigma_eff))
+    )
+    log_g = s0 / hbar - log_one_plus_exp
+    return {
+        "log_g": log_g,
+        "g": math.exp(log_g),
+        "transmission": math.exp(-log_one_plus_exp),
+        "eta_shape": eta1,
+        "eta2_shape": eta2,
+        "eckart_null_residual": eckart_null,
+        "anharmonic_weight": w_anh,
+        "delta_sigma_dunham": delta_sigma,
+        "sigma_eff": sigma_eff,
+    }
+
+
 __all__ = [
     "ChirpSchedule",
     "ChirpedPathHessianGP",
     "chirped_action_bayesian_quadrature",
+    "goswami_factor_two_moment",
     "cov_e_hform",
     "cov_f_hform",
     "cov_hh_form",

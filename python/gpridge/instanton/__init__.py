@@ -14,11 +14,13 @@ from .chirped_kernel import (  # noqa: E402
     ChirpSchedule,
     ChirpedPathHessianGP,
     chirped_action_bayesian_quadrature,
+    goswami_factor_two_moment,
 )
 
 __all__ = [
     "ChirpSchedule",
     "ChirpedPathHessianGP",
     "chirped_action_bayesian_quadrature",
+    "goswami_factor_two_moment",
 ]
 
