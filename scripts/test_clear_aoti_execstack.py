@@ -119,6 +119,9 @@ def main() -> int:
         # develop with the rgconf schema and ORCACPot, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "4a5a73212d650c73733c6b6751bc6d3d84675120",
+        # develop with halfshell contraction off and soversion 11, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "69cc22c3af10c6e605d3c1cc107e60f4e5f54ce1",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

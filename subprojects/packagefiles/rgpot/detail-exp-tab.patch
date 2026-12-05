@@ -1,0 +1,10 @@
+diff --git a/scripts/abi_detail_baseline.txt b/scripts/abi_detail_baseline.txt
+--- a/scripts/abi_detail_baseline.txt
++++ b/scripts/abi_detail_baseline.txt
+@@ -1,5 +1,6 @@
+ rgpot::detail::countTeam
+ rgpot::detail::teamFor
++rgpot::eam::detail::kExpTab
+ rgpot::ipi::detail::Deadline::after
+ rgpot::ipi::detail::Deadline::expired
+ rgpot::ipi::detail::Deadline::never

@@ -148,9 +148,9 @@ def _dyn(path: str, tag: str) -> str:
 def check_soversion(source: str) -> int:
     """Retarget a copy whose SONAME is librgpot.so.11.
 
-    The pending rgpot bump sets kCxxSoversion to 11. The filename is an
-    argument, not a constant in this script. The installed run path is
-    $ORIGIN and contains no absolute directory.
+    This pin sets kCxxSoversion to 11. The filename is an argument, not
+    a constant in this script. The installed run path is $ORIGIN and
+    contains no absolute directory.
     """
     if shutil.which("readelf") is None:
         print(
