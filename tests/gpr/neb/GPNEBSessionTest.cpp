@@ -724,6 +724,35 @@ TEST(GPNEBTest, ReconfigureSeedsEveryTrainingRowPastTheReplayCap)
     EXPECT_EQ(image->pairs(), seeded);
 }
 
+// The signal coefficient is stored in training units. The floor's noise is
+// the physical variance, so the ratio has to use the physical signal.
+TEST(GPNEBTest, ResolutionFloorUsesPhysicalSignalVariance)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.initialise();
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1.0);
+    covariance.setLengthScale(2.0);
+    session.gp.restoreOutputTransform(0.0, 4.0, true);
+
+    const double physical_noise = session.gp.getSigma2();
+    ASSERT_DOUBLE_EQ(physical_noise, 1e-5);
+    ASSERT_DOUBLE_EQ(session.gp.outputScale(), 4.0);
+    const double physical_signal = 1.0 * 16.0;
+    const double expected =
+        0.5 * 2.0 * std::sqrt(physical_noise / physical_signal);
+    const double training_units = 0.5 * 2.0 * std::sqrt(physical_noise / 1.0);
+    const double floor_d = session.observationResolutionFloor();
+    EXPECT_NEAR(floor_d, expected, 1e-15);
+    EXPECT_GT(std::abs(floor_d - training_units), expected);
+}
+
 // Admitted training rows stay in the replay log. Dedup rejects and
 // repeated draws are not training rows, and non-training notes stay
 // inside the 256 cap, so the log is at most the admitted rows plus 256.
