@@ -92,7 +92,7 @@ export GPRIDGE_UMA_MODEL=$PWD/data/uma/baker24_fr/01_hcn.pt2
 To export a package yourself, use =scripts/export_uma_aoti.py= of the rgpot subproject (present under =subprojects/rgpot= after the first =meson setup=), which the =umaexport= pixi environment of that project runs; its how-to is =subprojects/rgpot/docs/orgmode/howto/uma-export.org=.
 It needs the UMA checkpoint, which you obtain from the model's publisher.
 Check an exported package with =bench/determinism/check_package.py PACKAGE.pt2 GEOMETRY.con=.
-The pinned rgpot is =4a5a7321= (=subprojects/rgpot.wrap=) and contains =ef558571=, which makes the AOTI export deterministic.
+The pinned rgpot is =69cc22c3= (=subprojects/rgpot.wrap=) and contains =ef558571=, which makes the AOTI export deterministic.
 A package exported with several OpenMP threads by an exporter without that commit gives a different result on every call.
 
 ** The UMA license

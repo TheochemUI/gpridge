@@ -32,7 +32,8 @@ REQUIRED = (
     "subprojects/packagefiles/readcon-core/frame-energy.patch",
     "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
     "subprojects/packagefiles/readcon-core/macos-set-len.patch",
-    "subprojects/packagefiles/rgpot/fastnlist-local-runtime.patch",
+    "subprojects/packagefiles/rgpot/engine-abi-header.patch",
+    "subprojects/packagefiles/rgpot/detail-exp-tab.patch",
 )
 
 
@@ -343,8 +344,8 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 rgpot,
                 "rgpot.wrap",
                 "rgpot",
-                "scripts/build_fastnlist.py",
-                "def localize_rust_runtime(",
+                "meson.build",
+                "engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')",
             )
 
     def _archive_and_apply(
