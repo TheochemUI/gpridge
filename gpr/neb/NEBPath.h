@@ -596,9 +596,11 @@ public:
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to
-     * ~unc_convergence * magnSigma2(now)~ (a scale-free fraction of the
-     * GP signal variance). Image posterior variances below it mark the GP
-     * as confident about that image's energy at its current geometry.
+     * unc_convergence times the physical signal variance
+     * (output_scale^2 * magnSigma2). Image posterior variances below it
+     * mark the GP as confident about that image's energy at its current
+     * geometry. A unit output scale leaves the threshold at
+     * unc_convergence * magnSigma2.
      */
     void setPosteriorVarianceThreshold(double threshold)
     {

@@ -4255,11 +4255,10 @@ void runOciNebOuterIteration(
     // while keeping the near-saddle force bound.
     const double chain_var = sess.last_max_chain_energy_variance;
     const double noise_floor = sess.gp.getSigma2();
-    const double magn_sigma2 =
-        sess.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+    const double signal_variance = sess.gp.physicalSignalVariance();
     const double posterior_threshold =
         detail::effectivePosteriorVarianceThreshold(
-            neb_config, std::optional<double>{magn_sigma2});
+            neb_config, std::optional<double>{signal_variance});
     const bool band_information_exhausted =
         detail::isBandInformationExhaustedForMmf(chain_var, noise_floor,
                                                  posterior_threshold,

@@ -2836,6 +2836,116 @@ TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
         0.05);
 }
 
+// Chain energy variance and the signal both scale as energy squared, so
+// the quiet decision on a unit-energy band and on the same band with
+// energies and gradients multiplied by a constant must agree. The fraction
+// sits where a training-unit signal and the physical signal disagree.
+TEST(GPNEBTest, PosteriorQuietAgreesAcrossOutputScale)
+{
+    struct ScaleRun {
+        double chain = std::numeric_limits<double>::quiet_NaN();
+        double scale = 0.0;
+        double magn = 0.0;
+        double threshold = std::numeric_limits<double>::quiet_NaN();
+        double bond = 0.0;
+        bool quiet = false;
+    };
+
+    constexpr double kFactor = 50.0;
+    auto run = [](const double factor, const double unc) -> ScaleRun {
+        gpr::neb::GPNEBConfig cfg;
+        cfg.mode = gpr::neb::NEBMode::GP_OIE;
+        cfg.n_atoms = 2;
+        cfg.atomic_numbers = {1, 1};
+        cfg.use_idpp = false;
+        cfg.has_initial_path = true;
+        cfg.initial_path = gpr::EigenMatrix::Zero(3, 6);
+        cfg.initial_path.col(5) << 2.5, 8.0, 4.0;
+        cfg.max_outer_iter = 1;
+        cfg.max_inner_iter_gp = 1;
+        cfg.lbfgs_max_move = 0.0;
+        cfg.climbing_image = false;
+        cfg.verbose = false;
+        cfg.unc_convergence = unc;
+        cfg.oie_fixed_point_measured_step = false;
+        cfg.oie_fixed_point_reparam = false;
+        cfg.oie_hook_reparam = false;
+        cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            params.max_iter.value = 0;
+            atoms = makeTwoAtomGPConfig();
+        };
+        auto oracle = [factor](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+            const double distance = std::max(delta.norm(), 1e-12);
+            constexpr double k = 1.0;
+            constexpr double r0 = 2.9;
+            const double dr = distance - r0;
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+            const double dEdr = factor * k * dr;
+            gradient.head<3>() = -dEdr * delta / distance;
+            gradient.tail<3>() = dEdr * delta / distance;
+            return {factor * 0.5 * k * dr * dr, gradient};
+        };
+        const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+        const Eigen::VectorXd final_state = cfg.initial_path.row(2).transpose();
+        gpr::neb::ActiveLearningSession session;
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg, &session);
+        ScaleRun out;
+        if (!result.path || result.path->numImages() < 3) {
+            ADD_FAILURE() << "posterior-threshold run produced no band";
+            return out;
+        }
+        const Eigen::VectorXd& interior = result.path->image(1).positions;
+        out.bond = (interior.head<3>() - interior.tail<3>()).norm();
+        out.chain = session.last_max_chain_energy_variance;
+        out.scale = session.gp.outputScale();
+        out.magn = session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+        out.threshold = result.path->posteriorVarianceThreshold();
+        out.quiet = gpr::neb::detail::isOieAcquisitionQuietForMmf(
+            out.chain, out.threshold);
+        return out;
+    };
+
+    const ScaleRun ref_probe = run(1.0, 1.0);
+    const ScaleRun scaled_probe = run(kFactor, 1.0);
+    ASSERT_NEAR(ref_probe.bond, 8.0, 1e-6);
+    ASSERT_NEAR(scaled_probe.bond, 8.0, 1e-6);
+    ASSERT_TRUE(std::isfinite(ref_probe.chain) && ref_probe.chain > 0.0);
+    ASSERT_TRUE(std::isfinite(scaled_probe.chain) && scaled_probe.chain > 0.0);
+    ASSERT_GT(ref_probe.magn, 0.0);
+    ASSERT_GT(scaled_probe.magn, 0.0);
+    ASSERT_GT(ref_probe.scale, 0.0);
+    ASSERT_GT(scaled_probe.scale, 2.0 * ref_probe.scale);
+
+    // The unobserved interior sits on the prior, so its posterior variance
+    // is the physical signal and grows with the square of the energy
+    // scale. A fraction above one and below that growth accepts both
+    // problems when the threshold is the physical signal, and accepts
+    // only the smaller problem when the threshold is the training
+    // amplitude.
+    const double chain_ratio = scaled_probe.chain / ref_probe.chain;
+    ASSERT_GT(chain_ratio, kFactor);
+    const double unc = std::sqrt(chain_ratio);
+    ASSERT_GT(unc, 1.0);
+    ASSERT_LT(ref_probe.chain, unc);
+    ASSERT_GT(scaled_probe.chain, unc);
+
+    const ScaleRun ref = run(1.0, unc);
+    const ScaleRun scaled = run(kFactor, unc);
+    ASSERT_NEAR(ref.bond, 8.0, 1e-6);
+    ASSERT_NEAR(scaled.bond, 8.0, 1e-6);
+    ASSERT_NEAR(ref.chain, ref_probe.chain, ref_probe.chain * 1e-8);
+    ASSERT_NEAR(scaled.chain, scaled_probe.chain, scaled_probe.chain * 1e-8);
+    ASSERT_TRUE(std::isfinite(ref.threshold) && ref.threshold > 0.0);
+    ASSERT_TRUE(std::isfinite(scaled.threshold) && scaled.threshold > 0.0);
+    EXPECT_TRUE(ref.quiet);
+    EXPECT_EQ(scaled.quiet, ref.quiet);
+}
+
 TEST(GPNEBTest, JointBandReadinessRejectsUnresolvedForcePosterior)
 {
     std::vector<gpr::neb::ObservationVariance> variance(5);

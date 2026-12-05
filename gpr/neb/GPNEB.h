@@ -354,13 +354,14 @@ struct GPNEBConfig {
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 
-    // Uncertainty-convergence threshold as a fraction of the GP signal
-    // variance. The effective variance cap is unc_convergence * magnSigma2
-    // when the fitted signal variance is available, and this raw value for
-    // model-free helper calls. GP-OIE uses the corresponding force-posterior
-    // ceiling to select which image the climbing-image marker tracks, not to
-    // gate activation itself; CI-candidate variance can still request an
-    // oracle before activation.
+    // Uncertainty-convergence threshold as a fraction of the physical GP
+    // signal variance (output_scale^2 * magnSigma2). The effective variance
+    // cap is unc_convergence times that physical signal when a fitted
+    // signal is available, and this raw value for model-free helper calls.
+    // A unit output scale leaves the cap at unc_convergence * magnSigma2.
+    // GP-OIE uses the corresponding force-posterior ceiling to select which
+    // image the climbing-image marker tracks, not to gate activation itself;
+    // CI-candidate variance can still request an oracle before activation.
     double unc_convergence = 0.05;
 
     // Restricted-variance acquisition (qog0). When true, a proposed
