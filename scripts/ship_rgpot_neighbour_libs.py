@@ -46,8 +46,14 @@ def checkout(url: str, rev: str, dest: Path) -> None:
 def same_header(src: Path, vendored: Path, relative: str) -> None:
     got = src / relative
     expect = vendored / Path(relative).name
-    if not got.is_file() or not expect.is_file() or not filecmp.cmp(got, expect, shallow=False):
-        raise SystemExit(f"{got} does not match the header rgpot compiled against ({expect})")
+    if (
+        not got.is_file()
+        or not expect.is_file()
+        or not filecmp.cmp(got, expect, shallow=False)
+    ):
+        raise SystemExit(
+            f"{got} does not match the header rgpot compiled against ({expect})"
+        )
 
 
 def build_lib(src: Path, cargo: str, filename: str) -> Path:
