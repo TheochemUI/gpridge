@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/covariance_functions/GeodesicHeatEnergyForceKernel.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -171,6 +172,59 @@ void resetCounts(gpr::GaussianProcessRegression& gp)
     gp.resetHssvdFactorizationCountersForTesting();
 }
 
+// The matrix overload of evaluateEnergy is protected. The objective tests
+// call it the way INLA does, after setParameters.
+class FactorProbe : public gpr::GaussianProcessRegression {
+public:
+    using GaussianProcessRegression::evaluateEnergy;
+};
+
+Eigen::VectorXd trainingTargets(const gpr::Observation& observation)
+{
+    Eigen::VectorXd targets;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+        observation, targets);
+    return targets;
+}
+
+void retuneLength(gpr::GaussianProcessRegression& gp, double length)
+{
+    gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(length);
+}
+
+double denseCholeskyEnergy(FactorProbe& gp, const gpr::Observation& training)
+{
+    const Eigen::VectorXd targets = trainingTargets(training);
+    return gp.evaluateEnergy(gp.getRMatrix(), gp.getRIndices(), targets);
+}
+
+double packedEnergy(FactorProbe& gp, const gpr::Observation& training)
+{
+    const Eigen::VectorXd theta =
+        gp.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd targets = trainingTargets(training);
+    return gp.evaluateEnergy(theta, gp.getRMatrix(), gp.getRIndices(), targets);
+}
+
+// The first predict is the rebuild. The second predict, and a further query,
+// must keep that posterior and add no factorization.
+void expectPredictTwice(gpr::GaussianProcessRegression& edited,
+                        gpr::GaussianProcessRegression& fresh,
+                        std::size_t cholesky, std::size_t hssvd)
+{
+    resetCounts(edited);
+    expectMatches(predict(edited, 1.55), predict(fresh, 1.55));
+    const Counts once = countsOf(edited);
+    EXPECT_EQ(once.cholesky, cholesky);
+    EXPECT_EQ(once.hssvd, hssvd);
+    resetCounts(edited);
+    expectMatches(predict(edited, 1.55), predict(fresh, 1.55));
+    expectMatches(predict(edited, 2.10), predict(fresh, 2.10));
+    const Counts again = countsOf(edited);
+    EXPECT_EQ(again.cholesky, 0u);
+    EXPECT_EQ(again.hssvd, 0u);
+}
+
 std::shared_ptr<const gpr::geometry::InternalCoordinateChart> bondChart()
 {
     using gpr::geometry::InternalCoordinateChart;
@@ -195,6 +249,11 @@ double maxAbsDifference(const gpr::EigenMatrix& left,
 class PredictiveFactor : public ::testing::TestWithParam<Backend> { };
 
 class DensePosterior : public ::testing::TestWithParam<Backend> { };
+
+// Chart and heat setters call configureExactCompositeKernel, which turns
+// the HS-SVD backend off. These cases start on either backend and then
+// predict on the exact kernel. They are not HS-SVD posteriors.
+class ExactKernelForced : public ::testing::TestWithParam<Backend> { };
 
 TEST_P(PredictiveFactor, LengthScaleChangeMatchesARefit)
 {
@@ -424,7 +483,7 @@ TEST(PredictiveFactorHyperparameters, CholeskyRebuildFailureStaysRetryable)
     expectMatches(predict(fitted, 2.10), predict(fresh, 2.10));
 }
 
-TEST_P(DensePosterior, ChartLengthLeavesTheLengthVector)
+TEST_P(ExactKernelForced, ChartLengthForcesExactKernel)
 {
     const Backend backend = GetParam();
     const gpr::Observation training = trainingSet();
@@ -439,8 +498,9 @@ TEST_P(DensePosterior, ChartLengthLeavesTheLengthVector)
     ASSERT_TRUE(chart->valid());
     // The chart length matches the packed inverse-distance length, so
     // combineParameters is unchanged. The atomistic length vector is
-    // not the chart length.
+    // not the chart length. The setter selects the exact kernel.
     fitted.setInternalCoordinateChart(chart, 1.0);
+    EXPECT_FALSE(fitted.getHssvdBackend());
     EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
               atomistic);
     const Eigen::VectorXd packed =
@@ -452,6 +512,7 @@ TEST_P(DensePosterior, ChartLengthLeavesTheLengthVector)
     gpr::GaussianProcessRegression fresh;
     configure(fresh, training, fresh_cfg, backend, 1.0, 1e-10);
     fresh.setInternalCoordinateChart(chart, 1.0);
+    EXPECT_FALSE(fresh.getHssvdBackend());
     fresh.updateModelWithFullData(training);
     const Answer rebuilt = predict(fresh, 1.55);
     EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-3);
@@ -467,11 +528,12 @@ TEST_P(DensePosterior, ChartLengthLeavesTheLengthVector)
     gpr::AtomsConfiguration retuned_cfg = twoAtomConfig();
     configure(retuned, training, retuned_cfg, backend, 1.0, 1e-10);
     retuned.setInternalCoordinateChart(chart, 0.9);
+    EXPECT_FALSE(retuned.getHssvdBackend());
     retuned.updateModelWithFullData(training);
     expectMatches(predict(fitted, 1.55), predict(retuned, 1.55));
 }
 
-TEST_P(DensePosterior, HeatKernelLeavesTheLengthVector)
+TEST_P(ExactKernelForced, HeatKernelForcesExactKernel)
 {
     const Backend backend = GetParam();
     const gpr::Observation training = trainingSet();
@@ -486,6 +548,7 @@ TEST_P(DensePosterior, HeatKernelLeavesTheLengthVector)
         std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
             training.R, cfg, lengths, 20.0);
     fitted.setGeodesicHeatPrior(heat);
+    EXPECT_FALSE(fitted.getHssvdBackend());
     EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getLengthScaleRef(),
               lengths);
     const Eigen::VectorXd packed =
@@ -499,6 +562,7 @@ TEST_P(DensePosterior, HeatKernelLeavesTheLengthVector)
     fresh.setGeodesicHeatPrior(
         std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
             training.R, fresh_cfg, lengths, 20.0));
+    EXPECT_FALSE(fresh.getHssvdBackend());
     fresh.updateModelWithFullData(training);
     const Answer rebuilt = predict(fresh, 1.55);
     EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-4);
@@ -534,6 +598,139 @@ TEST(PredictiveFactorHyperparameters, NondualHssvdEmptyWeightsAreNotCurrent)
     expectMatches(predict(fitted, 2.10), predict(fresh, 2.10));
 }
 
+TEST(PredictiveFactorHyperparameters, CholeskyMatrixEnergyThenPredict)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    FactorProbe fitted;
+    configure(fitted, training, cfg, Backend::Cholesky, 1.0, 1e-10);
+    const Answer before = predict(fitted, 1.55);
+    retuneLength(fitted, 0.25);
+    fitted.setParameters(
+        fitted.getSexpAtCovarianceFunction().combineParameters());
+    ASSERT_TRUE(std::isfinite(denseCholeskyEnergy(fitted, training)));
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, Backend::Cholesky, 0.25, 1e-10);
+    const Answer rebuilt = predict(fresh, 1.55);
+    EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-3);
+    // The objective factor is not the predictive posterior. The first
+    // predict builds that posterior; the next one does not.
+    expectPredictTwice(fitted, fresh, 1u, 0u);
+}
+
+TEST(PredictiveFactorHyperparameters, CholeskyPackedEnergyThenPredict)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    FactorProbe fitted;
+    configure(fitted, training, cfg, Backend::Cholesky, 1.0, 1e-10);
+    const Answer before = predict(fitted, 1.55);
+    retuneLength(fitted, 0.25);
+    ASSERT_TRUE(std::isfinite(packedEnergy(fitted, training)));
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, Backend::Cholesky, 0.25, 1e-10);
+    const Answer rebuilt = predict(fresh, 1.55);
+    EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-3);
+    expectPredictTwice(fitted, fresh, 1u, 0u);
+}
+
+TEST(PredictiveFactorHyperparameters, HssvdContractionsOffEnergyThenPredict)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    FactorProbe fitted;
+    configure(fitted, training, cfg, Backend::Hssvd, 1.0, 1e-10);
+    ASSERT_TRUE(fitted.hssvdDualKernelActiveForTesting());
+    const Answer before = predict(fitted, 1.55);
+    fitted.setHssvdObjectiveContractions(false);
+    retuneLength(fitted, 0.25);
+    ASSERT_TRUE(std::isfinite(packedEnergy(fitted, training)));
+    EXPECT_TRUE(fitted.getHssvdBackend());
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, Backend::Hssvd, 0.25, 1e-10);
+    const Answer rebuilt = predict(fresh, 1.55);
+    EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-3);
+    expectPredictTwice(fitted, fresh, 0u, 1u);
+    EXPECT_TRUE(fitted.getHssvdBackend());
+    EXPECT_TRUE(fitted.hssvdDualKernelActiveForTesting());
+}
+
+TEST(PredictiveFactorHyperparameters, HssvdMatrixEnergyThenPredictTwice)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    FactorProbe fitted;
+    configure(fitted, training, cfg, Backend::Hssvd, 1.0, 1e-10);
+    ASSERT_TRUE(fitted.hssvdDualKernelActiveForTesting());
+    const Answer before = predict(fitted, 1.55);
+    retuneLength(fitted, 0.25);
+    fitted.setParameters(
+        fitted.getSexpAtCovarianceFunction().combineParameters());
+    ASSERT_TRUE(std::isfinite(denseCholeskyEnergy(fitted, training)));
+    EXPECT_TRUE(fitted.getHssvdBackend());
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, Backend::Hssvd, 0.25, 1e-10);
+    const Answer rebuilt = predict(fresh, 1.55);
+    EXPECT_GT(std::abs(before.energy - rebuilt.energy), 1e-3);
+    expectPredictTwice(fitted, fresh, 0u, 1u);
+    EXPECT_TRUE(fitted.getHssvdBackend());
+    EXPECT_TRUE(fitted.hssvdDualKernelActiveForTesting());
+}
+
+TEST(PredictiveFactorHyperparameters, ChartLengthEnergyMatchesARefit)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    FactorProbe fitted;
+    configure(fitted, training, cfg, Backend::Cholesky, 1.0, 1e-10);
+    const auto chart = bondChart();
+    ASSERT_TRUE(chart->valid());
+    const gpr::FieldMatrixd atomistic =
+        fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef();
+    const Eigen::VectorXd theta =
+        fitted.getSexpAtCovarianceFunction().combineParameters();
+    fitted.setInternalCoordinateChart(chart, 1.0);
+    // Attaching the chart at the same numeric length leaves the packed
+    // theta unchanged. The atomistic length vector is not the chart length.
+    EXPECT_LT((fitted.getSexpAtCovarianceFunction().combineParameters() - theta)
+                  .cwiseAbs()
+                  .maxCoeff(),
+              1e-15);
+    EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
+              atomistic);
+    const double at_one = denseCholeskyEnergy(fitted, training);
+    ASSERT_TRUE(std::isfinite(at_one));
+
+    // Same chart object, new length. The atomistic vector stays put. The
+    // objective must factor the new operator and match a model built at
+    // that length, not the Cholesky it already holds.
+    fitted.setInternalCoordinateChart(chart, 0.25);
+    EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
+              atomistic);
+    EXPECT_DOUBLE_EQ(
+        fitted.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0), 0.25);
+    resetCounts(fitted);
+    const double edited = denseCholeskyEnergy(fitted, training);
+    EXPECT_EQ(fitted.serialFactorReusesForTesting(), 0u);
+    EXPECT_EQ(fitted.fullCholeskyFactorizationsForTesting(), 1u);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    FactorProbe fresh;
+    configure(fresh, training, fresh_cfg, Backend::Cholesky, 1.0, 1e-10);
+    fresh.setInternalCoordinateChart(chart, 0.25);
+    const double rebuilt = denseCholeskyEnergy(fresh, training);
+    EXPECT_GT(std::abs(at_one - rebuilt), 1e-3);
+    expectNear(edited, rebuilt);
+}
+
 INSTANTIATE_TEST_SUITE_P(Posterior, PredictiveFactor,
                          ::testing::Values(Backend::Hssvd, Backend::Cholesky,
                                            Backend::Rff),
@@ -542,6 +739,12 @@ INSTANTIATE_TEST_SUITE_P(Posterior, PredictiveFactor,
                          });
 
 INSTANTIATE_TEST_SUITE_P(Posterior, DensePosterior,
+                         ::testing::Values(Backend::Hssvd, Backend::Cholesky),
+                         [](const testing::TestParamInfo<Backend>& info) {
+                             return backendName(info.param);
+                         });
+
+INSTANTIATE_TEST_SUITE_P(StartedAs, ExactKernelForced,
                          ::testing::Values(Backend::Hssvd, Backend::Cholesky),
                          [](const testing::TestParamInfo<Backend>& info) {
                              return backendName(info.param);
