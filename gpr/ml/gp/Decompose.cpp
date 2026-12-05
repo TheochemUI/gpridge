@@ -3243,10 +3243,18 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
         return false;
     // The factor already belongs to this operator. A chart or geodesic
     // flag that has changed since it was recorded is a different kernel.
+    // The chart pointer does not carry the chart length, and the heat
+    // kernel pointer does not carry its weight. Both enter the operator.
+    const double heat_weight =
+        sexpat_cov_func->geodesicHeatKernel()
+            ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
+            : 0.0;
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
         sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
         signature.chart_identity != sexpat_cov_func->manifoldChart() ||
-        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
+        signature.chart_length != sexpat_cov_func->manifoldLengthScale() ||
+        signature.heat_weight != heat_weight)
         return false;
     if (!detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),

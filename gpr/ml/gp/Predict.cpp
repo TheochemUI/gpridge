@@ -162,6 +162,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
         a.size() == rigid_deflation_.deflated_rows) {
         a = rigid_deflation_.liftVectorZeroRigid(a);
     }
+    noteSolvedWeightsForResidentFactor();
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction(

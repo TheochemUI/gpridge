@@ -2145,6 +2145,28 @@ bool GaussianProcessRegression::livePredictiveOperatorFinite() const
     return noise.size() == R_matrix.rows() && noise.allFinite();
 }
 
+bool GaussianProcessRegression::predictiveWeightsSolvedForLiveOperator() const
+{
+    return solved_weights_signature_.predictive &&
+           serialFactorOperatorMatches(solved_weights_signature_);
+}
+
+void GaussianProcessRegression::noteSolvedWeightsForResidentFactor()
+{
+    // The representer weights were just solved against the resident factor.
+    // A later factorization records a new operator and leaves those weights
+    // in place, so this stamp has to name the factor that produced them.
+    // A solve against any other factor drops the stamp.
+    if (a.size() == R_matrix.rows() && a.size() > 0 && a.allFinite() &&
+        hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        serialFactorOperatorMatches(serial_factor_signature_)) {
+        solved_weights_signature_ = serial_factor_signature_;
+        solved_weights_signature_.predictive = true;
+        return;
+    }
+    solved_weights_signature_.predictive = false;
+}
+
 void GaussianProcessRegression::notePredictiveFactorSignature()
 {
     const bool cholesky_resident = !rff_replaces_exact_ &&
@@ -2163,6 +2185,12 @@ void GaussianProcessRegression::notePredictiveFactorSignature()
                                      serial_factor_signature_.predictive &&
                                      theta_comparable;
     serial_factor_rigid_deflation_enabled_ = use_rigid_null_deflation_;
+    // Recording a later factor overwrites serial_factor_signature_ and must
+    // not retarget weights that were solved for the previous operator.
+    if (serial_factor_signature_.predictive)
+        solved_weights_signature_ = serial_factor_signature_;
+    else
+        solved_weights_signature_.predictive = false;
 }
 
 void GaussianProcessRegression::discardStalePredictiveFactor(
@@ -2192,6 +2220,7 @@ void GaussianProcessRegression::discardStalePredictiveFactor(
     }
     serial_factor_signature_.predictive = false;
     serial_factor_signature_.valid = false;
+    solved_weights_signature_.predictive = false;
     invalidateTrainingFactorCache();
 }
 
@@ -2216,25 +2245,21 @@ void GaussianProcessRegression::reconcilePredictiveFactorWithHyperparameters()
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) return;
 
     PredictiveReconcileGuard guard(*this);
-    // A Cholesky factor recorded for this operator is already the predictive
-    // factor. Refreshing its training-target weights must not promote it onto
-    // the HS-SVD basis: callers that factored the Gram themselves compare
-    // that factor's variance.
-    if (!rff_replaces_exact_ &&
+    // A factor recorded for operator S validates only weights solved for S.
+    // decomposeCovarianceMatrix records S and leaves the previous representer
+    // weights and dual basis in place. Weights already solved for S stay:
+    // refreshing them recomputes the leave-one-out calibration. A mismatch
+    // does not re-solve against that factor. The objective's factor can
+    // carry a rescue shift that is not the predictive posterior, so the
+    // weights and the HS-SVD basis are rebuilt below.
+    if (!rff_replaces_exact_ && predictiveWeightsSolvedForLiveOperator() &&
+        predictivePosteriorReady() &&
         serialFactorOperatorMatches(serial_factor_signature_) &&
         hasTrainingCholeskyFactor(R_matrix.rows()) &&
         livePredictiveOperatorFinite()) {
-        // Weights the caller already installed stay put. Refreshing them
-        // recomputes the leave-one-out calibration, and a variance that was
-        // compared with the factor the caller just built would move.
-        // Missing weights are solved from that same factor.
-        if (!predictivePosteriorReady())
-            refreshPosteriorWeights(energy_and_gradient);
         is_decomposed_succesfully = true;
-        if (predictivePosteriorReady()) {
-            notePredictiveFactorSignature();
-            return;
-        }
+        notePredictiveFactorSignature();
+        return;
     }
     if (!livePredictiveOperatorFinite()) {
         // A non-finite operator must not keep serving the previous factor,

@@ -3702,9 +3702,9 @@ private:
     [[nodiscard]] MeanHessianAction prepareMeanHessianAction(
         const Coord& R, bool analytic_only);
     void ensurePosteriorFactorForPrediction();
-    /// The dense factor signature is the predictive identity. A prediction
-    /// rebuilds when the live operator differs from the signature noted for
-    /// the installed posterior.
+    /// The weights and the HS-SVD basis carry the operator they were solved
+    /// for. A factor recorded for a different operator does not mark that
+    /// posterior current.
     struct SerialFactorSignature;
     void captureSerialFactorSignature(SerialFactorSignature& signature) const;
     /// Kernel, noise, nugget, and geometry identity. Approximation mode is
@@ -3713,6 +3713,12 @@ private:
         const SerialFactorSignature& signature) const;
     [[nodiscard]] bool serialFactorSignatureMatches(
         const SerialFactorSignature& signature) const;
+    /// True when the installed weights were solved for the live operator.
+    [[nodiscard]] bool predictiveWeightsSolvedForLiveOperator() const;
+    /// `calculatePosteriorMeanPrediction` solved the representer weights
+    /// against the resident factor. They validate that factor only when it
+    /// is the live operator.
+    void noteSolvedWeightsForResidentFactor();
     [[nodiscard]] bool livePredictiveOperatorFinite() const;
     /// True when the active approximation holds the weights prediction reads.
     [[nodiscard]] bool predictivePosteriorReady() const;
@@ -5266,6 +5272,11 @@ private:
         bool predictive = false;
         bool valid = false;
     } serial_factor_signature_;
+    /// Operator the representer weights and the HS-SVD basis were solved
+    /// for. decomposeCovarianceMatrix records a factor for the live operator
+    /// and does not write this signature, so that factor validates only
+    /// weights solved for the same operator.
+    SerialFactorSignature solved_weights_signature_{};
     /// Theta of the last finite `evaluateEnergy(w, ...)`. Cleared by
     /// `setParameters`, so a gradient may reuse that factor only at this theta.
     Eigen::VectorXd last_objective_theta_;
