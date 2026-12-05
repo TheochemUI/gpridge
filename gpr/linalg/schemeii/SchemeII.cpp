@@ -1076,6 +1076,23 @@ bool productFits(std::int64_t a, std::int64_t b)
     return a <= 0 || b <= std::numeric_limits<std::int64_t>::max() / a;
 }
 
+// Same byte-span rule as outputSpanFits, applied to an input operand as
+// Context::Impl::prepare's `at` lambda reads it: element_major selects
+// x[l + e * ld] (a depth-by-extent span) or x[e + l * ld] (an extent-by-depth
+// span) for e in [0, extent) and l in [0, depth). `element_major` mirrors
+// prepare's own test exactly, so this always checks the shape that is
+// actually indexed, for either operand and either transpose. lda and ldb
+// reach prepare unchecked otherwise: a leading dimension whose byte stride
+// wraps reads the wrong operand column instead of throwing, the same
+// failure outputSpanFits closes for ldc.
+bool operandSpanFits(bool rows, std::int64_t extent, std::int64_t depth,
+                     std::int64_t ld, bool transpose)
+{
+    const bool element_major = rows ? transpose : !transpose;
+    return element_major ? outputSpanFits(depth, extent, ld)
+                         : outputSpanFits(extent, depth, ld);
+}
+
 }  // namespace
 
 struct Context::Impl {
@@ -1243,7 +1260,8 @@ struct Context::Impl {
                     bool borrow = false) const
     {
         if (extent < 0 || depth < 0 || !productFits(extent, depth) ||
-            (extent > 0 && depth > 0 && !x))
+            (extent > 0 && depth > 0 && !x) ||
+            !operandSpanFits(rows, extent, depth, ld, transpose))
             throw std::invalid_argument("invalid Scheme II operand");
         const PhaseTimer timer(profile, Phase::PrepareWall);
         // Element (e, l): e indexes rows of op(A) or columns of op(B), l the
@@ -2092,7 +2110,9 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                 c[i + j * ldc] = beta == 0.0 ? 0.0 : beta * c[i + j * ldc];
         return;
     }
-    if (!productFits(m, k) || !productFits(n, k))
+    if (!productFits(m, k) || !productFits(n, k) ||
+        !operandSpanFits(true, m, k, lda, transpose_a) ||
+        !operandSpanFits(false, n, k, ldb, transpose_b))
         throw std::invalid_argument("invalid Scheme II product");
     const Plan p = plan(k);
     const std::size_t per_entry =
