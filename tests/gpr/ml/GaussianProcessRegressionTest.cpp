@@ -4993,6 +4993,136 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       NormalizedBandInfluenceUsesStandardizedTargets)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 4, 41, 0.18);
+    Observation observation = makePairPotentialObservation(configuration, set);
+    // A wide energy span forces a non-trivial output mean and scale. The
+    // gradients stay on the pair potential, so the force channels are real.
+    for (Eigen::Index i = 0; i < observation.E.cols(); ++i)
+        observation.E(0, i) = 40.0 * static_cast<double>(i);
+
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    this->initialize(params, configuration);
+    this->setHssvdBackend(false);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->setJitterSigma2(0.0);
+    this->setPrincipledNugget(false);
+    this->getLikGaussian().setSigma2(0.25);
+    this->setUseZBLPriorMean(false);
+    this->setHyperparameters(observation, configuration);
+    ASSERT_GT(std::abs(this->outputMean()), 1.0);
+    ASSERT_GT(this->outputScale(), 2.0);
+    const double scale = this->outputScale();
+    EXPECT_NEAR(this->getLikGaussian().getSigma2() * scale * scale, 0.25,
+                1e-12 * scale * scale);
+
+    this->updateModelWithFullData(observation);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const Coord band = observation.R;
+
+    const auto score = [&](bool standardize) {
+        EigenMatrix rows;
+        Eigen::VectorXd indices, targets;
+        aux::AuxiliaryFunctionality helper;
+        helper.assembleMatrixOfRepetitiveCoordinates(observation.R, rows,
+                                                     indices);
+        helper.assembleVectorFromEnergyAndGradient(observation, targets);
+        for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            this->evaluatePriorMeanTargets(observation.R.row(row).transpose(),
+                                           energy, gradient);
+            targets(row) -= energy;
+            for (Eigen::Index coordinate = 0; coordinate < observation.R.cols();
+                 ++coordinate)
+                targets((coordinate + 1) * observation.R.rows() + row) -=
+                    gradient(coordinate);
+        }
+        if (standardize) {
+            targets.head(observation.R.rows()).array() -= this->outputMean();
+            if (scale > 0.0 && scale != 1.0) targets /= scale;
+        }
+        EigenMatrix covariance;
+        this->evaluateTrainingCovarianceMatrix(rows, indices, covariance, true);
+        const Eigen::LLT<EigenMatrix> full(covariance);
+        EXPECT_EQ(full.info(), Eigen::Success);
+        const Eigen::Index n_band = band.rows();
+        const Eigen::Index n_dim = band.cols();
+        const Eigen::Index n_channels = n_dim + 1;
+        const Eigen::Index n_queries = n_band * n_channels;
+        EigenMatrix query_rows(n_queries, n_dim + 1);
+        Eigen::VectorXd query_indices(n_queries);
+        for (Eigen::Index channel = 0; channel < n_channels; ++channel) {
+            const Eigen::Index row0 = channel * n_band;
+            query_rows.middleRows(row0, n_band).leftCols(n_dim) = band;
+            query_rows.middleRows(row0, n_band)
+                .col(n_dim)
+                .setConstant(static_cast<double>(channel));
+            query_indices.segment(row0, n_band)
+                .setConstant(static_cast<double>(channel));
+        }
+        EigenMatrix cross;
+        this->evaluateCovarianceMatrix(query_rows, rows, query_indices, indices,
+                                       cross, true);
+        const Eigen::VectorXd full_mean = cross * full.solve(targets);
+        const EigenMatrix full_reduction =
+            cross * full.solve(cross.transpose());
+        Eigen::VectorXd expected(observation.R.rows());
+        for (Eigen::Index removed = 0; removed < observation.R.rows();
+             ++removed) {
+            std::vector<Eigen::Index> keep;
+            for (Eigen::Index row = 0; row < covariance.rows(); ++row)
+                if (row % observation.R.rows() != removed) keep.push_back(row);
+            EigenMatrix reduced(keep.size(), keep.size());
+            EigenMatrix reduced_cross(n_queries, keep.size());
+            Eigen::VectorXd reduced_targets(keep.size());
+            for (std::size_t i = 0; i < keep.size(); ++i) {
+                reduced_targets(i) = targets(keep[i]);
+                reduced_cross.col(i) = cross.col(keep[i]);
+                for (std::size_t j = 0; j < keep.size(); ++j)
+                    reduced(i, j) = covariance(keep[i], keep[j]);
+            }
+            const Eigen::LLT<EigenMatrix> factor(reduced);
+            EXPECT_EQ(factor.info(), Eigen::Success);
+            const Eigen::VectorXd reduced_mean =
+                reduced_cross * factor.solve(reduced_targets);
+            const EigenMatrix reduced_reduction =
+                reduced_cross * factor.solve(reduced_cross.transpose());
+            expected(removed) = 0.0;
+            for (Eigen::Index query = 0; query < n_queries; ++query) {
+                const double inflation = full_reduction(query, query) -
+                                         reduced_reduction(query, query);
+                EXPECT_GT(inflation, -1e-8);
+                const double value =
+                    std::max(std::abs(full_mean(query) - reduced_mean(query)),
+                             std::sqrt(std::max(0.0, inflation)));
+                expected(removed) = std::max(expected(removed), value);
+            }
+        }
+        return expected;
+    };
+
+    const Eigen::VectorXd standardized = score(true);
+    const Eigen::VectorXd raw = score(false);
+    EXPECT_GT((standardized - raw).norm(), 1e-2 * (1.0 + raw.norm()));
+    for (const bool collective: {false, true}) {
+        SCOPED_TRACE(collective);
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(this->observationBandInfluence(observation, band, actual,
+                                                   collective));
+        ASSERT_EQ(actual.size(), standardized.size());
+        EXPECT_LE((actual - standardized).norm(),
+                  1e-8 * (1.0 + standardized.norm()));
+        EXPECT_GT((actual - raw).norm(), 1e-2 * (1.0 + raw.norm()));
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StreamedBandInfluenceMatchesIndependentObservationRemoval)
 {
     const auto configuration = makePairLocalConfiguration();

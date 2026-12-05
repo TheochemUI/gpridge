@@ -4592,9 +4592,11 @@ bool GaussianProcessRegression::observationBandInfluence(
     Eigen::VectorXd y;
     aux_func.assembleVectorFromEnergyAndGradient(observation, y);
     subtractPriorMeanFromTargets(observation.R, observation.E.size(), y);
-    // No standardizeTargets: the classic profile runs normalization-free,
-    // so raw targets already are the frame the likelihood noise lives in
-    // and the caller compares influences against that noise directly.
+    // updateModelWithFullData standardizes these targets before the
+    // factorization, and the likelihood noise is stored in the same units.
+    // The mean shift and the variance inflation are scored against that
+    // noise, so they have to be computed from the standardized targets.
+    standardizeTargets(y, observation.E.size());
 
     const Eigen::Index order = y.size();
     // A count-dependent nugget prevents appending to a factor, but a factor
