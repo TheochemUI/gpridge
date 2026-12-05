@@ -530,6 +530,148 @@ TEST(SchemeIIInterface, TransposesAlphaBetaAndStridedOutput)
     EXPECT_EQ(zz.cwiseAbs().sum(), 1.0);
 }
 
+TEST(SchemeIIInterface, RejectsAnOutputSpanThatOverflows)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    // A zero inner dimension still scales C. Beta zero does not read it.
+    Eigen::MatrixXd c(2, 3);
+    c.setConstant(4.0);
+    context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr, 3, 0.5,
+                 c.data(), 2);
+    EXPECT_TRUE((c.array() == 2.0).all());
+    c.setConstant(4.0);
+    context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr, 3, 0.0,
+                 c.data(), 2);
+    EXPECT_TRUE((c.array() == 0.0).all());
+
+    // One column of 2^62 doubles is 2^65 bytes. The length wraps, and the
+    // optimized store is a no op that leaves C stale.
+    double out = 7.0;
+    const std::int64_t rows = std::int64_t{1} << 62;
+    EXPECT_THROW(context.gemm(false, false, rows, 1, 0, 1.0, nullptr, 1,
+                              nullptr, 1, 0.0, &out, rows),
+                 std::invalid_argument);
+    EXPECT_EQ(out, 7.0);
+
+    // Leading dimension 2^62: the byte stride wraps to zero, so later
+    // columns are written over the first.
+    double pair[2] = {7.0, 7.0};
+    EXPECT_THROW(context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr,
+                              3, 0.0, pair, rows),
+                 std::invalid_argument);
+    EXPECT_EQ(pair[0], 7.0);
+    EXPECT_EQ(pair[1], 7.0);
+
+    // Leading dimension 2^61. The column-major element index fits in int64,
+    // but the byte stride ldc * sizeof(double) is 2^64 and wraps, so the
+    // zero-fill lands on column 0.
+    double narrow[2] = {7.0, 7.0};
+    const std::int64_t byte_wrap = std::int64_t{1} << 61;
+    EXPECT_THROW(context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr,
+                              3, 0.0, narrow, byte_wrap),
+                 std::invalid_argument);
+    EXPECT_EQ(narrow[0], 7.0);
+    EXPECT_EQ(narrow[1], 7.0);
+
+    // In-range boundary. m = 2, n = 3, ldc = 4 fills the buffer exactly:
+    // ((n - 1) * ldc + m) is 10 doubles, the last stored element is the last
+    // slot, and that byte length fits in ptrdiff_t and size_t. Padding
+    // between the columns stays 7. The k > 0 path writes the same slots.
+    constexpr int bm = 2;
+    constexpr int bn = 3;
+    constexpr int bldc = 4;
+    constexpr int bcount = (bn - 1) * bldc + bm;
+    double boundary[bcount];
+    for (double& value: boundary)
+        value = 7.0;
+    context.gemm(false, false, bm, bn, 0, 1.0, nullptr, bm, nullptr, bn, 0.0,
+                 boundary, bldc);
+    for (int j = 0; j < bn; ++j)
+        for (int i = 0; i < bm; ++i)
+            EXPECT_EQ(boundary[i + j * bldc], 0.0);
+    for (int j = 0; j < bn - 1; ++j)
+        for (int i = bm; i < bldc; ++i)
+            EXPECT_EQ(boundary[i + j * bldc], 7.0);
+
+    for (double& value: boundary)
+        value = 7.0;
+    const Eigen::MatrixXd left = Eigen::MatrixXd::Ones(bm, 1);
+    const Eigen::MatrixXd right = Eigen::MatrixXd::Ones(1, bn);
+    const Eigen::MatrixXd packed = product(context, left, right);
+    context.gemm(false, false, bm, bn, 1, 1.0, left.data(), left.rows(),
+                 right.data(), right.rows(), 0.0, boundary, bldc);
+    for (int j = 0; j < bn; ++j)
+        for (int i = 0; i < bm; ++i)
+            EXPECT_EQ(boundary[i + j * bldc], packed(i, j));
+    for (int j = 0; j < bn - 1; ++j)
+        for (int i = bm; i < bldc; ++i)
+            EXPECT_EQ(boundary[i + j * bldc], 7.0);
+}
+
+TEST(SchemeIIInterface, RejectsAnInputSpanThatOverflows)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    // A is nominally 2x2 (m = 2, k = 2) but lda is 2^61: column 1 is read
+    // at element index (0 + 1*lda) and (1 + 1*lda). The byte stride
+    // lda * sizeof(double) is 2^64 and wraps, so that read lands back on
+    // column 0 instead of failing, and the product silently uses column 0
+    // twice. a only needs 2 live elements: the wrapped read never reaches
+    // anywhere else.
+    {
+        double a[2] = {1.0, 2.0};
+        const std::int64_t lda = std::int64_t{1} << 61;
+        double b[2] = {1.0, 1.0};
+        double c[2] = {9.0, 9.0};
+        EXPECT_THROW(
+            context.gemm(false, false, 2, 1, 2, 1.0, a, lda, b, 2, 0.0, c, 2),
+            std::invalid_argument);
+        EXPECT_EQ(c[0], 9.0);
+        EXPECT_EQ(c[1], 9.0);
+    }
+
+    // Same wrap on a transposed operand: A is stored k-by-m (k = 1, m = 2),
+    // so the overflow-prone stride now multiplies the m extent instead of
+    // the k depth.
+    {
+        double a[2] = {1.0, 2.0};
+        const std::int64_t lda = std::int64_t{1} << 61;
+        double b[1] = {1.0};
+        double c[2] = {9.0, 9.0};
+        EXPECT_THROW(
+            context.gemm(true, false, 2, 1, 1, 1.0, a, lda, b, 1, 0.0, c, 2),
+            std::invalid_argument);
+        EXPECT_EQ(c[0], 9.0);
+        EXPECT_EQ(c[1], 9.0);
+    }
+
+    // The same wrap on ldb: B is nominally 2x2 (k = 2, n = 2) but ldb is
+    // 2^61, so column 1 of B also wraps back onto column 0.
+    {
+        double a[2] = {2.0, 5.0};
+        double b[2] = {1.0, 2.0};
+        const std::int64_t ldb = std::int64_t{1} << 61;
+        double c[2] = {9.0, 9.0};
+        EXPECT_THROW(
+            context.gemm(false, false, 1, 2, 2, 1.0, a, 1, b, ldb, 0.0, c, 1),
+            std::invalid_argument);
+        EXPECT_EQ(c[0], 9.0);
+        EXPECT_EQ(c[1], 9.0);
+    }
+
+    // In-range boundary: lda = m and ldb = k are the tightest legal
+    // strides, and the call must still succeed.
+    {
+        const Eigen::MatrixXd left = Eigen::MatrixXd::Ones(2, 3);
+        const Eigen::MatrixXd right = Eigen::MatrixXd::Ones(3, 2);
+        const Eigen::MatrixXd expected = product(context, left, right);
+        Eigen::MatrixXd actual(2, 2);
+        context.gemm(false, false, 2, 2, 3, 1.0, left.data(), left.rows(),
+                     right.data(), right.rows(), 0.0, actual.data(),
+                     actual.rows());
+        EXPECT_TRUE(actual.isApprox(expected));
+    }
+}
+
 TEST(SchemeIIProviders, LoadingAProviderLeavesGlobalSymbolsAlone)
 {
     // A provider's symbols must stay out of the global scope, or MKL's
