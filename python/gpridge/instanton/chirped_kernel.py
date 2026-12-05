@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: MIT
-"""Goswami--Warren chirped imaginary-time and kink-warped phase-space GP kernels.
+"""Goswami chirped imaginary-time and kink-warped phase-space GP kernels.
 
 This module extends :mod:`gpridge.instanton.circle_hess` and
 :mod:`gpridge.instanton.cokriging` to the chirped imaginary-time maps introduced
 for deep-tunnelling spectral instantons:
 
-1. :class:`ChirpSchedule` -- uniform, barrier-sinh, and Goswami--Warren
+1. :class:`ChirpSchedule` -- uniform, barrier-sinh, and Goswami
    deformed-cosine (:math:`\\tau_0`-matched) imaginary-time reparameterizations
    :math:`\\tau(u) : [0, 1] \\to [0, P]` with positive metric
    :math:`a(u) = d\\tau/du > 0`.
 2. :class:`ChirpedPathHessianGP` -- generalizes :class:`PathHessianGP` from
-   the uniform cosine coordinate :math:`\\cos(2\\pi\\tau/\\beta)` to the chirped
+   the uniform cosine coordinate :math:`\\cos(2\\pi\\tau/\\beta)` to the Goswami chirped
    coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`, resolving the
    :math:`O(\\tau_0)` barrier-crossing kink at arbitrarily large :math:`\\beta`
    while preserving exact bounce reflection symmetry
@@ -70,16 +70,16 @@ class ChirpSchedule:
         return cls.barrier_sinh(0.5 * (lo + hi), 0.0)
 
     @classmethod
-    def goswami_deformed_cosine(
+    def goswami(
         cls,
         half_period: float,
         omega_ref: float = 2.0,
         delta1: float = 0.25,
         delta2: float = 0.05,
     ) -> "ChirpSchedule":
-        """Goswami--Warren deformed-cosine hyperbolic chirp schedule."""
+        """Goswami deformed-cosine hyperbolic chirp schedule."""
         if not (half_period > 0.0 and omega_ref > 0.0 and abs(delta1) + abs(delta2) <= 0.95):
-            raise ValueError("invalid goswami_deformed_cosine parameters")
+            raise ValueError("invalid goswami parameters")
         tau_core = math.pi * math.sqrt(3.0) / omega_ref
         theta_prime_0 = 1.0 - delta1 - delta2
         target = (half_period / tau_core) * theta_prime_0
@@ -99,6 +99,28 @@ class ChirpSchedule:
             delta2=float(delta2),
             u0=0.0,
         )
+
+    @classmethod
+    def goswami_deformed_cosine(
+        cls,
+        half_period: float,
+        omega_ref: float = 2.0,
+        delta1: float = 0.25,
+        delta2: float = 0.05,
+    ) -> "ChirpSchedule":
+        """Alias for :meth:`goswami`."""
+        return cls.goswami(half_period, omega_ref, delta1, delta2)
+
+    @classmethod
+    def goswami_warren(
+        cls,
+        half_period: float,
+        omega_ref: float = 2.0,
+        delta1: float = 0.25,
+        delta2: float = 0.05,
+    ) -> "ChirpSchedule":
+        """Alias for :meth:`goswami`."""
+        return cls.goswami(half_period, omega_ref, delta1, delta2)
 
     def _deformed_v(self, u: float) -> tuple[float, float]:
         if self.kind == "goswami_deformed_cosine":
@@ -157,7 +179,7 @@ class ChirpSchedule:
 
 
 class ChirpedPathHessianGP:
-    """Warped circle Hessian GP in the Goswami--Warren coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`."""
+    """Warped circle Hessian GP in the Goswami coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`."""
 
     def __init__(
         self,
