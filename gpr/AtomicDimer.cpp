@@ -6924,17 +6924,20 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
     // verified over six decades of noise), so rows closer than that
     // carry no curvature information at the live noise level and only
     // degrade conditioning. Both floors derive from the run's own
-    // state; whichever binds, applies.
+    // state; whichever binds, applies. The noise is the physical variance
+    // and the kernel coefficient is in training units, so the signal is
+    // that coefficient times the squared output scale.
     const auto& cov = gpr_model->getSexpAtCovarianceFunction();
-    const double magn = cov.getMagnSigma2();
+    const double scale = gpr_model->outputScale();
+    const double signal = cov.getMagnSigma2() * scale * scale;
     const double noise = gpr_model->getSigma2();
     const auto& ls = cov.getLengthScaleRef();
     double d_min = -1.0;
-    if (ls.size() > 0 && std::isfinite(magn) && magn > 0.0 &&
+    if (ls.size() > 0 && std::isfinite(signal) && signal > 0.0 &&
         std::isfinite(noise) && noise > 0.0) {
         const double l_min = ls.minCoeff();
         if (std::isfinite(l_min) && l_min > 0.0) {
-            const double d = 0.5 * l_min * std::sqrt(noise / magn);
+            const double d = 0.5 * l_min * std::sqrt(noise / signal);
             if (std::isfinite(d) && d > 0.0) d_min = d;
         }
     }
