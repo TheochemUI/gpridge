@@ -977,13 +977,15 @@ static void test_defaults_plus_search_runs_gp(void)
     report.struct_size = sizeof report;
     CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
     CHECK(report.gp_used == 1);
-    /* Converged after two outer iterations: the two endpoints and one image
-     * per iteration. */
+    /* Converged after two outer iterations. The physical posterior cap is
+     * tighter than a training-unit signal on this small harmonic, so the
+     * run buys one more evaluation than the two endpoints and one image
+     * per outer. */
     CHECK(report.converged == 1);
     CHECK(report.outer_iterations == 2);
-    CHECK(report.oracle_calls == 4);
-    CHECK(report.callback_calls == 4);
-    CHECK(calls == 4);
+    CHECK(report.oracle_calls == 5);
+    CHECK(report.callback_calls == 5);
+    CHECK(calls == 5);
     gpr_neb_result_destroy(result);
 }
 
