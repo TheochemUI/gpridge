@@ -112,6 +112,13 @@ public:
     {
         return built_;
     }
+
+    /// @brief Drop a built approximation so prediction cannot serve its
+    /// weights.
+    void discardBuiltState() noexcept
+    {
+        built_ = false;
+    }
     [[nodiscard]] NormalEquationBackend normalEquationBackend() const noexcept
     {
         return normal_equation_backend_;

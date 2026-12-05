@@ -32,6 +32,7 @@
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "gp/Helpers.h"
+#include "gp/KernelGeometryIdentity.h"
 #include "gp/LaplacePosteriorTypes.h"
 #include "gp/OptimizerState.h"
 #include "gpr/Enums.h"
@@ -1998,9 +1999,304 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
         variance_solve_cache_.erase(variance_solve_cache_.begin());
 }
 
+void GaussianProcessRegression::captureSerialFactorSignature(
+    SerialFactorSignature& signature) const
+{
+    signature = SerialFactorSignature{};
+    EigenMatrix rows = R_matrix;
+    Eigen::VectorXd indices = R_indices;
+    if (hasTrainingPermutation()) {
+        rows = rowsInTrainingFactorLayout(R_matrix);
+        indices = permuteTrainingVector(R_indices);
+    }
+    signature.rows = rows;
+    signature.indices = indices;
+    signature.constant = permuteTrainingVector(
+        detail::constantCovarianceUpdate(const_cov_fun.get(), R_indices));
+    signature.jitter_sigma2 = jitter_sigma2;
+    signature.nugget_coefficient = kernelNuggetCoefficient(rows.rows());
+    if (lik_gaussian != nullptr)
+        signature.noise = lik_gaussian->evaluateTrainingVariance(rows);
+    if (sexpat_cov_func != nullptr) {
+        signature.theta = sexpat_cov_func->combineParameters();
+        signature.manifold_chart = sexpat_cov_func->usesManifoldChart();
+        signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
+        signature.chart_identity = sexpat_cov_func->manifoldChart();
+        signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
+        signature.chart_length = sexpat_cov_func->manifoldLengthScale();
+        signature.heat_weight =
+            sexpat_cov_func->geodesicHeatKernel()
+                ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
+                : 0.0;
+        signature.kernel_geometry = sexpat_cov_func->getConfInfo();
+        signature.far_field_radius = sexpat_cov_func->farFieldRadius();
+    }
+    signature.correction = use_correction_;
+    signature.rigid = use_rigid_null_deflation_;
+    signature.rff = rff_replaces_exact_;
+    signature.rff_features = rff_features_;
+    signature.hssvd = use_hssvd_backend_;
+}
+
+bool GaussianProcessRegression::serialFactorOperatorMatches(
+    const SerialFactorSignature& signature) const
+{
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) return false;
+    if (signature.correction != use_correction_ ||
+        signature.rigid != use_rigid_null_deflation_ ||
+        signature.jitter_sigma2 != jitter_sigma2)
+        return false;
+    const Eigen::Index n = R_matrix.rows();
+    if (n <= 0 || R_indices.size() != n || signature.rows.rows() != n ||
+        signature.rows.cols() != R_matrix.cols() ||
+        signature.indices.size() != n || signature.noise.size() != n ||
+        signature.constant.size() != n || signature.theta.size() == 0)
+        return false;
+    const EigenMatrix rows = rowsInTrainingFactorLayout(R_matrix);
+    const Eigen::VectorXd indices = permuteTrainingVector(R_indices);
+    if (!(signature.rows.array() == rows.array()).all() ||
+        !(signature.indices.array() == indices.array()).all())
+        return false;
+    const double heat_weight =
+        sexpat_cov_func->geodesicHeatKernel()
+            ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
+            : 0.0;
+    if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
+        sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
+        signature.chart_identity != sexpat_cov_func->manifoldChart() ||
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
+        signature.chart_length != sexpat_cov_func->manifoldLengthScale() ||
+        signature.heat_weight != heat_weight ||
+        !detail::sameSexpatGeometry(
+            signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
+            signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
+        return false;
+    if (signature.theta != sexpat_cov_func->combineParameters() ||
+        signature.nugget_coefficient != kernelNuggetCoefficient(n))
+        return false;
+    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(rows);
+    const Eigen::VectorXd constant = permuteTrainingVector(
+        detail::constantCovarianceUpdate(const_cov_fun.get(), R_indices));
+    // Zero signal variance packs as -inf. That value compares equal and is a
+    // real kernel. NaN does not compare equal, so a non-finite length misses.
+    return noise.size() == n && constant.size() == n &&
+           (noise.array() == signature.noise.array()).all() &&
+           (constant.array() == signature.constant.array()).all() &&
+           noise.allFinite() && std::isfinite(signature.jitter_sigma2) &&
+           std::isfinite(signature.nugget_coefficient) &&
+           std::isfinite(signature.far_field_radius);
+}
+
+bool GaussianProcessRegression::serialFactorSignatureMatches(
+    const SerialFactorSignature& signature) const
+{
+    // The objective factor records the operator and leaves predictive false.
+    // hssvd on that record is not the backend flag: a resident Cholesky stays
+    // the predictive factor until the operator itself changes.
+    return signature.predictive && signature.hssvd == use_hssvd_backend_ &&
+           signature.rff == rff_replaces_exact_ &&
+           signature.rff_features == rff_features_ &&
+           serialFactorOperatorMatches(signature);
+}
+
+bool GaussianProcessRegression::predictivePosteriorReady() const
+{
+    if (rff_replaces_exact_) return rff_features_ > 0 && rff_model_.isBuilt();
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && !device_targets_placeholder_) return true;
+#endif
+    const bool spectral =
+        use_hssvd_backend_ && hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+        hssvd_basis_.numObs() == energy_and_gradient.size() &&
+        hssvd_p_.size() == hssvd_basis_.rank() && hssvd_p_.allFinite();
+    if (spectral && hssvd_dual_kernel_)
+        return hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
+               hssvd_dual_predict_weights_.allFinite();
+    // A non-dual basis without its reduced weights is the descriptor
+    // fallback after a rank-zero kernel factorize. Those empty weights are
+    // not a posterior. The dense representer weights have to be present
+    // before that basis may be treated as current.
+    if (spectral) return a.size() == R_matrix.rows() && a.allFinite();
+    return a.size() == R_matrix.rows() && a.size() > 0 && a.allFinite() &&
+           hasTrainingCholeskyFactor(R_matrix.rows());
+}
+
+bool GaussianProcessRegression::livePredictiveOperatorFinite() const
+{
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) return false;
+    // The packed theta is a logarithm. A zero signal variance is a usable
+    // kernel and packs as -inf, so finiteness is judged on the values that
+    // enter K. A NaN length or a non-positive length is not usable.
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    if (!std::isfinite(magn) || magn < 0.0 || lengths.size() == 0 ||
+        !lengths.allFinite() || (lengths.array() <= 0.0).any() ||
+        !std::isfinite(jitter_sigma2))
+        return false;
+    if (const_cov_fun != nullptr &&
+        !std::isfinite(const_cov_fun->getConstSigma2()))
+        return false;
+    const double nugget = kernelNuggetCoefficient(R_matrix.rows());
+    if (!std::isfinite(nugget) ||
+        !std::isfinite(sexpat_cov_func->farFieldRadius()))
+        return false;
+    const Eigen::VectorXd noise =
+        lik_gaussian->evaluateTrainingVariance(R_matrix);
+    return noise.size() == R_matrix.rows() && noise.allFinite();
+}
+
+void GaussianProcessRegression::notePredictiveFactorSignature()
+{
+    const bool cholesky_resident = !rff_replaces_exact_ &&
+                                   hasTrainingCholeskyFactor(R_matrix.rows()) &&
+                                   !use_correction_;
+    captureSerialFactorSignature(serial_factor_signature_);
+    const bool theta_comparable = serial_factor_signature_.theta.size() > 0 &&
+                                  (serial_factor_signature_.theta.array() ==
+                                   serial_factor_signature_.theta.array())
+                                      .all();
+    serial_factor_signature_.predictive =
+        predictivePosteriorReady() && sexpat_cov_func != nullptr &&
+        lik_gaussian != nullptr && serial_factor_signature_.rows.rows() > 0 &&
+        theta_comparable;
+    serial_factor_signature_.valid = cholesky_resident &&
+                                     serial_factor_signature_.predictive &&
+                                     theta_comparable;
+    serial_factor_rigid_deflation_enabled_ = use_rigid_null_deflation_;
+}
+
+void GaussianProcessRegression::discardStalePredictiveFactor(
+    const bool keep_random_features)
+{
+    // The variance cache and the subset factor are keyed by the factor
+    // epoch, not by the kernel. Drop both, and drop the spectral weights,
+    // so the next prediction cannot solve a new cross-covariance against
+    // the previous factor. The signature stays predictive-false until the
+    // rebuild notes it, so a failed rebuild is tried again.
+    ++factor_epoch_;
+    variance_solve_cache_.clear();
+    variance_subset_epoch_ = 0;
+    variance_subset_ids_.clear();
+    variance_subset_backend_.reset();
+    variance_subset_factor_.resize(0, 0);
+    variance_subset_rows_.resize(0, 0);
+    variance_subset_indices_.resize(0);
+    hssvd_basis_valid_ = false;
+    hssvd_p_.resize(0);
+    hssvd_dual_predict_weights_.resize(0);
+    descriptor_predictor_ready_ = false;
+    hssvd_variance_calibration_factor_ = 1.0;
+    if (!keep_random_features) {
+        rff_replaces_exact_ = false;
+        rff_features_ = 0;
+    }
+    serial_factor_signature_.predictive = false;
+    serial_factor_signature_.valid = false;
+    invalidateTrainingFactorCache();
+}
+
+void GaussianProcessRegression::reconcilePredictiveFactorWithHyperparameters()
+{
+    // An active posterior freezes its own kernel copy. An atomic model has
+    // its own posterior. A rebuild already on the stack must not discard
+    // the factor it is installing.
+    if (atomic_environment_model_ || active_posterior_ ||
+        predictive_reconcile_depth_ > 0)
+        return;
+    if (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows() ||
+        energy_and_gradient.size() != R_matrix.rows())
+        return;
+    // No factor has been recorded. Weights installed by the caller, including
+    // the feature selector's exact Gram, stay in place. An empty model
+    // predicts NaN.
+    if (serial_factor_signature_.theta.size() == 0 &&
+        serial_factor_signature_.rows.rows() == 0)
+        return;
+    if (serialFactorSignatureMatches(serial_factor_signature_)) return;
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) return;
+
+    PredictiveReconcileGuard guard(*this);
+    // A Cholesky factor recorded for this operator is already the predictive
+    // factor. Refreshing its training-target weights must not promote it onto
+    // the HS-SVD basis: callers that factored the Gram themselves compare
+    // that factor's variance.
+    if (!rff_replaces_exact_ &&
+        serialFactorOperatorMatches(serial_factor_signature_) &&
+        hasTrainingCholeskyFactor(R_matrix.rows()) &&
+        livePredictiveOperatorFinite()) {
+        // Weights the caller already installed stay put. Refreshing them
+        // recomputes the leave-one-out calibration, and a variance that was
+        // compared with the factor the caller just built would move.
+        // Missing weights are solved from that same factor.
+        if (!predictivePosteriorReady())
+            refreshPosteriorWeights(energy_and_gradient);
+        is_decomposed_succesfully = true;
+        if (predictivePosteriorReady()) {
+            notePredictiveFactorSignature();
+            return;
+        }
+    }
+    if (!livePredictiveOperatorFinite()) {
+        // A non-finite operator must not keep serving the previous factor,
+        // and it must not throw: the minimizer and the dimer treat a
+        // non-finite prediction as a stop. The approximation mode stays, so
+        // the next finite operator rebuilds the same posterior.
+        const bool weights_resident =
+            serial_factor_signature_.predictive || is_decomposed_succesfully ||
+            a.size() != 0 || hssvd_p_.size() != 0 || rff_model_.isBuilt() ||
+            hasTrainingCholeskyFactor(R_matrix.rows());
+        if (weights_resident) {
+            discardStalePredictiveFactor(true);
+            rff_model_.discardBuiltState();
+        }
+        return;
+    }
+    const bool rebuild_rff = rff_replaces_exact_ && rff_features_ > 0 &&
+                             full_fit_observations_.R.rows() > 0;
+    const bool layered_rff = !rebuild_rff && rff_features_ > 0 &&
+                             rff_model_.isBuilt() &&
+                             full_fit_observations_.R.rows() > 0;
+    const int rff_count = rff_features_;
+    discardStalePredictiveFactor(rebuild_rff || layered_rff);
+    if (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows() ||
+        energy_and_gradient.size() != R_matrix.rows())
+        throw std::logic_error("fitted posterior rows are inconsistent");
+    if (rebuild_rff) {
+        buildRFFModel(full_fit_observations_, rff_count);
+        rff_replaces_exact_ = true;
+        is_decomposed_succesfully = true;
+        if (!predictivePosteriorReady())
+            throw std::runtime_error("cannot materialize the fitted posterior");
+        notePredictiveFactorSignature();
+        return;
+    }
+    if (layered_rff) buildRFFModel(full_fit_observations_, rff_count);
+    // refreshFullDataPosteriorHssvd returns false for a non-dual basis and
+    // leaves its reduced weights empty. canUseHssvdVariance can still be
+    // true because the basis kept A_train. That is not a fitted posterior.
+    if (use_hssvd_backend_ && refreshFullDataPosteriorHssvd() &&
+        predictivePosteriorReady()) {
+        is_decomposed_succesfully = true;
+        notePredictiveFactorSignature();
+        return;
+    }
+    // ensurePosteriorFactorForPrediction returns immediately when the
+    // decomposed flag is clear. Discard clears that flag, so the rebuild
+    // has to factor the training covariance itself. The non-dual basis,
+    // when one was built, receives its weights from this refresh.
+    if (!decomposeCovarianceMatrix(R_matrix, R_indices))
+        throw std::runtime_error("cannot materialize the fitted posterior");
+    refreshPosteriorWeights(energy_and_gradient);
+    is_decomposed_succesfully = true;
+    if (!predictivePosteriorReady())
+        throw std::runtime_error("cannot materialize the fitted posterior");
+    notePredictiveFactorSignature();
+}
+
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     ScopedPredictTimer predict_timer;
+    reconcilePredictiveFactorWithHyperparameters();
     if (recallCachedVarianceSolve(image1)) return;
     ScopedVarianceTimer variance_timer;
     if (atomic_environment_model_) {

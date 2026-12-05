@@ -3702,6 +3702,38 @@ private:
     [[nodiscard]] MeanHessianAction prepareMeanHessianAction(
         const Coord& R, bool analytic_only);
     void ensurePosteriorFactorForPrediction();
+    /// The dense factor signature is the predictive identity. A prediction
+    /// rebuilds when the live operator differs from the signature noted for
+    /// the installed posterior.
+    struct SerialFactorSignature;
+    void captureSerialFactorSignature(SerialFactorSignature& signature) const;
+    /// Kernel, noise, nugget, and geometry identity. Approximation mode is
+    /// compared by serialFactorSignatureMatches.
+    [[nodiscard]] bool serialFactorOperatorMatches(
+        const SerialFactorSignature& signature) const;
+    [[nodiscard]] bool serialFactorSignatureMatches(
+        const SerialFactorSignature& signature) const;
+    [[nodiscard]] bool livePredictiveOperatorFinite() const;
+    /// True when the active approximation holds the weights prediction reads.
+    [[nodiscard]] bool predictivePosteriorReady() const;
+    void notePredictiveFactorSignature();
+    void discardStalePredictiveFactor(bool keep_random_features);
+    void reconcilePredictiveFactorWithHyperparameters();
+    struct PredictiveReconcileGuard {
+        GaussianProcessRegression& model;
+        explicit PredictiveReconcileGuard(GaussianProcessRegression& model)
+            : model(model)
+        {
+            ++model.predictive_reconcile_depth_;
+        }
+        ~PredictiveReconcileGuard()
+        {
+            --model.predictive_reconcile_depth_;
+        }
+        PredictiveReconcileGuard(const PredictiveReconcileGuard&) = delete;
+        PredictiveReconcileGuard& operator=(const PredictiveReconcileGuard&) =
+            delete;
+    };
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
     void appendLikelihoodNoiseGradient(
@@ -4701,6 +4733,7 @@ private:
     mutable std::size_t serial_factor_reuses_for_testing_ = 0;
     mutable std::size_t active_energy_variance_solves_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
+    int predictive_reconcile_depth_ = 0;
     struct CachedVarianceSolve {
         std::uint64_t epoch = 0;
         double output_scale = 0.0;
@@ -5209,10 +5242,28 @@ private:
         bool geodesic_heat = false;
         std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat_identity;
+        /// Chart length and heat weight are not in the inverse-distance
+        /// length vector. The pointer identity alone misses a new length on
+        /// the same chart.
+        double chart_length = 0.0;
+        double heat_weight = 0.0;
         /// Kernel configuration read by the covariance. Compared with
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};
         double far_field_radius = 0.0;
+        /// Approximation installed for this identity. The Cholesky reuse
+        /// check does not read these; prediction does, so an RFF or HS-SVD
+        /// posterior is not replaced by a dense factor of a different mode.
+        bool correction = false;
+        bool rigid = false;
+        bool rff = false;
+        int rff_features = 0;
+        bool hssvd = false;
+        /// True only after the predictive weights for this identity are
+        /// installed. An objective factorization records the operator and
+        /// leaves this false, because its right hand side may not be the
+        /// training targets.
+        bool predictive = false;
         bool valid = false;
     } serial_factor_signature_;
     /// Theta of the last finite `evaluateEnergy(w, ...)`. Cleared by

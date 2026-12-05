@@ -1613,6 +1613,10 @@ test_array = [  #
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
     ],
     [
+        'test_predictive_factor_hyperparameters',
+        files('gpr/ml/gp/PredictiveFactorHyperparametersTest.cpp'),
+    ],
+    [
         'test_rigid_null_deflation',
         files('gpr/ml/gp/RigidNullDeflationTest.cpp'),
     ],

@@ -626,6 +626,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     distributed_factor_signature_.valid = false;
 #endif
     serial_factor_signature_.valid = false;
+    serial_factor_signature_.predictive = false;
     setParameters(w);
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior() && canUseDevicePosterior()) {

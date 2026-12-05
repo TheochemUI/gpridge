@@ -352,6 +352,7 @@ void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     ScopedVarianceTimer variance_timer;
 #ifdef GPR_LINALG_KOKKOS
     if (predictDevicePosterior(image1, true)) return;
@@ -604,6 +605,7 @@ void GaussianProcessRegression::removeKernelNuggetFromDiagonal(
 bool GaussianProcessRegression::tryGateEnergyVariance(
     const Observation& query, Eigen::RowVectorXd& energy_variance)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     ScopedVarianceTimer variance_timer;
     energy_variance.resize(0);
     const Index_t n = query.R.rows();
@@ -838,6 +840,7 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
     const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
     Eigen::RowVectorXd& energy_variance_upper)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     ScopedVarianceTimer variance_timer;
     energy_variance_lower.resize(0);
     energy_variance_upper.resize(0);
@@ -1083,6 +1086,7 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     (void)checkedOutputVarianceScaleSquared();
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentCovariance(positions, K_post);
@@ -1105,6 +1109,7 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
         !weights.allFinite())
         throw std::invalid_argument("invalid posterior observation functional");
     if (positions.rows() == 0) return 0.0;
+    reconcilePredictiveFactorWithHyperparameters();
     (void)checkedOutputVarianceScaleSquared();
     if (atomic_environment_model_)
         return calculateAtomicEnvironmentFunctionalVariance(positions, weights);

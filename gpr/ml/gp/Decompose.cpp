@@ -260,6 +260,7 @@ void GaussianProcessRegression::invalidateTrainingFactorCache()
     a.resize(0);
     b.resize(0);
     serial_factor_signature_.valid = false;
+    serial_factor_signature_.predictive = false;
 #ifdef GPR_LINALG_SCALAPACK
     auto& distributed_state = backend().distributed();
     if (distributed_state.cached_L_owned_by(this)) {
@@ -347,12 +348,14 @@ void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
                 "atomic environment posterior is not fitted");
         return;
     }
+    reconcilePredictiveFactorWithHyperparameters();
     if (!is_decomposed_succesfully || canUseHssvdVariance() ||
         activateMaterializedPosterior())
         return;
     if (!decomposeCovarianceMatrix(R_matrix, R_indices))
         throw std::runtime_error("cannot materialize the fitted posterior");
     refreshPosteriorWeights(energy_and_gradient);
+    notePredictiveFactorSignature();
 }
 
 void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
@@ -3317,6 +3320,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const Eigen::Index n_rows = x_ordered.rows();
     auto invalidate_serial_signature = [&]() {
         serial_factor_signature_.valid = false;
+        serial_factor_signature_.predictive = false;
     };
     auto record_serial_signature = [&]() {
         auto& signature = serial_factor_signature_;
@@ -3336,6 +3340,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
             signature.chart_identity = sexpat_cov_func->manifoldChart();
             signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
+            signature.chart_length = sexpat_cov_func->manifoldLengthScale();
+            signature.heat_weight =
+                sexpat_cov_func->geodesicHeatKernel()
+                    ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
+                    : 0.0;
             signature.kernel_geometry = sexpat_cov_func->getConfInfo();
             signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         } else {
@@ -3344,9 +3353,19 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = false;
             signature.chart_identity.reset();
             signature.heat_identity.reset();
+            signature.chart_length = 0.0;
+            signature.heat_weight = 0.0;
             signature.kernel_geometry = AtomsConfiguration{};
             signature.far_field_radius = 0.0;
         }
+        signature.correction = use_correction_;
+        signature.rigid = use_rigid_null_deflation_;
+        signature.rff = false;
+        signature.rff_features = 0;
+        signature.hssvd = false;
+        // The right hand side of an objective factorization is not the
+        // predictive posterior. Prediction notes the signature itself.
+        signature.predictive = false;
         signature.valid = lik_gaussian != nullptr &&
                           sexpat_cov_func != nullptr && !use_correction_ &&
                           L.rows() == activeFactorOrder(n_rows) &&
