@@ -2149,14 +2149,33 @@ if get_option('do_install')
         # the librgpot that was mapped. The build root is on the run path
         # ahead of CppCore, and rgpot's own tests map the CppCore copy.
         # Both directories get the shared libraries named by the pin.
-        # gpridge's linkcell and minimage subprojects are other revisions.
+        # gpridge's linkcell subproject is another revision. The minimage
+        # subproject installs libminimage.so into libdir itself, so its
+        # library is reused when its headers equal rgpot's vendored copy,
+        # and this target does not install a second file under that name.
         _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
+        _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
+        _neighbour_minimage_args = []
+        _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
+        if minimage_dep.type_name() == 'internal'
+            _neighbour_minimage = subproject('minimage').get_variable(
+                'minimage_cargo',
+            )[0]
+            _neighbour_inputs += _neighbour_minimage
+            _neighbour_minimage_args = [
+                '--minimage-source',
+                meson.project_source_root() / 'subprojects' / 'minimage',
+                '--minimage-built',
+                _neighbour_minimage.full_path(),
+            ]
+            _neighbour_install_dir = [get_option('libdir'), false]
+        endif
         _rgpot_neighbour_libs = custom_target(
             'rgpot_neighbour_libs',
             # The pin files live in the rgpot subproject, which Meson will
             # not let this project name with files(). The script reads them,
             # and a new librgpot rebuilds this target.
-            input: files('scripts/ship_rgpot_neighbour_libs.py'),
+            input: _neighbour_inputs,
             depends: rgpot_proj.get_variable('rgpot'),
             output: ['liblinkcell.so', 'libminimage.so'],
             command: [
@@ -2173,10 +2192,10 @@ if get_option('do_install')
                 '@OUTPUT0@',
                 '--minimage-out',
                 '@OUTPUT1@',
-            ],
+            ] + _neighbour_minimage_args,
             build_by_default: true,
             install: true,
-            install_dir: get_option('libdir'),
+            install_dir: _neighbour_install_dir,
         )
     endif
 endif

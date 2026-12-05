@@ -5,8 +5,11 @@
 librgpot opens liblinkcell and libminimage from the directory of the
 librgpot that was mapped. The commits are the ones named in
 third_party/linkcell/PIN and third_party/minimage/PIN. gpridge's own
-linkcell and minimage subprojects are other revisions and do not export
-the ABI stamps this pin resolves.
+linkcell subproject is an older revision without lc_abi_stamp, so
+linkcell is fetched and built at the pinned commit. gpridge's minimage
+subproject installs libminimage itself; when its headers equal the ones
+rgpot vendors, that library is copied instead of building a second one
+under the same installed name.
 """
 
 from __future__ import annotations
@@ -90,14 +93,21 @@ def one(
     cargo: str,
     output: Path,
     beside: Path,
+    source: Path | None = None,
+    prebuilt: Path | None = None,
 ) -> None:
     table = pin_table(rgpot / "third_party" / name / "PIN")
+    headers = table["path"]
+    vendored = rgpot / "third_party" / name
+    if prebuilt is not None and source is not None:
+        for header in headers:
+            same_header(source, vendored, header)
+        place(prebuilt, [output, beside / output.name])
+        return
     rev = table[name][0]
     url = table["url"][0]
-    headers = table["path"]
     src = work / f"{name}-{rev}"
     checkout(url, rev, src)
-    vendored = rgpot / "third_party" / name
     for header in headers:
         same_header(src, vendored, header)
     built = build_lib(src, cargo, output.name)
@@ -112,7 +122,14 @@ def main() -> int:
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--linkcell-out", type=Path, required=True)
     parser.add_argument("--minimage-out", type=Path, required=True)
+    # A minimage library this build already compiled, and the source tree
+    # whose headers it was built from. The headers must equal the ones
+    # rgpot vendors; then no second minimage is fetched or built.
+    parser.add_argument("--minimage-source", type=Path)
+    parser.add_argument("--minimage-built", type=Path)
     args = parser.parse_args()
+    if (args.minimage_source is None) != (args.minimage_built is None):
+        parser.error("--minimage-source and --minimage-built go together")
     one(
         "linkcell",
         args.rgpot,
@@ -128,6 +145,8 @@ def main() -> int:
         args.cargo,
         args.minimage_out,
         args.beside,
+        args.minimage_source,
+        args.minimage_built,
     )
     return 0
 
