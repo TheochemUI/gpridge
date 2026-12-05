@@ -2111,6 +2111,16 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     invalidateLikelihoodNoiseDependentState();
 }
 
+void GaussianProcessRegression::restorePhysicalLikelihoodNoise() noexcept
+{
+    if (lik_gaussian == nullptr) return;
+    const double training = lik_gaussian->getSigma2();
+    if (!std::isfinite(training) || training < 0.0) return;
+    const double physical = trainingToPhysicalNoiseVariance(training);
+    if (!std::isfinite(physical) || physical < 0.0) return;
+    sigma2 = physical;
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;

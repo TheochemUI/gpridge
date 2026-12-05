@@ -1738,6 +1738,15 @@ public:
         const GaussianProcessRegression& source);
     /// Restore output coordinates alongside a kernel represented in them.
     void restoreOutputTransform(double mean, double scale, bool frozen_mean);
+    /**
+     * @brief Record the physical likelihood variance implied by the training
+     * diagonal and the current output scale.
+     *
+     * A saved state stores the likelihood diagonal in training units. The
+     * physical variance reported by getSigma2 is that diagonal times the
+     * squared output scale. The training diagonal itself is left unchanged.
+     */
+    void restorePhysicalLikelihoodNoise() noexcept;
     [[nodiscard]] double outputMean() const noexcept
     {
         return y_mean_;

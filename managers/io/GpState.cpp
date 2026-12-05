@@ -574,6 +574,11 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
     gp.getLikGaussian().setSigma2(state.sigma2);
     gp.restoreOutputTransform(state.output_mean, state.output_scale,
                               state.output_mean_frozen);
+    // The file stores the training diagonal. getSigma2 is the physical
+    // variance, the training diagonal times the squared output scale, and
+    // is what a later RFF build and resolution admission read. The scale
+    // has to be restored first so that product uses the saved coordinates.
+    gp.restorePhysicalLikelihoodNoise();
     copyMatrix(covariance.getLengthScaleRef(), state.length_scale);
     if (state.has_atomistic_length_scale &&
         covariance.getAtomisticLengthScaleRef().data() !=
