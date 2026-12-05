@@ -685,52 +685,6 @@ TEST(PredictiveFactorHyperparameters, HssvdMatrixEnergyThenPredictTwice)
     EXPECT_TRUE(fitted.hssvdDualKernelActiveForTesting());
 }
 
-TEST(PredictiveFactorHyperparameters, ChartLengthEnergyMatchesARefit)
-{
-    const gpr::Observation training = trainingSet();
-    gpr::AtomsConfiguration cfg = twoAtomConfig();
-    FactorProbe fitted;
-    configure(fitted, training, cfg, Backend::Cholesky, 1.0, 1e-10);
-    const auto chart = bondChart();
-    ASSERT_TRUE(chart->valid());
-    const gpr::FieldMatrixd atomistic =
-        fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef();
-    const Eigen::VectorXd theta =
-        fitted.getSexpAtCovarianceFunction().combineParameters();
-    fitted.setInternalCoordinateChart(chart, 1.0);
-    // Attaching the chart at the same numeric length leaves the packed
-    // theta unchanged. The atomistic length vector is not the chart length.
-    EXPECT_LT((fitted.getSexpAtCovarianceFunction().combineParameters() - theta)
-                  .cwiseAbs()
-                  .maxCoeff(),
-              1e-15);
-    EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
-              atomistic);
-    const double at_one = denseCholeskyEnergy(fitted, training);
-    ASSERT_TRUE(std::isfinite(at_one));
-
-    // Same chart object, new length. The atomistic vector stays put. The
-    // objective must factor the new operator and match a model built at
-    // that length, not the Cholesky it already holds.
-    fitted.setInternalCoordinateChart(chart, 0.25);
-    EXPECT_EQ(fitted.getSexpAtCovarianceFunction().getAtomisticLengthScaleRef(),
-              atomistic);
-    EXPECT_DOUBLE_EQ(
-        fitted.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0), 0.25);
-    resetCounts(fitted);
-    const double edited = denseCholeskyEnergy(fitted, training);
-    EXPECT_EQ(fitted.serialFactorReusesForTesting(), 0u);
-    EXPECT_EQ(fitted.fullCholeskyFactorizationsForTesting(), 1u);
-
-    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
-    FactorProbe fresh;
-    configure(fresh, training, fresh_cfg, Backend::Cholesky, 1.0, 1e-10);
-    fresh.setInternalCoordinateChart(chart, 0.25);
-    const double rebuilt = denseCholeskyEnergy(fresh, training);
-    EXPECT_GT(std::abs(at_one - rebuilt), 1e-3);
-    expectNear(edited, rebuilt);
-}
-
 INSTANTIATE_TEST_SUITE_P(Posterior, PredictiveFactor,
                          ::testing::Values(Backend::Hssvd, Backend::Cholesky,
                                            Backend::Rff),

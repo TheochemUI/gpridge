@@ -116,3 +116,76 @@ def test_predict_rebuilds_after_weights_are_cleared():
     _clear_weights(model, length)
     action = model.predict_hessian_action(QUERY.reshape(-1), direction)
     np.testing.assert_allclose(action, ref_action, rtol=1e-8, atol=1e-8)
+
+
+# Untouched fit at length 1, query bond 1.55. The interval is the certified
+# enclosure of that fit, not a value copied from a cleared model.
+_UNTOUCHED_ENERGY = 0.08094159074444383
+_UNTOUCHED_INTERVAL = (5.7153379056102493e-08, 5.715344718331187e-08)
+
+
+def test_energy_variance_interval_rebuilds_after_weights_are_cleared():
+    model = _fitted_model()
+    reference = _fitted_model()
+    length = model.get_length_scales()
+    ref_energy, _ = reference.predict(QUERY)
+    ref_lower, ref_upper = reference.predict_energy_variance_interval(QUERY)
+    np.testing.assert_allclose(ref_energy, [[_UNTOUCHED_ENERGY]], rtol=0, atol=0)
+    np.testing.assert_allclose(ref_lower, [_UNTOUCHED_INTERVAL[0]], rtol=0, atol=0)
+    np.testing.assert_allclose(ref_upper, [_UNTOUCHED_INTERVAL[1]], rtol=0, atol=0)
+
+    _clear_weights(model, length)
+    lower, upper = model.predict_energy_variance_interval(QUERY)
+    np.testing.assert_allclose(lower, ref_lower, rtol=0, atol=0)
+    np.testing.assert_allclose(upper, ref_upper, rtol=0, atol=0)
+
+
+def test_prediction_factors_rebuild_after_weights_are_cleared():
+    model = _fitted_model()
+    reference = _fitted_model()
+    length = model.get_length_scales()
+    ref_energy, ref_scale, ref_mean, ref_design, ref_weights = (
+        reference.prediction_factors(QUERY.reshape(-1))
+    )
+    np.testing.assert_allclose(ref_energy, _UNTOUCHED_ENERGY, rtol=0, atol=0)
+
+    _clear_weights(model, length)
+    energy, scale, mean, design, weights = model.prediction_factors(QUERY.reshape(-1))
+    np.testing.assert_allclose(energy, ref_energy, rtol=0, atol=0)
+    np.testing.assert_allclose(scale, ref_scale, rtol=0, atol=0)
+    np.testing.assert_allclose(mean, ref_mean, rtol=0, atol=0)
+    np.testing.assert_allclose(design, ref_design, rtol=0, atol=0)
+    np.testing.assert_allclose(weights, ref_weights, rtol=0, atol=0)
+
+
+def test_posterior_reads_rebuild_after_weights_are_cleared():
+    model = _fitted_model()
+    reference = _fitted_model()
+    length = model.get_length_scales()
+    ref_variance = reference.posterior_variance_batch(QUERY)
+    ref_hessian = reference.mean_hessian_batch(QUERY)
+
+    _clear_weights(model, length)
+    variance = model.posterior_variance_batch(QUERY)
+    for got, want in zip(variance[:2], ref_variance[:2], strict=True):
+        np.testing.assert_allclose(got, want, rtol=1e-8, atol=1e-12)
+    _clear_weights(model, length)
+    hessian = model.mean_hessian_batch(QUERY)
+    np.testing.assert_allclose(hessian[0], ref_hessian[0], rtol=1e-8, atol=1e-12)
+
+
+def test_noise_floor_rebuilds_after_weights_are_cleared():
+    model = _fitted_model()
+    reference = _fitted_model()
+    length = model.get_length_scales()
+    ref = reference.noise_floor_report()
+    _clear_weights(model, length)
+    got = model.noise_floor_report()
+    np.testing.assert_allclose(
+        got.sigma2_requested, ref.sigma2_requested, rtol=0, atol=0
+    )
+    np.testing.assert_allclose(got.sigma2_floored, ref.sigma2_floored, rtol=0, atol=0)
+    np.testing.assert_allclose(got.certificate_gap, ref.certificate_gap, rtol=0, atol=0)
+    np.testing.assert_allclose(got.sigma2_interval, ref.sigma2_interval, rtol=0, atol=0)
+    assert got.floor_active == ref.floor_active
+    assert got.certified == ref.certified

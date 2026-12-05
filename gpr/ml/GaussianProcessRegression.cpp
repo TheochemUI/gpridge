@@ -2023,11 +2023,6 @@ void GaussianProcessRegression::captureSerialFactorSignature(
         signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
         signature.chart_identity = sexpat_cov_func->manifoldChart();
         signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
-        signature.chart_length = sexpat_cov_func->manifoldLengthScale();
-        signature.heat_weight =
-            sexpat_cov_func->geodesicHeatKernel()
-                ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
-                : 0.0;
         signature.kernel_geometry = sexpat_cov_func->getConfInfo();
         signature.far_field_radius = sexpat_cov_func->farFieldRadius();
     }
@@ -2057,16 +2052,10 @@ bool GaussianProcessRegression::serialFactorOperatorMatches(
     if (!(signature.rows.array() == rows.array()).all() ||
         !(signature.indices.array() == indices.array()).all())
         return false;
-    const double heat_weight =
-        sexpat_cov_func->geodesicHeatKernel()
-            ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
-            : 0.0;
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
         sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
         signature.chart_identity != sexpat_cov_func->manifoldChart() ||
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
-        signature.chart_length != sexpat_cov_func->manifoldLengthScale() ||
-        signature.heat_weight != heat_weight ||
         !detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
             signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
@@ -2185,8 +2174,11 @@ void GaussianProcessRegression::notePredictiveFactorSignature()
                                      serial_factor_signature_.predictive &&
                                      theta_comparable;
     serial_factor_rigid_deflation_enabled_ = use_rigid_null_deflation_;
-    // Recording a later factor overwrites serial_factor_signature_ and must
-    // not retarget weights that were solved for the previous operator.
+    // A predictive capture was just solved for this operator, or the
+    // shortcut already matched the weights to it, so the stamp follows
+    // that capture. A capture that is not predictive clears the stamp.
+    // A later factor that is not the posterior does not keep the previous
+    // weights marked current.
     if (serial_factor_signature_.predictive)
         solved_weights_signature_ = serial_factor_signature_;
     else

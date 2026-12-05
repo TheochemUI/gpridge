@@ -4062,8 +4062,7 @@ public:
     /// eps_k - lambda_min_cert of the exact-kernel factor, and the noise the
     /// interval certifies. Returns false when the interval is unsupported;
     /// throws std::runtime_error when the factor cannot be built.
-    [[nodiscard]] bool tryBorderedNoiseReport(
-        BorderedNoiseReport& report) const;
+    [[nodiscard]] bool tryBorderedNoiseReport(BorderedNoiseReport& report);
 
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
@@ -5238,21 +5237,17 @@ private:
         Eigen::VectorXd theta;
         double jitter_sigma2 = 0.0;
         double nugget_coefficient = 0.0;
-        /// Sexpat theta does not name the chart or the geodesic summand.
-        /// The append border is the same cross operator as a full factor, so
-        /// a geodesic summand extends when the saved factor already includes
-        /// it. A chart, or a geodesic flag that differs from the saved
-        /// factor, still rebuilds. Immutable chart and heat-kernel identities
-        /// bind the factor to its anchor, weight, and reference path.
+        /// Theta packs the active length. That length is the chart length
+        /// while a chart is installed, so a chart-length edit already misses
+        /// on theta. Attaching a chart at the same numeric length leaves
+        /// theta unchanged; the flag and the chart pointer name that chart.
+        /// A heat kernel is const, and a new weight replaces its pointer.
+        /// The append border refuses every chart. A geodesic summand extends
+        /// when the saved factor already includes that heat kernel.
         bool manifold_chart = false;
         bool geodesic_heat = false;
         std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat_identity;
-        /// Chart length and heat weight are not in the inverse-distance
-        /// length vector. The pointer identity alone misses a new length on
-        /// the same chart.
-        double chart_length = 0.0;
-        double heat_weight = 0.0;
         /// Kernel configuration read by the covariance. Compared with
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};

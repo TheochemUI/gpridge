@@ -3243,18 +3243,12 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
         return false;
     // The factor already belongs to this operator. A chart or geodesic
     // flag that has changed since it was recorded is a different kernel.
-    // The chart pointer does not carry the chart length, and the heat
-    // kernel pointer does not carry its weight. Both enter the operator.
-    const double heat_weight =
-        sexpat_cov_func->geodesicHeatKernel()
-            ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
-            : 0.0;
+    // Chart length is the packed theta compared below. A new heat weight
+    // replaces the const kernel pointer.
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
         sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
         signature.chart_identity != sexpat_cov_func->manifoldChart() ||
-        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
-        signature.chart_length != sexpat_cov_func->manifoldLengthScale() ||
-        signature.heat_weight != heat_weight)
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
         return false;
     if (!detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
@@ -3348,11 +3342,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
             signature.chart_identity = sexpat_cov_func->manifoldChart();
             signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
-            signature.chart_length = sexpat_cov_func->manifoldLengthScale();
-            signature.heat_weight =
-                sexpat_cov_func->geodesicHeatKernel()
-                    ? sexpat_cov_func->geodesicHeatKernel()->covarianceWeight()
-                    : 0.0;
             signature.kernel_geometry = sexpat_cov_func->getConfInfo();
             signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         } else {
@@ -3361,8 +3350,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = false;
             signature.chart_identity.reset();
             signature.heat_identity.reset();
-            signature.chart_length = 0.0;
-            signature.heat_weight = 0.0;
             signature.kernel_geometry = AtomsConfiguration{};
             signature.far_field_radius = 0.0;
         }

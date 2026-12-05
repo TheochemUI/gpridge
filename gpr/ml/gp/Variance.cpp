@@ -810,8 +810,11 @@ bool GaussianProcessRegression::canCertifyEnergyVarianceInterval() const
 }
 
 bool GaussianProcessRegression::tryBorderedNoiseReport(
-    BorderedNoiseReport& report) const
+    BorderedNoiseReport& report)
 {
+    // The certificate reads the HS-SVD basis. A discarded basis is rebuilt
+    // by the same entry the energy-variance interval uses, then certified.
+    reconcilePredictiveFactorWithHyperparameters();
     if (!canCertifyEnergyVarianceInterval()) return false;
     // The report is in gpr_model_get_sigma2 units: y_scale^2 only. The LOO
     // calibration rescales predicted variance, never the noise or the

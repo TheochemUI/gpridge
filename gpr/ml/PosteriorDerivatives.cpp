@@ -83,7 +83,11 @@ DerivativeReport admit(GaussianProcessRegression& gp,
         !std::isfinite(options.variance_step))
         return refuse(DerivativeStatus::InvalidArgument,
                       "non-finite option value");
-    if (!gp.isDecomposedSuccessfully() || gp.fittedObservations().R.rows() == 0)
+    // A discarded factor clears the decomposed flag and leaves the fitted
+    // rows in place. The variance read below rebuilds through
+    // reconcilePredictiveFactorWithHyperparameters. An empty training set
+    // has nothing to rebuild.
+    if (gp.fittedObservations().R.rows() == 0)
         return refuse(DerivativeStatus::NotTrained, "model not trained");
     const Eigen::Index dof = gp.fittedObservations().R.cols();
     if (points.rows() == 0 || points.cols() != dof || !points.allFinite())
