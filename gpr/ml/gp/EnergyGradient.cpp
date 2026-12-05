@@ -637,6 +637,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     distributed_factor_signature_.valid = false;
 #endif
     serial_factor_signature_.valid = false;
+    serial_factor_signature_.predictive = false;
     setParameters(w);
     // This evaluation replaces the cached factor independently of the
     // fitted posterior. The frame records the borrow so leave can drop it.

@@ -767,6 +767,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
+    reconcilePredictiveFactorWithHyperparameters();
 #ifdef GPR_LINALG_KOKKOS
     if (predictDevicePosterior(image1, false)) return;
 #endif
@@ -1038,6 +1039,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
     ScopedPredictTimer predict_timer;
+    reconcilePredictiveFactorWithHyperparameters();
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentPotential(image1);
         return;

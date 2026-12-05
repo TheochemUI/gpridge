@@ -2566,6 +2566,10 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
                                                     bool analytic_only)
 {
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
+    // The analytic action copies the kernel and the current weights. Those
+    // weights have to belong to the live operator; the stencil fallback is
+    // not reached when this preparation succeeds.
+    reconcilePredictiveFactorWithHyperparameters();
     // The feature mean is exact in the cosine features. It owns the action
     // on the same arms as calculateMeanHessianVectorDispatched, including
     // the analytic-only batch Hessian, which otherwise has no operator once
@@ -2858,6 +2862,7 @@ GaussianProcessRegression::mapSexpatMeanKernel(Eigen::Index dof,
 bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
                                                      Eigen::MatrixXd& hessian)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     hessian.resize(0, 0);
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return false;
     const Eigen::Index dof = R.cols();
@@ -2953,6 +2958,7 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
 bool GaussianProcessRegression::calculateExactDirectionalCurvature(
     const Coord& R, const Eigen::VectorXd& direction, double& curvature)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     curvature = std::numeric_limits<double>::quiet_NaN();
     if (atomic_environment_model_ || R.rows() != 1 || R.cols() == 0 ||
         direction.size() != R.cols() || !R.allFinite() ||
@@ -3104,6 +3110,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
+    reconcilePredictiveFactorWithHyperparameters();
     // calculatePotentialDispatched returns the random-feature mean on these
     // arms before any uncertainty-mode arm, so the Hessian takes this route
     // first; its Hessian is exact in the features and the descriptor.

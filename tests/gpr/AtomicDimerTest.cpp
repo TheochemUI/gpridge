@@ -3473,7 +3473,6 @@ TEST_F(AtomicDimerTest, DedupInformationFloorUsesPhysicalSignalVariance)
     EXPECT_GT(std::abs(threshold_d - training_units), expected);
 }
 
-<<<<<<< HEAD
 // Posterior covariances are physical. The likelihood object stores the same
 // variance divided by the squared output scale. A near-duplicate whose
 // force-variance reduction does not clear the physical noise must not be
@@ -3588,7 +3587,6 @@ TEST_F(AtomicDimerTest, EmdDedupThresholdRejectsNegativeOutputScale)
     EXPECT_LE(threshold, 0.0);
     EXPECT_NE(threshold, mirrored);
     EXPECT_NE(threshold, unit_scale);
->>>>>>> e63d1c6f0 (fix(gp): share the resolution floor and require a positive scale)
 }
 
 TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)

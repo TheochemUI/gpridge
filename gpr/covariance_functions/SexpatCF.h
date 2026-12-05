@@ -623,6 +623,12 @@ public:
     {
         return manifold_chart_;
     }
+    /// Length of the chart kernel. Independent of the inverse-distance
+    /// length vector, so a chart edit can leave that vector unchanged.
+    [[nodiscard]] double manifoldLengthScale() const noexcept
+    {
+        return chart_length_scale_.size() > 0 ? chart_length_scale_(0, 0) : 0.0;
+    }
     [[nodiscard]] Eigen::Index manifoldDimensions() const noexcept
     {
         return manifold_chart_ ? manifold_chart_->anchor().size() : 0;

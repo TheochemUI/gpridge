@@ -2005,8 +2005,12 @@ struct GaussianProcessRegression::RefitTrustReport::State {
           variance_subset_forced_ids(model.variance_subset_forced_ids_),
           observations(acquired),
           force_norm(norm),
-          rows(std::move(values))
+          rows(std::move(values)),
+          factor_identity(model.serial_factor_signature_)
     {
+        // MAP trust is the factor signature of the live posterior. An
+        // active posterior freezes a kernel copy, so its report stays
+        // valid across a later edit of the session kernel.
     }
 
     bool matches(const GaussianProcessRegression& model,
@@ -2015,6 +2019,9 @@ struct GaussianProcessRegression::RefitTrustReport::State {
         // Integrated uncertainty can update its quadrature during prediction.
         // Reuse is confined to the fixed MAP posterior represented by this
         // stamp.
+        if (!model.active_posterior_ &&
+            !model.serialFactorSignatureMatches(factor_identity))
+            return false;
         return uncertainty_mode == UncertaintyMode::MAP && owner == &model &&
                likelihood == model.lik_gaussian.get() &&
                factor_epoch == model.factor_epoch_ &&
@@ -2065,6 +2072,7 @@ struct GaussianProcessRegression::RefitTrustReport::State {
     Observation observations;
     ConvergenceNormType force_norm;
     std::vector<Row> rows;
+    SerialFactorSignature factor_identity;
 };
 
 bool GaussianProcessRegression::configureModeRefit(
@@ -4612,6 +4620,12 @@ void GaussianProcessRegression::updateModelWithFullData(
         }
     }
     active_posterior_.reset();
+    // The rebuild below replaces the predictive factor. A prediction that
+    // lands in the middle of that rebuild must not discard it. Selection
+    // above can refuse and leave the previous factor in place, so the
+    // signature stays predictive until this mutation starts.
+    PredictiveReconcileGuard reconcile_guard(*this);
+    serial_factor_signature_.predictive = false;
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();
@@ -4691,6 +4705,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                 clearHssvdBasisState();
                 rff_replaces_exact_ = true;
                 is_decomposed_succesfully = true;
+                notePredictiveFactorSignature();
                 if (this->report_level >= 2) {
                     log_man << "Full-data rebuild: RFF replaces exact solve "
                                "(n_design="
@@ -4760,6 +4775,7 @@ void GaussianProcessRegression::updateModelWithFullData(
             log_man << "Full-data rebuild: posterior refresh done.\n";
         }
     }
+    if (is_decomposed_succesfully) notePredictiveFactorSignature();
 
     if (this->report_level >= 2) {
         log_man << "Final model updated with " << full_observation.R.rows()
@@ -4804,6 +4820,7 @@ void GaussianProcessRegression::updateConfiguration(
         invalidateLikelihoodNoiseDependentState();
         pending_hyperparameter_posterior_ = {};
         serial_factor_signature_.valid = false;
+        serial_factor_signature_.predictive = false;
         active_posterior_.reset();
         full_fit_observations_.clear();
         active_kernel_evidence_.clear();
