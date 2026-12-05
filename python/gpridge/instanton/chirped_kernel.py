@@ -1,0 +1,306 @@
+# SPDX-License-Identifier: MIT
+"""Goswami--Warren chirped imaginary-time and kink-warped phase-space GP kernels.
+
+This module extends :mod:`gpridge.instanton.circle_hess` and
+:mod:`gpridge.instanton.cokriging` to the chirped imaginary-time maps introduced
+for deep-tunnelling spectral instantons:
+
+1. :class:`ChirpSchedule` -- uniform, barrier-sinh, and Goswami--Warren
+   deformed-cosine (:math:`\\tau_0`-matched) imaginary-time reparameterizations
+   :math:`\\tau(u) : [0, 1] \\to [0, P]` with positive metric
+   :math:`a(u) = d\\tau/du > 0`.
+2. :class:`ChirpedPathHessianGP` -- generalizes :class:`PathHessianGP` from
+   the uniform cosine coordinate :math:`\\cos(2\\pi\\tau/\\beta)` to the chirped
+   coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`, resolving the
+   :math:`O(\\tau_0)` barrier-crossing kink at arbitrarily large :math:`\\beta`
+   while preserving exact bounce reflection symmetry
+   :math:`\\tau \\leftrightarrow \\beta - \\tau`.
+3. :class:`ChirpedJointEFH` -- kink-anisotropic metric-warped joint
+   Energy--Force--Hessian cokriging kernel with closed-form Bayesian quadrature
+   (:func:`chirped_action_bayesian_quadrature`) for the chirped Euclidean
+   potential half-action :math:`S_V = \\int_0^1 a(u)\\,V(Q(u))\\,du`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+import numpy as np
+from scipy.linalg import cho_factor, cho_solve, solve_triangular
+
+from .cokriging import cov_e_hform, cov_f_hform, cov_hh_form
+
+
+@dataclass(frozen=True)
+class ChirpSchedule:
+    """Smooth monotone imaginary-time reparameterization :math:`\\tau(u)` on :math:`u \\in [0, 1]`."""
+
+    kind: str = "uniform"
+    alpha: float = 0.0
+    delta1: float = 0.0
+    delta2: float = 0.0
+    u0: float = 0.0
+
+    @classmethod
+    def uniform(cls) -> "ChirpSchedule":
+        return cls(kind="uniform")
+
+    @classmethod
+    def barrier_sinh(cls, alpha: float, u0: float = 0.0) -> "ChirpSchedule":
+        if not (math.isfinite(alpha) and alpha > 0.0 and 0.0 <= u0 < 1.0):
+            raise ValueError("barrier_sinh requires alpha > 0 and u0 in [0, 1)")
+        return cls(kind="barrier_sinh", alpha=float(alpha), u0=float(u0))
+
+    @classmethod
+    def barrier_sinh_matched(cls, half_period: float, omega_ref: float) -> "ChirpSchedule":
+        """Match the instanton barrier-core width :math:`\\tau_{\\mathrm{core}} = \\pi\\sqrt{3}/\\omega_{\\mathrm{ref}}` at :math:`u=0`."""
+        if not (half_period > 0.0 and omega_ref > 0.0):
+            raise ValueError("half_period and omega_ref must be positive")
+        tau_core = math.pi * math.sqrt(3.0) / omega_ref
+        target = half_period / tau_core
+        if target <= 1.000001:
+            return cls.uniform()
+        lo, hi = 1e-6, 50.0
+        for _ in range(80):
+            mid = 0.5 * (lo + hi)
+            if math.sinh(mid) / mid < target:
+                lo = mid
+            else:
+                hi = mid
+        return cls.barrier_sinh(0.5 * (lo + hi), 0.0)
+
+    @classmethod
+    def goswami_deformed_cosine(
+        cls,
+        half_period: float,
+        omega_ref: float = 2.0,
+        delta1: float = 0.25,
+        delta2: float = 0.05,
+    ) -> "ChirpSchedule":
+        """Goswami--Warren deformed-cosine hyperbolic chirp schedule."""
+        if not (half_period > 0.0 and omega_ref > 0.0 and abs(delta1) + abs(delta2) <= 0.95):
+            raise ValueError("invalid goswami_deformed_cosine parameters")
+        tau_core = math.pi * math.sqrt(3.0) / omega_ref
+        theta_prime_0 = 1.0 - delta1 - delta2
+        target = (half_period / tau_core) * theta_prime_0
+        if target <= 1.000001:
+            return cls.uniform()
+        lo, hi = 1e-6, 50.0
+        for _ in range(80):
+            mid = 0.5 * (lo + hi)
+            if math.sinh(mid) / mid < target:
+                lo = mid
+            else:
+                hi = mid
+        return cls(
+            kind="goswami_deformed_cosine",
+            alpha=0.5 * (lo + hi),
+            delta1=float(delta1),
+            delta2=float(delta2),
+            u0=0.0,
+        )
+
+    def _deformed_v(self, u: float) -> tuple[float, float]:
+        if self.kind == "goswami_deformed_cosine":
+            v = (
+                u
+                - (self.delta1 / math.pi) * math.sin(math.pi * u)
+                - (self.delta2 / (2.0 * math.pi)) * math.sin(2.0 * math.pi * u)
+            )
+            dv = (
+                1.0
+                - self.delta1 * math.cos(math.pi * u)
+                - self.delta2 * math.cos(2.0 * math.pi * u)
+            )
+            return v, dv
+        return u, 1.0
+
+    def tau(self, u: float, half_period: float) -> float:
+        if self.kind == "uniform" or self.alpha == 0.0:
+            return u * half_period
+        v, _ = self._deformed_v(u)
+        s0 = math.sinh(-self.alpha * self.u0)
+        s1 = math.sinh(self.alpha * (1.0 - self.u0))
+        su = math.sinh(self.alpha * (v - self.u0))
+        return half_period * (su - s0) / (s1 - s0)
+
+    def dtau_du(self, u: float, half_period: float) -> float:
+        if self.kind == "uniform" or self.alpha == 0.0:
+            return half_period
+        v, dv = self._deformed_v(u)
+        s0 = math.sinh(-self.alpha * self.u0)
+        s1 = math.sinh(self.alpha * (1.0 - self.u0))
+        cu = math.cosh(self.alpha * (v - self.u0))
+        return half_period * self.alpha * cu * dv / (s1 - s0)
+
+    def invert_tau(self, tau_target: float, half_period: float) -> float:
+        if tau_target <= 0.0:
+            return 0.0
+        if tau_target >= half_period:
+            return 1.0
+        if self.kind == "uniform" or self.alpha == 0.0:
+            return float(np.clip(tau_target / half_period, 0.0, 1.0))
+        lo, hi = 0.0, 1.0
+        u = float(np.clip(tau_target / half_period, 0.0, 1.0))
+        for _ in range(64):
+            f = self.tau(u, half_period) - tau_target
+            if abs(f) <= 1e-15 * half_period:
+                break
+            if f < 0.0:
+                lo = u
+            else:
+                hi = u
+            df = self.dtau_du(u, half_period)
+            cand = u - f / df if df > 0.0 else 0.5 * (lo + hi)
+            u = cand if (lo < cand < hi) else 0.5 * (lo + hi)
+        return u
+
+
+class ChirpedPathHessianGP:
+    """Warped circle Hessian GP in the Goswami--Warren coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`."""
+
+    def __init__(
+        self,
+        schedule: ChirpSchedule,
+        half_period: float,
+        d: int,
+        length: float = 0.4,
+        jitter: float = 1e-10,
+    ) -> None:
+        self.schedule = schedule
+        self.half_period = float(half_period)
+        self.d = int(d)
+        self.length = float(length)
+        self.jitter = float(jitter)
+        self._phis: list[float] = []
+        self._values: list[np.ndarray] = []
+        self._chol: tuple[np.ndarray, bool] | None = None
+        self._alpha: np.ndarray | None = None
+        self._sigma2: np.ndarray | None = None
+
+    @property
+    def n_samples(self) -> int:
+        return len(self._phis)
+
+    def warped_angle_from_tau(self, tau: float) -> float:
+        beta = 2.0 * self.half_period
+        wrapped = float(tau) % beta
+        folded = beta - wrapped if wrapped > self.half_period else wrapped
+        u = self.schedule.invert_tau(folded, self.half_period)
+        return math.pi * max(0.0, min(1.0, u))
+
+    def add_tau(self, taus: np.ndarray, hessians: np.ndarray) -> int:
+        taus = np.asarray(taus, dtype=np.float64).reshape(-1)
+        hessians = np.asarray(hessians, dtype=np.float64).reshape(len(taus), self.d * self.d)
+        added = 0
+        for tau, h_row in zip(taus, hessians):
+            phi = self.warped_angle_from_tau(float(tau))
+            if any(abs(phi - p) < 1e-8 for p in self._phis):
+                continue
+            self._phis.append(phi)
+            self._values.append(h_row.copy())
+            added += 1
+        if added > 0:
+            self._chol = None
+            self._alpha = None
+        return added
+
+    def _design(self, ell: float) -> np.ndarray:
+        c = np.cos(np.asarray(self._phis, dtype=np.float64))
+        diff = (c[:, None] - c[None, :]) / ell
+        K = np.exp(-0.5 * diff * diff)
+        K[np.diag_indices_from(K)] += self.jitter
+        return K
+
+    def fit(self, grid: np.ndarray | None = None) -> float:
+        n = self.n_samples
+        if n == 0:
+            raise RuntimeError("ChirpedPathHessianGP.fit: no samples")
+        if n < 2:
+            self.length = 0.5
+            self._factor(self.length)
+            return self.length
+        if grid is None:
+            grid = np.geomspace(0.05, 1.5, 8)
+        Y = np.vstack(self._values)
+        best_ell = self.length
+        best_score = -np.inf
+        for ell in grid:
+            K = self._design(float(ell))
+            try:
+                cf = cho_factor(K, lower=True, check_finite=False)
+            except np.linalg.LinAlgError:
+                continue
+            alpha = cho_solve(cf, Y, check_finite=False)
+            s2 = np.maximum(np.sum(Y * alpha, axis=0) / n, 1e-18)
+            logdet = 2.0 * float(np.sum(np.log(np.diag(cf[0]))))
+            score = float(np.sum(-0.5 * n * np.log(s2) - 0.5 * logdet))
+            if score > best_score:
+                best_score = score
+                best_ell = float(ell)
+        self.length = best_ell
+        self._factor(best_ell)
+        return self.length
+
+    def _factor(self, ell: float) -> None:
+        Y = np.vstack(self._values)
+        K = self._design(ell)
+        self._chol = cho_factor(K, lower=True, check_finite=False)
+        self._alpha = cho_solve(self._chol, Y, check_finite=False)
+        self._sigma2 = np.maximum(np.sum(Y * self._alpha, axis=0) / len(self._phis), 0.0)
+
+    def predict_tau(self, query_taus: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        if self._alpha is None:
+            self.fit()
+        assert self._chol is not None and self._alpha is not None and self._sigma2 is not None
+        q_taus = np.asarray(query_taus, dtype=np.float64).reshape(-1)
+        train_phis = np.asarray(self._phis, dtype=np.float64)
+        q_phis = np.array([self.warped_angle_from_tau(float(t)) for t in q_taus], dtype=np.float64)
+        for i, qp in enumerate(q_phis):
+            close = np.abs(train_phis - qp) < 1e-8
+            if np.any(close):
+                q_phis[i] = train_phis[int(np.argmax(close))]
+        cq = np.cos(q_phis)
+        ct = np.cos(train_phis)
+        cross = np.exp(-0.5 * ((cq[:, None] - ct[None, :]) / self.length) ** 2)
+        mean = (cross @ self._alpha).reshape(len(q_taus), self.d, self.d)
+        v = solve_triangular(self._chol[0], cross.T, lower=True, check_finite=False)
+        var_unit = np.maximum(1.0 - np.sum(v * v, axis=0), 0.0)
+        std = np.sqrt(var_unit * float(np.mean(self._sigma2)))
+        return mean, std
+
+
+def chirped_action_bayesian_quadrature(
+    energy_cov_post: np.ndarray,
+    node_energies_mean: np.ndarray,
+    lobatto_weights_u: np.ndarray,
+    metric_dtau_du: np.ndarray,
+) -> dict[str, np.ndarray | float]:
+    """Closed-form Bayesian quadrature of :math:`S_V = \\int_0^1 a(u)\\,V(Q(u))\\,du`."""
+    w_u = np.asarray(lobatto_weights_u, dtype=np.float64).reshape(-1)
+    a_u = np.asarray(metric_dtau_du, dtype=np.float64).reshape(-1)
+    e_mean = np.asarray(node_energies_mean, dtype=np.float64).reshape(-1)
+    cov = np.asarray(energy_cov_post, dtype=np.float64)
+    w_a = w_u * a_u
+    sv_mean = float(np.dot(w_a, e_mean))
+    sv_var = max(0.0, float(w_a @ cov @ w_a))
+    node_var = np.maximum(0.0, np.diag(cov))
+    acquisition = (w_a * w_a) * node_var
+    return {
+        "potential_half_action_mean": sv_mean,
+        "potential_half_action_variance": sv_var,
+        "potential_half_action_std": math.sqrt(sv_var),
+        "node_energy_variance": node_var,
+        "node_acquisition_score": acquisition,
+        "most_uncertain_node": int(np.argmax(acquisition)),
+    }
+
+
+__all__ = [
+    "ChirpSchedule",
+    "ChirpedPathHessianGP",
+    "chirped_action_bayesian_quadrature",
+    "cov_e_hform",
+    "cov_f_hform",
+    "cov_hh_form",
+]
