@@ -2900,12 +2900,11 @@ struct TriatomicModel {
     }
 };
 
-TEST(CapiHarmonicPrefactor, FailedVarianceQueryKeepsTheCompletedRounds)
+TEST(CapiHarmonicPrefactor, LikelihoodNoiseEditRebuildsTheVarianceQuery)
 {
-    // The oracle invalidates the factorisation on its fourth call, the end
-    // of the second measured direction. The next round's variance query is
-    // refused, and the half keeps the calls, the measured count and the
-    // flags of the rounds that finished.
+    // Clearing the factor by editing the likelihood noise used to stop the
+    // half before the variance read could rebuild. That read now uses the
+    // same rebuild as prediction, so the refinement continues.
     TriatomicModel m;
     int calls = 0;
     const gpr::htst::GradientOracle oracle =
@@ -2917,12 +2916,13 @@ TEST(CapiHarmonicPrefactor, FailedVarianceQueryKeepsTheCompletedRounds)
     options.tolerance = 1e-14;
     const gpr::htst::Half half = gpr::htst::refined(
         m.gp, oracle, m.x, gpr::htst::Kind::Minimum, options);
-    EXPECT_EQ(half.status, gpr::htst::Status::Unavailable);
-    EXPECT_FALSE(half.message.empty());
+    EXPECT_EQ(half.status, gpr::htst::Status::Ok);
+    EXPECT_TRUE(half.message.empty());
     EXPECT_EQ(half.source, gpr::htst::Source::Refined);
-    EXPECT_EQ(half.oracle_calls, 4);
-    EXPECT_EQ(half.n_measured, 2);
-    EXPECT_EQ(half.measured.size(), 3u);
+    EXPECT_EQ(half.oracle_calls, 6);
+    EXPECT_EQ(half.n_measured, 3);
+    EXPECT_TRUE(half.converged);
+    EXPECT_TRUE(std::isfinite(half.ln_sum));
 }
 
 TEST(CapiHarmonicPrefactor, NonFiniteMeasuredActionIsUnavailableNotACrash)

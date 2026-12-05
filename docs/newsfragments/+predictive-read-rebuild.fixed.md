@@ -1,0 +1,1 @@
+Python reads of the energy variance interval, the prediction factors, and the noise floor rebuild a discarded posterior before they consult it. The batched posterior variance and mean Hessian use that same rebuild, so a refined harmonic half continues after a likelihood noise edit. A model with no fitted rows still reports that it has not been trained.
