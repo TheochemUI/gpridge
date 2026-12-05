@@ -2130,12 +2130,14 @@ public:
         /// absolute gate disabled and defers to `accept_tau_relative`.
         double accept_tau = 0.0;
 
-        /// Relative threshold expressed as a fraction of the GP signal
-        /// variance (magnSigma2). At gate time the effective absolute
-        /// threshold is `accept_tau_relative * magnSigma2(now)`. This
+        /// Relative threshold expressed as a fraction of the physical
+        /// GP signal variance. At gate time the effective absolute
+        /// threshold is `accept_tau_relative * output_scale^2 *
+        /// magnSigma2(now)`. A unit output scale leaves that product
+        /// equal to `accept_tau_relative * magnSigma2(now)`. This
         /// makes the gate system-adaptive: the same relative knob
-        /// works on cuh2 (small magnSigma2) and PETMAD (larger
-        /// magnSigma2) without per-fixture tuning. Active only when
+        /// works on cuh2 (small signal) and PETMAD (larger signal)
+        /// without per-fixture tuning. Active only when
         /// `accept_tau <= 0` AND `accept_tau_relative > 0`. A sensible
         /// default for calibrated-variance modes (SVGD/LAPLACE/EB) is
         /// 1e-4 -- posterior standard deviation < 1% of signal
@@ -2242,9 +2244,9 @@ public:
 
     /// Convenience setter for the relative accept_tau alone. The
     /// effective absolute threshold is recomputed on every gate call
-    /// from the current magnSigma2, so this setter need not be
-    /// re-invoked when SCG re-fits the hyperparameters between outer
-    /// iterations.
+    /// from the current physical signal variance, so this setter need
+    /// not be re-invoked when SCG re-fits the hyperparameters between
+    /// outer iterations.
     void setVarianceAcceptTauRelative(double tau_relative) noexcept
     {
         variance_gate_.accept_tau_relative = tau_relative;

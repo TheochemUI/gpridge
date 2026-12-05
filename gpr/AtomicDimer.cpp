@@ -7078,12 +7078,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     //
     // Threshold resolution order:
     //   1. variance_gate_.accept_tau > 0          -> absolute eV^2 cap
-    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * magnSigma2
+    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * physical signal
     //   3. neither set                            -> gate disabled
     //
-    // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
-    // outer iteration, so the effective cap tracks the current GP
-    // signal variance without operator intervention.
+    // Path 2 is system-adaptive: the SCG re-fit updates the signal each
+    // outer iteration. The cap is that fraction of the physical signal
+    // variance, output_scale^2 * magnSigma2. A unit output scale leaves
+    // the product equal to tau_rel * magnSigma2.
     // A feasible posterior from a failed hyperparameter fit can report small
     // variance despite a large force error. It cannot certify an oracle skip.
     if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
@@ -7121,14 +7122,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
             if (suppress_call()) return true;
             return false;
         }
-        const double magn_sigma2 =
-            gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
-        if (!(magn_sigma2 > 0.0)) {
+        const double signal = gpr_model->physicalSignalVariance();
+        if (!(signal > 0.0)) {
             if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
             if (suppress_call()) return true;
             return false;
         }
-        tau = tau_rel * magn_sigma2;
+        tau = tau_rel * signal;
     }
 
     // Probe variance at the query. calculateVarianceDispatched writes
