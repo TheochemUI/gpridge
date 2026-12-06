@@ -2130,12 +2130,14 @@ public:
         /// absolute gate disabled and defers to `accept_tau_relative`.
         double accept_tau = 0.0;
 
-        /// Relative threshold expressed as a fraction of the GP signal
-        /// variance (magnSigma2). At gate time the effective absolute
-        /// threshold is `accept_tau_relative * magnSigma2(now)`. This
+        /// Relative threshold expressed as a fraction of the physical
+        /// GP signal variance. At gate time the effective absolute
+        /// threshold is `accept_tau_relative * output_scale^2 *
+        /// magnSigma2(now)`. A unit output scale leaves that product
+        /// equal to `accept_tau_relative * magnSigma2(now)`. This
         /// makes the gate system-adaptive: the same relative knob
-        /// works on cuh2 (small magnSigma2) and PETMAD (larger
-        /// magnSigma2) without per-fixture tuning. Active only when
+        /// works on cuh2 (small signal) and PETMAD (larger signal)
+        /// without per-fixture tuning. Active only when
         /// `accept_tau <= 0` AND `accept_tau_relative > 0`. A sensible
         /// default for calibrated-variance modes (SVGD/LAPLACE/EB) is
         /// 1e-4 -- posterior standard deviation < 1% of signal
@@ -2242,9 +2244,9 @@ public:
 
     /// Convenience setter for the relative accept_tau alone. The
     /// effective absolute threshold is recomputed on every gate call
-    /// from the current magnSigma2, so this setter need not be
-    /// re-invoked when SCG re-fits the hyperparameters between outer
-    /// iterations.
+    /// from the current physical signal variance, so this setter need
+    /// not be re-invoked when SCG re-fits the hyperparameters between
+    /// outer iterations.
     void setVarianceAcceptTauRelative(double tau_relative) noexcept
     {
         variance_gate_.accept_tau_relative = tau_relative;
@@ -2672,13 +2674,14 @@ private:
     // region rather than a distinct training location; the structural
     // image-1 companion bypasses this midpoint filter by construction.
     double emd_dedup_threshold_ = 0.0;
-    /// Effective admission threshold: the larger of the geometric
-    /// stencil bound above and the information-resolution limit
-    /// d_min = l_min * sqrt(sigma2 / (magnSigma2 * y_scale^2)) / 2 derived
-    /// from the live hyperparameters (observations spaced closer than d_min
-    /// carry no saddle-curvature information at the prevailing noise
-    /// level, so admitting them only degrades conditioning). sigma2 is
-    /// physical and magnSigma2 is in training units.
+    /// @brief Effective admission threshold.
+    ///
+    /// The larger of the geometric stencil bound above and
+    /// GaussianProcessRegression::informationResolutionFloor. A scale that
+    /// is not finite and positive leaves that term unset. Observations
+    /// spaced closer than the limit carry no saddle-curvature information
+    /// at the prevailing noise level, so admitting them only degrades
+    /// conditioning.
     [[nodiscard]] double effectiveEmdDedupThreshold() const;
     [[nodiscard]] double initialRotationStopCriterion() const;
     gpr::Index_t dedup_rejected_observations_ = 0;

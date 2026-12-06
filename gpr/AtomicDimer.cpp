@@ -6918,29 +6918,15 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
     // distinct training location.
     double threshold = emd_dedup_threshold_;
     if (gpr_model == nullptr) return threshold;
-    // Information floor: the resolution limit of the gradient GP. The
-    // posterior saddle curvature recoverable from observations spaced
-    // d apart halves at d = l * sigma_rel / 2 (model-problem law,
-    // verified over six decades of noise), so rows closer than that
-    // carry no curvature information at the live noise level and only
-    // degrade conditioning. Both floors derive from the run's own
-    // state; whichever binds, applies. The noise is the physical variance
-    // and the kernel coefficient is in training units, so the signal is
-    // that coefficient times the squared output scale.
-    const auto& cov = gpr_model->getSexpAtCovarianceFunction();
-    const double scale = gpr_model->outputScale();
-    const double signal = cov.getMagnSigma2() * scale * scale;
-    const double noise = gpr_model->getSigma2();
-    const auto& ls = cov.getLengthScaleRef();
-    double d_min = -1.0;
-    if (ls.size() > 0 && std::isfinite(signal) && signal > 0.0 &&
-        std::isfinite(noise) && noise > 0.0) {
-        const double l_min = ls.minCoeff();
-        if (std::isfinite(l_min) && l_min > 0.0) {
-            const double d = 0.5 * l_min * std::sqrt(noise / signal);
-            if (std::isfinite(d) && d > 0.0) d_min = d;
-        }
-    }
+    // Information floor: the resolution limit of the gradient GP, the same
+    // conversion the band admission floor uses. Rows closer than that carry
+    // no curvature information at the live noise level and only degrade
+    // conditioning. An invalid output scale leaves this term unset. It does
+    // not fall back to a unit scale, and a negative scale does not mirror
+    // its absolute value. Both floors derive from the run's own state;
+    // whichever binds, applies.
+    const double floor_d = gpr_model->informationResolutionFloor();
+    const double d_min = floor_d > 0.0 ? floor_d : -1.0;
     // The geometric stencil floor keeps a dense (Cholesky) backend out of the
     // near-duplicate-row regime that wrecks its conditioning, so non-HS-SVD
     // runs keep whichever of {stencil, information floor} binds.
@@ -7078,12 +7064,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
     //
     // Threshold resolution order:
     //   1. variance_gate_.accept_tau > 0          -> absolute eV^2 cap
-    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * magnSigma2
+    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * physical signal
     //   3. neither set                            -> gate disabled
     //
-    // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
-    // outer iteration, so the effective cap tracks the current GP
-    // signal variance without operator intervention.
+    // Path 2 is system-adaptive: the SCG re-fit updates the signal each
+    // outer iteration. The cap is that fraction of the physical signal
+    // variance, output_scale^2 * magnSigma2. A unit output scale leaves
+    // the product equal to tau_rel * magnSigma2.
     // A feasible posterior from a failed hyperparameter fit can report small
     // variance despite a large force error. It cannot certify an oracle skip.
     if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
@@ -7121,14 +7108,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs,
             if (suppress_call()) return true;
             return false;
         }
-        const double magn_sigma2 =
-            gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
-        if (!(magn_sigma2 > 0.0)) {
+        const double signal = gpr_model->physicalSignalVariance();
+        if (!(signal > 0.0)) {
             if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
             if (suppress_call()) return true;
             return false;
         }
-        tau = tau_rel * magn_sigma2;
+        tau = tau_rel * signal;
     }
 
     // Probe variance at the query. calculateVarianceDispatched writes

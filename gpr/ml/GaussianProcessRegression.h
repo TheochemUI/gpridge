@@ -1755,6 +1755,20 @@ public:
     {
         return y_scale_;
     }
+    /// @brief Signal variance in physical output units.
+    ///
+    /// SexpatCF::getMagnSigma2() is the kernel amplitude in training
+    /// units. Posterior variances are reported in physical units, so a
+    /// fraction of the signal is output_scale^2 times that amplitude.
+    /// An output scale of exactly 1 returns the training amplitude
+    /// unchanged.
+    [[nodiscard]] double physicalSignalVariance() const noexcept
+    {
+        if (sexpat_cov_func == nullptr) return 0.0;
+        const double training = sexpat_cov_func->getMagnSigma2();
+        if (y_scale_ == 1.0) return training;
+        return trainingToPhysicalNoiseVariance(training);
+    }
     [[nodiscard]] bool outputMeanFrozen() const noexcept
     {
         return y_mean_frozen_;
@@ -3390,6 +3404,44 @@ public:
         return sigma2;
     }
 
+    /// @brief Curvature information floor in physical output units.
+    ///
+    /// d = l_min * sqrt(noise / signal) / 2. The posterior curvature
+    /// recoverable from observations spaced d apart halves there, so a
+    /// closer row adds no curvature information at the live noise and only
+    /// degrades conditioning. noise is the physical variance from
+    /// getSigma2(). The kernel stores its signal coefficient in training
+    /// units, so the physical signal is that coefficient times the squared
+    /// output scale. The scale itself has to be finite and positive, and
+    /// its square has to be a finite positive value, or the floor is unset.
+    /// outputVarianceScaleSquared maps an invalid scale to 1. This floor
+    /// does not use that fallback, so an invalid scale leaves the floor
+    /// unset for every caller. At scale 1 the training coefficient and the
+    /// physical signal coincide.
+    ///
+    /// Returns a non-positive value when the model cannot state one.
+    [[nodiscard]] double informationResolutionFloor() const noexcept
+    {
+        if (sexpat_cov_func == nullptr) return -1.0;
+        const double magn = sexpat_cov_func->getMagnSigma2();
+        const double noise = sigma2;
+        const double scale = y_scale_;
+        const double scale_squared = scale * scale;
+        const double signal = std::isfinite(scale) && scale > 0.0 &&
+                                      std::isfinite(scale_squared) &&
+                                      scale_squared > 0.0
+                                  ? magn * scale_squared
+                                  : std::numeric_limits<double>::quiet_NaN();
+        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        if (lengths.size() == 0 || !std::isfinite(signal) || !(signal > 0.0) ||
+            !std::isfinite(noise) || !(noise > 0.0))
+            return -1.0;
+        const double l_min = lengths.minCoeff();
+        if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
+        const double d = 0.5 * l_min * std::sqrt(noise / signal);
+        return std::isfinite(d) ? d : -1.0;
+    }
+
     /// Physical diagonal regularisation of the training covariance: the
     /// Gaussian likelihood variance plus the numerical jitter, both mapped
     /// to the physical output frame. The posterior variance of a trained row
@@ -3650,6 +3702,44 @@ private:
     [[nodiscard]] MeanHessianAction prepareMeanHessianAction(
         const Coord& R, bool analytic_only);
     void ensurePosteriorFactorForPrediction();
+    /// The weights and the HS-SVD basis carry the operator they were solved
+    /// for. A factor recorded for a different operator does not mark that
+    /// posterior current.
+    struct SerialFactorSignature;
+    void captureSerialFactorSignature(SerialFactorSignature& signature) const;
+    /// Kernel, noise, nugget, and geometry identity. Approximation mode is
+    /// compared by serialFactorSignatureMatches.
+    [[nodiscard]] bool serialFactorOperatorMatches(
+        const SerialFactorSignature& signature) const;
+    [[nodiscard]] bool serialFactorSignatureMatches(
+        const SerialFactorSignature& signature) const;
+    /// True when the installed weights were solved for the live operator.
+    [[nodiscard]] bool predictiveWeightsSolvedForLiveOperator() const;
+    /// `calculatePosteriorMeanPrediction` solved the representer weights
+    /// against the resident factor. They validate that factor only when it
+    /// is the live operator.
+    void noteSolvedWeightsForResidentFactor();
+    [[nodiscard]] bool livePredictiveOperatorFinite() const;
+    /// True when the active approximation holds the weights prediction reads.
+    [[nodiscard]] bool predictivePosteriorReady() const;
+    void notePredictiveFactorSignature();
+    void discardStalePredictiveFactor(bool keep_random_features);
+    void reconcilePredictiveFactorWithHyperparameters();
+    struct PredictiveReconcileGuard {
+        GaussianProcessRegression& model;
+        explicit PredictiveReconcileGuard(GaussianProcessRegression& model)
+            : model(model)
+        {
+            ++model.predictive_reconcile_depth_;
+        }
+        ~PredictiveReconcileGuard()
+        {
+            --model.predictive_reconcile_depth_;
+        }
+        PredictiveReconcileGuard(const PredictiveReconcileGuard&) = delete;
+        PredictiveReconcileGuard& operator=(const PredictiveReconcileGuard&) =
+            delete;
+    };
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
     void appendLikelihoodNoiseGradient(
@@ -3972,8 +4062,7 @@ public:
     /// eps_k - lambda_min_cert of the exact-kernel factor, and the noise the
     /// interval certifies. Returns false when the interval is unsupported;
     /// throws std::runtime_error when the factor cannot be built.
-    [[nodiscard]] bool tryBorderedNoiseReport(
-        BorderedNoiseReport& report) const;
+    [[nodiscard]] bool tryBorderedNoiseReport(BorderedNoiseReport& report);
 
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
@@ -4649,6 +4738,7 @@ private:
     mutable std::size_t serial_factor_reuses_for_testing_ = 0;
     mutable std::size_t active_energy_variance_solves_for_testing_ = 0;
     std::uint64_t factor_epoch_ = 0;
+    int predictive_reconcile_depth_ = 0;
     struct CachedVarianceSolve {
         std::uint64_t epoch = 0;
         double output_scale = 0.0;
@@ -5147,12 +5237,13 @@ private:
         Eigen::VectorXd theta;
         double jitter_sigma2 = 0.0;
         double nugget_coefficient = 0.0;
-        /// Sexpat theta does not name the chart or the geodesic summand.
-        /// The append border is the same cross operator as a full factor, so
-        /// a geodesic summand extends when the saved factor already includes
-        /// it. A chart, or a geodesic flag that differs from the saved
-        /// factor, still rebuilds. Immutable chart and heat-kernel identities
-        /// bind the factor to its anchor, weight, and reference path.
+        /// Theta packs the active length. That length is the chart length
+        /// while a chart is installed, so a chart-length edit already misses
+        /// on theta. Attaching a chart at the same numeric length leaves
+        /// theta unchanged; the flag and the chart pointer name that chart.
+        /// A heat kernel is const, and a new weight replaces its pointer.
+        /// The append border refuses every chart. A geodesic summand extends
+        /// when the saved factor already includes that heat kernel.
         bool manifold_chart = false;
         bool geodesic_heat = false;
         std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
@@ -5161,8 +5252,26 @@ private:
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};
         double far_field_radius = 0.0;
+        /// Approximation installed for this identity. The Cholesky reuse
+        /// check does not read these; prediction does, so an RFF or HS-SVD
+        /// posterior is not replaced by a dense factor of a different mode.
+        bool correction = false;
+        bool rigid = false;
+        bool rff = false;
+        int rff_features = 0;
+        bool hssvd = false;
+        /// True only after the predictive weights for this identity are
+        /// installed. An objective factorization records the operator and
+        /// leaves this false, because its right hand side may not be the
+        /// training targets.
+        bool predictive = false;
         bool valid = false;
     } serial_factor_signature_;
+    /// Operator the representer weights and the HS-SVD basis were solved
+    /// for. decomposeCovarianceMatrix records a factor for the live operator
+    /// and does not write this signature, so that factor validates only
+    /// weights solved for the same operator.
+    SerialFactorSignature solved_weights_signature_{};
     /// Theta of the last finite `evaluateEnergy(w, ...)`. Cleared by
     /// `setParameters`, so a gradient may reuse that factor only at this theta.
     Eigen::VectorXd last_objective_theta_;
@@ -5232,6 +5341,7 @@ private:
         return training_variance * outputVarianceScaleSquared();
     }
     void invalidateLikelihoodNoiseDependentState();
+    void restandardizeFittedTargets();
     // Latch: the no-output-norm constant prior mean is computed on the first
     // data-bearing setHyperparameters and never overwritten. Incremental
     // target-dependent caches (HS-SVD rank-block appends) assume the output

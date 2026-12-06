@@ -1521,39 +1521,17 @@ struct ActiveLearningSession {
     /// Spacing below which a new row carries no information the model can
     /// use, taken from the model's own state rather than set as a number.
     ///
-    /// Information floor d = l * sqrt(noise/signal) / 2. The posterior
-    /// curvature recoverable from observations spaced d apart halves there,
-    /// so rows closer than that add no curvature information at the live
-    /// noise level and only degrade conditioning. GPNEB.h records that the
-    /// band path needs the same bound the dimer uses.
+    /// This is GaussianProcessRegression::informationResolutionFloor. The
+    /// band and the dimer share that floor, so a training row and a dimer
+    /// probe are admitted on the same physical length. An invalid output
+    /// scale leaves the floor unset. It does not fall back to a unit scale.
     ///
-    /// noise is the physical variance from getSigma2. The kernel stores its
-    /// signal coefficient in training units, so the physical signal is that
-    /// coefficient times the squared output scale. At scale 1 the two
-    /// coincide.
-    ///
-    /// Returns a non-positive value when the model cannot state one yet, in
-    /// which case the caller admits the row.
+    /// Returns a non-positive value when the session or the model cannot
+    /// state one yet, in which case the caller admits the row.
     [[nodiscard]] double observationResolutionFloor() const
     {
         if (!initialised) return -1.0;
-        const auto& cov = gp.getSexpAtCovarianceFunction();
-        const double magn = cov.getMagnSigma2();
-        const double noise = gp.getSigma2();
-        const double scale = gp.outputScale();
-        const double scale_squared = scale * scale;
-        const double signal =
-            std::isfinite(scale_squared) && scale_squared > 0.0
-                ? magn * scale_squared
-                : std::numeric_limits<double>::quiet_NaN();
-        const auto& ls = cov.getLengthScaleRef();
-        if (ls.size() == 0 || !std::isfinite(signal) || !(signal > 0.0) ||
-            !std::isfinite(noise) || !(noise > 0.0))
-            return -1.0;
-        const double l_min = ls.minCoeff();
-        if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
-        const double d = 0.5 * l_min * std::sqrt(noise / signal);
-        return std::isfinite(d) ? d : -1.0;
+        return gp.informationResolutionFloor();
     }
 
     /// Nearest training row to `positions`, in the metric the floor is
@@ -3839,9 +3817,10 @@ private:
         }
         // A deterministic oracle reports no noise, and a learned
         // likelihood noise then falls without bound: the resolution
-        // floor d = l sqrt(noise / magn) / 2 collapses with it, every
-        // acquisition is admitted, and the training set grows until the
-        // factorisation dominates the run. The profile's own sigma2 is
+        // floor d = l sqrt(noise / signal) / 2, with signal the physical
+        // signal variance, collapses with it, every acquisition is
+        // admitted, and the training set grows until the factorisation
+        // dominates the run. The profile's own sigma2 is
         // the floor that survives: it is set from the force criterion
         // (see the GPRD_ZBL block in main_neb.cpp), so learning may raise
         // the noise above it but not lower it beneath the resolution the

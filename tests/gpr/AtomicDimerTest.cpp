@@ -1043,6 +1043,11 @@ double AtomicDimerTest::effectiveEmdDedupThresholdForTest() const
     return dimer.effectiveEmdDedupThreshold();
 }
 
+void AtomicDimerTest::setEmdDedupThresholdForTest(double threshold)
+{
+    dimer.emd_dedup_threshold_ = threshold;
+}
+
 void AtomicDimerTest::setLatestModeCurvatureFromDimerScaleForTest()
 {
     dimer.latest_mode_curvature_ =
@@ -2712,6 +2717,109 @@ TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
     EXPECT_GT(probe.G.size(), 0);
 }
 
+// The relative cap is a fraction of the signal. Posterior variance and the
+// signal both scale as energy squared, so a unit-energy problem and the
+// same problem with energies and gradients multiplied by a constant must
+// accept or reject together. The fraction is chosen in the open interval
+// where a training-unit signal (magnSigma2) and the physical signal
+// (output_scale^2 * magnSigma2) disagree.
+TEST_F(AtomicDimerTest, RelativeVarianceGateAgreesAcrossOutputScale)
+{
+    struct FittedProbe {
+        double energy_var = 0.0;
+        double force_var = 0.0;
+        double scale = 0.0;
+        double magn = 0.0;
+    };
+
+    constexpr double kFactor = 50.0;
+    constexpr double kProbeZ = 6.0;
+    auto fit = [&](const double factor) -> FittedProbe {
+        initializeDimerForFirstStepTrustTest(dimer);
+        gpr::Observation observed;
+        for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+            appendHarmonicBondObservation(observed, z);
+        observed.E *= factor;
+        observed.G *= factor;
+        setObservedDataAndFitGPR(observed);
+
+        FittedProbe out;
+        auto* model = dimer.getGPRModel();
+        if (model == nullptr || model->failedOptim()) {
+            ADD_FAILURE() << "relative-gate fit failed at factor " << factor;
+            return out;
+        }
+        gpr::Observation variance_probe;
+        variance_probe.R.resize(1, 6);
+        variance_probe.R.setZero();
+        variance_probe.R(0, 5) = kProbeZ;
+        model->calculateVarianceDispatched(variance_probe);
+        if (variance_probe.E.size() == 0 || variance_probe.G.size() == 0) {
+            ADD_FAILURE() << "variance probe was empty";
+            return out;
+        }
+        out.energy_var = variance_probe.E.cwiseAbs().maxCoeff();
+        out.force_var = variance_probe.G.cwiseAbs().sum();
+        out.scale = model->outputScale();
+        out.magn = model->getSexpAtCovarianceFunction().getMagnSigma2();
+        return out;
+    };
+
+    const FittedProbe ref = fit(1.0);
+    const FittedProbe scaled = fit(kFactor);
+    ASSERT_TRUE(std::isfinite(ref.energy_var) && std::isfinite(ref.force_var));
+    ASSERT_TRUE(std::isfinite(scaled.energy_var) &&
+                std::isfinite(scaled.force_var));
+    ASSERT_GT(ref.magn, 0.0);
+    ASSERT_GT(scaled.magn, 0.0);
+    ASSERT_GT(ref.scale, 0.0);
+    ASSERT_GT(scaled.scale, 2.0 * ref.scale);
+
+    const double f_ref = ref.energy_var / (ref.scale * ref.scale * ref.magn);
+    const double f_scaled =
+        scaled.energy_var / (scaled.scale * scaled.scale * scaled.magn);
+    const double lower =
+        std::max(f_ref, std::max(f_scaled, f_ref * ref.scale * ref.scale));
+    const double upper = f_scaled * scaled.scale * scaled.scale;
+    ASSERT_GT(lower, 0.0);
+    ASSERT_GT(upper, lower * 4.0);
+    const double tau_rel = std::sqrt(lower * upper);
+    // Training-unit cap sits under the scaled posterior and over the
+    // reference posterior. The physical cap sits over both.
+    ASSERT_LT(ref.energy_var, tau_rel * ref.magn);
+    ASSERT_GT(scaled.energy_var, tau_rel * scaled.magn);
+    ASSERT_LT(scaled.energy_var,
+              tau_rel * scaled.magn * scaled.scale * scaled.scale);
+
+    // The force certificate is not under test. A refit of the same data
+    // moves the predictive force variance by a few ulps, so the stop
+    // tolerance sits well above both measured traces.
+    const double force_tolerance =
+        10.0 * std::sqrt(std::max(ref.force_var, scaled.force_var));
+
+    auto decide = [&](const double factor) {
+        const FittedProbe fitted = fit(factor);
+        if (!(fitted.force_var < force_tolerance * force_tolerance)) {
+            ADD_FAILURE() << "force variance " << fitted.force_var
+                          << " reached the stop tolerance";
+            return false;
+        }
+        setDimerForceToleranceForTest(force_tolerance);
+        dimer.setVarianceAcceptTau(0.0);
+        dimer.setVarianceAcceptTauRelative(tau_rel);
+        gpr::Observation probe;
+        probe.R.resize(1, 6);
+        probe.R.setZero();
+        probe.R(0, 5) = kProbeZ;
+        return maybeSkipAccurateViaVariance(probe);
+    };
+
+    const bool skip_scaled = decide(kFactor);
+    const bool skip_ref = decide(1.0);
+    EXPECT_TRUE(skip_ref);
+    EXPECT_EQ(skip_scaled, skip_ref);
+}
+
 TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsNewBestForceCandidate)
 {
     initializeDimerForFirstStepTrustTest(dimer);
@@ -2936,6 +3044,57 @@ TEST_F(AtomicDimerTest, DedupInformationFloorUsesPhysicalSignalVariance)
     const double threshold_d = effectiveEmdDedupThresholdForTest();
     EXPECT_NEAR(threshold_d, expected, expected * 1e-12);
     EXPECT_GT(std::abs(threshold_d - training_units), expected);
+}
+
+// setOutputScaleForTesting is the only writer of a negative scale. The
+// geometric stencil is zeroed so the returned threshold is the information
+// floor. A negative finite scale has a positive square. The floor must stay
+// unset, and it must not take the unit scale that outputVarianceScaleSquared
+// substitutes for an invalid scale. The mirrored distance is
+// 0.5 * 1.6 * sqrt(4e-6 / (0.25 * 2.5 * 2.5)) = 0.00128. The unit-scale
+// distance is 0.5 * 1.6 * sqrt(4e-6 / 0.25) = 0.0032.
+TEST_F(AtomicDimerTest, EmdDedupThresholdRejectsNegativeOutputScale)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 3.0;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+
+    auto* model = dimer.getGPRModel();
+    ASSERT_NE(model, nullptr);
+    model->setHssvdBackend(false);
+    setEmdDedupThresholdForTest(0.0);
+
+    constexpr double length = 1.6;
+    constexpr double training_signal = 0.25;
+    constexpr double scale = -2.5;
+    constexpr double physical_noise = 4.0e-6;
+    model->getSexpAtCovarianceFunction().setMagnSigma2(training_signal);
+    model->getSexpAtCovarianceFunction().setLengthScale(length);
+    model->setOutputScaleForTesting(scale);
+    const auto noise_update = model->setLikelihoodNoiseVariance(physical_noise);
+    ASSERT_NE(
+        noise_update,
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Invalid);
+    ASSERT_DOUBLE_EQ(model->outputScale(), scale);
+    ASSERT_DOUBLE_EQ(model->getSigma2(), physical_noise);
+
+    const double mirrored =
+        0.5 * length *
+        std::sqrt(physical_noise / (training_signal * 2.5 * 2.5));
+    const double unit_scale =
+        0.5 * length * std::sqrt(physical_noise / training_signal);
+    EXPECT_NEAR(mirrored, 0.00128, 1e-15);
+    EXPECT_NEAR(unit_scale, 0.0032, 1e-15);
+
+    const double threshold = effectiveEmdDedupThresholdForTest();
+    EXPECT_LE(threshold, 0.0);
+    EXPECT_NE(threshold, mirrored);
+    EXPECT_NE(threshold, unit_scale);
 }
 
 TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)

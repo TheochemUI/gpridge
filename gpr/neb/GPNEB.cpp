@@ -493,10 +493,11 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
 /// depend on how many images the band has?
 ///
 /// The absolute test above compares the worst image's variance against
-/// unc_convergence * magnSigma2. That ratio is scale-free, which is
-/// right, but the BAR IS FIXED while the design density is not: the
-/// initial design places a point at every image, so a longer band starts
-/// denser, its posterior variance is smaller everywhere, and the same bar
+/// unc_convergence times the physical signal variance. That ratio is
+/// scale-free, which is right, but the BAR IS FIXED while the design
+/// density is not: the initial design places a point at every image, so
+/// a longer band starts denser, its posterior variance is smaller
+/// everywhere, and the same bar
 /// is cleared by a model that has learned no more. Measured on
 /// baker_14_vinyl_alcohol at nimages 18, that stalls acquisition after
 /// about five points and reports a barrier of 3.9125 against a classical
@@ -11418,8 +11419,7 @@ GPNEBResult runGpOieNeb(
         };
         const double uncertainty_threshold =
             detail::effectivePosteriorVarianceThreshold(
-                config, std::optional<double>{
-                            gp.getSexpAtCovarianceFunction().getMagnSigma2()});
+                config, std::optional<double>{gp.physicalSignalVariance()});
         detail::NEBBandObjectiveGeodesicOptions geodesic_options;
         geodesic_options.enabled =
             config.sidpp_geodesic && config.geodesic_retraction;
@@ -11968,9 +11968,8 @@ GPNEBResult runGpOieNeb(
                 if (current_chain_certificate) {
                     const double handoff_threshold =
                         detail::effectivePosteriorVarianceThreshold(
-                            config, std::optional<double>{
-                                        gp.getSexpAtCovarianceFunction()
-                                            .getMagnSigma2()});
+                            config,
+                            std::optional<double>{gp.physicalSignalVariance()});
                     const double handoff_chain_variance =
                         session->last_max_chain_energy_variance;
                     const bool planned_current_chain_or_ci = true;
@@ -16288,11 +16287,12 @@ GPNEBResult runGpOieNeb(
             // image's force is converged when (a) its GP NEB force is below
             // conv_tol and (b) the GP is locally confident there -- the
             // climbing image's posterior ENERGY variance is below the same
-            // scale-relative threshold (unc_convergence * sigma_f^2) the
-            // global gate uses, applied to the climbing image alone rather
-            // than the chain max. Using the local variance lets the sweep
-            // start while far-from-saddle images are still uncertain; the
-            // force and energy-variance gates are kept separate (no
+            // scale-relative threshold (unc_convergence times the physical
+            // signal variance) the global gate uses, applied to the climbing
+            // image alone rather than the chain max. Using the local
+            // variance lets the sweep start while far-from-saddle images
+            // are still uncertain; the force and energy-variance gates are
+            // kept separate (no
             // dimensional mixing of an eV^2 variance into an eV/A force).
             // The full-band sweep confirms selected images on the true PES
             // without changing the CI-only convergence exit above.

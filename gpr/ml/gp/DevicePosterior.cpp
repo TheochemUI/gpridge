@@ -144,6 +144,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     dense_results_.clear();
     if (factor_changed) training_inverse_diagonal_.resize(0);
     serial_factor_signature_.valid = false;
+    serial_factor_signature_.predictive = false;
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
     hssvd_variance_calibration_factor_ = 1.0;

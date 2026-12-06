@@ -76,6 +76,19 @@
 namespace nb = nanobind;
 using namespace nb::literals;
 
+namespace {
+
+// Discard drops the weight vector and leaves the fitted rows in place. The
+// C++ predict path rebuilds from those rows. An empty weight vector is an
+// untrained model only when nothing has been fitted. Callers that read the
+// posterior go through that rebuild. They do not treat an empty weight
+// vector as final.
+bool fittedPosteriorCanPredict(const gpr::GaussianProcessRegression &model) {
+  return model.getAlpha().size() > 0 || model.fullFitObservationCount() > 0;
+}
+
+} // namespace
+
 struct PolicyState {
   std::string kind;
   std::string role;
@@ -3143,7 +3156,7 @@ NB_MODULE(_core, m) {
           "calibrate_forces",
           [](gpr::GaussianProcessRegression &self,
              const gpr::Observation &held_out, double nominal_probability) {
-            if (self.getAlpha().size() <= 0)
+            if (!fittedPosteriorCanPredict(self))
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             if (held_out.R.rows() <= 0 || held_out.R.cols() <= 0 ||
@@ -3264,7 +3277,7 @@ NB_MODULE(_core, m) {
           "predict",
           [](gpr::GaussianProcessRegression &self,
              const gpr::EigenMatrix &positions) {
-            if (self.getAlpha().size() <= 0)
+            if (!fittedPosteriorCanPredict(self))
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             if (positions.rows() <= 0 || positions.cols() <= 0)
@@ -3284,7 +3297,7 @@ NB_MODULE(_core, m) {
           "predict_variance",
           [](gpr::GaussianProcessRegression &self,
              const gpr::EigenMatrix &positions) {
-            if (self.getAlpha().size() <= 0)
+            if (!fittedPosteriorCanPredict(self))
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             if (positions.rows() <= 0 || positions.cols() <= 0)
@@ -3305,7 +3318,7 @@ NB_MODULE(_core, m) {
           "predict_full",
           [](gpr::GaussianProcessRegression &self,
              const gpr::EigenMatrix &positions) {
-            if (self.getAlpha().size() <= 0)
+            if (!fittedPosteriorCanPredict(self))
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             if (positions.rows() <= 0 || positions.cols() <= 0)
@@ -3331,7 +3344,7 @@ NB_MODULE(_core, m) {
           "predict_batch",
           [](gpr::GaussianProcessRegression &self,
              const gpr::EigenMatrix &positions, bool with_variance) {
-            if (self.getAlpha().size() <= 0)
+            if (!fittedPosteriorCanPredict(self))
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             const Eigen::Index n_queries = positions.rows();
@@ -3686,7 +3699,7 @@ NB_MODULE(_core, m) {
           "predict_hessian",
           [](gpr::GaussianProcessRegression &gp,
              const Eigen::VectorXd &positions) -> Eigen::MatrixXd {
-            if (gp.getAlpha().size() <= 0) {
+            if (!fittedPosteriorCanPredict(gp)) {
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             }
@@ -3713,7 +3726,7 @@ NB_MODULE(_core, m) {
           [](gpr::GaussianProcessRegression &gp,
              const Eigen::VectorXd &positions,
              const Eigen::VectorXd &direction) -> Eigen::VectorXd {
-            if (gp.getAlpha().size() <= 0) {
+            if (!fittedPosteriorCanPredict(gp)) {
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             }
@@ -3742,7 +3755,7 @@ NB_MODULE(_core, m) {
           "predict_energy_variance_interval",
           [](gpr::GaussianProcessRegression &gp,
              const Eigen::MatrixXd &positions) {
-            if (gp.getAlpha().size() <= 0) {
+            if (!fittedPosteriorCanPredict(gp)) {
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             }
@@ -3750,17 +3763,19 @@ NB_MODULE(_core, m) {
               raise_gpridge("InvalidArgumentError",
                             "positions must be a non-empty matrix");
             }
-            if (!gp.canCertifyEnergyVarianceInterval()) {
-              raise_gpridge("UnsupportedError",
-                            "variance interval requires an exact-kernel "
-                            "HS-SVD MAP model");
-            }
             gpr::Observation query;
             query.R = positions;
             Eigen::RowVectorXd lower;
             Eigen::RowVectorXd upper;
             try {
+              // tryGate rebuilds, then certifies. The certificate is const
+              // and sees a basis only after that rebuild.
               if (!gp.tryGateEnergyVarianceInterval(query, lower, upper)) {
+                if (!gp.canCertifyEnergyVarianceInterval()) {
+                  raise_gpridge("UnsupportedError",
+                                "variance interval requires an exact-kernel "
+                                "HS-SVD MAP model");
+                }
                 raise_gpridge("UnsupportedError",
                               "variance interval unavailable for this model");
               }
@@ -3775,8 +3790,8 @@ NB_MODULE(_core, m) {
           "positions.")
       .def(
           "noise_floor_report",
-          [](const gpr::GaussianProcessRegression &gp) {
-            if (gp.getAlpha().size() <= 0) {
+          [](gpr::GaussianProcessRegression &gp) {
+            if (!fittedPosteriorCanPredict(gp)) {
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             }
@@ -3821,7 +3836,7 @@ NB_MODULE(_core, m) {
           "prediction_factors",
           [](gpr::GaussianProcessRegression &gp,
              const Eigen::VectorXd &positions) {
-            if (gp.getAlpha().size() <= 0) {
+            if (!fittedPosteriorCanPredict(gp)) {
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             }
@@ -6157,9 +6172,7 @@ NB_MODULE(_core, m) {
         const bool needs_model = options.mode != htst::Mode::Measured;
         if (needs_model && model == nullptr)
           raise_gpridge("InvalidArgumentError", "this mode needs a model");
-        if (needs_model && (!model->isDecomposedSuccessfully() ||
-                            model->getAlpha().size() <= 0 ||
-                            model->fittedObservations().R.rows() == 0))
+        if (needs_model && model->fittedObservations().R.rows() == 0)
           raise_gpridge("NotTrainedError",
                         "model not trained; call optimize() first");
         if (needs_model && x.size() != model->fittedObservations().R.cols())

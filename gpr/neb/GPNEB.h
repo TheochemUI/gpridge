@@ -354,13 +354,14 @@ struct GPNEBConfig {
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 
-    // Uncertainty-convergence threshold as a fraction of the GP signal
-    // variance. The effective variance cap is unc_convergence * magnSigma2
-    // when the fitted signal variance is available, and this raw value for
-    // model-free helper calls. GP-OIE uses the corresponding force-posterior
-    // ceiling to select which image the climbing-image marker tracks, not to
-    // gate activation itself; CI-candidate variance can still request an
-    // oracle before activation.
+    // Uncertainty-convergence threshold as a fraction of the physical GP
+    // signal variance (output_scale^2 * magnSigma2). The effective variance
+    // cap is unc_convergence times that physical signal when a fitted
+    // signal is available, and this raw value for model-free helper calls.
+    // A unit output scale leaves the cap at unc_convergence * magnSigma2.
+    // GP-OIE uses the corresponding force-posterior ceiling to select which
+    // image the climbing-image marker tracks, not to gate activation itself;
+    // CI-candidate variance can still request an oracle before activation.
     double unc_convergence = 0.05;
 
     // Restricted-variance acquisition (qog0). When true, a proposed
@@ -640,9 +641,9 @@ struct GPNEBConfig {
     int adaptive_prune_max_observations = 0;
     // Admit an acquisition as a training row only when it is farther from
     // every existing row than the model can resolve,
-    // d = l sqrt(noise/magn) / 2. This is what the dimer path already does,
-    // and the comment above says in as many words that the band path needs
-    // the same.
+    // d = l sqrt(noise/signal) / 2, where signal is the physical signal
+    // variance. This is what the dimer path already does, and the comment
+    // above says in as many words that the band path needs the same.
     //
     // On by default, because it costs no information. Every acquisition
     // reaches the observation archive before any admission decision is
