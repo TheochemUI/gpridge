@@ -3332,6 +3332,71 @@ TEST_F(AtomicDimerTest, DedupInformationFloorUsesPhysicalSignalVariance)
     EXPECT_GT(std::abs(threshold_d - training_units), expected);
 }
 
+// Posterior covariances are physical. The likelihood object stores the same
+// variance divided by the squared output scale. A near-duplicate whose
+// force-variance reduction does not clear the physical noise must not be
+// appended, even when that reduction clears the smaller training-unit value.
+TEST_F(AtomicDimerTest, ImspeNearDuplicateAdmissionUsesPhysicalNoise)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.getGPRModel()->setHssvdBackend(false);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.2, 2.6, 3.0, 3.4, 3.8, 4.2, 4.6})
+        appendHarmonicBondObservation(observed_data, z);
+    constexpr double kEnergyScale = 40.0;
+    observed_data.E *= kEnergyScale;
+    observed_data.G *= kEnergyScale;
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    ASSERT_EQ(
+        gp->setLikelihoodNoiseVariance(1e-3, &observed_data),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    gp->getSexpAtCovarianceFunction().setLengthScale(5.0);
+    gp->updateModelWithFullData(observed_data);
+
+    const double scale = gp->outputScale();
+    const double training_noise = gp->getLikGaussian().getSigma2();
+    const double physical_noise = gp->getSigma2();
+    ASSERT_GT(scale, 2.0);
+    ASSERT_NEAR(physical_noise, 1e-3, 1e-15);
+    ASSERT_NEAR(training_noise * scale * scale, physical_noise,
+                physical_noise * 1e-12);
+    ASSERT_GT(physical_noise / training_noise, 4.0);
+
+    constexpr double kDz = 1e-4;
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.4 + kDz;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 5.0;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 20.0;
+    probe.G(0, 5) = -20.0;
+
+    const auto rows_before = dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(), rows_before);
+
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& energies =
+        dimer.getEnergyForAllObservationPointsRef();
+    bool found = false;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - probe.R(0, 5)) < 1e-12) {
+            found = true;
+            EXPECT_DOUBLE_EQ(energies(row, 0), probe.E(0, 0));
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
 {
     gpr::Coord reference(1, 9);

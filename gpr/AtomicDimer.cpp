@@ -107,6 +107,26 @@ double finiteAbsOrInf(const double value)
     return std::abs(value);
 }
 
+// Joint posterior covariances are reported in physical output units.
+// LikGaussian keeps the likelihood variance in standardized training
+// units: the physical variance divided by the squared output scale.
+// IMSPE adds that variance to the candidate covariance and compares the
+// reduction to it, so both have to be the physical value.
+double physicalLikelihoodNoiseVariance(
+    const gpr::GaussianProcessRegression& model)
+{
+    const double training = model.getLikGaussian().getSigma2();
+    if (!std::isfinite(training) || training < 0.0)
+        return std::numeric_limits<double>::infinity();
+    const double scale = model.outputScale();
+    double scale_squared = 1.0;
+    if (std::isfinite(scale) && scale > 0.0) {
+        const double squared = scale * scale;
+        if (std::isfinite(squared) && squared > 0.0) scale_squared = squared;
+    }
+    return training * scale_squared;
+}
+
 double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
                                   const ConvergenceNormType norm_type)
 {
@@ -7116,7 +7136,7 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
         R_query.row(0).template cast<double>();
 
     const Eigen::Index query_idx = chain_pos.rows() - 1;
-    const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
+    const double sigma_n2 = physicalLikelihoodNoiseVariance(*gpr_model);
     std::vector<Eigen::Index> target_queries(
         static_cast<std::size_t>(query_idx));
     std::iota(target_queries.begin(), target_queries.end(), Eigen::Index{0});
@@ -7236,7 +7256,7 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     if (!computeImspeAdmissionScore(R_query, score, relative_gain, true))
         return false;
 
-    const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
+    const double sigma_n2 = physicalLikelihoodNoiseVariance(*gpr_model);
     double exact_score = score;
     double exact_relative_gain = relative_gain;
     if (score > sigma_n2) {
@@ -7522,8 +7542,16 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
 
     double score = 0.0;
     double relative_gain = 0.0;
-    const double sigma_n2 = gpr_model ? gpr_model->getLikGaussian().getSigma2()
+    const double training_noise = gpr_model
+                                      ? gpr_model->getLikGaussian().getSigma2()
                                       : std::numeric_limits<double>::infinity();
+    // Absolute floor in the physical units of the variance reduction.
+    // training_noise is the standardized likelihood variance; dividing the
+    // relative floor by the training signal coefficient keeps that ratio
+    // equal to physical noise over physical signal.
+    const double sigma_n2 = gpr_model
+                                ? physicalLikelihoodNoiseVariance(*gpr_model)
+                                : std::numeric_limits<double>::infinity();
     const bool exact_degenerate = min_emd <= exactEmdDuplicateThreshold(obs.R);
     const Eigen::Index nearest_row =
         (dist.cols() == all_obs.R.rows()) ? min_col : min_row;
@@ -7604,16 +7632,18 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // too weak -- sigma_n2 is a tiny absolute floor, so a flat-variance system
     // (e.g. an over-smoothed length-scale on the simplest cases) admits a
     // stream of zero-information near-duplicates (relative_gain ~ 1e-9) and
-    // never makes progress. relative_gain = score/chain_trace and the floor
-    // sigma_n2/magn are both GP-derived (no magic constant); informative rows
-    // clear it by orders.
+    // never makes progress. relative_gain = score/chain_trace. The floor is
+    // the training-unit noise over the training signal coefficient, equal to
+    // the physical noise over the physical signal; informative rows clear it
+    // by orders.
     const double magn_for_gain =
         (gpr_model != nullptr)
             ? gpr_model->getSexpAtCovarianceFunction().getMagnSigma2()
             : 0.0;
     const double rel_gain_floor =
-        (magn_for_gain > 0.0 && std::isfinite(magn_for_gain))
-            ? sigma_n2 / magn_for_gain
+        (magn_for_gain > 0.0 && std::isfinite(magn_for_gain) &&
+         std::isfinite(training_noise) && training_noise >= 0.0)
+            ? training_noise / magn_for_gain
             : 0.0;
     const bool exact_informative =
         imspe_informative &&
