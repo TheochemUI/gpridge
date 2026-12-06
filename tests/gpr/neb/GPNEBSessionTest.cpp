@@ -753,6 +753,35 @@ TEST(GPNEBTest, ResolutionFloorUsesPhysicalSignalVariance)
     EXPECT_GT(std::abs(floor_d - training_units), expected);
 }
 
+// setOutputScaleForTesting is the only writer of a negative scale. A
+// negative finite scale has a positive square, and the floor must stay
+// unset. The variance helper maps that scale to 1, which would state
+// 0.5 * 2 * sqrt(1e-5 / 1). The absolute scale would state
+// 0.5 * 2 * sqrt(1e-5 / 16). Neither distance is the floor.
+TEST(GPNEBTest, ResolutionFloorRejectsNegativeOutputScale)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    session.initialise();
+    auto& covariance = session.gp.getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1.0);
+    covariance.setLengthScale(2.0);
+    session.gp.setOutputScaleForTesting(-4.0);
+
+    ASSERT_DOUBLE_EQ(session.gp.outputScale(), -4.0);
+    ASSERT_DOUBLE_EQ(session.gp.getSigma2(), 1e-5);
+    const double mirrored = 0.5 * 2.0 * std::sqrt(1e-5 / 16.0);
+    const double unit_scale = 0.5 * 2.0 * std::sqrt(1e-5 / 1.0);
+    EXPECT_GT(mirrored, 0.0);
+    EXPECT_GT(unit_scale, mirrored);
+    EXPECT_LE(session.observationResolutionFloor(), 0.0);
+}
+
 // Admitted training rows stay in the replay log. Dedup rejects and
 // repeated draws are not training rows, and non-training notes stay
 // inside the 256 cap, so the log is at most the admitted rows plus 256.

@@ -3404,6 +3404,44 @@ public:
         return sigma2;
     }
 
+    /// @brief Curvature information floor in physical output units.
+    ///
+    /// d = l_min * sqrt(noise / signal) / 2. The posterior curvature
+    /// recoverable from observations spaced d apart halves there, so a
+    /// closer row adds no curvature information at the live noise and only
+    /// degrades conditioning. noise is the physical variance from
+    /// getSigma2(). The kernel stores its signal coefficient in training
+    /// units, so the physical signal is that coefficient times the squared
+    /// output scale. The scale itself has to be finite and positive, and
+    /// its square has to be a finite positive value, or the floor is unset.
+    /// outputVarianceScaleSquared maps an invalid scale to 1. This floor
+    /// does not use that fallback, so an invalid scale leaves the floor
+    /// unset for every caller. At scale 1 the training coefficient and the
+    /// physical signal coincide.
+    ///
+    /// Returns a non-positive value when the model cannot state one.
+    [[nodiscard]] double informationResolutionFloor() const noexcept
+    {
+        if (sexpat_cov_func == nullptr) return -1.0;
+        const double magn = sexpat_cov_func->getMagnSigma2();
+        const double noise = sigma2;
+        const double scale = y_scale_;
+        const double scale_squared = scale * scale;
+        const double signal = std::isfinite(scale) && scale > 0.0 &&
+                                      std::isfinite(scale_squared) &&
+                                      scale_squared > 0.0
+                                  ? magn * scale_squared
+                                  : std::numeric_limits<double>::quiet_NaN();
+        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        if (lengths.size() == 0 || !std::isfinite(signal) || !(signal > 0.0) ||
+            !std::isfinite(noise) || !(noise > 0.0))
+            return -1.0;
+        const double l_min = lengths.minCoeff();
+        if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
+        const double d = 0.5 * l_min * std::sqrt(noise / signal);
+        return std::isfinite(d) ? d : -1.0;
+    }
+
     /// Physical diagonal regularisation of the training covariance: the
     /// Gaussian likelihood variance plus the numerical jitter, both mapped
     /// to the physical output frame. The posterior variance of a trained row

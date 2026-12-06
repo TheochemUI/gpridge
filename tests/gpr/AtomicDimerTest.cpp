@@ -1043,6 +1043,11 @@ double AtomicDimerTest::effectiveEmdDedupThresholdForTest() const
     return dimer.effectiveEmdDedupThreshold();
 }
 
+void AtomicDimerTest::setEmdDedupThresholdForTest(double threshold)
+{
+    dimer.emd_dedup_threshold_ = threshold;
+}
+
 void AtomicDimerTest::setLatestModeCurvatureFromDimerScaleForTest()
 {
     dimer.latest_mode_curvature_ =
@@ -3039,6 +3044,57 @@ TEST_F(AtomicDimerTest, DedupInformationFloorUsesPhysicalSignalVariance)
     const double threshold_d = effectiveEmdDedupThresholdForTest();
     EXPECT_NEAR(threshold_d, expected, expected * 1e-12);
     EXPECT_GT(std::abs(threshold_d - training_units), expected);
+}
+
+// setOutputScaleForTesting is the only writer of a negative scale. The
+// geometric stencil is zeroed so the returned threshold is the information
+// floor. A negative finite scale has a positive square. The floor must stay
+// unset, and it must not take the unit scale that outputVarianceScaleSquared
+// substitutes for an invalid scale. The mirrored distance is
+// 0.5 * 1.6 * sqrt(4e-6 / (0.25 * 2.5 * 2.5)) = 0.00128. The unit-scale
+// distance is 0.5 * 1.6 * sqrt(4e-6 / 0.25) = 0.0032.
+TEST_F(AtomicDimerTest, EmdDedupThresholdRejectsNegativeOutputScale)
+{
+    gpr::Observation middle;
+    middle.R = gpr::Coord::Zero(1, 6);
+    middle.R(0, 5) = 3.0;
+    middle.E = gpr::FieldMatrixd::Zero(1, 1);
+    middle.G = gpr::Coord::Zero(1, 6);
+    gpr::Coord orientation = gpr::Coord::Zero(1, 6);
+    orientation(0, 5) = 1.0;
+    initializeDimerForStartPathTest(dimer, 0, middle, orientation);
+
+    auto* model = dimer.getGPRModel();
+    ASSERT_NE(model, nullptr);
+    model->setHssvdBackend(false);
+    setEmdDedupThresholdForTest(0.0);
+
+    constexpr double length = 1.6;
+    constexpr double training_signal = 0.25;
+    constexpr double scale = -2.5;
+    constexpr double physical_noise = 4.0e-6;
+    model->getSexpAtCovarianceFunction().setMagnSigma2(training_signal);
+    model->getSexpAtCovarianceFunction().setLengthScale(length);
+    model->setOutputScaleForTesting(scale);
+    const auto noise_update = model->setLikelihoodNoiseVariance(physical_noise);
+    ASSERT_NE(
+        noise_update,
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Invalid);
+    ASSERT_DOUBLE_EQ(model->outputScale(), scale);
+    ASSERT_DOUBLE_EQ(model->getSigma2(), physical_noise);
+
+    const double mirrored =
+        0.5 * length *
+        std::sqrt(physical_noise / (training_signal * 2.5 * 2.5));
+    const double unit_scale =
+        0.5 * length * std::sqrt(physical_noise / training_signal);
+    EXPECT_NEAR(mirrored, 0.00128, 1e-15);
+    EXPECT_NEAR(unit_scale, 0.0032, 1e-15);
+
+    const double threshold = effectiveEmdDedupThresholdForTest();
+    EXPECT_LE(threshold, 0.0);
+    EXPECT_NE(threshold, mirrored);
+    EXPECT_NE(threshold, unit_scale);
 }
 
 TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
