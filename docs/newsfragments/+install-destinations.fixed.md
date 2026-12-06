@@ -1,1 +1,0 @@
-An installed prefix gets one `libminimage.so`. The library rgpot loads beside `librgpot` is the minimage subproject's own build when its headers match rgpot's vendored copy, and `test_install_destinations` fails when two build outputs install to the same path.

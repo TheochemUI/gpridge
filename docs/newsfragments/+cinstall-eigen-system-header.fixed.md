@@ -1,1 +1,0 @@
-The install smoke test names the Eigen include directory as a system header, so Eigen 3.4's unused variable in the AVX bfloat16 conversion is not an error when the consumer is built with `-Werror` on a compiler that defaults to x86-64-v3.

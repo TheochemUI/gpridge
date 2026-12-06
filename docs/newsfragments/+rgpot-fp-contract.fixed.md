@@ -1,1 +1,0 @@
-Analytic potentials from rgpot, including Muller-Brown, are compiled with `-ffp-contract=off`, the same pin as the rest of the library. On an x86-64-v3 compiler the previous build fused their multiply-adds, and the outer-iteration trace stayed on the initial barrier.

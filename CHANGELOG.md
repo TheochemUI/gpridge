@@ -8,10 +8,11 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## 1.1.0 - 2026-12-04
+## 1.1.0 - 2026-12-06
 
 ### Added
 
+- Runtime-loaded cuSOLVER and cuBLAS helpers (`CusolverEighLib` and `CusolverBackend.h`) now probe CUDA 13 shared-library SONAMEs (`*.so.13`) ahead of CUDA 12 and CUDA 11, reuse a process-lifetime `cusolverDnHandle_t` and grow-only pooled device scratch buffers across calls, and expose `allEigenvalues` (`CUSOLVER_EIG_MODE_NOVECTOR`), `choleskyLower` (`cusolverDnDpotrf`), `syrkAAt` (`cublasDsyrk`), and `peakScratchBytes()`. `easybuild/generate_easyconfig.py --backend cusolver` also accepts `--cuda 13.3.0`.
 - `gprd --max-outer-iterations N` sets a positive cap on the dimer outer loop on the legacy path and on the `--pos` path. A cap of 1 stops after the opening outer iteration. The wall time from iteration 0 to iteration 1 needs a cap of at least 2. An omitted flag leaves the configured cap, whose canonical default is 300.
 
 ### Developer
@@ -23,9 +24,13 @@ changelog management.
 
 - The macOS wheels require macOS 15 or newer on Intel and Apple silicon. The bundled Fortran runtime requires macOS 15.
 - The rgmin pin accepts a stationary rejected SCG trial whose objective rise stays inside eight machine epsilons of the larger magnitude. The finite-difference SCG fixture stops at 54 steps.
+- The rgpot wrap tracks develop at 69cc22c3. librgpot's soversion is 11 and the rgpot-core C ABI is 1.11, layout revision 1. The engine ABI stays 1.11, layout revision 1. Halfshell, the analytic potentials, the Fortran kernels and dependency consumers are compiled with contraction off by rgpot. The build places the linkcell and minimage shared libraries this pin loads beside librgpot.
 
 ### Fixed
 
+- A saved GP state restores the physical likelihood variance from the stored training diagonal and the output scale. The training diagonal written back onto the likelihood is unchanged.
+- A virtual observation's derivative noise is a physical variance. On a standardized surrogate it is divided by the squared output scale before it is added to the training diagonal, the same conversion the likelihood noise uses. A raw-target fit is unchanged.
+- An installed prefix gets one `libminimage.so`. The library rgpot loads beside `librgpot` is the minimage subproject's own build when its headers match rgpot's vendored copy, and `test_install_destinations` fails when two build outputs install to the same path.
 - Analytic potentials from rgpot, including Muller-Brown, are compiled with `-ffp-contract=off`, the same pin as the rest of the library. On an x86-64-v3 compiler the previous build fused their multiply-adds, and the outer-iteration trace stayed on the initial barrier.
 - Batched preconditioned conjugate gradients treated a column as converged when the residual carried by the recurrence fell under the absolute tolerance, and they kept that solution when an explicit product still missed the tolerance. On an ill conditioned system the recurrence is then far smaller than the product of the operator with the solution. A miss now replaces the residual with that product, resets the search direction, and continues while the budget remains. A column is accepted only when the explicit residual meets the tolerance. The Krylov objective declines a restarted quadrature, and a later solve or variance diagonal refuses a column that is still short of the tolerance.
 - Build Anneal test harnesses before timing them. Meson runs both the short and long groups, including the packaging, compile-fail, and documentation tests.
@@ -38,7 +43,10 @@ changelog management.
 - The Rust and C++ Gaussian process wrappers reject a Hessian action whose direction length differs from the query. A longer direction used to succeed, and the product was taken from the leading coordinates only.
 - The SONAME copy of librgpot resolves its run path from the copy, not from CppCore. The build-tree copy records the directory that held libcapnp-rpc. The installed file keeps only an `$ORIGIN`-relative run path, so a prefix does not record the build host. The filename remains rgpot's soversion.
 - The ZBL and Morse prior means are added back when a posterior mean is predicted for several geometries at once. That prediction now carries the same prior as predicting each geometry on its own.
+- The dimer's information floor for near duplicate observations divided the physical noise by the signal coefficient stored in training units, so after output standardization it was wrong by the output scale. It now multiplies the coefficient by the squared output scale, as the band admission floor does. A fit whose output scale is one is unchanged.
 - The install smoke test names the Eigen include directory as a system header, so Eigen 3.4's unused variable in the AVX bfloat16 conversion is not an error when the consumer is built with `-Werror` on a compiler that defaults to x86-64-v3.
+- The training set resolution floor compared physical noise with the signal coefficient stored in training units. After output standardization that coefficient is not the physical signal, so the floor was wrong by the output scale and near duplicate rows were admitted or refused at the wrong distance. The floor now multiplies the coefficient by the squared output scale. A fit whose output scale is one is unchanged.
+- Training row influence is scored in the standardized units of the fitted factor, so the prune gate compares it with the likelihood noise.
 - Use the C++20 shared ownership API for dimer rotations so the Python extension builds with libc++ on macOS.
 - macOS wheels link readcon-core. The pinned crate declared posix_fallocate, which libSystem does not provide, so the cdylib failed to link on macos-15 and macos-15-intel. The wrap now extends that scratch with set_len on every host that is not Linux.
 - macOS wheels link the bundled readcon and rgmin shared libraries so Apple’s linker sees only one Rust static runtime in each library it links.

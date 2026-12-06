@@ -1,1 +1,0 @@
-The dimer's information floor for near duplicate observations divided the physical noise by the signal coefficient stored in training units, so after output standardization it was wrong by the output scale. It now multiplies the coefficient by the squared output scale, as the band admission floor does. A fit whose output scale is one is unchanged.
