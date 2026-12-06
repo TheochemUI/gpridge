@@ -1,0 +1,1 @@
+A negative output scale still produced a resolution floor, because the guard tested the square of the scale. The scale itself must be finite and positive. A negative scale leaves the floor unset on the band and on the dimer, which share one conversion. An invalid scale does not fall back to a unit scale.
