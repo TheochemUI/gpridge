@@ -99,8 +99,15 @@ private:
 
     CusolverLib()
     {
-        const char* names[] = {"libcusolver.so", "libcusolver.so.11",
-                               "libcusolver.so.12", nullptr};
+        const char* deps[] = {"libnvJitLink.so.13", "libnvJitLink.so.12",
+                              "libnvJitLink.so",    "libcublas.so.13",
+                              "libcublas.so.12",    "libcublas.so",
+                              "libcublasLt.so.13",  "libcublasLt.so.12",
+                              "libcublasLt.so",     nullptr};
+        for (int i = 0; deps[i]; ++i)
+            dlopen(deps[i], RTLD_LAZY | RTLD_GLOBAL);
+        const char* names[] = {"libcusolver.so.13", "libcusolver.so.12",
+                               "libcusolver.so.11", "libcusolver.so", nullptr};
         for (int i = 0; names[i]; ++i) {
             handle_ = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
             if (handle_) break;
@@ -148,8 +155,8 @@ private:
 
     CublasLib()
     {
-        const char* names[] = {"libcublas.so", "libcublas.so.11",
-                               "libcublas.so.12", nullptr};
+        const char* names[] = {"libcublas.so.13", "libcublas.so.12",
+                               "libcublas.so.11", "libcublas.so", nullptr};
         for (int i = 0; names[i]; ++i) {
             handle_ = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
             if (handle_) break;
@@ -286,10 +293,18 @@ inline void d2h(double* dst, const double* src, size_t n)
                "d2h");
 }
 
-// Device storage is reusable; each solve takes its factor from the caller.
+// Device storage is reusable and grow-only so repeated factorizations and
+// triangular solves avoid per-call cudaMalloc/cudaFree thrashing.
 struct DeviceState {
     DevBuf d_L;
-    int cached_n = 0;
+    DevBuf d_work;
+    DevBuf d_x;
+    DevBuf d_b;
+    DevInt d_info;
+    size_t cap_L = 0;
+    size_t cap_work = 0;
+    size_t cap_x = 0;
+    size_t cap_b = 0;
 
     static DeviceState& instance()
     {
@@ -299,9 +314,34 @@ struct DeviceState {
 
     void ensureCapacity(int n)
     {
-        if (n != cached_n) {
-            d_L = DevBuf(static_cast<size_t>(n) * n);
-            cached_n = n;
+        const size_t need = static_cast<size_t>(n) * static_cast<size_t>(n);
+        if (need > cap_L) {
+            d_L = DevBuf(need);
+            cap_L = need;
+        }
+    }
+
+    void ensureWork(size_t count)
+    {
+        if (count > cap_work) {
+            d_work = DevBuf(count);
+            cap_work = count;
+        }
+    }
+
+    void ensureX(size_t count)
+    {
+        if (count > cap_x) {
+            d_x = DevBuf(count);
+            cap_x = count;
+        }
+    }
+
+    void ensureB(size_t count)
+    {
+        if (count > cap_b) {
+            d_b = DevBuf(count);
+            cap_b = count;
         }
     }
 
@@ -309,7 +349,10 @@ private:
     DeviceState()
     {
         // Device buffers must be freed before the runtime library is unloaded.
-        (void)cuda_runtime();
+        auto& rt = cuda_runtime();
+        if (rt.cudaSetDevice) {
+            (void)rt.cudaSetDevice(0);
+        }
     }
 };
 
@@ -328,26 +371,26 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 
     EigenMatrix scaled = C;
     scaling.scaleLower(scaled);
-    detail::h2d(state.d_L, scaled.data(), n * n);
+    detail::h2d(state.d_L, scaled.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
     detail::check_cusolver(csol.cusolverDnDpotrf_bufferSize(
                                detail::cusolver_handle(),
                                CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
                            "potrf_bufferSize");
-    detail::DevBuf d_work(lwork);
-    detail::DevInt d_info;
+    state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
     detail::check_cusolver(
         csol.cusolverDnDpotrf(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                              n, state.d_L, n, d_work, lwork, d_info),
+                              n, state.d_L, n, state.d_work, lwork,
+                              state.d_info),
         "potrf");
 
-    int info = d_info.get();
+    int info = state.d_info.get();
     if (info != 0) return false;
 
     L.resize(n, n);
-    detail::d2h(L.data(), state.d_L, n * n);
+    detail::d2h(L.data(), state.d_L, static_cast<size_t>(n) * n);
     scaling.restoreFactor(L);
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
@@ -367,17 +410,17 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
     double* d_L_ptr = state.d_L;
 
-    detail::DevBuf d_x(n);
-    detail::h2d(d_x, b.data(), n);
+    state.ensureX(static_cast<size_t>(n));
+    detail::h2d(state.d_x, b.data(), static_cast<size_t>(n));
 
     detail::check_cublas(
         cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x,
-                          1),
+                          CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
+                          state.d_x, 1),
         "dtrsv fwd");
 
     Eigen::VectorXd x(n);
-    detail::d2h(x.data(), d_x, n);
+    detail::d2h(x.data(), state.d_x, static_cast<size_t>(n));
     return x;
 }
 
@@ -393,17 +436,17 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
     double* d_L_ptr = state.d_L;
 
-    detail::DevBuf d_x(n);
-    detail::h2d(d_x, b.data(), n);
+    state.ensureX(static_cast<size_t>(n));
+    detail::h2d(state.d_x, b.data(), static_cast<size_t>(n));
 
     detail::check_cublas(
         cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x,
-                          1),
+                          CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
+                          state.d_x, 1),
         "dtrsv back");
 
     Eigen::VectorXd x(n);
-    detail::d2h(x.data(), d_x, n);
+    detail::d2h(x.data(), state.d_x, static_cast<size_t>(n));
     return x;
 }
 
@@ -419,19 +462,20 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
     double* d_L_ptr = state.d_L;
 
-    detail::DevBuf d_X(m * n);
-    detail::h2d(d_X, B.data(), m * n);
+    const size_t mn = static_cast<size_t>(m) * static_cast<size_t>(n);
+    state.ensureX(mn);
+    detail::h2d(state.d_x, B.data(), mn);
 
     const double alpha = 1.0;
     detail::check_cublas(
         cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
                           CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N,
-                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m, d_X,
-                          m),
+                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m,
+                          state.d_x, m),
         "dtrsm");
 
     EigenMatrix X(m, n);
-    detail::d2h(X.data(), d_X, m * n);
+    detail::d2h(X.data(), state.d_x, mn);
     return X;
 }
 
@@ -447,19 +491,20 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
     double* d_L_ptr = state.d_L;
 
-    detail::DevBuf d_X(m * n);
-    detail::h2d(d_X, B.data(), m * n);
+    const size_t mn = static_cast<size_t>(m) * static_cast<size_t>(n);
+    state.ensureX(mn);
+    detail::h2d(state.d_x, B.data(), mn);
 
     const double alpha = 1.0;
     detail::check_cublas(
         cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
                           CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
-                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m, d_X,
-                          m),
+                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m,
+                          state.d_x, m),
         "dtrsm_t");
 
     EigenMatrix X(m, n);
-    detail::d2h(X.data(), d_X, m * n);
+    detail::d2h(X.data(), state.d_x, mn);
     return X;
 }
 
@@ -481,26 +526,27 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
+    auto& state = detail::DeviceState::instance();
     auto& csol = detail::CusolverLib::instance();
 
-    detail::DevBuf d_A(n * n);
-    detail::h2d(d_A, L.data(), static_cast<size_t>(n) * n);
+    state.ensureCapacity(n);
+    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
     detail::check_cusolver(csol.cusolverDnDpotri_bufferSize(
                                detail::cusolver_handle(),
-                               CUBLAS_FILL_MODE_LOWER, n, d_A, n, &lwork),
+                               CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
                            "potri_bufferSize");
-    detail::DevBuf d_work(lwork);
-    detail::DevInt d_info;
+    state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
     detail::check_cusolver(
         csol.cusolverDnDpotri(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                              n, d_A, n, d_work, lwork, d_info),
+                              n, state.d_L, n, state.d_work, lwork,
+                              state.d_info),
         "potri");
 
     EigenMatrix invC(n, n);
-    detail::d2h(invC.data(), d_A, n * n);
+    detail::d2h(invC.data(), state.d_L, static_cast<size_t>(n) * n);
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < j; ++i)
             invC(i, j) = invC(j, i);
@@ -510,15 +556,16 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
     const int total = static_cast<int>(A.size());
+    auto& state = detail::DeviceState::instance();
     auto& cblas = detail::CublasLib::instance();
-    detail::DevBuf d_A(total);
-    detail::DevBuf d_B(total);
-    detail::h2d(d_A, A.data(), total);
-    detail::h2d(d_B, B.data(), total);
+    state.ensureX(static_cast<size_t>(total));
+    state.ensureB(static_cast<size_t>(total));
+    detail::h2d(state.d_x, A.data(), static_cast<size_t>(total));
+    detail::h2d(state.d_b, B.data(), static_cast<size_t>(total));
 
     double result = 0.0;
-    detail::check_cublas(cblas.cublasDdot(detail::cublas_handle(), total, d_A,
-                                          1, d_B, 1, &result),
+    detail::check_cublas(cblas.cublasDdot(detail::cublas_handle(), total,
+                                          state.d_x, 1, state.d_b, 1, &result),
                          "ddot");
     return result;
 }

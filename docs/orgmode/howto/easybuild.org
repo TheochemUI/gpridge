@@ -107,10 +107,11 @@ python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
 #+end_src
 
 The recipe adds the =CUDA/12.9.1= runtime module to =foss/2026.1=.
-=--cuda 12.8.0= selects the other supported runtime; use that version in
-the recipe filename too. The provenance record includes the selected
-CUDA version. =--cuda= is accepted with =--backend cusolver= and, for the
-device build described below, with =--backend kokkos=.
+=--cuda 12.8.0= and =--cuda 13.3.0= select the other supported cuSOLVER
+runtimes; use that version in the recipe filename too. The provenance
+record includes the selected CUDA version. =--cuda= is accepted with
+=--backend cusolver= and, for the device build described below, with
+=--backend kokkos=.
 
 This backend loads cuSOLVER, cuBLAS and the CUDA runtime through
 =gpulite= and the dynamic loader. It builds C++ code with the native

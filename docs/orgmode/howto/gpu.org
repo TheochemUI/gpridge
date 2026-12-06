@@ -46,6 +46,19 @@ gives the lowest complete-search times on all three reactions. The
 providers also change oracle counts on two reactions; the retained table
 reports each trajectory's calls and timing.
 
+The runtime-loaded =CusolverEighLib= helper (=gpr/linalg/CusolverEigh.h=)
+was measured against 16-thread CPU Eigen across symmetric positive-definite
+matrices of order \(n \in \{512, 1024, 2048, 3072, 4096\}\) with a
+process-lifetime cached cuSOLVER handle and grow-only device scratch pool.
+On an NVIDIA H100 (95 GiB, CUDA 13.3.0), full eigenpairs (=allEigenpairs=)
+reach 186.4x speedup and eigenvalues-only (=allEigenvalues=) reach 238.2x
+at \(n=2048\), while dense Cholesky (=choleskyLower=) reaches 42.1x at
+\(n=4096\) (644.3 MiB pooled scratch, maximum Cholesky discrepancy
+\(2.7 \times 10^{-15}\)). On an NVIDIA A100-PCIE-40GB (CUDA 12.4.0),
+=allEigenpairs= reaches 82.8x and =allEigenvalues= reaches 147.2x at
+\(n=2048\), and =choleskyLower= reaches 27.3x at \(n=4096\) (512.3 MiB
+pooled scratch, maximum Cholesky discrepancy \(2.2 \times 10^{-15}\)).
+
 Use these records to distinguish fixed-data fit performance from complete
 search performance. Compare the workload, matrix order, source and thread
 budget with the intended calculation before selecting a backend.
@@ -331,15 +344,30 @@ and runtime requirements are separate from the oracle's device setting.
 ** cuSOLVER backend
 
 =-Dlinalg_backend=cusolver= has no link-time CUDA dependency. The backend
-loads =libcudart=, =libcusolver= and =libcublas= with =dlopen= on first use
-(=gpr/linalg/CusolverBackend.h=). It calls cuSOLVER =potrf= and =potri=
-and cuBLAS =trsv=, =trsm= and =dot=. A missing library raises
-=std::runtime_error= with the message =Failed to load libcusolver.so=
-(or =libcublas.so=).
+loads =libcudart=, =libcusolver=, =libcublas=, =libcublasLt= and
+=libnvJitLink= with =dlopen= on first use (=gpr/linalg/CusolverBackend.h=),
+probing CUDA 13 sonames (=*.so.13=) ahead of CUDA 12 (=*.so.12=), CUDA 11
+(=*.so.11=) and unversioned names. It calls cuSOLVER =potrf= and =potri=
+and cuBLAS =trsv=, =trsm= and =dot=, reusing grow-only pooled device
+scratch buffers (=DeviceState=) across repeated factorizations and
+triangular solves. A missing library raises =std::runtime_error= with the
+message =Failed to load libcusolver.so= (or =libcublas.so=).
+
+The runtime-loaded =CusolverEighLib= helper (=gpr/linalg/CusolverEigh.h=)
+uses the same CUDA 13/12/11 =dlopen= order independently of
+=-Dlinalg_backend=, keeps a single process-lifetime =cusolverDnHandle_t=
+and grow-only pooled device scratch (=peakScratchBytes()=), and exposes
+full symmetric eigendecomposition (=allEigenpairs=), eigenvalues-only
+reduction (=allEigenvalues= via =CUSOLVER_EIG_MODE_NOVECTOR=), dense
+Cholesky (=choleskyLower= via =cusolverDnDpotrf=), symmetric rank-k
+updates (=syrkAAt= via =cublasDsyrk=), GEMM (=gemmNN=), and resident
+triangular solves (=trsmLowerResident=). Every entry returns =false= on
+hosts without a usable CUDA device so callers fall through to CPU paths.
 
 This backend compiles C++ without =nvcc=; the CUDA runtime libraries must
 be available in the GPU allocation. The [[file:easybuild.org][EasyBuild guide]] shows how to
-generate a recipe with the CUDA runtime dependency.
+generate a recipe with the CUDA runtime dependency (supporting CUDA 12.8.0,
+12.9.1 and 13.3.0).
 
 #+begin_src bash :eval no :why needs-gpu
 meson setup builddir-cusolver -Dlinalg_backend=cusolver

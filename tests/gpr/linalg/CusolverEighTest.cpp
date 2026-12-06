@@ -101,12 +101,18 @@ TEST(CusolverEighTest, UnavailableReturnsFalse)
         GTEST_SKIP() << "CUDA device present; GPU correctness covered by "
                         "MatchesEigenReference";
     }
-    // Clean-unavailability contract: no GPU -> allEigenpairs returns false so
-    // the StableBasis caller falls through to the CPU eigensolve.
+    // Clean-unavailability contract: no GPU -> GPU routines return false so
+    // callers fall through to CPU paths.
     const Eigen::MatrixXd sym = makeSymFixture(16);
     Eigen::VectorXd evals;
     Eigen::MatrixXd evecs;
+    Eigen::MatrixXd L;
+    Eigen::MatrixXd C;
     EXPECT_FALSE(lib.allEigenpairs(sym, evals, evecs));
+    EXPECT_FALSE(lib.allEigenvalues(sym, evals));
+    EXPECT_FALSE(lib.choleskyLower(sym, L));
+    EXPECT_FALSE(lib.syrkAAt(sym, C));
+    EXPECT_EQ(lib.peakScratchBytes(), 0u);
 }
 
 TEST(CusolverEighTest, MatchesEigenReference)
@@ -126,7 +132,37 @@ TEST(CusolverEighTest, MatchesEigenReference)
         ASSERT_TRUE(lib.allEigenpairs(sym, evals, evecs))
             << "matrix size " << n;
         expectMatchesReference(sym, evals, evecs, 1e-9);
+
+        // Eigenvalues-only mode must agree with full eigenpairs.
+        Eigen::VectorXd evals_only;
+        ASSERT_TRUE(lib.allEigenvalues(sym, evals_only))
+            << "eigenvalues-only size " << n;
+        ASSERT_EQ(evals_only.size(), evals.size());
+        for (Eigen::Index i = 0; i < evals.size(); ++i)
+            EXPECT_NEAR(evals_only(i), evals(i), 1e-9) << "eigenvalue " << i;
+
+        // Dense Cholesky lower factor must agree with Eigen::LLT.
+        Eigen::MatrixXd L;
+        ASSERT_TRUE(lib.choleskyLower(sym, L)) << "cholesky size " << n;
+        Eigen::LLT<Eigen::MatrixXd> llt_ref(sym);
+        ASSERT_EQ(llt_ref.info(), Eigen::Success);
+        const Eigen::MatrixXd L_ref = llt_ref.matrixL();
+        EXPECT_LT((L - L_ref).norm(), 1e-10 * std::max(1.0, L_ref.norm()));
+        EXPECT_LT((L * L.transpose() - sym).norm(),
+                  1e-10 * std::max(1.0, sym.norm()));
+
+        // Symmetric rank-k product C = A A^T.
+        Eigen::MatrixXd C;
+        ASSERT_TRUE(lib.syrkAAt(sym, C)) << "syrk size " << n;
+        const Eigen::MatrixXd C_ref = sym * sym.transpose();
+        EXPECT_LT((C - C_ref).norm(), 1e-10 * std::max(1.0, C_ref.norm()));
     }
+    EXPECT_GT(lib.peakScratchBytes(), 0u);
+
+    // Non-SPD matrix must cleanly return false from choleskyLower.
+    Eigen::MatrixXd indef = -Eigen::MatrixXd::Identity(128, 128);
+    Eigen::MatrixXd L_bad;
+    EXPECT_FALSE(lib.choleskyLower(indef, L_bad));
 }
 
 }  // namespace

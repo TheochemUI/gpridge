@@ -31,6 +31,7 @@
 #define GPR_LINALG_CUSOLVER_EIGH_H_
 
 #include <Eigen/Dense>
+#include <cstddef>
 #include <cstdint>
 
 namespace gpr {
@@ -60,12 +61,29 @@ public:
                                      Eigen::VectorXd& evals,
                                      Eigen::MatrixXd& evecs) const;
 
+    /// Eigenvalues-only symmetric eigensolve via cusolverDnDsyevd
+    /// (CUSOLVER_EIG_MODE_NOVECTOR), skipping eigenvector back-transformation.
+    /// Returns eigenvalues in ASCENDING order.
+    [[nodiscard]] bool allEigenvalues(const Eigen::MatrixXd& sym,
+                                      Eigen::VectorXd& evals) const;
+
+    /// Dense lower-triangular Cholesky factorization A = L L^T via
+    /// cusolverDnDpotrf, reusing the process-lifetime cuSOLVER handle and
+    /// grow-only scratch pool.
+    [[nodiscard]] bool choleskyLower(const Eigen::MatrixXd& sym,
+                                     Eigen::MatrixXd& L) const;
+
     /// C = A * B via cublasDgemm. Column-major end to end, no transposes.
     /// Returns false below the dispatch floor or on any device error (the
     /// caller falls back to the Eigen product).
     [[nodiscard]] bool gemmNN(const Eigen::MatrixXd& A,
                               const Eigen::MatrixXd& B,
                               Eigen::MatrixXd& C) const;
+
+    /// Symmetric rank-k update C = A * A^T (full symmetric matrix populated
+    /// from the lower triangle computed by cublasDsyrk).
+    [[nodiscard]] bool syrkAAt(const Eigen::MatrixXd& A,
+                               Eigen::MatrixXd& C) const;
 
     /// Solve L X = B in place for a lower-triangular L that stays on the
     /// device between calls: the factor is uploaded when `epoch` or its
@@ -76,6 +94,9 @@ public:
     [[nodiscard]] bool trsmLowerResident(std::uint64_t epoch,
                                          const Eigen::MatrixXd& L,
                                          Eigen::MatrixXd& B) const;
+
+    /// High-water device scratch bytes currently held across pooled buffers.
+    [[nodiscard]] std::size_t peakScratchBytes() const noexcept;
 
 private:
     CusolverEighLib();

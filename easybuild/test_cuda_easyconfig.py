@@ -46,9 +46,13 @@ class CudaRecipeTest(unittest.TestCase):
         self.assertIn("meson test --no-rebuild", values["runtest"])
 
     def test_explicit_runtime_version_is_recorded_in_recipe(self):
-        values, _ = self.recipe("12.8.0")
-        self.assertEqual(values["versionsuffix"], "-CUDA-12.8.0")
-        self.assertIn(("CUDA", "12.8.0", "", values["SYSTEM"]), values["dependencies"])
+        for cuda in ("12.8.0", "13.3.0"):
+            with self.subTest(cuda=cuda):
+                values, _ = self.recipe(cuda)
+                self.assertEqual(values["versionsuffix"], f"-CUDA-{cuda}")
+                self.assertIn(
+                    ("CUDA", cuda, "", values["SYSTEM"]), values["dependencies"]
+                )
 
     def test_invalid_runtime_settings_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported CUDA runtime"):

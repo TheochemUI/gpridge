@@ -15,7 +15,8 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?\Z")
 VERSION = re.compile(r"^\s*version: '([0-9]+\.[0-9]+\.[0-9]+)',\s*$", re.M)
-CUDA_VERSIONS = ("12.8.0", "12.9.1")
+CUDA_VERSIONS = ("12.8.0", "12.9.1", "13.3.0")
+DEFAULT_CUSOLVER_CUDA = "12.9.1"
 # The Kokkos pair of the foss/2026.1 generation and the CUDA toolkit its
 # device variant is built with.
 KOKKOS_VERSION = "5.1.1"
@@ -187,7 +188,7 @@ def render_recipe(
     if backend not in ("eigen", "scalapack", "cusolver", "kokkos"):
         raise ValueError("unsupported linear algebra backend")
     if backend == "cusolver":
-        cuda = cuda or CUDA_VERSIONS[-1]
+        cuda = cuda or DEFAULT_CUSOLVER_CUDA
         if cuda not in CUDA_VERSIONS:
             raise ValueError("unsupported CUDA runtime version")
     elif backend == "kokkos":
@@ -374,7 +375,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--cuda",
-        choices=CUDA_VERSIONS + KOKKOS_CUDA_VERSIONS,
+        choices=tuple(dict.fromkeys(CUDA_VERSIONS + KOKKOS_CUDA_VERSIONS)),
         help="cuSOLVER runtime version (default: 12.9.1), or the CUDA toolkit "
         "of a Kokkos device build (default: a host Kokkos build)",
     )
@@ -416,7 +417,7 @@ def main() -> None:
         recipe_sha256=hashlib.sha256(recipe).hexdigest(),
     )
     if args.backend == "cusolver":
-        manifest["cuda"] = args.cuda or CUDA_VERSIONS[-1]
+        manifest["cuda"] = args.cuda or DEFAULT_CUSOLVER_CUDA
     elif args.cuda is not None:
         manifest["cuda"] = args.cuda
     write_new(args.output, recipe)
