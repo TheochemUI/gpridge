@@ -425,8 +425,11 @@ struct ActiveLearningSession {
     gpr::Observation virtual_obs;
     /// Per-row coordinate-norm retire radii, aligned with ~virtual_obs~.
     std::vector<double> virtual_retire_radii;
-    /// Extra heteroscedastic noise sigma^2 on virtual rows (energy in
-    /// eV^2, forces in (eV/A)^2 under the raw-target classic stack).
+    /// Extra heteroscedastic noise sigma^2 on virtual derivative rows,
+    /// in physical units (eV^2, and (eV/A)^2 on forces). A standardized
+    /// surrogate divides the pin by the squared output scale before it
+    /// enters the training diagonal, the same conversion as the
+    /// likelihood noise. A raw-target fit leaves the number as given.
     /// Soft pins: large against the learned data noise (~1e-3) so a
     /// pin biases the posterior toward the prior without forcing an
     /// interpolation constraint through it; hard pins bend the
@@ -1518,12 +1521,16 @@ struct ActiveLearningSession {
     /// Spacing below which a new row carries no information the model can
     /// use, taken from the model's own state rather than set as a number.
     ///
-    /// This is the dimer's information floor, d = l * sqrt(noise/magn) / 2:
-    /// the posterior curvature recoverable from observations spaced d apart
-    /// halves there, so rows closer than that add no curvature information
-    /// at the live noise level and only degrade conditioning. The dimer has
-    /// bounded itself with it for a while; GPNEB.h says in as many words
-    /// that the band path needs the same and does not have it.
+    /// Information floor d = l * sqrt(noise/signal) / 2. The posterior
+    /// curvature recoverable from observations spaced d apart halves there,
+    /// so rows closer than that add no curvature information at the live
+    /// noise level and only degrade conditioning. GPNEB.h records that the
+    /// band path needs the same bound the dimer uses.
+    ///
+    /// noise is the physical variance from getSigma2. The kernel stores its
+    /// signal coefficient in training units, so the physical signal is that
+    /// coefficient times the squared output scale. At scale 1 the two
+    /// coincide.
     ///
     /// Returns a non-positive value when the model cannot state one yet, in
     /// which case the caller admits the row.
@@ -1533,13 +1540,19 @@ struct ActiveLearningSession {
         const auto& cov = gp.getSexpAtCovarianceFunction();
         const double magn = cov.getMagnSigma2();
         const double noise = gp.getSigma2();
+        const double scale = gp.outputScale();
+        const double scale_squared = scale * scale;
+        const double signal =
+            std::isfinite(scale_squared) && scale_squared > 0.0
+                ? magn * scale_squared
+                : std::numeric_limits<double>::quiet_NaN();
         const auto& ls = cov.getLengthScaleRef();
-        if (ls.size() == 0 || !std::isfinite(magn) || !(magn > 0.0) ||
+        if (ls.size() == 0 || !std::isfinite(signal) || !(signal > 0.0) ||
             !std::isfinite(noise) || !(noise > 0.0))
             return -1.0;
         const double l_min = ls.minCoeff();
         if (!std::isfinite(l_min) || !(l_min > 0.0)) return -1.0;
-        const double d = 0.5 * l_min * std::sqrt(noise / magn);
+        const double d = 0.5 * l_min * std::sqrt(noise / signal);
         return std::isfinite(d) ? d : -1.0;
     }
 

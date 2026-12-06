@@ -28,7 +28,7 @@ Use these scripts for any claim that gprn does or does not repeat on the
   repeatedly on one geometry. Run it on any package you export yourself.
   A package exported with `OMP_NUM_THREADS` above 1 by an exporter
   without `ef558571` gives a new output on every call, and no gprn
-  argv repeats on it. That commit is in the pinned rgpot `4a5a7321`.
+  argv repeats on it. That commit is in the pinned rgpot `69cc22c3`.
 
 ```
 PATH=$HOME/.pixi/bin:$PATH bench/determinism/build_uma.sh . build-uma

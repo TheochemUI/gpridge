@@ -1497,6 +1497,10 @@ test_array = [  #
     # test_gpminimizer registered separately below with extended timeout
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     [
+        'test_virtual_observation_noise',
+        files('gpr/observation_models/VirtualObservationNoiseTest.cpp'),
+    ],
+    [
         'test_analytical_potentials',
         files('gpr/potentials/AnalyticalPotentialsTest.cpp'),
     ],
@@ -3766,6 +3770,18 @@ if python_for_checks.found()
             meson.project_source_root(),
             '--quadmath-users',
             ','.join(quadmath_link_targets),
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_install_destinations',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_install_destinations.py',
+            '--builddir',
+            meson.global_build_root(),
+            '--meson',
+            find_program('meson', required: true).full_path(),
         ],
         workdir: meson.project_source_root(),
     )

@@ -92,6 +92,12 @@ public:
      * @brief Register virtual (conditioning-only) geometries whose
      *        covariance rows carry extra heteroscedastic noise.
      *
+     * @p extra_sigma2 is the physical derivative-pin variance (eV^2 on an
+     * energy row, (eV/A)^2 on a force component). The training diagonal
+     * receives that variance divided by the squared output scale from
+     * setTrainingOutputVarianceScale. A unit scale, the raw-target fit,
+     * leaves the registered number unchanged.
+     *
      * evaluateTrainingCovarianceMatrix matches assembly rows against
      * these geometries by bitwise coordinate equality (both sides are
      * pure copies of the same observation rows), so the tag survives
@@ -105,6 +111,22 @@ public:
     {
         virtual_geometries_ = geometries;
         virtual_noise_sigma2_ = extra_sigma2;
+        ++geometry_noise_revision_;
+    }
+    /**
+     * @brief Set the squared output scale that converts the physical
+     *        virtual pin into training-diagonal units.
+     *
+     * The likelihood noise is already stored in those units. The virtual
+     * pin is not: callers register a physical variance, and a standardized
+     * surrogate has divided its targets by this scale. One is the
+     * raw-target fit. A non-positive or non-finite scale is ignored.
+     */
+    inline void setTrainingOutputVarianceScale(double scale_squared)
+    {
+        if (!std::isfinite(scale_squared) || !(scale_squared > 0.0)) return;
+        if (scale_squared == training_output_variance_scale_) return;
+        training_output_variance_scale_ = scale_squared;
         ++geometry_noise_revision_;
     }
     [[nodiscard]] inline Eigen::Index virtualGeometryCount() const noexcept
@@ -166,6 +188,9 @@ private:
     bool optimize_sigma2_ = false;
     Coord virtual_geometries_;
     double virtual_noise_sigma2_ = 0.0;
+    /// y_scale^2. Divides the physical virtual pin onto the training
+    /// diagonal. One when the surrogate trains on raw targets.
+    double training_output_variance_scale_ = 1.0;
     Coord robust_geometries_;
     Eigen::VectorXd robust_extra_sigma2_;
     std::uint64_t geometry_noise_revision_ = 0;

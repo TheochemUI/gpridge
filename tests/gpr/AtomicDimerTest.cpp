@@ -2909,6 +2909,35 @@ TEST_F(AtomicDimerTest, SelfOwnedGpTakesStencilLengthscaleFloor)
     EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getLengthscaleFloor(), 0.02);
 }
 
+// The signal coefficient is stored in training units. The floor's noise is
+// the physical variance, so the ratio has to use the physical signal.
+TEST_F(AtomicDimerTest, DedupInformationFloorUsesPhysicalSignalVariance)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    gpr::GaussianProcessRegression* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    gp->setHssvdBackend(false);
+    auto& covariance = gp->getSexpAtCovarianceFunction();
+    covariance.setMagnSigma2(1e-6);
+    covariance.setLengthScale(4.0);
+    gp->restoreOutputTransform(0.0, 4.0, true);
+
+    const double physical_noise = gp->getSigma2();
+    ASSERT_TRUE(std::isfinite(physical_noise));
+    ASSERT_GT(physical_noise, 0.0);
+    ASSERT_DOUBLE_EQ(gp->outputScale(), 4.0);
+    const double physical_signal = 1e-6 * 16.0;
+    const double expected =
+        0.5 * 4.0 * std::sqrt(physical_noise / physical_signal);
+    const double training_units = 0.5 * 4.0 * std::sqrt(physical_noise / 1e-6);
+    ASSERT_GT(expected, 0.02);
+    const double threshold_d = effectiveEmdDedupThresholdForTest();
+    EXPECT_NEAR(threshold_d, expected, expected * 1e-12);
+    EXPECT_GT(std::abs(threshold_d - training_units), expected);
+}
+
 TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
 {
     gpr::Coord reference(1, 9);

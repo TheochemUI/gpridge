@@ -32,7 +32,7 @@
     }
   ],
   "codeRepository": "https://github.com/TheochemUI/gpridge",
-  "datePublished": "2026-12-04",
+  "datePublished": "2026-12-06",
   "description": "A C++ library for Gaussian-process-accelerated minimum-energy paths and\nfirst-order saddle searches. It coordinates GP-NEB path search and GP-dimer\nrefinement over a shared energy-gradient observation archive and supports\nselectable surrogate representations and atomistic calculators. Interfaces\ninclude C++, C, Fortran, Python, ASE, and command-line drivers; linear algebra\nbackends cover CPU, GPU, and MPI-distributed execution.\n",
   "keywords": [
     "gaussian-process-regression",

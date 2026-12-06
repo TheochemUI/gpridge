@@ -139,7 +139,7 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-The pin is `4a5a7321` (`subprojects/rgpot.wrap`). `9fe882a4`
+The pin is `69cc22c3` (`subprojects/rgpot.wrap`). `9fe882a4`
 (`fix(vesin): do not poison a null pairs pointer`) is an ancestor, so
 the empty pair-list reset needs no overlay.
 
@@ -153,8 +153,9 @@ with `OMP_NUM_THREADS` above 1, or unset, by an exporter without
 `ef558571` returns different forces for one geometry on every call,
 whatever `--kernel-threads` gprn passes. A package minted with
 `OMP_NUM_THREADS=2` made `birkholz/10_ene` take 31 to 36 calls. With
-that export it takes 35 calls on every run. The wrap's only
-`diff_files` entry is `rgpot/fastnlist-local-runtime.patch`.
+that export it takes 35 calls on every run. The wrap's
+`diff_files` entries are `rgpot/engine-abi-header.patch` and
+`rgpot/detail-exp-tab.patch`.
 `aoti-deterministic-export.patch` is still in
 `subprojects/packagefiles/rgpot/` and does not apply to this pin.
 `eb357630` is an ancestor and does not contain `ef558571`.

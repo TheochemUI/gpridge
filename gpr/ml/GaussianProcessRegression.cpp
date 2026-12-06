@@ -1554,6 +1554,7 @@ void GaussianProcessRegression::setHyperparameters(
         y_mean_ = mean_y;
         y_scale_ = have_scale ? std::max(sigma_E, scale_floor) : 1.0;
     }
+    publishVirtualObservationNoiseScale();
 
     if (lik_gaussian != nullptr &&
         std::isfinite(physical_likelihood_variance) &&
@@ -2106,7 +2107,18 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     y_mean_ = mean;
     y_scale_ = scale;
     y_mean_frozen_ = frozen_mean;
+    publishVirtualObservationNoiseScale();
     invalidateLikelihoodNoiseDependentState();
+}
+
+void GaussianProcessRegression::restorePhysicalLikelihoodNoise() noexcept
+{
+    if (lik_gaussian == nullptr) return;
+    const double training = lik_gaussian->getSigma2();
+    if (!std::isfinite(training) || training < 0.0) return;
+    const double physical = trainingToPhysicalNoiseVariance(training);
+    if (!std::isfinite(physical) || physical < 0.0) return;
+    sigma2 = physical;
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)

@@ -18,7 +18,7 @@ selected backend header defines at compile time (`-Dlinalg_backend=`):
 | cholmod `GPR_LINALG_CHOLMOD`   | `CholmodBackend.h`   | CHOLMOD + Eigen            | host |
 | stdpar `GPR_LINALG_STDPAR`     | `StdParBackend.h`    | LAPACKE/CBLAS + TBB        | host |
 | kokkos `GPR_LINALG_KOKKOS`     | `KokkosBackend.h` (declarations), `KokkosBackend.cpp` (`.cu` twin on CUDA), `KokkosFactor.h` | Kokkos, KokkosKernels BLAS, cuSOLVER/rocSOLVER potrf | host in, host out for the free functions; `KokkosWorkspace` (one per `BackendContext`) and the immutable `KokkosFactor` keep the physical factor in execution memory between solves; `KokkosMolecularPosterior` keeps descriptors, covariance, factor and coefficients in execution memory |
-| cusolver `GPR_LINALG_CUSOLVER` | `CusolverBackend.h`  | cuSOLVER/cuBLAS via gpulite | host in, host out |
+| cusolver `GPR_LINALG_CUSOLVER` | `CusolverBackend.h`  | cuSOLVER/cuBLAS via gpulite (`dlopen` CUDA 13/12/11, grow-only pooled scratch) | host in, host out |
 | scalapack `GPR_LINALG_SCALAPACK` | `ScalapackBackend.h` + `DistributedState.h` | MPI, BLACS, ScaLAPACK, canonical tile kernels | block-cyclic host buffers |
 | slate `GPR_LINALG_SLATE` (+SCALAPACK) | `SlateBackend.h` -> `ScalapackBackend.h`, `SlateKernels.cpp` | SLATE kernels on ScaLAPACK descriptors | same as scalapack |
 

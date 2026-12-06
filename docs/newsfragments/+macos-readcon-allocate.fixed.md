@@ -1,1 +1,0 @@
-macOS wheels link readcon-core. The pinned crate declared posix_fallocate, which libSystem does not provide, so the cdylib failed to link on macos-15 and macos-15-intel. The wrap now extends that scratch with set_len on every host that is not Linux.

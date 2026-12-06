@@ -322,6 +322,42 @@ TEST(GpState, RoundTripIsBitIdentical)
     EXPECT_EQ(round.const_sigma2, loaded.const_sigma2);
 }
 
+TEST(GpState, ReloadRestoresPhysicalLikelihoodNoise)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression source;
+    initialize(source, atoms);
+    source.restoreOutputTransform(0.25, 2.0, true);
+    ASSERT_EQ(
+        source.setLikelihoodNoiseVariance(0.0625),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    const double physical = source.getSigma2();
+    const double training = source.getLikGaussian().getSigma2();
+    ASSERT_EQ(physical, 0.0625);
+    ASSERT_NE(training, physical);
+
+    const auto observations = twoRows();
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gp-state-physical-noise";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), source, observations, atoms);
+
+    auto restored_atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression restored;
+    initialize(restored, restored_atoms);
+    ASSERT_NE(restored.getSigma2(), physical);
+    const auto loaded = gpr::io::loadTrainedGpState(path.string());
+    ASSERT_EQ(loaded.sigma2, training);
+    ASSERT_EQ(loaded.output_scale, 2.0);
+    ASSERT_TRUE(
+        gpr::io::applyTrainedGpState(restored, loaded, restored_atoms, true));
+    EXPECT_EQ(restored.getLikGaussian().getSigma2(), training);
+    EXPECT_EQ(restored.outputScale(), 2.0);
+    EXPECT_EQ(restored.getSigma2(), physical);
+}
+
 TEST(GpState, RestartDirectoryResolvesTheSiblingFile)
 {
     const auto directory =

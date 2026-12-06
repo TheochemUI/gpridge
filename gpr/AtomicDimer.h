@@ -2674,10 +2674,11 @@ private:
     double emd_dedup_threshold_ = 0.0;
     /// Effective admission threshold: the larger of the geometric
     /// stencil bound above and the information-resolution limit
-    /// d_min = l_min * sqrt(sigma2 / magnSigma2) / 2 derived from the
-    /// live hyperparameters (observations spaced closer than d_min
+    /// d_min = l_min * sqrt(sigma2 / (magnSigma2 * y_scale^2)) / 2 derived
+    /// from the live hyperparameters (observations spaced closer than d_min
     /// carry no saddle-curvature information at the prevailing noise
-    /// level, so admitting them only degrades conditioning).
+    /// level, so admitting them only degrades conditioning). sigma2 is
+    /// physical and magnSigma2 is in training units.
     [[nodiscard]] double effectiveEmdDedupThreshold() const;
     [[nodiscard]] double initialRotationStopCriterion() const;
     gpr::Index_t dedup_rejected_observations_ = 0;

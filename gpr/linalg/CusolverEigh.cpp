@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <mutex>
 
 namespace gpr {
 namespace linalg {
@@ -26,8 +27,9 @@ constexpr int kCudaSuccess = 0;
 constexpr int kCudaMemcpyHostToDevice = 1;
 constexpr int kCudaMemcpyDeviceToHost = 2;
 constexpr int kCusolverStatusSuccess = 0;
-constexpr int kCusolverEigModeVector = 1;  // CUSOLVER_EIG_MODE_VECTOR
-constexpr int kCublasFillModeLower = 0;    // CUBLAS_FILL_MODE_LOWER
+constexpr int kCusolverEigModeNovector = 0;  // CUSOLVER_EIG_MODE_NOVECTOR
+constexpr int kCusolverEigModeVector = 1;    // CUSOLVER_EIG_MODE_VECTOR
+constexpr int kCublasFillModeLower = 0;      // CUBLAS_FILL_MODE_LOWER
 
 // cudart entry points.
 using cudaMalloc_t = cudaError_t (*)(void**, std::size_t);
@@ -39,7 +41,6 @@ using cudaSetDevice_t = cudaError_t (*)(int);
 
 // cuSOLVER dense entry points.
 using cusolverDnCreate_t = cusolverStatus_t (*)(cusolverDnHandle_t*);
-using cusolverDnDestroy_t = cusolverStatus_t (*)(cusolverDnHandle_t);
 using cusolverDnDsyevd_bufferSize_t = cusolverStatus_t (*)(
     cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/,
     const double* /*A*/, int /*lda*/, const double* /*W*/, int* /*lwork*/);
@@ -47,6 +48,14 @@ using cusolverDnDsyevd_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                 int /*jobz*/, int /*uplo*/,
                                                 int /*n*/, double* /*A*/,
                                                 int /*lda*/, double* /*W*/,
+                                                double* /*work*/, int /*lwork*/,
+                                                int* /*devInfo*/);
+using cusolverDnDpotrf_bufferSize_t = cusolverStatus_t (*)(
+    cusolverDnHandle_t, int /*uplo*/, int /*n*/, double* /*A*/, int /*lda*/,
+    int* /*lwork*/);
+using cusolverDnDpotrf_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                                int /*uplo*/, int /*n*/,
+                                                double* /*A*/, int /*lda*/,
                                                 double* /*work*/, int /*lwork*/,
                                                 int* /*devInfo*/);
 
@@ -69,6 +78,12 @@ using cublasDgemm_t = cublasStatus_t (*)(cublasHandle_t, int /*transa*/,
                                          const double* /*B*/, int /*ldb*/,
                                          const double* /*beta*/, double* /*C*/,
                                          int /*ldc*/);
+using cublasDsyrk_t = cublasStatus_t (*)(cublasHandle_t, int /*uplo*/,
+                                         int /*trans*/, int /*n*/, int /*k*/,
+                                         const double* /*alpha*/,
+                                         const double* /*A*/, int /*lda*/,
+                                         const double* /*beta*/, double* /*C*/,
+                                         int /*ldc*/);
 constexpr int kCublasStatusSuccess = 0;
 constexpr int kCublasOpN = 0;  // CUBLAS_OP_N
 
@@ -84,6 +99,7 @@ void CusolverEighLib::setVerbose(bool verbose) noexcept
 }
 
 struct CusolverEighLib::Impl {
+    mutable std::mutex mu;
     void* cudart_handle = nullptr;
     void* cusolver_handle = nullptr;
 
@@ -95,14 +111,23 @@ struct CusolverEighLib::Impl {
     cudaSetDevice_t cudaSetDevice = nullptr;
 
     cusolverDnCreate_t cusolverDnCreate = nullptr;
-    cusolverDnDestroy_t cusolverDnDestroy = nullptr;
     cusolverDnDsyevd_bufferSize_t cusolverDnDsyevd_bufferSize = nullptr;
     cusolverDnDsyevd_t cusolverDnDsyevd = nullptr;
+    cusolverDnDpotrf_bufferSize_t cusolverDnDpotrf_bufferSize = nullptr;
+    cusolverDnDpotrf_t cusolverDnDpotrf = nullptr;
+    // Process-lifetime cuSOLVER context, created lazily on first GPU solve.
+    // Reusing one handle avoids per-call internal workspace/stream allocs;
+    // like cublas_ctx and Scratch below, it is intentionally reclaimed by
+    // the CUDA driver at process exit rather than destroyed during static
+    // teardown after libcudart may have already unloaded.
+    cusolverDnHandle_t cusolver_ctx = nullptr;
+    bool cusolver_ctx_failed = false;
 
     void* cublas_handle_lib = nullptr;
     cublasCreate_t cublasCreate = nullptr;
     cublasDestroy_t cublasDestroy = nullptr;
     cublasDgemm_t cublasDgemm = nullptr;
+    cublasDsyrk_t cublasDsyrk = nullptr;
     bool cublas_symbols_loaded = false;
     // Process-lifetime cuBLAS context, created lazily on first gemmNN.
     // Each cublasCreate allocates a fresh device workspace, which is
@@ -132,6 +157,32 @@ struct CusolverEighLib::Impl {
     int trsm_n = 0;
     bool trsm_resident = false;
     cublasDtrsm_t cublasDtrsm = nullptr;
+
+    [[nodiscard]] std::size_t totalScratchBytes() const noexcept
+    {
+        return eig_a.bytes + eig_w.bytes + eig_work.bytes + eig_info.bytes +
+               gemm_a.bytes + gemm_b.bytes + gemm_c.bytes + trsm_l.bytes +
+               trsm_b.bytes;
+    }
+
+    bool ensureCusolverCtx(const char*& fail_step, int& fail_rc)
+    {
+        if (cusolver_ctx != nullptr) return true;
+        if (cusolver_ctx_failed) {
+            fail_step = "cusolverDnCreate(cached_fail)";
+            fail_rc = -1;
+            return false;
+        }
+        const int rc = cusolverDnCreate(&cusolver_ctx);
+        if (rc != kCusolverStatusSuccess) {
+            cusolver_ctx = nullptr;
+            cusolver_ctx_failed = true;
+            fail_step = "cusolverDnCreate";
+            fail_rc = rc;
+            return false;
+        }
+        return true;
+    }
 
     /// Ensure @p s holds at least @p bytes of device memory. Returns
     /// false (leaving the pool consistent) when the allocation fails.
@@ -174,34 +225,40 @@ struct CusolverEighLib::Impl {
         // time, and pre-loading the direct dependencies below (RTLD_GLOBAL)
         // gives the loader the matching versions from the conda env first.
         const int flags = RTLD_LAZY | RTLD_GLOBAL;
-        const char* deps[] = {"libnvJitLink.so.12",
-                              "libnvJitLink.so",
-                              "libcublas.so.12",
-                              "libcublas.so",
-                              "libcublasLt.so.12",
-                              "libcublasLt.so",
-                              nullptr};
-        for (int i = 0; deps[i] != nullptr; ++i)
-            dlopen(deps[i], flags);
+        const char* dep_families[][4] = {
+            {"libnvJitLink.so.13", "libnvJitLink.so.12", "libnvJitLink.so",
+             nullptr},
+            {"libcublas.so.13", "libcublas.so.12", "libcublas.so.11",
+             "libcublas.so"},
+            {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so.11",
+             "libcublasLt.so"},
+        };
+        for (const auto& fam : dep_families) {
+            for (const char* name : fam) {
+                if (name != nullptr && dlopen(name, flags) != nullptr) break;
+            }
+        }
         // Re-dlopen whichever cublas is now resident purely to retain a
-        // handle for the dgemm symbols; the soname is already mapped, so
-        // this cannot change the load order above.
-        const char* cublas_libs[] = {"libcublas.so.12", "libcublas.so",
+        // handle for the dgemm/dsyrk/dtrsm symbols; the soname is already
+        // mapped, so this cannot change the load order above.
+        const char* cublas_libs[] = {"libcublas.so.13", "libcublas.so.12",
+                                     "libcublas.so.11", "libcublas.so",
                                      nullptr};
         for (int i = 0; cublas_libs[i] != nullptr; ++i) {
             cublas_handle_lib = dlopen(cublas_libs[i], flags);
             if (cublas_handle_lib != nullptr) break;
         }
 
-        const char* cudart_libs[] = {"libcudart.so", "libcudart.so.12",
+        const char* cudart_libs[] = {"libcudart.so.13", "libcudart.so.12",
                                      "libcudart.so.11.0", "libcudart.so.11",
-                                     nullptr};
+                                     "libcudart.so", nullptr};
         for (int i = 0; cudart_libs[i] != nullptr; ++i) {
             cudart_handle = dlopen(cudart_libs[i], flags);
             if (cudart_handle != nullptr) break;
         }
-        const char* cusolver_libs[] = {"libcusolver.so", "libcusolver.so.11",
-                                       "libcusolver.so.12", nullptr};
+        const char* cusolver_libs[] = {"libcusolver.so.13", "libcusolver.so.12",
+                                       "libcusolver.so.11", "libcusolver.so",
+                                       nullptr};
         for (int i = 0; cusolver_libs[i] != nullptr; ++i) {
             cusolver_handle = dlopen(cusolver_libs[i], flags);
             if (cusolver_handle != nullptr) break;
@@ -226,12 +283,14 @@ struct CusolverEighLib::Impl {
 
         cusolverDnCreate =
             sym<cusolverDnCreate_t>(cusolver_handle, "cusolverDnCreate");
-        cusolverDnDestroy =
-            sym<cusolverDnDestroy_t>(cusolver_handle, "cusolverDnDestroy");
         cusolverDnDsyevd_bufferSize = sym<cusolverDnDsyevd_bufferSize_t>(
             cusolver_handle, "cusolverDnDsyevd_bufferSize");
         cusolverDnDsyevd =
             sym<cusolverDnDsyevd_t>(cusolver_handle, "cusolverDnDsyevd");
+        cusolverDnDpotrf_bufferSize = sym<cusolverDnDpotrf_bufferSize_t>(
+            cusolver_handle, "cusolverDnDpotrf_bufferSize");
+        cusolverDnDpotrf =
+            sym<cusolverDnDpotrf_t>(cusolver_handle, "cusolverDnDpotrf");
 
         if (cublas_handle_lib != nullptr) {
             cublasCreate =
@@ -240,6 +299,8 @@ struct CusolverEighLib::Impl {
                 sym<cublasDestroy_t>(cublas_handle_lib, "cublasDestroy_v2");
             cublasDgemm =
                 sym<cublasDgemm_t>(cublas_handle_lib, "cublasDgemm_v2");
+            cublasDsyrk =
+                sym<cublasDsyrk_t>(cublas_handle_lib, "cublasDsyrk_v2");
             cublasDtrsm =
                 sym<cublasDtrsm_t>(cublas_handle_lib, "cublasDtrsm_v2");
             cublas_symbols_loaded =
@@ -248,7 +309,7 @@ struct CusolverEighLib::Impl {
 
         symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
                          cudaDeviceSynchronize && cudaGetDeviceCount &&
-                         cusolverDnCreate && cusolverDnDestroy &&
+                         cusolverDnCreate &&
                          cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
         if (!symbols_loaded) {
             if (verbose)
@@ -319,6 +380,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     if (n < kMinGpuEighN) return false;
 
     Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
 
     // cusolverDnDsyevd overwrites A (column-major, lower triangle read) with
     // the orthonormal eigenvectors as columns and fills W with ascending
@@ -330,18 +392,11 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
                                 static_cast<std::size_t>(n) * sizeof(double);
     const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
 
-    cusolverDnHandle_t handle = nullptr;
     double* d_a = nullptr;
     double* d_w = nullptr;
     double* d_work = nullptr;
     int* d_info = nullptr;
     bool ok = false;
-
-    auto cleanup = [&]() {
-        // Scratch buffers are pooled and deliberately outlive the call;
-        // only the solver handle is per-call.
-        if (handle != nullptr) d.cusolverDnDestroy(handle);
-    };
 
     // Per-step rc capture so a verbose run names the exact failing call (CUDA
     // and cuSOLVER status codes share no enum, hence the labelled step).
@@ -361,9 +416,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         if (d.cudaSetDevice != nullptr &&
             !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
             break;
-        if (!chk("cusolverDnCreate", d.cusolverDnCreate(&handle),
-                 kCusolverStatusSuccess))
-            break;
+        if (!d.ensureCusolverCtx(fail_step, fail_rc)) break;
         if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
         if (!chk("reserve(W)", d.reserve(d.eig_w, bytes_w) ? 0 : 1, 0)) break;
         if (!chk("reserve(info)", d.reserve(d.eig_info, sizeof(int)) ? 0 : 1,
@@ -379,7 +432,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
         int lwork = 0;
         if (!chk("syevd_bufferSize",
-                 d.cusolverDnDsyevd_bufferSize(handle, kCusolverEigModeVector,
+                 d.cusolverDnDsyevd_bufferSize(d.cusolver_ctx,
+                                               kCusolverEigModeVector,
                                                kCublasFillModeLower, n, d_a, n,
                                                d_w, &lwork),
                  kCusolverStatusSuccess))
@@ -399,7 +453,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         d_work = d.eig_work.ptr;
 
         if (!chk("cusolverDnDsyevd",
-                 d.cusolverDnDsyevd(handle, kCusolverEigModeVector,
+                 d.cusolverDnDsyevd(d.cusolver_ctx, kCusolverEigModeVector,
                                     kCublasFillModeLower, n, d_a, n, d_w,
                                     d_work, lwork, d_info),
                  kCusolverStatusSuccess))
@@ -451,7 +505,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     // One-time confirmation that the GPU eigensolve actually ran. Printed
     // unconditionally (once per process) so every GPU run -- campaign cell or
     // validation -- self-documents that the dual-kernel eigensolve engaged the
-    // A100 rather than the CPU fallback, without depending on an env var being
+    // GPU rather than the CPU fallback, without depending on an env var being
     // forwarded through mpirun.
     if (ok) {
         static bool announced = false;
@@ -464,8 +518,304 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         }
     }
 
-    cleanup();
     return ok;
+}
+
+bool CusolverEighLib::allEigenvalues(const Eigen::MatrixXd& sym,
+                                     Eigen::VectorXd& evals) const
+{
+    if (!available()) return false;
+    if (sym.rows() != sym.cols()) return false;
+    if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
+
+    const int n = static_cast<int>(sym.rows());
+    if (n == 0) {
+        evals.resize(0);
+        return true;
+    }
+    constexpr int kMinGpuEighN = 128;
+    if (n < kMinGpuEighN) return false;
+
+    Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
+    const std::size_t bytes_a = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(n) * sizeof(double);
+    const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
+
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
+    };
+
+    bool ok = false;
+    do {
+        if (d.cudaSetDevice != nullptr &&
+            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
+            break;
+        if (!d.ensureCusolverCtx(fail_step, fail_rc)) break;
+        if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
+        if (!chk("reserve(W)", d.reserve(d.eig_w, bytes_w) ? 0 : 1, 0)) break;
+        if (!chk("reserve(info)", d.reserve(d.eig_info, sizeof(int)) ? 0 : 1,
+                 0))
+            break;
+        int* d_info = reinterpret_cast<int*>(d.eig_info.ptr);
+        if (!chk("cudaMemcpy(A,HtoD)",
+                 d.cudaMemcpy(d.eig_a.ptr, sym.data(), bytes_a,
+                              kCudaMemcpyHostToDevice),
+                 kCudaSuccess))
+            break;
+        int lwork = 0;
+        if (!chk("syevd_bufferSize",
+                 d.cusolverDnDsyevd_bufferSize(d.cusolver_ctx,
+                                               kCusolverEigModeNovector,
+                                               kCublasFillModeLower, n,
+                                               d.eig_a.ptr, n, d.eig_w.ptr,
+                                               &lwork),
+                 kCusolverStatusSuccess))
+            break;
+        if (lwork < 0) {
+            fail_step = "lwork<0";
+            fail_rc = lwork;
+            break;
+        }
+        if (!chk("reserve(work)",
+                 d.reserve(d.eig_work,
+                           static_cast<std::size_t>(lwork) * sizeof(double))
+                     ? 0
+                     : 1,
+                 0))
+            break;
+        if (!chk("cusolverDnDsyevd(novec)",
+                 d.cusolverDnDsyevd(d.cusolver_ctx, kCusolverEigModeNovector,
+                                    kCublasFillModeLower, n, d.eig_a.ptr, n,
+                                    d.eig_w.ptr, d.eig_work.ptr, lwork, d_info),
+                 kCusolverStatusSuccess))
+            break;
+        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
+                 kCudaSuccess))
+            break;
+        int info = 1;
+        if (!chk("cudaMemcpy(info,DtoH)",
+                 d.cudaMemcpy(&info, d_info, sizeof(int),
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        if (info != 0) {
+            fail_step = "syevd_novec_info";
+            fail_rc = info;
+            break;
+        }
+        evals.resize(n);
+        if (!chk("cudaMemcpy(W,DtoH)",
+                 d.cudaMemcpy(evals.data(), d.eig_w.ptr, bytes_w,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        ok = true;
+    } while (false);
+
+    if (!ok && g_cusolver_eigh_verbose) {
+        std::fprintf(stderr,
+                     "[CusolverEigh] GPU syevd(novec) FAILED at %s rc=%d "
+                     "(n=%d) -> CPU fallback\n",
+                     fail_step ? fail_step : "?", fail_rc, n);
+    }
+    return ok;
+}
+
+bool CusolverEighLib::choleskyLower(const Eigen::MatrixXd& sym,
+                                    Eigen::MatrixXd& L) const
+{
+    if (!available() || impl_->cusolverDnDpotrf == nullptr ||
+        impl_->cusolverDnDpotrf_bufferSize == nullptr)
+        return false;
+    if (sym.rows() != sym.cols()) return false;
+    if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
+    const int n = static_cast<int>(sym.rows());
+    constexpr int kMinGpuCholN = 128;
+    if (n < kMinGpuCholN) return false;
+
+    Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
+    const std::size_t bytes_a = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(n) * sizeof(double);
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
+    };
+
+    bool ok = false;
+    do {
+        if (d.cudaSetDevice != nullptr &&
+            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
+            break;
+        if (!d.ensureCusolverCtx(fail_step, fail_rc)) break;
+        if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
+        if (!chk("reserve(info)", d.reserve(d.eig_info, sizeof(int)) ? 0 : 1,
+                 0))
+            break;
+        int* d_info = reinterpret_cast<int*>(d.eig_info.ptr);
+        if (!chk("cudaMemcpy(A,HtoD)",
+                 d.cudaMemcpy(d.eig_a.ptr, sym.data(), bytes_a,
+                              kCudaMemcpyHostToDevice),
+                 kCudaSuccess))
+            break;
+        int lwork = 0;
+        if (!chk("potrf_bufferSize",
+                 d.cusolverDnDpotrf_bufferSize(d.cusolver_ctx,
+                                               kCublasFillModeLower, n,
+                                               d.eig_a.ptr, n, &lwork),
+                 kCusolverStatusSuccess))
+            break;
+        if (lwork < 0) {
+            fail_step = "potrf_lwork<0";
+            fail_rc = lwork;
+            break;
+        }
+        const std::size_t work_bytes =
+            static_cast<std::size_t>(lwork > 0 ? lwork : 1) * sizeof(double);
+        if (!chk("reserve(work)", d.reserve(d.eig_work, work_bytes) ? 0 : 1, 0))
+            break;
+        if (!chk("cusolverDnDpotrf",
+                 d.cusolverDnDpotrf(d.cusolver_ctx, kCublasFillModeLower, n,
+                                    d.eig_a.ptr, n, d.eig_work.ptr, lwork,
+                                    d_info),
+                 kCusolverStatusSuccess))
+            break;
+        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
+                 kCudaSuccess))
+            break;
+        int info = 1;
+        if (!chk("cudaMemcpy(info,DtoH)",
+                 d.cudaMemcpy(&info, d_info, sizeof(int),
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        if (info != 0) {
+            fail_step = "potrf_info";
+            fail_rc = info;
+            break;
+        }
+        L.resize(n, n);
+        if (!chk("cudaMemcpy(L,DtoH)",
+                 d.cudaMemcpy(L.data(), d.eig_a.ptr, bytes_a,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        for (int j = 1; j < n; ++j)
+            for (int i = 0; i < j; ++i)
+                L(i, j) = 0.0;
+        ok = true;
+    } while (false);
+
+    if (!ok && g_cusolver_eigh_verbose) {
+        std::fprintf(stderr,
+                     "[CusolverEigh] GPU potrf FAILED at %s rc=%d (n=%d) "
+                     "-> CPU fallback\n",
+                     fail_step ? fail_step : "?", fail_rc, n);
+    }
+    return ok;
+}
+
+bool CusolverEighLib::syrkAAt(const Eigen::MatrixXd& A,
+                              Eigen::MatrixXd& C) const
+{
+    if (!available() || !impl_->cublas_symbols_loaded ||
+        impl_->cublasDsyrk == nullptr)
+        return false;
+    const Eigen::Index n64 = A.rows();
+    const Eigen::Index k64 = A.cols();
+    constexpr Eigen::Index kIntMax =
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max());
+    if (n64 > kIntMax || k64 > kIntMax) return false;
+    constexpr Eigen::Index kMinGpuSyrkDim = 128;
+    if (n64 < kMinGpuSyrkDim || k64 < kMinGpuSyrkDim) return false;
+
+    const int n = static_cast<int>(n64);
+    const int k = static_cast<int>(k64);
+    Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
+    const std::size_t bytes_a = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(k) * sizeof(double);
+    const std::size_t bytes_c = static_cast<std::size_t>(n) *
+                                static_cast<std::size_t>(n) * sizeof(double);
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
+    };
+
+    bool ok = false;
+    do {
+        if (d.cudaSetDevice != nullptr &&
+            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
+            break;
+        if (d.cublas_ctx == nullptr) {
+            if (d.cublas_ctx_failed) break;
+            if (!chk("cublasCreate", d.cublasCreate(&d.cublas_ctx),
+                     kCublasStatusSuccess)) {
+                d.cublas_ctx = nullptr;
+                d.cublas_ctx_failed = true;
+                break;
+            }
+        }
+        if (!chk("reserve(A)", d.reserve(d.gemm_a, bytes_a) ? 0 : 1, 0)) break;
+        if (!chk("reserve(C)", d.reserve(d.gemm_c, bytes_c) ? 0 : 1, 0)) break;
+        if (!chk("cudaMemcpy(A,HtoD)",
+                 d.cudaMemcpy(d.gemm_a.ptr, A.data(), bytes_a,
+                              kCudaMemcpyHostToDevice),
+                 kCudaSuccess))
+            break;
+        const double alpha = 1.0;
+        const double beta = 0.0;
+        if (!chk("cublasDsyrk",
+                 d.cublasDsyrk(d.cublas_ctx, kCublasFillModeLower, kCublasOpN,
+                               n, k, &alpha, d.gemm_a.ptr, n, &beta,
+                               d.gemm_c.ptr, n),
+                 kCublasStatusSuccess))
+            break;
+        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
+                 kCudaSuccess))
+            break;
+        C.resize(n, n);
+        if (!chk("cudaMemcpy(C,DtoH)",
+                 d.cudaMemcpy(C.data(), d.gemm_c.ptr, bytes_c,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        for (int j = 0; j < n; ++j)
+            for (int i = j + 1; i < n; ++i)
+                C(j, i) = C(i, j);
+        ok = true;
+    } while (false);
+
+    if (!ok && g_cusolver_eigh_verbose) {
+        std::fprintf(stderr,
+                     "[CusolverEigh] GPU dsyrk FAILED at %s rc=%d (n=%d k=%d) "
+                     "-> CPU fallback\n",
+                     fail_step ? fail_step : "?", fail_rc, n, k);
+    }
+    return ok;
+}
+
+std::size_t CusolverEighLib::peakScratchBytes() const noexcept
+{
+    if (impl_ == nullptr) return 0;
+    std::lock_guard<std::mutex> lock(impl_->mu);
+    return impl_->totalScratchBytes();
 }
 
 bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
@@ -489,6 +839,7 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     const int n = static_cast<int>(n64);
 
     Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
     const std::size_t bytes_a = static_cast<std::size_t>(m) *
                                 static_cast<std::size_t>(k) * sizeof(double);
     const std::size_t bytes_b = static_cast<std::size_t>(k) *
@@ -588,6 +939,7 @@ bool CusolverEighLib::trsmLowerResident(std::uint64_t epoch,
     const int n = static_cast<int>(L.rows());
     const int m = static_cast<int>(B.cols());
     Impl& d = *impl_;
+    std::lock_guard<std::mutex> lock(d.mu);
     const std::size_t bytes_l = static_cast<std::size_t>(n) *
                                 static_cast<std::size_t>(n) * sizeof(double);
     const std::size_t bytes_b = static_cast<std::size_t>(n) *

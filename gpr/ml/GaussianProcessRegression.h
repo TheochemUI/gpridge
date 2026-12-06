@@ -1738,6 +1738,15 @@ public:
         const GaussianProcessRegression& source);
     /// Restore output coordinates alongside a kernel represented in them.
     void restoreOutputTransform(double mean, double scale, bool frozen_mean);
+    /**
+     * @brief Record the physical likelihood variance implied by the training
+     * diagonal and the current output scale.
+     *
+     * A saved state stores the likelihood diagonal in training units. The
+     * physical variance reported by getSigma2 is that diagonal times the
+     * squared output scale. The training diagonal itself is left unchanged.
+     */
+    void restorePhysicalLikelihoodNoise() noexcept;
     [[nodiscard]] double outputMean() const noexcept
     {
         return y_mean_;
@@ -2841,6 +2850,7 @@ public:
     void setOutputScaleForTesting(double scale) noexcept
     {
         y_scale_ = scale;
+        publishVirtualObservationNoiseScale();
     }
     // Training-unit variance to physical units, y_scale^2 times the LOO
     // calibration. Non-finite or non-positive y_scale_ or calibration is
@@ -5201,6 +5211,15 @@ private:
         return std::isfinite(scale_squared) && scale_squared > 0.0
                    ? scale_squared
                    : 1.0;
+    }
+    /// The virtual derivative pin is a physical variance. The training
+    /// diagonal is in output-scale units, the same units as the converted
+    /// likelihood noise, so the pin is divided by y_scale^2 there.
+    void publishVirtualObservationNoiseScale() noexcept
+    {
+        if (lik_gaussian)
+            lik_gaussian->setTrainingOutputVarianceScale(
+                outputVarianceScaleSquared());
     }
     [[nodiscard]] double physicalToTrainingNoiseVariance(
         double physical_variance) const noexcept

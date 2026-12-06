@@ -4993,6 +4993,100 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       NormalizedBandInfluenceUsesStandardizedTargets)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 4, 41, 0.18);
+    Observation observation = makePairPotentialObservation(configuration, set);
+    // A wide energy span forces a non-trivial output mean and scale. The
+    // gradients stay on the pair potential, so the force channels are real.
+    for (Eigen::Index i = 0; i < observation.E.cols(); ++i)
+        observation.E(0, i) = 40.0 * static_cast<double>(i);
+
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    this->initialize(params, configuration);
+    this->setHssvdBackend(false);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->setJitterSigma2(0.0);
+    this->setPrincipledNugget(false);
+    this->getLikGaussian().setSigma2(0.25);
+    this->setUseZBLPriorMean(false);
+    this->setHyperparameters(observation, configuration);
+    ASSERT_GT(std::abs(this->outputMean()), 1.0);
+    ASSERT_GT(this->outputScale(), 2.0);
+    const double scale = this->outputScale();
+    EXPECT_NEAR(this->getLikGaussian().getSigma2() * scale * scale, 0.25,
+                1e-12 * scale * scale);
+
+    const double mean = this->outputMean();
+    const Coord band = observation.R;
+    const Eigen::Index n_obs = observation.R.rows();
+    const auto predict = [&](Observation& energy, Observation& variance) {
+        energy.R = band;
+        variance.R = band;
+        this->calculatePotentialDispatched(energy);
+        this->calculateVarianceDispatched(variance);
+        variance.E /= this->reportedVarianceCalibrationFactor();
+        variance.G /= this->reportedVarianceCalibrationFactor();
+    };
+
+    // The reference never assembles a target vector. Each row is dropped and
+    // the model refit at the same hyperparameters and output transform; the
+    // physical change in the predicted energy, gradient and variance at the
+    // band, divided by the output scale, is the score in noise units.
+    this->updateModelWithFullData(observation);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    Observation full_energy, full_variance;
+    predict(full_energy, full_variance);
+    Eigen::VectorXd expected = Eigen::VectorXd::Zero(n_obs);
+    for (Eigen::Index removed = 0; removed < n_obs; ++removed) {
+        Observation reduced;
+        reduced.R.resize(n_obs - 1, observation.R.cols());
+        reduced.E.resize(1, n_obs - 1);
+        reduced.G.resize(n_obs - 1, observation.G.cols());
+        for (Eigen::Index row = 0, kept = 0; row < n_obs; ++row) {
+            if (row == removed) continue;
+            reduced.R.row(kept) = observation.R.row(row);
+            reduced.E(0, kept) = observation.E(0, row);
+            reduced.G.row(kept) = observation.G.row(row);
+            ++kept;
+        }
+        this->updateModelWithFullData(reduced);
+        ASSERT_TRUE(this->isDecomposedSuccessfully());
+        ASSERT_EQ(this->outputMean(), mean);
+        ASSERT_EQ(this->outputScale(), scale);
+        Observation energy, variance;
+        predict(energy, variance);
+        const double shift =
+            std::max((full_energy.E - energy.E).cwiseAbs().maxCoeff(),
+                     (full_energy.G - energy.G).cwiseAbs().maxCoeff());
+        const Eigen::RowVectorXd energy_gain = variance.E - full_variance.E;
+        const EigenMatrix gradient_gain = variance.G - full_variance.G;
+        EXPECT_GT(energy_gain.minCoeff(), -1e-8 * scale * scale);
+        EXPECT_GT(gradient_gain.minCoeff(), -1e-8 * scale * scale);
+        const double gain = std::max(
+            0.0, std::max(energy_gain.maxCoeff(), gradient_gain.maxCoeff()));
+        expected(removed) = std::max(shift, std::sqrt(gain)) / scale;
+    }
+    this->updateModelWithFullData(observation);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+
+    for (const bool collective: {false, true}) {
+        SCOPED_TRACE(collective);
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(this->observationBandInfluence(observation, band, actual,
+                                                   collective));
+        ASSERT_EQ(actual.size(), expected.size());
+        EXPECT_LE((actual - expected).norm(), 1e-8 * (1.0 + expected.norm()))
+            << "actual " << actual.transpose() << "\nexpected "
+            << expected.transpose();
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        StreamedBandInfluenceMatchesIndependentObservationRemoval)
 {
     const auto configuration = makePairLocalConfiguration();

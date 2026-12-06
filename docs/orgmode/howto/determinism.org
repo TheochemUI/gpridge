@@ -325,7 +325,7 @@ PACKAGE.pt2 GEOMETRY.con= evaluates a package repeatedly on one
 geometry and exits 1 when two outputs differ. A package exported with
 =OMP_NUM_THREADS= above 1, by an exporter without =ef558571=, gives a
 new output on every call. That commit is in the pinned rgpot
-=4a5a7321= (=subprojects/rgpot.wrap=). The wrap does not apply
+=69cc22c3= (=subprojects/rgpot.wrap=). The wrap does not apply
 =aoti-deterministic-export.patch=. No =gprn= argument list repeats on
 such a package. The archived packages repeat bit for bit.
 
