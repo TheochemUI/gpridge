@@ -641,9 +641,9 @@ struct GPNEBConfig {
     int adaptive_prune_max_observations = 0;
     // Admit an acquisition as a training row only when it is farther from
     // every existing row than the model can resolve,
-    // d = l sqrt(noise/magn) / 2. This is what the dimer path already does,
-    // and the comment above says in as many words that the band path needs
-    // the same.
+    // d = l sqrt(noise/signal) / 2, where signal is the physical signal
+    // variance. This is what the dimer path already does, and the comment
+    // above says in as many words that the band path needs the same.
     //
     // On by default, because it costs no information. Every acquisition
     // reaches the observation archive before any admission decision is

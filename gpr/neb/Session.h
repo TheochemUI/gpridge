@@ -3817,9 +3817,10 @@ private:
         }
         // A deterministic oracle reports no noise, and a learned
         // likelihood noise then falls without bound: the resolution
-        // floor d = l sqrt(noise / magn) / 2 collapses with it, every
-        // acquisition is admitted, and the training set grows until the
-        // factorisation dominates the run. The profile's own sigma2 is
+        // floor d = l sqrt(noise / signal) / 2, with signal the physical
+        // signal variance, collapses with it, every acquisition is
+        // admitted, and the training set grows until the factorisation
+        // dominates the run. The profile's own sigma2 is
         // the floor that survives: it is set from the force criterion
         // (see the GPRD_ZBL block in main_neb.cpp), so learning may raise
         // the noise above it but not lower it beneath the resolution the

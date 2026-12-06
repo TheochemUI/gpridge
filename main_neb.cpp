@@ -1203,7 +1203,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "freshness for wall time without dropping any observation. Default 5."},
     {"GP model", "--gp-resolution-dedup <bool>",
      "Admit an acquisition as a training row only when it is farther from "
-     "every existing row than the model can resolve, d = l sqrt(noise/magn)/2. "
+     "every existing row than the model can resolve, "
+     "d = l sqrt(noise/signal)/2, where signal is the physical signal "
+     "variance. "
      "The dimer path already bounds itself this way. Costs no information: "
      "every acquisition reaches the observation archive before this decision "
      "and per-image models re-select archived rows, so what is bounded is the "
