@@ -4292,6 +4292,7 @@ void GaussianProcessRegression::updateModelWithFullData(
     // signature stays predictive until this mutation starts.
     PredictiveReconcileGuard reconcile_guard(*this);
     serial_factor_signature_.predictive = false;
+    solved_weights_signature_.predictive = false;
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
     parked_training_cholesky_.clear();

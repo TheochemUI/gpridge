@@ -5341,6 +5341,7 @@ private:
         return training_variance * outputVarianceScaleSquared();
     }
     void invalidateLikelihoodNoiseDependentState();
+    void restandardizeFittedTargets();
     // Latch: the no-output-norm constant prior mean is computed on the first
     // data-bearing setHyperparameters and never overwritten. Incremental
     // target-dependent caches (HS-SVD rank-block appends) assume the output

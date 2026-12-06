@@ -286,25 +286,38 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     inla_warm_valid_ = false;
     clearHssvdBasisState();
     hssvd_objective_trace_via_cholesky_ = false;
-
-    is_training_cov_matrix_evaluated = false;
-    is_decomposed_succesfully = false;
-    C.resize(0, 0);
-    clearTrainingCholeskyFactor();
-    a.resize(0);
-    b.resize(0);
+    ++factor_epoch_;
+    variance_solve_cache_.clear();
+    variance_subset_epoch_ = 0;
+    variance_subset_ids_.clear();
+    variance_subset_backend_.reset();
+    variance_subset_factor_.resize(0, 0);
+    variance_subset_rows_.resize(0, 0);
+    variance_subset_indices_.resize(0);
     rff_features_ = 0;
     rff_replaces_exact_ = false;
+    rff_standardized_targets_ = false;
+    rff_model_.discardBuiltState();
+    invalidateTrainingFactorCache();
+}
 
-#ifdef GPR_LINALG_SCALAPACK
-    auto& distributed_state = backend().distributed();
-    if (distributed_state.cached_L_owned_by(this)) {
-        distributed_state.invalidate_L();
+void GaussianProcessRegression::restandardizeFittedTargets()
+{
+    const Eigen::Index n = full_fit_observations_.R.rows();
+    const Eigen::Index dof = full_fit_observations_.R.cols();
+    if (n <= 0 || dof <= 0 || full_fit_observations_.E.size() != n ||
+        full_fit_observations_.G.rows() != n ||
+        full_fit_observations_.G.cols() != dof ||
+        R_matrix.rows() != n * (dof + 1)) {
+        return;
     }
-    distributed_state.invalidate_inv();
-    training_cholesky_is_distributed_ = false;
-    parked_training_cholesky_.clear();
-#endif
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleVectorFromEnergyAndGradient(full_fit_observations_,
+                                                 energy_and_gradient);
+    subtractPriorMeanFromTargets(full_fit_observations_.R,
+                                 full_fit_observations_.E.size(),
+                                 energy_and_gradient);
+    standardizeTargets(energy_and_gradient, full_fit_observations_.E.size());
 }
 
 GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
@@ -513,6 +526,14 @@ void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
                                                     principled_nugget_);
     if (enabled == use_rigid_null_deflation_) return;
     use_rigid_null_deflation_ = enabled;
+    ++factor_epoch_;
+    variance_solve_cache_.clear();
+    variance_subset_epoch_ = 0;
+    variance_subset_ids_.clear();
+    variance_subset_backend_.reset();
+    variance_subset_factor_.resize(0, 0);
+    variance_subset_rows_.resize(0, 0);
+    variance_subset_indices_.resize(0);
     invalidateTrainingFactorCache();
     clearHssvdBasisState();
     hssvd_basis_ = StableBasisND{};
@@ -1479,6 +1500,7 @@ void GaussianProcessRegression::setHyperparameters(
         trainingToPhysicalNoiseVariance(sexpat_cov_func->getMagnSigma2());
     const double physical_constant_variance =
         trainingToPhysicalNoiseVariance(const_cov_fun->getConstSigma2());
+    const double previous_output_mean = y_mean_;
     const double previous_output_scale = y_scale_;
     double mean_y = 0.0;
     double target_variance = 0.0;
@@ -1557,6 +1579,9 @@ void GaussianProcessRegression::setHyperparameters(
     }
     publishVirtualObservationNoiseScale();
 
+    const bool output_transform_changed =
+        y_mean_ != previous_output_mean || y_scale_ != previous_output_scale;
+    bool invalidated_noise_state = false;
     if (lik_gaussian != nullptr &&
         std::isfinite(physical_likelihood_variance) &&
         physical_likelihood_variance >= 0.0) {
@@ -1567,7 +1592,12 @@ void GaussianProcessRegression::setHyperparameters(
             // energies and Cartesian gradients, preserving its physical units.
             lik_gaussian->setSigma2(training_variance);
             invalidateLikelihoodNoiseDependentState();
+            invalidated_noise_state = true;
         }
+    }
+    if (output_transform_changed) {
+        if (!invalidated_noise_state) invalidateLikelihoodNoiseDependentState();
+        restandardizeFittedTargets();
     }
 
     const double output_scale_ratio = previous_output_scale / y_scale_;
@@ -2194,6 +2224,7 @@ void GaussianProcessRegression::discardStalePredictiveFactor(
     // the previous factor. The signature stays predictive-false until the
     // rebuild notes it, so a failed rebuild is tried again.
     ++factor_epoch_;
+    ++laplace_model_revision_;
     variance_solve_cache_.clear();
     variance_subset_epoch_ = 0;
     variance_subset_ids_.clear();
@@ -2201,14 +2232,12 @@ void GaussianProcessRegression::discardStalePredictiveFactor(
     variance_subset_factor_.resize(0, 0);
     variance_subset_rows_.resize(0, 0);
     variance_subset_indices_.resize(0);
-    hssvd_basis_valid_ = false;
-    hssvd_p_.resize(0);
-    hssvd_dual_predict_weights_.resize(0);
-    descriptor_predictor_ready_ = false;
-    hssvd_variance_calibration_factor_ = 1.0;
+    clearHssvdBasisState();
     if (!keep_random_features) {
         rff_replaces_exact_ = false;
         rff_features_ = 0;
+        rff_standardized_targets_ = false;
+        rff_model_.discardBuiltState();
     }
     serial_factor_signature_.predictive = false;
     serial_factor_signature_.valid = false;
@@ -2273,13 +2302,17 @@ void GaussianProcessRegression::reconcilePredictiveFactorWithHyperparameters()
     const bool layered_rff = !rebuild_rff && rff_features_ > 0 &&
                              rff_model_.isBuilt() &&
                              full_fit_observations_.R.rows() > 0;
+    const bool rff_standardized = rff_standardized_targets_;
     const int rff_count = rff_features_;
     discardStalePredictiveFactor(rebuild_rff || layered_rff);
     if (R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows() ||
         energy_and_gradient.size() != R_matrix.rows())
         throw std::logic_error("fitted posterior rows are inconsistent");
     if (rebuild_rff) {
-        buildRFFModel(full_fit_observations_, rff_count);
+        if (rff_standardized)
+            buildValidatedRFFModel(full_fit_observations_, rff_count);
+        else
+            buildRFFModel(full_fit_observations_, rff_count);
         rff_replaces_exact_ = true;
         is_decomposed_succesfully = true;
         if (!predictivePosteriorReady())
@@ -2287,7 +2320,12 @@ void GaussianProcessRegression::reconcilePredictiveFactorWithHyperparameters()
         notePredictiveFactorSignature();
         return;
     }
-    if (layered_rff) buildRFFModel(full_fit_observations_, rff_count);
+    if (layered_rff) {
+        if (rff_standardized)
+            buildValidatedRFFModel(full_fit_observations_, rff_count);
+        else
+            buildRFFModel(full_fit_observations_, rff_count);
+    }
     // refreshFullDataPosteriorHssvd returns false for a non-dual basis and
     // leaves its reduced weights empty. canUseHssvdVariance can still be
     // true because the basis kept A_train. That is not a fitted posterior.
@@ -2422,6 +2460,7 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     y_mean_frozen_ = frozen_mean;
     publishVirtualObservationNoiseScale();
     invalidateLikelihoodNoiseDependentState();
+    restandardizeFittedTargets();
 }
 
 void GaussianProcessRegression::restorePhysicalLikelihoodNoise() noexcept
