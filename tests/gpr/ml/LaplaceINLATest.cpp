@@ -5,10 +5,14 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <vector>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/ml/BayesianModelAveraging.h"
+#include "../../../gpr/ml/FactorizedLikelihood.h"
 #include "../../../gpr/ml/LaplaceINLA.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 
@@ -269,6 +273,105 @@ TEST_F(LaplaceINLATest, PredictionIsFiniteAndMatchesBMAOrder)
         EXPECT_NEAR(inla_pred.mean(i), bma_pred.mean(i), 0.05 * scale)
             << "INLA mean at point " << i
             << " deviates more than 5% from BMA reference";
+    }
+}
+
+// phi = NLML - log p(theta). Two axial length scales sit at the same
+// Gaussian penalty and the same prior value, so the lower NLML must take
+// the larger posterior weight. The closed-form paths used to return the
+// log likelihood, which inverted that comparison.
+TEST_F(LaplaceINLATest, PosteriorWeightsFollowNlmlMinusLogPrior)
+{
+    const Eigen::Vector2d theta_star(0.0, -6.0);
+    Eigen::Matrix2d H = Eigen::Matrix2d::Identity() * 5.0;
+    auto log_prior = [](const Eigen::VectorXd& theta) {
+        return -0.5 * theta(0) * theta(0);
+    };
+    auto builder = makeBuilder();
+
+    const auto nlml_at = [&](gpr::LaplaceINLA::Likelihood likelihood,
+                             const Eigen::VectorXd& theta) {
+        auto [kernel, cross, diag] = builder(theta);
+        (void)cross;
+        (void)diag;
+        const Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> solver(kernel);
+        gpr::FactorizedLikelihood likelihood_factor;
+        likelihood_factor.setEigendecomposition(solver.eigenvalues(),
+                                                solver.eigenvectors(), y);
+        const double noise = std::exp(theta(theta.size() - 1));
+        if (likelihood == gpr::LaplaceINLA::Likelihood::T_CLOSED_FORM) {
+            return likelihood_factor.evaluateTP(noise, 1.0, 1.0);
+        }
+        return likelihood_factor.evaluateGP(noise);
+    };
+
+    for (const auto likelihood:
+         {gpr::LaplaceINLA::Likelihood::GAUSSIAN_CLOSED_FORM,
+          gpr::LaplaceINLA::Likelihood::T_CLOSED_FORM}) {
+        SCOPED_TRACE(likelihood == gpr::LaplaceINLA::Likelihood::T_CLOSED_FORM
+                         ? "student-t"
+                         : "gaussian");
+        gpr::LaplaceINLA inla;
+        inla.setLikelihood(likelihood);
+        if (likelihood == gpr::LaplaceINLA::Likelihood::T_CLOSED_FORM)
+            inla.setTPHyperprior(1.0, 1.0);
+        inla.setTheta0(theta_star);
+        inla.setHessian(H);
+        inla.buildGrid();
+        inla.fit(y, builder, log_prior);
+
+        const auto& grid = inla.gridPoints();
+        const Eigen::MatrixXd precision = inla.precisionMatrix();
+        const Eigen::VectorXd& quadrature = inla.gridWeights();
+        ASSERT_EQ(grid.size(), static_cast<std::size_t>(quadrature.size()));
+        std::vector<double> phi(grid.size());
+        std::vector<double> nlml(grid.size());
+        for (std::size_t k = 0; k < grid.size(); ++k) {
+            nlml[k] = nlml_at(likelihood, grid[k]);
+            phi[k] = nlml[k] - log_prior(grid[k]);
+        }
+        const double phi_star =
+            nlml_at(likelihood, inla.theta0()) - log_prior(inla.theta0());
+        std::vector<double> delta(grid.size());
+        double delta_min = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < grid.size(); ++k) {
+            const Eigen::VectorXd step = grid[k] - inla.theta0();
+            const double quad = 0.5 * step.dot(precision * step);
+            delta[k] = phi[k] - phi_star - quad;
+            delta_min = std::min(delta_min, delta[k]);
+        }
+        Eigen::VectorXd expected(static_cast<Eigen::Index>(grid.size()));
+        double partition = 0.0;
+        for (std::size_t k = 0; k < grid.size(); ++k) {
+            expected(static_cast<Eigen::Index>(k)) =
+                quadrature(static_cast<Eigen::Index>(k)) *
+                std::exp(-(delta[k] - delta_min));
+            partition += expected(static_cast<Eigen::Index>(k));
+        }
+        ASSERT_GT(partition, 0.0);
+        expected /= partition;
+
+        const Eigen::VectorXd& weights = inla.finalWeights();
+        ASSERT_EQ(weights.size(), expected.size());
+        for (Eigen::Index k = 0; k < weights.size(); ++k) {
+            EXPECT_NEAR(weights(k), expected(k), 1e-8) << "grid point " << k;
+        }
+
+        int lower = -1;
+        int higher = -1;
+        for (std::size_t k = 0; k < grid.size(); ++k) {
+            if (std::abs(grid[k](1) - theta_star(1)) > 1e-12) continue;
+            if (std::abs(grid[k](0) - theta_star(0)) < 1e-12) continue;
+            if (lower < 0 || nlml[k] < nlml[static_cast<std::size_t>(lower)])
+                lower = static_cast<int>(k);
+            if (higher < 0 || nlml[k] > nlml[static_cast<std::size_t>(higher)])
+                higher = static_cast<int>(k);
+        }
+        ASSERT_GE(lower, 0);
+        ASSERT_NE(lower, higher);
+        EXPECT_LT(nlml[static_cast<std::size_t>(lower)],
+                  nlml[static_cast<std::size_t>(higher)]);
+        EXPECT_GT(weights(lower), weights(higher));
     }
 }
 

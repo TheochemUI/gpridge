@@ -266,12 +266,16 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
 
     const double noise = std::exp(theta(theta.size() - 1));
 
-    // FactorizedLikelihood returns log p(y|theta); phi wants -log p(y|theta)
-    // so we negate. BMA does the same (see BayesianModelAveraging.cpp:78-79).
+    // FactorizedLikelihood::evaluateGP and evaluateTP are negative log
+    // marginal likelihoods (lower is better). phi is that NLML minus the
+    // log prior, so the Rue weight exp(-(phi_k - phi* - quad)) is the
+    // joint p(y|theta) p(theta) divided by the Laplace Gaussian. BMA stores
+    // the same NLML and weights with exp(-NLML). Negating here would attach
+    // the prior to the log likelihood and invert the likelihood ratio.
     if (lik_ == Likelihood::T_CLOSED_FORM) {
-        return -fl.evaluateTP(noise, tp_a_, tp_b_);
+        return fl.evaluateTP(noise, tp_a_, tp_b_);
     }
-    return -fl.evaluateGP(noise);
+    return fl.evaluateGP(noise);
 }
 
 void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
