@@ -4086,12 +4086,15 @@ if get_option('do_install')
         'gpr/bo': [
             'BayesianQuadrature.h',
             'BayesianQuadratureMoments.h',
+            'ComposableKernel.h',
             'ExpectedImprovement.h',
             'FreeEnergySurrogate.h',
+            'MultiOutputPodGp.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
             'ScalarHyperparameterFit.h',
             'ScalarSurrogate.h',
+            'SpectralApproximations.h',
             'StationaryKernel.h',
         ],
         'gpr/capi': [

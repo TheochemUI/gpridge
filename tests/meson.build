@@ -1508,6 +1508,10 @@ test_array = [  #
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
     ['test_scalar_surrogate', files('gpr/bo/ScalarSurrogateTest.cpp')],
     [
+        'test_continuum_kernels_spectral',
+        files('gpr/bo/ContinuumKernelsSpectralTest.cpp'),
+    ],
+    [
         'test_bayesian_quadrature_kernel',
         files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
     ],
