@@ -685,6 +685,297 @@ TEST(PredictiveFactorHyperparameters, HssvdMatrixEnergyThenPredictTwice)
     EXPECT_TRUE(fitted.hssvdDualKernelActiveForTesting());
 }
 
+TEST_P(DensePosterior, LikelihoodNoiseRoundTripWithoutFullObservationRebuilds)
+{
+    const Backend backend = GetParam();
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fitted;
+    configure(fitted, training, cfg, backend, 1.0, 1e-10, 1.0, 1e-4);
+    const double initial_physical_sigma2 = 1e-4;
+    ASSERT_NE(
+        fitted.setLikelihoodNoiseVariance(initial_physical_sigma2, &training),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Invalid);
+    const Answer before_cached = predict(fitted, 1.55);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, backend, 1.0, 1e-10, 1.0, 1e-4);
+    ASSERT_NE(
+        fresh.setLikelihoodNoiseVariance(initial_physical_sigma2, &training),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Invalid);
+    const Answer before_uncached = predict(fresh, 1.75);
+
+    // Round-trip the likelihood noise without passing full_observation so the
+    // training noise returns to the value already stamped in the signature.
+    ASSERT_EQ(
+        fitted.setLikelihoodNoiseVariance(1e-2),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    ASSERT_EQ(
+        fitted.setLikelihoodNoiseVariance(initial_physical_sigma2),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+
+    const Answer after_cached = predict(fitted, 1.55);
+    ASSERT_TRUE(std::isfinite(after_cached.energy));
+    ASSERT_TRUE(std::isfinite(after_cached.force));
+    ASSERT_TRUE(std::isfinite(after_cached.energy_variance));
+    ASSERT_TRUE(std::isfinite(after_cached.force_variance));
+    expectMatches(after_cached, before_cached);
+
+    const Answer after_uncached = predict(fitted, 1.75);
+    ASSERT_TRUE(std::isfinite(after_uncached.energy));
+    ASSERT_TRUE(std::isfinite(after_uncached.force));
+    ASSERT_TRUE(std::isfinite(after_uncached.energy_variance));
+    ASSERT_TRUE(std::isfinite(after_uncached.force_variance));
+    expectMatches(after_uncached, before_uncached);
+}
+
+TEST_P(DensePosterior, RestoreOutputTransformRebuildsAndRestandardizesTargets)
+{
+    const Backend backend = GetParam();
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fitted;
+    configure(fitted, training, cfg, backend, 1.0, 1e-10, 1.0, 1e-4);
+    const Answer before = predict(fitted, 1.55);
+
+    fitted.restoreOutputTransform(0.25, 2.5, true);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, backend, 1.0, 1e-10, 1.0, 1e-4);
+    fresh.restoreOutputTransform(0.25, 2.5, true);
+    fresh.updateModelWithFullData(training);
+
+    const Answer rebuilt_a = predict(fresh, 1.55);
+    const Answer rebuilt_b = predict(fresh, 1.75);
+    EXPECT_GT(std::abs(before.energy_variance - rebuilt_a.energy_variance),
+              1e-4);
+
+    const Answer after_a = predict(fitted, 1.55);
+    ASSERT_TRUE(std::isfinite(after_a.energy));
+    ASSERT_TRUE(std::isfinite(after_a.force));
+    ASSERT_TRUE(std::isfinite(after_a.energy_variance));
+    ASSERT_TRUE(std::isfinite(after_a.force_variance));
+    expectMatches(after_a, rebuilt_a);
+
+    const Answer after_b = predict(fitted, 1.75);
+    ASSERT_TRUE(std::isfinite(after_b.energy));
+    ASSERT_TRUE(std::isfinite(after_b.force));
+    ASSERT_TRUE(std::isfinite(after_b.energy_variance));
+    ASSERT_TRUE(std::isfinite(after_b.force_variance));
+    expectMatches(after_b, rebuilt_b);
+}
+
+TEST_P(DensePosterior,
+       SetHyperparametersOutputTransformChangePreservesPhysicalPosterior)
+{
+    const Backend backend = GetParam();
+    gpr::Observation scaled = trainingSet();
+    scaled.E = 10.0 * scaled.E.array() + 3.0;
+    scaled.G *= 10.0;
+
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fitted;
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-10;
+    params.magnSigma2.value = 4.0;
+    params.constSigma2.value = 0.0;
+    params.report_level.value = 0;
+    fitted.initialize(params, cfg);
+    fitted.setHssvdBackend(backend == Backend::Hssvd);
+    fitted.setDisableOutputNormalization(true);
+    fitted.setHyperparameters(scaled, cfg, false, false, false);
+    gpr::GPRSetup setup;
+    setup.sigma2 = 1e-4;
+    setup.jitter_sigma2 = 1e-10;
+    fitted.setParameters(setup);
+    fitted.getLikGaussian().setSigma2(1e-4);
+    fitted.getConstantCovarianceFunction().setConstSigma2(0.0);
+    fitted.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                    cfg.n_pt);
+    fitted.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.0);
+    fitted.getSexpAtCovarianceFunction().setMagnSigma2(4.0);
+    fitted.getSexpAtCovarianceFunction().setConfInfo(cfg);
+    fitted.updateModelWithFullData(scaled);
+
+    ASSERT_DOUBLE_EQ(fitted.outputScale(), 1.0);
+    const Answer before_a = predict(fitted, 1.55);
+    const Answer before_b = predict(fitted, 1.75);
+
+    // Enabling output normalization rescales kernel and noise variances to the
+    // new training coordinates; targets and cached factors must follow.
+    fitted.setDisableOutputNormalization(false);
+    fitted.setHyperparameters(scaled, cfg, false, false, false);
+    ASSERT_NE(fitted.outputScale(), 1.0);
+
+    gpr::AtomsConfiguration normalized_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression normalized;
+    normalized.initialize(params, normalized_cfg);
+    normalized.setHssvdBackend(backend == Backend::Hssvd);
+    normalized.setDisableOutputNormalization(false);
+    normalized.setHyperparameters(scaled, normalized_cfg, false, false, false);
+    normalized.setParameters(setup);
+    normalized.getLikGaussian().setSigma2(fitted.getLikGaussian().getSigma2());
+    normalized.getConstantCovarianceFunction().setConstSigma2(0.0);
+    normalized.getSexpAtCovarianceFunction().getLengthScaleRef().resize(
+        1, normalized_cfg.n_pt);
+    normalized.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+        1.0);
+    normalized.getSexpAtCovarianceFunction().setMagnSigma2(
+        fitted.getSexpAtCovarianceFunction().getMagnSigma2());
+    normalized.getSexpAtCovarianceFunction().setConfInfo(normalized_cfg);
+    normalized.updateModelWithFullData(scaled);
+
+    const Answer after_a = predict(fitted, 1.55);
+    const Answer after_b = predict(fitted, 1.75);
+    expectMatches(after_a, predict(normalized, 1.55));
+    expectMatches(after_b, predict(normalized, 1.75));
+    EXPECT_NEAR(after_a.energy, before_a.energy, 1e-6);
+    EXPECT_NEAR(after_a.force, before_a.force, 1e-6);
+    EXPECT_NEAR(after_b.energy, before_b.energy, 1e-6);
+    EXPECT_NEAR(after_b.force, before_b.force, 1e-6);
+
+    // Shifting only the output mean (same y_scale_) must also restandardize
+    // targets and invalidate cached weights even when training noise matches.
+    gpr::Observation shifted = scaled;
+    shifted.E.array() += 5.0;
+    const double scale_before_shift = fitted.outputScale();
+    const double mean_before_shift = fitted.outputMean();
+    fitted.setHyperparameters(shifted, cfg, false, false, false);
+    ASSERT_NEAR(fitted.outputScale(), scale_before_shift, 1e-12);
+    ASSERT_NEAR(fitted.outputMean(), mean_before_shift + 5.0, 1e-12);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    fresh.initialize(params, fresh_cfg);
+    fresh.setHssvdBackend(backend == Backend::Hssvd);
+    fresh.setDisableOutputNormalization(false);
+    fresh.setHyperparameters(scaled, fresh_cfg, false, false, false);
+    fresh.setParameters(setup);
+    fresh.getLikGaussian().setSigma2(fitted.getLikGaussian().getSigma2());
+    fresh.getConstantCovarianceFunction().setConstSigma2(0.0);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef().resize(
+        1, fresh_cfg.n_pt);
+    fresh.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.0);
+    fresh.getSexpAtCovarianceFunction().setMagnSigma2(
+        fitted.getSexpAtCovarianceFunction().getMagnSigma2());
+    fresh.getSexpAtCovarianceFunction().setConfInfo(fresh_cfg);
+    fresh.restoreOutputTransform(fitted.outputMean(), fitted.outputScale(),
+                                 fitted.outputMeanFrozen());
+    fresh.updateModelWithFullData(scaled);
+
+    expectMatches(predict(fitted, 1.55), predict(fresh, 1.55));
+    expectMatches(predict(fitted, 1.75), predict(fresh, 1.75));
+}
+
+TEST(PredictiveFactorHyperparameters,
+     AutoSelectedStandardizedRffRebuildsStandardized)
+{
+    const int n = 64;
+    gpr::Observation training;
+    training.R.resize(n, 6);
+    training.E.resize(n, 1);
+    training.G.resize(n, 6);
+    training.G.setZero();
+    for (int i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i);
+        const double x = 1.1 + 0.18 * std::sin(0.17 * t);
+        const double y = 0.04 * std::cos(0.13 * t);
+        const double z = 0.03 * std::sin(0.11 * t + 0.4);
+        const double radius = std::sqrt(x * x + y * y + z * z);
+        const double delta = radius - 1.1;
+        const double slope = delta / radius;
+        training.R.row(i) << 0.0, 0.0, 0.0, x, y, z;
+        training.E(i, 0) = 0.5 * delta * delta + 2.5;
+        training.G.row(i) << -slope * x, -slope * y, -slope * z, slope * x,
+            slope * y, slope * z;
+    }
+
+    auto make_auto_rff = [&](gpr::GaussianProcessRegression& gp,
+                             gpr::AtomsConfiguration& cfg,
+                             double length_scale) {
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 1e-4;
+        params.sigma2.value = 1e-4;
+        params.jitter_sigma2.value = 1e-8;
+        params.magnSigma2.value = 1.0;
+        params.constSigma2.value = 0.0;
+        params.report_level.value = 0;
+        gp.initialize(params, cfg);
+        gp.setHssvdBackend(false);
+        gp.setDisableOutputNormalization(false);
+        gp.enableRFFFeatureSelection(0.0);
+        gp.setHyperparameters(training, cfg, false, false, false);
+        gp.getConstantCovarianceFunction().setConstSigma2(0.0);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                    cfg.n_pt);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+            length_scale);
+        gp.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
+        gp.updateModelWithFullData(training);
+    };
+
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fitted;
+    make_auto_rff(fitted, cfg, 1.0);
+    ASSERT_GT(fitted.getRFFFeatures(), 0);
+    ASSERT_GT(std::abs(fitted.outputScale() - 1.0), 1e-2);
+    const Answer before = predict(fitted, 1.55);
+
+    retuneLength(fitted, 0.45);
+    const Answer edited = predict(fitted, 1.55);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    make_auto_rff(fresh, fresh_cfg, 0.45);
+    ASSERT_GT(fresh.getRFFFeatures(), 0);
+    const Answer rebuilt = predict(fresh, 1.55);
+
+    EXPECT_GT(std::abs(before.energy_variance - rebuilt.energy_variance), 1e-7);
+    if (fresh.getRFFFeatures() == fitted.getRFFFeatures()) {
+        expectMatches(edited, rebuilt);
+    } else {
+        // Even with a different power-of-two feature count, the standardized
+        // rebuild keeps physical energy and variance scales matching fresh
+        // (unstandardized buildRFFModel drops the y_scale_^2 factor).
+        EXPECT_NEAR(edited.energy, rebuilt.energy, 5e-2);
+        EXPECT_NEAR(edited.force, rebuilt.force, 1e-1);
+        EXPECT_NEAR(edited.energy_variance, rebuilt.energy_variance,
+                    0.5 * rebuilt.energy_variance);
+    }
+}
+
+TEST(PredictiveFactorHyperparameters,
+     LaplacePosteriorInvalidatesWhenPrincipledNuggetChanges)
+{
+    const gpr::Observation training = trainingSet();
+    gpr::AtomsConfiguration cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fitted;
+    configure(fitted, training, cfg, Backend::Cholesky, 1.0, 1e-10, 1.0, 1e-4);
+    fitted.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const Answer before = predict(fitted, 1.55);
+
+    fitted.setPrincipledNugget(true);
+    fitted.setKappaMax(10.0);
+
+    gpr::AtomsConfiguration fresh_cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression fresh;
+    configure(fresh, training, fresh_cfg, Backend::Cholesky, 1.0, 1e-10, 1.0,
+              1e-4);
+    fresh.setPrincipledNugget(true);
+    fresh.setKappaMax(10.0);
+    fresh.updateModelWithFullData(training);
+    fresh.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const Answer rebuilt = predict(fresh, 1.55);
+
+    EXPECT_GT(std::abs(before.energy - rebuilt.energy), 5e-4);
+    expectMatches(predict(fitted, 1.55), rebuilt);
+}
+
 INSTANTIATE_TEST_SUITE_P(Posterior, PredictiveFactor,
                          ::testing::Values(Backend::Hssvd, Backend::Cholesky,
                                            Backend::Rff),

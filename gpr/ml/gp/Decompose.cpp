@@ -266,6 +266,7 @@ void GaussianProcessRegression::invalidateTrainingFactorCache()
     // variance has fallen back to the prior.
     variance_solve_cache_.clear();
     serial_factor_signature_.predictive = false;
+    solved_weights_signature_.predictive = false;
 #ifdef GPR_LINALG_SCALAPACK
     auto& distributed_state = backend().distributed();
     if (distributed_state.cached_L_owned_by(this)) {
