@@ -130,7 +130,8 @@ private:
     /// EE = rho, EG = -2 a d_R rho', GE = 2 a d_L rho',
     /// GG = -4 a^2 d_L d_R rho'' - 2 a t rho'.
     /// a = 1/l^2, q = a ||delta||^2, d_L = J_L . delta, d_R = J_R . delta,
-    /// and t = J_L . J_R.
+    /// and t = J_L . J_R. At q = 0 the curvature term is its limit. That
+    /// limit is zero when rho'' diverges no faster than 1/sqrt(q).
     [[nodiscard]] double entry(const ChartPoint& left, const ChartPoint& right,
                                Eigen::Index left_channel,
                                Eigen::Index right_channel) const
@@ -163,8 +164,14 @@ private:
             return 2.0 * inverse_length_squared * left_delta * slope;
         }
         const double scale = inverse_length_squared;
-        return -4.0 * scale * scale * left_delta * right_delta * curvature -
-               2.0 * scale * tangent * slope;
+        // q * phi''(q) vanishes for the radials this operator evaluates,
+        // including a curvature that is infinite at zero separation. The
+        // product with the two chart contractions is then zero.
+        const bool removable = squared_distance == 0.0 && std::isinf(curvature);
+        const double singular = removable ? 0.0
+                                          : -4.0 * scale * scale * left_delta *
+                                                right_delta * curvature;
+        return singular - 2.0 * scale * tangent * slope;
     }
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;

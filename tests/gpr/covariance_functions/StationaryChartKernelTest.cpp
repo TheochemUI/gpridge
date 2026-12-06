@@ -66,6 +66,82 @@ void expectSameBlocks(const Expected& expected_kernel,
     }
 }
 
+template <typename Chart, typename Radial>
+void expectForceBlock(const std::shared_ptr<Chart>& chart, double length_scale,
+                      const Radial& radial, const Eigen::VectorXd& left_point,
+                      double separation)
+{
+    std::shared_ptr<const gpr::geometry::CoordinateChart> base = chart;
+    const gpr::StationaryChartKernel kernel(base, length_scale, radial);
+    const Eigen::Index dimensions = left_point.size();
+    Eigen::VectorXd right_point = left_point;
+    if (separation != 0.0) right_point(0) += separation;
+    Eigen::MatrixXd left(1, dimensions);
+    Eigen::MatrixXd right(1, dimensions);
+    left.row(0) = left_point.transpose();
+    right.row(0) = right_point.transpose();
+    const Eigen::MatrixXd jacobian = base->jacobian(left_point);
+    const double slope = radial.derivative(0.0);
+    const double scale = -2.0 / (length_scale * length_scale);
+    constexpr double step = 1e-6;
+    for (Eigen::Index column = 0; column < dimensions; ++column) {
+        for (Eigen::Index row = 0; row < dimensions; ++row) {
+            const double actual =
+                kernel.covarianceBlock(left, right, row, column)(0, 0);
+            EXPECT_TRUE(std::isfinite(actual))
+                << actual << " channels " << row << ", " << column
+                << " separation " << separation;
+            if (!std::isfinite(actual)) return;
+            if (separation == 0.0) {
+                const double limit =
+                    scale * jacobian.col(row).dot(jacobian.col(column)) * slope;
+                EXPECT_NEAR(actual, limit, 1e-10)
+                    << "channels " << row << ", " << column;
+            }
+            Eigen::VectorXd upper_point = left_point;
+            Eigen::VectorXd lower_point = left_point;
+            upper_point(row) += step;
+            lower_point(row) -= step;
+            Eigen::MatrixXd upper(1, dimensions);
+            Eigen::MatrixXd lower(1, dimensions);
+            upper.row(0) = upper_point.transpose();
+            lower.row(0) = lower_point.transpose();
+            const double forward =
+                kernel.covarianceBlock(upper, right, -1, column)(0, 0);
+            const double backward =
+                kernel.covarianceBlock(lower, right, -1, column)(0, 0);
+            const double difference = (forward - backward) / (2.0 * step);
+            EXPECT_NEAR(actual, difference, 1e-4 * (1.0 + std::abs(actual)))
+                << "channels " << row << ", " << column << " separation "
+                << separation;
+        }
+    }
+}
+
+std::shared_ptr<gpr::geometry::AffineCoordinateChart> identityChart3()
+{
+    Eigen::VectorXd anchor = Eigen::VectorXd::Zero(3);
+    return std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        anchor, Eigen::MatrixXd(0, 3));
+}
+
+std::shared_ptr<gpr::geometry::InternalCoordinateChart> waterChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{
+            PrimitiveInternal::bond(0, 1),
+            PrimitiveInternal::bond(1, 2),
+            PrimitiveInternal::angle(0, 1, 2),
+        });
+    return std::make_shared<InternalCoordinateChart>(internals, anchor);
+}
+
 }  // namespace
 
 TEST(StationaryChartKernel, MatchesSquaredExponentialValueMode)
@@ -231,4 +307,32 @@ TEST(StationaryChartKernel, LeavesMeanHessianUnsupported)
     Eigen::VectorXd action;
     EXPECT_FALSE(kernel.meanHessianVector(training, weights, position,
                                           direction, action));
+}
+
+TEST(StationaryChartKernel, MaternForceBlockAtZeroSeparationMatchesDifference)
+{
+    constexpr double length_scale = 0.7;
+    const auto identity = identityChart3();
+    const auto water = waterChart();
+    const Eigen::VectorXd identity_point = Eigen::VectorXd::Zero(3);
+    const Eigen::VectorXd water_point = water->anchor();
+    const gpr::bo::Matern32 matern32(2.3);
+    const gpr::bo::Matern52 matern52(2.3);
+    const auto summed = gpr::bo::sumRadial(gpr::bo::Matern32(1.1),
+                                           gpr::bo::SquaredExponential(0.6));
+    const auto product = gpr::bo::productRadial(
+        gpr::bo::Matern32(1.3), gpr::bo::SquaredExponential(0.7));
+    for (const double separation: {0.0, 1e-4}) {
+        expectForceBlock(identity, length_scale, matern32, identity_point,
+                         separation);
+        expectForceBlock(identity, length_scale, matern52, identity_point,
+                         separation);
+        expectForceBlock(identity, length_scale, summed, identity_point,
+                         separation);
+        expectForceBlock(identity, length_scale, product, identity_point,
+                         separation);
+        expectForceBlock(water, length_scale, matern32, water_point,
+                         separation);
+        expectForceBlock(water, length_scale, summed, water_point, separation);
+    }
 }

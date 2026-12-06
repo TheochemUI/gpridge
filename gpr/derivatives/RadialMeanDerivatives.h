@@ -6,6 +6,7 @@
 
 #include <Eigen/Core>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 #include <unsupported/Eigen/AutoDiff>
 #include <vector>
@@ -171,17 +172,81 @@ Centres<Real> castCentres(const RadialMeanExpansion& e)
 // ---- closed forms (Analytic, Generated) -----------------------------------
 
 template <typename Real>
+bool separatedByZero(const RealVector<Real>& offset)
+{
+    return plainValue(offset.squaredNorm()) == 0.0;
+}
+
+/// Limit of the closed-form contraction at zero separation.
+///
+/// The gradient weight is finite whenever phi'(0) is. The mean gradient is
+/// that weight times the gradient observation. The mean Hessian is
+/// gradient_residual times the identity when that coefficient is finite.
+/// When the coefficient is a removable 0 * infinity and every gradient
+/// weight on the centre is zero, the same limit is -w * gradient_weight.
+/// A nonzero gradient weight on that centre leaves the Hessian without a
+/// limit, and hessian_defined stays false.
+template <typename Real>
+struct SeparationLimit {
+    Real gradient_weight{};
+    Real hessian_coefficient{};
+    bool hessian_defined = false;
+};
+
+template <typename Real>
+SeparationLimit<Real> separationLimit(MeanDerivativeMethod method,
+                                      RadialProfile profile, const Real& energy,
+                                      const RealVector<Real>& gradient)
+{
+    const auto terms =
+        closedTerms(method, profile, lift<Real>(0.0), energy, lift<Real>(0.0));
+    SeparationLimit<Real> out;
+    out.gradient_weight = terms.gradient_weight;
+    if (!std::isfinite(plainValue(terms.gradient_weight))) return out;
+    if (std::isfinite(plainValue(terms.gradient_residual))) {
+        out.hessian_defined = true;
+        out.hessian_coefficient = terms.gradient_residual;
+        return out;
+    }
+    for (Eigen::Index axis = 0; axis < gradient.size(); ++axis) {
+        if (plainValue(gradient(axis)) != 0.0) return out;
+    }
+    out.hessian_defined = true;
+    out.hessian_coefficient = -energy * terms.gradient_weight;
+    return out;
+}
+
+template <typename Real>
+void markUndefined(RealVector<Real>& values)
+{
+    values.setConstant(lift<Real>(std::numeric_limits<double>::quiet_NaN()));
+}
+
+template <typename Real>
+void markUndefined(RealMatrix<Real>& values)
+{
+    values.setConstant(lift<Real>(std::numeric_limits<double>::quiet_NaN()));
+}
+
+template <typename Real>
 void closedGradient(MeanDerivativeMethod method, RadialProfile profile,
                     const Centres<Real>& c, const RealVector<Real>& q,
                     RealVector<Real>& gradient)
 {
     gradient = RealVector<Real>::Zero(q.size());
     for (Eigen::Index i = 0; i < c.centers.rows(); ++i) {
-        const RealVector<Real> r = q - c.centers.row(i).transpose();
-        const RealVector<Real> g = c.gradient.row(i).transpose();
-        const auto t =
-            closedTerms(method, profile, r.dot(r), c.energy(i), g.dot(r));
-        gradient += t.gradient_residual * r + t.gradient_weight * g;
+        const RealVector<Real> offset = q - c.centers.row(i).transpose();
+        const RealVector<Real> weights = c.gradient.row(i).transpose();
+        if (separatedByZero(offset)) {
+            const auto limit =
+                separationLimit(method, profile, c.energy(i), weights);
+            gradient += limit.gradient_weight * weights;
+            continue;
+        }
+        const auto terms = closedTerms(method, profile, offset.dot(offset),
+                                       c.energy(i), weights.dot(offset));
+        gradient +=
+            terms.gradient_residual * offset + terms.gradient_weight * weights;
     }
     gradient *= c.magnitude;
 }
@@ -195,6 +260,15 @@ void closedHessianVector(MeanDerivativeMethod method, RadialProfile profile,
     for (Eigen::Index i = 0; i < c.centers.rows(); ++i) {
         const RealVector<Real> r = q - c.centers.row(i).transpose();
         const RealVector<Real> g = c.gradient.row(i).transpose();
+        if (separatedByZero(r)) {
+            const auto limit = separationLimit(method, profile, c.energy(i), g);
+            if (!limit.hessian_defined) {
+                markUndefined(action);
+                break;
+            }
+            action += limit.hessian_coefficient * u;
+            continue;
+        }
         const auto t =
             closedTerms(method, profile, r.dot(r), c.energy(i), g.dot(r));
         const Real ru = r.dot(u);
@@ -216,6 +290,16 @@ void closedHessian(MeanDerivativeMethod method, RadialProfile profile,
     for (Eigen::Index i = 0; i < c.centers.rows(); ++i) {
         const RealVector<Real> r = q - c.centers.row(i).transpose();
         const RealVector<Real> g = c.gradient.row(i).transpose();
+        if (separatedByZero(r)) {
+            const auto limit = separationLimit(method, profile, c.energy(i), g);
+            if (!limit.hessian_defined) {
+                markUndefined(hessian);
+                break;
+            }
+            for (Eigen::Index k = 0; k < m; ++k)
+                hessian(k, k) += limit.hessian_coefficient;
+            continue;
+        }
         const auto t =
             closedTerms(method, profile, r.dot(r), c.energy(i), g.dot(r));
         const RealVector<Real> br = t.hessian_residual * r;
@@ -420,10 +504,12 @@ bool allFinite(const RealMatrix<Real>& v)
 
 }  // namespace detail
 
-/// Gradient of m at q. False on invalid input or a non-finite result, which
-/// a Matern profile produces at an exact centre where its derivative with
-/// gradient weights is undefined. HyperDual and Jet need Real = double and
-/// return false for a counting scalar.
+/// Gradient of m at q. False on invalid input or a non-finite result.
+/// Analytic and Generated substitute the finite limit at an exact centre.
+/// HyperDual and Jet differentiate through sqrt(s) and refuse that point.
+/// A Matern 3/2 mean Hessian with a nonzero gradient weight has no limit
+/// at the centre, so every method refuses it. HyperDual and Jet need
+/// Real = double and return false for a counting scalar.
 template <typename Real = double>
 bool radialMeanGradient(const RadialMeanExpansion& expansion,
                         MeanDerivativeMethod method,
