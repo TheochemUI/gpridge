@@ -41,7 +41,6 @@ using cudaSetDevice_t = cudaError_t (*)(int);
 
 // cuSOLVER dense entry points.
 using cusolverDnCreate_t = cusolverStatus_t (*)(cusolverDnHandle_t*);
-using cusolverDnDestroy_t = cusolverStatus_t (*)(cusolverDnHandle_t);
 using cusolverDnDsyevd_bufferSize_t = cusolverStatus_t (*)(
     cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/,
     const double* /*A*/, int /*lda*/, const double* /*W*/, int* /*lwork*/);
@@ -112,13 +111,15 @@ struct CusolverEighLib::Impl {
     cudaSetDevice_t cudaSetDevice = nullptr;
 
     cusolverDnCreate_t cusolverDnCreate = nullptr;
-    cusolverDnDestroy_t cusolverDnDestroy = nullptr;
     cusolverDnDsyevd_bufferSize_t cusolverDnDsyevd_bufferSize = nullptr;
     cusolverDnDsyevd_t cusolverDnDsyevd = nullptr;
     cusolverDnDpotrf_bufferSize_t cusolverDnDpotrf_bufferSize = nullptr;
     cusolverDnDpotrf_t cusolverDnDpotrf = nullptr;
     // Process-lifetime cuSOLVER context, created lazily on first GPU solve.
-    // Reusing one handle avoids per-call internal workspace/stream allocs.
+    // Reusing one handle avoids per-call internal workspace/stream allocs;
+    // like cublas_ctx and Scratch below, it is intentionally reclaimed by
+    // the CUDA driver at process exit rather than destroyed during static
+    // teardown after libcudart may have already unloaded.
     cusolverDnHandle_t cusolver_ctx = nullptr;
     bool cusolver_ctx_failed = false;
 
@@ -224,31 +225,33 @@ struct CusolverEighLib::Impl {
         // time, and pre-loading the direct dependencies below (RTLD_GLOBAL)
         // gives the loader the matching versions from the conda env first.
         const int flags = RTLD_LAZY | RTLD_GLOBAL;
-        const char* deps[] = {"libnvJitLink.so.13",
-                              "libnvJitLink.so.12",
-                              "libnvJitLink.so",
-                              "libcublas.so.13",
-                              "libcublas.so.12",
-                              "libcublas.so",
-                              "libcublasLt.so.13",
-                              "libcublasLt.so.12",
-                              "libcublasLt.so",
-                              nullptr};
-        for (int i = 0; deps[i] != nullptr; ++i)
-            dlopen(deps[i], flags);
+        const char* dep_families[][4] = {
+            {"libnvJitLink.so.13", "libnvJitLink.so.12", "libnvJitLink.so",
+             nullptr},
+            {"libcublas.so.13", "libcublas.so.12", "libcublas.so.11",
+             "libcublas.so"},
+            {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so.11",
+             "libcublasLt.so"},
+        };
+        for (const auto& fam : dep_families) {
+            for (const char* name : fam) {
+                if (name != nullptr && dlopen(name, flags) != nullptr) break;
+            }
+        }
         // Re-dlopen whichever cublas is now resident purely to retain a
         // handle for the dgemm/dsyrk/dtrsm symbols; the soname is already
         // mapped, so this cannot change the load order above.
         const char* cublas_libs[] = {"libcublas.so.13", "libcublas.so.12",
-                                     "libcublas.so", nullptr};
+                                     "libcublas.so.11", "libcublas.so",
+                                     nullptr};
         for (int i = 0; cublas_libs[i] != nullptr; ++i) {
             cublas_handle_lib = dlopen(cublas_libs[i], flags);
             if (cublas_handle_lib != nullptr) break;
         }
 
         const char* cudart_libs[] = {"libcudart.so.13", "libcudart.so.12",
-                                     "libcudart.so", "libcudart.so.11.0",
-                                     "libcudart.so.11", nullptr};
+                                     "libcudart.so.11.0", "libcudart.so.11",
+                                     "libcudart.so", nullptr};
         for (int i = 0; cudart_libs[i] != nullptr; ++i) {
             cudart_handle = dlopen(cudart_libs[i], flags);
             if (cudart_handle != nullptr) break;
@@ -280,8 +283,6 @@ struct CusolverEighLib::Impl {
 
         cusolverDnCreate =
             sym<cusolverDnCreate_t>(cusolver_handle, "cusolverDnCreate");
-        cusolverDnDestroy =
-            sym<cusolverDnDestroy_t>(cusolver_handle, "cusolverDnDestroy");
         cusolverDnDsyevd_bufferSize = sym<cusolverDnDsyevd_bufferSize_t>(
             cusolver_handle, "cusolverDnDsyevd_bufferSize");
         cusolverDnDsyevd =
@@ -308,7 +309,7 @@ struct CusolverEighLib::Impl {
 
         symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
                          cudaDeviceSynchronize && cudaGetDeviceCount &&
-                         cusolverDnCreate && cusolverDnDestroy &&
+                         cusolverDnCreate &&
                          cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
         if (!symbols_loaded) {
             if (verbose)

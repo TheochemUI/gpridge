@@ -151,11 +151,27 @@ TEST(CusolverEighTest, MatchesEigenReference)
         EXPECT_LT((L * L.transpose() - sym).norm(),
                   1e-10 * std::max(1.0, sym.norm()));
 
-        // Symmetric rank-k product C = A A^T.
+        // Symmetric rank-k product C = A A^T (square).
         Eigen::MatrixXd C;
-        ASSERT_TRUE(lib.syrkAAt(sym, C)) << "syrk size " << n;
+        ASSERT_TRUE(lib.syrkAAt(sym, C)) << "syrk square size " << n;
         const Eigen::MatrixXd C_ref = sym * sym.transpose();
         EXPECT_LT((C - C_ref).norm(), 1e-10 * std::max(1.0, C_ref.norm()));
+    }
+
+    // Rectangular n x k (n != k) syrkAAt: below dispatch floor returns false;
+    // at or above kMinGpuSyrkDim = 128 runs on GPU and matches A * A^T.
+    {
+        const Eigen::MatrixXd full = makeSymFixture(256);
+        const Eigen::MatrixXd rect_small = full.topLeftCorner(128, 64);
+        Eigen::MatrixXd C_small;
+        EXPECT_FALSE(lib.syrkAAt(rect_small, C_small));
+
+        const Eigen::MatrixXd rect = full.leftCols(128);
+        Eigen::MatrixXd C_rect;
+        ASSERT_TRUE(lib.syrkAAt(rect, C_rect)) << "syrk rect 256x128";
+        const Eigen::MatrixXd C_rect_ref = rect * rect.transpose();
+        EXPECT_LT((C_rect - C_rect_ref).norm(),
+                  1e-10 * std::max(1.0, C_rect_ref.norm()));
     }
     EXPECT_GT(lib.peakScratchBytes(), 0u);
 

@@ -29,6 +29,7 @@
 
 #include <cmath>
 #include <gpulite/gpulite.hpp>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
@@ -99,13 +100,19 @@ private:
 
     CusolverLib()
     {
-        const char* deps[] = {"libnvJitLink.so.13", "libnvJitLink.so.12",
-                              "libnvJitLink.so",    "libcublas.so.13",
-                              "libcublas.so.12",    "libcublas.so",
-                              "libcublasLt.so.13",  "libcublasLt.so.12",
-                              "libcublasLt.so",     nullptr};
-        for (int i = 0; deps[i]; ++i)
-            dlopen(deps[i], RTLD_LAZY | RTLD_GLOBAL);
+        const char* dep_families[][4] = {
+            {"libnvJitLink.so.13", "libnvJitLink.so.12", "libnvJitLink.so",
+             nullptr},
+            {"libcublas.so.13", "libcublas.so.12", "libcublas.so.11",
+             "libcublas.so"},
+            {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so.11",
+             "libcublasLt.so"},
+        };
+        for (const auto& fam : dep_families) {
+            for (const char* name : fam) {
+                if (name && dlopen(name, RTLD_LAZY | RTLD_GLOBAL)) break;
+            }
+        }
         const char* names[] = {"libcusolver.so.13", "libcusolver.so.12",
                                "libcusolver.so.11", "libcusolver.so", nullptr};
         for (int i = 0; names[i]; ++i) {
@@ -254,18 +261,21 @@ struct DevBuf {
 
 struct DevInt {
     int* ptr = nullptr;
-    DevInt()
-    {
-        check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
-                                             sizeof(int)),
-                   "cudaMalloc(int)");
-    }
+    DevInt() = default;
     ~DevInt()
     {
         if (ptr) cuda_runtime().cudaFree(ptr);
     }
     DevInt(const DevInt&) = delete;
     DevInt& operator=(const DevInt&) = delete;
+    void ensure()
+    {
+        if (!ptr) {
+            check_cuda(cuda_runtime().cudaMalloc(
+                           reinterpret_cast<void**>(&ptr), sizeof(int)),
+                       "cudaMalloc(int)");
+        }
+    }
     int get() const
     {
         int val;
@@ -293,9 +303,11 @@ inline void d2h(double* dst, const double* src, size_t n)
                "d2h");
 }
 
-// Device storage is reusable and grow-only so repeated factorizations and
-// triangular solves avoid per-call cudaMalloc/cudaFree thrashing.
+// Device storage is reusable, mutex-guarded, and grow-only so repeated
+// factorizations and triangular solves avoid per-call cudaMalloc/cudaFree
+// thrashing without racing across concurrent callers.
 struct DeviceState {
+    std::mutex mu;
     DevBuf d_L;
     DevBuf d_work;
     DevBuf d_x;
@@ -310,6 +322,19 @@ struct DeviceState {
     {
         static DeviceState s;
         return s;
+    }
+
+    void ensureDevice()
+    {
+        auto& rt = cuda_runtime();
+        if (rt.cudaSetDevice) {
+            (void)rt.cudaSetDevice(0);
+        }
+    }
+
+    void ensureInfo()
+    {
+        d_info.ensure();
     }
 
     void ensureCapacity(int n)
@@ -349,10 +374,7 @@ private:
     DeviceState()
     {
         // Device buffers must be freed before the runtime library is unloaded.
-        auto& rt = cuda_runtime();
-        if (rt.cudaSetDevice) {
-            (void)rt.cudaSetDevice(0);
-        }
+        ensureDevice();
     }
 };
 
@@ -366,7 +388,10 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     state.ensureCapacity(n);
+    state.ensureInfo();
     auto& csol = detail::CusolverLib::instance();
 
     EigenMatrix scaled = C;
@@ -404,6 +429,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& cblas = detail::CublasLib::instance();
 
     state.ensureCapacity(n);
@@ -430,6 +457,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& cblas = detail::CublasLib::instance();
 
     state.ensureCapacity(n);
@@ -456,6 +485,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& cblas = detail::CublasLib::instance();
 
     state.ensureCapacity(m);
@@ -485,6 +516,8 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& cblas = detail::CublasLib::instance();
 
     state.ensureCapacity(m);
@@ -527,9 +560,12 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& csol = detail::CusolverLib::instance();
 
     state.ensureCapacity(n);
+    state.ensureInfo();
     detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
@@ -557,6 +593,8 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
     const int total = static_cast<int>(A.size());
     auto& state = detail::DeviceState::instance();
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ensureDevice();
     auto& cblas = detail::CublasLib::instance();
     state.ensureX(static_cast<size_t>(total));
     state.ensureB(static_cast<size_t>(total));
