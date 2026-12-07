@@ -1621,6 +1621,7 @@ test_array = [  #
         files('gpr/ml/gp/LooObjectiveBackendTest.cpp'),
     ],
     ['test_objective_backend', files('gpr/ml/gp/ObjectiveBackendTest.cpp')],
+    ['test_nonfinite_jitter', files('gpr/ml/gp/NonFiniteJitterTest.cpp')],
     [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),

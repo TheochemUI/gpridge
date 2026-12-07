@@ -1544,6 +1544,50 @@ int GaussianProcessRegression::chooseFarthestPointDeterministic(
     return farthest_point_idx;
 }
 
+GaussianProcessRegression::OptimizationObjectiveFrameGuard::
+    OptimizationObjectiveFrameGuard(GaussianProcessRegression& model)
+    : model_(&model)
+{
+}
+
+GaussianProcessRegression::OptimizationObjectiveFrameGuard::
+    ~OptimizationObjectiveFrameGuard()
+{
+    restore();
+}
+
+void GaussianProcessRegression::OptimizationObjectiveFrameGuard::enter(
+    Eigen::VectorXd& targets, Eigen::Index energy_count, Eigen::VectorXd* theta)
+{
+    restore();
+    frame_ =
+        model_->enterOptimizationObjectiveFrame(targets, energy_count, theta);
+    theta_ = theta;
+    active_ = true;
+}
+
+void GaussianProcessRegression::OptimizationObjectiveFrameGuard::leave(
+    Eigen::VectorXd* theta)
+{
+    if (!active_) return;
+    model_->leaveOptimizationObjectiveFrame(frame_, theta);
+    active_ = false;
+}
+
+const GaussianProcessRegression::OptimizationObjectiveFrame&
+GaussianProcessRegression::OptimizationObjectiveFrameGuard::frame() const
+{
+    return frame_;
+}
+
+void GaussianProcessRegression::OptimizationObjectiveFrameGuard::
+    restore() noexcept
+{
+    if (!active_ || model_ == nullptr) return;
+    model_->leaveOptimizationObjectiveFrame(frame_, theta_);
+    active_ = false;
+}
+
 GaussianProcessRegression::OptimizationObjectiveFrame
 GaussianProcessRegression::enterOptimizationObjectiveFrame(
     Eigen::VectorXd& targets, Eigen::Index energy_count, Eigen::VectorXd* theta)
@@ -1589,7 +1633,11 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         if (lik_gaussian) {
             lik_gaussian->setSigma2(frame.saved_likelihood_sigma2 * inv_c2);
         }
-        jitter_sigma2 = frame.saved_jitter_sigma2 * inv_c2;
+        // Keep the saved finite jitter when scaling overflows. The
+        // non-finite product is not installed, so leave still restores
+        // the value the caller stored.
+        const double scaled_jitter = frame.saved_jitter_sigma2 * inv_c2;
+        if (std::isfinite(scaled_jitter)) jitter_sigma2 = scaled_jitter;
         if (const_cov_fun) {
             const_cov_fun->setConstSigma2(frame.saved_const_sigma2 * inv_c2);
         }
@@ -2177,9 +2225,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     subtractPriorMeanFromTargets(opt_observation.R, opt_observation.E.size(),
                                  opt_energy_and_gradient);
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
-    const OptimizationObjectiveFrame objective_frame =
-        enterOptimizationObjectiveFrame(
-            opt_energy_and_gradient, opt_observation.E.size(), &parameters_cf);
+    OptimizationObjectiveFrameGuard objective_guard(*this);
+    objective_guard.enter(opt_energy_and_gradient, opt_observation.E.size(),
+                          &parameters_cf);
+    const OptimizationObjectiveFrame& objective_frame = objective_guard.frame();
     const Eigen::Index covariance_parameter_count = parameters_cf.size();
     // Learned likelihood noise: append log(sigma2) AFTER the frame entry
     // so the entry carries frame units (the frame already rescaled the
@@ -2425,7 +2474,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // No objective can be evaluated: the all-rows fit is the only
         // remaining estimator.
         last_failed_fit_evaluable_ = false;
-        leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
+        objective_guard.leave(&parameters_cf);
         return old_parameters_cf;
     }
 
@@ -3502,7 +3551,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     captureFittedHyperparameterDensity(
         opt_observation.R, opt_energy_and_gradient, parameters_cf,
         map_objective_config, objective_frame.target_scale, true);
-    leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
+    objective_guard.leave(&parameters_cf);
     return parameters_cf;
 }
 
@@ -3889,13 +3938,12 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 
     const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
     Eigen::VectorXd theta_reference = raw_theta;
-    OptimizationObjectiveFrame objective_frame =
-        enterOptimizationObjectiveFrame(opt_y, fit_observation.E.size(),
-                                        &theta_reference);
+    OptimizationObjectiveFrameGuard objective_guard(*this);
+    objective_guard.enter(opt_y, fit_observation.E.size(), &theta_reference);
     const double skip_threshold =
         objectiveStationaritySkipThreshold(theta_reference);
     if (!(skip_threshold > 0.0) || !std::isfinite(skip_threshold)) {
-        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        objective_guard.leave(&theta_reference);
         setParameters(raw_theta);
         return false;
     }
@@ -4025,7 +4073,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
         last_stationarity_shift_ = shift_norm;
         last_stationarity_threshold_ = skip_threshold;
-        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        objective_guard.leave(&theta_reference);
         setParameters(raw_theta);
         if (report_level >= 1) {
             log_man << "Objective refit: no cached curvature model for the "
@@ -4071,8 +4119,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             if (trial_ok && std::isfinite(energy_trial) &&
                 grad_trial.allFinite() && energy_trial < energy_reference) {
                 Eigen::VectorXd theta_accepted = theta_trial;
-                leaveOptimizationObjectiveFrame(objective_frame,
-                                                &theta_accepted);
+                objective_guard.leave(&theta_accepted);
                 bool applied = theta_accepted.allFinite();
                 if (applied) {
                     try {
@@ -4084,8 +4131,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
                 if (!applied) {
                     // Re-enter the frame so the refit branch below can
                     // leave it and restore the raw parameters.
-                    objective_frame = enterOptimizationObjectiveFrame(
-                        opt_y, fit_observation.E.size(), &theta_reference);
+                    objective_guard.enter(opt_y, fit_observation.E.size(),
+                                          &theta_reference);
                 }
                 newton_accepted = applied;
                 if (report_level >= 1) {
@@ -4097,7 +4144,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
             }
         }
         if (!newton_accepted) {
-            leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+            objective_guard.leave(&theta_reference);
             setParameters(raw_theta);
             if (report_level >= 1) {
                 log_man << "Objective refit: ||H^-1 g_new||=" << shift_norm
@@ -4110,7 +4157,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
         last_refit_kind_ = 1;
         return false;
     }
-    leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+    objective_guard.leave(&theta_reference);
     setParameters(raw_theta);
     if (report_level >= 1) {
         log_man << "Objective fixed-theta refresh: ||H^-1 g_new||="

@@ -1168,6 +1168,7 @@ EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    requireFiniteJitter(parameters.jitter_sigma2.value);
     clearConditionedHessians();
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     atomic_environment_cutoff_ = std::isfinite(parameters.actdist_fro.value) &&

@@ -3309,7 +3309,11 @@ public:
     }
 
     /**
-     * @brief Set sigma2 jitter value.
+     * @brief Set the numerical diagonal jitter variance.
+     *
+     * The value must be finite. Zero adds nothing to the factor. A non-finite
+     * value is rejected so it cannot be omitted by the positive-jitter test
+     * and replaced by that zero-jitter posterior.
      */
     inline void setJitterSigma2(double value);
 
@@ -5171,6 +5175,17 @@ private:
     /// `setParameters`, so a gradient may reuse that factor only at this theta.
     Eigen::VectorXd last_objective_theta_;
 
+    // A non-finite jitter is not a zero regulariser. The Cholesky diagonal
+    // adds jitter only when it compares greater than zero, and that
+    // comparison is false for NaN, so the factor would be the jitter-free
+    // posterior.
+    void requireFiniteJitter(double value) const
+    {
+        if (!std::isfinite(value)) {
+            throw std::invalid_argument("jitter_sigma2 must be finite");
+        }
+    }
+
     // Physical output-noise variance. LikGaussian stores the corresponding
     // variance in standardized GP training-target units.
     double sigma2;
@@ -5535,6 +5550,32 @@ protected:
     void leaveOptimizationObjectiveFrame(
         const OptimizationObjectiveFrame& frame,
         Eigen::VectorXd* theta) noexcept;
+    /// Restores the frame on every exit, including an exception from the
+    /// objective. Explicit leave() disarms it so the saved state is restored
+    /// once, with the theta pointer the caller passes.
+    class OptimizationObjectiveFrameGuard {
+    public:
+        explicit OptimizationObjectiveFrameGuard(
+            GaussianProcessRegression& model);
+        OptimizationObjectiveFrameGuard(
+            const OptimizationObjectiveFrameGuard&) = delete;
+        OptimizationObjectiveFrameGuard& operator=(
+            const OptimizationObjectiveFrameGuard&) = delete;
+        ~OptimizationObjectiveFrameGuard();
+
+        void enter(Eigen::VectorXd& targets, Eigen::Index energy_count,
+                   Eigen::VectorXd* theta);
+        void leave(Eigen::VectorXd* theta);
+        [[nodiscard]] const OptimizationObjectiveFrame& frame() const;
+
+    private:
+        void restore() noexcept;
+
+        GaussianProcessRegression* model_ = nullptr;
+        OptimizationObjectiveFrame frame_{};
+        Eigen::VectorXd* theta_ = nullptr;
+        bool active_ = false;
+    };
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     /**

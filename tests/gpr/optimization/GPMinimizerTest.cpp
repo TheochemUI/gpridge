@@ -12,6 +12,7 @@
 #include <limits>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2203,7 +2204,7 @@ TEST(GPMinimizerTest,
     EXPECT_TRUE(aggressive_res.converged);
 }
 
-TEST(GPMinimizerTest, NonFiniteSurrogatePosteriorStopsExplicitlyWithoutStep)
+TEST(GPMinimizerTest, NonFiniteJitterIsRejectedBeforeAStep)
 {
     Eigen::VectorXd x_init(6);
     x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
@@ -2214,13 +2215,15 @@ TEST(GPMinimizerTest, NonFiniteSurrogatePosteriorStopsExplicitlyWithoutStep)
     config.jitter_sigma2 = std::numeric_limits<double>::quiet_NaN();
     config.max_oracle_calls = 10;
 
-    const auto result =
+    // NaN used to miss the positive-jitter test, so a Cholesky surrogate
+    // minimised the jitter-free posterior. Model initialisation rejects it
+    // before an oracle call or a step.
+    try {
         gpr::optim::gp_minimize(ljPair, x_init, pairConfiguration(), config);
-
-    expectOracleResult(result, ljPair, config.conv_tol);
-    EXPECT_FALSE(result.converged);
-    EXPECT_EQ(result.oracle_calls, 1);
-    EXPECT_EQ(result.total_iterations, 0);
+        FAIL() << "non-finite jitter was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "jitter_sigma2 must be finite");
+    }
 }
 
 TEST(GPMinimizerTest, TrustRegionCrossingTruncatesToBoundaryAndClipsPerAtom)

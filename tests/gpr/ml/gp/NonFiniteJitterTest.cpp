@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+// A NaN jitter used to fail the `jitter > 0` test and disappear from the
+// Cholesky diagonal. The posterior then matched an independent solve that
+// never added jitter. Non-finite jitter is now rejected at the setters.
+// The optimization frame used to leave a scaled jitter and likelihood in
+// place when the objective threw; it restores both on that path too.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "gpr/capi/gpridge_c.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+
+namespace {
+
+class Probe : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::energy_and_gradient;
+    using gpr::GaussianProcessRegression::evaluateTrainingCovarianceMatrix;
+    using gpr::GaussianProcessRegression::R_indices;
+    using gpr::GaussianProcessRegression::R_matrix;
+};
+
+class ObjectiveEscapes final : public Probe {
+protected:
+    double evaluateEnergy(const gpr::EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        throw std::runtime_error("objective escaped");
+    }
+};
+
+gpr::AtomsConfiguration h2Config()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type.setZero();
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs.setConstant(1);
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+Eigen::RowVectorXd h2At(double distance)
+{
+    Eigen::RowVectorXd row(6);
+    row << 0.0, 0.0, 0.0, distance, 0.0, 0.0;
+    return row;
+}
+
+gpr::Observation harmonic()
+{
+    gpr::Observation obs;
+    const std::vector<double> distances{0.6, 0.9, 1.3};
+    const auto n = static_cast<Eigen::Index>(distances.size());
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    constexpr double spring = 4.0;
+    constexpr double equilibrium = 0.74;
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const double distance = distances[static_cast<std::size_t>(row)];
+        obs.R.row(row) = h2At(distance);
+        const double delta = distance - equilibrium;
+        obs.E(row, 0) = 0.5 * spring * delta * delta;
+        const double force = spring * delta;
+        obs.G.row(row).setZero();
+        obs.G(row, 0) = -force;
+        obs.G(row, 3) = force;
+    }
+    return obs;
+}
+
+gpr::InputParameters finiteParameters()
+{
+    gpr::InputParameters params;
+    params.magnSigma2.value = 1.0;
+    params.sigma2.value = 1.0e-2;
+    params.gp_sigma2.value = 1.0e-2;
+    params.constSigma2.value = 0.0;
+    params.jitter_sigma2.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    return params;
+}
+
+void prepare(Probe& model, double jitter)
+{
+    model.initialize(finiteParameters(), h2Config());
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    model.setUseZBLPriorMean(false);
+    model.setJitterSigma2(jitter);
+    model.updateModelWithFullData(harmonic());
+}
+
+double libraryEnergy(Probe& model)
+{
+    gpr::Observation query;
+    query.R = h2At(0.9);
+    model.calculatePotential(query);
+    return query.E(0, 0);
+}
+
+// Training-point posterior mean from the signal kernel. `diagonal_shift` is
+// the likelihood plus the jitter the factor is supposed to invert. The
+// shift is applied here, not by reading the model's jitter.
+double independentTrainingEnergy(Probe& model, double diagonal_shift)
+{
+    Eigen::MatrixXd signal;
+    model.evaluateTrainingCovarianceMatrix(model.R_matrix, model.R_indices,
+                                           signal,
+                                           /*serial_per_rank=*/true,
+                                           /*include_constant=*/true,
+                                           /*include_noise=*/false);
+    Eigen::MatrixXd system = signal;
+    system.diagonal().array() += diagonal_shift;
+    const Eigen::VectorXd mean =
+        signal * system.ldlt().solve(model.energy_and_gradient);
+    Eigen::Index geometry = 0;
+    for (Eigen::Index row = 0; row < model.R_indices.size(); ++row) {
+        if (model.R_indices(row) != 0.0) continue;
+        if (geometry == 1) return mean(row);
+        ++geometry;
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+void expectRejected(const std::function<void()>& call)
+{
+    try {
+        call();
+        FAIL() << "non-finite jitter was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "jitter_sigma2 must be finite");
+    }
+}
+
+std::uint64_t bits(double value)
+{
+    std::uint64_t out = 0;
+    static_assert(sizeof(out) == sizeof(value));
+    std::memcpy(&out, &value, sizeof(out));
+    return out;
+}
+
+void expectSameBits(double actual, double expected, const char* what)
+{
+    EXPECT_EQ(bits(actual), bits(expected))
+        << what << " actual 0x" << std::hex << bits(actual) << " expected 0x"
+        << bits(expected) << std::dec;
+}
+
+struct CapiHandles {
+    gpr_atoms_t atoms = nullptr;
+    gpr_model_t model = nullptr;
+
+    CapiHandles()
+    {
+        atoms = gpr_atoms_create_simple(2);
+        model = gpr_model_create(GPR_MODEL_GP);
+    }
+    ~CapiHandles()
+    {
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+};
+
+}  // namespace
+
+TEST(NonFiniteJitter, CholeskyPosteriorUsesTheSuppliedFiniteJitter)
+{
+    constexpr double likelihood = 1.0e-2;
+    Probe zero;
+    prepare(zero, 0.0);
+    const double energy0 = libraryEnergy(zero);
+    const double reference0 = independentTrainingEnergy(zero, likelihood);
+    EXPECT_TRUE(std::isfinite(energy0));
+    EXPECT_NEAR(energy0, reference0, 1e-9);
+
+    Probe shifted;
+    prepare(shifted, 1.0e-2);
+    const double energy_shifted = libraryEnergy(shifted);
+    const double reference_shifted =
+        independentTrainingEnergy(shifted, likelihood + 1.0e-2);
+    EXPECT_TRUE(std::isfinite(energy_shifted));
+    EXPECT_NEAR(energy_shifted, reference_shifted, 1e-9);
+    EXPECT_GT(std::abs(energy_shifted - energy0), 1e-3);
+}
+
+TEST(NonFiniteJitter, SettersRejectNaNAndInfinity)
+{
+    Probe model;
+    prepare(model, 0.0);
+    const double before = libraryEnergy(model);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    expectRejected([&] { model.setJitterSigma2(nan); });
+    expectRejected([&] { model.setJitterSigma2(inf); });
+    EXPECT_DOUBLE_EQ(model.getJitterSigma2(), 0.0);
+    EXPECT_NEAR(libraryEnergy(model), before, 1e-15);
+
+    expectRejected([&] {
+        Probe fresh;
+        gpr::InputParameters params = finiteParameters();
+        params.jitter_sigma2.value = nan;
+        fresh.initialize(params, h2Config());
+    });
+    expectRejected([&] {
+        Probe fresh;
+        gpr::InputParameters params = finiteParameters();
+        params.jitter_sigma2.value = inf;
+        fresh.initialize(params, h2Config());
+    });
+
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = nan;
+    expectRejected([&] { model.setParameters(setup); });
+    EXPECT_DOUBLE_EQ(model.getJitterSigma2(), 0.0);
+}
+
+TEST(NonFiniteJitter, CApiInitRejectsNonFiniteJitter)
+{
+    const double bad[] = {std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity()};
+    const int backends[] = {GPR_HSSVD_BACKEND_CHOLESKY,
+                            GPR_HSSVD_BACKEND_DEFAULT};
+    for (const double jitter: bad) {
+        for (const int backend: backends) {
+            CapiHandles handles;
+            ASSERT_NE(handles.atoms, nullptr);
+            ASSERT_NE(handles.model, nullptr);
+            gpr_model_config_t config = gpr_model_config_defaults();
+            config.jitter_sigma2 = jitter;
+            config.use_hssvd_backend = backend;
+            EXPECT_EQ(gpr_model_init(handles.model, &config, handles.atoms),
+                      GPR_ERR_INVALID_ARG);
+
+            config.jitter_sigma2 = 0.0;
+            ASSERT_EQ(gpr_model_init(handles.model, &config, handles.atoms),
+                      GPR_SUCCESS);
+            double stored = -1.0;
+            ASSERT_EQ(gpr_model_get_jitter(handles.model, &stored),
+                      GPR_SUCCESS);
+            EXPECT_DOUBLE_EQ(stored, 0.0);
+        }
+    }
+}
+
+// DBL_MAX with output normalization off overflows the frame's
+// saved * 1/rms^2 write. The objective must return with the caller's
+// jitter and likelihood bits, and an exception from the objective must
+// do the same.
+TEST(NonFiniteJitter, OptimizationFrameRestoresJitterAndLikelihood)
+{
+    const gpr::Observation obs = harmonic();
+    const gpr::AtomsConfiguration cfg = h2Config();
+    const double max_jitter = std::numeric_limits<double>::max();
+
+    Probe model;
+    prepare(model, max_jitter);
+    model.setHyperparameters(obs, cfg);
+    const double jitter_before = model.getJitterSigma2();
+    const double likelihood_before = model.getLikGaussian().getSigma2();
+    expectSameBits(jitter_before, max_jitter, "pre-optimize jitter");
+    expectSameBits(likelihood_before, 1.0e-2, "pre-optimize likelihood");
+    try {
+        model.optimize(obs);
+    } catch (const std::exception& error) {
+        ADD_FAILURE() << "DBL_MAX optimize threw: " << error.what();
+    }
+    expectSameBits(model.getJitterSigma2(), jitter_before,
+                   "jitter after DBL_MAX optimize");
+    expectSameBits(model.getLikGaussian().getSigma2(), likelihood_before,
+                   "likelihood after DBL_MAX optimize");
+
+    ObjectiveEscapes throwing;
+    prepare(throwing, 1.0e-2);
+    throwing.setScgMaxIterationsForTesting(1);
+    throwing.setHyperparameters(obs, cfg);
+    const double throw_jitter = throwing.getJitterSigma2();
+    const double throw_likelihood = throwing.getLikGaussian().getSigma2();
+    bool escaped = false;
+    try {
+        throwing.optimize(obs);
+    } catch (const std::runtime_error& error) {
+        escaped = std::string(error.what()) == "objective escaped";
+        EXPECT_TRUE(escaped) << error.what();
+    }
+    EXPECT_TRUE(escaped) << "objective exception did not escape optimize";
+    expectSameBits(throwing.getJitterSigma2(), throw_jitter,
+                   "jitter after an objective exception");
+    expectSameBits(throwing.getLikGaussian().getSigma2(), throw_likelihood,
+                   "likelihood after an objective exception");
+}

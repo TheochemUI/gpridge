@@ -2980,12 +2980,14 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 inline void GaussianProcessRegression::setJitterSigma2(double value)
 {
+    requireFiniteJitter(value);
     jitter_sigma2 = value;
     ++laplace_model_revision_;
 }
 
 inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
 {
+    requireFiniteJitter(parameters.jitter_sigma2);
     sigma2 = parameters.sigma2;
     theta_includes_likelihood_noise_ = false;
     jitter_sigma2 = parameters.jitter_sigma2;
