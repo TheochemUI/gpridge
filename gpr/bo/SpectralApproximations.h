@@ -277,7 +277,6 @@ public:
             throw std::invalid_argument("invalid training shapes for SpectralFeatureGP");
         }
         const Eigen::MatrixXd Phi = designMatrix(X);
-        const Eigen::Index D = Phi.cols();
         Eigen::MatrixXd A = Phi.transpose() * Phi;
         A.diagonal().array() += noise_variance_;
         chol_.compute(A);
@@ -924,7 +923,9 @@ public:
             }
         } else {
             const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
+#endif
             for (Eigen::Index k = 0; k < n2; ++k) {
                 const double l2 = lambda_[2][k];
                 for (Eigen::Index j = 0; j < n1; ++j) {
@@ -941,7 +942,9 @@ public:
         eig_E_alpha_.resize(total_dofs_);
         inv_eig_E_alpha_.resize(total_dofs_);
         sqrt_inv_eig_E_alpha_.resize(total_dofs_);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
+#endif
         for (Eigen::Index i = 0; i < total_dofs_; ++i) {
             const double ea = std::pow(eig_E_[i], alpha_);
             eig_E_alpha_[i] = tau2 * ea;
@@ -963,7 +966,9 @@ public:
     {
         requireSize(b);
         Eigen::VectorXd w = applyKronecker(b, /*transpose=*/true, /*use_MU=*/false);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
+#endif
         for (Eigen::Index i = 0; i < total_dofs_; ++i) {
             w[i] *= inv_eig_E_alpha_[i];
         }
@@ -978,7 +983,9 @@ public:
     {
         requireSize(x);
         Eigen::VectorXd w = applyKronecker(x, /*transpose=*/true, /*use_MU=*/true);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
+#endif
         for (Eigen::Index i = 0; i < total_dofs_; ++i) {
             w[i] *= eig_E_alpha_[i];
         }
@@ -1016,7 +1023,9 @@ public:
     {
         requireSize(standard_normal);
         Eigen::VectorXd w(total_dofs_);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
+#endif
         for (Eigen::Index i = 0; i < total_dofs_; ++i) {
             w[i] = standard_normal[i] * sqrt_inv_eig_E_alpha_[i];
         }
@@ -1088,7 +1097,9 @@ public:
                 i1[static_cast<std::size_t>(a)] = idx / n0;
             }
             Eigen::MatrixXd A(total_dofs_, m);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (n1 >= 4 && total_dofs_ >= 4096)
+#endif
             for (Eigen::Index q = 0; q < n1; ++q) {
                 for (Eigen::Index a = 0; a < m; ++a) {
                     const double u1 = U_[1](i1[static_cast<std::size_t>(a)], q);
@@ -1114,7 +1125,9 @@ public:
                 i2[static_cast<std::size_t>(a)] = idx / n01;
             }
             Eigen::MatrixXd U01(n01, m);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (m >= 4 && n01 >= 256)
+#endif
             for (Eigen::Index a = 0; a < m; ++a) {
                 const Eigen::VectorXd u0 =
                     U_[0].row(i0[static_cast<std::size_t>(a)]).transpose();
@@ -1126,7 +1139,9 @@ public:
             }
             std::vector<Eigen::MatrixXd> partials(
                 static_cast<std::size_t>(n2), Eigen::MatrixXd::Zero(m, m));
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (n2 >= 4)
+#endif
             for (Eigen::Index r = 0; r < n2; ++r) {
                 Eigen::MatrixXd A_r(n01, m);
                 const Eigen::Index base = r * n01;
@@ -1250,10 +1265,14 @@ private:
         const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
         const Eigen::Index n01 = n0 * n1;
         Eigen::MatrixXd T1(n01, n2);
+#ifdef _OPENMP
 #pragma omp parallel if (n2 >= 4 && total_dofs_ >= 4096)
+#endif
         {
             Eigen::MatrixXd tmp(n0, n1);
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
             for (Eigen::Index k = 0; k < n2; ++k) {
                 Eigen::Map<const Eigen::MatrixXd> sl(v.data() + k * n01, n0, n1);
                 Eigen::Map<Eigen::MatrixXd> out_sl(T1.data() + k * n01, n0, n1);
@@ -1270,7 +1289,9 @@ private:
         Eigen::MatrixXd T2(n01, n2);
         const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 32);
         const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (nchunks >= 2 && total_dofs_ >= 4096)
+#endif
         for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
             const Eigen::Index r0 = ch * chunk;
             const Eigen::Index rc = std::min(chunk, n01 - r0);

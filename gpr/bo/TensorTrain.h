@@ -92,7 +92,9 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
             const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
             const Eigen::Index nblk = (n + blk - 1) / blk;
             std::vector<Eigen::MatrixXd> partials(static_cast<std::size_t>(nblk));
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
+#endif
             for (Eigen::Index b = 0; b < nblk; ++b) {
                 const Eigen::Index c0 = b * blk;
                 const Eigen::Index cc = std::min(blk, n - c0);
@@ -121,7 +123,9 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
                 const Eigen::MatrixXd Ut = U_out.transpose();
                 const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
                 const Eigen::Index nblk = (n + blk - 1) / blk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
+#endif
                 for (Eigen::Index b = 0; b < nblk; ++b) {
                     const Eigen::Index c0 = b * blk;
                     const Eigen::Index cc = std::min(blk, n - c0);

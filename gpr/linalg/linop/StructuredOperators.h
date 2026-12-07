@@ -120,7 +120,9 @@ public:
                     double* __restrict i0 = im + base;
                     double* __restrict r1 = r0 + half;
                     double* __restrict i1 = i0 + half;
+#ifdef _OPENMP
 #pragma omp simd
+#endif
                     for (std::size_t k = 0; k < half; ++k) {
                         const double ur = r0[k];
                         const double ui = i0[k];
@@ -140,7 +142,9 @@ public:
         }
         if (inverse) {
             const double inv_n = 1.0 / static_cast<double>(n_);
+#ifdef _OPENMP
 #pragma omp simd
+#endif
             for (std::size_t i = 0; i < n_; ++i) {
                 re[i] *= inv_n;
                 im[i] *= inv_n;
@@ -205,7 +209,9 @@ public:
 
         // Small-n fast path: direct memory-local dot product beats FFT overhead.
         if (n <= 48) {
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rhs >= 4)
+#endif
             for (Eigen::Index c = 0; c < rhs; ++c) {
                 for (Eigen::Index i = 0; i < n; ++i) {
                     double s = 0.0;
@@ -222,11 +228,15 @@ public:
         // with one reusable buffer per OpenMP thread (zero inner allocations).
         const Eigen::Index pairs = (rhs + 1) / 2;
         const double* __restrict spec = spectrum_.data();
+#ifdef _OPENMP
 #pragma omp parallel if (pairs >= 2)
+#endif
         {
             std::vector<double> re(fft_size_);
             std::vector<double> im(fft_size_);
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
             for (Eigen::Index p = 0; p < pairs; ++p) {
                 const Eigen::Index c0 = 2 * p;
                 const Eigen::Index c1 = c0 + 1;
@@ -241,7 +251,9 @@ public:
                 std::fill(im.begin() + n, im.end(), 0.0);
 
                 plan_.execute(re.data(), im.data(), /*inverse=*/false);
+#ifdef _OPENMP
 #pragma omp simd
+#endif
                 for (std::size_t i = 0; i < fft_size_; ++i) {
                     re[i] *= spec[i];
                     im[i] *= spec[i];
@@ -398,10 +410,14 @@ public:
         const Eigen::Index pairs = (rhs + 1) / 2;
         const std::size_t nu = static_cast<std::size_t>(n_);
         const double* __restrict inv_ev = inv_eigs_.data();
+#ifdef _OPENMP
 #pragma omp parallel if (pairs >= 2)
+#endif
         {
             std::vector<double> re(nu), im(nu);
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
             for (Eigen::Index p = 0; p < pairs; ++p) {
                 const Eigen::Index c0 = 2 * p;
                 const Eigen::Index c1 = c0 + 1;
@@ -413,7 +429,9 @@ public:
                     im[static_cast<std::size_t>(i)] = has_c1 ? x1[i] : 0.0;
                 }
                 plan_->execute(re.data(), im.data(), /*inverse=*/false);
+#ifdef _OPENMP
 #pragma omp simd
+#endif
                 for (std::size_t i = 0; i < nu; ++i) {
                     re[i] *= inv_ev[i];
                     im[i] *= inv_ev[i];
@@ -498,7 +516,9 @@ public:
 
         if (factors_.size() == 2) {
             const Eigen::Index n0 = dims_[0], n1 = dims_[1];
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rhs >= 2)
+#endif
             for (Eigen::Index c = 0; c < rhs; ++c) {
                 Eigen::MatrixXd V =
                     Eigen::Map<const Eigen::MatrixXd>(X.col(c).data(), n0, n1);
@@ -518,7 +538,9 @@ public:
         const Eigen::Index n01 = n0 * n1;
         for (Eigen::Index c = 0; c < rhs; ++c) {
             Eigen::MatrixXd T1(n01, n2);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (n2 >= 4)
+#endif
             for (Eigen::Index k = 0; k < n2; ++k) {
                 Eigen::MatrixXd sl = Eigen::Map<const Eigen::MatrixXd>(
                     X.col(c).data() + k * n01, n0, n1);
@@ -534,7 +556,9 @@ public:
             // Mode 2: row chunks across n01.
             const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 24);
             const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (nchunks >= 2 && n01 >= 256)
+#endif
             for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
                 const Eigen::Index r0 = ch * chunk;
                 const Eigen::Index rc = std::min(chunk, n01 - r0);
@@ -665,7 +689,9 @@ public:
         } else {
             const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
             double ld = 0.0;
+#ifdef _OPENMP
 #pragma omp parallel for reduction(+ : ld) schedule(static) if (order_ >= 4096)
+#endif
             for (Eigen::Index k = 0; k < n2; ++k) {
                 const double l2 = lam_[2][k];
                 for (Eigen::Index j = 0; j < n1; ++j) {
@@ -702,7 +728,9 @@ public:
         }
         if (dim_ == 2) {
             const Eigen::Index n0 = dims_[0], n1 = dims_[1];
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rhs >= 2)
+#endif
             for (Eigen::Index c = 0; c < rhs; ++c) {
                 Eigen::Map<const Eigen::MatrixXd> V(X.col(c).data(), n0, n1);
                 Eigen::MatrixXd W = Q_[0].transpose() * V * Q_[1];
@@ -717,10 +745,14 @@ public:
         const Eigen::Index n01 = n0 * n1;
         for (Eigen::Index c = 0; c < rhs; ++c) {
             Eigen::MatrixXd T1(n01, n2);
+#ifdef _OPENMP
 #pragma omp parallel if (n2 >= 4)
+#endif
             {
                 Eigen::MatrixXd tmp(n0, n1);
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
                 for (Eigen::Index k = 0; k < n2; ++k) {
                     Eigen::Map<const Eigen::MatrixXd> sl(
                         X.col(c).data() + k * n01, n0, n1);
@@ -732,7 +764,9 @@ public:
             Eigen::MatrixXd T2(n01, n2);
             const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 32);
             const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (nchunks >= 2 && order_ >= 4096)
+#endif
             for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
                 const Eigen::Index r0 = ch * chunk;
                 const Eigen::Index rc = std::min(chunk, n01 - r0);
@@ -741,17 +775,23 @@ public:
             }
             Eigen::Map<Eigen::VectorXd>(T2.data(), order_).array() *=
                 inv_eig_.array();
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (nchunks >= 2 && order_ >= 4096)
+#endif
             for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
                 const Eigen::Index r0 = ch * chunk;
                 const Eigen::Index rc = std::min(chunk, n01 - r0);
                 T1.middleRows(r0, rc).noalias() =
                     T2.middleRows(r0, rc) * Q_[2].transpose();
             }
+#ifdef _OPENMP
 #pragma omp parallel if (n2 >= 4)
+#endif
             {
                 Eigen::MatrixXd tmp(n0, n1);
+#ifdef _OPENMP
 #pragma omp for schedule(static)
+#endif
                 for (Eigen::Index k = 0; k < n2; ++k) {
                     Eigen::Map<const Eigen::MatrixXd> sl(T1.col(k).data(), n0, n1);
                     Eigen::Map<Eigen::MatrixXd> dst(
@@ -820,7 +860,9 @@ public:
         const int* inner = mat_.innerIndexPtr();
         const double* vals = mat_.valuePtr();
 
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (n >= 256)
+#endif
         for (Eigen::Index i = 0; i < n; ++i) {
             const int start = outer[i];
             const int end = outer[i + 1];
@@ -928,7 +970,9 @@ public:
         }
         const Eigen::Index rhs = X.cols();
         Eigen::MatrixXd Y(U_col_.rows(), rhs);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rhs >= 2)
+#endif
         for (Eigen::Index c = 0; c < rhs; ++c) {
             Eigen::VectorXd w =
                 U_col_.triangularView<Eigen::Upper>().solve(X.col(c));
@@ -985,7 +1029,9 @@ private:
         const int* outer = A.outerIndexPtr();
         const int* inner = A.innerIndexPtr();
         const double* vals = A.valuePtr();
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rows >= 256)
+#endif
         for (Eigen::Index i = 0; i < rows; ++i) {
             const int start = outer[i];
             const int end = outer[i + 1];
@@ -1110,7 +1156,9 @@ private:
         const int* outer = A.outerIndexPtr();
         const int* inner = A.innerIndexPtr();
         const double* vals = A.valuePtr();
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (rows >= 256)
+#endif
         for (Eigen::Index i = 0; i < rows; ++i) {
             const int start = outer[i];
             const int end = outer[i + 1];
@@ -1289,7 +1337,9 @@ public:
         // across spatial slabs/columns so all CPU cores stay busy!
         const bool par_rhs = rhs >= 8;
 
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (par_rhs)
+#endif
         for (Eigen::Index col = 0; col < rhs; ++col) {
             std::vector<Eigen::VectorXd> cur(1);
             cur[0] = X.col(col);
@@ -1317,7 +1367,9 @@ public:
                                 std::max<Eigen::Index>(16, stride_right / 32);
                             const Eigen::Index nchunks =
                                 (stride_right + chunk - 1) / chunk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
+#endif
                             for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
                                 const Eigen::Index c0 = ch * chunk;
                                 const Eigen::Index cc =
@@ -1345,7 +1397,9 @@ public:
                                 src.data(), stride_left, nk);
                             Eigen::Map<Eigen::MatrixXd> D(
                                 dst.data(), stride_left, nk);
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
+#endif
                             for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
                                 const Eigen::Index r0 = ch * chunk;
                                 const Eigen::Index rc =
@@ -1362,7 +1416,9 @@ public:
                         }
                     } else {
                         const Eigen::Index slab = stride_left * nk;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (!par_rhs && stride_right >= 4)
+#endif
                         for (Eigen::Index s = 0; s < stride_right; ++s) {
                             Eigen::Map<const Eigen::MatrixXd> S(
                                 src.data() + s * slab, stride_left, nk);
