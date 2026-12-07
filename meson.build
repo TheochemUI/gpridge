@@ -619,11 +619,38 @@ endif
 openblas_static_dep = disabler()
 if openblas_archive != ''
     openblas_uma_link_depends = files('scripts/hide-openblas-cblas.map')
+    _openblas_static_link = [
+        openblas_archive,
+        '-Wl,--version-script=' + meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map',
+    ]
+    _openblas_static_deps = []
+    # OpenMP-built static OpenBLAS (e.g. EESSI foss/2026.1) references
+    # GOMP_*/omp_* even when GPRidge itself builds with use_openmp=false
+    # (distributed ScaLAPACK). Link the OpenMP runtime (link-only, no
+    # -fopenmp compile flag) after the archive when those symbols appear.
+    _ob_omp_check = run_command(
+        find_program('python3'),
+        '-c',
+        'import subprocess, sys; out = subprocess.run(["nm", "-u", sys.argv[1]], capture_output=True, text=True, check=False).stdout; sys.exit(0 if any(tok in out for tok in ("GOMP_parallel", "omp_get_max_threads", "__kmpc_fork_call")) else 1)',
+        openblas_archive,
+        check: false,
+    )
+    if _ob_omp_check.returncode() == 0
+        _omp_rt = cpp_compiler.find_library('gomp', required: false)
+        if _omp_rt.found()
+            _openblas_static_link += ['-lgomp']
+            _openblas_static_deps += [_omp_rt]
+        else
+            _omp_rt = cpp_compiler.find_library('omp', required: false)
+            if _omp_rt.found()
+                _openblas_static_link += ['-lomp']
+                _openblas_static_deps += [_omp_rt]
+            endif
+        endif
+    endif
     openblas_static_dep = declare_dependency(
-        link_args: [
-            openblas_archive,
-            '-Wl,--version-script=' + meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map',
-        ],
+        link_args: _openblas_static_link,
+        dependencies: _openblas_static_deps,
     )
 endif
 
