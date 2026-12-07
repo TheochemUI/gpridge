@@ -58,9 +58,9 @@ namespace detail {
 /// Uses Gram eigendecomposition (A*A^T or A^T*A) when one dimension is much
 /// smaller than the other, avoiding O(min(m,n)^2 * max(m,n)) dense BDCSVD on
 /// wide snapshot matrices (e.g. 24 x 114,444).
-inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
-                                 Eigen::Index max_rank, RowMatrixXd& U_out,
-                                 RowMatrixXd& SVt_out)
+inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
+                                 double delta, Eigen::Index max_rank,
+                                 RowMatrixXd& U_out, RowMatrixXd& SVt_out)
 {
     const Eigen::Index m = A.rows();
     const Eigen::Index n = A.cols();
@@ -88,8 +88,9 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
     // OpenMP-tiled across the long dimension for multi-core TT-SVD speed.
     if (m * 2 <= n && m <= 1024) {
         Eigen::MatrixXd G = Eigen::MatrixXd::Zero(m, m);
-        if (n >= 4096) {
-            const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
+        const bool par_wide = (m * n >= 65536 && n >= 512);
+        if (par_wide) {
+            const Eigen::Index blk = std::max<Eigen::Index>(128, n / 24);
             const Eigen::Index nblk = (n + blk - 1) / blk;
             std::vector<Eigen::MatrixXd> partials(static_cast<std::size_t>(nblk));
 #ifdef _OPENMP
@@ -119,9 +120,9 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
                 U_out.col(i) = es.eigenvectors().col(m - 1 - i);
             }
             SVt_out.resize(r, n);
-            if (n >= 4096) {
+            if (par_wide) {
                 const Eigen::MatrixXd Ut = U_out.transpose();
-                const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
+                const Eigen::Index blk = std::max<Eigen::Index>(128, n / 24);
                 const Eigen::Index nblk = (n + blk - 1) / blk;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -285,16 +286,21 @@ public:
             return TensorTrain(dims, std::move(ranks), std::move(cores));
         }
 
-        // Current unfolded remainder C has shape (r_k * n_k) x rem_cols.
-        RowMatrixXd C =
-            Eigen::Map<const RowMatrixXd>(data, dims[0], total / dims[0]);
+        // Zero-copy Mode-0 unfolding directly from `data` (avoids 17+ MiB memcpy!),
+        // then reshape remainder C in-place for modes k = 1..d-2.
+        RowMatrixXd C;
         Eigen::Index rem = total;
         for (std::size_t k = 0; k + 1 < d; ++k) {
             rem /= dims[k];
-            RowMatrixXd unfolded = Eigen::Map<const RowMatrixXd>(
-                C.data(), ranks[k] * dims[k], rem);
             RowMatrixXd U, SVt;
-            detail::truncatedSvdRowMajor(unfolded, delta, max_rank, U, SVt);
+            if (k == 0) {
+                Eigen::Map<const RowMatrixXd> unfolded(data, dims[0], rem);
+                detail::truncatedSvdRowMajor(unfolded, delta, max_rank, U, SVt);
+            } else {
+                Eigen::Map<const RowMatrixXd> unfolded(
+                    C.data(), ranks[k] * dims[k], rem);
+                detail::truncatedSvdRowMajor(unfolded, delta, max_rank, U, SVt);
+            }
             ranks[k + 1] = U.cols();
             cores[k] = std::move(U);
             C = std::move(SVt);

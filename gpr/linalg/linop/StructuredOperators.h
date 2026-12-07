@@ -1278,14 +1278,26 @@ public:
             }
             dims_.push_back(cores_[k].n);
             order_ *= cores_[k].n;
-            // Pre-index non-zero blocks once to avoid repeated zero scans.
+            // Pre-index non-zero blocks and detect diagonal / narrow-banded
+            // structure (FVM TPFA bw=0/1, FEM/IGA B-spline bw=1..4) once!
+            const Eigen::Index nk = cores_[k].n;
             for (Eigen::Index b = 0; b < cores_[k].r_right; ++b) {
                 for (Eigen::Index a = 0; a < cores_[k].r_left; ++a) {
                     const auto idx = static_cast<std::size_t>(
                         a * cores_[k].r_right + b);
-                    if (!cores_[k].blocks[idx].isZero(0.0)) {
-                        nz_blocks_[k].push_back({a, b, idx});
+                    const auto& W = cores_[k].blocks[idx];
+                    if (W.isZero(0.0)) continue;
+                    Eigen::Index bw = 0;
+                    for (Eigen::Index j = 0; j < nk; ++j) {
+                        for (Eigen::Index i = 0; i < nk; ++i) {
+                            if (W(i, j) != 0.0) {
+                                bw = std::max(bw, std::abs(i - j));
+                            }
+                        }
                     }
+                    NzBlock nb{a, b, idx, bw, {}};
+                    if (bw == 0) nb.diag = W.diagonal();
+                    nz_blocks_[k].push_back(std::move(nb));
                 }
             }
         }
@@ -1347,10 +1359,9 @@ public:
         Y.resize(order_, rhs);
         if (rhs == 0) return;
 
-        // When rhs >= 8, parallelize across RHS columns (zero inner overhead);
-        // when rhs < 8 (including rhs == 1), parallelize inside each mode sweep
-        // across spatial slabs/columns so all CPU cores stay busy!
-        const bool par_rhs = rhs >= 8;
+        // Parallelize across RHS columns when rhs >= 4; for small rhs (1..3),
+        // parallelize inside each mode sweep across spatial slabs/chunks.
+        const bool par_rhs = rhs >= 4;
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (par_rhs)
@@ -1366,8 +1377,10 @@ public:
                 const Eigen::Index nk = core.n;
                 const Eigen::Index stride_right = order_ / (stride_left * nk);
                 std::vector<Eigen::VectorXd> next(
-                    static_cast<std::size_t>(core.r_right),
-                    Eigen::VectorXd::Zero(order_));
+                    static_cast<std::size_t>(core.r_right));
+                for (auto& v : next) v.resize(order_);
+                std::vector<char> initialized(
+                    static_cast<std::size_t>(core.r_right), 0);
 
                 for (const auto& entry : nzb) {
                     const Eigen::VectorXd& src =
@@ -1375,59 +1388,163 @@ public:
                     const Eigen::MatrixXd& W = core.blocks[entry.idx];
                     Eigen::VectorXd& dst =
                         next[static_cast<std::size_t>(entry.b)];
+                    const bool overwrite =
+                        initialized[static_cast<std::size_t>(entry.b)] == 0;
+                    initialized[static_cast<std::size_t>(entry.b)] = 1;
+                    const bool use_banded =
+                        entry.bw <= 4 && (2 * entry.bw + 1) * 2 < nk;
 
                     if (stride_left == 1) {
-                        if (!par_rhs && stride_right >= 64) {
-                            const Eigen::Index chunk =
-                                std::max<Eigen::Index>(16, stride_right / 32);
-                            const Eigen::Index nchunks =
-                                (stride_right + chunk - 1) / chunk;
+                        const Eigen::Index chunk =
+                            std::max<Eigen::Index>(16, stride_right / 32);
+                        const Eigen::Index nchunks =
+                            (!par_rhs && stride_right >= 64)
+                                ? (stride_right + chunk - 1) / chunk
+                                : 1;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static) if (nchunks > 1)
 #endif
-                            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
-                                const Eigen::Index c0 = ch * chunk;
-                                const Eigen::Index cc =
-                                    std::min(chunk, stride_right - c0);
+                        for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                            const Eigen::Index c0 =
+                                nchunks == 1 ? 0 : ch * chunk;
+                            const Eigen::Index cc =
+                                nchunks == 1
+                                    ? stride_right
+                                    : std::min(chunk, stride_right - c0);
+                            if (entry.bw == 0) {
+                                const double* __restrict dg = entry.diag.data();
+                                for (Eigen::Index s = c0; s < c0 + cc; ++s) {
+                                    const double* __restrict sp =
+                                        src.data() + s * nk;
+                                    double* __restrict dp = dst.data() + s * nk;
+                                    if (overwrite) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index i = 0; i < nk; ++i)
+                                            dp[i] = dg[i] * sp[i];
+                                    } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index i = 0; i < nk; ++i)
+                                            dp[i] += dg[i] * sp[i];
+                                    }
+                                }
+                            } else if (use_banded) {
+                                for (Eigen::Index s = c0; s < c0 + cc; ++s) {
+                                    const double* __restrict sp =
+                                        src.data() + s * nk;
+                                    double* __restrict dp = dst.data() + s * nk;
+                                    for (Eigen::Index i = 0; i < nk; ++i) {
+                                        const Eigen::Index j0 =
+                                            std::max<Eigen::Index>(
+                                                0, i - entry.bw);
+                                        const Eigen::Index j1 =
+                                            std::min<Eigen::Index>(
+                                                nk - 1, i + entry.bw);
+                                        double acc = overwrite ? 0.0 : dp[i];
+                                        for (Eigen::Index j = j0; j <= j1; ++j)
+                                            acc += W(i, j) * sp[j];
+                                        dp[i] = acc;
+                                    }
+                                }
+                            } else {
                                 Eigen::Map<const Eigen::MatrixXd> S(
                                     src.data() + c0 * nk, nk, cc);
                                 Eigen::Map<Eigen::MatrixXd> D(
                                     dst.data() + c0 * nk, nk, cc);
-                                D.noalias() += W * S;
+                                if (overwrite)
+                                    D.noalias() = W * S;
+                                else
+                                    D.noalias() += W * S;
                             }
-                        } else {
-                            Eigen::Map<const Eigen::MatrixXd> S(
-                                src.data(), nk, stride_right);
-                            Eigen::Map<Eigen::MatrixXd> D(
-                                dst.data(), nk, stride_right);
-                            D.noalias() += W * S;
                         }
                     } else if (stride_right == 1) {
-                        if (!par_rhs && stride_left >= 256) {
-                            const Eigen::Index chunk =
-                                std::max<Eigen::Index>(32, stride_left / 32);
-                            const Eigen::Index nchunks =
-                                (stride_left + chunk - 1) / chunk;
-                            Eigen::Map<const Eigen::MatrixXd> S(
-                                src.data(), stride_left, nk);
-                            Eigen::Map<Eigen::MatrixXd> D(
-                                dst.data(), stride_left, nk);
+                        const Eigen::Index chunk =
+                            std::max<Eigen::Index>(32, stride_left / 32);
+                        const Eigen::Index nchunks =
+                            (!par_rhs && stride_left >= 256)
+                                ? (stride_left + chunk - 1) / chunk
+                                : 1;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static) if (nchunks > 1)
 #endif
-                            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
-                                const Eigen::Index r0 = ch * chunk;
-                                const Eigen::Index rc =
-                                    std::min(chunk, stride_left - r0);
-                                D.middleRows(r0, rc).noalias() +=
-                                    S.middleRows(r0, rc) * W.transpose();
+                        for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                            const Eigen::Index r0 =
+                                nchunks == 1 ? 0 : ch * chunk;
+                            const Eigen::Index rc =
+                                nchunks == 1
+                                    ? stride_left
+                                    : std::min(chunk, stride_left - r0);
+                            if (entry.bw == 0) {
+                                const double* __restrict dg = entry.diag.data();
+                                for (Eigen::Index i = 0; i < nk; ++i) {
+                                    const double wi = dg[i];
+                                    const double* __restrict sp =
+                                        src.data() + i * stride_left + r0;
+                                    double* __restrict dp =
+                                        dst.data() + i * stride_left + r0;
+                                    if (overwrite) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index r = 0; r < rc; ++r)
+                                            dp[r] = wi * sp[r];
+                                    } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index r = 0; r < rc; ++r)
+                                            dp[r] += wi * sp[r];
+                                    }
+                                }
+                            } else if (use_banded) {
+                                for (Eigen::Index i = 0; i < nk; ++i) {
+                                    double* __restrict dp =
+                                        dst.data() + i * stride_left + r0;
+                                    const Eigen::Index j0 =
+                                        std::max<Eigen::Index>(0, i - entry.bw);
+                                    const Eigen::Index j1 =
+                                        std::min<Eigen::Index>(nk - 1,
+                                                               i + entry.bw);
+                                    bool first = overwrite;
+                                    for (Eigen::Index j = j0; j <= j1; ++j) {
+                                        const double wij = W(i, j);
+                                        if (wij == 0.0) continue;
+                                        const double* __restrict sp =
+                                            src.data() + j * stride_left + r0;
+                                        if (first) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                            for (Eigen::Index r = 0; r < rc; ++r)
+                                                dp[r] = wij * sp[r];
+                                            first = false;
+                                        } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                            for (Eigen::Index r = 0; r < rc; ++r)
+                                                dp[r] += wij * sp[r];
+                                        }
+                                    }
+                                    if (first) {
+                                        std::fill(dp, dp + rc, 0.0);
+                                    }
+                                }
+                            } else {
+                                Eigen::Map<const Eigen::MatrixXd> S(
+                                    src.data(), stride_left, nk);
+                                Eigen::Map<Eigen::MatrixXd> D(
+                                    dst.data(), stride_left, nk);
+                                if (overwrite)
+                                    D.middleRows(r0, rc).noalias() =
+                                        S.middleRows(r0, rc) * W.transpose();
+                                else
+                                    D.middleRows(r0, rc).noalias() +=
+                                        S.middleRows(r0, rc) * W.transpose();
                             }
-                        } else {
-                            Eigen::Map<const Eigen::MatrixXd> S(
-                                src.data(), stride_left, nk);
-                            Eigen::Map<Eigen::MatrixXd> D(
-                                dst.data(), stride_left, nk);
-                            D.noalias() += S * W.transpose();
                         }
                     } else {
                         const Eigen::Index slab = stride_left * nk;
@@ -1435,12 +1552,85 @@ public:
 #pragma omp parallel for schedule(static) if (!par_rhs && stride_right >= 4)
 #endif
                         for (Eigen::Index s = 0; s < stride_right; ++s) {
-                            Eigen::Map<const Eigen::MatrixXd> S(
-                                src.data() + s * slab, stride_left, nk);
-                            Eigen::Map<Eigen::MatrixXd> D(
-                                dst.data() + s * slab, stride_left, nk);
-                            D.noalias() += S * W.transpose();
+                            const double* __restrict sbase =
+                                src.data() + s * slab;
+                            double* __restrict dbase = dst.data() + s * slab;
+                            if (entry.bw == 0) {
+                                const double* __restrict dg = entry.diag.data();
+                                for (Eigen::Index i = 0; i < nk; ++i) {
+                                    const double wi = dg[i];
+                                    const double* __restrict sp =
+                                        sbase + i * stride_left;
+                                    double* __restrict dp =
+                                        dbase + i * stride_left;
+                                    if (overwrite) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index r = 0; r < stride_left;
+                                             ++r)
+                                            dp[r] = wi * sp[r];
+                                    } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                        for (Eigen::Index r = 0; r < stride_left;
+                                             ++r)
+                                            dp[r] += wi * sp[r];
+                                    }
+                                }
+                            } else if (use_banded) {
+                                for (Eigen::Index i = 0; i < nk; ++i) {
+                                    double* __restrict dp =
+                                        dbase + i * stride_left;
+                                    const Eigen::Index j0 =
+                                        std::max<Eigen::Index>(0, i - entry.bw);
+                                    const Eigen::Index j1 =
+                                        std::min<Eigen::Index>(nk - 1,
+                                                               i + entry.bw);
+                                    bool first = overwrite;
+                                    for (Eigen::Index j = j0; j <= j1; ++j) {
+                                        const double wij = W(i, j);
+                                        if (wij == 0.0) continue;
+                                        const double* __restrict sp =
+                                            sbase + j * stride_left;
+                                        if (first) {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                            for (Eigen::Index r = 0;
+                                                 r < stride_left; ++r)
+                                                dp[r] = wij * sp[r];
+                                            first = false;
+                                        } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                                            for (Eigen::Index r = 0;
+                                                 r < stride_left; ++r)
+                                                dp[r] += wij * sp[r];
+                                        }
+                                    }
+                                    if (first) {
+                                        std::fill(dp, dp + stride_left, 0.0);
+                                    }
+                                }
+                            } else {
+                                Eigen::Map<const Eigen::MatrixXd> S(
+                                    sbase, stride_left, nk);
+                                Eigen::Map<Eigen::MatrixXd> D(
+                                    dbase, stride_left, nk);
+                                if (overwrite)
+                                    D.noalias() = S * W.transpose();
+                                else
+                                    D.noalias() += S * W.transpose();
+                            }
                         }
+                    }
+                }
+                for (Eigen::Index b = 0; b < core.r_right; ++b) {
+                    if (!initialized[static_cast<std::size_t>(b)]) {
+                        next[static_cast<std::size_t>(b)].setZero();
                     }
                 }
                 cur = std::move(next);
@@ -1518,6 +1708,8 @@ private:
         Eigen::Index a = 0;
         Eigen::Index b = 0;
         std::size_t idx = 0;
+        Eigen::Index bw = 0;
+        Eigen::VectorXd diag;
     };
 
     std::vector<MpoCore> cores_;

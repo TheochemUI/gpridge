@@ -222,6 +222,29 @@ TEST(StructuredOperators, TensorTrainMpoAndIncrementalSnapshotAppend)
     EXPECT_LT((mpo.diagonal() - dense.diagonal()).norm(), 1e-13);
     EXPECT_LT((mpo.column(11) - dense.col(11)).norm(), 1e-13);
 
+    // Also verify diagonal (bw=0) + tridiagonal (bw=1) banded fast paths on
+    // 12x12x12 (1,728 DOFs) against explicit KroneckerOperator sum!
+    std::vector<double> edges12(13);
+    for (int i = 0; i <= 12; ++i) edges12[static_cast<std::size_t>(i)] = i / 12.0;
+    const auto ax12 = gpr::bo::buildFvm1D(edges12);
+    const auto mpo12 = linop::TensorTrainMpoOperator::fromKroneckerSum(
+        {{ax12.mass, ax12.mass, ax12.mass},
+         {ax12.stiffness, ax12.mass, ax12.mass},
+         {ax12.mass, ax12.stiffness, ax12.mass},
+         {ax12.mass, ax12.mass, ax12.stiffness}},
+        {3.0, 1.0, 1.0, 1.0});
+    auto dm = std::make_shared<linop::DenseOperator>(ax12.mass);
+    auto dk = std::make_shared<linop::DenseOperator>(ax12.stiffness);
+    const linop::KroneckerOperator k_mmm({dm, dm, dm}), k_kmm({dk, dm, dm}),
+        k_mkm({dm, dk, dm}), k_mmk({dm, dm, dk});
+    const Eigen::MatrixXd X12 = linop::standardNormalProbes(mpo12.order(), 4, 42);
+    const Eigen::MatrixXd ref12 = 3.0 * k_mmm.apply(X12) + k_kmm.apply(X12) +
+                                  k_mkm.apply(X12) + k_mmk.apply(X12);
+    EXPECT_LT((mpo12.apply(X12) - ref12).norm() / ref12.norm(), 1e-13);
+    EXPECT_LT((mpo12.apply(X12.leftCols(1)) - ref12.leftCols(1)).norm() /
+                  ref12.leftCols(1).norm(),
+              1e-13);
+
     // Incremental TensorTrain::appendSnapshot matches full TT-SVD closely!
     const Eigen::Index K = 6, n1 = 5, n2 = 4, n3 = 3;
     const Eigen::Index N = n1 * n2 * n3;
