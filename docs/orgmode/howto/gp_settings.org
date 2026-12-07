@@ -284,7 +284,7 @@ for label, options in [("exact", {}), ("rff 64", {"rff_features": 64}), ("rff 51
 #+DOC_OUTPUT:
 #+begin_example
 exact    energy error   0.353 meV   force error   0.885 meV/A
-rff 64   energy error   3.108 meV   force error  28.395 meV/A
+rff 64   energy error   2.671 meV   force error  23.513 meV/A
 rff 512  energy error   0.353 meV   force error   0.885 meV/A
 #+end_example
 

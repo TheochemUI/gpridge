@@ -3562,6 +3562,150 @@ TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheMorsePriorMean)
         << expected.gradient;
 }
 
+// Output standardization is on. The Morse mean is removed before the
+// constant output mean is measured, and setHyperparameters puts the
+// squared-exponential magnitude at 1 in those coordinates. A fixed feature
+// count that replaces the exact factor has to predict in the same physical
+// units: energy variance far from the data is the residual sample variance,
+// and the Morse gradient is the force-channel mean (its energy derivative).
+TEST_F(GaussianProcessRegressionTest,
+       FixedCountRFFCarriesTheStandardizedPriorVariance)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.80);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+    const gpr::priors::MorsePriorMean morse(cfg);
+    ASSERT_TRUE(morse.active());
+
+    const std::vector<double> distances = {0.70, 0.74, 0.78, 0.82, 0.86, 0.90};
+    constexpr double kCenter = 0.80;
+    constexpr double kSlope = 80.0;
+    constexpr double kOffset = 4.0;
+    gpr::Observation obs;
+    obs.R.resize(6, 6);
+    obs.E.resize(6, 1);
+    obs.G.resize(6, 6);
+    double residual_sum = 0.0;
+    double residual_sumsq = 0.0;
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        const double bond = distances[static_cast<std::size_t>(row)];
+        obs.R.row(row) = h2ZblPositions(bond);
+        const auto evaluation = morse.evaluate(obs.R.row(row));
+        const double residual = kOffset + kSlope * (bond - kCenter);
+        obs.E(row, 0) = evaluation.energy + residual;
+        obs.G.row(row) = evaluation.gradient;
+        obs.G(row, 0) -= kSlope;
+        obs.G(row, 3) += kSlope;
+        residual_sum += residual;
+        residual_sumsq += residual * residual;
+    }
+    const double count = static_cast<double>(obs.R.rows());
+    const double residual_mean = residual_sum / count;
+    const double residual_variance =
+        (residual_sumsq - residual_sum * residual_sum / count) / (count - 1.0);
+    const double residual_scale = std::sqrt(residual_variance);
+    // magnSigma2 is 1 in standardized coordinates, so a decorrelated query
+    // has this physical energy variance. The Morse mean is deterministic.
+    const double physical_prior_variance = residual_variance;
+
+    auto prepare = [&](gpr::GaussianProcessRegression& model, bool rff) {
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setUseFFPriorMean(true);
+        model.setDisableOutputNormalization(false);
+        model.setHssvdBackend(false);
+        model.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        model.setDescriptorPredictor(false);
+        model.setHyperparameters(obs, cfg, true, true, true);
+        if (rff) model.setRFFFeaturesRequested(16);
+        model.updateModelWithFullData(obs);
+    };
+
+    gpr::GaussianProcessRegression exact;
+    prepare(exact, false);
+    ASSERT_TRUE(exact.isDecomposedSuccessfully());
+    ASSERT_FALSE(exact.isRFFBuilt());
+    EXPECT_NEAR(exact.outputMean(), residual_mean, 1.0e-9);
+    EXPECT_NEAR(exact.outputScale(), residual_scale, 1.0e-8);
+    EXPECT_NEAR(exact.getSexpAtCovarianceFunction().getMagnSigma2(), 1.0,
+                1.0e-12);
+
+    gpr::GaussianProcessRegression features;
+    prepare(features, true);
+    ASSERT_TRUE(features.isDecomposedSuccessfully());
+    ASSERT_TRUE(features.isRFFBuilt());
+    EXPECT_EQ(features.getRFFFeatures(), 16);
+    EXPECT_NEAR(features.outputScale(), residual_scale, 1.0e-8);
+    EXPECT_NEAR(features.getSexpAtCovarianceFunction().getMagnSigma2(), 1.0,
+                1.0e-12);
+
+    auto query_at = [](double bond) {
+        gpr::Observation query;
+        query.R.resize(1, 6);
+        query.R.row(0) = h2ZblPositions(bond);
+        query.E.resize(1, 1);
+        query.G.resize(1, 6);
+        query.E.setZero();
+        query.G.setZero();
+        return query;
+    };
+
+    for (const double bond: distances) {
+        const auto evaluation = morse.evaluate(h2ZblPositions(bond));
+        const double energy =
+            evaluation.energy + kOffset + kSlope * (bond - kCenter);
+        Eigen::RowVectorXd gradient = evaluation.gradient;
+        gradient(0) -= kSlope;
+        gradient(3) += kSlope;
+        gpr::Observation exact_query = query_at(bond);
+        gpr::Observation feature_query = query_at(bond);
+        exact.calculatePotentialDispatched(exact_query);
+        features.calculatePotentialDispatched(feature_query);
+        EXPECT_NEAR(exact_query.E(0, 0), energy, 1.0e-3) << bond;
+        EXPECT_NEAR(feature_query.E(0, 0), energy, 5.0e-2) << bond;
+        EXPECT_LT((exact_query.G.row(0) - gradient).norm(), 1.0e-2) << bond;
+        EXPECT_LT((feature_query.G.row(0) - gradient).norm(), 0.5) << bond;
+    }
+
+    // The constant output mean has zero derivative. Differentiating the
+    // predicted energy along the bond recovers the predicted gradient.
+    {
+        constexpr double bond = 0.76;
+        constexpr double step = 1.0e-4;
+        gpr::Observation plus = query_at(bond + step);
+        gpr::Observation minus = query_at(bond - step);
+        gpr::Observation mid = query_at(bond);
+        features.calculatePotentialDispatched(plus);
+        features.calculatePotentialDispatched(minus);
+        features.calculatePotentialDispatched(mid);
+        const double difference = (plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step);
+        EXPECT_NEAR(difference, mid.G(0, 3),
+                    1.0e-2 * std::max(1.0, std::abs(difference)));
+    }
+
+    gpr::Observation far_mean = query_at(4.0);
+    exact.calculatePotentialDispatched(far_mean);
+    const auto far_morse = morse.evaluate(h2ZblPositions(4.0));
+    EXPECT_NEAR(far_morse.energy, 0.0, 1.0e-12);
+    EXPECT_NEAR(far_mean.E(0, 0), residual_mean + far_morse.energy, 0.5);
+
+    gpr::Observation far_exact = query_at(4.0);
+    gpr::Observation far_features = query_at(4.0);
+    exact.calculateVarianceDispatched(far_exact);
+    features.calculateVarianceDispatched(far_features);
+    EXPECT_NEAR(far_exact.E(0, 0), physical_prior_variance,
+                0.5 * physical_prior_variance);
+    const double ratio = far_features.E(0, 0) / far_exact.E(0, 0);
+    EXPECT_GT(ratio, 0.5) << "rff " << far_features.E(0, 0) << " exact "
+                          << far_exact.E(0, 0) << " reference "
+                          << physical_prior_variance;
+    EXPECT_LT(ratio, 5.0) << "rff " << far_features.E(0, 0) << " exact "
+                          << far_exact.E(0, 0);
+}
+
 // Automatic feature selection residualizes whichever mean prediction adds
 // back. Targets equal to that mean leave nothing for either the features or
 // the exact validation copy to fit, so the Morse prior and the secant

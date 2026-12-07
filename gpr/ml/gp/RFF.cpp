@@ -40,17 +40,20 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
     // bakes the NaN into the BLR posterior. Substitute the floor before
     // taking max so the floor is the worst case. The floors live in
     // rffObservationNoise so the automatic selector uses the same ones.
+    // The random-feature regression fits the residual about the prior
+    // mean (ZBL, Morse, or the secant), exactly as the exact posterior
+    // does. setHyperparameters stores the squared-exponential magnitude
+    // in standardized coordinates (1 when it also refreshes the constant
+    // kernel), so a fixed count uses the same standardized residual as
+    // automatic selection. calculatePotentialRFF puts y_mean_, y_scale_,
+    // and the physical prior back; calculateVarianceRFF multiplies by
+    // y_scale_^2. Training on the physical residual with that kernel
+    // leaves the predictive variance short by y_scale_^2.
     double rff_noise_e = 0.0;
     double rff_noise_g = 0.0;
-    rffObservationNoise(rff_noise_e, rff_noise_g);
-    // The random-feature regression fits the residual about the prior
-    // mean (ZBL when active), exactly as the exact posterior does; the mean
-    // is added back in calculatePotentialRFF. Without this the RFF model
-    // could not be used under the ZBL prior mean at all. A fixed count
-    // trains on physical residuals. Automatic selection uses the
-    // standardized builder and sets rff_standardized_targets_.
-    const Observation residual = rffResidualObservation(training_data);
-    rff_standardized_targets_ = false;
+    const Observation residual =
+        rffStandardizedResidual(training_data, rff_noise_e, rff_noise_g);
+    rff_standardized_targets_ = true;
     rff_model_.build(*sexpat_cov_func, atoms_config, residual, D_rff,
                      rff_noise_e, rff_noise_g);
     PhaseTimers::notePeak("rff_build");

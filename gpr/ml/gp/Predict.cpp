@@ -1077,12 +1077,12 @@ void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
             // is kept reachable for off-dispatch benches and the unit
             // test fixture; it just isn't on the production hot path.
             if (rff_features_ > 0 && rff_model_.isBuilt()) {
-                // The RFF model trains on the raw observation and centers
-                // internally on its own e_ref_, so its predict already
-                // returns PHYSICAL energies. Return before the y_mean_ /
-                // y_scale_ un-normalization below, matching the
-                // rff_replaces_exact_ arm above; falling through applies
-                // the output transform a second time.
+                // calculatePotentialRFF un-standardizes when the features
+                // were trained on standardized residuals and adds the
+                // physical prior. The result is already in physical units.
+                // Return before the output transform below, matching the
+                // rff_replaces_exact_ arm; falling through applies it a
+                // second time.
                 calculatePotentialRFF(image1);
                 return;
             }

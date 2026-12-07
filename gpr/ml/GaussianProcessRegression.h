@@ -5471,9 +5471,10 @@ private:
     // does not read these.
     bool rff_auto_ = false;
     double rff_force_tol_fraction_ = 0.0;
-    // Set only by the automatic installer, which trains the feature model
-    // in standardized output coordinates. Fixed counts leave this false
-    // and calculatePotentialRFF is unchanged.
+    // The feature model trains in standardized output coordinates, both
+    // for a fixed count and for automatic selection. calculatePotentialRFF
+    // and calculateVarianceRFF put the output transform back when this is
+    // set. It stays false until a model is built.
     bool rff_standardized_targets_ = false;
     RFFFeatureSelection rff_selection_;
     void rffObservationNoise(double& energy_noise,
