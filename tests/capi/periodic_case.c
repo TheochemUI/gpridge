@@ -247,16 +247,19 @@ void periodic_system_free(periodic_system_t* system)
 }
 
 /* The Python GPLocalBand path on this heptamer (fmax 0.01, 8 images,
- * L2, 400 steps): 20 oracle calls, barrier 0.5897348868859353. */
+ * L2, 400 steps): 20 oracle calls, barrier 0.58973456811304459.
+ * The pair spline keeps the minimum-image shift and the near/tail
+ * partition on the geometry being evaluated, and these energies are
+ * that path. */
 static const int kReferenceReady = 1;
 static const int kOracleCalls = 20;
 static const int kMaxImage = 4;
-static const double kBarrier = 0.5897348868859353;
-static const double kEnergies[10] = {-1776.786644580892, -1776.698592322925,
-                                     -1776.490493893353, -1776.28286763926,
-                                     -1776.196909694006, -1776.253136350387,
-                                     -1776.402866000486, -1776.588845441845,
-                                     -1776.739326523637, -1776.798688029653};
+static const double kBarrier = 0.58973456811304459;
+static const double kEnergies[10] = {-1776.7866445808729, -1776.6986154941303,
+                                     -1776.4905526191776, -1776.2829370487493,
+                                     -1776.1969100127599, -1776.2530805256708,
+                                     -1776.4028089882402, -1776.5888020095269,
+                                     -1776.7393221380451, -1776.7986880296264};
 static const double kEnergyTol = 1e-8;
 
 int periodic_matches_python(const double* energies, int n_total, double barrier,

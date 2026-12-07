@@ -319,8 +319,10 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         list.positions.size() == x.size() && list_method_ != 0 &&
         changed.size() <= static_cast<std::size_t>(n_moving_ / 4);
     if (local_update) {
-        // Unchanged endpoints retain their exact lattice shift. Only pairs
-        // touching a changed atom need a fresh minimum-image calculation.
+        // Pairs that miss every changed atom stay in the list. Their stored
+        // shift may already have been refreshed at an intermediate geometry,
+        // including one the endpoints have since left, so it is checked
+        // against the minimum image at x before the flat sum is packed.
         list_.erase(
             std::remove_if(list_.begin(), list_.end(),
                            [&](const Pair& p) {
@@ -352,6 +354,16 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
             if (a.frozen != b.frozen) return a.frozen < b.frozen;
             return a.j < b.j;
         });
+        for (auto& p: list_) {
+            const double* xi = xp + 3 * p.i;
+            const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
+            Eigen::Vector3d d, shift;
+            separation(xi, xj, d, shift);
+            // A lattice image is far outside this tolerance. The same image
+            // keeps the stored shift, including a round-off from the search
+            // that first wrote it.
+            if ((shift - p.shift).squaredNorm() > 1e-16) p.shift = shift;
+        }
     } else if (list_method_ == 0 && box_.periodic()) {
         std::vector<Pair> by_cell, by_direct;
         const bool cells_ok = cell_pairs(by_cell);
@@ -388,10 +400,18 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     }
     list.positions = x;
     list.tail_fit = -1;
-    // Flat arrays in two blocks: pairs that can come within the split
-    // radius before the next rebuild, then the tail. Without a split every
-    // pair is a near pair.
-    const std::size_t n_pairs = list_.size();
+    packFlatPairs(x, list);
+    ++list_builds_;
+    list_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+}
+
+void PairSplineModel::packFlatPairs(const Eigen::VectorXd& x, List& list) const
+{
+    const double* xp = x.data();
+    const double* fp = frozen_.data();
+    const std::size_t n_pairs = list.pairs.size();
     list.oi.resize(n_pairs);
     list.oj.resize(n_pairs);
     list.sx.resize(n_pairs);
@@ -399,10 +419,13 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
     list.sz.resize(n_pairs);
     list.masked.clear();
     list.masked_atoms.clear();
+    // Pairs that can come within the split radius before the next rebuild,
+    // then the tail. Without a split every pair is a near pair.
     const double near2 = (split_ + skin_) * (split_ + skin_);
     const int nm3 = static_cast<int>(3 * n_moving_);
     std::size_t front = 0, back = n_pairs;
-    for (const auto& p: list_) {
+    for (std::size_t i = 0; i < n_pairs; ++i) {
+        auto& p = list.pairs[i];
         bool near = true;
         if (split_ > 0.0) {
             const double* xi = xp + 3 * p.i;
@@ -412,7 +435,9 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
             const double dz = xi[2] - xj[2] + p.shift[2];
             near = dx * dx + dy * dy + dz * dz < near2;
         }
+        p.near = near;
         const std::size_t k = near ? front++ : --back;
+        p.flat = static_cast<int>(k);
         list.oi[k] = 3 * p.i;
         list.oj[k] = p.frozen ? nm3 + 3 * p.j : 3 * p.j;
         list.sx[k] = p.shift[0];
@@ -420,10 +445,58 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         list.sz[k] = p.shift[2];
     }
     list.n_near = front;
-    ++list_builds_;
-    list_seconds_ +=
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-            .count();
+}
+
+bool PairSplineModel::refreshMinimumImage(const Eigen::VectorXd& x,
+                                          List& list) const
+{
+    const double* xp = x.data();
+    const double* fp = frozen_.data();
+    const double near2 = (split_ + skin_) * (split_ + skin_);
+    const std::size_t n = list.pairs.size();
+    std::vector<Eigen::Vector3d> shifts(n);
+    bool shift_changed = false;
+    bool class_changed = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const Pair& p = list.pairs[i];
+        const double* xi = xp + 3 * p.i;
+        const double* xj = p.frozen ? fp + 3 * p.j : xp + 3 * p.j;
+        const Eigen::Vector3d pi(xi[0], xi[1], xi[2]);
+        const Eigen::Vector3d pj(xj[0], xj[1], xj[2]);
+        // Same correction rebuildList stores: xi - xj + shift is the
+        // minimum-image vector from xj to xi.
+        const Eigen::Vector3d shift = box_.displacement(pj, pi) - (pi - pj);
+        shifts[i] = shift;
+        // A new image differs by a lattice vector. A round-off in the same
+        // image is far smaller and must keep the stored shift, so the tail
+        // linear model stays the one built for that image.
+        if ((shift - p.shift).squaredNorm() > 1e-16) shift_changed = true;
+        bool near = true;
+        if (split_ > 0.0) {
+            const double dx = xi[0] - xj[0] + shift[0];
+            const double dy = xi[1] - xj[1] + shift[1];
+            const double dz = xi[2] - xj[2] + shift[2];
+            near = dx * dx + dy * dy + dz * dz < near2;
+        }
+        if (near != p.near) class_changed = true;
+    }
+    // split+skin was measured at the rebuild origin. Repacking at a drifted
+    // geometry would put a pair into a tail model built for a different
+    // set, and a later step inside the skin can bring that pair back across
+    // the split while the model stands. Rebuild instead.
+    if (class_changed) return false;
+    if (!shift_changed) return true;
+    for (std::size_t i = 0; i < n; ++i) {
+        Pair& p = list.pairs[i];
+        if ((shifts[i] - p.shift).squaredNorm() <= 1e-16) continue;
+        p.shift = shifts[i];
+        const std::size_t k = static_cast<std::size_t>(p.flat);
+        list.sx[k] = p.shift[0];
+        list.sy[k] = p.shift[1];
+        list.sz[k] = p.shift[2];
+    }
+    list.tail_fit = -1;
+    return true;
 }
 
 PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
@@ -439,7 +512,14 @@ PairSplineModel::List& PairSplineModel::ensureList(const Eigen::VectorXd& x,
             moved = std::max(
                 moved, (x.segment<3>(3 * i) - list.positions.segment<3>(3 * i))
                            .norm());
-        if (moved < 0.5 * skin_) return list;
+        // Membership stays inside the skin. The image and the near/tail
+        // partition do not: a shorter step can cross a cell face or the
+        // split, and a later step can return to this origin with the shift
+        // taken on the way still stored. moved == 0 is that return.
+        if (moved < 0.5 * skin_) {
+            if (!refreshMinimumImage(x, list)) rebuildList(x, list);
+            return list;
+        }
     }
     rebuildList(x, list);
     return list;

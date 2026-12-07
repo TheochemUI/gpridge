@@ -292,3 +292,319 @@ TEST(PairSplineModel, LinkCellListMatchesTheDirectPairSum)
     // still walks every pair does not clear twice that loop.
     EXPECT_LT(listed * 2.0, brute) << "list " << listed << " direct " << brute;
 }
+
+// Orthorhombic minimum image, independent of PairBox. Valid off a half edge,
+// where std::round and the library agree on the representative.
+Eigen::Vector3d roundMinimumImage(const Eigen::Vector3d& from,
+                                  const Eigen::Vector3d& to, double edge)
+{
+    Eigen::Vector3d delta = to - from;
+    for (int axis = 0; axis < 3; ++axis)
+        delta[axis] -= std::round(delta[axis] / edge) * edge;
+    return delta;
+}
+
+// A step shorter than half the skin crosses the Wigner-Seitz face. The
+// reused list must still report the new minimum image: the radial value at
+// that distance, and the force along that vector. The list is not rebuilt.
+TEST(PairSplineModel, ReusedListKeepsMinimumImageAcrossAShortStep)
+{
+    constexpr double edge = 10.0;
+    const std::array<double, 9> cell = {edge, 0, 0, 0, edge, 0, 0, 0, edge};
+    gpr::neb::PairSplineModel model(2, Eigen::VectorXd(), cell, 1.0, 8.0, 0.2);
+    model.setNoise(1e-4, 1e-4);
+
+    for (int n = 0; n < 16; ++n) {
+        const double separation = 2.1 + 0.3 * static_cast<double>(n);
+        const double origin = static_cast<double>(n);
+        Eigen::VectorXd x(6);
+        x << origin, 0.0, 0.0, origin + separation, 0.0, 0.0;
+        const Eigen::Vector3d image =
+            roundMinimumImage(x.segment<3>(3), x.segment<3>(0), edge);
+        const double radius = image.norm();
+        double energy, slope, curvature;
+        morse(radius, energy, slope, curvature);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        const Eigen::Vector3d force = (slope / radius) * image;
+        gradient.segment<3>(0) = force;
+        gradient.segment<3>(3) = -force;
+        model.observe(x, energy, gradient);
+    }
+    ASSERT_TRUE(model.fit());
+
+    auto check = [&](gpr::neb::PairSplineModel& fitted) {
+        Eigen::VectorXd warm(6);
+        warm << 0.0, 0.0, 0.0, 4.75, 0.0, 0.0;
+        Eigen::VectorXd gradient_warm;
+        const double energy_warm = fitted.energy(warm, &gradient_warm);
+        const int builds = fitted.listBuilds();
+
+        Eigen::VectorXd stepped = warm;
+        stepped[3] = 5.125;
+        ASSERT_LT((stepped - warm).lpNorm<Eigen::Infinity>(), 0.5);
+        Eigen::VectorXd gradient_step;
+        const double energy_step = fitted.energy(stepped, &gradient_step);
+        EXPECT_EQ(fitted.listBuilds(), builds);
+
+        const Eigen::Vector3d image_warm =
+            roundMinimumImage(warm.segment<3>(3), warm.segment<3>(0), edge);
+        const Eigen::Vector3d image_step = roundMinimumImage(
+            stepped.segment<3>(3), stepped.segment<3>(0), edge);
+        EXPECT_NEAR(image_warm.norm(), 4.75, 1e-12);
+        EXPECT_NEAR(image_step.norm(), 4.875, 1e-12);
+        double value_warm, slope_warm, curve_warm;
+        double value_step, slope_step, curve_step;
+        fitted.radial(image_warm.norm(), value_warm, slope_warm, curve_warm);
+        fitted.radial(image_step.norm(), value_step, slope_step, curve_step);
+        ASSERT_GT(std::abs(slope_step), 1e-3);
+        EXPECT_NEAR(energy_step - energy_warm, value_step - value_warm, 1e-8);
+        const Eigen::Vector3d force =
+            (slope_step / image_step.norm()) * image_step;
+        EXPECT_NEAR(gradient_step(0), force(0), 1e-8);
+        EXPECT_NEAR(gradient_step(1), force(1), 1e-8);
+        EXPECT_NEAR(gradient_step(2), force(2), 1e-8);
+        EXPECT_NEAR(gradient_step(3), -force(0), 1e-8);
+        EXPECT_NEAR(gradient_step(4), -force(1), 1e-8);
+        EXPECT_NEAR(gradient_step(5), -force(2), 1e-8);
+    };
+
+    check(model);
+    // The pair sits past the split, so the second evaluation is the tail's
+    // linear model unless a changed image forces that sum to be taken again.
+    model.setTailSplit(3.0, 1.0);
+    check(model);
+}
+
+namespace {
+
+double maxAtomMove(const Eigen::VectorXd& a, const Eigen::VectorXd& b)
+{
+    double moved = 0.0;
+    for (Eigen::Index i = 0; i < a.size() / 3; ++i) {
+        const double step = (a.segment<3>(3 * i) - b.segment<3>(3 * i)).norm();
+        if (step > moved) moved = step;
+    }
+    return moved;
+}
+
+double minimumImageRadius(const gpr::geometry::PairBox& box,
+                          const Eigen::VectorXd& x, Eigen::Index i,
+                          Eigen::Index j)
+{
+    return box.displacement(x.segment<3>(3 * j), x.segment<3>(3 * i)).norm();
+}
+
+// Energy and gradient of one reused evaluation, against a list built at x.
+void expectMatchesFreshRebuild(gpr::neb::PairSplineModel& model,
+                               const Eigen::VectorXd& x, double split,
+                               double refresh)
+{
+    Eigen::VectorXd gradient;
+    const double energy = model.energy(x, &gradient);
+    auto reference = model;
+    reference.setTailSplit(split, refresh);
+    Eigen::VectorXd gradient_fresh;
+    const double energy_fresh = reference.energy(x, &gradient_fresh);
+    EXPECT_NEAR(energy, energy_fresh, 1e-8);
+    EXPECT_LT((gradient - gradient_fresh).lpNorm<Eigen::Infinity>(), 1e-8);
+}
+
+void observeMorsePairs(gpr::neb::PairSplineModel& model,
+                       const gpr::geometry::PairBox& box,
+                       const Eigen::VectorXd& x, double r_min, double r_cut)
+{
+    const Eigen::Index n = x.size() / 3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = i + 1; j < n; ++j) {
+            const Eigen::Vector3d image =
+                box.displacement(x.segment<3>(3 * j), x.segment<3>(3 * i));
+            const double radius = image.norm();
+            if (radius < r_min || radius >= r_cut) continue;
+            double value, slope, curvature;
+            morse(radius, value, slope, curvature);
+            energy += value;
+            const Eigen::Vector3d force = (slope / radius) * image;
+            gradient.segment<3>(3 * i) += force;
+            gradient.segment<3>(3 * j) -= force;
+        }
+    }
+    model.observe(x, energy, gradient);
+}
+
+void trainOrthorhombicLine(gpr::neb::PairSplineModel& model, double edge)
+{
+    for (int n = 0; n < 16; ++n) {
+        const double separation = 2.1 + 0.3 * static_cast<double>(n);
+        const double origin = static_cast<double>(n);
+        Eigen::VectorXd x(6);
+        x << origin, 0.0, 0.0, origin + separation, 0.0, 0.0;
+        const Eigen::Vector3d image =
+            roundMinimumImage(x.segment<3>(3), x.segment<3>(0), edge);
+        const double radius = image.norm();
+        double energy, slope, curvature;
+        morse(radius, energy, slope, curvature);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        const Eigen::Vector3d force = (slope / radius) * image;
+        gradient.segment<3>(0) = force;
+        gradient.segment<3>(3) = -force;
+        model.observe(x, energy, gradient);
+    }
+}
+
+}  // namespace
+
+// Triclinic cell. The pair is near the split at the origin, a tail pair on
+// the next image, then back inside the split on that same image. Both steps
+// stay inside half the skin of the origin. The tail model built on the
+// middle geometry must not be reused for the last one.
+TEST(PairSplineModel, TriclinicTailIsRebuiltWhenThePairRecrossesTheSplit)
+{
+    const std::array<double, 9> cell = {14, 0, 0, 6, 3.5, 0, 0.4, 0.2, 10};
+    const gpr::geometry::PairBox box(cell);
+    gpr::neb::PairSplineModel model(2, Eigen::VectorXd(), cell, 1.0, 8.0, 0.2);
+    model.setNoise(1e-4, 1e-4);
+    for (int n = 0; n < 24; ++n) {
+        const double separation = 1.8 + 0.22 * static_cast<double>(n);
+        Eigen::VectorXd x(6);
+        x << 0.15 * n, 0.05 * n, 0.02 * n, separation, 0.08 * n, 0.04 * n;
+        observeMorsePairs(model, box, x, 1.0, 8.0);
+    }
+    ASSERT_TRUE(model.fit());
+    model.setTailSplit(3.0, 0.0);
+
+    const Eigen::Vector3d sep0(2.59583855, 2.21303796, -1.53096846);
+    const Eigen::Vector3d step_b(0.24912338, 0.25169215, -0.80988163);
+    const Eigen::Vector3d step_c(0.73157214, 0.52346908, 0.4284491);
+    auto place = [&](const Eigen::Vector3d& step) {
+        const Eigen::Vector3d ai = sep0 + 0.5 * step;
+        const Eigen::Vector3d aj = -0.5 * step;
+        Eigen::VectorXd x(6);
+        x << ai[0], ai[1], ai[2], aj[0], aj[1], aj[2];
+        return x;
+    };
+    const Eigen::VectorXd origin = place(Eigen::Vector3d::Zero());
+    const Eigen::VectorXd middle = place(step_b);
+    const Eigen::VectorXd crossed = place(step_c);
+    EXPECT_NEAR(minimumImageRadius(box, origin, 0, 1), 3.7389542943959393,
+                1e-9);
+    EXPECT_NEAR(minimumImageRadius(box, middle, 0, 1), 4.0627119159673315,
+                1e-9);
+    EXPECT_NEAR(minimumImageRadius(box, crossed, 0, 1), 2.9901846195629207,
+                1e-9);
+    ASSERT_LT(maxAtomMove(middle, origin), 0.5);
+    ASSERT_LT(maxAtomMove(crossed, origin), 0.5);
+
+    expectMatchesFreshRebuild(model, origin, 3.0, 0.0);
+    expectMatchesFreshRebuild(model, middle, 3.0, 0.0);
+    expectMatchesFreshRebuild(model, crossed, 3.0, 0.0);
+}
+
+// The crossed geometry updates the stored shift. Returning to the rebuild
+// origin moves no atom relative to that origin, so the list must still
+// restore the shift it held there.
+TEST(PairSplineModel, ReturnToTheRebuildOriginRestoresTheMinimumImage)
+{
+    constexpr double edge = 10.0;
+    const std::array<double, 9> cell = {edge, 0, 0, 0, edge, 0, 0, 0, edge};
+    gpr::neb::PairSplineModel model(2, Eigen::VectorXd(), cell, 1.0, 8.0, 0.2);
+    model.setNoise(1e-4, 1e-4);
+    trainOrthorhombicLine(model, edge);
+    ASSERT_TRUE(model.fit());
+
+    Eigen::VectorXd origin(6);
+    origin << 0.0, 0.0, 0.0, 4.75, 0.0, 0.0;
+    Eigen::VectorXd crossed = origin;
+    crossed[3] = 5.125;
+    ASSERT_LT(maxAtomMove(crossed, origin), 0.5);
+
+    auto round_trip = [&](double split, double refresh) {
+        model.setTailSplit(split, refresh);
+        expectMatchesFreshRebuild(model, origin, split, refresh);
+        expectMatchesFreshRebuild(model, crossed, split, refresh);
+        expectMatchesFreshRebuild(model, origin, split, refresh);
+    };
+    round_trip(0.0, 0.0);
+    round_trip(3.0, 0.0);
+}
+
+// Four atoms on a 10 Å cell. The victim pair crosses split+skin while
+// another pair changes image, then the victim returns inside the split.
+// Every atom is still inside half the skin of the rebuild origin.
+TEST(PairSplineModel, PartitionCrossingMatchesAFreshRebuild)
+{
+    constexpr double edge = 10.0;
+    const std::array<double, 9> cell = {edge, 0, 0, 0, edge, 0, 0, 0, edge};
+    const gpr::geometry::PairBox box(cell);
+    gpr::neb::PairSplineModel model(4, Eigen::VectorXd(), cell, 1.0, 8.0, 0.2);
+    model.setNoise(1e-4, 1e-4);
+    for (int n = 0; n < 24; ++n) {
+        const double s = 1.7 + 0.24 * static_cast<double>(n);
+        Eigen::VectorXd x(12);
+        x << 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.1, s, 0.2, 0.2, 0.15, s;
+        observeMorsePairs(model, box, x, 1.0, 8.0);
+    }
+    ASSERT_TRUE(model.fit());
+    model.setTailSplit(3.0, 0.0);
+
+    Eigen::VectorXd origin(12), middle(12), later(12);
+    origin << 0, 2, 2, 3.6, 2, 2, 2, 0, 7, 2, 4.75, 7;
+    middle << -0.2, 2, 2, 3.9, 2, 2, 2, -0.15, 7, 2, 5.20, 7;
+    later << 0.45, 2, 2, 3.15, 2, 2, 2, -0.15, 7, 2, 5.20, 7;
+    EXPECT_NEAR(minimumImageRadius(box, origin, 0, 1), 3.6, 1e-12);
+    EXPECT_NEAR(minimumImageRadius(box, middle, 0, 1), 4.1, 1e-12);
+    EXPECT_NEAR(minimumImageRadius(box, later, 0, 1), 2.7, 1e-12);
+    EXPECT_GT(minimumImageRadius(box, origin, 2, 3), 4.0);
+    const Eigen::Vector3d trigger_origin =
+        box.displacement(origin.segment<3>(9), origin.segment<3>(6));
+    const Eigen::Vector3d trigger_middle =
+        box.displacement(middle.segment<3>(9), middle.segment<3>(6));
+    EXPECT_GT((trigger_middle - trigger_origin).norm(), 1.0);
+    ASSERT_LT(maxAtomMove(middle, origin), 0.5);
+    ASSERT_LT(maxAtomMove(later, origin), 0.5);
+
+    expectMatchesFreshRebuild(model, origin, 3.0, 0.0);
+    expectMatchesFreshRebuild(model, middle, 3.0, 0.0);
+    expectMatchesFreshRebuild(model, later, 3.0, 0.0);
+}
+
+// Atom 1 crosses the cell face and returns to the same coordinates, while
+// atom 2 moves far enough that the rebuild keeps pairs which do not touch
+// atom 2. Those retained shifts must be the minimum image at the new point.
+TEST(PairSplineModel, LocalRebuildRecomputesAShiftLeftByAnExcursion)
+{
+    constexpr double edge = 10.0;
+    const std::array<double, 9> cell = {edge, 0, 0, 0, edge, 0, 0, 0, edge};
+    const gpr::geometry::PairBox box(cell);
+    gpr::neb::PairSplineModel model(4, Eigen::VectorXd(), cell, 1.0, 8.0, 0.2);
+    model.setNoise(1e-4, 1e-4);
+    for (int n = 0; n < 24; ++n) {
+        const double s = 1.7 + 0.24 * static_cast<double>(n);
+        Eigen::VectorXd x(12);
+        x << 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.1, s, 0.2, 0.2, 0.15, s;
+        observeMorsePairs(model, box, x, 1.0, 8.0);
+    }
+    ASSERT_TRUE(model.fit());
+    model.setTailSplit(3.0, 0.0);
+
+    Eigen::VectorXd origin(12);
+    origin << 0.0, 0.0, 0.0, 4.75, 0.0, 0.0, 4.75, 3.5, 0.0, 4.75, 0.0, 3.5;
+    Eigen::VectorXd crossed = origin;
+    crossed[3] = 5.125;
+    Eigen::VectorXd returned = origin;
+    returned[6] += 0.6;
+
+    EXPECT_NEAR(minimumImageRadius(box, origin, 0, 1), 4.75, 1e-12);
+    EXPECT_NEAR(minimumImageRadius(box, crossed, 0, 1), 4.875, 1e-12);
+    ASSERT_LT(maxAtomMove(crossed, origin), 0.5);
+    ASSERT_GE(maxAtomMove(returned, origin), 0.5);
+    for (int axis = 0; axis < 3; ++axis)
+        EXPECT_EQ(returned[3 + axis], origin[3 + axis]);
+
+    expectMatchesFreshRebuild(model, origin, 3.0, 0.0);
+    const int builds = model.listBuilds();
+    expectMatchesFreshRebuild(model, crossed, 3.0, 0.0);
+    EXPECT_EQ(model.listBuilds(), builds);
+    expectMatchesFreshRebuild(model, returned, 3.0, 0.0);
+}

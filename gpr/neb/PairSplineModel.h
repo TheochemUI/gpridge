@@ -26,7 +26,13 @@ namespace neb {
  * image convention of the cell; frozen-frozen pairs are a constant.
  *
  * A Verlet list with a skin keeps the per-call cost at the listed pairs
- * between rebuilds.
+ * between rebuilds. The lattice shift stored with each pair is the
+ * minimum-image correction at the geometry being evaluated, and the
+ * near/tail partition is the one taken at that same geometry. A reused
+ * list recomputes the shift, including when every atom has returned to
+ * the rebuild origin. A pair that would change near/tail membership
+ * rebuilds the list, so the tail linear model is applied only to pairs
+ * it was built for.
  */
 class PairSplineModel {
 public:
@@ -114,7 +120,9 @@ private:
         int j;        // moving atom index, or frozen index when frozen
         bool frozen;  // j indexes the frozen atoms
         Eigen::Vector3d shift;  // lattice shift so that x_i - x_j + shift is
-                                // the minimum-image separation at list build
+                                // the minimum-image separation
+        bool near = true;  // inside split+skin at the geometry that packed it
+        int flat = 0;      // index of this pair in the flat sum
     };
     struct List {
         std::vector<Pair> pairs;  // every pair within the cutoff plus skin
@@ -137,6 +145,15 @@ private:
     };
     List& ensureList(const Eigen::VectorXd& x, int slot) const;
     void rebuildList(const Eigen::VectorXd& x, List& list) const;
+    /// Packs `pairs` into the flat sum, nearest to the split radius first,
+    /// and records each pair's bucket and flat index.
+    void packFlatPairs(const Eigen::VectorXd& x, List& list) const;
+    /// Recomputes stored shifts at x. Returns false, without writing, when
+    /// a pair would change near/tail membership so the caller rebuilds.
+    /// A changed image updates that pair's flat shift and drops the cached
+    /// tail. The neighbour membership and the rebuild origin stay when the
+    /// partition does not change.
+    bool refreshMinimumImage(const Eigen::VectorXd& x, List& list) const;
     /// Sums pairs [begin, end) of the list's flat arrays at the coordinates
     /// held in the moving-then-frozen buffer into e and, when given, gp.
     void sumRange(List& list, std::size_t begin, std::size_t end, double& e,
