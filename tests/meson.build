@@ -1463,6 +1463,10 @@ test_array = [  #
     ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
     ['test_block_ownership', files('gpr/ml/BlockOwnershipTest.cpp')],
     ['test_map_objective', files('gpr/ml/MapObjectiveTest.cpp')],
+    [
+        'test_log_coordinate_prior_gradient',
+        files('gpr/ml/LogCoordinatePriorGradientTest.cpp'),
+    ],
     ['test_rgmin_lbfgs', files('gpr/ml/RgminLbfgsTest.cpp')],
     ['test_rgmin_objective', files('gpr/ml/RgminObjectiveTest.cpp')],
     ['test_rg_lbfgs_engine', files('gpr/neb/RgLbfgsEngineTest.cpp')],

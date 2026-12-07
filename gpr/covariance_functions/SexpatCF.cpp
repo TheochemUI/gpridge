@@ -79,53 +79,6 @@ private:
     bool previous_;
 };
 
-struct Dual2 {
-    double value = 0.0;
-    double first = 0.0;
-    double second = 0.0;
-};
-
-inline Dual2 constant_dual(double value)
-{
-    return {value, 0.0, 0.0};
-}
-
-inline Dual2 direction_dual(double value, double direction)
-{
-    return {value, direction * value, direction * direction * value};
-}
-
-inline Dual2 operator+(const Dual2& a, const Dual2& b)
-{
-    return {a.value + b.value, a.first + b.first, a.second + b.second};
-}
-
-inline Dual2 operator-(const Dual2& a, const Dual2& b)
-{
-    return {a.value - b.value, a.first - b.first, a.second - b.second};
-}
-
-inline Dual2 operator*(const Dual2& a, const Dual2& b)
-{
-    return {a.value * b.value, a.first * b.value + a.value * b.first,
-            a.second * b.value + 2.0 * a.first * b.first + a.value * b.second};
-}
-
-inline Dual2 operator*(double scalar, const Dual2& a)
-{
-    return {scalar * a.value, scalar * a.first, scalar * a.second};
-}
-
-inline Dual2 operator/(const Dual2& a, const Dual2& b)
-{
-    const double inv = 1.0 / b.value;
-    const double inv2 = inv * inv;
-    const double inv3 = inv2 * inv;
-    const Dual2 inv_b{inv, -b.first * inv2,
-                      2.0 * b.first * b.first * inv3 - b.second * inv2};
-    return a * inv_b;
-}
-
 bool resize_geometry_gradient_blocks(std::vector<FieldMatrixd>& blocks,
                                      std::size_t n_blocks, Eigen::Index rows,
                                      Eigen::Index cols)
@@ -149,21 +102,6 @@ bool valid_gradient_parameter_selection(
                        [parameter_count](Eigen::Index index) {
                            return index >= 0 && index < parameter_count;
                        });
-}
-
-inline Dual2 log_dual(const Dual2& a)
-{
-    const double inv = 1.0 / a.value;
-    return {numerics::log(a.value), a.first * inv,
-            a.second * inv - a.first * a.first * inv * inv};
-}
-
-inline Dual2 sqrt_dual(const Dual2& a)
-{
-    const double root = std::sqrt(a.value);
-    const double inv2root = 0.5 / root;
-    return {root, a.first * inv2root,
-            a.second * inv2root - 0.25 * a.first * a.first / (a.value * root)};
 }
 
 struct DirectionalKernelScalars {
@@ -392,9 +330,10 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
                             prior_parameters_lognormal.getS2();
             }
         } else {
-            const FieldMatrixd magn_gradient =
-                prior_sqrtt.calculateLogPriorGradient(magn_sigma2);
-            lpg(0, 0) = magn_gradient(0, 0) * magnSigma2 + 1.0;
+            // Natural-space d(log p)/dx divides by the amplitude. Form the
+            // log-coordinate derivative directly so a subnormal amplitude,
+            // which the log chart still accepts, does not overflow.
+            lpg(0, 0) = prior_sqrtt.logCoordinateDerivative(magnSigma2);
         }
         const FieldMatrixd length_gradient =
             prior_gaussian.calculateLogPriorGradient(active_lengths);
@@ -2598,22 +2537,21 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
                      prior_parameters_lognormal.getS2();
     } else if (magnSigma2 > 0.0 && prior_sqrtt.getNu() > 0.0 &&
                prior_sqrtt.getS2() > 0.0) {
-        Dual2 sigma = direction_dual(magnSigma2, dirs.sigma_dir);
-        Dual2 sqrt_sigma = sqrt_dual(sigma);
+        // Same log-coordinate curvature as the MAP sqrt-t penalty, with the
+        // opposite sign because this function differentiates log p rather
+        // than -log p. The dual-number form divides by the amplitude.
+        const double root = std::sqrt(magnSigma2);
         const double nu = prior_sqrtt.getNu();
         const double mu = prior_sqrtt.getMu();
         const double s2 = prior_sqrtt.getS2();
-
-        Dual2 centered = sqrt_sigma - constant_dual(mu);
-        Dual2 log_prior =
-            constant_dual(numerics::lgamma(0.5 * (nu + 1)) -
-                          numerics::lgamma(0.5 * nu) -
-                          0.5 * numerics::log(nu * M_PI * s2)) -
-            0.5 * (nu + 1) *
-                log_dual(constant_dual(1.0) +
-                         centered * centered / constant_dual(nu * s2)) -
-            log_dual(2.0 * sqrt_sigma) + log_dual(sigma);
-        curvature += log_prior.second;
+        const double scale = nu * s2;
+        const double centered = root - mu;
+        const double denominator = scale + centered * centered;
+        const double penalty_curvature =
+            0.25 * (nu + 1.0) * root *
+            ((2.0 * root - mu) * scale - mu * centered * centered) /
+            (denominator * denominator);
+        curvature -= penalty_curvature * dirs.sigma_dir * dirs.sigma_dir;
     }
 
     const double gauss_s2 = prior_gaussian.getS2();
@@ -2633,14 +2571,17 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
                 continue;
             }
             if (!(gauss_s2 > 0.0)) continue;
-            Dual2 ell = direction_dual(value, dir);
-            Dual2 centered = ell - constant_dual(gauss_mu);
-            Dual2 log_prior =
-                constant_dual(-0.5 * (numerics::log(2.0 * M_PI) +
-                                      numerics::log(gauss_s2))) -
-                0.5 * centered * centered / constant_dual(gauss_s2) +
-                log_dual(ell);
-            curvature += lengthPriorWeight(i) * log_prior.second;
+            if (!(value > 0.0) || !std::isfinite(value)) {
+                curvature = std::numeric_limits<double>::quiet_NaN();
+                continue;
+            }
+            // d²/dw² of - (ell-mu)^2/(2 s2) + log(ell), ell = exp(w).
+            // log(ell) as a dual number divides by ell and overflows when
+            // the length is a tiny positive double.
+            const double log_density_curvature =
+                -value * (2.0 * value - gauss_mu) / gauss_s2;
+            curvature +=
+                lengthPriorWeight(i) * log_density_curvature * dir * dir;
         }
     }
 

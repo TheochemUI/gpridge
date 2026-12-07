@@ -1,0 +1,1 @@
+The square-root Student-t magnitude prior keeps a finite derivative in the packed log coordinate when the amplitude is a tiny positive double. The classic length-scale prior curvature does the same for a tiny length. Both used to overflow by dividing by the natural scale inside the chain rule from that scale to its logarithm.

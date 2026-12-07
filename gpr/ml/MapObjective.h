@@ -437,10 +437,10 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double lp = prior_sqrtt.calculateLogPrior(x);
             energy += bayes_prior_weight * (-lp - w(0));
             if (gradient != nullptr) {
-                const gpr::FieldMatrixd lpg =
-                    prior_sqrtt.calculateLogPriorGradient(x);
-                (*gradient)(0) +=
-                    bayes_prior_weight * (-lpg(0, 0) * magn - 1.0);
+                // Penalty is -log p_log, so the coordinate derivative is the
+                // negation of PriorSqrtt::logCoordinateDerivative.
+                (*gradient)(0) += bayes_prior_weight *
+                                  (-prior_sqrtt.logCoordinateDerivative(magn));
             }
         }
     } else {
@@ -566,11 +566,8 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         prior_sqrtt.setParameters(cfg.magn_prior);
         const double magn = std::exp(w(0));
         if (magn > 0.0 && std::isfinite(magn)) {
-            gpr::FieldMatrixd x(1, 1);
-            x(0, 0) = magn;
-            const gpr::FieldMatrixd lpg =
-                prior_sqrtt.calculateLogPriorGradient(x);
-            gradient(0) += bayes_prior_weight * (-lpg(0, 0) * magn - 1.0);
+            gradient(0) += bayes_prior_weight *
+                           (-prior_sqrtt.logCoordinateDerivative(magn));
         }
     } else {
         const double sigma_m_sq = std::exp(w(0));

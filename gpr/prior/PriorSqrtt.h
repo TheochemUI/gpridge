@@ -36,6 +36,16 @@ public:
     double calculateLogPrior(const FieldMatrixd& x) override;
 
     FieldMatrixd calculateLogPriorGradient(const FieldMatrixd& x) override;
+
+    /**
+     * @brief Derivative of the log-density along w = log(x).
+     *
+     * Returns d/dw of calculateLogPrior(exp(w)) + w, the natural density
+     * plus the change-of-variable Jacobian. The natural gradient divides by
+     * x, so multiplying it by x overflows once x is a small subnormal. This
+     * form stays finite for every positive finite x.
+     */
+    double logCoordinateDerivative(double x) const;
 };
 
 } /* namespace gpr */

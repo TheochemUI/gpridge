@@ -13,6 +13,7 @@
 #include "PriorSqrtt.h"
 
 #include <cmath>
+#include <limits>
 
 #include "../numerics/PortableMath.h"
 #include "PriorScale.h"
@@ -62,6 +63,24 @@ FieldMatrixd PriorSqrtt::calculateLogPriorGradient(const FieldMatrixd& x)
     }
 
     return lpg;
+}
+
+double PriorSqrtt::logCoordinateDerivative(double x) const
+{
+    requirePositiveFinitePriorParameter("sqrt-t prior", "nu", nu);
+    requirePositiveFinitePriorParameter("sqrt-t prior", "s2", s2);
+    requireFinitePriorParameter("sqrt-t prior", "mu", mu);
+    if (!(x > 0.0) || !std::isfinite(x))
+        return std::numeric_limits<double>::quiet_NaN();
+    // d/dx log p = (1/(2*sqrt(x))) * student - 1/(2x),
+    // student = -(nu+1)*(sqrt(x)-mu) / (nu*s2 + (sqrt(x)-mu)^2).
+    // Chain rule through x = exp(w), plus the +w Jacobian:
+    //   d/dw [log p(exp(w)) + w] = 0.5*sqrt(x)*student + 0.5.
+    const double root = std::sqrt(x);
+    const double offset = root - mu;
+    const double denominator = nu * s2 + offset * offset;
+    const double student = -(nu + 1.0) * offset / denominator;
+    return 0.5 * root * student + 0.5;
 }
 
 } /* namespace gpr */
