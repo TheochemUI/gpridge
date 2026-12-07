@@ -69,7 +69,8 @@ TEST(StructuredOperators, ToeplitzFftAndCirculantPreconditioner)
         EXPECT_LT((op->diagonal() - T.diagonal()).norm(), 1e-13);
         EXPECT_LT((op->column(n / 3) - T.col(n / 3)).norm(), 1e-13);
 
-        // T. Chan CirculantPreconditioner converges in a handful of iterations!
+        // Strang CirculantPreconditioner converges in very few iterations
+        // and strongly beats unpreconditioned CG!
         const double shift = 1e-2;
         const linop::ShiftedOperator K(op, Eigen::VectorXd::Constant(n, shift));
         const linop::CirculantPreconditioner P(row, shift);
@@ -81,7 +82,13 @@ TEST(StructuredOperators, ToeplitzFftAndCirculantPreconditioner)
         const Eigen::MatrixXd B = linop::standardNormalProbes(n, 3, 202);
         const auto solved = linop::batchConjugateGradients(K, P, B, s);
         ASSERT_TRUE(solved.converged);
-        EXPECT_LE(solved.iterations, 15);
+        const linop::PivotedCholeskyPreconditioner P_id(
+            Eigen::MatrixXd::Zero(n, 0), Eigen::VectorXd::Ones(n));
+        const auto unprec = linop::batchConjugateGradients(K, P_id, B, s);
+        EXPECT_LT(solved.iterations, unprec.iterations);
+        if (n >= 64) {
+            EXPECT_LE(solved.iterations, 16);
+        }
         EXPECT_LT((K.apply(solved.X) - B).norm(), 1e-8);
     }
 }

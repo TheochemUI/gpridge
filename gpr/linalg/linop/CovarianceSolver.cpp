@@ -344,6 +344,10 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
                                           tolerances.gradient /
                                               tolerances.inverse_trace_weight,
                                           probes()));
+        if (needed == std::numeric_limits<Eigen::Index>::max() ||
+            needed > std::max<Eigen::Index>(n * 4, 4096)) {
+            return false;
+        }
         if (needed > probes()) {
             const double per_probe =
                 solved.flops / static_cast<double>(B.cols());

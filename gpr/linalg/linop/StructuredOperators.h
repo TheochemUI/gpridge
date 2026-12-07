@@ -319,32 +319,47 @@ private:
 // 1b. T. Chan Optimal Circulant Preconditioner for Symmetric Toeplitz + s I
 // ---------------------------------------------------------------------------
 
-/// @brief T. Chan (1988) Frobenius-optimal circulant preconditioner C + s I
-/// for a power-of-two symmetric Toeplitz operator T + s I.
+enum class CirculantKind {
+    Strang,  ///< Exact interior entries |i-j| < n/2 (optimal for decaying kernels)
+    Chan,    ///< T. Chan Frobenius-optimal circulant
+};
+
+/// @brief Circulant preconditioner C + s I (Strang or T. Chan) for a symmetric
+/// Toeplitz operator T + s I.
 ///
 /// Diagonalized exactly by a single length-n FFT (`O(n log n)` solve, zero
-/// dense factor, exact `logDeterminant()` in `O(n)`). For non-power-of-two n,
-/// falls back to the exact length-n DFT (still O(n^2) only once in setup and
-/// exact eigendecomposition).
+/// dense factor, exact `logDeterminant()` in `O(n)`). Defaults to Strang's
+/// circulant, which matches T identically for all |i - j| < n/2 and gives
+/// superlinear CG clustering on decaying Matern / SE kernels.
 class CirculantPreconditioner final : public LinearPreconditioner {
 public:
     CirculantPreconditioner(const Eigen::VectorXd& toeplitz_first_row,
-                            double shift)
+                            double shift,
+                            CirculantKind kind = CirculantKind::Strang)
         : n_(toeplitz_first_row.size()), shift_(shift)
     {
         if (n_ <= 0 || !(shift_ > 0.0) || !toeplitz_first_row.allFinite()) {
             throw std::invalid_argument(
                 "CirculantPreconditioner requires finite Toeplitz row and positive shift");
         }
-        // T. Chan optimal circulant first column:
-        // c_0 = t_0, c_k = ((n - k) t_k + k t_{n - k}) / n for k = 1..n-1.
-        Eigen::VectorXd c(n_);
+        Eigen::VectorXd c = Eigen::VectorXd::Zero(n_);
         c[0] = toeplitz_first_row[0];
-        const double inv_n = 1.0 / static_cast<double>(n_);
-        for (Eigen::Index k = 1; k < n_; ++k) {
-            c[k] = (static_cast<double>(n_ - k) * toeplitz_first_row[k] +
-                    static_cast<double>(k) * toeplitz_first_row[n_ - k]) *
-                   inv_n;
+        if (kind == CirculantKind::Strang) {
+            const Eigen::Index half = (n_ - 1) / 2;
+            for (Eigen::Index k = 1; k <= half; ++k) {
+                c[k] = toeplitz_first_row[k];
+                c[n_ - k] = toeplitz_first_row[k];
+            }
+            if (n_ % 2 == 0) {
+                c[n_ / 2] = toeplitz_first_row[n_ / 2];
+            }
+        } else {
+            const double inv_n = 1.0 / static_cast<double>(n_);
+            for (Eigen::Index k = 1; k < n_; ++k) {
+                c[k] = (static_cast<double>(n_ - k) * toeplitz_first_row[k] +
+                        static_cast<double>(k) * toeplitz_first_row[n_ - k]) *
+                       inv_n;
+            }
         }
 
         const std::size_t nu = static_cast<std::size_t>(n_);
