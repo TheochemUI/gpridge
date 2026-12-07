@@ -41,6 +41,23 @@
 
 namespace aux {
 
+namespace {
+
+#ifdef USE_HIGHWAY
+static_assert(gpr::hwy_kernels::kMinPairDistanceSq ==
+                  Distance::kMinPairDistanceSq,
+              "Distance and DistanceHwy minimum pair-distance floor mismatch");
+#endif
+
+[[nodiscard]] inline double safeInverseDistanceFromSq(double r2) noexcept
+{
+    return 1.0 / std::sqrt(r2 < Distance::kMinPairDistanceSq
+                               ? Distance::kMinPairDistanceSq
+                               : r2);
+}
+
+}  // namespace
+
 std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
     const gpr::Coord& x_in, const gpr::FieldMatrixIdx& types_in)
 {
@@ -331,7 +348,8 @@ void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
         const double* p = data + i * cols + off;
         double dr[3];
         box.displacement(from, p, dr);
-        out[i] = 1.0 / std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
+        out[i] = safeInverseDistanceFromSq(dr[0] * dr[0] + dr[1] * dr[1] +
+                                           dr[2] * dr[2]);
     }
 }
 
@@ -358,7 +376,8 @@ void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
         const double* pb = data + i * cols + off_b;
         double dr[3];
         box.displacement(pb, pa, dr);
-        out[i] = 1.0 / std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
+        out[i] = safeInverseDistanceFromSq(dr[0] * dr[0] + dr[1] * dr[1] +
+                                           dr[2] * dr[2]);
     }
 }
 
@@ -377,7 +396,7 @@ void Distance::reciprocalSqrtInPlace(double* r2, Eigen::Index count)
     }
 #endif
     for (Eigen::Index i = 0; i < count; ++i) {
-        r2[i] = 1.0 / std::sqrt(r2[i]);
+        r2[i] = safeInverseDistanceFromSq(r2[i]);
     }
 }
 
@@ -1029,6 +1048,7 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
     }
 
     dist.resize(n1, n2);
+    const gpr::geometry::PairBox box(conf_info.cell);
     const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
 
     // Group atom indices by type
@@ -1053,9 +1073,14 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                     for (int j = 0; j < num_type_atoms; ++j) {
                         gpr::Index_t atom_idx1 = indices[i];
                         gpr::Index_t atom_idx2 = indices[j];
-                        cost_matrix(i, j) = (gpr::coord::at(x1, n, atom_idx1) -
-                                             gpr::coord::at(x2, m, atom_idx2))
-                                                .norm();
+                        const Eigen::Vector3d p1 =
+                            gpr::coord::at(x1, n, atom_idx1);
+                        const Eigen::Vector3d p2 =
+                            gpr::coord::at(x2, m, atom_idx2);
+                        cost_matrix(i, j) =
+                            (p1.allFinite() && p2.allFinite())
+                                ? box.displacement(p2, p1).norm()
+                                : std::numeric_limits<double>::infinity();
                     }
                 }
 
@@ -1116,14 +1141,16 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / box.displacement(gpr::coord::at(x1, n, i),
-                                                    gpr::coord::at(x1, n, j))
-                                       .norm();
+                    ir1[n] = safeInverseDistanceFromSq(
+                        box.displacement(gpr::coord::at(x1, n, i),
+                                         gpr::coord::at(x1, n, j))
+                            .squaredNorm());
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / box.displacement(gpr::coord::at(x2, m, i),
-                                                    gpr::coord::at(x2, m, j))
-                                       .norm();
+                    ir2[m] = safeInverseDistanceFromSq(
+                        box.displacement(gpr::coord::at(x2, m, i),
+                                         gpr::coord::at(x2, m, j))
+                            .squaredNorm());
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));
@@ -1147,14 +1174,14 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = 1.0 / box.displacement(froz_pos,
-                                                    gpr::coord::at(x1, n, j))
-                                       .norm();
+                    ir1[n] = safeInverseDistanceFromSq(
+                        box.displacement(froz_pos, gpr::coord::at(x1, n, j))
+                            .squaredNorm());
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = 1.0 / box.displacement(froz_pos,
-                                                    gpr::coord::at(x2, m, j))
-                                       .norm();
+                    ir2[m] = safeInverseDistanceFromSq(
+                        box.displacement(froz_pos, gpr::coord::at(x2, m, j))
+                            .squaredNorm());
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));

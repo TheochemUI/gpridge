@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -105,6 +106,36 @@ TEST(DistanceHwyTest, RepeatedAccumulationMatchesScalarReference)
     for (int64_t i = 0; i < count; ++i) {
         const size_t idx = static_cast<size_t>(i);
         EXPECT_EQ(got[idx], want[idx]) << "lane=" << i;
+    }
+}
+
+TEST(DistanceHwyTest, RecipSqrtClampsCoincidentZeroAndPreservesNormalValues)
+{
+    for (int64_t count = 1; count <= 64; ++count) {
+        std::vector<double> input(static_cast<size_t>(count));
+        for (int64_t i = 0; i < count; ++i) {
+            if (i % 7 == 0) {
+                input[static_cast<size_t>(i)] = 0.0;
+            } else if (i % 7 == 1) {
+                input[static_cast<size_t>(i)] =
+                    0.25 * gpr::hwy_kernels::kMinPairDistanceSq;
+            } else {
+                input[static_cast<size_t>(i)] =
+                    0.5 + 0.31 * static_cast<double>(i);
+            }
+        }
+        std::vector<double> got = input;
+        gpr::hwy_kernels::recip_sqrt_inplace(got.data(), count);
+        for (int64_t i = 0; i < count; ++i) {
+            const size_t idx = static_cast<size_t>(i);
+            const double r2 = input[idx] < gpr::hwy_kernels::kMinPairDistanceSq
+                                  ? gpr::hwy_kernels::kMinPairDistanceSq
+                                  : input[idx];
+            const double want = 1.0 / std::sqrt(r2);
+            EXPECT_TRUE(std::isfinite(got[idx]))
+                << "count=" << count << " lane=" << i;
+            EXPECT_EQ(got[idx], want) << "count=" << count << " lane=" << i;
+        }
     }
 }
 

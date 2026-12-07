@@ -395,6 +395,15 @@ public:
         return far_field_radius_ > 0.0 && radial_far_field_list_;
     }
 
+    /// Minimum pair distance floor (Angstrom) used by inverse-distance kernels.
+    /// Coincident or MIC-self pairs have r == 0; clamping r^2 at
+    /// kMinPairDistanceSq keeps 1/r finite so (invr1 - invr2)^2 never produces
+    /// inf - inf -> NaN in the Sexpat Gram matrix while leaving every
+    /// physically valid pair bit-identical.
+    static constexpr double kMinPairDistance = 1.0e-9;
+    static constexpr double kMinPairDistanceSq =
+        kMinPairDistance * kMinPairDistance;
+
 private:
     /// Below this many elements the staging pass plus the cross-TU dispatch
     /// cost more than the vector arithmetic saves. Measured: n=10 batches

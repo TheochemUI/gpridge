@@ -1362,5 +1362,144 @@ TEST_F(DistanceTest, ZeroCellInverseDistanceMatchesCartesian)
     EXPECT_EQ(dist(0, 0), 0.0);
 }
 
+TEST_F(DistanceTest, EmdCubicCellWrapsHalfPlusEpsToImage)
+{
+    const double L = 10.0;
+    const double eps = 0.1;
+
+    AtomsConfiguration periodic_conf;
+    setup_local_conf(periodic_conf, 2, {0, 0});
+    periodic_conf.cell[0] = L;
+    periodic_conf.cell[4] = L;
+    periodic_conf.cell[8] = L;
+
+    AtomsConfiguration zero_conf;
+    setup_local_conf(zero_conf, 2, {0, 0});
+
+    Coord ref(1, 6);
+    ref << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    Coord across(1, 6);
+    across << 0.0, 0.0, 0.0, 2.0 + L / 2.0 + eps, 0.0, 0.0;
+    Coord image(1, 6);
+    image << 0.0, 0.0, 0.0, 2.0 + L / 2.0 - eps, 0.0, 0.0;
+
+    FieldMatrixd emd_across_pbc, emd_image_pbc;
+    distance.dist_emd(ref, across, periodic_conf, emd_across_pbc);
+    distance.dist_emd(ref, image, periodic_conf, emd_image_pbc);
+    ASSERT_EQ(emd_across_pbc.rows(), 1);
+    ASSERT_EQ(emd_across_pbc.cols(), 1);
+    EXPECT_NEAR(emd_across_pbc(0, 0), emd_image_pbc(0, 0), 1.0e-12);
+    EXPECT_NEAR(emd_across_pbc(0, 0), (L / 2.0 - eps) / 2.0, 1.0e-12);
+
+    // Zero cell stays byte-identical to Cartesian assignment costs.
+    FieldMatrixd emd_across_zero;
+    distance.dist_emd(ref, across, zero_conf, emd_across_zero);
+    EXPECT_DOUBLE_EQ(emd_across_zero(0, 0), (L / 2.0 + eps) / 2.0);
+    EXPECT_GT(emd_across_zero(0, 0), emd_across_pbc(0, 0));
+
+    // Non-finite coordinates in a periodic cell still saturate to +inf.
+    Coord nonfinite = across;
+    nonfinite(0, 3) = std::numeric_limits<double>::quiet_NaN();
+    FieldMatrixd emd_nonfinite;
+    distance.dist_emd(ref, nonfinite, periodic_conf, emd_nonfinite);
+    EXPECT_TRUE(std::isinf(emd_nonfinite(0, 0)));
+    EXPECT_GT(emd_nonfinite(0, 0), 0.0);
+}
+
+TEST_F(DistanceTest, CacheInverseDistancesGuardsCoincidentAndMicSelfPairs)
+{
+    AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setZero();
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.n_pt = 1;
+
+    FieldMatrixd lengthscale(1, 1);
+    lengthscale.setConstant(1.5);
+
+    // Two coincident moving atoms in row 0, normal pair in row 1.
+    Coord coords(2, 6);
+    coords << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+
+    FieldMatrixd dist_direct, dist_cached, dist_cached_sq;
+    distance.dist_at(coords, coords, conf, lengthscale, dist_direct);
+    distance.cacheInverseDistances(coords, coords, conf);
+    distance.dist_at_cached(coords, coords, conf, lengthscale, dist_cached);
+    distance.dist_at_cached_sq(coords, coords, conf, lengthscale,
+                               dist_cached_sq);
+
+    for (Eigen::Index r = 0; r < 2; ++r) {
+        for (Eigen::Index c = 0; c < 2; ++c) {
+            EXPECT_TRUE(std::isfinite(dist_direct(r, c)))
+                << "direct (" << r << "," << c << ")";
+            EXPECT_TRUE(std::isfinite(dist_cached(r, c)))
+                << "cached (" << r << "," << c << ")";
+            EXPECT_TRUE(std::isfinite(dist_cached_sq(r, c)))
+                << "cached_sq (" << r << "," << c << ")";
+            EXPECT_DOUBLE_EQ(dist_cached(r, c), dist_direct(r, c));
+        }
+    }
+    EXPECT_DOUBLE_EQ(dist_cached(0, 0), 0.0);
+    EXPECT_DOUBLE_EQ(dist_cached(1, 1), 0.0);
+    EXPECT_GT(dist_cached(0, 1), 0.0);
+
+    // Pair that MIC-wraps onto itself (separation L along x in cubic cell L).
+    const double L = 10.0;
+    AtomsConfiguration pbc_conf = conf;
+    pbc_conf.cell[0] = L;
+    pbc_conf.cell[4] = L;
+    pbc_conf.cell[8] = L;
+
+    Coord mic_self(2, 6);
+    mic_self << 0.0, 0.0, 0.0, L, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+
+    FieldMatrixd pbc_direct, pbc_cached;
+    distance.dist_at(mic_self, mic_self, pbc_conf, lengthscale, pbc_direct);
+    distance.cacheInverseDistances(mic_self, mic_self, pbc_conf);
+    distance.dist_at_cached(mic_self, mic_self, pbc_conf, lengthscale,
+                            pbc_cached);
+    for (Eigen::Index r = 0; r < 2; ++r) {
+        for (Eigen::Index c = 0; c < 2; ++c) {
+            EXPECT_TRUE(std::isfinite(pbc_direct(r, c)));
+            EXPECT_TRUE(std::isfinite(pbc_cached(r, c)));
+            EXPECT_DOUBLE_EQ(pbc_cached(r, c), pbc_direct(r, c));
+            EXPECT_DOUBLE_EQ(pbc_cached(r, c), dist_cached(r, c));
+        }
+    }
+
+    // Moving atom coincident with an active frozen atom (including MIC-self)
+    // and batch size >= 16 to exercise the Highway recip_sqrt_inplace path.
+    AtomsConfiguration froz_conf = pbc_conf;
+    froz_conf.atoms_mov.type.resize(1, 1);
+    froz_conf.atoms_mov.type.setZero();
+    froz_conf.atoms_froz_active.type.resize(1, 1);
+    froz_conf.atoms_froz_active.type.setZero();
+    froz_conf.atoms_froz_active.positions.resize(1, 3);
+    froz_conf.atoms_froz_active.positions << 0.0, 0.0, 0.0;
+
+    constexpr Eigen::Index kBatch = 20;
+    Coord batch(kBatch, 3);
+    batch.setZero();
+    batch(0, 0) = 0.0;  // exact coincident with frozen atom
+    batch(1, 0) = L;    // MIC-self coincident with frozen atom
+    for (Eigen::Index row = 2; row < kBatch; ++row) {
+        batch(row, 0) = 0.5 + 0.1 * static_cast<double>(row);
+    }
+
+    FieldMatrixd froz_direct, froz_cached;
+    distance.dist_at(batch, batch, froz_conf, lengthscale, froz_direct);
+    distance.cacheInverseDistances(batch, batch, froz_conf);
+    distance.dist_at_cached(batch, batch, froz_conf, lengthscale, froz_cached);
+    for (Eigen::Index r = 0; r < kBatch; ++r) {
+        for (Eigen::Index c = 0; c < kBatch; ++c) {
+            EXPECT_TRUE(std::isfinite(froz_direct(r, c)));
+            EXPECT_TRUE(std::isfinite(froz_cached(r, c)));
+            EXPECT_DOUBLE_EQ(froz_cached(r, c), froz_direct(r, c));
+        }
+    }
+    EXPECT_DOUBLE_EQ(froz_cached(0, 1), 0.0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

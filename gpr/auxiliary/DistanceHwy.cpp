@@ -59,11 +59,13 @@ void RecipSqrtInplace(double* HWY_RESTRICT r2, int64_t count)
     const hn::ScalableTag<double> d;
     const size_t N = hn::Lanes(d);
     const auto one = hn::Set(d, 1.0);
+    const auto min_r2 = hn::Set(d, kMinPairDistanceSq);
 
     size_t i = 0;
     for (; i + N <= static_cast<size_t>(count); i += N) {
         const auto v = hn::LoadU(d, r2 + i);
-        hn::StoreU(hn::Div(one, hn::Sqrt(v)), d, r2 + i);
+        const auto clamped = hn::IfThenElse(hn::Lt(v, min_r2), min_r2, v);
+        hn::StoreU(hn::Div(one, hn::Sqrt(clamped)), d, r2 + i);
     }
     // Tail through the same operations. Div and Sqrt are correctly rounded
     // under IEEE-754, so unlike the exp kernels the scalar form would agree
@@ -72,7 +74,8 @@ void RecipSqrtInplace(double* HWY_RESTRICT r2, int64_t count)
     if (i < static_cast<size_t>(count)) {
         const size_t rem = static_cast<size_t>(count) - i;
         const auto v = hn::LoadN(d, r2 + i, rem);
-        hn::StoreN(hn::Div(one, hn::Sqrt(v)), d, r2 + i, rem);
+        const auto clamped = hn::IfThenElse(hn::Lt(v, min_r2), min_r2, v);
+        hn::StoreN(hn::Div(one, hn::Sqrt(clamped)), d, r2 + i, rem);
     }
 }
 
