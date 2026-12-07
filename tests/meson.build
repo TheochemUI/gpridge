@@ -1508,6 +1508,14 @@ test_array = [  #
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
     ['test_scalar_surrogate', files('gpr/bo/ScalarSurrogateTest.cpp')],
     [
+        'test_continuum_kernels_spectral',
+        files('gpr/bo/ContinuumKernelsSpectralTest.cpp'),
+    ],
+    [
+        'test_tensor_train_sparse',
+        files('gpr/bo/TensorTrainSparseTest.cpp'),
+    ],
+    [
         'test_bayesian_quadrature_kernel',
         files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
     ],
@@ -1591,6 +1599,10 @@ test_array = [  #
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
+    [
+        'test_linop_structured_operators',
+        files('gpr/linalg/linop/StructuredOperatorsTest.cpp'),
+    ],
     [
         'test_cholesky_schur_tolerance',
         files('gpr/linalg/CholeskySchurToleranceTest.cpp'),

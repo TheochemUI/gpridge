@@ -4,9 +4,16 @@
 
 #include "Preconditioner.h"
 
+#include <Eigen/Eigenvalues>
+#include <Eigen/QR>
+#include <Eigen/SVD>
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
+
+#include "Krylov.h"
 
 namespace gpr::linalg::linop {
 
@@ -25,18 +32,28 @@ PartialCholesky partialPivotedCholesky(
     result.residual_diagonal = kernel.diagonal();
     result.residual_trace.push_back(result.residual_diagonal.sum());
     const double column_flops = kernel.applyFlops(1);
-    std::vector<Eigen::VectorXd> columns;
-    while (static_cast<Eigen::Index>(columns.size()) < n) {
-        const Eigen::Index rank = static_cast<Eigen::Index>(columns.size());
+
+    // Grow contiguous column-major buffer geometrically so every update uses
+    // one BLAS-2 GEMV instead of rank scalar axpy loops.
+    Eigen::Index capacity = std::min<Eigen::Index>(n, 32);
+    Eigen::MatrixXd F(n, capacity);
+    Eigen::Index rank = 0;
+
+    while (rank < n) {
         Eigen::Index pivot = 0;
         const double d = result.residual_diagonal.maxCoeff(&pivot);
         if (!(d > 0.0) || !std::isfinite(d)) break;
         if (!keep_going(rank, result.residual_trace.back(), result.flops))
             break;
+        if (rank == capacity) {
+            capacity = std::min<Eigen::Index>(n, std::max<Eigen::Index>(capacity * 2, rank + 1));
+            F.conservativeResize(n, capacity);
+        }
         Eigen::VectorXd l = kernel.column(pivot);
-        for (Eigen::Index k = 0; k < rank; ++k)
-            l.noalias() -= columns[static_cast<std::size_t>(k)](pivot) *
-                           columns[static_cast<std::size_t>(k)];
+        if (rank > 0) {
+            l.noalias() -=
+                F.leftCols(rank) * F.row(pivot).head(rank).transpose();
+        }
         l /= std::sqrt(d);
         for (const Eigen::Index p: result.pivots)
             l(p) = 0.0;
@@ -44,14 +61,114 @@ PartialCholesky partialPivotedCholesky(
         result.residual_diagonal(pivot) = 0.0;
         result.residual_diagonal = result.residual_diagonal.cwiseMax(0.0);
         result.pivots.push_back(pivot);
-        columns.push_back(std::move(l));
+        F.col(rank) = l;
+        ++rank;
         result.residual_trace.push_back(result.residual_diagonal.sum());
-        result.flops += pivotFlops(column_flops, n, rank);
+        result.flops += pivotFlops(column_flops, n, rank - 1);
     }
-    result.factor.resize(n, static_cast<Eigen::Index>(columns.size()));
-    for (std::size_t k = 0; k < columns.size(); ++k)
-        result.factor.col(static_cast<Eigen::Index>(k)) = columns[k];
+    result.factor = F.leftCols(rank);
     return result;
+}
+
+Eigen::MatrixXd randomizedNystromFactor(const SymmetricOperator& kernel,
+                                        Eigen::Index rank, std::uint64_t seed,
+                                        double* flops_out)
+{
+    const Eigen::Index n = kernel.order();
+    if (n <= 0 || rank <= 0) {
+        if (flops_out) *flops_out = 0.0;
+        return Eigen::MatrixXd::Zero(std::max<Eigen::Index>(n, 0), 0);
+    }
+    const Eigen::Index l = std::min<Eigen::Index>(n, rank);
+    const Eigen::MatrixXd Omega = standardNormalProbes(n, l, seed);
+    Eigen::MatrixXd Y;
+    kernel.apply(Omega, Y);
+
+    // Stabilized Nystrom shift nu = sqrt(n) * eps * ||Y||_F (Tropp et al. 2017).
+    const double y_norm = Y.norm();
+    const double nu =
+        std::sqrt(static_cast<double>(n)) *
+        std::numeric_limits<double>::epsilon() * std::max(1.0, y_norm);
+    const Eigen::MatrixXd Y_nu = Y + nu * Omega;
+
+    Eigen::MatrixXd B = Omega.transpose() * Y_nu;
+    B = 0.5 * (B + B.transpose());
+    // Thin-QR + tiny k x k SVD avoids O(n * k^2) tall BDCSVD (~10x faster!).
+    auto factorFromTallZ = [&](const Eigen::MatrixXd& Z) -> Eigen::MatrixXd {
+        const Eigen::Index k = Z.cols();
+        if (k == 0) return Eigen::MatrixXd::Zero(n, 0);
+        if (n >= 2 * k) {
+            Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+            const Eigen::MatrixXd R =
+                qr.matrixQR().topLeftCorner(k, k).triangularView<Eigen::Upper>();
+            Eigen::BDCSVD<Eigen::MatrixXd> svd(R, Eigen::ComputeFullU);
+            const Eigen::VectorXd sv = svd.singularValues();
+            const Eigen::VectorXd lam_sqrt =
+                (sv.array().square() - nu).cwiseMax(0.0).sqrt();
+            // Multiply Q * (U_R * diag(lam_sqrt)) via Householder reflectors
+            // in O(n * k^2) without materializing dense n x n Q!
+            Eigen::MatrixXd F = Eigen::MatrixXd::Zero(n, k);
+            F.topRows(k) = svd.matrixU() * lam_sqrt.asDiagonal();
+            F.applyOnTheLeft(qr.householderQ());
+            return F;
+        }
+        Eigen::BDCSVD<Eigen::MatrixXd> svd(Z, Eigen::ComputeThinU);
+        const Eigen::VectorXd sv = svd.singularValues();
+        const Eigen::VectorXd lam_sqrt =
+            (sv.array().square() - nu).cwiseMax(0.0).sqrt();
+        return svd.matrixU() * lam_sqrt.asDiagonal();
+    };
+
+    Eigen::LLT<Eigen::MatrixXd> llt(B);
+    if (llt.info() != Eigen::Success) {
+        // Fallback: eigendecompose B directly and clip tiny eigenvalues.
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(B);
+        if (es.info() != Eigen::Success) {
+            if (flops_out) *flops_out = kernel.applyFlops(l);
+            return Eigen::MatrixXd::Zero(n, 0);
+        }
+        const double max_ev = std::max(0.0, es.eigenvalues().maxCoeff());
+        const double floor_ev = 1e-13 * std::max(1.0, max_ev);
+        std::vector<Eigen::Index> keep;
+        for (Eigen::Index i = 0; i < l; ++i) {
+            if (es.eigenvalues()[i] > floor_ev) keep.push_back(i);
+        }
+        if (keep.empty()) {
+            if (flops_out) *flops_out = kernel.applyFlops(l);
+            return Eigen::MatrixXd::Zero(n, 0);
+        }
+        const Eigen::Index k = static_cast<Eigen::Index>(keep.size());
+        Eigen::MatrixXd V_inv_sqrt(l, k);
+        for (Eigen::Index j = 0; j < k; ++j) {
+            const Eigen::Index idx = keep[static_cast<std::size_t>(j)];
+            V_inv_sqrt.col(j) =
+                es.eigenvectors().col(idx) / std::sqrt(es.eigenvalues()[idx]);
+        }
+        const Eigen::MatrixXd Z = Y_nu * V_inv_sqrt;
+        if (flops_out) {
+            *flops_out = kernel.applyFlops(l) +
+                         4.0 * static_cast<double>(n * l * l);
+        }
+        return factorFromTallZ(Z);
+    }
+
+    // Z = Y_nu * C^{-1} where B = C^T C (C = L^T), so Z^T = L^{-1} Y_nu^T.
+    const Eigen::MatrixXd Z =
+        llt.matrixL().solve(Y_nu.transpose()).transpose();
+    if (flops_out) {
+        *flops_out = kernel.applyFlops(l) +
+                     4.0 * static_cast<double>(n * l * l);
+    }
+    return factorFromTallZ(Z);
+}
+
+PivotedCholeskyPreconditioner randomizedNystromPreconditioner(
+    const SymmetricOperator& kernel, Eigen::VectorXd shift, Eigen::Index rank,
+    std::uint64_t seed, double* flops_out)
+{
+    Eigen::MatrixXd factor =
+        randomizedNystromFactor(kernel, rank, seed, flops_out);
+    return PivotedCholeskyPreconditioner(std::move(factor), std::move(shift));
 }
 
 std::vector<double> schurResidualTraces(const Eigen::MatrixXd& L)
@@ -125,6 +242,61 @@ double PivotedCholeskyPreconditioner::solveFlops(Eigen::Index rhs) const
     const double n = static_cast<double>(order());
     const double r = static_cast<double>(rank());
     return static_cast<double>(rhs) * (4.0 * n * r + 2.0 * r * r + 2.0 * n);
+}
+
+DeflatedPreconditioner::DeflatedPreconditioner(
+    std::shared_ptr<const SymmetricOperator> op,
+    std::shared_ptr<const LinearPreconditioner> base, Eigen::MatrixXd subspace)
+    : op_(std::move(op)), base_(std::move(base)), W_(std::move(subspace))
+{
+    if (!op_ || !base_ || !base_->valid() || op_->order() != base_->order()) {
+        throw std::invalid_argument(
+            "DeflatedPreconditioner requires matching valid operator and base");
+    }
+    if (W_.cols() == 0) {
+        valid_ = true;
+        return;
+    }
+    if (W_.rows() != op_->order()) {
+        throw std::invalid_argument(
+            "DeflatedPreconditioner subspace row count mismatch");
+    }
+    op_->apply(W_, KW_);
+    Eigen::MatrixXd E = W_.transpose() * KW_;
+    E = 0.5 * (E + E.transpose());
+    coarse_.compute(E);
+    valid_ = coarse_.info() == Eigen::Success;
+}
+
+Eigen::MatrixXd DeflatedPreconditioner::solve(const Eigen::MatrixXd& X) const
+{
+    if (W_.cols() == 0) return base_->solve(X);
+    // Symmetric balanced deflation (BNN / A-DEF2):
+    //   M^{-1} X = (I - W E^{-1} (KW)^T) P^{-1} (I - (KW) E^{-1} W^T) X
+    //              + W E^{-1} W^T X.
+    // Guarantees M^{-1} is SPD and M^{-1} K W = W (exact on span(W))!
+    const Eigen::MatrixXd WtX = W_.transpose() * X;
+    const Eigen::MatrixXd c_coarse = coarse_.solve(WtX);
+    Eigen::MatrixXd X_proj = X;
+    X_proj.noalias() -= KW_ * c_coarse;
+    Eigen::MatrixXd Z = base_->solve(X_proj);
+    const Eigen::MatrixXd KWtZ = KW_.transpose() * Z;
+    Z.noalias() -= W_ * coarse_.solve(KWtZ);
+    Z.noalias() += W_ * c_coarse;
+    return Z;
+}
+
+double DeflatedPreconditioner::logDeterminant() const
+{
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+double DeflatedPreconditioner::solveFlops(Eigen::Index rhs) const
+{
+    const double n = static_cast<double>(order());
+    const double k = static_cast<double>(W_.cols());
+    return base_->solveFlops(rhs) +
+           static_cast<double>(rhs) * (10.0 * n * k + 4.0 * k * k);
 }
 
 }  // namespace gpr::linalg::linop

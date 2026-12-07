@@ -4086,13 +4086,18 @@ if get_option('do_install')
         'gpr/bo': [
             'BayesianQuadrature.h',
             'BayesianQuadratureMoments.h',
+            'ComposableKernel.h',
             'ExpectedImprovement.h',
             'FreeEnergySurrogate.h',
+            'MultiOutputPodGp.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
             'ScalarHyperparameterFit.h',
             'ScalarSurrogate.h',
+            'SparseApproximations.h',
+            'SpectralApproximations.h',
             'StationaryKernel.h',
+            'TensorTrain.h',
         ],
         'gpr/capi': [
             'gpridge.hpp',
@@ -4173,6 +4178,7 @@ if get_option('do_install')
             'Krylov.h',
             'Operator.h',
             'Preconditioner.h',
+            'StructuredOperators.h',
         ],
         'gpr/linalg/schemeii': [
             'SchemeII.h',
