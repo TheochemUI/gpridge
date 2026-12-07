@@ -39,20 +39,28 @@ bool consumeAllocationSlot() noexcept
 
 }  // namespace
 
-extern "C" void* malloc(std::size_t size)
+#if defined(__GNUC__)
+#define GPR_INTERPOSE_VISIBILITY __attribute__((visibility("default")))
+#else
+#define GPR_INTERPOSE_VISIBILITY
+#endif
+
+extern "C" GPR_INTERPOSE_VISIBILITY void* malloc(std::size_t size)
 {
     if (!consumeAllocationSlot()) return nullptr;
     return __libc_malloc(size);
 }
 
-extern "C" void* calloc(std::size_t nmemb, std::size_t size)
+extern "C" GPR_INTERPOSE_VISIBILITY void* calloc(std::size_t nmemb,
+                                                 std::size_t size)
 {
     if (!consumeAllocationSlot()) return nullptr;
     return __libc_calloc(nmemb, size);
 }
 
-extern "C" int posix_memalign(void** memptr, std::size_t alignment,
-                              std::size_t size)
+extern "C" GPR_INTERPOSE_VISIBILITY int posix_memalign(void** memptr,
+                                                       std::size_t alignment,
+                                                       std::size_t size)
 {
     if (alignment < sizeof(void*) || (alignment & (alignment - 1)) != 0)
         return EINVAL;
@@ -63,7 +71,8 @@ extern "C" int posix_memalign(void** memptr, std::size_t alignment,
     return 0;
 }
 
-extern "C" void* aligned_alloc(std::size_t alignment, std::size_t size)
+extern "C" GPR_INTERPOSE_VISIBILITY void* aligned_alloc(std::size_t alignment,
+                                                        std::size_t size)
 {
     if (!consumeAllocationSlot()) return nullptr;
     return __libc_memalign(alignment, size);

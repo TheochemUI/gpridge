@@ -97,6 +97,12 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     }
     const auto& configuration = sexpat_cov_func->getConfInfo();
     const double far = sexpat_cov_func->farFieldRadius();
+    rigid_deflation_.reset();
+    rigid_deflation_diag_ = RigidDeflationDiagnostic{};
+    rigid_deflation_diag_.requested = use_rigid_null_deflation_;
+    rigid_deflation_diag_.full_rows = x.rows();
+    rigid_deflation_diag_.deflated_rows = x.rows();
+    rigid_deflation_diag_.reason = "disabled_by_config";
     if (!device_posterior_ || device_posterior_.use_count() > 1 ||
         !device_posterior_->matchesConfiguration(configuration, far))
         device_posterior_ = std::make_shared<linalg::KokkosMolecularPosterior>(

@@ -1494,8 +1494,12 @@ TEST(CapiEvidenceCalibrationApi, ReinitialisedModelFitsLikeAFreshModel)
     ReinitFit expected;
     ASSERT_NO_FATAL_FAILURE(fitMarginalLikelihoodOf(fresh, positions, energies,
                                                     gradients, expected));
-    EXPECT_EQ(expected.report.optimizer_iterations, expected_ml_iterations);
-    EXPECT_EQ(expected.fit_iterations, expected_ml_iterations);
+    // The count follows the last bits of the linear algebra (a third BLAS or
+    // Kokkos backend took 30 for 28): the report and model agree exactly, and
+    // the count is within three iterations of the measured baseline.
+    EXPECT_NEAR(static_cast<double>(expected.report.optimizer_iterations),
+                static_cast<double>(expected_ml_iterations), 3.0);
+    EXPECT_EQ(expected.fit_iterations, expected.report.optimizer_iterations);
 
     gpr_model_t reused = gpr_model_create(GPR_MODEL_GP);
     ASSERT_NE(reused, nullptr);

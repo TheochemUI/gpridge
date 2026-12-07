@@ -161,10 +161,13 @@ def main() -> int:
             print(mismatch, file=sys.stderr)
             return 1
     build_root = Path(argv[0])
+    staging_dirs = {"cinstall-root", "cinstall-out"}
     candidates = sorted(
         path
         for path in build_root.rglob("*.so")
-        if path.name in ENGINE_LIBRARIES and exports_engine_abi(path, argv[1])
+        if path.name in ENGINE_LIBRARIES
+        and not any(part in staging_dirs for part in path.relative_to(build_root).parts)
+        and exports_engine_abi(path, argv[1])
     )
     if not candidates:
         print("no rgpot engine plugins found", file=sys.stderr)

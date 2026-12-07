@@ -862,9 +862,10 @@ public:
         Eigen::LDLT<Eigen::MatrixXd> factor(gram);
         const double max_d =
             factor.vectorD().size() > 0 ? factor.vectorD().maxCoeff() : 0.0;
-        const double min_pivot = 1.0e-12 * std::max(1.0, std::abs(max_d));
+        const double min_pivot = 1.0e-12 * std::abs(max_d);
         if (factor.info() != Eigen::Success || !factor.isPositive() ||
-            !(max_d > 0.0) || (factor.vectorD().array() <= min_pivot).any()) {
+            !std::isfinite(max_d) || !(max_d > 0.0) ||
+            (factor.vectorD().array() <= min_pivot).any()) {
             throw std::invalid_argument(
                 "Bayes-Sard basis is rank deficient for these observations");
         }

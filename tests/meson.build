@@ -1182,6 +1182,7 @@ if host_machine.system() == 'linux'
         include_directories: gpridge_incdirs,
         link_with: libgpridge,
         cpp_args: test_args,
+        export_dynamic: true,
     )
     test(
         'test_free_energy_train_guarantee',
@@ -3528,12 +3529,13 @@ if get_option('use_capnp')
         env: test_env,
         depends: _oracle_plugin_depends,
     )
-    # Both run under pytest. An interpreter without it (the Python module
-    # of a toolchain stack, say) cannot run them, and they are left out.
+    # Both run under pytest and import pycapnp. An interpreter without them
+    # (the Python module of a toolchain stack, say) cannot run them, and they
+    # are left out.
     _pytest_check = run_command(
         find_program('python3'),
         '-c',
-        'import pytest',
+        'import pytest, capnp',
         check: false,
     )
     if _pytest_check.returncode() == 0

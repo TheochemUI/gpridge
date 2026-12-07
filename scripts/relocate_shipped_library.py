@@ -108,7 +108,9 @@ def _place(patchelf: str, source: str, dest: str, updated: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(dest)) or ".", exist_ok=True)
     shutil.copy2(source, dest)
     os.chmod(dest, os.stat(dest).st_mode | stat.S_IWUSR)
-    subprocess.run([patchelf, "--set-rpath", updated, dest], check=True)
+    subprocess.run(
+        [patchelf, "--force-rpath", "--set-rpath", updated, dest], check=True
+    )
 
 
 def _install_dest(dest: str) -> str:

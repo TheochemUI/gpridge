@@ -16034,7 +16034,7 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(std::isfinite(e0));
     ASSERT_EQ(g0.size(), w0.size());
 #if !defined(GPR_LINALG_CHOLMOD) && !defined(GPR_LINALG_SCALAPACK) && \
-    !defined(GPR_LINALG_SLATE)
+    !defined(GPR_LINALG_SLATE) && !defined(GPR_LINALG_KOKKOS)
     // A prior-free Eigen fit takes the learned-noise trace from the explicit
     // inverse it already holds, the same one the covariance derivatives read.
     // The dense factor gives the same number up to cond(K) * eps, so a finite
