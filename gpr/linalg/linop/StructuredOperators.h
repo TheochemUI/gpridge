@@ -192,6 +192,7 @@ public:
         return first_row_.size();
     }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         const Eigen::Index n = first_row_.size();
@@ -481,6 +482,7 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return order_; }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         if (X.rows() != order_) {
@@ -805,6 +807,7 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return mat_.rows(); }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         const Eigen::Index n = mat_.rows();
@@ -904,6 +907,7 @@ public:
     [[nodiscard]] bool valid() const noexcept override { return valid_; }
 
     /// Apply Q * X = U * (U^T * X) via two OpenMP row-parallel CSR SpMMs.
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         if (X.rows() != U_col_.rows()) {
@@ -1030,6 +1034,7 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return W_row_.rows(); }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         if (X.rows() != W_row_.rows()) {
@@ -1143,6 +1148,7 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return phi_.rows(); }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         const Eigen::MatrixXd tmp = phi_.transpose() * X;
@@ -1267,6 +1273,7 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return order_; }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         if (X.rows() != order_) {
@@ -1477,6 +1484,7 @@ public:
     }
     [[nodiscard]] bool valid() const noexcept override { return true; }
 
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         const Eigen::Index n = field_->size();
