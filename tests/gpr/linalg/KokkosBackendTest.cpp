@@ -107,9 +107,20 @@ TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
     Eigen::LLT<gpr::EigenMatrix> eigen(covariance);
     ASSERT_EQ(eigen.info(), Eigen::Success);
     const gpr::EigenMatrix lower = eigen.matrixL();
-    for (int j = 0; j < n; ++j)
-        for (int i = j; i < n; ++i)
-            EXPECT_EQ(factor(i, j), lower(i, j)) << i << "," << j;
+    if (gpr::linalg::kokkosHostExecutionMemory()) {
+        for (int j = 0; j < n; ++j)
+            for (int i = j; i < n; ++i)
+                EXPECT_EQ(factor(i, j), lower(i, j)) << i << "," << j;
+    } else {
+        // Device cuSOLVER/rocSOLVER executes on GPU and may differ from host
+        // Eigen LLT by 1-4 ULPs.
+        for (int j = 0; j < n; ++j)
+            for (int i = j; i < n; ++i)
+                EXPECT_NEAR(factor(i, j), lower(i, j),
+                            4.0 * std::numeric_limits<double>::epsilon() *
+                                std::max(1.0, std::abs(lower(i, j))))
+                    << i << "," << j;
+    }
     gpr::linalg::configureLibrarySerialKernels(serial);
     gpr::linalg::configureLinalgThreads(threads);
 }

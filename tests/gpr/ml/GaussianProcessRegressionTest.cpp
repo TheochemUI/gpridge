@@ -15967,7 +15967,7 @@ TEST_F(GaussianProcessRegressionTest, PriorFreeGradientMatchesFiniteDifference)
     }
     (void)energy_at(w0);
 #if defined(GPR_LINALG_CHOLMOD) || defined(GPR_LINALG_SCALAPACK) || \
-    defined(GPR_LINALG_SLATE)
+    defined(GPR_LINALG_SLATE) || defined(GPR_LINALG_KOKKOS)
     EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(), 0U);
 #else
     EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(),
@@ -16064,7 +16064,7 @@ TEST_F(GaussianProcessRegressionTest,
             << "parameter " << j;
     }
 #if defined(GPR_LINALG_CHOLMOD) || defined(GPR_LINALG_SCALAPACK) || \
-    defined(GPR_LINALG_SLATE)
+    defined(GPR_LINALG_SLATE) || defined(GPR_LINALG_KOKKOS)
     EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(), 0U);
 #else
     EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(),

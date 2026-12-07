@@ -1301,10 +1301,17 @@ TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(ok_path, ok_message));
     std::remove(ok_path.c_str());
     gpr::neb::GPNEBConfig neb;
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_THROW(
+        gpr::io::applyNebConfigFromCapnp(
+            ok_message.getRoot<gpr::schema::InputParameters>(), neb),
+        std::invalid_argument);
+#else
     ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
         ok_message.getRoot<gpr::schema::InputParameters>(), neb));
     EXPECT_TRUE(neb.use_rigid_null_deflation);
     EXPECT_FALSE(neb.principled_nugget);
+#endif
 }
 
 TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)

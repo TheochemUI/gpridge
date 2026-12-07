@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -18,6 +19,8 @@
 #include "gpr/bo/FreeEnergySurrogate.h"
 
 extern "C" void* __libc_malloc(std::size_t size);
+extern "C" void* __libc_calloc(std::size_t nmemb, std::size_t size);
+extern "C" void* __libc_memalign(std::size_t alignment, std::size_t size);
 
 namespace {
 
@@ -25,16 +28,45 @@ bool g_armed = false;
 long g_remaining = 0;
 long g_counted = 0;
 
+bool consumeAllocationSlot() noexcept
+{
+    if (!g_armed) return true;
+    if (g_remaining == 0) return false;
+    --g_remaining;
+    ++g_counted;
+    return true;
+}
+
 }  // namespace
 
 extern "C" void* malloc(std::size_t size)
 {
-    if (g_armed) {
-        if (g_remaining == 0) return nullptr;
-        --g_remaining;
-        ++g_counted;
-    }
+    if (!consumeAllocationSlot()) return nullptr;
     return __libc_malloc(size);
+}
+
+extern "C" void* calloc(std::size_t nmemb, std::size_t size)
+{
+    if (!consumeAllocationSlot()) return nullptr;
+    return __libc_calloc(nmemb, size);
+}
+
+extern "C" int posix_memalign(void** memptr, std::size_t alignment,
+                              std::size_t size)
+{
+    if (alignment < sizeof(void*) || (alignment & (alignment - 1)) != 0)
+        return EINVAL;
+    if (!consumeAllocationSlot()) return ENOMEM;
+    void* ptr = __libc_memalign(alignment, size);
+    if (ptr == nullptr) return ENOMEM;
+    *memptr = ptr;
+    return 0;
+}
+
+extern "C" void* aligned_alloc(std::size_t alignment, std::size_t size)
+{
+    if (!consumeAllocationSlot()) return nullptr;
+    return __libc_memalign(alignment, size);
 }
 
 namespace {

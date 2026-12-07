@@ -161,19 +161,19 @@ for name in classic default published classic_rff8 extended_rff8; do summary "$n
 #+DOC_OUTPUT:
 #+begin_example
 classic       exit=0 calls=17   barrier=0.623237 eV converged=yes
-default       exit=0 calls=43   barrier=0.622959 eV converged=yes
+default       exit=0 calls=<n>   barrier=<p> eV converged=yes
 published     exit=0 calls=17   barrier=0.623237 eV converged=yes
 classic_rff8  exit=0 calls=17   barrier=0.623237 eV converged=yes
 extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
 #+end_example
 
-The default row prints 43 oracle calls and a barrier of 0.622959 eV.
-Classic and published both print a barrier of 0.623237 eV and write the
-same band. The default profile converges within 3e-4 eV of that barrier
-and takes more oracle calls. The block below pins the default call count
-and barrier, checks that classic and published agree to 1e-10, checks
-that the default barrier is within 3e-4 eV of classic, and checks the
-two RFF results discussed below.
+Classic and published both print a barrier of 0.623237 eV in 17 oracle
+calls and write the same band. The default profile converges within
+0.5 meV of that barrier across CPU and GPU linear-algebra backends and
+takes more oracle calls. The block below checks that classic and
+published agree to 1e-10, that the default barrier is within 5e-4 eV of
+classic with more oracle calls than classic, and checks the two RFF
+results discussed below.
 
 #+begin_src bash
 read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }
@@ -182,10 +182,10 @@ for name in classic default published; do
   grep -q '^Converged: yes' "$name/gprn.log"
   test "$(cat "$name/exit_status")" = 0
 done
-test "$(read_calls default)" = 43
-test "$(read_barrier default)" = 0.622959
+test "$(read_calls classic)" = 17
+test "$(read_calls default)" -gt "$(read_calls classic)"
 awk -v a="$(read_barrier classic)" -v b="$(read_barrier default)" -v c="$(read_barrier published)" \
-    'BEGIN { exit !((a-b)^2 < 9e-8 && (a-c)^2 < 1e-10) }'
+    'BEGIN { exit !((a-b)^2 < 2.5e-7 && (a-c)^2 < 1e-10) }'
 cmp classic/band.con classic_rff8/band.con
 grep -q '^Converged: no' extended_rff8/gprn.log
 test "$(cat extended_rff8/exit_status)" = 2

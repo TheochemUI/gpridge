@@ -261,6 +261,7 @@ void expectRelativeClose(double actual, double expected, double rel_tol,
         << label << ": actual=" << actual << " expected=" << expected;
 }
 
+#ifndef GPR_LINALG_SCALAPACK
 TEST(RigidNullDeflationTest,
      FreeNonplanarDenseMatchesUndeflatedReferenceAndObjective)
 {
@@ -1051,6 +1052,8 @@ TEST(RigidNullDeflationTest,
     }
 }
 
+#endif  // !GPR_LINALG_SCALAPACK
+
 TEST(RigidNullDeflationTest,
      DispatchedVarianceDropsTheSolveDiscardedByTheSetter)
 {
@@ -1124,6 +1127,10 @@ TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
 
     // Setting rigid-null deflation first, then principled_nugget must throw.
     TestGP gp_b;
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_THROW(gp_b.setRigidNullDeflation(true), std::invalid_argument);
+    EXPECT_FALSE(gp_b.rigidNullDeflationEnabled());
+#else
     gp_b.setRigidNullDeflation(true);
     EXPECT_THROW(gp_b.setPrincipledNugget(true), std::invalid_argument);
     EXPECT_FALSE(gp_b.getPrincipledNugget());
@@ -1131,6 +1138,7 @@ TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
     gpr::GPRSetup setup;
     setup.principled_nugget = true;
     EXPECT_THROW(gp_b.setParameters(setup), std::invalid_argument);
+#endif
 
     // Direct validation covers both principled_nugget and ScaLAPACK rejection.
     EXPECT_NO_THROW(gpr::detail::validateRigidNullDeflationConfiguration(
@@ -1158,6 +1166,7 @@ TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
     }
 }
 
+#ifndef GPR_LINALG_SCALAPACK
 TEST(RigidNullDeflationTest,
      FreeMoleculeHessianWithNonzeroNoiseMatchesUndeflated)
 {
@@ -1948,5 +1957,6 @@ TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)
         }
     }
 }
+#endif  // !GPR_LINALG_SCALAPACK
 
 }  // namespace

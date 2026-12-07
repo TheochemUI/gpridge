@@ -312,9 +312,14 @@ TEST(CapnpNebLoader, RejectsRigidNullDeflationWithPrincipledNugget)
     const auto ok_path = writeTempMessage(ok_neb);
 
     gpr::neb::GPNEBConfig ok_cfg;
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_THROW(gpr::io::loadNebConfigFromCapnp(ok_path, ok_cfg),
+                 std::invalid_argument);
+#else
     ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(ok_path, ok_cfg));
     EXPECT_TRUE(ok_cfg.use_rigid_null_deflation);
     EXPECT_FALSE(ok_cfg.principled_nugget);
+#endif
     std::remove(ok_path.c_str());
 
     // Dimer projection also rejects the conflicting pair.
@@ -328,9 +333,15 @@ TEST(CapnpNebLoader, RejectsRigidNullDeflationWithPrincipledNugget)
         gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out),
         std::invalid_argument);
     dimer_params.initHsSvd().setPrincipledNugget(false);
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_THROW(
+        gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out),
+        std::invalid_argument);
+#else
     ASSERT_NO_THROW(
         gpr::io::applyDimerConfigFromCapnp(dimer_params.asReader(), dimer_out));
     EXPECT_TRUE(dimer_out.use_rigid_null_deflation.value);
+#endif
 }
 
 TEST(CapnpNebLoader, NewtonAgreementRejectsNegativeAndNonFinite)

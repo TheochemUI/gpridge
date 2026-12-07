@@ -14,6 +14,9 @@
 #include "gpr/bo/BayesianQuadrature.h"
 #include "gpr/capi/gpridge.hpp"
 #include "gpr/capi/gpridge_c.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "gpr/linalg/KokkosBackend.h"
+#endif
 
 namespace {
 
@@ -49,6 +52,18 @@ std::uint64_t bitsOf(double value)
 
 void expectBits(double value, std::uint64_t expected)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (!gpr::linalg::kokkosHostExecutionMemory()) {
+        // Device cuSOLVER/rocSOLVER Cholesky rounds within a few ULPs of host
+        // scalar Eigen summation order.
+        const std::uint64_t actual = bitsOf(value);
+        const std::uint64_t diff =
+            actual >= expected ? actual - expected : expected - actual;
+        EXPECT_LE(diff, 16ULL) << "actual=0x" << std::hex << actual
+                               << " expected=0x" << expected << std::dec;
+        return;
+    }
+#endif
     EXPECT_EQ(bitsOf(value), expected);
 }
 

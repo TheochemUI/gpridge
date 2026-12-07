@@ -211,10 +211,15 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
 
     // Rigid-null deflation getter/setter (ABI 1.22).
     EXPECT_FALSE(model.rigid_null_deflation());
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_THROW(model.set_rigid_null_deflation(true), capi::Error);
+    EXPECT_FALSE(model.rigid_null_deflation());
+#else
     model.set_rigid_null_deflation(true);
     EXPECT_TRUE(model.rigid_null_deflation());
     model.set_rigid_null_deflation(false);
     EXPECT_FALSE(model.rigid_null_deflation());
+#endif
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)

@@ -330,11 +330,13 @@ TEST(NlmlHessianVector, StudentTObjectiveRefusesTheGaussianProduct)
     buildFixedEnergyForceKernel(student);
     ASSERT_TRUE(evaluateGradientAt(student, student.theta).allFinite());
     const Eigen::VectorXd direction = probeDirection();
+#ifndef GPR_LINALG_SCALAPACK
     const Eigen::VectorXd product = gaussianProduct(direction);
     const Eigen::VectorXd finite =
         centralGradientDifference(student, direction);
     ASSERT_TRUE(finite.allFinite());
     EXPECT_GT(maxAbs(product - finite), 1.0e-3 * std::max(1.0, maxAbs(finite)));
+#endif
 
     EXPECT_FALSE(student.model.exactNlmlHessianVectorAvailable());
     evaluateGradientAt(student, student.theta);
@@ -352,11 +354,13 @@ TEST(NlmlHessianVector, ResidualCorrectionRefusesTheGaussianProduct)
     corrected.model.setResidualDiagonalCorrectionForTesting(true, 1.0e-3);
     ASSERT_TRUE(evaluateGradientAt(corrected, corrected.theta).allFinite());
     const Eigen::VectorXd direction = probeDirection();
+#ifndef GPR_LINALG_SCALAPACK
     const Eigen::VectorXd product = gaussianProduct(direction);
     const Eigen::VectorXd finite =
         centralGradientDifference(corrected, direction);
     ASSERT_TRUE(finite.allFinite());
     EXPECT_GT(maxAbs(product - finite), 1.0e-3 * std::max(1.0, maxAbs(finite)));
+#endif
 
     EXPECT_FALSE(corrected.model.exactNlmlHessianVectorAvailable());
     evaluateGradientAt(corrected, corrected.theta);

@@ -227,8 +227,11 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     ASSERT_TRUE(fit.model.valid());
     // Measured on Kokkos OpenMP HostSpace. Up: the coordinates, targets,
     // noise and length, then the 56-byte channel and geometry maps. Down:
-    // the descriptor and factor status words and the two NLL scalars.
-    expectCrossing("fit", 6, 440, 3, 24);
+    // the descriptor and factor status words and the two NLL scalars, plus
+    // one 4-byte devInfo word from cuSOLVER/rocSOLVER on device memory.
+    const std::size_t potrf_info_calls = hostMemory() ? 0 : 1;
+    const std::size_t potrf_info_bytes = hostMemory() ? 0 : sizeof(int);
+    expectCrossing("fit", 6, 440, 3 + potrf_info_calls, 24 + potrf_info_bytes);
 
     const EigenMatrix lower =
         hostFactor(fit.data, fit.magnitude, fit.constant, fit.lengths(0),
@@ -326,8 +329,12 @@ TEST(KokkosResidentOperation, HyperparameterStepAppendCurvatureAndHessian)
     fit.magnitude = 1.85;
     const double stepped = fit.condition();
     ASSERT_TRUE(std::isfinite(stepped));
-    // Up: the new magnitude. Down: the factor status and the NLL scalars.
-    expectCrossing("optimizer step", 1, 8, 2, 20);
+    // Up: the new magnitude. Down: the factor status and the NLL scalars,
+    // plus the device potrf devInfo word when executing on a GPU.
+    const std::size_t potrf_info_calls = hostMemory() ? 0 : 1;
+    const std::size_t potrf_info_bytes = hostMemory() ? 0 : sizeof(int);
+    expectCrossing("optimizer step", 1, 8, 2 + potrf_info_calls,
+                   20 + potrf_info_bytes);
 
     Observations extended{EigenMatrix(21, 6), Eigen::VectorXd(21)};
     extended.rows.topRows(14) = fit.data.rows;
@@ -364,7 +371,8 @@ TEST(KokkosResidentOperation, HyperparameterStepAppendCurvatureAndHessian)
     // Up: the three input views plus the new rows' channel and geometry
     // maps. Down: the status words and the NLL scalars. The bordered factor
     // is assembled from the resident one inside execution memory.
-    expectCrossing("append", 5, 648, 4, 40, 3, 1232);
+    expectCrossing("append", 5, 648, 4 + potrf_info_calls,
+                   40 + potrf_info_bytes, 3, 1232);
 }
 
 TEST(KokkosResidentOperation, RepeatsAreBitIdentical)

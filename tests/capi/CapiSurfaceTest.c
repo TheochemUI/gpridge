@@ -629,19 +629,27 @@ static void test_model_hessian(void)
                                   N_COORDS) == GPR_SUCCESS);
             CHECK(gpr_model_predict(defl_model, query, &e_undef, g_undef,
                                     N_COORDS) == GPR_SUCCESS);
-            CHECK(gpr_model_set_rigid_null_deflation(defl_model, 1) ==
-                  GPR_SUCCESS);
-            CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
-                  GPR_SUCCESS);
-            CHECK(flag == 1);
-            /* Toggling must invalidate the trained posterior until retrain. */
-            CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
-                                    N_COORDS) == GPR_ERR_NOT_TRAINED);
-            CHECK(gpr_model_train(defl_model, R_train, E_train, G_train, 2,
-                                  N_COORDS) == GPR_SUCCESS);
-            CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
-                                    N_COORDS) == GPR_SUCCESS);
-            CHECK(fabs(e_defl - e_undef) < 1e-4);
+            if (strcmp(gpr_backend_name(), "scalapack") == 0) {
+                CHECK(gpr_model_set_rigid_null_deflation(defl_model, 1) ==
+                      GPR_ERR_INVALID_ARG);
+                CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
+                      GPR_SUCCESS);
+                CHECK(flag == 0);
+            } else {
+                CHECK(gpr_model_set_rigid_null_deflation(defl_model, 1) ==
+                      GPR_SUCCESS);
+                CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
+                      GPR_SUCCESS);
+                CHECK(flag == 1);
+                /* Toggling must invalidate the trained posterior until retrain. */
+                CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
+                                        N_COORDS) == GPR_ERR_NOT_TRAINED);
+                CHECK(gpr_model_train(defl_model, R_train, E_train, G_train, 2,
+                                      N_COORDS) == GPR_SUCCESS);
+                CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
+                                        N_COORDS) == GPR_SUCCESS);
+                CHECK(fabs(e_defl - e_undef) < 1e-4);
+            }
             gpr_model_destroy(defl_model);
 
             gpr_model_t tp_defl = gpr_model_create(GPR_MODEL_TP);

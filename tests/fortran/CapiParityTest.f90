@@ -199,12 +199,20 @@ program capi_parity_test
   if (model%get_rigid_null_deflation(ierr)) &
       error stop 'rigid_null_deflation default /= false'
   if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
-  call model%set_rigid_null_deflation(.true., ierr)
-  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.true.) failed'
-  if (.not. model%get_rigid_null_deflation(ierr)) &
-      error stop 'rigid_null_deflation after enable /= true'
-  call model%set_rigid_null_deflation(.false., ierr)
-  if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
+  if (gpr_backend_name() == 'scalapack') then
+    call model%set_rigid_null_deflation(.true., ierr)
+    if (ierr /= GPR_ERR_INVALID_ARG) &
+        error stop 'scalapack set_rigid_null_deflation(.true.) should fail'
+    if (model%get_rigid_null_deflation(ierr)) &
+        error stop 'rigid_null_deflation after rejected enable /= false'
+  else
+    call model%set_rigid_null_deflation(.true., ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.true.) failed'
+    if (.not. model%get_rigid_null_deflation(ierr)) &
+        error stop 'rigid_null_deflation after enable /= true'
+    call model%set_rigid_null_deflation(.false., ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
+  end if
 
   ! PotentialHandle with uncertainty on Morse surface
   pot = gpr_potential_from_force_with_uncertainty(morse_force_u)

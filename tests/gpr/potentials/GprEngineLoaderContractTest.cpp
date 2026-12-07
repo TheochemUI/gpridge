@@ -573,7 +573,9 @@ TEST(GprEngineResidualPrior, CurvatureActionMatchesDenseHessianAndCountsOps)
     long long hssvd_nobs = 0;
     double hssvd_eig_kept_min = 0.0;
     double hssvd_eig_dropped_max = -1.0;
-    ASSERT_EQ(std::sscanf(hssvd_stderr.c_str(),
+    const auto marker = hssvd_stderr.find("[hssvd] dual-kernel ");
+    ASSERT_NE(marker, std::string::npos) << hssvd_stderr;
+    ASSERT_EQ(std::sscanf(hssvd_stderr.c_str() + marker,
                           "[hssvd] dual-kernel rank=%d of nobs=%lld"
                           " cond(Psi)=%lf eig_kept_min=%le eig_dropped_max=%le",
                           &hssvd_rank, &hssvd_nobs, &hssvd_cond,

@@ -3034,6 +3034,9 @@ TEST_F(SCGTest,
 TEST_F(SCGTest,
        RgminNlmlHessianVectorModeSwitchesToFiniteDifferenceOnAFailedProduct)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK does not advertise the dense-inverse NLML HVP";
+#endif
     // rgmin takes the curvature from its own gradient probe once the
     // callback answers RGMIN_UNAVAILABLE, the finite_difference path.
     expectFailedProductSwitchesToFiniteDifference<funcmin::RgminScg>();
@@ -3041,6 +3044,9 @@ TEST_F(SCGTest,
 
 TEST_F(SCGTest, RgminNlmlHessianVectorModeTakesEveryCurvatureFromTheProduct)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK does not advertise the dense-inverse NLML HVP";
+#endif
     // Every curvature of this rgmin SCG fit comes from the product.
     ScgFixtureData data;
     setupScgFixture(data);
@@ -3082,7 +3088,12 @@ TEST_F(SCGTest, StationarityScaleUsesTheNlmlProductOnlyWhenRequested)
     double shift = std::numeric_limits<double>::infinity();
     ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
         makeTwoPointObservation(data.x, data.y), &shift));
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(data.model.lastStationarityModel(), 5);
+    return;
+#else
     EXPECT_EQ(data.model.lastStationarityModel(), 6);
+#endif
 
     ScgFixtureData reference;
     setupScgFixture(reference);

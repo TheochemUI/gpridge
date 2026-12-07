@@ -32,6 +32,7 @@
 #include <string>
 
 #include "gpr/linalg/ExactSchur.h"
+#include "gpr/linalg/MpiContext.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
@@ -868,6 +869,19 @@ TEST(HssvdCholeskyAgreement, DualKernelReportDoesNotCallTheMercerBasisZero)
     const gpr::StableBasisND& basis = gp.hssvdBasisForTesting();
     ASSERT_GT(basis.rank(), 0);
     ASSERT_EQ(basis.numBasis(), 0);
+
+    // LogManager emits only on MPI rank 0.
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    {
+        int mpi_initialized = 0;
+        MPI_Initialized(&mpi_initialized);
+        if (mpi_initialized) {
+            int rank = 0;
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            if (rank != 0) return;
+        }
+    }
+#endif
 
     const auto at = log.find("dual kernel factorize done");
     ASSERT_NE(at, std::string::npos) << log;
