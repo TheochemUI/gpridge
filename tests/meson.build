@@ -3867,6 +3867,8 @@ if python_for_checks.found()
             get_option('use_openmp') ? 'true' : 'false',
             '--openmp-local-oracle',
             get_option('use_openmp_local_oracle') ? 'true' : 'false',
+            '--kokkos-openmp',
+            kokkos_links_openmp ? 'true' : 'false',
             '--source-root',
             meson.project_source_root(),
             '--quadmath-users',

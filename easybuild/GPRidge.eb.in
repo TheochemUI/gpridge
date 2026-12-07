@@ -23,6 +23,7 @@ builddependencies = [
     ('LLVM', '21.1.8'),
     ('pkgconf', '2.5.1'),
     ('googlebenchmark', '1.9.5'),
+    ('SciPy-bundle', '2026.05'),
 ]
 dependencies = [('Eigen', '3.4.1'), ('HDF5', '2.1.1')]
 
@@ -58,6 +59,13 @@ gpr_native_target=$(rustc -vV | awk '/^host:/ {gsub(/-/, "_", $2); print toupper
 test -n "$gpr_native_target";
 export "CARGO_TARGET_${gpr_native_target}_LINKER=${CC:?native compiler required}";
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1;
+if test -n "${EBROOTCAPNPROTO:-}"; then
+    for gpr_capnp_libdir in "$EBROOTCAPNPROTO/lib" "$EBROOTCAPNPROTO/lib64"; do
+        if test -d "$gpr_capnp_libdir"; then
+            export LDFLAGS="-Wl,-rpath,$gpr_capnp_libdir ${LDFLAGS:-}";
+        fi;
+    done;
+fi;
 if test -n "${EBROOTZSTD:-}" && test -f "$EBROOTZSTD/lib/pkgconfig/libzstd.pc"; then
     gpr_zstd_shim="%(builddir)s/zstd-shared";
     mkdir -p "$gpr_zstd_shim/lib/pkgconfig";
@@ -86,7 +94,11 @@ for test in json.loads(Path('meson-info/intro-tests.json').read_text()):
                        cwd=test.get('workdir') or Path.cwd(),
                        env={**os.environ, **test.get('env', {})}, check=True)
 '''
-pretestopts = local_native_environment + 'python3 -c ' + shlex.quote(local_rust_prebuild) + ' && '
+pretestopts = (local_native_environment +
+    'export OMPI_MCA_rmaps_base_oversubscribe=1 '
+    'PRTE_MCA_rmaps_default_mapping_policy=:OVERSUBSCRIBE '
+    'UV_PYTHON_PREFERENCE=only-system; ' +
+    'python3 -c ' + shlex.quote(local_rust_prebuild) + ' && ')
 runtest = 'meson test --no-rebuild --print-errorlogs --num-processes=4'
 
 # Meson cargo-builds the pinned rgsaddle wrap and installs lib/librgsaddle.so

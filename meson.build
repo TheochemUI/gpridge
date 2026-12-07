@@ -719,6 +719,7 @@ endif
 
 linalg_backend = get_option('linalg_backend')
 gpridge_cuda_args = []
+kokkos_links_openmp = false
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 if distributed_linalg_backend
     # MPI is found for C, so the deprecated C++ bindings mpi.h declares
@@ -857,6 +858,7 @@ elif linalg_backend == 'kokkos'
                 if 'OPENMP' in kokkos_devices
                     gpridge_cuda_args += ['-Xcompiler=-fopenmp']
                     kokkos_deps += dependency('openmp', language: 'cpp')
+                    kokkos_links_openmp = true
                 endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',

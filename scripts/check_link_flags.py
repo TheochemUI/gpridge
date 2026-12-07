@@ -179,11 +179,20 @@ def _preview(names: list[str], limit: int = 12) -> str:
     return ", ".join(names[:limit]) + f", and {len(names) - limit} more"
 
 
+KOKKOS_OPENMP_EXPECTED = (
+    "gpridge",
+    "gpr_engine",
+    "gprd",
+    "gprn",
+)
+
+
 def check_openmp(
     targets: list[dict],
     ninja_edges: dict[str, list[str]],
     enabled: bool,
     builddir: Path,
+    kokkos_openmp: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     intro_by_output: dict[str, bool] = {}
@@ -213,9 +222,10 @@ def check_openmp(
             non_rgpot.append(target.get("name") or target.get("id") or "?")
 
     by_name = {target.get("name"): target for target in targets}
-    if enabled:
+    if enabled or kokkos_openmp:
+        expected_targets = OPENMP_EXPECTED if enabled else KOKKOS_OPENMP_EXPECTED
         missing = []
-        for name in OPENMP_EXPECTED:
+        for name in expected_targets:
             target = by_name.get(name)
             if target is None:
                 missing.append(f"{name} (target absent)")
@@ -228,14 +238,15 @@ def check_openmp(
             if str(target.get("name") or "").startswith("_core.")
             and target.get("subproject") in (None, "")
         ]
-        if core and not any(
+        if enabled and core and not any(
             any(_is_openmp_flag(arg) for arg in _link_parameters(target))
             for target in core
         ):
             missing.append("_core")
         if missing:
+            reason = "use_openmp" if enabled else "Kokkos OpenMP"
             errors.append(
-                "use_openmp is on but these link lines have no -fopenmp: "
+                f"{reason} is on but these link lines have no -fopenmp: "
                 + ", ".join(missing)
             )
     else:
@@ -364,6 +375,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--openmp-local-oracle", required=True, choices=("true", "false")
     )
+    parser.add_argument(
+        "--kokkos-openmp", default="false", choices=("true", "false")
+    )
     parser.add_argument("--source-root", type=Path)
     parser.add_argument(
         "--quadmath-users",
@@ -380,7 +394,13 @@ def main(argv: list[str] | None = None) -> int:
         ninja_edges = _parse_ninja_link_args(builddir)
     except RuntimeError as exc:
         return _fail([str(exc)])
-    errors = check_openmp(targets, ninja_edges, enabled, builddir)
+    errors = check_openmp(
+        targets,
+        ninja_edges,
+        enabled,
+        builddir,
+        kokkos_openmp=(args.kokkos_openmp == "true"),
+    )
     if args.quadmath_users is not None:
         users = [item for item in args.quadmath_users.split(",") if item]
         errors.extend(check_quadmath(targets, users, args.source_root))
