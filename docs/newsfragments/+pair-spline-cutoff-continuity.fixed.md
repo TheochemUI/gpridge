@@ -1,0 +1,1 @@
+The pair baseline multiplies its cubic B-spline by a C2 quintic envelope that is zero, with zero slope and curvature, at the inner radius and at the cutoff. Energy and force no longer jump when a pair crosses either radius.

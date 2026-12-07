@@ -247,19 +247,19 @@ void periodic_system_free(periodic_system_t* system)
 }
 
 /* The Python GPLocalBand path on this heptamer (fmax 0.01, 8 images,
- * L2, 400 steps): 20 oracle calls, barrier 0.58973456811304459.
+ * L2, 400 steps): 20 oracle calls, barrier 0.58973477689960419.
  * The pair spline keeps the minimum-image shift and the near/tail
- * partition on the geometry being evaluated, and these energies are
- * that path. */
+ * partition on the geometry being evaluated, and the radial cubic is
+ * multiplied by the C2 quintic envelope. These energies are that path. */
 static const int kReferenceReady = 1;
 static const int kOracleCalls = 20;
 static const int kMaxImage = 4;
-static const double kBarrier = 0.58973456811304459;
-static const double kEnergies[10] = {-1776.7866445808729, -1776.6986154941303,
-                                     -1776.4905526191776, -1776.2829370487493,
-                                     -1776.1969100127599, -1776.2530805256708,
-                                     -1776.4028089882402, -1776.5888020095269,
-                                     -1776.7393221380451, -1776.7986880296264};
+static const double kBarrier = 0.58973477689960419;
+static const double kEnergies[10] = {-1776.7866445808922, -1776.6986082782923,
+                                     -1776.4905320231919, -1776.282913687992,
+                                     -1776.1969098039926, -1776.253098970355,
+                                     -1776.4028304739095, -1776.5888154447275,
+                                     -1776.7393262626226, -1776.798688029653};
 static const double kEnergyTol = 1e-8;
 
 int periodic_matches_python(const double* energies, int n_total, double barrier,

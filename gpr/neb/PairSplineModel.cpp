@@ -63,6 +63,9 @@ PairSplineModel::PairSplineModel(Eigen::Index n_moving,
       h_(spacing > 0.0 ? spacing : 0.25)
 {
     if (!(r_cut_ > r_min_)) r_cut_ = r_min_ + 4.0 * h_;
+    const double span = r_cut_ - r_min_;
+    switch_width_ = h_;
+    if (!(span > 2.0 * switch_width_)) switch_width_ = 0.25 * span;
     n_basis_ =
         static_cast<Eigen::Index>(std::floor((r_cut_ - r_min_) / h_)) + 4;
     const Eigen::Index m = n_basis_ + 1;
@@ -119,6 +122,43 @@ void PairSplineModel::staleTail(int slot)
         lists_[static_cast<std::size_t>(slot)].tail_fit = -1;
 }
 
+void PairSplineModel::envelope(double r, double& s, double& ds,
+                               double& d2s) const
+{
+    s = 1.0;
+    ds = d2s = 0.0;
+    const double w = switch_width_;
+    if (!(w > 0.0) || !(r > r_min_) || !(r < r_cut_)) {
+        if (!(r > r_min_) || !(r < r_cut_)) s = 0.0;
+        return;
+    }
+    const double inner = r_min_ + w;
+    const double outer = r_cut_ - w;
+    if (r >= inner && r <= outer) return;
+    // u is 0 on the closed end of the shell and 1 where the shell meets
+    // the flat interior. S(u) = u^3 (6 v^2 + 3 v + 1), v = 1 - u.
+    const double u = r < inner ? (r - r_min_) / w : (r_cut_ - r) / w;
+    const double du = r < inner ? 1.0 / w : -1.0 / w;
+    const double v = 1.0 - u;
+    s = u * u * u * (6.0 * v * v + 3.0 * v + 1.0);
+    const double fp = 30.0 * u * u * v * v;
+    const double fpp = 60.0 * u * v * (v - u);
+    ds = fp * du;
+    d2s = fpp * du * du;
+}
+
+void PairSplineModel::applyEnvelope(double r, double& phi, double& dphi,
+                                    double& d2phi) const
+{
+    double s, ds, d2s;
+    envelope(r, s, ds, d2s);
+    const double value = phi;
+    const double slope = dphi;
+    phi = s * value;
+    dphi = ds * value + s * slope;
+    d2phi = d2s * value + 2.0 * ds * slope + s * d2phi;
+}
+
 void PairSplineModel::basis(double r, int& first, double* b, double* db,
                             double* d2b) const
 {
@@ -135,6 +175,7 @@ void PairSplineModel::basis(double r, int& first, double* b, double* db,
         cubic(u, b[k], db[k], d2b[k]);
         db[k] /= h_;
         d2b[k] /= h_ * h_;
+        applyEnvelope(r, b[k], db[k], d2b[k]);
     }
 }
 
@@ -175,6 +216,7 @@ void PairSplineModel::radial(double r, double& phi, double& dphi,
     phi = dphi = d2phi = 0.0;
     if (!ready_ || r < r_min_ || r >= r_cut_) return;
     (void)lookup(r, phi, dphi, d2phi);
+    applyEnvelope(r, phi, dphi, d2phi);
 }
 
 void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
@@ -683,10 +725,13 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
             if (t < 0.0 || idx >= n_intervals) continue;
             const double v = t - static_cast<double>(idx);
             const double* c = coef + 4 * idx;
-            esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+            double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+            double dphi = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h;
+            double unused = 0.0;
+            applyEnvelope(rs[lane], phi, dphi, unused);
+            esum += phi;
             if (!gp) continue;
-            const double s =
-                (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / rs[lane];
+            const double s = dphi / rs[lane];
             const double gx = s * dxs[lane], gy = s * dys[lane],
                          gz = s * dzs[lane];
             double* gi = gp + as[lane];
@@ -716,9 +761,13 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         if (t < 0.0 || idx >= n_intervals) continue;
         const double v = t - static_cast<double>(idx);
         const double* c = coef + 4 * idx;
-        esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        double dphi = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h;
+        double unused = 0.0;
+        applyEnvelope(r, phi, dphi, unused);
+        esum += phi;
         if (!gp) continue;
-        const double s = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / r;
+        const double s = dphi / r;
         const double gx = s * dx, gy = s * dy, gz = s * dz;
         double* gi = gp + a;
         gi[0] += gx;
@@ -765,9 +814,13 @@ void PairSplineModel::sumIndexed(const List& list,
         if (t < 0.0 || idx >= n_intervals) continue;
         const double v = t - static_cast<double>(idx);
         const double* c = coef + 4 * idx;
-        esum += c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
+        double dphi = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h;
+        double unused = 0.0;
+        applyEnvelope(r, phi, dphi, unused);
+        esum += phi;
         if (!gp) continue;
-        const double s = (c[1] + v * (2.0 * c[2] + 3.0 * c[3] * v)) * inv_h / r;
+        const double s = dphi / r;
         const double gx = s * dx, gy = s * dy, gz = s * dz;
         double* gi = gp + a;
         gi[0] += gx;

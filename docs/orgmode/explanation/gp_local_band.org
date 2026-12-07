@@ -26,8 +26,10 @@ The surrogate has two parts, both described in the headers.
 - A pair-additive baseline (=PairSplineModel=, =gpr/neb/PairSplineModel.h=).
   The energy is a constant plus a sum over pairs within a cutoff of a radial
   function \(\phi(r)\), written as a combination of cardinal cubic B-splines
-  on a uniform knot grid. The weights are the posterior mean of a Bayesian
-  linear model fitted to every measured energy and gradient. Pairs run over
+  on a uniform knot grid and multiplied by a \(C^2\) quintic that is zero,
+  with zero slope and curvature, at the inner radius and at the cutoff. The
+  weights are the posterior mean of a Bayesian linear model fitted to every
+  measured energy and gradient. Pairs run over
   the moving atoms and between moving and frozen atoms under the
   minimum-image convention of the cell. The baseline gives forces on every
   atom and an analytic Hessian. The driver calls the coordinates outside the

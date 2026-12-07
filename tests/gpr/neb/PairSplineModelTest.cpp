@@ -608,3 +608,104 @@ TEST(PairSplineModel, LocalRebuildRecomputesAShiftLeftByAnExcursion)
     EXPECT_EQ(model.listBuilds(), builds);
     expectMatchesFreshRebuild(model, returned, 3.0, 0.0);
 }
+
+// Quintic that is 0 at u = 0 and 1 at u = 1, with zero slope and curvature
+// at both ends. This is the cutoff envelope, written here as the reference
+// rather than taken from the model.
+double cutoffQuintic(double u)
+{
+    if (!(u > 0.0)) return 0.0;
+    if (u >= 1.0) return 1.0;
+    const double v = 1.0 - u;
+    return u * u * u * (6.0 * v * v + 3.0 * v + 1.0);
+}
+
+// A pair whose radial target is V(r) = r cannot vanish at both ends of an
+// interval while keeping unit slope. The predicted energy's central
+// difference is the force reference. The quintic endpoint is the energy
+// reference: the pair term is zero, with zero slope, on each closed end.
+TEST(PairSplineModel, EnergyAndForceStayContinuousAcrossTheCutoff)
+{
+    constexpr double r_min = 1.0;
+    constexpr double r_cut = 4.0;
+    constexpr double spacing = 0.5;
+    const std::array<double, 9> cell{};
+    gpr::neb::PairSplineModel model(2, Eigen::VectorXd(), cell, r_min, r_cut,
+                                    spacing);
+    model.setNoise(1e-8, 1e-8);
+    model.setPrior(1e6, 1e6);
+    model.setTailSplit(0.0, 0.0);
+    const auto geometry = [](double r) {
+        Eigen::VectorXd x(6);
+        x << 0.0, 0.0, 0.0, r, 0.0, 0.0;
+        return x;
+    };
+    Eigen::VectorXd slope(6);
+    slope << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    for (double r = 1.6; r < 3.21; r += 0.4)
+        model.observe(geometry(r), r, slope);
+    ASSERT_TRUE(model.fit());
+
+    double phi = 0.0, dphi = 0.0, d2phi = 0.0;
+    model.radial(2.4, phi, dphi, d2phi);
+    ASSERT_NEAR(dphi, 1.0, 0.2) << "interior slope " << dphi;
+
+    constexpr double step = 1e-5;
+    const auto straddling = [&](double radius) {
+        Eigen::VectorXd at_plus, at_minus;
+        const double left = model.energy(geometry(radius - step), &at_minus);
+        const double right = model.energy(geometry(radius + step), &at_plus);
+        Eigen::VectorXd analytic;
+        const double centre = model.energy(geometry(radius), &analytic);
+        const double finite = (right - left) / (2.0 * step);
+        EXPECT_NEAR(analytic(3), finite, 1e-4)
+            << "radius " << radius << " energy " << centre << " finite dE "
+            << finite << " analytic dE " << analytic(3);
+        double value, first, second;
+        model.radial(radius, value, first, second);
+        double above = 0.0, below = 0.0, extra = 0.0, curve = 0.0;
+        model.radial(radius + step, above, extra, curve);
+        model.radial(radius - step, below, extra, curve);
+        (void)extra;
+        (void)curve;
+        EXPECT_NEAR(first, (above - below) / (2.0 * step), 1e-4)
+            << "radial slope at " << radius;
+        // The envelope reference is zero on the closed end.
+        EXPECT_NEAR(value, cutoffQuintic(0.0), 1e-12) << "radius " << radius;
+        EXPECT_NEAR(first, 0.0, 1e-8) << "radius " << radius;
+        EXPECT_NEAR(second, 0.0, 1e-6) << "radius " << radius;
+    };
+    straddling(r_min);
+    straddling(r_cut);
+
+    const auto jump = [&](double inside, double outside) {
+        const double near = model.energy(geometry(inside), nullptr);
+        const double far = model.energy(geometry(outside), nullptr);
+        EXPECT_NEAR(near, far, 1e-6) << "inside " << inside << " " << near
+                                     << " outside " << outside << " " << far;
+    };
+    jump(r_min + 1e-4, r_min - 1e-4);
+    jump(r_cut - 1e-4, r_cut + 1e-4);
+
+    // Split 2.5 with the default skin of 1 keeps pairs inside 3.5 exact.
+    // A step that crosses the split stays on that exact sum. A pair parked
+    // in the tail, then moved across the cutoff by less than half the skin,
+    // stays on the frozen linear model, whose force is constant.
+    gpr::neb::PairSplineModel tail = model;
+    tail.setTailSplit(2.5, 0.0);
+    const auto matches_difference = [&](double radius) {
+        Eigen::VectorXd analytic;
+        (void)tail.energy(geometry(radius), &analytic);
+        const double right = tail.energy(geometry(radius + step), nullptr);
+        const double left = tail.energy(geometry(radius - step), nullptr);
+        EXPECT_NEAR(analytic(3), (right - left) / (2.0 * step), 1e-4)
+            << "tail radius " << radius;
+    };
+    matches_difference(2.5);
+    Eigen::VectorXd frozen_tail;
+    (void)tail.energy(geometry(3.8), &frozen_tail);
+    matches_difference(r_cut);
+    Eigen::VectorXd across;
+    (void)tail.energy(geometry(r_cut), &across);
+    EXPECT_LT((across - frozen_tail).norm(), 1e-8);
+}

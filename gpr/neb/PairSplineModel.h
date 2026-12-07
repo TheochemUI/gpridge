@@ -25,6 +25,12 @@ namespace neb {
  * moving atoms and between moving and frozen atoms under the minimum
  * image convention of the cell; frozen-frozen pairs are a constant.
  *
+ * The spline is multiplied by a C2 quintic envelope. The envelope and
+ * its first two derivatives are zero at r_min and at the cutoff, and the
+ * envelope is one beyond one knot spacing of either end (a quarter of
+ * the span when the two shells would otherwise meet). Crossing either
+ * radius does not jump the energy or the force.
+ *
  * A Verlet list with a skin keeps the per-call cost at the listed pairs
  * between rebuilds. The lattice shift stored with each pair is the
  * minimum-image correction at the geometry being evaluated, and the
@@ -166,6 +172,11 @@ private:
     bool separation(const Pair& p, const Eigen::VectorXd& x, Eigen::Vector3d& d,
                     double& r) const;
     void basis(double r, int& first, double* b, double* db, double* d2b) const;
+    /// Quintic cutoff envelope and its first two radial derivatives.
+    void envelope(double r, double& s, double& ds, double& d2s) const;
+    /// Replace a radial value by its product with the cutoff envelope.
+    void applyEnvelope(double r, double& phi, double& dphi,
+                       double& d2phi) const;
     void features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
                   Eigen::MatrixXd& dphi, int slot) const;
 
@@ -176,6 +187,8 @@ private:
     double r_min_;
     double r_cut_;
     double h_;
+    // Width of the quintic shell at each end of [r_min, r_cut].
+    double switch_width_ = 0.0;
     Eigen::Index n_basis_;
     double skin_ = 1.0;
     double split_ = 0.0;
