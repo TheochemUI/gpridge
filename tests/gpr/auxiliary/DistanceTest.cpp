@@ -1362,5 +1362,143 @@ TEST_F(DistanceTest, ZeroCellInverseDistanceMatchesCartesian)
     EXPECT_EQ(dist(0, 0), 0.0);
 }
 
+// A warm inverse-distance cache is keyed by the geometry that produced the
+// stored 1/r values. Moving coordinates and the cell are not that whole
+// geometry: moving-frozen pairs read frozen positions, and the pair index
+// reads atom types and the pair-type map. The reference is a Distance that
+// never cached, on a triclinic cell.
+::gpr::AtomsConfiguration triclinicMovingFrozen()
+{
+    ::gpr::AtomsConfiguration conf;
+    const double cell[9] = {5.0, 0.0, 0.0, 1.0, 6.0, 0.0, 0.2, 0.3, 7.0};
+    for (int i = 0; i < 9; ++i)
+        conf.cell[i] = cell[i];
+    conf.atoms_mov.resize(1);
+    conf.atoms_mov.type(0, 0) = 0;
+    conf.atoms_froz_active.resize(1);
+    conf.atoms_froz_active.type(0, 0) = 1;
+    // Near the +a face so the minimum image is the periodic one, not the
+    // Cartesian vector. A later stretch of a changes that image.
+    conf.atoms_froz_active.positions(0, 0) = 4.2;
+    conf.atoms_froz_active.positions(0, 1) = 0.15;
+    conf.atoms_froz_active.positions(0, 2) = 0.05;
+    conf.pairtype.resize(2, 2);
+    conf.pairtype.setConstant(EMPTY);
+    conf.pairtype(0, 0) = 0;
+    conf.pairtype(0, 1) = 1;
+    conf.pairtype(1, 0) = 1;
+    conf.n_pt = 2;
+    return conf;
+}
+
+::gpr::Coord twoMovingRows()
+{
+    ::gpr::Coord x(2, 3);
+    x.row(0) << 0.0, 0.0, 0.0;
+    x.row(1) << 0.35, 0.08, 0.12;
+    return x;
+}
+
+::gpr::FieldMatrixd unequalLengthScales()
+{
+    ::gpr::FieldMatrixd lengthscale(1, 2);
+    lengthscale(0, 0) = 1.0;
+    lengthscale(0, 1) = 0.25;
+    return lengthscale;
+}
+
+void expectCachedAgrees(aux::Distance& cached_calc, const ::gpr::Coord& x,
+                        const ::gpr::AtomsConfiguration& conf,
+                        const ::gpr::FieldMatrixd& lengthscale,
+                        const char* label, double tol)
+{
+    ::gpr::FieldMatrixd cached, direct, cached_sq, direct_sq;
+    cached_calc.dist_at_cached(x, x, conf, lengthscale, cached);
+    cached_calc.dist_at_cached_sq(x, x, conf, lengthscale, cached_sq);
+    aux::Distance fresh;
+    fresh.dist_at(x, x, conf, lengthscale, direct);
+    fresh.dist_at(x, x, conf, lengthscale, direct_sq, false);
+    ASSERT_EQ(cached.rows(), direct.rows()) << label;
+    ASSERT_EQ(cached.cols(), direct.cols()) << label;
+    ASSERT_EQ(cached_sq.rows(), direct_sq.rows()) << label;
+    ASSERT_EQ(cached_sq.cols(), direct_sq.cols()) << label;
+    for (Eigen::Index n = 0; n < direct.rows(); ++n) {
+        for (Eigen::Index m = 0; m < direct.cols(); ++m) {
+            EXPECT_NEAR(cached(n, m), direct(n, m), tol)
+                << label << " distance at (" << n << ", " << m << ")";
+            EXPECT_NEAR(cached_sq(n, m), direct_sq(n, m), tol)
+                << label << " squared distance at (" << n << ", " << m << ")";
+        }
+    }
+}
+
+TEST_F(DistanceTest, CacheIsBypassedWhenFrozenGeometryChanges)
+{
+    const ::gpr::Coord x = twoMovingRows();
+    const ::gpr::FieldMatrixd lengthscale = unequalLengthScales();
+    const ::gpr::AtomsConfiguration original = triclinicMovingFrozen();
+
+    distance.cacheInverseDistances(x, x, original);
+    ASSERT_TRUE(distance.hasCachedDistances());
+
+    ::gpr::FieldMatrixd original_direct;
+    aux::Distance reference;
+    reference.dist_at(x, x, original, lengthscale, original_direct);
+
+    ::gpr::AtomsConfiguration moved = original;
+    moved.atoms_froz_active.positions(0, 0) = 1.2;
+    moved.atoms_froz_active.positions(0, 1) = 0.4;
+    moved.atoms_froz_active.positions(0, 2) = 0.2;
+    ::gpr::FieldMatrixd moved_direct;
+    reference.dist_at(x, x, moved, lengthscale, moved_direct);
+    ASSERT_GT((original_direct - moved_direct).cwiseAbs().maxCoeff(), 1e-6)
+        << "moving the frozen atom did not change the reference distance";
+    expectCachedAgrees(distance, x, moved, lengthscale, "moved frozen atom",
+                       0.0);
+
+    ::gpr::AtomsConfiguration masked = original;
+    masked.atoms_froz_active.clear();
+    ::gpr::FieldMatrixd masked_direct;
+    reference.dist_at(x, x, masked, lengthscale, masked_direct);
+    ASSERT_GT((original_direct - masked_direct).cwiseAbs().maxCoeff(), 1e-6)
+        << "dropping the frozen atom did not change the reference distance";
+    expectCachedAgrees(distance, x, masked, lengthscale,
+                       "frozen atom left the active set", 0.0);
+
+    ::gpr::AtomsConfiguration retyped = original;
+    retyped.atoms_froz_active.type(0, 0) = 0;
+    ::gpr::FieldMatrixd retyped_direct;
+    reference.dist_at(x, x, retyped, lengthscale, retyped_direct);
+    ASSERT_GT((original_direct - retyped_direct).cwiseAbs().maxCoeff(), 1e-6)
+        << "changing the frozen type did not change the reference distance";
+    expectCachedAgrees(distance, x, retyped, lengthscale,
+                       "frozen atom type changed", 0.0);
+
+    ::gpr::AtomsConfiguration deactivated = original;
+    deactivated.pairtype(0, 1) = EMPTY;
+    deactivated.pairtype(1, 0) = EMPTY;
+    ::gpr::FieldMatrixd deactivated_direct;
+    reference.dist_at(x, x, deactivated, lengthscale, deactivated_direct);
+    ASSERT_GT((original_direct - deactivated_direct).cwiseAbs().maxCoeff(),
+              1e-6)
+        << "deactivating the pair type did not change the reference distance";
+    expectCachedAgrees(distance, x, deactivated, lengthscale,
+                       "moving-frozen pair type deactivated", 0.0);
+
+    ::gpr::AtomsConfiguration stretched = original;
+    stretched.cell[0] = 20.0;
+    ::gpr::FieldMatrixd stretched_direct;
+    reference.dist_at(x, x, stretched, lengthscale, stretched_direct);
+    ASSERT_GT((original_direct - stretched_direct).cwiseAbs().maxCoeff(), 1e-6)
+        << "stretching the triclinic cell did not change the reference "
+           "distance";
+    expectCachedAgrees(distance, x, stretched, lengthscale,
+                       "changed triclinic cell", 0.0);
+
+    // The cache still describes the geometry it was built from.
+    expectCachedAgrees(distance, x, original, lengthscale, "original geometry",
+                       1e-12);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

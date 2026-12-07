@@ -84,15 +84,14 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix);
 #endif
 
 /**
- * @brief Methods to calculate distances between atoms.
- */
-/**
  * @brief Cache for raw inverse interatomic distances.
  *
- * During hyperparameter optimization, atomic positions are fixed while
- * lengthscales change every iteration.  This cache stores the position-
- * dependent 1/r_ij values so that dist_at() only needs to recompute the
- * lengthscale-weighted sum on subsequent calls.
+ * During hyperparameter optimization, the geometry is fixed while
+ * length scales change every iteration.  This cache stores the
+ * geometry-dependent 1/r_ij values so that dist_at() only needs to
+ * recompute the length-scale-weighted sum on subsequent calls.
+ * The geometry is the moving coordinates, the cell, the frozen
+ * positions, the atom types, and the pair-type map.
  *
  * Cache layout:
  *   invr_x1[pair_idx][n] = 1/r_ij for configuration n in x1
@@ -105,17 +104,21 @@ struct InverseDistanceCache {
     std::vector<std::vector<double>> invr_x1;  // [pair][n]
     std::vector<std::vector<double>> invr_x2;  // [pair][m]
     std::vector<gpr::Index_t> pair_types;
-    // The coordinates the inverse distances were built from. Matching row
-    // counts alone does not establish that a cached entry describes the
-    // geometry being asked about: a call with different positions of the same
-    // shape would silently receive distances for the cached geometry. Keeping
-    // the coordinates makes the check exact, and costs O(n * 3 * N_atoms)
-    // against the O(n_pairs * n1 * n2) accumulation it guards.
+    // Moving coordinates, the cell, and the frozen geometry the inverse
+    // distances were built from. Moving-frozen 1/r and the stored pair-type
+    // index both depend on frozen positions, atom types, and the pair-type
+    // map. Row counts, moving coordinates, and the cell alone do not
+    // establish that a cached entry describes the geometry being asked about.
     gpr::Coord x1_cached;
     gpr::Coord x2_cached;
+    gpr::Coord frozen_positions;
+    gpr::FieldMatrixIdx moving_types;
+    gpr::FieldMatrixIdx frozen_types;
+    gpr::FieldMatrixi pairtype_map;
     double cell_cached[9] = {0., 0., 0., 0., 0., 0., 0., 0., 0.};
     Eigen::Index n1 = 0, n2 = 0;
     Eigen::Index n_mov = 0, n_fro = 0;
+    gpr::Index_t n_pt = 0;
     bool valid = false;
 
     void clear()
@@ -125,26 +128,44 @@ struct InverseDistanceCache {
         pair_types.clear();
         x1_cached.resize(0, 0);
         x2_cached.resize(0, 0);
+        frozen_positions.resize(0, 0);
+        moving_types.resize(0, 0);
+        frozen_types.resize(0, 0);
+        pairtype_map.resize(0, 0);
         for (int i = 0; i < 9; ++i)
             cell_cached[i] = 0.0;
         n1 = n2 = n_mov = n_fro = 0;
+        n_pt = 0;
         valid = false;
     }
 
-    /// Whether the cache describes exactly this pair of coordinate sets.
+    template <class Matrix>
+    static bool sameMatrix(const Matrix& cached, const Matrix& current)
+    {
+        return cached.rows() == current.rows() &&
+               cached.cols() == current.cols() &&
+               (cached.size() == 0 || cached == current);
+    }
+
+    /// Whether the cache was built from these moving coordinates and this
+    /// configuration. Length scales are not part of the key.
     [[nodiscard]] bool matches(const gpr::Coord& x1, const gpr::Coord& x2,
-                               const double cell[9]) const
+                               const gpr::AtomsConfiguration& conf) const
     {
         if (!valid || x1_cached.rows() != x1.rows() ||
             x1_cached.cols() != x1.cols() || x2_cached.rows() != x2.rows() ||
             x2_cached.cols() != x2.cols() || x1_cached != x1 ||
-            x2_cached != x2) {
+            x2_cached != x2 || n_mov != conf.atoms_mov.type.size() ||
+            n_fro != conf.atoms_froz_active.type.size() || n_pt != conf.n_pt) {
             return false;
         }
         for (int i = 0; i < 9; ++i) {
-            if (cell_cached[i] != cell[i]) return false;
+            if (cell_cached[i] != conf.cell[i]) return false;
         }
-        return true;
+        return sameMatrix(frozen_positions, conf.atoms_froz_active.positions) &&
+               sameMatrix(moving_types, conf.atoms_mov.type) &&
+               sameMatrix(frozen_types, conf.atoms_froz_active.type) &&
+               sameMatrix(pairtype_map, conf.pairtype);
     }
 };
 
@@ -327,8 +348,10 @@ public:
      * @brief Compute dist_at using cached inverse distances.
      *
      * Requires a prior call to cacheInverseDistances() with the same
-     * positions.  Only recomputes the lengthscale-weighted sum.
-     * Falls back to dist_at() if cache is invalid.
+     * moving coordinates, cell, frozen positions, atom types, and
+     * pair-type map.  Only recomputes the length-scale-weighted sum.
+     * Falls back to dist_at() when the cache is empty or that geometry
+     * does not match.
      */
     void dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                         const gpr::AtomsConfiguration& conf_info,

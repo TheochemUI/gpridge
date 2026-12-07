@@ -1095,6 +1095,11 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
     cache_.n2 = x2.rows();
     cache_.n_mov = conf_info.atoms_mov.type.size();
     cache_.n_fro = conf_info.atoms_froz_active.type.size();
+    cache_.n_pt = conf_info.n_pt;
+    cache_.frozen_positions = conf_info.atoms_froz_active.positions;
+    cache_.moving_types = conf_info.atoms_mov.type;
+    cache_.frozen_types = conf_info.atoms_froz_active.type;
+    cache_.pairtype_map = conf_info.pairtype;
     const gpr::geometry::PairBox box(conf_info.cell);
 
     Eigen::Index N_mov = cache_.n_mov;
@@ -1217,7 +1222,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
                               gpr::FieldMatrixd& dist)
 {
     if (far_field_radius_ > 0.0 || conf_info.pair_cutoff > 0.0 ||
-        !cache_.matches(x1, x2, conf_info.cell)) {
+        !cache_.matches(x1, x2, conf_info)) {
         dist_at(x1, x2, conf_info, lengthscale, dist);
         return;
     }
@@ -1233,7 +1238,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                  gpr::FieldMatrixd& dist_sq)
 {
     if (far_field_radius_ > 0.0 || conf_info.pair_cutoff > 0.0 ||
-        !cache_.matches(x1, x2, conf_info.cell)) {
+        !cache_.matches(x1, x2, conf_info)) {
         dist_at(x1, x2, conf_info, lengthscale, dist_sq, /*take_sqrt=*/false);
         return;
     }
