@@ -182,8 +182,9 @@ bool tryLoadDest(gpr::neb::EonRelaxClient*& out, std::string& why)
 
 TEST(RgEonNebEngineTest, ProductionGpnebIsRgLbfgsForbidsRgEon)
 {
-    // eOn NEB stays opt-in. rgmin L-BFGS is the USE_RGMIN
-    // production default; InternalLbfgs remains the parity harness.
+    // RgEonNebEngine is not a BandEngineKind and is not constructed in
+    // GPNEB.cpp. rgmin L-BFGS is the USE_RGMIN production default;
+    // InternalLbfgs remains the parity harness.
     std::ifstream in("gpr/neb/GPNEB.cpp");
     ASSERT_TRUE(in.good()) << "cannot read gpr/neb/GPNEB.cpp from meson "
                               "project_source_root workdir";
