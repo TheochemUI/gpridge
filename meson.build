@@ -857,8 +857,6 @@ elif linalg_backend == 'kokkos'
                 # evaluate, so the device units name it and link the runtime.
                 if 'OPENMP' in kokkos_devices
                     gpridge_cuda_args += ['-Xcompiler=-fopenmp']
-                    kokkos_deps += dependency('openmp', language: 'cpp')
-                    kokkos_links_openmp = true
                 endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',
@@ -899,6 +897,15 @@ elif linalg_backend == 'kokkos'
             endif
         endif
     endforeach
+    # Any Kokkos installation built with OpenMP enabled refuses host C++
+    # translation units compiled without -fopenmp (Kokkos_OpenMP_Instance.hpp).
+    # Kokkos exports the flag inside a CMake generator expression that Meson
+    # does not evaluate, so add Meson's OpenMP dependency unconditionally
+    # whenever OPENMP is among kokkos_devices (host-only or CUDA+OpenMP).
+    if 'OPENMP' in kokkos_devices
+        kokkos_deps += dependency('openmp', language: 'cpp')
+        kokkos_links_openmp = true
+    endif
     if kokkos_cuda
         # Device dependencies keep their compiler options on the CUDA target.
         # The GP callers use host Eigen buffers and ordinary C++ compilation.
