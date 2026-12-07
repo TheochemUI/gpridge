@@ -1512,6 +1512,10 @@ test_array = [  #
         files('gpr/bo/ContinuumKernelsSpectralTest.cpp'),
     ],
     [
+        'test_tensor_train_sparse',
+        files('gpr/bo/TensorTrainSparseTest.cpp'),
+    ],
+    [
         'test_bayesian_quadrature_kernel',
         files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
     ],

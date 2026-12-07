@@ -4094,8 +4094,10 @@ if get_option('do_install')
             'ScalarGaussianProcess.h',
             'ScalarHyperparameterFit.h',
             'ScalarSurrogate.h',
+            'SparseApproximations.h',
             'SpectralApproximations.h',
             'StationaryKernel.h',
+            'TensorTrain.h',
         ],
         'gpr/capi': [
             'gpridge.hpp',
