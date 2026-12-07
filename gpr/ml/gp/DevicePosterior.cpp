@@ -25,14 +25,22 @@ void accountDeviceTransfers(const linalg::KokkosMolecularStats& before,
 
 bool GaussianProcessRegression::canUseDevicePosterior() const
 {
-    return sexpat_cov_func && const_cov_fun && lik_gaussian &&
-           !atomic_environment_model_ && !use_hssvd_backend_ &&
-           !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
-           !sexpat_cov_func->usesGeodesicHeatKernel() &&
-           hyperparameter_objective_mode_ ==
-               HyperparameterObjectiveMode::NLML &&
-           sexpat_cov_func->getLengthScaleRef().size() ==
-               sexpat_cov_func->getConfInfo().n_pt;
+    if (!sexpat_cov_func || !const_cov_fun || !lik_gaussian ||
+        atomic_environment_model_ || use_hssvd_backend_ || use_correction_ ||
+        use_rigid_null_deflation_ || sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::NLML)
+        return false;
+    const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+    if (lengths.size() != sexpat_cov_func->getConfInfo().n_pt) return false;
+    const double magnitude = sexpat_cov_func->getMagnSigma2();
+    const double constant = const_cov_fun->getConstSigma2();
+    if (!std::isfinite(magnitude) || !(magnitude > 0.0) ||
+        !std::isfinite(constant) || constant < 0.0 ||
+        !std::isfinite(jitter_sigma2) || jitter_sigma2 < 0.0 ||
+        !lengths.allFinite() || !(lengths.array() > 0.0).all())
+        return false;
+    return true;
 }
 
 bool GaussianProcessRegression::hasDevicePosterior() const noexcept
@@ -59,6 +67,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
                   R::EnvironmentModel);
             count(use_hssvd_backend_, R::StableBasis);
             count(use_correction_, R::ResidualCorrection);
+            count(use_rigid_null_deflation_, R::RigidNullDeflation);
             count(sexpat_cov_func && sexpat_cov_func->usesManifoldChart(),
                   R::ManifoldChart);
             count(sexpat_cov_func && sexpat_cov_func->usesGeodesicHeatKernel(),
@@ -70,6 +79,18 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
                       sexpat_cov_func->getLengthScaleRef().size() !=
                           sexpat_cov_func->getConfInfo().n_pt,
                   R::LengthScalesNotPerPairType);
+            const bool bad_inputs =
+                (sexpat_cov_func &&
+                 (!std::isfinite(sexpat_cov_func->getMagnSigma2()) ||
+                  !(sexpat_cov_func->getMagnSigma2() > 0.0) ||
+                  !sexpat_cov_func->getLengthScaleRef().allFinite() ||
+                  !(sexpat_cov_func->getLengthScaleRef().array() > 0.0)
+                       .all())) ||
+                (const_cov_fun &&
+                 (!std::isfinite(const_cov_fun->getConstSigma2()) ||
+                  const_cov_fun->getConstSigma2() < 0.0)) ||
+                !std::isfinite(jitter_sigma2) || jitter_sigma2 < 0.0;
+            count(bad_inputs, R::InvalidConditioningInputs);
         }
         device_posterior_.reset();
         return std::nullopt;

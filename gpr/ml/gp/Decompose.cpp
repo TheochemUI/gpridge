@@ -20,6 +20,7 @@
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
 #include "OptimizerState.h"
+#include "ScalapackState.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -205,7 +206,7 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
 #endif
     if (L.rows() == n && L.cols() == n) return true;
 #ifdef GPR_LINALG_SCALAPACK
-    if (training_cholesky_is_distributed_) {
+    if (scalapack_state_->training_cholesky_is_distributed) {
         const auto& st = backend().distributed();
         return st.cached_L_owned_by(this) &&
                st.cached_n() == static_cast<int>(n);
@@ -273,9 +274,9 @@ void GaussianProcessRegression::invalidateTrainingFactorCache()
         distributed_state.invalidate_L();
     }
     distributed_state.invalidate_inv();
-    training_cholesky_is_distributed_ = false;
-    distributed_factor_signature_.valid = false;
-    parked_training_cholesky_.clear();
+    scalapack_state_->training_cholesky_is_distributed = false;
+    scalapack_state_->distributed_factor_signature.valid = false;
+    scalapack_state_->parked_training_cholesky.clear();
 #endif
 }
 
@@ -296,11 +297,11 @@ GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
 bool GaussianProcessRegression::parkTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_SCALAPACK
-    if (!training_cholesky_is_distributed_) return false;
+    if (!scalapack_state_->training_cholesky_is_distributed) return false;
     auto& state = backend().distributed();
     auto snapshot = state.take_cached_L(this);
     if (!snapshot.valid()) return false;
-    parked_training_cholesky_ = std::move(snapshot);
+    scalapack_state_->parked_training_cholesky = std::move(snapshot);
     return true;
 #else
     return false;
@@ -334,12 +335,12 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
         return true;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    if (!training_cholesky_is_distributed_ ||
-        parked_training_cholesky_.order != R_matrix.rows()) {
+    if (!scalapack_state_->training_cholesky_is_distributed ||
+        scalapack_state_->parked_training_cholesky.order != R_matrix.rows()) {
         return false;
     }
-    auto snapshot = std::move(parked_training_cholesky_);
-    parked_training_cholesky_.clear();
+    auto snapshot = std::move(scalapack_state_->parked_training_cholesky);
+    scalapack_state_->parked_training_cholesky.clear();
     return backend().distributed().restore_cached_L(std::move(snapshot), this);
 #else
     return false;
@@ -367,7 +368,7 @@ void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
 void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_SCALAPACK
-    if (!training_cholesky_is_distributed_) return;
+    if (!scalapack_state_->training_cholesky_is_distributed) return;
     auto& state = backend().distributed();
     if (state.has_cached_L() &&
         state.cached_n() == static_cast<int>(R_matrix.rows()) &&
@@ -1030,7 +1031,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     clearTrainingCholeskyFactor();
     b.resize(0);
 #ifdef GPR_LINALG_SCALAPACK
-    training_cholesky_is_distributed_ = false;
+    scalapack_state_->training_cholesky_is_distributed = false;
 #endif
     is_training_cov_matrix_evaluated = false;
 
@@ -2664,8 +2665,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         training_inverse_diagonal_.resize(0);
         st.invalidate_L();
         st.invalidate_inv();
-        training_cholesky_is_distributed_ = false;
-        distributed_factor_signature_.valid = false;
+        scalapack_state_->training_cholesky_is_distributed = false;
+        scalapack_state_->distributed_factor_signature.valid = false;
     };
 
     const int n = static_cast<int>(x.rows());
@@ -2757,7 +2758,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // Targets do not change the covariance. Keep its factor and inverse
     // diagonal when every input represented by the owned factor agrees.
     const auto can_reuse_factor = [&]() {
-        const auto& signature = distributed_factor_signature_;
+        const auto& signature = scalapack_state_->distributed_factor_signature;
         if (!rectangular || !signature.valid || use_correction_ ||
             lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
             sexpat_cov_func->usesManifoldChart() ||
@@ -2786,7 +2787,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     if (reuse_factor != 0) {
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
-        training_cholesky_is_distributed_ = true;
+        scalapack_state_->training_cholesky_is_distributed = true;
         return true;
     }
 
@@ -2905,7 +2906,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // a rank-one update, and the jitter the cached factor was built with;
     // a count-dependent nugget requires a full rebuild.
     auto attempt_append = [&]() -> bool {
-        auto& signature = distributed_factor_signature_;
+        auto& signature = scalapack_state_->distributed_factor_signature;
         if (!rectangular || !signature.valid || use_correction_ ||
             principled_nugget_ || signature.nugget_coefficient != 0.0 ||
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
@@ -3048,6 +3049,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         clearTrainingCholeskyFactor();
         extendTrainingInverseDiagonal(n_old, n);
         ++distributed_factor_appends_for_testing_;
+        ++incremental_cholesky_updates_for_testing_;
         signature.rows = x_tiled;
         signature.indices = x_ind_tiled;
         signature.constant = constant_update;
@@ -3063,7 +3065,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         clearTrainingCholeskyFactor();
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
-        training_cholesky_is_distributed_ = true;
+        scalapack_state_->training_cholesky_is_distributed = true;
         return true;
     }
     if (require_factor_append_) return false;
@@ -3095,13 +3097,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             log_man << "ScaLAPACK decompose: cholesky start extra_jitter="
                     << extra_jitter << ".\n";
         }
+        ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         return backend().cholesky_distributed(std::move(trial), desc, n, L) &&
                backend().cholesky_rank_update(L, constant_update);
     };
 
     const auto record_signature = [&](double extra_jitter) {
-        auto& signature = distributed_factor_signature_;
+        auto& signature = scalapack_state_->distributed_factor_signature;
         signature.rows = x_tiled;
         signature.indices = x_ind_tiled;
         signature.constant = constant_update;
@@ -3127,7 +3130,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         }
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
-        training_cholesky_is_distributed_ = true;
+        scalapack_state_->training_cholesky_is_distributed = true;
         return true;
     }
 
@@ -3142,7 +3145,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             }
             C.resize(0, 0);
             is_training_cov_matrix_evaluated = true;
-            training_cholesky_is_distributed_ = true;
+            scalapack_state_->training_cholesky_is_distributed = true;
             return true;
         }
         rescue_jitter *= 10.0;
@@ -3150,7 +3153,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     C.resize(0, 0);
     is_training_cov_matrix_evaluated = true;
-    training_cholesky_is_distributed_ = false;
+    scalapack_state_->training_cholesky_is_distributed = false;
     return false;
 }
 #endif
@@ -3176,9 +3179,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     }
 #endif
 #ifdef GPR_LINALG_SCALAPACK
-    const auto& signature = distributed_factor_signature_;
+    const auto& signature = scalapack_state_->distributed_factor_signature;
     if (!signature.valid || sexpat_cov_func == nullptr ||
-        signature.rows.rows() <= 0 || !training_cholesky_is_distributed_ ||
+        signature.rows.rows() <= 0 || !scalapack_state_->training_cholesky_is_distributed ||
         use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 ||
         sexpat_cov_func->usesManifoldChart() ||

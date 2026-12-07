@@ -57,9 +57,6 @@
 #include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
-#ifdef GPR_LINALG_SCALAPACK
-#include "gpr/linalg/DistributedState.h"
-#endif
 #include <rgmin.h>
 
 #include "RgminAbi.h"
@@ -2987,10 +2984,7 @@ public:
     }
 #ifdef GPR_LINALG_SCALAPACK
     [[nodiscard]] std::size_t
-    hssvdObjectivePendingDistributedCapacityForTesting() const noexcept
-    {
-        return hssvd_objective_pending_owned_.capacity();
-    }
+    hssvdObjectivePendingDistributedCapacityForTesting() const noexcept;
 #endif
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting() const
     {
@@ -4929,18 +4923,7 @@ private:
     // The Cholesky objective needs no eigenbasis. Its covariance and row
     // layout are retained so diagnostics can materialize the same basis.
     mutable EigenMatrix hssvd_objective_pending_covariance_;
-#ifdef GPR_LINALG_SCALAPACK
-    mutable std::vector<double> hssvd_objective_pending_owned_;
-    mutable std::array<int, 9> hssvd_objective_pending_descriptor_{};
-#endif
-    void clearHssvdPendingCovariance() const
-    {
-        hssvd_objective_pending_covariance_.resize(0, 0);
-#ifdef GPR_LINALG_SCALAPACK
-        std::vector<double>().swap(hssvd_objective_pending_owned_);
-        hssvd_objective_pending_descriptor_.fill(0);
-#endif
-    }
+    void clearHssvdPendingCovariance() const;
     StructuredPermutation hssvd_objective_pending_permutation_;
     double hssvd_objective_pending_noise_ = 0.0;
     bool hssvd_objective_pending_lapack_rrr_ = false;
@@ -5311,31 +5294,8 @@ private:
                                    Eigen::VectorXd& prior_diag) const;
     std::optional<HyperparameterOptimizationMode> hyperparameter_mode_override_;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    // True when member L represents the process-wide ScaLAPACK cached
-    // Cholesky factor instead of an Eigen dense factor.
-    bool training_cholesky_is_distributed_ = false;
-    linalg::DistributedState::CholeskyFactorSnapshot parked_training_cholesky_;
-    /// What the cached distributed factor represents: the tiled design
-    /// rows, the constant-kernel update vector, the per-row likelihood
-    /// variance and the kernel parameters. A rebuild whose design extends
-    /// these rows under the same parameters appends to the factor
-    /// (O(n^2 k) for k new rows) instead of refactorizing (O(n^3)).
-    struct DistributedFactorSignature {
-        EigenMatrix rows;
-        Eigen::VectorXd indices;
-        Eigen::VectorXd constant;
-        Eigen::VectorXd noise;
-        Eigen::VectorXd theta;
-        AtomsConfiguration kernel_configuration;
-        double far_field_radius = 0.0;
-        Eigen::Index observations = 0;
-        double configured_jitter = 0.0;
-        double jitter = 0.0;
-        double nugget_coefficient = 0.0;
-        bool valid = false;
-    } distributed_factor_signature_;
-#endif
+    struct DistributedFactorState;
+    std::unique_ptr<DistributedFactorState> scalapack_state_;
     /// Dense Cholesky cache. A later design that keeps these permuted rows
     /// as a prefix, with the same kernel, noise and jitter, extends L by a
     /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of

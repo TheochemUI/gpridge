@@ -112,18 +112,15 @@ void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
 {
 #if defined(KOKKOS_ENABLE_HIP)
     if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
+        auto& pool = RocblasHandlePool::instance();
+        std::lock_guard<std::mutex> guard(pool.mutex);
         KokkosHipDeviceScope device(space.hip_device());
-        rocblas_handle raw = nullptr;
-        kokkosRocblasCheck(rocblas_create_handle(&raw),
-                           "rocblas_create_handle");
-        const std::unique_ptr<std::remove_pointer_t<rocblas_handle>,
-                              decltype(&rocblas_destroy_handle)>
-            handle(raw, &rocblas_destroy_handle);
-        kokkosRocblasCheck(rocblas_set_stream(handle.get(), space.hip_stream()),
+        rocblas_handle handle = pool.acquireLocked(space.hip_device());
+        kokkosRocblasCheck(rocblas_set_stream(handle, space.hip_stream()),
                            "rocblas_set_stream");
         const double alpha = 1.0;
         kokkosRocblasCheck(
-            rocblas_dtrsm(handle.get(), rocblas_side_left, rocblas_fill_lower,
+            rocblas_dtrsm(handle, rocblas_side_left, rocblas_fill_lower,
                           transpose ? rocblas_operation_transpose
                                     : rocblas_operation_none,
                           rocblas_diagonal_non_unit,

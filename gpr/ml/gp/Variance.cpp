@@ -21,6 +21,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
+#include "ScalapackState.h"
 #endif
 
 #include <Eigen/Cholesky>
@@ -742,7 +743,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     // block size of 1 against a training grid tiled by D+1 and destroy the
     // very factor this solve needs. The projection is taken while the
     // factor is still live, and the prior diagonal afterwards.
-    if (training_cholesky_is_distributed_) {
+    if (scalapack_state_->training_cholesky_is_distributed) {
         const EigenMatrix R_train =
             hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
         const Eigen::VectorXd R_train_ind =

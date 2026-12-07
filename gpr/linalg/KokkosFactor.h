@@ -5,7 +5,9 @@
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
 #include <limits>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -57,6 +59,50 @@ private:
     int previous_ = 0;
     bool changed_ = false;
 };
+
+struct CusolverHandlePool {
+    std::mutex mutex;
+    std::map<int, cusolverDnHandle_t> handles;
+    bool hook_registered = false;
+    bool finalized = false;
+
+    static CusolverHandlePool& instance()
+    {
+        static CusolverHandlePool pool;
+        return pool;
+    }
+
+    // Caller holds `mutex` and has already bound `device_id`.
+    cusolverDnHandle_t acquireLocked(int device_id)
+    {
+        if (finalized)
+            throw std::logic_error("cannot use cuSOLVER after Kokkos::finalize");
+        if (!hook_registered) {
+            Kokkos::push_finalize_hook([]() noexcept {
+                auto& pool = CusolverHandlePool::instance();
+                std::lock_guard<std::mutex> guard(pool.mutex);
+                pool.finalized = true;
+                for (auto& [dev, handle]: pool.handles) {
+                    if (handle != nullptr) {
+                        int prev = 0;
+                        const bool has_prev = cudaGetDevice(&prev) == cudaSuccess;
+                        (void)cudaSetDevice(dev);
+                        (void)cusolverDnDestroy(handle);
+                        if (has_prev && prev != dev) (void)cudaSetDevice(prev);
+                    }
+                }
+                pool.handles.clear();
+            });
+            hook_registered = true;
+        }
+        auto it = handles.find(device_id);
+        if (it != handles.end() && it->second != nullptr) return it->second;
+        cusolverDnHandle_t raw = nullptr;
+        kokkosCusolverCheck(cusolverDnCreate(&raw), "cusolverDnCreate");
+        handles[device_id] = raw;
+        return raw;
+    }
+};
 #endif
 
 #if defined(KOKKOS_ENABLE_HIP)
@@ -92,6 +138,50 @@ private:
     int previous_ = 0;
     bool changed_ = false;
 };
+
+struct RocblasHandlePool {
+    std::mutex mutex;
+    std::map<int, rocblas_handle> handles;
+    bool hook_registered = false;
+    bool finalized = false;
+
+    static RocblasHandlePool& instance()
+    {
+        static RocblasHandlePool pool;
+        return pool;
+    }
+
+    // Caller holds `mutex` and has already bound `device_id`.
+    rocblas_handle acquireLocked(int device_id)
+    {
+        if (finalized)
+            throw std::logic_error("cannot use rocBLAS after Kokkos::finalize");
+        if (!hook_registered) {
+            Kokkos::push_finalize_hook([]() noexcept {
+                auto& pool = RocblasHandlePool::instance();
+                std::lock_guard<std::mutex> guard(pool.mutex);
+                pool.finalized = true;
+                for (auto& [dev, handle]: pool.handles) {
+                    if (handle != nullptr) {
+                        int prev = 0;
+                        const bool has_prev = hipGetDevice(&prev) == hipSuccess;
+                        (void)hipSetDevice(dev);
+                        (void)rocblas_destroy_handle(handle);
+                        if (has_prev && prev != dev) (void)hipSetDevice(prev);
+                    }
+                }
+                pool.handles.clear();
+            });
+            hook_registered = true;
+        }
+        auto it = handles.find(device_id);
+        if (it != handles.end() && it->second != nullptr) return it->second;
+        rocblas_handle raw = nullptr;
+        kokkosRocblasCheck(rocblas_create_handle(&raw), "rocblas_create_handle");
+        handles[device_id] = raw;
+        return raw;
+    }
+};
 #endif
 
 /// Numerical rejection returns false so conditioning can retry its jitter.
@@ -105,18 +195,15 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
     const int lda = kokkosSolverExtent(matrix.stride(1));
 #if defined(KOKKOS_ENABLE_CUDA)
     if constexpr (std::is_same_v<ExecutionSpace, Kokkos::Cuda>) {
+        auto& pool = CusolverHandlePool::instance();
+        std::lock_guard<std::mutex> guard(pool.mutex);
         KokkosCudaDeviceScope device(space.cuda_device());
-        cusolverDnHandle_t raw = nullptr;
-        kokkosCusolverCheck(cusolverDnCreate(&raw), "cusolverDnCreate");
-        const std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>,
-                              decltype(&cusolverDnDestroy)>
-            handle(raw, &cusolverDnDestroy);
-        kokkosCusolverCheck(
-            cusolverDnSetStream(handle.get(), space.cuda_stream()),
-            "cusolverDnSetStream");
+        cusolverDnHandle_t handle = pool.acquireLocked(space.cuda_device());
+        kokkosCusolverCheck(cusolverDnSetStream(handle, space.cuda_stream()),
+                            "cusolverDnSetStream");
         int size = 0;
         kokkosCusolverCheck(
-            cusolverDnDpotrf_bufferSize(handle.get(), CUBLAS_FILL_MODE_LOWER, n,
+            cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n,
                                         matrix.data(), lda, &size),
             "cusolverDnDpotrf_bufferSize");
         using MemorySpace = typename MatrixView::memory_space;
@@ -124,9 +211,8 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
                                                 size > 0 ? size : 1);
         Kokkos::View<int, MemorySpace> info("gpr potrf info");
         kokkosCusolverCheck(
-            cusolverDnDpotrf(handle.get(), CUBLAS_FILL_MODE_LOWER, n,
-                             matrix.data(), lda, work.data(), size,
-                             info.data()),
+            cusolverDnDpotrf(handle, CUBLAS_FILL_MODE_LOWER, n, matrix.data(),
+                             lda, work.data(), size, info.data()),
             "cusolverDnDpotrf");
         space.fence("gpr CUDA Cholesky");
         int status_value = 0;
@@ -142,18 +228,15 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
 #endif
 #if defined(KOKKOS_ENABLE_HIP)
         if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
+        auto& pool = RocblasHandlePool::instance();
+        std::lock_guard<std::mutex> guard(pool.mutex);
         KokkosHipDeviceScope device(space.hip_device());
-        rocblas_handle raw = nullptr;
-        kokkosRocblasCheck(rocblas_create_handle(&raw),
-                           "rocblas_create_handle");
-        const std::unique_ptr<std::remove_pointer_t<rocblas_handle>,
-                              decltype(&rocblas_destroy_handle)>
-            handle(raw, &rocblas_destroy_handle);
-        kokkosRocblasCheck(rocblas_set_stream(handle.get(), space.hip_stream()),
+        rocblas_handle handle = pool.acquireLocked(space.hip_device());
+        kokkosRocblasCheck(rocblas_set_stream(handle, space.hip_stream()),
                            "rocblas_set_stream");
         Kokkos::View<rocblas_int, typename MatrixView::memory_space> info(
             "gpr potrf info");
-        kokkosRocblasCheck(rocsolver_dpotrf(handle.get(), rocblas_fill_lower, n,
+        kokkosRocblasCheck(rocsolver_dpotrf(handle, rocblas_fill_lower, n,
                                             matrix.data(), lda, info.data()),
                            "rocsolver_dpotrf");
         space.fence("gpr HIP Cholesky");

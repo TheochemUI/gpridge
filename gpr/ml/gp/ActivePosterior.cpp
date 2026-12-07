@@ -23,6 +23,7 @@
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
 #include "../AtomicInducingPosterior.h"
+#include "ScalapackState.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
@@ -3655,7 +3656,7 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         !variance_subset_forced_ids_.empty())
         return false;
 #ifdef GPR_LINALG_SCALAPACK
-    if (training_cholesky_is_distributed_) return false;
+    if (scalapack_state_->training_cholesky_is_distributed) return false;
 #endif
     const Eigen::Index channels = dimensions + 1;
     const Eigen::Index active_rows = state.observations.R.rows();

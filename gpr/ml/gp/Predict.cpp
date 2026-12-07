@@ -28,6 +28,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
+#include "ScalapackState.h"
 #include "../../linalg/ExactSum.h"
 #include "../../linalg/ScalapackBackend.h"
 #endif
@@ -504,7 +505,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
             int unit_calibration = looCalibrationIsUnityFromCholeskyDiagonal(
                 a, trainingCholeskyDiagonal());
 #ifdef GPR_LINALG_SCALAPACK
-            if (training_cholesky_is_distributed_) {
+            if (scalapack_state_->training_cholesky_is_distributed) {
                 auto& state = backend().distributed();
                 if (state.nprocs() > 1)
                     MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1, MPI_INT,
@@ -516,14 +517,14 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                     L, a.size()
 #ifdef GPR_LINALG_SCALAPACK
                            ,
-                    training_cholesky_is_distributed_ ? &backend().distributed()
+                    scalapack_state_->training_cholesky_is_distributed ? &backend().distributed()
                                                       : nullptr
 #endif
                 );
                 unit_calibration =
                     detail::precisionBoundsCertifyUnitCalibration(a, bounds);
 #ifdef GPR_LINALG_SCALAPACK
-                if (training_cholesky_is_distributed_) {
+                if (scalapack_state_->training_cholesky_is_distributed) {
                     auto& state = backend().distributed();
                     if (state.nprocs() > 1)
                         MPI_Allreduce(MPI_IN_PLACE, &unit_calibration, 1,
@@ -592,7 +593,7 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
         !hasTrainingCholeskyFactor(a.size()))
         return training_inverse_diagonal_;
 #ifdef GPR_LINALG_SCALAPACK
-    if (training_cholesky_is_distributed_) {
+    if (scalapack_state_->training_cholesky_is_distributed) {
         training_inverse_diagonal_ =
             backend().cholesky_inverse_diagonal_distributed(
                 L, static_cast<int>(a.size()));
@@ -770,7 +771,17 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
     reconcilePredictiveFactorWithHyperparameters();
 #ifdef GPR_LINALG_KOKKOS
-    if (predictDevicePosterior(image1, false)) return;
+    // When descriptor weights are ready and the Cartesian weights carry large
+    // rigid-nullspace amplification, route through the descriptor-space
+    // predictor so translation weights cancel identically like the analytic
+    // descriptor Hessian. Well-conditioned fits stay resident on device.
+    const bool need_descriptor_cancellation =
+        descriptor_predictor_ready_ && !use_hssvd_backend_ &&
+        hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
+        hssvd_train_qtil_.rows() > 0 &&
+        hssvd_dual_predict_weights_.cwiseAbs().maxCoeff() > 1.0e4;
+    if (!need_descriptor_cancellation && predictDevicePosterior(image1, false))
+        return;
 #endif
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentPotential(image1);
@@ -853,7 +864,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     const auto _t0 = std::chrono::steady_clock::now();
     accumulateCrossCovarianceMatVecLocal(
         R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-        a_unpermuted, EG_R_local, training_cholesky_is_distributed_, true);
+        a_unpermuted, EG_R_local, scalapack_state_->training_cholesky_is_distributed, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
@@ -903,7 +914,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 predict_full_training_set();
             } else {
                 int mpi_np = 1, mpi_rank = 0;
-                if (training_cholesky_is_distributed_) {
+                if (scalapack_state_->training_cholesky_is_distributed) {
                     auto& alpha_st = backend().distributed();
                     alpha_st.initialize();
                     mpi_np = alpha_st.nprocs();
@@ -980,7 +991,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             accumulateCrossCovarianceMatVecLocal(
                 R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
                 *sexpat_cov_func, a_unpermuted, tmp,
-                training_cholesky_is_distributed_, true);
+                scalapack_state_->training_cholesky_is_distributed, true);
             EG_R_local += tmp;
         }
     }

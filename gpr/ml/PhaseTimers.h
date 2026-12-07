@@ -219,6 +219,8 @@ struct DeviceResidency {
         GeodesicHeatKernel,
         ObjectiveNotNlml,
         LengthScalesNotPerPairType,
+        RigidNullDeflation,
+        InvalidConditioningInputs,
         ReasonCount
     };
     static inline std::atomic_size_t fallback_reasons[ReasonCount] = {};
@@ -233,6 +235,8 @@ struct DeviceResidency {
         "geodesic heat kernel",
         "objective other than NLML",
         "length scales not one per pair type",
+        "rigid-null deflation",
+        "non-positive or non-finite conditioning inputs",
     };
 
     /// One line for the drivers' closing report.

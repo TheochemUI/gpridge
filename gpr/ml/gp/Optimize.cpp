@@ -53,6 +53,7 @@
 #include "LaplacePosteriorTypes.h"
 #include "OptimizerState.h"
 #include "QuadraticEvidence.h"
+#include "ScalapackState.h"
 #include "TiedLengthScaleObjective.h"
 
 namespace {
@@ -4629,7 +4630,7 @@ void GaussianProcessRegression::updateModelWithFullData(
     solved_weights_signature_.predictive = false;
     full_fit_observations_ = full_observation;
 #ifdef GPR_LINALG_SCALAPACK
-    parked_training_cholesky_.clear();
+    scalapack_state_->parked_training_cholesky.clear();
 #endif
     ++full_data_rebuilds_for_testing_;
     ++factor_epoch_;
@@ -4985,7 +4986,7 @@ bool GaussianProcessRegression::observationBandInfluence(
         } else {
 #endif
 #ifdef GPR_LINALG_SCALAPACK
-            const auto& signature = distributed_factor_signature_;
+            const auto& signature = scalapack_state_->distributed_factor_signature;
             reuse_factor =
                 collective && signature.jitter == 0.0 &&
                 signature.configured_jitter == jitter_sigma2 &&

@@ -19,6 +19,7 @@
 #include "AtomicInducingPosterior.h"
 #include "HyperparameterDomain.h"
 #include "PhaseTimers.h"
+#include "gp/ScalapackState.h"
 
 #ifdef GPR_PREDICT_VIA_PCG
 #include "../linalg/IterativeSolver.h"
@@ -97,7 +98,8 @@ using namespace detail;
 
 GaussianProcessRegression::GaussianProcessRegression()
     : optimizer_state_(std::make_unique<OptimizerState>()),
-      backend_context_(std::make_shared<linalg::BackendContext>())
+      backend_context_(std::make_shared<linalg::BackendContext>()),
+      scalapack_state_(std::make_unique<DistributedFactorState>())
 {
     hssvd_basis_ = StableBasisND(backend_context_);
     sigma2 = 1e-7;
@@ -120,6 +122,29 @@ GaussianProcessRegression::GaussianProcessRegression()
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
+
+void GaussianProcessRegression::clearHssvdPendingCovariance() const
+{
+    hssvd_objective_pending_covariance_.resize(0, 0);
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_) {
+        std::vector<double>().swap(
+            scalapack_state_->hssvd_objective_pending_owned);
+        scalapack_state_->hssvd_objective_pending_descriptor.fill(0);
+    }
+#endif
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+std::size_t
+GaussianProcessRegression::hssvdObjectivePendingDistributedCapacityForTesting()
+    const noexcept
+{
+    return scalapack_state_
+               ? scalapack_state_->hssvd_objective_pending_owned.capacity()
+               : 0;
+}
+#endif
 
 void GaussianProcessRegression::setMapMeanKernelForTesting(
     std::shared_ptr<const KernelOperator> kernel)
