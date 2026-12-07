@@ -58,6 +58,14 @@ gpr_native_target=$(rustc -vV | awk '/^host:/ {gsub(/-/, "_", $2); print toupper
 test -n "$gpr_native_target";
 export "CARGO_TARGET_${gpr_native_target}_LINKER=${CC:?native compiler required}";
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1;
+if test -n "${EBROOTZSTD:-}" && test -f "$EBROOTZSTD/lib/pkgconfig/libzstd.pc"; then
+    gpr_zstd_shim="%(builddir)s/zstd-shared";
+    mkdir -p "$gpr_zstd_shim/lib/pkgconfig";
+    ln -sf "$EBROOTZSTD/lib"/libzstd.so* "$gpr_zstd_shim/lib/";
+    sed "s|^libdir=.*|libdir=$gpr_zstd_shim/lib|" "$EBROOTZSTD/lib/pkgconfig/libzstd.pc" > "$gpr_zstd_shim/lib/pkgconfig/libzstd.pc";
+    export PKG_CONFIG_PATH="$gpr_zstd_shim/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}";
+    export LDFLAGS="-Wl,-rpath,$EBROOTZSTD/lib ${LDFLAGS:-}";
+fi;
 '''
 preconfigopts = (local_native_environment +
     'cargo install --locked --version 0.29.4 --root "%(builddir)s/native-tools" cbindgen && ')

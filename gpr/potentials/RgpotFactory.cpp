@@ -83,6 +83,7 @@
 #if __has_include("rgpot/ORCACPot/ORCACPot.hpp")
 #define GPR_FACTORY_ORCA 1
 #include "rgpot/ORCACPot/ORCACPot.hpp"
+#include "rgpot/PotentialFactory.hpp"
 #endif
 #endif
 

@@ -1776,9 +1776,17 @@ if linalg_backend == 'kokkos'
         env: malloc_perturb_env,
         timeout: 60,
     )
+    kokkos_resident_operation_source = files(
+        'gpr/linalg/KokkosResidentOperationTest.cpp',
+    )
+    if kokkos_cuda
+        kokkos_resident_operation_source = files(
+            'gpr/linalg/KokkosResidentOperationTest.cu',
+        )
+    endif
     kokkos_resident_operation = executable(
         'test_kokkos_resident_operation',
-        files('gpr/linalg/KokkosResidentOperationTest.cpp'),
+        kokkos_resident_operation_source,
         dependencies: kokkos_lifetime_deps + [tile_gtest],
         include_directories: gpridge_incdirs,
         cpp_args: test_args,
