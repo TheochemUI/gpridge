@@ -87,6 +87,39 @@ def install_run_path(current: str) -> str:
     return ":".join(kept)
 
 
+def preserve_external_run_path(current: str, build_root: str) -> str:
+    """$ORIGIN, safe relative entries, and absolute paths outside build_root.
+
+    Prefix-managed builds (such as EasyBuild --rpath) link shared
+    dependencies from sibling module prefixes instead of colocating them
+    next to librgpot. Keep those external prefix directories while still
+    dropping build-tree paths and escaping relative entries.
+    """
+    build = os.path.realpath(build_root) if build_root else ""
+    kept = ["$ORIGIN"]
+    for entry in current.split(":"):
+        if not entry:
+            continue
+        suffix = _origin_suffix(entry)
+        if suffix is not None:
+            if suffix == "":
+                continue
+            norm = os.path.normpath(suffix)
+            if norm == ".." or norm.startswith(".." + os.sep):
+                continue
+            if entry not in kept:
+                kept.append(entry)
+            continue
+        if not os.path.isabs(entry):
+            continue
+        real = os.path.realpath(entry)
+        if build and (real == build or real.startswith(build + os.sep)):
+            continue
+        if real not in kept:
+            kept.append(real)
+    return ":".join(kept)
+
+
 def _patchelf() -> str:
     patchelf = shutil.which("patchelf")
     if patchelf is None:
@@ -263,7 +296,12 @@ def main() -> int:
     patchelf = _patchelf()
     current = _print_rpath(patchelf, source)
     if mode in ("install", "origin-only"):
-        updated = install_run_path(current)
+        if os.environ.get("GPRIDGE_PRESERVE_EXTERNAL_RPATH") == "1":
+            updated = preserve_external_run_path(
+                current, os.environ.get("MESON_BUILD_ROOT", "")
+            )
+        else:
+            updated = install_run_path(current)
     else:
         updated = run_path(current, source, os.environ.get("MESON_BUILD_ROOT", ""))
     _place(patchelf, source, dest, updated)

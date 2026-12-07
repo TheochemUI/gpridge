@@ -59,6 +59,7 @@ gpr_native_target=$(rustc -vV | awk '/^host:/ {gsub(/-/, "_", $2); print toupper
 test -n "$gpr_native_target";
 export "CARGO_TARGET_${gpr_native_target}_LINKER=${CC:?native compiler required}";
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1;
+export GPRIDGE_PRESERVE_EXTERNAL_RPATH=1;
 if test -n "${EBROOTCAPNPROTO:-}"; then
     for gpr_capnp_libdir in "$EBROOTCAPNPROTO/lib" "$EBROOTCAPNPROTO/lib64"; do
         if test -d "$gpr_capnp_libdir"; then

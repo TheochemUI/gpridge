@@ -120,6 +120,8 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertNotIn("check_readelf_rpath", recipe)
         self.assertIn("--no-run", recipe["local_rust_prebuild"])
         self.assertIn("--locked", recipe["local_rust_prebuild"])
+        for phase in ("prebuildopts", "preinstallopts"):
+            self.assertIn("GPRIDGE_PRESERVE_EXTERNAL_RPATH=1", recipe[phase])
 
     def test_rust_prebuild_locks_each_cargo_test_once(self):
         import json

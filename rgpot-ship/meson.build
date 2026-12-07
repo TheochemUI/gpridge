@@ -8,6 +8,7 @@ foreach _item : _rgpot_prefix_copies
         input: _item[0],
         output: _item[1],
         command: [_relocate_shipped, '--origin-only', '@INPUT@', '@OUTPUT@'],
+        env: environment({'MESON_BUILD_ROOT': meson.project_build_root()}),
         build_by_default: true,
         install: true,
         install_dir: get_option('libdir'),
