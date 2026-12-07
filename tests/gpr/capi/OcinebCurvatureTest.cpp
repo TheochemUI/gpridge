@@ -126,11 +126,10 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
                           final_state.data(), kCoords, kImages, &config, &oci);
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
-    // Merged with develop, this GCC 13.3.0 eigen build measures
-    // -5.6279637831018423. The interior-to-corner hop still takes 63 calls
-    // and one helped burst.
-    constexpr int kCalls = 63;
-    constexpr double kCurvature = -0x1.68308f01dfabap+2;
+    // This GCC 13.3.0 eigen build measures -5.7254176275297874. The
+    // interior-to-corner hop takes 58 calls and one helped burst.
+    constexpr int kCalls = 58;
+    constexpr double kCurvature = -0x1.6e6d3e0e8bab9p+2;
     EXPECT_EQ(state.calls, kCalls);
     EXPECT_EQ(curvature, kCurvature);
 

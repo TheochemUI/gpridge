@@ -1,0 +1,1 @@
+The training energy scale is the second moment about the mean. A constant added to every energy no longer cancels that moment, so posterior means, forces and variances stay the same when the energy zero moves by 1e4 to 1e6 eV. An ordinary sample moves only by the rounding of the old sum of squares, which can change how many oracle calls a search takes.

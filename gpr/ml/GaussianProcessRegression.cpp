@@ -1110,9 +1110,6 @@ void GaussianProcessRegression::residualEnergyStatistics(
     const Eigen::Index n = observation.E.size();
     if (n <= 0) return;
 
-    double sum = 0.0;
-    double sumsq = 0.0;
-    maximum = -std::numeric_limits<double>::infinity();
     const bool rows_match = observation.R.rows() == n;
     const bool subtract_secant =
         secant_quadratic_prior_active_ && rows_match &&
@@ -1120,7 +1117,7 @@ void GaussianProcessRegression::residualEnergyStatistics(
     const bool subtract_ff = ffPriorMeanActive() && rows_match;
     const bool subtract_zbl =
         !subtract_ff && zblPriorMeanActive() && rows_match;
-    for (Eigen::Index i = 0; i < n; ++i) {
+    auto residual_energy = [&](Eigen::Index i) {
         double energy = observation.E(i);
         if (subtract_secant) {
             const Eigen::VectorXd displacement =
@@ -1133,14 +1130,28 @@ void GaussianProcessRegression::residualEnergyStatistics(
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
-        sum += energy;
-        sumsq += energy * energy;
-        maximum = std::max(maximum, energy);
+        return energy;
+    };
+
+    // sum(y^2) - (sum y)^2/n subtracts two quantities of size n*E_abs^2.
+    // A 1e5 eV offset on a millielectronvolt sample cancels that difference
+    // down to zero, and the output scale collapses with it. The second
+    // moment about the mean never forms those products.
+    Eigen::VectorXd residual(n);
+    double sum = 0.0;
+    maximum = -std::numeric_limits<double>::infinity();
+    for (Eigen::Index i = 0; i < n; ++i) {
+        residual(i) = residual_energy(i);
+        sum += residual(i);
+        maximum = std::max(maximum, residual(i));
     }
     mean = sum / static_cast<double>(n);
     if (n > 1) {
-        const double centered_sumsq =
-            sumsq - (sum * sum) / static_cast<double>(n);
+        double centered_sumsq = 0.0;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double delta = residual(i) - mean;
+            centered_sumsq += delta * delta;
+        }
         variance = centered_sumsq > 0.0
                        ? centered_sumsq / static_cast<double>(n - 1)
                        : 0.0;

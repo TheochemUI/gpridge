@@ -4858,8 +4858,12 @@ private:
                                       Eigen::Index energy_count,
                                       Eigen::VectorXd& targets) const;
     void addPriorMeanToObservation(Observation& observation) const;
-    /// Mean, unbiased variance and maximum of the residual energies (after
-    /// the prior mean) of an observation set.
+    /// @brief Mean, unbiased variance and maximum of residual energies.
+    ///
+    /// Residuals are the observation energies after the active prior mean.
+    /// The variance is the second moment about that mean, so a constant
+    /// added to every energy changes the mean and leaves the variance at
+    /// the rounding of the stored sample.
     void residualEnergyStatistics(const Observation& observation, double& mean,
                                   double& variance, double& maximum) const;
     void residualEnergyStatistics(const Observation& observation, double& mean,
