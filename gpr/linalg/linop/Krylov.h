@@ -85,6 +85,19 @@ struct BatchSolve {
 [[nodiscard]] double conjugateGradientIterations(double kappa,
                                                  double tolerance);
 
+/// Hutchinson++ variance-reduced trace estimator (Meyer, Musco, Musco &
+/// Woodruff, SOSA 2021): O(1 / num_queries^2) variance on fast-decaying
+/// spectra using three BLAS-3 block applies of `A`.
+struct TraceEstimate {
+    double trace = 0.0;
+    double flops = 0.0;
+    Eigen::Index queries = 0;
+};
+
+[[nodiscard]] TraceEstimate hutchinsonPlusPlusTrace(
+    const SymmetricOperator& A, Eigen::Index num_queries,
+    std::uint64_t seed = 0x48757463ULL);
+
 /// Lanczos basis of K from one start vector, kept with full
 /// reorthogonalisation so that the cached quadratic forms c^T Q T^{-1} Q^T c
 /// are lower bounds on c^T K^{-1} c with a computable gap.

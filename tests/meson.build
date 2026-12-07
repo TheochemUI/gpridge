@@ -1600,6 +1600,10 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     [
+        'test_linop_structured_operators',
+        files('gpr/linalg/linop/StructuredOperatorsTest.cpp'),
+    ],
+    [
         'test_cholesky_schur_tolerance',
         files('gpr/linalg/CholeskySchurToleranceTest.cpp'),
     ],

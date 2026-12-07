@@ -1103,30 +1103,49 @@ private:
                           : (tmp * mats[1].transpose()).eval();
             return Eigen::Map<const Eigen::VectorXd>(out.data(), total_dofs_);
         }
-        // 3D mode products: layout i0 + n0 * (i1 + n1 * i2).
+        // 3D mode products: layout i0 + n0 * (i1 + n1 * i2), OpenMP-parallel
+        // across slabs/chunks so 64^3 (262k DOF) SPDE solves saturate multi-core CPUs.
         const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
-        // Mode 0: (n0 x (n1*n2))
-        Eigen::Map<const Eigen::MatrixXd> V0(v.data(), n0, n1 * n2);
-        Eigen::MatrixXd T0 =
-            transpose ? (mats[0].transpose() * V0).eval()
-                      : (mats[0] * V0).eval();
-        // Mode 1: per slice k, (n0 x n1) * M1^T (or * M1)
-        Eigen::MatrixXd T1(n0 * n1, n2);
+        const Eigen::Index n01 = n0 * n1;
+        Eigen::MatrixXd T0(n01, n2);
+#pragma omp parallel for schedule(static) if (n2 >= 4 && total_dofs_ >= 4096)
         for (Eigen::Index k = 0; k < n2; ++k) {
-            Eigen::Map<const Eigen::MatrixXd> slice(T0.data() + k * n0 * n1, n0,
-                                                    n1);
-            Eigen::Map<Eigen::MatrixXd> out_slice(T1.data() + k * n0 * n1, n0,
-                                                  n1);
+            Eigen::Map<const Eigen::MatrixXd> sl(v.data() + k * n01, n0, n1);
+            Eigen::Map<Eigen::MatrixXd> out_sl(T0.data() + k * n01, n0, n1);
+            if (transpose) {
+                out_sl.noalias() = mats[0].transpose() * sl;
+            } else {
+                out_sl.noalias() = mats[0] * sl;
+            }
+        }
+        // Mode 1: per slice k, (n0 x n1) * M1 (or * M1^T), lock-free parallel.
+        Eigen::MatrixXd T1(n01, n2);
+#pragma omp parallel for schedule(static) if (n2 >= 4 && total_dofs_ >= 4096)
+        for (Eigen::Index k = 0; k < n2; ++k) {
+            Eigen::Map<const Eigen::MatrixXd> slice(T0.data() + k * n01, n0, n1);
+            Eigen::Map<Eigen::MatrixXd> out_slice(T1.data() + k * n01, n0, n1);
             if (transpose) {
                 out_slice.noalias() = slice * mats[1];
             } else {
                 out_slice.noalias() = slice * mats[1].transpose();
             }
         }
-        // Mode 2: ((n0*n1) x n2) * M2^T (or * M2)
-        Eigen::MatrixXd T2 =
-            transpose ? (T1 * mats[2]).eval()
-                      : (T1 * mats[2].transpose()).eval();
+        // Mode 2: ((n0*n1) x n2) * M2 (or * M2^T), parallelized across row blocks.
+        Eigen::MatrixXd T2(n01, n2);
+        const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 32);
+        const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
+#pragma omp parallel for schedule(static) if (nchunks >= 2 && total_dofs_ >= 4096)
+        for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+            const Eigen::Index r0 = ch * chunk;
+            const Eigen::Index rc = std::min(chunk, n01 - r0);
+            if (transpose) {
+                T2.middleRows(r0, rc).noalias() =
+                    T1.middleRows(r0, rc) * mats[2];
+            } else {
+                T2.middleRows(r0, rc).noalias() =
+                    T1.middleRows(r0, rc) * mats[2].transpose();
+            }
+        }
         return Eigen::Map<const Eigen::VectorXd>(T2.data(), total_dofs_);
     }
 

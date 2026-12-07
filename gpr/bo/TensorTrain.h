@@ -84,9 +84,26 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
         return std::max<Eigen::Index>(1, std::min(r, cap));
     };
 
-    // Fast tall/wide Gram path when aspect ratio >= 2 and small dim <= 1024.
+    // Fast tall/wide Gram path when aspect ratio >= 2 and small dim <= 1024,
+    // OpenMP-tiled across the long dimension for multi-core TT-SVD speed.
     if (m * 2 <= n && m <= 1024) {
-        Eigen::MatrixXd G = A * A.transpose();
+        Eigen::MatrixXd G = Eigen::MatrixXd::Zero(m, m);
+        if (n >= 4096) {
+            const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
+            const Eigen::Index nblk = (n + blk - 1) / blk;
+            std::vector<Eigen::MatrixXd> partials(static_cast<std::size_t>(nblk));
+#pragma omp parallel for schedule(static)
+            for (Eigen::Index b = 0; b < nblk; ++b) {
+                const Eigen::Index c0 = b * blk;
+                const Eigen::Index cc = std::min(blk, n - c0);
+                const auto Ablk = A.middleCols(c0, cc);
+                partials[static_cast<std::size_t>(b)].noalias() =
+                    Ablk * Ablk.transpose();
+            }
+            for (const auto& P : partials) G.noalias() += P;
+        } else {
+            G.noalias() = A * A.transpose();
+        }
         G = 0.5 * (G + G.transpose());
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(G);
         if (es.info() == Eigen::Success) {
@@ -99,7 +116,21 @@ inline void truncatedSvdRowMajor(const RowMatrixXd& A, double delta,
             for (Eigen::Index i = 0; i < r; ++i) {
                 U_out.col(i) = es.eigenvectors().col(m - 1 - i);
             }
-            SVt_out.noalias() = U_out.transpose() * A;
+            SVt_out.resize(r, n);
+            if (n >= 4096) {
+                const Eigen::MatrixXd Ut = U_out.transpose();
+                const Eigen::Index blk = std::max<Eigen::Index>(1024, n / 24);
+                const Eigen::Index nblk = (n + blk - 1) / blk;
+#pragma omp parallel for schedule(static)
+                for (Eigen::Index b = 0; b < nblk; ++b) {
+                    const Eigen::Index c0 = b * blk;
+                    const Eigen::Index cc = std::min(blk, n - c0);
+                    SVt_out.middleCols(c0, cc).noalias() =
+                        Ut * A.middleCols(c0, cc);
+                }
+            } else {
+                SVt_out.noalias() = U_out.transpose() * A;
+            }
             return;
         }
     } else if (n * 2 <= m && n <= 1024) {

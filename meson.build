@@ -4178,6 +4178,7 @@ if get_option('do_install')
             'Krylov.h',
             'Operator.h',
             'Preconditioner.h',
+            'StructuredOperators.h',
         ],
         'gpr/linalg/schemeii': [
             'SchemeII.h',

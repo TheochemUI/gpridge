@@ -37,6 +37,19 @@ struct PartialCholesky {
     const SymmetricOperator& kernel,
     const std::function<bool(Eigen::Index, double, double)>& keep_going);
 
+/// Randomized Nystrom low-rank factor F (order x r, F F^T ~ A0) computed from
+/// ONE block matvec Y = A0 * Omega (Frangella, Tropp & Udell, SIMAX 2023).
+/// Replaces r sequential column reads with one BLAS-3 / OpenMP block apply,
+/// producing a factor directly usable by PivotedCholeskyPreconditioner.
+[[nodiscard]] Eigen::MatrixXd randomizedNystromFactor(
+    const SymmetricOperator& kernel, Eigen::Index rank,
+    std::uint64_t seed = 0x4e757374ULL, double* flops_out = nullptr);
+
+/// Convenience builder for a randomized Nystrom preconditioner P = F F^T + diag(s).
+[[nodiscard]] PivotedCholeskyPreconditioner randomizedNystromPreconditioner(
+    const SymmetricOperator& kernel, Eigen::VectorXd shift, Eigen::Index rank,
+    std::uint64_t seed = 0x4e757374ULL, double* flops_out = nullptr);
+
 /// Pivot cost: one column read and the update against the previous pivots.
 [[nodiscard]] double pivotFlops(double column_flops, Eigen::Index order,
                                 Eigen::Index rank);
