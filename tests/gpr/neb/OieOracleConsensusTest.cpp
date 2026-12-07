@@ -670,6 +670,96 @@ TEST(OieOracleConsensusTest, LazyFallbackCountsOnlyAttemptedPointsOnFailure)
     EXPECT_GT(seconds, 0.0);
 }
 
+TEST(OieOracleConsensusTest,
+     BroadcastsSelectionArmAndForceQualityForCertificateRow)
+{
+    initializeMpiIfAvailable();
+    const int rank = mpiRank();
+    Eigen::VectorXd local_positions(3);
+    local_positions << (rank == 0 ? 1.0 : 9.0), 2.0, 3.0;
+    const int local_arm =
+        rank == 0
+            ? static_cast<int>(
+                  gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority)
+            : static_cast<int>(
+                  gpr::neb::detail::OieOracleSelectionArm::Variance);
+    const bool local_force_quality = (rank == 0);
+
+    const auto consensus = gpr::neb::detail::broadcastOieOracleConsensus(
+        rank == 0 ? 2 : 5, /*local_from_rejected=*/false, local_positions,
+        /*root_rank=*/0, local_arm, local_force_quality);
+
+    EXPECT_TRUE(consensus.has_oracle());
+    EXPECT_EQ(consensus.image_index, 2);
+    EXPECT_EQ(consensus.selection_arm,
+              static_cast<int>(gpr::neb::detail::OieOracleSelectionArm::
+                                   CurrentChainPriority));
+    EXPECT_TRUE(consensus.requires_force_quality);
+}
+
+TEST(OieOracleConsensusTest,
+     LazyPotentialOracleSynchronizesGlobalNoiseMedianAcrossRanks)
+{
+    initializeMpiIfAvailable();
+    const int rank = mpiRank();
+    const int size = mpiSize();
+
+    int calls = 0;
+    double energy_noise = 0.0;
+    double force_noise = 0.0;
+    std::shared_ptr<gpr::neb::detail::LazyPotentialOracleState> state;
+    const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    auto oracle = gpr::neb::makeLazyPotentialOracle(
+        [] {
+            return pot::PotentialWrapper([](long N, const double* R, const int*,
+                                            double* F, double* U,
+                                            double* variance, const double*) {
+                for (long i = 0; i < 3 * N; ++i) F[i] = -R[i];
+                if (U) *U = 0.0;
+                if (variance) *variance = R[0];
+            });
+        },
+        {1}, box, calls, nullptr, &energy_noise, nullptr, &force_noise, &state);
+
+    ASSERT_NE(state, nullptr);
+    auto sync = gpr::neb::makeLazyPotentialNoiseSync(state);
+    ASSERT_TRUE(static_cast<bool>(sync));
+
+    // Round 1: rank 0 observes {0.01, 0.02}; rank 1 observes {0.10, 0.20, 0.50}.
+    // Rank-local medians diverge (0.015 vs 0.20); global median across the 5
+    // samples is 0.10 (for np == 2).
+    if (rank == 0) {
+        (void)oracle(Eigen::Vector3d(0.01, 0.0, 0.0));
+        (void)oracle(Eigen::Vector3d(0.02, 0.0, 0.0));
+    } else if (rank == 1) {
+        (void)oracle(Eigen::Vector3d(0.10, 0.0, 0.0));
+        (void)oracle(Eigen::Vector3d(0.20, 0.0, 0.0));
+        (void)oracle(Eigen::Vector3d(0.50, 0.0, 0.0));
+    }
+    sync();
+
+    if (size == 1) {
+        EXPECT_DOUBLE_EQ(energy_noise, 0.015);
+    } else {
+        EXPECT_DOUBLE_EQ(energy_noise, 0.10);
+        EXPECT_EQ(state->energy_noise_samples.size(), 5U);
+    }
+
+    // Round 2: incremental sync adds only new samples (no duplicate counting).
+    if (rank == 0) {
+        (void)oracle(Eigen::Vector3d(1.00, 0.0, 0.0));
+    }
+    sync();
+    if (size == 1) {
+        EXPECT_DOUBLE_EQ(energy_noise, 0.02);
+        EXPECT_EQ(state->energy_noise_samples.size(), 3U);
+    } else {
+        // Global multiset: {0.01, 0.02, 0.10, 0.20, 0.50, 1.00} -> median 0.15
+        EXPECT_DOUBLE_EQ(energy_noise, 0.15);
+        EXPECT_EQ(state->energy_noise_samples.size(), 6U);
+    }
+}
+
 #if defined(USE_READCON_DB) && defined(GPR_HAVE_MPI)
 TEST(OieOracleConsensusTest, ObservationArchiveUsesTheCallerSubcommunicator)
 {

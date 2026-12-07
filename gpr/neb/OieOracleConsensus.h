@@ -29,12 +29,46 @@ struct OieOracleConsensus {
     int image_index = -1;
     bool from_rejected = false;
     Eigen::VectorXd positions;
+    int selection_arm = 0;
+    bool requires_force_quality = false;
 
     [[nodiscard]] bool has_oracle() const noexcept
     {
         return image_index >= 0;
     }
 };
+
+inline const std::function<void()>*& activeOracleNoiseSyncSlot() noexcept
+{
+    thread_local const std::function<void()>* slot = nullptr;
+    return slot;
+}
+
+class ScopedOracleNoiseSync {
+public:
+    explicit ScopedOracleNoiseSync(const std::function<void()>& hook) noexcept
+        : previous_(activeOracleNoiseSyncSlot())
+    {
+        if (hook) activeOracleNoiseSyncSlot() = &hook;
+    }
+
+    ~ScopedOracleNoiseSync() noexcept
+    {
+        activeOracleNoiseSyncSlot() = previous_;
+    }
+
+    ScopedOracleNoiseSync(const ScopedOracleNoiseSync&) = delete;
+    ScopedOracleNoiseSync& operator=(const ScopedOracleNoiseSync&) = delete;
+
+private:
+    const std::function<void()>* previous_ = nullptr;
+};
+
+inline void invokeActiveOracleNoiseSync()
+{
+    const std::function<void()>* hook = activeOracleNoiseSyncSlot();
+    if (hook && *hook) (*hook)();
+}
 
 struct OwnedImageState {
     std::vector<char> valid;
@@ -177,7 +211,9 @@ OwnedImageState evaluateOwnedOraclePositions(
             }
         }
     }
-    return allreduceOwnedImageState(local);
+    OwnedImageState consensus = allreduceOwnedImageState(local);
+    invokeActiveOracleNoiseSync();
+    return consensus;
 }
 
 template <typename Oracle>
@@ -224,13 +260,16 @@ inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
 
 inline OieOracleConsensus broadcastOieOracleConsensus(
     int local_image_index, bool local_from_rejected,
-    const Eigen::VectorXd& local_positions, int root_rank = 0)
+    const Eigen::VectorXd& local_positions, int root_rank = 0,
+    int local_selection_arm = 0, bool local_requires_force_quality = false)
 {
     (void)root_rank;
     OieOracleConsensus consensus{
         local_image_index,
         local_image_index >= 0 && local_from_rejected,
         local_image_index >= 0 ? local_positions : Eigen::VectorXd{},
+        local_image_index >= 0 ? local_selection_arm : 0,
+        local_image_index >= 0 && local_requires_force_quality,
     };
 
 #ifdef GPR_HAVE_MPI
@@ -246,19 +285,23 @@ inline OieOracleConsensus broadcastOieOracleConsensus(
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
-    int meta[3] = {-1, 0, 0};
+    int meta[5] = {-1, 0, 0, 0, 0};
     if (rank == root_rank) {
         meta[0] = local_image_index;
         meta[1] = local_image_index >= 0 && local_from_rejected ? 1 : 0;
         meta[2] = local_image_index >= 0
                       ? static_cast<int>(local_positions.size())
                       : 0;
+        meta[3] = local_image_index >= 0 ? local_selection_arm : 0;
+        meta[4] = local_image_index >= 0 && local_requires_force_quality ? 1 : 0;
     }
-    MPI_Bcast(meta, 3, MPI_INT, root_rank, MPI_COMM_WORLD);
+    MPI_Bcast(meta, 5, MPI_INT, root_rank, MPI_COMM_WORLD);
 
     consensus.image_index = meta[0];
     consensus.from_rejected = meta[0] >= 0 && meta[1] != 0;
     const int dim = meta[0] >= 0 ? meta[2] : 0;
+    consensus.selection_arm = meta[0] >= 0 ? meta[3] : 0;
+    consensus.requires_force_quality = meta[0] >= 0 && meta[4] != 0;
     consensus.positions.resize(dim);
     if (rank == root_rank && dim > 0) {
         consensus.positions = local_positions;

@@ -5215,6 +5215,8 @@ static int runGprn(int argc, char** argv)
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
     config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
+    config.oracle_noise_sync =
+        gpr::neb::makeLazyPotentialNoiseSync(oracle_state);
     // The per-point context hook is installed only while adaptive SO(3)
     // averaging reads it; an installed hook keeps every oracle step on
     // the per-point path, so a run that never reads the context batches.

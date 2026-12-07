@@ -269,6 +269,9 @@ struct GPNEBConfig {
     const double* oracle_force_noise_rms = nullptr;
     const double* oracle_noise_rms = nullptr;
     bool* oracle_noise_updates_enabled = nullptr;
+    /// Collective callback run after each MPI oracle batch to synchronize
+    /// rank-local oracle noise streams into a single global median floor.
+    std::function<void()> oracle_noise_sync;
     std::function<void(const NEBOracleEvaluationContext&)>
         oracle_evaluation_context;
     std::function<void(const NEBOracleOptimizationOutcome&)>
