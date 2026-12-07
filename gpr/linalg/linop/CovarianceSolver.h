@@ -160,6 +160,11 @@ struct KrylovTolerances {
     double inverse_trace_weight = 0.0;
 };
 
+enum class KrylovPreconditionerKind {
+    PivotedCholesky,
+    RandomizedNystrom,
+};
+
 class KrylovCovarianceSolver final : public CovarianceSolver {
 public:
     /// `covariance` is the full K; `added_diagonal` its noise and jitter s,
@@ -167,6 +172,11 @@ public:
     /// preconditioner pivots on.
     KrylovCovarianceSolver(std::shared_ptr<const SymmetricOperator> covariance,
                            Eigen::VectorXd added_diagonal);
+
+    void setPreconditionerKind(KrylovPreconditionerKind kind) noexcept
+    {
+        preconditioner_kind_ = kind;
+    }
 
     /// Pivot to `rank`, solve for y and enough probes that the log det and
     /// trace estimates meet `tolerances`, within `flop_budget`. False when
@@ -236,6 +246,8 @@ private:
     std::shared_ptr<const SymmetricOperator> covariance_;
     Eigen::VectorXd added_diagonal_;
     double noise_floor_ = 0.0;
+    KrylovPreconditionerKind preconditioner_kind_ =
+        KrylovPreconditionerKind::PivotedCholesky;
     PivotedCholeskyPreconditioner preconditioner_;
     Eigen::VectorXd alpha_;
     Eigen::VectorXd y_;

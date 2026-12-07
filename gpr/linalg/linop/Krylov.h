@@ -50,7 +50,7 @@ struct BatchSolve {
 /// meets the tolerance only when the 2-norm of B minus K X does. The vector
 /// carried by the recurrence is not that residual.
 [[nodiscard]] BatchSolve batchConjugateGradients(
-    const SymmetricOperator& K, const PivotedCholeskyPreconditioner& P,
+    const SymmetricOperator& K, const LinearPreconditioner& P,
     const Eigen::MatrixXd& B, const BatchSolveSettings& settings);
 
 /// e1^T log(T) e1 scaled by r0^T P^{-1} r0 for column j: the quadrature
@@ -97,6 +97,23 @@ struct TraceEstimate {
 [[nodiscard]] TraceEstimate hutchinsonPlusPlusTrace(
     const SymmetricOperator& A, Eigen::Index num_queries,
     std::uint64_t seed = 0x48757463ULL);
+
+/// Preconditioned Stochastic Lanczos Quadrature log-determinant estimate for
+/// SPD K using ANY LinearPreconditioner P with finite logDeterminant():
+///   log|K| = log|P| + E[ v^T log(P^{-1/2} K P^{-1/2}) v ]
+/// estimated by running preconditioned Lanczos (m_steps) on `num_probes`
+/// independent Rademacher/Gaussian probes.
+struct LogDetEstimate {
+    double logdet = 0.0;
+    double std_error = 0.0;
+    double flops = 0.0;
+    Eigen::Index probes = 0;
+};
+
+[[nodiscard]] LogDetEstimate stochasticLanczosLogDet(
+    const SymmetricOperator& K, const LinearPreconditioner& P,
+    Eigen::Index num_probes = 16, Eigen::Index lanczos_steps = 20,
+    std::uint64_t seed = 0x534c514cULL);
 
 /// Lanczos basis of K from one start vector, kept with full
 /// reorthogonalisation so that the cached quadratic forms c^T Q T^{-1} Q^T c

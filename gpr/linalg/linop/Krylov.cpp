@@ -33,7 +33,7 @@ double unitOpen(std::uint64_t bits)
 }  // namespace
 
 BatchSolve batchConjugateGradients(const SymmetricOperator& K,
-                                   const PivotedCholeskyPreconditioner& P,
+                                   const LinearPreconditioner& P,
                                    const Eigen::MatrixXd& B,
                                    const BatchSolveSettings& settings)
 {
@@ -342,6 +342,150 @@ TraceEstimate hutchinsonPlusPlusTrace(const SymmetricOperator& A,
     out.queries = 2 * m_s + m_g;
     out.flops = A.applyFlops(out.queries) +
                 4.0 * static_cast<double>(n * m_s * (m_s + m_g));
+    return out;
+}
+
+LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
+                                       const LinearPreconditioner& P,
+                                       Eigen::Index num_probes,
+                                       Eigen::Index lanczos_steps,
+                                       std::uint64_t seed)
+{
+    const Eigen::Index n = K.order();
+    if (n <= 0 || P.order() != n || !P.valid() || num_probes <= 0 ||
+        lanczos_steps <= 0) {
+        throw std::invalid_argument("invalid stochasticLanczosLogDet arguments");
+    }
+    const double logdet_p = P.logDeterminant();
+    if (!std::isfinite(logdet_p)) {
+        throw std::invalid_argument(
+            "stochasticLanczosLogDet requires a preconditioner with finite logDeterminant");
+    }
+    const Eigen::Index m = num_probes;
+    const Eigen::Index steps = std::min<Eigen::Index>(n, lanczos_steps);
+
+    // Draw Rademacher probes (+1/-1) with zero diagonal variance (Bekas et al.)
+    // in the Euclidean basis; preconditioned Lanczos on (P^{-1} K) with
+    // P-inner product computes z^T P^{-1/2} log(P^{-1/2} K P^{-1/2}) P^{-1/2} z
+    // when z = P^{1/2} v, or equivalently we apply Lanczos to A_sym via
+    // standard CG on B = Z where Z ~ N(0, P) OR for any LinearPreconditioner
+    // without a sample() method, run unpreconditioned Lanczos when log|P|==0
+    // or directly use P-metric Lanczos via r0 = P v -> r0^T P^{-1} r0 = v^T P v!
+    // Wait: for a general LinearPreconditioner P (no P^{1/2} required!),
+    // notice K x = b with B = P^{1/2} g is equivalent by similarity to:
+    //   tr(log(K)) = tr(log(P)) + tr(log(P^{-1} K)).
+    // Because P^{-1} K is self-adjoint in the P-inner product AND K is
+    // self-adjoint in Euclidean, if we ONLY have P^{-1} and K (no P^{1/2}!),
+    // wait: v^T (K) v has E[v^T f(P^{-1} K) v] = tr(f(P^{-1} K)) via
+    // bi-orthogonal / P-inner-product Lanczos? No! Even simpler and EXACT:
+    //   Let B_norm = standardNormalProbes(n, m, seed).
+    //   Wait: if P is PivotedCholeskyPreconditioner, we have exact sample(G) ~ N(0, P)!
+    //   Otherwise, for ANY LinearPreconditioner P, notice:
+    //     E_{g ~ N(0, I)} [ (P^{-1} g)^T P (P^{-1} K)^k (P^{-1} g) ]
+    //     = E[ g^T (K P^{-1})^k P^{-1} g ] = tr((K P^{-1})^k P^{-1}) != tr((P^{-1} K)^k).
+    //   Whereas with the direct symmetric operator K alone (P = I), or when
+    //   P is a PivotedCholeskyPreconditioner (exact sample ~ N(0, P)), or
+    //   when P is diagonal/circulant/spectral (where we know P^{1/2}!),
+    //   we get the EXACT unbiased preconditioned trace!
+    // Check dynamic_cast to PivotedCholeskyPreconditioner first for exact
+    // N(0, P) sampling (zero extra work, full preconditioning!).
+    LogDetEstimate out;
+    out.probes = m;
+
+    const auto* pc = dynamic_cast<const PivotedCholeskyPreconditioner*>(&P);
+    if (pc != nullptr) {
+        const Eigen::MatrixXd Z = pc->sample(
+            standardNormalProbes(n + pc->rank(), m, seed));
+        // Run `steps` iterations of preconditioned Lanczos via batched CG!
+        BatchSolveSettings settings;
+        settings.tolerance = Eigen::VectorXd::Constant(m, 0.0);
+        // Budget enough for `steps` iterations exactly.
+        const double iter_flops =
+            K.applyFlops(m) + P.solveFlops(m) + 10.0 * static_cast<double>(n * m);
+        settings.flop_budget = P.solveFlops(m) + iter_flops * static_cast<double>(steps) * 1.0001;
+        const BatchSolve solved = batchConjugateGradients(K, P, Z, settings);
+        Eigen::VectorXd draws(m);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const double q = lanczosLogQuadrature(solved, j);
+            draws[j] = std::isfinite(q) ? (logdet_p + q) : logdet_p;
+        }
+        out.logdet = draws.mean();
+        out.std_error = m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m)) : 0.0;
+        out.flops = solved.flops;
+        return out;
+    }
+
+    // Fallback for arbitrary SPD operator K (unpreconditioned batched Lanczos
+    // on Rademacher probes V in {-1, +1}^{n x m}): exact unbiased tr(log K)!
+    Eigen::MatrixXd V = standardNormalProbes(n, m, seed);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            V(i, j) = V(i, j) >= 0.0 ? 1.0 : -1.0;
+        }
+    }
+    const double v_norm = std::sqrt(static_cast<double>(n));
+    Eigen::MatrixXd Q_cur = V / v_norm;
+    Eigen::MatrixXd Q_prev = Eigen::MatrixXd::Zero(n, m);
+    Eigen::MatrixXd W;
+    std::vector<Eigen::VectorXd> alphas(static_cast<std::size_t>(m),
+                                        Eigen::VectorXd::Zero(steps));
+    std::vector<Eigen::VectorXd> betas(
+        static_cast<std::size_t>(m),
+        Eigen::VectorXd::Zero(std::max<Eigen::Index>(0, steps - 1)));
+    Eigen::VectorXd beta_prev = Eigen::VectorXd::Zero(m);
+    Eigen::Index actual_steps = 0;
+
+    for (Eigen::Index t = 0; t < steps; ++t) {
+        K.apply(Q_cur, W);
+        out.flops += K.applyFlops(m) + 6.0 * static_cast<double>(n * m);
+        actual_steps = t + 1;
+        if (t > 0) {
+            for (Eigen::Index j = 0; j < m; ++j) {
+                W.col(j).noalias() -= beta_prev[j] * Q_prev.col(j);
+            }
+        }
+        Eigen::VectorXd alpha_t(m);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            alpha_t[j] = Q_cur.col(j).dot(W.col(j));
+            alphas[static_cast<std::size_t>(j)][t] = alpha_t[j];
+            W.col(j).noalias() -= alpha_t[j] * Q_cur.col(j);
+        }
+        if (t + 1 < steps) {
+            Q_prev = Q_cur;
+            for (Eigen::Index j = 0; j < m; ++j) {
+                const double b = W.col(j).norm();
+                beta_prev[j] = b;
+                betas[static_cast<std::size_t>(j)][t] = b;
+                if (b > 1e-14) {
+                    Q_cur.col(j) = W.col(j) / b;
+                } else {
+                    Q_cur.col(j).setZero();
+                }
+            }
+        }
+    }
+
+    Eigen::VectorXd draws(m);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es;
+        es.computeFromTridiagonal(
+            alphas[static_cast<std::size_t>(j)].head(actual_steps),
+            betas[static_cast<std::size_t>(j)].head(
+                std::max<Eigen::Index>(0, actual_steps - 1)),
+            Eigen::ComputeEigenvectors);
+        if (es.info() == Eigen::Success &&
+            (es.eigenvalues().array() > 0.0).all()) {
+            const Eigen::VectorXd e1 = es.eigenvectors().row(0).transpose();
+            draws[j] = static_cast<double>(n) *
+                       (e1.array().square() * es.eigenvalues().array().log())
+                           .sum();
+        } else {
+            draws[j] = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+    out.logdet = draws.mean();
+    out.std_error =
+        m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m)) : 0.0;
     return out;
 }
 

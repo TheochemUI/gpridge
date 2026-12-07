@@ -4,30 +4,34 @@
 
 /**
  * @file StructuredOperators.h
- * @brief High-performance structured SymmetricOperator implementations for
- * gpr::linalg::linop (OpenMP + BLAS-3 + Radix-2 FFT + CSR SpMM + TT-MPO).
+ * @brief High-performance structured SymmetricOperator and LinearPreconditioner
+ * implementations for gpr::linalg::linop (SIMD/OpenMP + BLAS-3 + Split-Complex
+ * Radix-2 FFT + CSR SpMM + TT-MPO + Vecchia Cholesky + Kronecker Spectral).
  *
- * Every operator implements SymmetricOperator (order, block apply, diagonal,
- * column, applyFlops) so it plugs directly into batchConjugateGradients,
- * partialPivotedCholesky, randomizedNystromPreconditioner,
- * hutchinsonPlusPlusTrace, LanczosVarianceCache, and KrylovCovarianceSolver:
- *   - ToeplitzFftOperator: O(rhs * n log n) radix-2 FFT circulant embedding
+ * Operators (implementing SymmetricOperator):
+ *   - ToeplitzFftOperator: O(rhs * n log n) split-complex SIMD radix-2 FFT
  *   - KroneckerOperator: OpenMP/BLAS-3 Kronecker product A_0 x ... x A_{d-1}
  *   - StructuredInterpolationOperator: lock-free OpenMP CSR W * K_grid * W^T
  *   - SparseMatrixOperator: OpenMP row-parallel CSR symmetric SpMM
  *   - LowRankFeatureOperator: BLAS-3 Phi * Phi^T feature operator
- *   - TensorTrainMpoOperator: symmetric Tensor-Train MPO (Kronecker-sum/TT)
+ *   - TensorTrainMpoOperator: pre-indexed OpenMP/BLAS-3 symmetric TT-MPO
  *   - KroneckerSpdeOperator: OpenMP 1D/2D/3D Matern SPDE Q_alpha & Q_alpha^{-1}
+ *   - VecchiaPrecisionOperator: matrix-free sparse factor precision Q = U * U^T
+ *
+ * Preconditioners (implementing LinearPreconditioner):
+ *   - CirculantPreconditioner: T. Chan optimal circulant preconditioner in O(n log n)
+ *   - KroneckerSpectralPreconditioner: exact fused-OpenMP (A0 x A1 [x A2] + sI)^{-1}
+ *   - VecchiaPrecisionOperator (dual SymmetricOperator + LinearPreconditioner)
  */
 
 #ifndef GPR_LINALG_LINOP_STRUCTURED_OPERATORS_H_
 #define GPR_LINALG_LINOP_STRUCTURED_OPERATORS_H_
 
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <Eigen/Sparse>
 #include <algorithm>
 #include <cmath>
-#include <complex>
 #include <cstddef>
 #include <memory>
 #include <numbers>
@@ -36,13 +40,18 @@
 #include <vector>
 
 #include "Operator.h"
+#include "Preconditioner.h"
 #include "gpr/bo/SpectralApproximations.h"
 
 namespace gpr::linalg::linop {
 
 namespace detail {
 
-/// @brief Precomputed iterative radix-2 Cooley-Tukey FFT plan (zero allocs per call).
+/// @brief Split-complex (SoA) iterative radix-2 Cooley-Tukey FFT plan.
+///
+/// Storing real and imaginary lanes in separate contiguous arrays exposes
+/// unit-stride AVX2 / AVX-512 SIMD butterflies via `#pragma omp simd` with
+/// zero heap allocation when callers pass reusable per-thread scratch buffers.
 class Radix2FftPlan {
 public:
     explicit Radix2FftPlan(std::size_t size) : n_(size)
@@ -60,67 +69,102 @@ public:
             }
             bitrev_[i] = r;
         }
-        // Precompute stage twiddle factors for forward (-2pi) and inverse (+2pi).
         const double two_pi = 2.0 * std::numbers::pi;
         for (std::size_t len = 2; len <= n_; len <<= 1) {
             const std::size_t half = len >> 1;
-            std::vector<std::complex<double>> fwd(half), inv(half);
+            std::vector<double> c_vec(half), s_fwd(half), s_inv(half);
             const double ang = two_pi / static_cast<double>(len);
             for (std::size_t k = 0; k < half; ++k) {
-                const double c = std::cos(ang * static_cast<double>(k));
+                c_vec[k] = std::cos(ang * static_cast<double>(k));
                 const double s = std::sin(ang * static_cast<double>(k));
-                fwd[k] = {c, -s};
-                inv[k] = {c, s};
+                s_fwd[k] = -s;
+                s_inv[k] = s;
             }
-            tw_fwd_.push_back(std::move(fwd));
-            tw_inv_.push_back(std::move(inv));
+            tw_cos_.push_back(std::move(c_vec));
+            tw_sin_fwd_.push_back(std::move(s_fwd));
+            tw_sin_inv_.push_back(std::move(s_inv));
         }
     }
 
     [[nodiscard]] std::size_t size() const noexcept { return n_; }
 
-    void execute(std::vector<std::complex<double>>& buf, bool inverse) const
+    void execute(double* __restrict re, double* __restrict im,
+                 bool inverse) const noexcept
     {
         for (std::size_t i = 0; i < n_; ++i) {
             const std::size_t j = bitrev_[i];
-            if (i < j) std::swap(buf[i], buf[j]);
+            if (i < j) {
+                std::swap(re[i], re[j]);
+                std::swap(im[i], im[j]);
+            }
         }
-        const auto& tw_stages = inverse ? tw_inv_ : tw_fwd_;
+        const auto& sin_stages = inverse ? tw_sin_inv_ : tw_sin_fwd_;
         std::size_t stage = 0;
         for (std::size_t len = 2; len <= n_; len <<= 1, ++stage) {
             const std::size_t half = len >> 1;
-            const auto& tw = tw_stages[stage];
-            for (std::size_t base = 0; base < n_; base += len) {
-                for (std::size_t k = 0; k < half; ++k) {
-                    const std::complex<double> u = buf[base + k];
-                    const std::complex<double> v = buf[base + k + half] * tw[k];
-                    buf[base + k] = u + v;
-                    buf[base + k + half] = u - v;
+            const double* __restrict wr = tw_cos_[stage].data();
+            const double* __restrict wi = sin_stages[stage].data();
+            if (half == 1) {
+                // Stage 0 (twiddle = 1 + 0i): unrolled trivial add/sub.
+                for (std::size_t base = 0; base < n_; base += 2) {
+                    const double ur = re[base], ui = im[base];
+                    const double vr = re[base + 1], vi = im[base + 1];
+                    re[base] = ur + vr;
+                    im[base] = ui + vi;
+                    re[base + 1] = ur - vr;
+                    im[base + 1] = ui - vi;
+                }
+            } else {
+                for (std::size_t base = 0; base < n_; base += len) {
+                    double* __restrict r0 = re + base;
+                    double* __restrict i0 = im + base;
+                    double* __restrict r1 = r0 + half;
+                    double* __restrict i1 = i0 + half;
+#pragma omp simd
+                    for (std::size_t k = 0; k < half; ++k) {
+                        const double ur = r0[k];
+                        const double ui = i0[k];
+                        const double xr = r1[k];
+                        const double xi = i1[k];
+                        const double cr = wr[k];
+                        const double ci = wi[k];
+                        const double vr = xr * cr - xi * ci;
+                        const double vi = xr * ci + xi * cr;
+                        r0[k] = ur + vr;
+                        i0[k] = ui + vi;
+                        r1[k] = ur - vr;
+                        i1[k] = ui - vi;
+                    }
                 }
             }
         }
         if (inverse) {
             const double inv_n = 1.0 / static_cast<double>(n_);
-            for (auto& z : buf) z *= inv_n;
+#pragma omp simd
+            for (std::size_t i = 0; i < n_; ++i) {
+                re[i] *= inv_n;
+                im[i] *= inv_n;
+            }
         }
     }
 
 private:
     std::size_t n_ = 0;
     std::vector<std::size_t> bitrev_;
-    std::vector<std::vector<std::complex<double>>> tw_fwd_;
-    std::vector<std::vector<std::complex<double>>> tw_inv_;
+    std::vector<std::vector<double>> tw_cos_;
+    std::vector<std::vector<double>> tw_sin_fwd_;
+    std::vector<std::vector<double>> tw_sin_inv_;
 };
 
 }  // namespace detail
 
 // ---------------------------------------------------------------------------
-// 1. O(n log n) Radix-2 FFT Symmetric Toeplitz Operator
+// 1. O(n log n) Split-Complex SIMD Radix-2 FFT Symmetric Toeplitz Operator
 // ---------------------------------------------------------------------------
 
 /// @brief Symmetric Toeplitz operator T_{i,j} = first_row(|i - j|) applied in
-/// O(rhs * n log n) via circulant embedding + radix-2 FFT, OpenMP-parallel
-/// across right-hand-side columns.
+/// O(rhs * n log n) via circulant embedding + split-complex SIMD radix-2 FFT,
+/// OpenMP-parallel across right-hand-side pairs with per-thread scratch reuse.
 class ToeplitzFftOperator final : public SymmetricOperator {
 public:
     explicit ToeplitzFftOperator(Eigen::VectorXd first_row)
@@ -133,19 +177,14 @@ public:
                 "ToeplitzFftOperator requires a non-empty finite first row");
         }
         const Eigen::Index n = first_row_.size();
-        // Embed into symmetric circulant of length M >= 2n - 1:
-        // c_circ = [c_0, c_1, ..., c_{n-1}, 0, ..., 0, c_{n-1}, ..., c_1].
-        std::vector<std::complex<double>> circ(fft_size_, {0.0, 0.0});
-        circ[0] = {first_row_[0], 0.0};
+        std::vector<double> re(fft_size_, 0.0), im(fft_size_, 0.0);
+        re[0] = first_row_[0];
         for (Eigen::Index k = 1; k < n; ++k) {
-            circ[static_cast<std::size_t>(k)] = {first_row_[k], 0.0};
-            circ[fft_size_ - static_cast<std::size_t>(k)] = {first_row_[k], 0.0};
+            re[static_cast<std::size_t>(k)] = first_row_[k];
+            re[fft_size_ - static_cast<std::size_t>(k)] = first_row_[k];
         }
-        plan_.execute(circ, /*inverse=*/false);
-        spectrum_.resize(fft_size_);
-        for (std::size_t i = 0; i < fft_size_; ++i) {
-            spectrum_[i] = circ[i].real();
-        }
+        plan_.execute(re.data(), im.data(), /*inverse=*/false);
+        spectrum_ = std::move(re);
     }
 
     [[nodiscard]] Eigen::Index order() const override
@@ -178,28 +217,41 @@ public:
             return;
         }
 
-        // Pack pairs of real columns into complex FFTs (re + i * im) to halve
-        // total FFT count!
+        // Pack pairs of real columns into split-complex FFTs (halving FFT count)
+        // with one reusable buffer per OpenMP thread (zero inner allocations).
         const Eigen::Index pairs = (rhs + 1) / 2;
-#pragma omp parallel for schedule(static) if (pairs >= 2)
-        for (Eigen::Index p = 0; p < pairs; ++p) {
-            const Eigen::Index c0 = 2 * p;
-            const Eigen::Index c1 = c0 + 1;
-            const bool has_c1 = c1 < rhs;
-            std::vector<std::complex<double>> buf(fft_size_, {0.0, 0.0});
-            for (Eigen::Index i = 0; i < n; ++i) {
-                buf[static_cast<std::size_t>(i)] = {
-                    X(i, c0), has_c1 ? X(i, c1) : 0.0};
-            }
-            plan_.execute(buf, /*inverse=*/false);
-            for (std::size_t i = 0; i < fft_size_; ++i) {
-                buf[i] *= spectrum_[i];
-            }
-            plan_.execute(buf, /*inverse=*/true);
-            for (Eigen::Index i = 0; i < n; ++i) {
-                Y(i, c0) = buf[static_cast<std::size_t>(i)].real();
-                if (has_c1) {
-                    Y(i, c1) = buf[static_cast<std::size_t>(i)].imag();
+        const double* __restrict spec = spectrum_.data();
+#pragma omp parallel if (pairs >= 2)
+        {
+            std::vector<double> re(fft_size_);
+            std::vector<double> im(fft_size_);
+#pragma omp for schedule(static)
+            for (Eigen::Index p = 0; p < pairs; ++p) {
+                const Eigen::Index c0 = 2 * p;
+                const Eigen::Index c1 = c0 + 1;
+                const bool has_c1 = c1 < rhs;
+                const double* __restrict x0 = X.col(c0).data();
+                const double* __restrict x1 = has_c1 ? X.col(c1).data() : nullptr;
+                for (Eigen::Index i = 0; i < n; ++i) {
+                    re[static_cast<std::size_t>(i)] = x0[i];
+                    im[static_cast<std::size_t>(i)] = has_c1 ? x1[i] : 0.0;
+                }
+                std::fill(re.begin() + n, re.end(), 0.0);
+                std::fill(im.begin() + n, im.end(), 0.0);
+
+                plan_.execute(re.data(), im.data(), /*inverse=*/false);
+#pragma omp simd
+                for (std::size_t i = 0; i < fft_size_; ++i) {
+                    re[i] *= spec[i];
+                    im[i] *= spec[i];
+                }
+                plan_.execute(re.data(), im.data(), /*inverse=*/true);
+
+                double* __restrict y0 = Y.col(c0).data();
+                double* __restrict y1 = has_c1 ? Y.col(c1).data() : nullptr;
+                for (Eigen::Index i = 0; i < n; ++i) {
+                    y0[i] = re[static_cast<std::size_t>(i)];
+                    if (has_c1) y1[i] = im[static_cast<std::size_t>(i)];
                 }
             }
         }
@@ -226,7 +278,6 @@ public:
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override
     {
         const double m = static_cast<double>(fft_size_);
-        // Two paired real-packed FFTs per 2 columns: ~5 M log2(M) flops per col.
         return static_cast<double>(rhs) * 5.0 * m * std::log2(m);
     }
 
@@ -252,15 +303,162 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// 1b. T. Chan Optimal Circulant Preconditioner for Symmetric Toeplitz + s I
+// ---------------------------------------------------------------------------
+
+/// @brief T. Chan (1988) Frobenius-optimal circulant preconditioner C + s I
+/// for a power-of-two symmetric Toeplitz operator T + s I.
+///
+/// Diagonalized exactly by a single length-n FFT (`O(n log n)` solve, zero
+/// dense factor, exact `logDeterminant()` in `O(n)`). For non-power-of-two n,
+/// falls back to the exact length-n DFT (still O(n^2) only once in setup and
+/// exact eigendecomposition).
+class CirculantPreconditioner final : public LinearPreconditioner {
+public:
+    CirculantPreconditioner(const Eigen::VectorXd& toeplitz_first_row,
+                            double shift)
+        : n_(toeplitz_first_row.size()), shift_(shift)
+    {
+        if (n_ <= 0 || !(shift_ > 0.0) || !toeplitz_first_row.allFinite()) {
+            throw std::invalid_argument(
+                "CirculantPreconditioner requires finite Toeplitz row and positive shift");
+        }
+        // T. Chan optimal circulant first column:
+        // c_0 = t_0, c_k = ((n - k) t_k + k t_{n - k}) / n for k = 1..n-1.
+        Eigen::VectorXd c(n_);
+        c[0] = toeplitz_first_row[0];
+        const double inv_n = 1.0 / static_cast<double>(n_);
+        for (Eigen::Index k = 1; k < n_; ++k) {
+            c[k] = (static_cast<double>(n_ - k) * toeplitz_first_row[k] +
+                    static_cast<double>(k) * toeplitz_first_row[n_ - k]) *
+                   inv_n;
+        }
+
+        const std::size_t nu = static_cast<std::size_t>(n_);
+        is_pow2_ = (nu & (nu - 1)) == 0;
+        if (is_pow2_) {
+            plan_ = std::make_unique<detail::Radix2FftPlan>(nu);
+            std::vector<double> re(nu), im(nu, 0.0);
+            for (Eigen::Index i = 0; i < n_; ++i) {
+                re[static_cast<std::size_t>(i)] = c[i];
+            }
+            plan_->execute(re.data(), im.data(), /*inverse=*/false);
+            eigs_.resize(nu);
+            inv_eigs_.resize(nu);
+            logdet_ = 0.0;
+            for (std::size_t i = 0; i < nu; ++i) {
+                // Clamp below shift_ so C + shift I is strictly SPD even for
+                // non-positive-definite circulant approximations.
+                const double ev = std::max(0.0, re[i]) + shift_;
+                eigs_[i] = ev;
+                inv_eigs_[i] = 1.0 / ev;
+                logdet_ += std::log(ev);
+            }
+            valid_ = true;
+        } else {
+            // Exact dense symmetric circulant eigendecomposition for arbitrary n.
+            Eigen::MatrixXd C(n_, n_);
+            for (Eigen::Index i = 0; i < n_; ++i) {
+                for (Eigen::Index j = 0; j < n_; ++j) {
+                    const Eigen::Index d = (i - j + n_) % n_;
+                    C(i, j) = c[d];
+                }
+            }
+            C.diagonal().array() += shift_;
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(C);
+            if (es.info() != Eigen::Success) {
+                valid_ = false;
+                return;
+            }
+            dense_Q_ = es.eigenvectors();
+            dense_inv_eigs_ = es.eigenvalues().cwiseMax(shift_).cwiseInverse();
+            logdet_ = es.eigenvalues().cwiseMax(shift_).array().log().sum();
+            valid_ = true;
+        }
+    }
+
+    [[nodiscard]] Eigen::Index order() const noexcept override { return n_; }
+    [[nodiscard]] bool valid() const noexcept override { return valid_; }
+
+    [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const override
+    {
+        if (X.rows() != n_) {
+            throw std::invalid_argument(
+                "CirculantPreconditioner input size mismatch");
+        }
+        const Eigen::Index rhs = X.cols();
+        if (rhs == 0) return Eigen::MatrixXd(n_, 0);
+        if (!is_pow2_) {
+            return dense_Q_ *
+                   (dense_inv_eigs_.asDiagonal() * (dense_Q_.transpose() * X));
+        }
+
+        Eigen::MatrixXd Y(n_, rhs);
+        const Eigen::Index pairs = (rhs + 1) / 2;
+        const std::size_t nu = static_cast<std::size_t>(n_);
+        const double* __restrict inv_ev = inv_eigs_.data();
+#pragma omp parallel if (pairs >= 2)
+        {
+            std::vector<double> re(nu), im(nu);
+#pragma omp for schedule(static)
+            for (Eigen::Index p = 0; p < pairs; ++p) {
+                const Eigen::Index c0 = 2 * p;
+                const Eigen::Index c1 = c0 + 1;
+                const bool has_c1 = c1 < rhs;
+                const double* __restrict x0 = X.col(c0).data();
+                const double* __restrict x1 = has_c1 ? X.col(c1).data() : nullptr;
+                for (Eigen::Index i = 0; i < n_; ++i) {
+                    re[static_cast<std::size_t>(i)] = x0[i];
+                    im[static_cast<std::size_t>(i)] = has_c1 ? x1[i] : 0.0;
+                }
+                plan_->execute(re.data(), im.data(), /*inverse=*/false);
+#pragma omp simd
+                for (std::size_t i = 0; i < nu; ++i) {
+                    re[i] *= inv_ev[i];
+                    im[i] *= inv_ev[i];
+                }
+                plan_->execute(re.data(), im.data(), /*inverse=*/true);
+                double* __restrict y0 = Y.col(c0).data();
+                double* __restrict y1 = has_c1 ? Y.col(c1).data() : nullptr;
+                for (Eigen::Index i = 0; i < n_; ++i) {
+                    y0[i] = re[static_cast<std::size_t>(i)];
+                    if (has_c1) y1[i] = im[static_cast<std::size_t>(i)];
+                }
+            }
+        }
+        return Y;
+    }
+
+    [[nodiscard]] double logDeterminant() const override { return logdet_; }
+
+    [[nodiscard]] double solveFlops(Eigen::Index rhs) const override
+    {
+        const double nd = static_cast<double>(n_);
+        if (is_pow2_) {
+            return static_cast<double>(rhs) * 5.0 * nd * std::log2(std::max(2.0, nd));
+        }
+        return static_cast<double>(rhs) * 4.0 * nd * nd;
+    }
+
+private:
+    Eigen::Index n_ = 0;
+    double shift_ = 0.0;
+    bool is_pow2_ = false;
+    bool valid_ = false;
+    double logdet_ = 0.0;
+    std::unique_ptr<detail::Radix2FftPlan> plan_;
+    std::vector<double> eigs_;
+    std::vector<double> inv_eigs_;
+    Eigen::MatrixXd dense_Q_;
+    Eigen::VectorXd dense_inv_eigs_;
+};
+
+// ---------------------------------------------------------------------------
 // 2. OpenMP + BLAS-3 Kronecker Product Operator A_0 x A_1 [x A_2]
 // ---------------------------------------------------------------------------
 
 /// @brief Multi-dimensional Kronecker product operator A = A_0 x ... x A_{d-1}
 /// (axis 0 fastest: index i0 + n0 * (i1 + n1 * i2)).
-///
-/// Each factor may be ANY SymmetricOperator (e.g. DenseOperator or
-/// ToeplitzFftOperator for O(N log N) multi-dimensional Toeplitz!). Applies
-/// mode products with OpenMP parallelism across slices and RHS columns.
 class KroneckerOperator final : public SymmetricOperator {
 public:
     explicit KroneckerOperator(
@@ -303,45 +501,35 @@ public:
                 Eigen::MatrixXd V =
                     Eigen::Map<const Eigen::MatrixXd>(X.col(c).data(), n0, n1);
                 Eigen::MatrixXd T0;
-                factors_[0]->apply(V, T0);  // n0 x n1
+                factors_[0]->apply(V, T0);
                 Eigen::MatrixXd T0t = T0.transpose();
                 Eigen::MatrixXd T1;
-                factors_[1]->apply(T0t, T1);  // n1 x n0
-                Eigen::MatrixXd Out = T1.transpose();
-                Eigen::Map<Eigen::MatrixXd>(Y.col(c).data(), n0, n1) = Out;
+                factors_[1]->apply(T0t, T1);
+                Eigen::Map<Eigen::MatrixXd>(Y.col(c).data(), n0, n1) =
+                    T1.transpose();
             }
             return;
         }
 
-        // 3D: layout i0 + n0 * (i1 + n1 * i2).
+        // 3D: fused Mode 0 + Mode 1 per slice k (hot in per-core L1/L2 cache!).
         const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
         const Eigen::Index n01 = n0 * n1;
         for (Eigen::Index c = 0; c < rhs; ++c) {
-            // Mode 0: parallel across n2 slices (each slice is n0 x n1).
-            Eigen::MatrixXd T0(n01, n2);
+            Eigen::MatrixXd T1(n01, n2);
 #pragma omp parallel for schedule(static) if (n2 >= 4)
             for (Eigen::Index k = 0; k < n2; ++k) {
                 Eigen::MatrixXd sl = Eigen::Map<const Eigen::MatrixXd>(
                     X.col(c).data() + k * n01, n0, n1);
-                Eigen::MatrixXd out_sl;
-                factors_[0]->apply(sl, out_sl);
-                Eigen::Map<Eigen::MatrixXd>(T0.col(k).data(), n0, n1) = out_sl;
-            }
-
-            // Mode 1: parallel across n2 slices (apply factors_[1] to transpose).
-            Eigen::MatrixXd T1(n01, n2);
-#pragma omp parallel for schedule(static) if (n2 >= 4)
-            for (Eigen::Index k = 0; k < n2; ++k) {
-                Eigen::MatrixXd sl_t =
-                    Eigen::Map<const Eigen::MatrixXd>(T0.col(k).data(), n0, n1)
-                        .transpose();
-                Eigen::MatrixXd out_t;
-                factors_[1]->apply(sl_t, out_t);
+                Eigen::MatrixXd out0;
+                factors_[0]->apply(sl, out0);
+                Eigen::MatrixXd out0_t = out0.transpose();
+                Eigen::MatrixXd out1_t;
+                factors_[1]->apply(out0_t, out1_t);
                 Eigen::Map<Eigen::MatrixXd>(T1.col(k).data(), n0, n1) =
-                    out_t.transpose();
+                    out1_t.transpose();
             }
 
-            // Mode 2: T1 is (n0*n1) x n2 -> apply factors_[2] to T1^T in row chunks.
+            // Mode 2: row chunks across n01.
             const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 24);
             const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
 #pragma omp parallel for schedule(static) if (nchunks >= 2 && n01 >= 256)
@@ -415,6 +603,188 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// 2b. Exact Kronecker Spectral Preconditioner (A0 x A1 [x A2] + s I)^{-1}
+// ---------------------------------------------------------------------------
+
+/// @brief Exact 1D-eigendecomposed inverse of a 1D/2D/3D Kronecker product
+/// plus uniform shift: P = (A_0 x ... x A_{d-1}) + shift * I.
+///
+/// Setup takes O(sum n_k^3) (instant for n_k <= 256), solve runs in
+/// O(rhs * N * sum n_k) with fused Mode 0+1 OpenMP L1-cache sweeps, and
+/// logDeterminant() is exact in O(N). Gives 1-iteration exact solves for
+/// Kronecker GPs and strong spectral preconditioning for heteroscedastic
+/// / spatially weighted / KISS-GP systems!
+class KroneckerSpectralPreconditioner final : public LinearPreconditioner {
+public:
+    KroneckerSpectralPreconditioner(const std::vector<Eigen::MatrixXd>& factors,
+                                    double shift)
+        : dim_(static_cast<int>(factors.size())), shift_(shift)
+    {
+        if (dim_ < 1 || dim_ > 3 || !(shift_ > 0.0)) {
+            throw std::invalid_argument(
+                "KroneckerSpectralPreconditioner needs 1..3 factors and positive shift");
+        }
+        order_ = 1;
+        Q_.resize(static_cast<std::size_t>(dim_));
+        lam_.resize(static_cast<std::size_t>(dim_));
+        dims_.resize(static_cast<std::size_t>(dim_));
+        for (int k = 0; k < dim_; ++k) {
+            const auto& F = factors[static_cast<std::size_t>(k)];
+            if (F.rows() <= 0 || F.rows() != F.cols()) {
+                throw std::invalid_argument("invalid Kronecker factor matrix");
+            }
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(F);
+            if (es.info() != Eigen::Success) {
+                valid_ = false;
+                return;
+            }
+            Q_[static_cast<std::size_t>(k)] = es.eigenvectors();
+            lam_[static_cast<std::size_t>(k)] = es.eigenvalues().cwiseMax(0.0);
+            dims_[static_cast<std::size_t>(k)] = F.rows();
+            order_ *= F.rows();
+        }
+        inv_eig_.resize(order_);
+        logdet_ = 0.0;
+        if (dim_ == 1) {
+            for (Eigen::Index i = 0; i < dims_[0]; ++i) {
+                const double ev = lam_[0][i] + shift_;
+                inv_eig_[i] = 1.0 / ev;
+                logdet_ += std::log(ev);
+            }
+        } else if (dim_ == 2) {
+            const Eigen::Index n0 = dims_[0], n1 = dims_[1];
+            for (Eigen::Index j = 0; j < n1; ++j) {
+                for (Eigen::Index i = 0; i < n0; ++i) {
+                    const double ev = lam_[0][i] * lam_[1][j] + shift_;
+                    inv_eig_[i + n0 * j] = 1.0 / ev;
+                    logdet_ += std::log(ev);
+                }
+            }
+        } else {
+            const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
+            double ld = 0.0;
+#pragma omp parallel for reduction(+ : ld) schedule(static) if (order_ >= 4096)
+            for (Eigen::Index k = 0; k < n2; ++k) {
+                const double l2 = lam_[2][k];
+                for (Eigen::Index j = 0; j < n1; ++j) {
+                    const double l12 = lam_[1][j] * l2;
+                    const Eigen::Index base = n0 * (j + n1 * k);
+                    for (Eigen::Index i = 0; i < n0; ++i) {
+                        const double ev = lam_[0][i] * l12 + shift_;
+                        inv_eig_[base + i] = 1.0 / ev;
+                        ld += std::log(ev);
+                    }
+                }
+            }
+            logdet_ = ld;
+        }
+        valid_ = true;
+    }
+
+    [[nodiscard]] Eigen::Index order() const noexcept override { return order_; }
+    [[nodiscard]] bool valid() const noexcept override { return valid_; }
+
+    [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const override
+    {
+        if (X.rows() != order_) {
+            throw std::invalid_argument(
+                "KroneckerSpectralPreconditioner input mismatch");
+        }
+        const Eigen::Index rhs = X.cols();
+        Eigen::MatrixXd Y(order_, rhs);
+        if (rhs == 0) return Y;
+        if (dim_ == 1) {
+            Y.noalias() =
+                Q_[0] * (inv_eig_.asDiagonal() * (Q_[0].transpose() * X));
+            return Y;
+        }
+        if (dim_ == 2) {
+            const Eigen::Index n0 = dims_[0], n1 = dims_[1];
+#pragma omp parallel for schedule(static) if (rhs >= 2)
+            for (Eigen::Index c = 0; c < rhs; ++c) {
+                Eigen::Map<const Eigen::MatrixXd> V(X.col(c).data(), n0, n1);
+                Eigen::MatrixXd W = Q_[0].transpose() * V * Q_[1];
+                Eigen::Map<Eigen::VectorXd>(W.data(), order_)
+                    .array() *= inv_eig_.array();
+                Eigen::Map<Eigen::MatrixXd>(Y.col(c).data(), n0, n1) =
+                    Q_[0] * W * Q_[1].transpose();
+            }
+            return Y;
+        }
+        const Eigen::Index n0 = dims_[0], n1 = dims_[1], n2 = dims_[2];
+        const Eigen::Index n01 = n0 * n1;
+        for (Eigen::Index c = 0; c < rhs; ++c) {
+            Eigen::MatrixXd T1(n01, n2);
+#pragma omp parallel if (n2 >= 4)
+            {
+                Eigen::MatrixXd tmp(n0, n1);
+#pragma omp for schedule(static)
+                for (Eigen::Index k = 0; k < n2; ++k) {
+                    Eigen::Map<const Eigen::MatrixXd> sl(
+                        X.col(c).data() + k * n01, n0, n1);
+                    Eigen::Map<Eigen::MatrixXd> dst(T1.col(k).data(), n0, n1);
+                    tmp.noalias() = Q_[0].transpose() * sl;
+                    dst.noalias() = tmp * Q_[1];
+                }
+            }
+            Eigen::MatrixXd T2(n01, n2);
+            const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 32);
+            const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
+#pragma omp parallel for schedule(static) if (nchunks >= 2 && order_ >= 4096)
+            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                const Eigen::Index r0 = ch * chunk;
+                const Eigen::Index rc = std::min(chunk, n01 - r0);
+                T2.middleRows(r0, rc).noalias() =
+                    T1.middleRows(r0, rc) * Q_[2];
+            }
+            Eigen::Map<Eigen::VectorXd>(T2.data(), order_).array() *=
+                inv_eig_.array();
+#pragma omp parallel for schedule(static) if (nchunks >= 2 && order_ >= 4096)
+            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                const Eigen::Index r0 = ch * chunk;
+                const Eigen::Index rc = std::min(chunk, n01 - r0);
+                T1.middleRows(r0, rc).noalias() =
+                    T2.middleRows(r0, rc) * Q_[2].transpose();
+            }
+#pragma omp parallel if (n2 >= 4)
+            {
+                Eigen::MatrixXd tmp(n0, n1);
+#pragma omp for schedule(static)
+                for (Eigen::Index k = 0; k < n2; ++k) {
+                    Eigen::Map<const Eigen::MatrixXd> sl(T1.col(k).data(), n0, n1);
+                    Eigen::Map<Eigen::MatrixXd> dst(
+                        Y.col(c).data() + k * n01, n0, n1);
+                    tmp.noalias() = Q_[0] * sl;
+                    dst.noalias() = tmp * Q_[1].transpose();
+                }
+            }
+        }
+        return Y;
+    }
+
+    [[nodiscard]] double logDeterminant() const override { return logdet_; }
+
+    [[nodiscard]] double solveFlops(Eigen::Index rhs) const override
+    {
+        double sum_n = 0.0;
+        for (Eigen::Index nk : dims_) sum_n += static_cast<double>(nk);
+        return 4.0 * static_cast<double>(order_) * sum_n *
+               static_cast<double>(rhs);
+    }
+
+private:
+    int dim_ = 0;
+    double shift_ = 0.0;
+    Eigen::Index order_ = 0;
+    bool valid_ = false;
+    double logdet_ = 0.0;
+    std::vector<Eigen::Index> dims_;
+    std::vector<Eigen::MatrixXd> Q_;
+    std::vector<Eigen::VectorXd> lam_;
+    Eigen::VectorXd inv_eig_;
+};
+
+// ---------------------------------------------------------------------------
 // 3. OpenMP Row-Parallel CSR Symmetric Sparse Matrix Operator
 // ---------------------------------------------------------------------------
 
@@ -471,7 +841,6 @@ public:
         if (j < 0 || j >= mat_.rows()) {
             throw std::out_of_range("SparseMatrixOperator column out of range");
         }
-        // Matrix is symmetric, so column j equals row j.
         Eigen::VectorXd col = Eigen::VectorXd::Zero(mat_.rows());
         for (RowSparse::InnerIterator it(mat_, j); it; ++it) {
             col[it.col()] = it.value();
@@ -490,14 +859,154 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// 3b. Vecchia Sparse Upper-Triangular Precision Operator Q = U * U^T
+// ---------------------------------------------------------------------------
+
+/// @brief Matrix-free Vecchia sparse precision operator Q = U * U^T where U is
+/// a sparse upper-triangular Cholesky factor (e.g. from ScaledVecchiaGP).
+///
+/// Implements BOTH SymmetricOperator (Q * X via lock-free OpenMP CSR SpMM on
+/// U^T then U) AND LinearPreconditioner (Q^{-1} * X via exact sparse triangular
+/// back/forward solves and exact O(n) logDeterminant = 2 sum log |U_ii|)!
+class VecchiaPrecisionOperator final : public SymmetricOperator,
+                                       public LinearPreconditioner {
+public:
+    using ColSparse = Eigen::SparseMatrix<double, Eigen::ColMajor>;
+    using RowSparse = Eigen::SparseMatrix<double, Eigen::RowMajor>;
+
+    explicit VecchiaPrecisionOperator(const ColSparse& U_upper)
+        : U_col_(U_upper), U_row_(U_upper), Ut_row_(U_upper.transpose())
+    {
+        const Eigen::Index n = U_col_.rows();
+        if (n <= 0 || U_col_.cols() != n) {
+            throw std::invalid_argument(
+                "VecchiaPrecisionOperator requires non-empty square factor U");
+        }
+        U_col_.makeCompressed();
+        U_row_.makeCompressed();
+        Ut_row_.makeCompressed();
+        logdet_ = 0.0;
+        valid_ = true;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double d = U_col_.coeff(i, i);
+            if (!(std::abs(d) > 0.0) || !std::isfinite(d)) {
+                valid_ = false;
+                break;
+            }
+            logdet_ += 2.0 * std::log(std::abs(d));
+        }
+    }
+
+    [[nodiscard]] Eigen::Index order() const noexcept override
+    {
+        return U_col_.rows();
+    }
+    [[nodiscard]] bool valid() const noexcept override { return valid_; }
+
+    /// Apply Q * X = U * (U^T * X) via two OpenMP row-parallel CSR SpMMs.
+    void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
+    {
+        if (X.rows() != U_col_.rows()) {
+            throw std::invalid_argument(
+                "VecchiaPrecisionOperator input size mismatch");
+        }
+        Eigen::MatrixXd UtX;
+        spmm(Ut_row_, X, UtX);
+        spmm(U_row_, UtX, Y);
+    }
+
+    /// Exact solve Q^{-1} * X = U^{-T} * (U^{-1} * X) via sparse triangular solves.
+    [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const override
+    {
+        if (X.rows() != U_col_.rows()) {
+            throw std::invalid_argument(
+                "VecchiaPrecisionOperator solve size mismatch");
+        }
+        const Eigen::Index rhs = X.cols();
+        Eigen::MatrixXd Y(U_col_.rows(), rhs);
+#pragma omp parallel for schedule(static) if (rhs >= 2)
+        for (Eigen::Index c = 0; c < rhs; ++c) {
+            Eigen::VectorXd w =
+                U_col_.triangularView<Eigen::Upper>().solve(X.col(c));
+            Y.col(c) =
+                U_col_.transpose().triangularView<Eigen::Lower>().solve(w);
+        }
+        return Y;
+    }
+
+    [[nodiscard]] Eigen::VectorXd diagonal() const override
+    {
+        const Eigen::Index n = U_row_.rows();
+        Eigen::VectorXd d = Eigen::VectorXd::Zero(n);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            double s = 0.0;
+            for (RowSparse::InnerIterator it(U_row_, i); it; ++it) {
+                s += it.value() * it.value();
+            }
+            d[i] = s;
+        }
+        return d;
+    }
+
+    [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override
+    {
+        Eigen::MatrixXd ej = Eigen::MatrixXd::Zero(U_col_.rows(), 1);
+        ej(j, 0) = 1.0;
+        Eigen::MatrixXd out;
+        apply(ej, out);
+        return out.col(0);
+    }
+
+    [[nodiscard]] double logDeterminant() const override { return logdet_; }
+
+    [[nodiscard]] double applyFlops(Eigen::Index rhs) const override
+    {
+        return 4.0 * static_cast<double>(U_col_.nonZeros()) *
+               static_cast<double>(rhs);
+    }
+
+    [[nodiscard]] double solveFlops(Eigen::Index rhs) const override
+    {
+        return 4.0 * static_cast<double>(U_col_.nonZeros()) *
+               static_cast<double>(rhs);
+    }
+
+private:
+    static void spmm(const RowSparse& A, const Eigen::MatrixXd& X,
+                     Eigen::MatrixXd& Y)
+    {
+        const Eigen::Index rows = A.rows();
+        const Eigen::Index rhs = X.cols();
+        Y.resize(rows, rhs);
+        const int* outer = A.outerIndexPtr();
+        const int* inner = A.innerIndexPtr();
+        const double* vals = A.valuePtr();
+#pragma omp parallel for schedule(static) if (rows >= 256)
+        for (Eigen::Index i = 0; i < rows; ++i) {
+            const int start = outer[i];
+            const int end = outer[i + 1];
+            for (Eigen::Index c = 0; c < rhs; ++c) {
+                double s = 0.0;
+                for (int p = start; p < end; ++p) {
+                    s += vals[p] * X(inner[p], c);
+                }
+                Y(i, c) = s;
+            }
+        }
+    }
+
+    ColSparse U_col_;
+    RowSparse U_row_;
+    RowSparse Ut_row_;
+    double logdet_ = 0.0;
+    bool valid_ = false;
+};
+
+// ---------------------------------------------------------------------------
 // 4. Structured Kernel Interpolation Operator W * K_grid * W^T (KISS-GP / SKI)
 // ---------------------------------------------------------------------------
 
 /// @brief KISS-GP / SKI operator A = scale * W * K_grid * W^T.
-///
-/// Stores both CSR W and CSR W^T so both W^T * X and W * Z execute as lock-free
-/// OpenMP row-parallel SpMMs. Plugs directly into KrylovCovarianceSolver,
-/// batchConjugateGradients, and randomizedNystromPreconditioner!
 class StructuredInterpolationOperator final : public SymmetricOperator {
 public:
     using RowSparse = Eigen::SparseMatrix<double, Eigen::RowMajor>;
@@ -537,7 +1046,6 @@ public:
 
     [[nodiscard]] Eigen::VectorXd diagonal() const override
     {
-        // Exact diagonal: scale * w_i^T K_grid w_i using sparse row support.
         const Eigen::Index n = W_row_.rows();
         const Eigen::Index m = W_row_.cols();
         Eigen::VectorXd diag(n);
@@ -545,7 +1053,6 @@ public:
         const int* inner = W_row_.innerIndexPtr();
         const double* vals = W_row_.valuePtr();
 
-        // Batch small blocks of unit-row vectors through grid_op_->apply.
         const Eigen::Index blk = 64;
         for (Eigen::Index r0 = 0; r0 < n; r0 += blk) {
             const Eigen::Index rc = std::min(blk, n - r0);
@@ -629,7 +1136,8 @@ public:
         : phi_(std::move(features))
     {
         if (phi_.rows() <= 0 || phi_.cols() <= 0) {
-            throw std::invalid_argument("LowRankFeatureOperator requires non-empty features");
+            throw std::invalid_argument(
+                "LowRankFeatureOperator requires non-empty features");
         }
     }
 
@@ -662,22 +1170,17 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// 6. Tensor-Train Matrix Product Operator (TT-MPO / Low-Rank Kronecker Sum)
+// 6. Tensor-Train Matrix Product Operator (Pre-Indexed OpenMP/BLAS-3 TT-MPO)
 // ---------------------------------------------------------------------------
 
 /// @brief Symmetric Tensor-Train Matrix Product Operator (MPO) of d cores.
 ///
-/// Represents A(i_0..i_{d-1}, j_0..j_{d-1}) = sum_{a_1..a_{d-1}}
-///   W_0(0, i_0, j_0, a_1) W_1(a_1, i_1, j_1, a_2) ... W_{d-1}(a_{d-1}, i_{d-1}, j_{d-1}, 0)
-/// with flat index layout i_0 + n_0 * (i_1 + n_1 * i_2 ...).
-///
-/// Supports direct construction from sums of Kronecker products (exact TT-MPO
-/// of 3D IGA/FVM/PDE stiffness & covariance sums, rank = number of terms!) and
-/// exact O(rhs * N * sum_k n_k r_k r_{k+1}) contraction.
+/// Pre-indexes non-zero (a, b) operator blocks at construction and dispatches
+/// OpenMP parallelism across BOTH RHS columns (large rhs) and spatial slabs /
+/// column blocks (small rhs, including rhs == 1!), saturating multi-core CPUs
+/// on 3D IGA/FVM/PDE Kronecker-sum operators.
 class TensorTrainMpoOperator final : public SymmetricOperator {
 public:
-    /// Core k stores r_k * r_{k+1} blocks of size n_k x n_k indexed by
-    /// core[k][a * r_{k+1} + b] = W_k(a, :, :, b).
     struct MpoCore {
         Eigen::Index r_left = 1;
         Eigen::Index r_right = 1;
@@ -693,6 +1196,7 @@ public:
             throw std::invalid_argument("invalid TensorTrainMpoOperator cores");
         }
         order_ = 1;
+        nz_blocks_.resize(cores_.size());
         for (std::size_t k = 0; k < cores_.size(); ++k) {
             if (cores_[k].n <= 0 ||
                 static_cast<Eigen::Index>(cores_[k].blocks.size()) !=
@@ -705,13 +1209,19 @@ public:
             }
             dims_.push_back(cores_[k].n);
             order_ *= cores_[k].n;
+            // Pre-index non-zero blocks once to avoid repeated zero scans.
+            for (Eigen::Index b = 0; b < cores_[k].r_right; ++b) {
+                for (Eigen::Index a = 0; a < cores_[k].r_left; ++a) {
+                    const auto idx = static_cast<std::size_t>(
+                        a * cores_[k].r_right + b);
+                    if (!cores_[k].blocks[idx].isZero(0.0)) {
+                        nz_blocks_[k].push_back({a, b, idx});
+                    }
+                }
+            }
         }
     }
 
-    /// @brief Exact TT-MPO from a weighted sum of d-mode Kronecker products:
-    ///   A = sum_{t=0}^{R-1} w_t * (M_{t,0} x M_{t,1} x ... x M_{t,d-1}).
-    /// Note: any 3D Laplace/SPDE/IGA operator is a small Kronecker sum (R = 3..15)
-    /// whose exact MPO has TT rank R!
     static TensorTrainMpoOperator fromKroneckerSum(
         const std::vector<std::vector<Eigen::MatrixXd>>& terms,
         const std::vector<double>& weights = {})
@@ -757,8 +1267,6 @@ public:
 
     [[nodiscard]] Eigen::Index order() const override { return order_; }
 
-    /// @brief Exact MPO contraction Y = A * X via left-to-right mode sweeps
-    /// (axis 0 fastest), parallelized across RHS columns and mode slices.
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
         if (X.rows() != order_) {
@@ -769,11 +1277,12 @@ public:
         Y.resize(order_, rhs);
         if (rhs == 0) return;
 
-        // Sweep mode k = 0..d-1.
-        // State tensor before mode k has shape:
-        //   (prod_{m<k} n_m) x n_k x (prod_{m>k} n_m) x r_k
-        // stored as r_k matrices of flat spatial length order_ (per rhs col).
-#pragma omp parallel for schedule(static) if (rhs >= 2)
+        // When rhs >= 8, parallelize across RHS columns (zero inner overhead);
+        // when rhs < 8 (including rhs == 1), parallelize inside each mode sweep
+        // across spatial slabs/columns so all CPU cores stay busy!
+        const bool par_rhs = rhs >= 8;
+
+#pragma omp parallel for schedule(static) if (par_rhs)
         for (Eigen::Index col = 0; col < rhs; ++col) {
             std::vector<Eigen::VectorXd> cur(1);
             cur[0] = X.col(col);
@@ -781,38 +1290,78 @@ public:
 
             for (std::size_t k = 0; k < d; ++k) {
                 const auto& core = cores_[k];
+                const auto& nzb = nz_blocks_[k];
                 const Eigen::Index nk = core.n;
                 const Eigen::Index stride_right = order_ / (stride_left * nk);
                 std::vector<Eigen::VectorXd> next(
                     static_cast<std::size_t>(core.r_right),
                     Eigen::VectorXd::Zero(order_));
 
-                for (Eigen::Index a = 0; a < core.r_left; ++a) {
-                    const Eigen::VectorXd& src = cur[static_cast<std::size_t>(a)];
-                    for (Eigen::Index b = 0; b < core.r_right; ++b) {
-                        const Eigen::MatrixXd& W =
-                            core.blocks[static_cast<std::size_t>(
-                                a * core.r_right + b)];
-                        if (W.isZero(0.0)) continue;
-                        Eigen::VectorXd& dst =
-                            next[static_cast<std::size_t>(b)];
-                        if (stride_left == 1) {
-                            // Contiguous BLAS-3 GEMM: W (nk x nk) * src (nk x stride_right)
+                for (const auto& entry : nzb) {
+                    const Eigen::VectorXd& src =
+                        cur[static_cast<std::size_t>(entry.a)];
+                    const Eigen::MatrixXd& W = core.blocks[entry.idx];
+                    Eigen::VectorXd& dst =
+                        next[static_cast<std::size_t>(entry.b)];
+
+                    if (stride_left == 1) {
+                        if (!par_rhs && stride_right >= 64) {
+                            const Eigen::Index chunk =
+                                std::max<Eigen::Index>(16, stride_right / 32);
+                            const Eigen::Index nchunks =
+                                (stride_right + chunk - 1) / chunk;
+#pragma omp parallel for schedule(static)
+                            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                                const Eigen::Index c0 = ch * chunk;
+                                const Eigen::Index cc =
+                                    std::min(chunk, stride_right - c0);
+                                Eigen::Map<const Eigen::MatrixXd> S(
+                                    src.data() + c0 * nk, nk, cc);
+                                Eigen::Map<Eigen::MatrixXd> D(
+                                    dst.data() + c0 * nk, nk, cc);
+                                D.noalias() += W * S;
+                            }
+                        } else {
                             Eigen::Map<const Eigen::MatrixXd> S(
                                 src.data(), nk, stride_right);
                             Eigen::Map<Eigen::MatrixXd> D(
                                 dst.data(), nk, stride_right);
                             D.noalias() += W * S;
-                        } else {
-                            // Per right-slice: (stride_left x nk) * W^T
-                            const Eigen::Index slab = stride_left * nk;
-                            for (Eigen::Index s = 0; s < stride_right; ++s) {
-                                Eigen::Map<const Eigen::MatrixXd> S(
-                                    src.data() + s * slab, stride_left, nk);
-                                Eigen::Map<Eigen::MatrixXd> D(
-                                    dst.data() + s * slab, stride_left, nk);
-                                D.noalias() += S * W.transpose();
+                        }
+                    } else if (stride_right == 1) {
+                        if (!par_rhs && stride_left >= 256) {
+                            const Eigen::Index chunk =
+                                std::max<Eigen::Index>(32, stride_left / 32);
+                            const Eigen::Index nchunks =
+                                (stride_left + chunk - 1) / chunk;
+                            Eigen::Map<const Eigen::MatrixXd> S(
+                                src.data(), stride_left, nk);
+                            Eigen::Map<Eigen::MatrixXd> D(
+                                dst.data(), stride_left, nk);
+#pragma omp parallel for schedule(static)
+                            for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
+                                const Eigen::Index r0 = ch * chunk;
+                                const Eigen::Index rc =
+                                    std::min(chunk, stride_left - r0);
+                                D.middleRows(r0, rc).noalias() +=
+                                    S.middleRows(r0, rc) * W.transpose();
                             }
+                        } else {
+                            Eigen::Map<const Eigen::MatrixXd> S(
+                                src.data(), stride_left, nk);
+                            Eigen::Map<Eigen::MatrixXd> D(
+                                dst.data(), stride_left, nk);
+                            D.noalias() += S * W.transpose();
+                        }
+                    } else {
+                        const Eigen::Index slab = stride_left * nk;
+#pragma omp parallel for schedule(static) if (!par_rhs && stride_right >= 4)
+                        for (Eigen::Index s = 0; s < stride_right; ++s) {
+                            Eigen::Map<const Eigen::MatrixXd> S(
+                                src.data() + s * slab, stride_left, nk);
+                            Eigen::Map<Eigen::MatrixXd> D(
+                                dst.data() + s * slab, stride_left, nk);
+                            D.noalias() += S * W.transpose();
                         }
                     }
                 }
@@ -825,26 +1374,20 @@ public:
 
     [[nodiscard]] Eigen::VectorXd diagonal() const override
     {
-        // Contract diagonal slices W_k(a, i_k, i_k, b) across modes.
         std::vector<Eigen::VectorXd> cur(1, Eigen::VectorXd::Ones(1));
-        for (const auto& core : cores_) {
+        for (std::size_t k = 0; k < cores_.size(); ++k) {
+            const auto& core = cores_[k];
             const Eigen::Index prev_n = cur[0].size();
             std::vector<Eigen::VectorXd> next(
                 static_cast<std::size_t>(core.r_right),
                 Eigen::VectorXd::Zero(prev_n * core.n));
-            for (Eigen::Index a = 0; a < core.r_left; ++a) {
-                for (Eigen::Index b = 0; b < core.r_right; ++b) {
-                    const Eigen::MatrixXd& W =
-                        core.blocks[static_cast<std::size_t>(
-                            a * core.r_right + b)];
-                    if (W.isZero(0.0)) continue;
-                    const Eigen::VectorXd diag_w = W.diagonal();
-                    for (Eigen::Index ik = 0; ik < core.n; ++ik) {
-                        if (diag_w[ik] == 0.0) continue;
-                        next[static_cast<std::size_t>(b)].segment(
-                            ik * prev_n, prev_n) +=
-                            diag_w[ik] * cur[static_cast<std::size_t>(a)];
-                    }
+            for (const auto& entry : nz_blocks_[k]) {
+                const Eigen::VectorXd diag_w = core.blocks[entry.idx].diagonal();
+                for (Eigen::Index ik = 0; ik < core.n; ++ik) {
+                    if (diag_w[ik] == 0.0) continue;
+                    next[static_cast<std::size_t>(entry.b)].segment(
+                        ik * prev_n, prev_n) +=
+                        diag_w[ik] * cur[static_cast<std::size_t>(entry.a)];
                 }
             }
             cur = std::move(next);
@@ -859,26 +1402,21 @@ public:
         }
         Eigen::Index rem = j;
         std::vector<Eigen::VectorXd> cur(1, Eigen::VectorXd::Ones(1));
-        for (const auto& core : cores_) {
+        for (std::size_t k = 0; k < cores_.size(); ++k) {
+            const auto& core = cores_[k];
             const Eigen::Index jk = rem % core.n;
             rem /= core.n;
             const Eigen::Index prev_n = cur[0].size();
             std::vector<Eigen::VectorXd> next(
                 static_cast<std::size_t>(core.r_right),
                 Eigen::VectorXd::Zero(prev_n * core.n));
-            for (Eigen::Index a = 0; a < core.r_left; ++a) {
-                for (Eigen::Index b = 0; b < core.r_right; ++b) {
-                    const Eigen::MatrixXd& W =
-                        core.blocks[static_cast<std::size_t>(
-                            a * core.r_right + b)];
-                    if (W.isZero(0.0)) continue;
-                    const Eigen::VectorXd col_w = W.col(jk);
-                    for (Eigen::Index ik = 0; ik < core.n; ++ik) {
-                        if (col_w[ik] == 0.0) continue;
-                        next[static_cast<std::size_t>(b)].segment(
-                            ik * prev_n, prev_n) +=
-                            col_w[ik] * cur[static_cast<std::size_t>(a)];
-                    }
+            for (const auto& entry : nz_blocks_[k]) {
+                const Eigen::VectorXd col_w = core.blocks[entry.idx].col(jk);
+                for (Eigen::Index ik = 0; ik < core.n; ++ik) {
+                    if (col_w[ik] == 0.0) continue;
+                    next[static_cast<std::size_t>(entry.b)].segment(
+                        ik * prev_n, prev_n) +=
+                        col_w[ik] * cur[static_cast<std::size_t>(entry.a)];
                 }
             }
             cur = std::move(next);
@@ -889,20 +1427,23 @@ public:
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override
     {
         double flops_per_col = 0.0;
-        for (const auto& core : cores_) {
-            Eigen::Index active_blocks = 0;
-            for (const auto& B : core.blocks) {
-                if (!B.isZero(0.0)) ++active_blocks;
-            }
+        for (std::size_t k = 0; k < cores_.size(); ++k) {
             flops_per_col += 2.0 * static_cast<double>(order_) *
-                             static_cast<double>(core.n) *
-                             static_cast<double>(active_blocks);
+                             static_cast<double>(cores_[k].n) *
+                             static_cast<double>(nz_blocks_[k].size());
         }
         return flops_per_col * static_cast<double>(rhs);
     }
 
 private:
+    struct NzBlock {
+        Eigen::Index a = 0;
+        Eigen::Index b = 0;
+        std::size_t idx = 0;
+    };
+
     std::vector<MpoCore> cores_;
+    std::vector<std::vector<NzBlock>> nz_blocks_;
     std::vector<Eigen::Index> dims_;
     Eigen::Index order_ = 0;
 };
@@ -917,8 +1458,9 @@ enum class SpdeOperatorKind {
 };
 
 /// @brief Exposes KroneckerSpdeField (FVM / GLL-SEM / IGA B-Spline) directly
-/// as a gpr::linalg::linop::SymmetricOperator for Krylov/Nystrom/Hutchinson++.
-class KroneckerSpdeOperator final : public SymmetricOperator {
+/// as a gpr::linalg::linop::SymmetricOperator + LinearPreconditioner.
+class KroneckerSpdeOperator final : public SymmetricOperator,
+                                    public LinearPreconditioner {
 public:
     KroneckerSpdeOperator(std::shared_ptr<const bo::KroneckerSpdeField> field,
                           SpdeOperatorKind kind = SpdeOperatorKind::Covariance)
@@ -929,7 +1471,11 @@ public:
         }
     }
 
-    [[nodiscard]] Eigen::Index order() const override { return field_->size(); }
+    [[nodiscard]] Eigen::Index order() const noexcept override
+    {
+        return field_->size();
+    }
+    [[nodiscard]] bool valid() const noexcept override { return true; }
 
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
@@ -946,21 +1492,28 @@ public:
         }
     }
 
+    /// Inverse action (when kind_ == Precision, solve applies Q_alpha^{-1}!).
+    [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const override
+    {
+        const Eigen::Index n = field_->size();
+        const Eigen::Index rhs = X.cols();
+        if (X.rows() != n) {
+            throw std::invalid_argument("KroneckerSpdeOperator solve mismatch");
+        }
+        Eigen::MatrixXd Y(n, rhs);
+        for (Eigen::Index c = 0; c < rhs; ++c) {
+            Y.col(c) = kind_ == SpdeOperatorKind::Precision
+                           ? field_->solvePrior(X.col(c))
+                           : field_->applyPrecision(X.col(c));
+        }
+        return Y;
+    }
+
     [[nodiscard]] Eigen::VectorXd diagonal() const override
     {
-        if (kind_ == SpdeOperatorKind::Covariance) {
-            return field_->marginalVariances();
-        }
-        // Precision diagonal via basis action (exact).
-        const Eigen::Index n = field_->size();
-        Eigen::VectorXd d(n);
-        Eigen::VectorXd e = Eigen::VectorXd::Zero(n);
-        for (Eigen::Index i = 0; i < n; ++i) {
-            e[i] = 1.0;
-            d[i] = field_->applyPrecision(e)[i];
-            e[i] = 0.0;
-        }
-        return d;
+        return kind_ == SpdeOperatorKind::Covariance
+                   ? field_->marginalVariances()
+                   : field_->precisionDiagonal();
     }
 
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override
@@ -972,6 +1525,12 @@ public:
                    : field_->applyPrecision(e);
     }
 
+    [[nodiscard]] double logDeterminant() const override
+    {
+        const double ld_q = field_->logDeterminant();
+        return kind_ == SpdeOperatorKind::Precision ? ld_q : -ld_q;
+    }
+
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override
     {
         double sum_n = 0.0;
@@ -980,6 +1539,11 @@ public:
         }
         return 4.0 * static_cast<double>(field_->size()) * sum_n *
                static_cast<double>(rhs);
+    }
+
+    [[nodiscard]] double solveFlops(Eigen::Index rhs) const override
+    {
+        return applyFlops(rhs);
     }
 
 private:

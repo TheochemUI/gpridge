@@ -582,6 +582,136 @@ public:
         return std::sqrt(std::max(0.0, innerProduct(*this)));
     }
 
+    /// @brief Oseledets (2011) TT-rounding in pure TT format (O(d n r^3)).
+    ///
+    /// Performs right-to-left QR orthogonalization followed by left-to-right
+    /// truncated SVD without ever materializing the full n^d tensor.
+    [[nodiscard]] TensorTrain round(double rel_tol = 1e-6,
+                                    Eigen::Index max_rank = 0) const
+    {
+        const std::size_t d = dims_.size();
+        if (d <= 1) return *this;
+
+        std::vector<Eigen::Index> ranks = ranks_;
+        std::vector<RowMatrixXd> cores = cores_;
+
+        // 1. Right-to-left QR orthogonalization sweep.
+        for (std::size_t k = d - 1; k >= 1; --k) {
+            const Eigen::Index rk = ranks[k];
+            const Eigen::Index nk = dims_[k];
+            const Eigen::Index rkp1 = ranks[k + 1];
+            Eigen::Map<const RowMatrixXd> Gk(cores[k].data(), rk, nk * rkp1);
+            // Thin QR of Gk^T ((nk*rkp1) x rk) = Q * R.
+            const Eigen::Index cols = rk;
+            const Eigen::Index rows = nk * rkp1;
+            const Eigen::Index r_new = std::min(rows, cols);
+            Eigen::HouseholderQR<Eigen::MatrixXd> qr(Gk.transpose());
+            Eigen::MatrixXd Q =
+                qr.householderQ() * Eigen::MatrixXd::Identity(rows, r_new);
+            Eigen::MatrixXd R =
+                qr.matrixQR().topLeftCorner(r_new, cols).triangularView<Eigen::Upper>();
+
+            RowMatrixXd Qt = Q.transpose();  // r_new x (nk * rkp1)
+            cores[k] = Eigen::Map<const RowMatrixXd>(Qt.data(), r_new * nk, rkp1);
+            // Absorb R^T (rk x r_new) into cores[k - 1] ((r_{k-1}*n_{k-1}) x rk).
+            cores[k - 1] = cores[k - 1] * R.transpose();
+            ranks[k] = r_new;
+        }
+
+        const double norm_f = cores[0].norm();
+        const double delta =
+            (rel_tol / std::sqrt(static_cast<double>(d - 1))) * norm_f;
+
+        // 2. Left-to-right truncated SVD sweep.
+        for (std::size_t k = 0; k + 1 < d; ++k) {
+            RowMatrixXd U, SVt;
+            detail::truncatedSvdRowMajor(cores[k], delta, max_rank, U, SVt);
+            const Eigen::Index r_new = U.cols();
+            cores[k] = std::move(U);
+            const Eigen::Index nk1 = dims_[k + 1];
+            const Eigen::Index rk2 = ranks[k + 2];
+            Eigen::Map<const RowMatrixXd> Gnext(cores[k + 1].data(), ranks[k + 1],
+                                                nk1 * rk2);
+            RowMatrixXd prod = SVt * Gnext;  // r_new x (nk1 * rk2)
+            cores[k + 1] =
+                Eigen::Map<const RowMatrixXd>(prod.data(), r_new * nk1, rk2);
+            ranks[k + 1] = r_new;
+        }
+        return TensorTrain(dims_, std::move(ranks), std::move(cores));
+    }
+
+    /// @brief Fast incremental snapshot append along mode 0 (K -> K + 1).
+    ///
+    /// Compresses only the single new (d-1)-mode spatial snapshot via TT-SVD,
+    /// performs exact block-diagonal TT concatenation along mode 0, and rounds
+    /// in pure TT format in O(d n r^3) — avoiding full (K+1)-snapshot TT-SVD!
+    [[nodiscard]] TensorTrain appendSnapshot(
+        const Eigen::Ref<const Eigen::VectorXd>& new_snapshot,
+        double rel_tol = 1e-6, Eigen::Index max_rank = 0) const
+    {
+        const std::size_t d = dims_.size();
+        if (d < 2) {
+            throw std::invalid_argument(
+                "appendSnapshot requires at least 2 modes (param + spatial)");
+        }
+        std::vector<Eigen::Index> spatial_dims(dims_.begin() + 1, dims_.end());
+        Eigen::Index spatial_size = 1;
+        for (Eigen::Index n : spatial_dims) spatial_size *= n;
+        if (new_snapshot.size() != spatial_size) {
+            throw std::invalid_argument(
+                "new_snapshot length does not match spatial TT dimensions");
+        }
+
+        // Compress just the 1 new snapshot (dim 0 = 1) in spatial dims.
+        std::vector<Eigen::Index> single_dims = {1};
+        single_dims.insert(single_dims.end(), spatial_dims.begin(),
+                           spatial_dims.end());
+        const TensorTrain add =
+            ttSvd(new_snapshot.data(), single_dims, rel_tol, max_rank);
+
+        // Concatenate along mode 0 via exact block-diagonal TT addition.
+        std::vector<Eigen::Index> new_dims = dims_;
+        new_dims[0] = dims_[0] + 1;
+
+        std::vector<Eigen::Index> new_ranks(d + 1, 1);
+        for (std::size_t k = 1; k < d; ++k) {
+            new_ranks[k] = ranks_[k] + add.ranks_[k];
+        }
+
+        std::vector<RowMatrixXd> new_cores(d);
+        // Core 0: (K+1) x (r1_a + r1_b)
+        {
+            const Eigen::Index K = dims_[0];
+            const Eigen::Index ra1 = ranks_[1], rb1 = add.ranks_[1];
+            new_cores[0] = RowMatrixXd::Zero(K + 1, ra1 + rb1);
+            new_cores[0].topLeftCorner(K, ra1) = cores_[0];
+            new_cores[0].bottomRightCorner(1, rb1) = add.cores_[0];
+        }
+        // Interior cores k = 1 .. d-2: block diagonal in bond indices.
+        for (std::size_t k = 1; k + 1 < d; ++k) {
+            const Eigen::Index nk = dims_[k];
+            const Eigen::Index ra_l = ranks_[k], ra_r = ranks_[k + 1];
+            const Eigen::Index rb_l = add.ranks_[k], rb_r = add.ranks_[k + 1];
+            RowMatrixXd G = RowMatrixXd::Zero((ra_l + rb_l) * nk, ra_r + rb_r);
+            G.topLeftCorner(ra_l * nk, ra_r) = cores_[k];
+            G.bottomRightCorner(rb_l * nk, rb_r) = add.cores_[k];
+            new_cores[k] = std::move(G);
+        }
+        // Last core d-1: vertical stack [(ra_{d-1} * n_{d-1}) x 1 ; (rb_{d-1} * n_{d-1}) x 1].
+        {
+            const Eigen::Index nd = dims_[d - 1];
+            const Eigen::Index ra_l = ranks_[d - 1], rb_l = add.ranks_[d - 1];
+            RowMatrixXd G((ra_l + rb_l) * nd, 1);
+            G.topRows(ra_l * nd) = cores_[d - 1];
+            G.bottomRows(rb_l * nd) = add.cores_[d - 1];
+            new_cores[d - 1] = std::move(G);
+        }
+
+        TensorTrain combined(std::move(new_dims), std::move(new_ranks),
+                             std::move(new_cores));
+        return combined.round(rel_tol, max_rank);
+    }
+
     /// @brief Contract mode 0 with weights `w` (length n_0) and materialize the
     /// remaining (d-1)-mode flat tensor via factorized BLAS-3 GEMMs.
     [[nodiscard]] Eigen::VectorXd contractFirstMode(

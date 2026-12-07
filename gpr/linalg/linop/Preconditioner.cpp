@@ -225,4 +225,59 @@ double PivotedCholeskyPreconditioner::solveFlops(Eigen::Index rhs) const
     return static_cast<double>(rhs) * (4.0 * n * r + 2.0 * r * r + 2.0 * n);
 }
 
+DeflatedPreconditioner::DeflatedPreconditioner(
+    std::shared_ptr<const SymmetricOperator> op,
+    std::shared_ptr<const LinearPreconditioner> base, Eigen::MatrixXd subspace)
+    : op_(std::move(op)), base_(std::move(base)), W_(std::move(subspace))
+{
+    if (!op_ || !base_ || !base_->valid() || op_->order() != base_->order()) {
+        throw std::invalid_argument(
+            "DeflatedPreconditioner requires matching valid operator and base");
+    }
+    if (W_.cols() == 0) {
+        valid_ = true;
+        return;
+    }
+    if (W_.rows() != op_->order()) {
+        throw std::invalid_argument(
+            "DeflatedPreconditioner subspace row count mismatch");
+    }
+    op_->apply(W_, KW_);
+    Eigen::MatrixXd E = W_.transpose() * KW_;
+    E = 0.5 * (E + E.transpose());
+    coarse_.compute(E);
+    valid_ = coarse_.info() == Eigen::Success;
+}
+
+Eigen::MatrixXd DeflatedPreconditioner::solve(const Eigen::MatrixXd& X) const
+{
+    if (W_.cols() == 0) return base_->solve(X);
+    // Symmetric balanced deflation (BNN / A-DEF2):
+    //   M^{-1} X = (I - W E^{-1} (KW)^T) P^{-1} (I - (KW) E^{-1} W^T) X
+    //              + W E^{-1} W^T X.
+    // Guarantees M^{-1} is SPD and M^{-1} K W = W (exact on span(W))!
+    const Eigen::MatrixXd WtX = W_.transpose() * X;
+    const Eigen::MatrixXd c_coarse = coarse_.solve(WtX);
+    Eigen::MatrixXd X_proj = X;
+    X_proj.noalias() -= KW_ * c_coarse;
+    Eigen::MatrixXd Z = base_->solve(X_proj);
+    const Eigen::MatrixXd KWtZ = KW_.transpose() * Z;
+    Z.noalias() -= W_ * coarse_.solve(KWtZ);
+    Z.noalias() += W_ * c_coarse;
+    return Z;
+}
+
+double DeflatedPreconditioner::logDeterminant() const
+{
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+double DeflatedPreconditioner::solveFlops(Eigen::Index rhs) const
+{
+    const double n = static_cast<double>(order());
+    const double k = static_cast<double>(W_.cols());
+    return base_->solveFlops(rhs) +
+           static_cast<double>(rhs) * (10.0 * n * k + 4.0 * k * k);
+}
+
 }  // namespace gpr::linalg::linop

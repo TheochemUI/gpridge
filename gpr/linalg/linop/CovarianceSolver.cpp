@@ -264,13 +264,20 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     flops_ = 0.0;
     const auto kernel = std::make_shared<ShiftedOperator>(
         covariance_, Eigen::VectorXd(-added_diagonal_));
-    const PartialCholesky pivots = partialPivotedCholesky(
-        *kernel, [&](Eigen::Index r, double, double spent) {
-            return r < rank && spent < flop_budget;
-        });
-    flops_ += pivots.flops;
-    preconditioner_ =
-        PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
+    if (preconditioner_kind_ == KrylovPreconditionerKind::RandomizedNystrom) {
+        double nys_flops = 0.0;
+        preconditioner_ = randomizedNystromPreconditioner(
+            *kernel, added_diagonal_, rank, seed ^ 0x4e757374ULL, &nys_flops);
+        flops_ += nys_flops;
+    } else {
+        const PartialCholesky pivots = partialPivotedCholesky(
+            *kernel, [&](Eigen::Index r, double, double spent) {
+                return r < rank && spent < flop_budget;
+            });
+        flops_ += pivots.flops;
+        preconditioner_ =
+            PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
+    }
     if (!preconditioner_.valid()) return false;
     const double logdet_p = preconditioner_.logDeterminant();
     const double residual =
