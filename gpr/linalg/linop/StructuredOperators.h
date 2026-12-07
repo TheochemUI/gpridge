@@ -1393,12 +1393,18 @@ public:
                     initialized[static_cast<std::size_t>(entry.b)] = 1;
                     const bool use_banded =
                         entry.bw <= 4 && (2 * entry.bw + 1) * 2 < nk;
+                    // Banded/diagonal mode sweeps take < 0.3 ms for N <= 250k,
+                    // where inner OpenMP fork/join latency dominates compute;
+                    // only spawn inner threads when work exceeds fork overhead.
+                    const bool par_inner =
+                        !par_rhs &&
+                        (use_banded ? order_ >= 524288 : order_ >= 32768);
 
                     if (stride_left == 1) {
                         const Eigen::Index chunk =
                             std::max<Eigen::Index>(16, stride_right / 32);
                         const Eigen::Index nchunks =
-                            (!par_rhs && stride_right >= 64)
+                            (par_inner && stride_right >= 64)
                                 ? (stride_right + chunk - 1) / chunk
                                 : 1;
 #ifdef _OPENMP
@@ -1464,7 +1470,7 @@ public:
                         const Eigen::Index chunk =
                             std::max<Eigen::Index>(32, stride_left / 32);
                         const Eigen::Index nchunks =
-                            (!par_rhs && stride_left >= 256)
+                            (par_inner && stride_left >= 256)
                                 ? (stride_left + chunk - 1) / chunk
                                 : 1;
 #ifdef _OPENMP
@@ -1549,7 +1555,7 @@ public:
                     } else {
                         const Eigen::Index slab = stride_left * nk;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (!par_rhs && stride_right >= 4)
+#pragma omp parallel for schedule(static) if (par_inner && stride_right >= 4)
 #endif
                         for (Eigen::Index s = 0; s < stride_right; ++s) {
                             const double* __restrict sbase =
