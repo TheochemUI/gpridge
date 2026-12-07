@@ -1,0 +1,1 @@
+Fixed-hyperparameter append accepts a joint training energy stored as one row or one column. The geometry prefix is the leading coefficients in storage order, the same order covariance assembly copies, so a row of energies extends the existing factor instead of building a block taller than the matrix.

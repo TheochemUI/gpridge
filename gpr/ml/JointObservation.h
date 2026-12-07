@@ -39,6 +39,22 @@ inline void requireJointTrainingObservation(const Observation& observation,
     }
 }
 
+/// Leading energies of a joint observation, in the storage order copied by
+/// assembleVectorFromEnergyAndGradient. A joint energy is one row or one
+/// column, and the geometry prefix is those leading coefficients.
+inline bool energyVectorPrefixEquals(const FieldMatrixd& full,
+                                     const FieldMatrixd& prefix)
+{
+    const Eigen::Index n = prefix.size();
+    if (n <= 0 || full.size() < n) return false;
+    const bool full_vector = full.rows() == 1 || full.cols() == 1;
+    const bool prefix_vector = prefix.rows() == 1 || prefix.cols() == 1;
+    if (!full_vector || !prefix_vector) return false;
+    for (Eigen::Index i = 0; i < n; ++i)
+        if (full.data()[i] != prefix.data()[i]) return false;
+    return true;
+}
+
 }  // namespace detail
 }  // namespace gpr
 

@@ -87,9 +87,8 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
     if (!(full.R.topRows(n).array() == background.R.array()).all() ||
         !(full.G.topRows(n).array() == background.G.array()).all())
         return false;
-    for (Eigen::Index row = 0; row < n; ++row)
-        if (full.E.data()[row] != background.E.data()[row]) return false;
-    return true;
+    return background.E.size() == n &&
+           detail::energyVectorPrefixEquals(full.E, background.E);
 }
 
 /// Active objectives report work on their calling thread after workers join.

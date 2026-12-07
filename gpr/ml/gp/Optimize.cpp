@@ -1112,9 +1112,9 @@ bool GaussianProcessRegression::appendFixedHyperparameters(
         !(full_observation.R.topRows(old_n).array() ==
           full_fit_observations_.R.array())
              .all() ||
-        !(full_observation.E.topRows(old_n).array() ==
-          full_fit_observations_.E.array())
-             .all() ||
+        full_fit_observations_.E.size() != old_n ||
+        !detail::energyVectorPrefixEquals(full_observation.E,
+                                          full_fit_observations_.E) ||
         !(full_observation.G.topRows(old_n).array() ==
           full_fit_observations_.G.array())
              .all() ||

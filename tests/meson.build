@@ -2965,6 +2965,23 @@ test(
     timeout: 180,
 )
 
+incremental_append_test = executable(
+    'test_incremental_append',
+    files('gpr/ml/IncrementalAppendProbeTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpridge_incdirs,
+    link_with: libgpridge,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_incremental_append',
+    incremental_append_test,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 60,
+)
+
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 ase_slow_tests = []
 if ase_python.found()
