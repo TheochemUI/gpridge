@@ -293,6 +293,7 @@ protected:
 
 class ExposedRegression : public gpr::GaussianProcessRegression {
 public:
+    using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::C;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
@@ -9995,7 +9996,7 @@ TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     // The reference: nothing changes. The fit meets the gradient tolerance
     // and the append is skipped.
-    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) { }),
               1u);
     // Each input that defines the minimized objective or its start refuses
     // the skip.
@@ -10035,7 +10036,7 @@ TEST_F(GaussianProcessRegressionTest,
     // tolerance is not held for the next append.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     EXPECT_EQ(skipsAfterChange(
-                  cfg, [](gpr::GaussianProcessRegression&) {},
+                  cfg, [](gpr::GaussianProcessRegression&) { },
                   /*loose_step_stop=*/true),
               0u);
 }
@@ -13001,6 +13002,109 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE(rel, alpha_rel_tol)
         << "relative posterior-alpha mismatch = " << rel;
 
+    st.configure(0, 0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       DistributedCovarianceAssemblyTimingCoversFullRebuildAndAppendOnce)
+{
+    auto& st = this->backend().distributed();
+    st.configure(0, 0);
+    this->setScalapackBlockSize(1);
+    this->setScalapackNprow(1);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    // 1. Rectangular full rebuild (first_obs == 0) must record assembly time
+    //    strictly inside its enclosing wall clock.
+    PhaseTimers::assembly_seconds = 0.0;
+    auto start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    double wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(x_prefix.rows()));
+    EXPECT_TRUE(st.cached_L_owned_by(this));
+    EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+    EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+
+    // 2. Rectangular distributed append (first_obs > 0) must record assembly
+    //    time once, without nesting, and preserve posterior arithmetic.
+    const auto appends_before = this->distributedFactorAppendsForTesting();
+    PhaseTimers::assembly_seconds = 0.0;
+    start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    EXPECT_EQ(this->distributedFactorAppendsForTesting(), appends_before + 1);
+    EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+    EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+
+    this->calculateMeanPrediction(inputs.y);
+    this->calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_append =
+        this->unpermuteTrainingVector(this->getAlpha());
+
+    ExposedRegression full_model;
+    full_model.setScalapackBlockSize(1);
+    full_model.setScalapackNprow(1);
+    configureTrainingGeometryModel(full_model, conf_info);
+    PhaseTimers::assembly_seconds = 0.0;
+    start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(full_model.decomposeCovarianceMatrix(x1, x1_ind));
+    wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+    EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+    full_model.calculateMeanPrediction(inputs.y);
+    full_model.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_full =
+        full_model.unpermuteTrainingVector(full_model.getAlpha());
+
+    const double rel =
+        (alpha_append - alpha_full).norm() / std::max(1.0, alpha_full.norm());
+    EXPECT_LE(rel, std::sqrt(std::numeric_limits<double>::epsilon()));
+
+    // 3. Nonrectangular distributed path (!rectangular) delegates timing to
+    //    evaluateTrainingCovarianceMatrix without double-counting.
+    ExposedRegression nonrect_model;
+    nonrect_model.setScalapackBlockSize(1);
+    nonrect_model.setScalapackNprow(1);
+    configureTrainingGeometryModel(nonrect_model, conf_info);
+    const Eigen::Index nonrect_rows = x1.rows() - 1;
+    const gpr::EigenMatrix x_nonrect = x1.topRows(nonrect_rows);
+    const Eigen::VectorXd x_nonrect_ind = x1_ind.head(nonrect_rows);
+    PhaseTimers::assembly_seconds = 0.0;
+    start = std::chrono::steady_clock::now();
+    ASSERT_TRUE(
+        nonrect_model.decomposeCovarianceMatrix(x_nonrect, x_nonrect_ind));
+    wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    EXPECT_TRUE(nonrect_model.hasTrainingCholeskyFactor(x_nonrect.rows()));
+    EXPECT_TRUE(nonrect_model.backend().distributed().cached_L_owned_by(
+        &nonrect_model));
+    EXPECT_GT(PhaseTimers::assembly_seconds, 0.0);
+    EXPECT_LE(PhaseTimers::assembly_seconds, wall_seconds);
+
+    PhaseTimers::assembly_seconds = 0.0;
+    nonrect_model.backend().distributed().configure(0, 0);
     st.configure(0, 0);
 }
 #endif
