@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 
@@ -40,6 +42,24 @@ protected:
                           const Eigen::VectorXd&) override
     {
         throw std::runtime_error("objective escaped");
+    }
+};
+
+// The objective writes the model's Cholesky factor. Arm the deadline only
+// after that write, so the fit aborts with a borrowed factor in place.
+class ClockAfterObjective final : public Probe {
+public:
+    std::shared_ptr<std::atomic<bool>> factor_written =
+        std::make_shared<std::atomic<bool>>(false);
+
+protected:
+    double evaluateEnergy(const gpr::EigenMatrix& x, const Eigen::VectorXd& ind,
+                          const Eigen::VectorXd& y) override
+    {
+        const double value =
+            gpr::GaussianProcessRegression::evaluateEnergy(x, ind, y);
+        factor_written->store(true);
+        return value;
     }
 };
 
@@ -83,6 +103,14 @@ gpr::Observation harmonic()
         obs.G(row, 0) = -force;
         obs.G(row, 3) = force;
     }
+    return obs;
+}
+
+gpr::Observation scaledHarmonic(double scale)
+{
+    gpr::Observation obs = harmonic();
+    obs.E *= scale;
+    obs.G *= scale;
     return obs;
 }
 
@@ -164,6 +192,72 @@ void expectSameBits(double actual, double expected, const char* what)
     EXPECT_EQ(bits(actual), bits(expected))
         << what << " actual 0x" << std::hex << bits(actual) << " expected 0x"
         << bits(expected) << std::dec;
+}
+
+void conditionRaw(Probe& model, const gpr::Observation& obs, double jitter)
+{
+    model.initialize(finiteParameters(), h2Config());
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    model.setUseZBLPriorMean(false);
+    model.setJitterSigma2(jitter);
+    model.getLikGaussian().setOptimizeSigma2(false);
+    model.setHyperparameters(obs, h2Config());
+    model.updateModelWithFullData(obs);
+}
+
+double dispatchedEnergy(gpr::GaussianProcessRegression& model,
+                        const Eigen::RowVectorXd& position, bool variance)
+{
+    gpr::Observation query;
+    query.R = position;
+    if (variance)
+        model.calculateVarianceDispatched(query);
+    else
+        model.calculatePotentialDispatched(query);
+    return query.E(0, 0);
+}
+
+// Posterior energy variance from a fresh factorization of the kernel at the
+// live hyperparameters. The solve is Eigen's LDLT and does not read the
+// model's Cholesky factor.
+double independentEnergyVariance(Probe& model,
+                                 const Eigen::RowVectorXd& position)
+{
+    gpr::Coord query(1, position.size());
+    query.row(0) = position;
+    gpr::EigenMatrix query_rows;
+    Eigen::VectorXd query_index;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        query, query_rows, query_index);
+
+    Eigen::MatrixXd training;
+    model.evaluateTrainingCovarianceMatrix(model.R_matrix, model.R_indices,
+                                           training,
+                                           /*serial_per_rank=*/true,
+                                           /*include_constant=*/true,
+                                           /*include_noise=*/true);
+    training.diagonal().array() += model.getJitterSigma2();
+
+    Eigen::MatrixXd cross;
+    model.evaluateCovarianceMatrix(model.R_matrix, query_rows, model.R_indices,
+                                   query_index, cross,
+                                   /*serial_per_rank=*/true);
+
+    Eigen::MatrixXd query_kernel;
+    model.evaluateTrainingCovarianceMatrix(query_rows, query_index,
+                                           query_kernel,
+                                           /*serial_per_rank=*/true,
+                                           /*include_constant=*/true,
+                                           /*include_noise=*/false);
+    const gpr::Coord query_coord = query_rows;
+    const Eigen::VectorXd likelihood =
+        model.getLikGaussian().evaluateTrainingVariance(query_coord);
+    Eigen::VectorXd prior = query_kernel.diagonal() + likelihood;
+    const Eigen::MatrixXd solved = training.ldlt().solve(cross);
+    for (Eigen::Index column = 0; column < prior.size(); ++column)
+        prior(column) -= cross.col(column).dot(solved.col(column));
+    return prior(0);
 }
 
 struct CapiHandles {
@@ -457,4 +551,123 @@ TEST(NonFiniteJitter, WallClockFallbackKeepsEqualSeedNoise)
                    "physical noise after a wall-clock fallback");
     expectSameBits(model.getLikGaussian().getSigma2(), 1.0e-2,
                    "likelihood after a wall-clock fallback");
+}
+
+// A refit that hits the wall clock restores the entry hyperparameters and
+// returns before rebuilding the posterior. The objective has already
+// replaced the Cholesky factor with one built on the RMS-scaled targets.
+// The predictive variance must stay the posterior of the restored kernel.
+TEST(NonFiniteJitter, WallClockAbortKeepsPhysicalPosteriorVariance)
+{
+    constexpr double scale = 80.0;
+    constexpr double jitter = 1.0e-8;
+    const gpr::Observation obs = scaledHarmonic(scale);
+    const Eigen::RowVectorXd query = h2At(1.05);
+
+    Probe twin;
+    conditionRaw(twin, obs, jitter);
+    const double reference = independentEnergyVariance(twin, query);
+    const double twin_variance = dispatchedEnergy(twin, query, true);
+    const double twin_mean = dispatchedEnergy(twin, query, false);
+    ASSERT_TRUE(std::isfinite(reference));
+    ASSERT_TRUE(std::isfinite(twin_variance));
+    ASSERT_NEAR(twin_variance, reference,
+                1e-8 * std::max(1.0, std::abs(reference)));
+
+    ClockAfterObjective model;
+    conditionRaw(model, obs, jitter);
+    const double rms =
+        std::sqrt(model.energy_and_gradient.squaredNorm() /
+                  static_cast<double>(model.energy_and_gradient.size()));
+    ASSERT_GT(std::abs(rms - 1.0), 1.0);
+    ASSERT_DOUBLE_EQ(model.outputScale(), 1.0);
+    const double magn_before =
+        model.getSexpAtCovarianceFunction().getMagnSigma2();
+    const double sigma_before = model.getSigma2();
+    const double lik_before = model.getLikGaussian().getSigma2();
+    const double jitter_before = model.getJitterSigma2();
+    const double length_before =
+        model.getSexpAtCovarianceFunction().getLengthScaleRef()(0);
+
+    const auto origin = gpr::WallClockLimit::Clock::now();
+    model.setWallClockLimit(std::make_shared<const gpr::WallClockLimit>(
+        1.0, [armed = model.factor_written, origin] {
+            return armed->load() ? origin + std::chrono::hours(1) : origin;
+        }));
+    model.setScgMaxIterationsForTesting(30);
+    model.optimize(obs);
+
+    ASSERT_TRUE(model.factor_written->load());
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_STREQ(model.lastFitStopReason(), "wall-clock limit");
+    expectSameBits(model.getSexpAtCovarianceFunction().getMagnSigma2(),
+                   magn_before, "signal variance after the wall-clock abort");
+    expectSameBits(model.getSigma2(), sigma_before,
+                   "physical noise after the wall-clock abort");
+    expectSameBits(model.getLikGaussian().getSigma2(), lik_before,
+                   "likelihood noise after the wall-clock abort");
+    expectSameBits(model.getJitterSigma2(), jitter_before,
+                   "jitter after the wall-clock abort");
+    expectSameBits(model.getSexpAtCovarianceFunction().getLengthScaleRef()(0),
+                   length_before, "length scale after the wall-clock abort");
+
+    const double variance = dispatchedEnergy(model, query, true);
+    const double mean = dispatchedEnergy(model, query, false);
+    const double again = independentEnergyVariance(model, query);
+    EXPECT_NEAR(again, reference, 1e-8 * std::max(1.0, std::abs(reference)))
+        << "restored kernel rms " << rms;
+    EXPECT_NEAR(variance, reference, 1e-8 * std::max(1.0, std::abs(reference)))
+        << "posterior energy variance " << variance << " reference "
+        << reference << " twin " << twin_variance << " rms " << rms;
+    EXPECT_NEAR(mean, twin_mean, 1e-8 * std::max(1.0, std::abs(twin_mean)))
+        << "posterior energy " << mean << " twin " << twin_mean;
+}
+
+// Production refit: a classic profile turns normalization off and asks the
+// stationarity probe before optimize. The probe is not stationary, so it
+// leaves the objective frame with a warm start. The deadline is already
+// spent when optimize begins. The variance must be the posterior of the
+// hyperparameters that call publishes, not the probe's frame factor.
+TEST(NonFiniteJitter, ClassicProfileProbeDeadlineKeepsPhysicalPosteriorVariance)
+{
+    constexpr double scale = 80.0;
+    constexpr double jitter = 1.0e-8;
+    const gpr::Observation obs = scaledHarmonic(scale);
+    const Eigen::RowVectorXd query = h2At(1.05);
+
+    Probe model;
+    model.initialize(finiteParameters(), h2Config());
+    model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    model.setHssvdBackend(false);
+    model.setUseZBLPriorMean(false);
+    model.setJitterSigma2(jitter);
+    model.getLikGaussian().setOptimizeSigma2(false);
+    model.setHyperparameters(obs, h2Config());
+    model.updateModelWithFullData(obs);
+
+    auto armed = std::make_shared<std::atomic<bool>>(false);
+    const auto origin = gpr::WallClockLimit::Clock::now();
+    model.setWallClockLimit(
+        std::make_shared<const gpr::WallClockLimit>(1.0, [armed, origin] {
+            return armed->load() ? origin + std::chrono::hours(1) : origin;
+        }));
+
+    double shift = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_FALSE(
+        model.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift))
+        << "shift " << shift;
+    ASSERT_TRUE(std::isfinite(shift)) << "shift " << shift;
+
+    armed->store(true);
+    model.optimize(obs);
+
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_STREQ(model.lastFitStopReason(), "wall-clock limit");
+    const double variance = dispatchedEnergy(model, query, true);
+    const double reference = independentEnergyVariance(model, query);
+    ASSERT_TRUE(std::isfinite(reference));
+    EXPECT_GT(variance, 0.0);
+    EXPECT_NEAR(variance, reference, 1e-8 * std::max(1.0, std::abs(reference)))
+        << "posterior energy variance " << variance << " reference "
+        << reference << " shift " << shift;
 }

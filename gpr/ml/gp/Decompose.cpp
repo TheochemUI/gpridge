@@ -3283,6 +3283,9 @@ bool GaussianProcessRegression::decomposeForFittedTargets()
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+    // An objective evaluation borrows this factor. factor_epoch_ still
+    // counts only the fitted posterior.
+    noteObjectiveFrameBorrowedFactor();
 #ifdef GPR_LINALG_KOKKOS
     if (const auto value = conditionDevicePosterior(
             x, x_ind, Eigen::VectorXd::Zero(x.rows()), true))

@@ -627,6 +627,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
     serial_factor_signature_.valid = false;
     setParameters(w);
+    // This evaluation replaces the cached factor independently of the
+    // fitted posterior. The frame records the borrow so leave can drop it.
+    noteObjectiveFrameBorrowedFactor();
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior() && canUseDevicePosterior()) {
         const double energy = evaluateEnergy(x, x_ind, y);

@@ -5382,6 +5382,17 @@ private:
     // as "no prior failure".
     bool failedOptimizer = false;
     bool last_failed_fit_improved_ = false;
+    // A scaled objective frame borrows C and L. That factor is not the
+    // fitted posterior. Leaving the frame drops it, and the next full-data
+    // rebuild publishes the posterior of the hyperparameters then installed.
+    bool objective_frame_active_ = false;
+    bool objective_frame_borrowed_factor_ = false;
+    bool objective_factor_needs_refit_ = false;
+    void noteObjectiveFrameBorrowedFactor() noexcept
+    {
+        if (objective_frame_active_) objective_frame_borrowed_factor_ = true;
+    }
+    void publishDroppedObjectivePosterior(const Observation& observation);
     // False when the objective of the last failed fit was non-finite at the
     // fitted theta and at the input theta; only tracked when
     // subset_failure_escalation_ is off.

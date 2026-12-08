@@ -592,6 +592,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     if (wallClockLimitReached()) {
         failedOptimizer = true;
         last_fit_stop_reason_ = "wall-clock limit";
+        // A stationarity probe can already have borrowed the frame factor
+        // and returned. optimizer_attempted is still false here, and the
+        // hyperparameters the probe published stay in place.
+        publishDroppedObjectivePosterior(observation);
         return;
     }
     if (atomic_environment_model_) {
@@ -695,6 +699,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
     if (use_chem_factorized_hyper_) {
         optimizeChemistryFactorized(observation);
+        // The descriptor-scale fallback runs the shared objective and
+        // returns without the rebuild below. A scaled frame's borrowed
+        // factor is not that posterior.
+        publishDroppedObjectivePosterior(observation);
         return;
     }
 
@@ -874,7 +882,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                        "persistent instability.\n";
         }
     }
-    if (wallClockLimitReached()) return;
+    if (wallClockLimitReached()) {
+        // The iteration that hit the deadline already restored the
+        // hyperparameters it publishes. The factor still has to be the
+        // posterior of those hyperparameters.
+        publishDroppedObjectivePosterior(observation);
+        return;
+    }
 
     // 5. Update the model's internal state using the full dataset and the last
     // successful set of hyperparameters.
@@ -1593,6 +1607,8 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
     Eigen::VectorXd& targets, Eigen::Index energy_count, Eigen::VectorXd* theta)
 {
     OptimizationObjectiveFrame frame;
+    objective_frame_active_ = false;
+    objective_frame_borrowed_factor_ = false;
     frame.saved_likelihood_sigma2 =
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     frame.saved_jitter_sigma2 = jitter_sigma2;
@@ -1630,6 +1646,7 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
     }
 
     if (frame.target_scale != 1.0) {
+        objective_frame_active_ = true;
         const double log_scale = std::log(frame.target_scale);
         if (theta != nullptr && theta->size() > 0) {
             (*theta)(0) -= 2.0 * log_scale;
@@ -1667,6 +1684,9 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
 void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
     const OptimizationObjectiveFrame& frame, Eigen::VectorXd* theta) noexcept
 {
+    const bool borrowed = objective_frame_borrowed_factor_;
+    objective_frame_active_ = false;
+    objective_frame_borrowed_factor_ = false;
     if (frame.target_scale == 1.0) return;
 
     if (lik_gaussian) {
@@ -1707,6 +1727,13 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
         if (hasTrailingLikelihoodNoiseParameter(*theta)) {
             (*theta)(theta->size() - 1) += 2.0 * std::log(frame.target_scale);
         }
+    }
+    // The objective replaced C and L at the scaled theta. Drop that factor
+    // on every exit, including a throw. The caller publishes the physical
+    // posterior with the hyperparameters it keeps.
+    if (borrowed) {
+        invalidateTrainingFactorCache();
+        objective_factor_needs_refit_ = true;
     }
 }
 
@@ -4275,6 +4302,13 @@ bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
     return objective_stationarity_inverse_hessian_valid_;
 }
 
+void GaussianProcessRegression::publishDroppedObjectivePosterior(
+    const Observation& observation)
+{
+    if (!objective_factor_needs_refit_) return;
+    updateModelWithFullData(observation);
+}
+
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
@@ -4286,6 +4320,7 @@ void GaussianProcessRegression::updateModelWithFullData(
         fitAtomicEnvironmentModel(full_observation, false);
         return;
     }
+    objective_factor_needs_refit_ = false;
     // Automatic selection and its candidate model build run before this
     // rebuild mutates the posterior. A refusal throws and leaves the previous
     // model in place; a deferral (fewer than two geometries) keeps the exact
