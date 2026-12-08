@@ -1680,7 +1680,12 @@ TEST(GprEngineResidualPrior, TrainingWindowChangeRefitsThePosterior)
               RGPOT_ENGINE_OK)
         << cold->lastError();
     for (std::size_t k = 0; k < d * d; ++k) {
-        const double tol = 16.0 * std::numeric_limits<double>::epsilon() *
+#ifdef GPR_LINALG_CUSOLVER
+        constexpr double kEpsScale = 128.0;
+#else
+        constexpr double kEpsScale = 16.0;
+#endif
+        const double tol = kEpsScale * std::numeric_limits<double>::epsilon() *
                            (1.0 + std::abs(recent[k]));
         EXPECT_NEAR(narrowed[k], recent[k], tol) << k;
     }

@@ -63,6 +63,15 @@ void expectBits(double value, std::uint64_t expected)
                                << " expected=0x" << expected << std::dec;
         return;
     }
+#elif defined(GPR_LINALG_CUSOLVER)
+    // Device cuSOLVER/cuBLAS Cholesky rounds within a few ULPs of host
+    // scalar Eigen summation order.
+    const std::uint64_t actual = bitsOf(value);
+    const std::uint64_t diff =
+        actual >= expected ? actual - expected : expected - actual;
+    EXPECT_LE(diff, 32ULL) << "actual=0x" << std::hex << actual
+                           << " expected=0x" << expected << std::dec;
+    return;
 #elif defined(GPR_LINALG_SCALAPACK)
     // ScaLAPACK pdpotrf_ / FlexiBLAS Cholesky rounds within a few ULPs of
     // scalar Eigen LLT summation order.

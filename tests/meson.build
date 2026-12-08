@@ -590,6 +590,7 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 gp_neb_pins = {
     'eigen': {'gp_oie': 13, 'ocineb': 18},
     'kokkos': {'gp_oie': 13, 'ocineb': 18},
+    'cusolver': {'gp_oie': 15, 'ocineb': 27},
     'scalapack': {'gp_oie': 23, 'ocineb': 26},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])

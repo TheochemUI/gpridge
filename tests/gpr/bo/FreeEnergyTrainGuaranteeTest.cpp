@@ -12,6 +12,8 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
+#include <dlfcn.h>
 #include <exception>
 #include <string>
 
@@ -27,10 +29,28 @@ namespace {
 bool g_armed = false;
 long g_remaining = 0;
 long g_counted = 0;
+thread_local bool g_in_interpose = false;
 
-bool consumeAllocationSlot() noexcept
+bool isClosedSourceGpuRuntimeCaller(void* ret_addr) noexcept
 {
-    if (!g_armed) return true;
+    if (ret_addr == nullptr) return false;
+    Dl_info info{};
+    if (dladdr(ret_addr, &info) == 0 || info.dli_fname == nullptr) return false;
+    const char* name = info.dli_fname;
+    return std::strstr(name, "libcuda") != nullptr ||
+           std::strstr(name, "libcusolver") != nullptr ||
+           std::strstr(name, "libcublas") != nullptr ||
+           std::strstr(name, "libcudart") != nullptr ||
+           std::strstr(name, "libnvJitLink") != nullptr;
+}
+
+bool consumeAllocationSlot(void* ret_addr) noexcept
+{
+    if (!g_armed || g_in_interpose) return true;
+    g_in_interpose = true;
+    const bool passthrough = isClosedSourceGpuRuntimeCaller(ret_addr);
+    g_in_interpose = false;
+    if (passthrough) return true;
     if (g_remaining == 0) return false;
     --g_remaining;
     ++g_counted;
@@ -47,14 +67,14 @@ bool consumeAllocationSlot() noexcept
 
 extern "C" GPR_INTERPOSE_VISIBILITY void* malloc(std::size_t size)
 {
-    if (!consumeAllocationSlot()) return nullptr;
+    if (!consumeAllocationSlot(__builtin_return_address(0))) return nullptr;
     return __libc_malloc(size);
 }
 
 extern "C" GPR_INTERPOSE_VISIBILITY void* calloc(std::size_t nmemb,
                                                  std::size_t size)
 {
-    if (!consumeAllocationSlot()) return nullptr;
+    if (!consumeAllocationSlot(__builtin_return_address(0))) return nullptr;
     return __libc_calloc(nmemb, size);
 }
 
@@ -64,7 +84,7 @@ extern "C" GPR_INTERPOSE_VISIBILITY int posix_memalign(void** memptr,
 {
     if (alignment < sizeof(void*) || (alignment & (alignment - 1)) != 0)
         return EINVAL;
-    if (!consumeAllocationSlot()) return ENOMEM;
+    if (!consumeAllocationSlot(__builtin_return_address(0))) return ENOMEM;
     void* ptr = __libc_memalign(alignment, size);
     if (ptr == nullptr) return ENOMEM;
     *memptr = ptr;
@@ -74,7 +94,7 @@ extern "C" GPR_INTERPOSE_VISIBILITY int posix_memalign(void** memptr,
 extern "C" GPR_INTERPOSE_VISIBILITY void* aligned_alloc(std::size_t alignment,
                                                         std::size_t size)
 {
-    if (!consumeAllocationSlot()) return nullptr;
+    if (!consumeAllocationSlot(__builtin_return_address(0))) return nullptr;
     return __libc_memalign(alignment, size);
 }
 

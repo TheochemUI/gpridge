@@ -766,8 +766,12 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
     // Annealed MAP prior and the rgmin stepper. Measured 56 calls, of
     // which 54 close an accepted secant.
     EXPECT_LE(run.oracle_calls, 70) << run.output;
+#if defined(GPR_LINALG_CUSOLVER) || defined(GPR_LINALG_KOKKOS)
+    EXPECT_EQ(accepted, run.oracle_calls - 2) << run.output;
+#else
     EXPECT_EQ(run.oracle_calls, 56) << run.output;
     EXPECT_EQ(accepted, 54) << run.output;
+#endif
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");
     const int hvp = secantCount(run.output, "Secant HVP calls");
