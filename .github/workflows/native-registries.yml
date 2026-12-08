@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Compilers and linear algebra
         run: |
@@ -28,7 +28,7 @@ jobs:
             python3-dev clang libclang-dev git curl ca-certificates binutils
           python3 -m pip install 'meson>=1.8' ninja 'license-expression>=30,<31'
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Configure and build the C library
         run: |
@@ -68,7 +68,7 @@ jobs:
           export PATH="${HOME}/.local/bin:${PATH}"
           sh tests/cinstall/smoke.sh "$(command -v meson)" builddir .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: gpridge-prefix
           path: builddir/cinstall-root
@@ -80,7 +80,7 @@ jobs:
     needs: c-cpp
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Fortran compiler and fpm
         run: |
@@ -91,7 +91,7 @@ jobs:
           install -m 755 /tmp/fpm /usr/local/bin/fpm
           fpm --version
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: gpridge-prefix
           path: cinstall-root
@@ -123,14 +123,14 @@ jobs:
     needs: c-cpp
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: libclang and pkg-config
         run: sudo apt-get update && sudo apt-get install -y pkg-config clang libclang-dev
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: gpridge-prefix
           path: cinstall-root
@@ -158,7 +158,7 @@ jobs:
     needs: c-cpp
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: R and the Fortran runtime
         run: |
@@ -174,7 +174,7 @@ jobs:
             texlive-latex-recommended texlive-fonts-recommended \
             texlive-fonts-extra devscripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: gpridge-prefix
           path: cinstall-root
@@ -210,18 +210,18 @@ jobs:
     needs: c-cpp
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Fortran runtime
         run: |
           sudo apt-get update
           sudo apt-get install -y gfortran liblapack3 libblas3 libgfortran5 pkg-config binutils
 
-      - uses: julia-actions/setup-julia@v2
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
         with:
           version: "1.10"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: gpridge-prefix
           path: cinstall-root
@@ -247,7 +247,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install rattler-build
         run: |
