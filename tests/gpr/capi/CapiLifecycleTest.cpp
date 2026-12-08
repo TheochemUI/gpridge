@@ -1999,3 +1999,53 @@ TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
     }
     EXPECT_EQ(checked, static_cast<int>(n_query) * channels);
 }
+
+// A fixed random-feature count above the design cutoff replaces the exact
+// solve and drops the dual weight vector. The documented length is still
+// n_obs * (1 + n_coords): a shorter buffer is invalid, and a buffer of that
+// length is not filled with a zero-length copy.
+TEST(CapiLifecycle, RffReplacementAlphaUsesDocumentedLength)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_rff_features(model, 4, 0.0), GPR_SUCCESS);
+
+    constexpr int n_obs = 2;
+    constexpr int n_coords = 6;
+    constexpr int documented = n_obs * (1 + n_coords);
+    const std::vector<double> positions = {0, 0, 0, 1,   0,   0,
+                                           0, 0, 0, 1.7, 0.2, 0};
+    const std::vector<double> energies = {-0.4, 1.25};
+    const std::vector<double> gradients = {-0.2, 0,    0, 0.2, 0,   0,
+                                           -0.3, -0.1, 0, 0.3, 0.1, 0};
+    ASSERT_EQ(gpr_model_train(model, positions.data(), energies.data(),
+                              gradients.data(), n_obs, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    double energy = 0.0;
+    double gradient[n_coords];
+    ASSERT_EQ(
+        gpr_model_predict(model, positions.data(), &energy, gradient, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+
+    constexpr double sentinel = 12345.0;
+    double short_buffer = sentinel;
+    EXPECT_EQ(gpr_model_get_alpha(model, &short_buffer, 1),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_DOUBLE_EQ(short_buffer, sentinel);
+
+    std::vector<double> weights(static_cast<std::size_t>(documented), sentinel);
+    EXPECT_EQ(gpr_model_get_alpha(model, weights.data(), documented),
+              GPR_ERR_UNSUPPORTED);
+    for (double value: weights)
+        EXPECT_DOUBLE_EQ(value, sentinel);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}

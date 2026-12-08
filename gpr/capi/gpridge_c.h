@@ -3485,6 +3485,8 @@ int gpr_model_n_observations(gpr_model_t model);
  * Size = n_obs * (1 + n_coords). Returns GPR_ERR_NOT_TRAINED if untrained.
  * n is the output buffer capacity in doubles and must be at least Size.
  * Extra capacity is left unchanged. An invalid buffer is not written.
+ * A trained model that does not store a vector of that length (the exact
+ * solve was replaced) returns GPR_ERR_UNSUPPORTED and does not write.
  */
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n);
 

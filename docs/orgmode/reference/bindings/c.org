@@ -1014,7 +1014,8 @@ Rules that the functions share:
   measures the query before writing the result.
 - =gpr_model_get_alpha= needs a buffer of at least
   \(n_{\mathrm{obs}} (1 + n_{\mathrm{coords}})\) doubles and writes nothing
-  to a smaller one.
+  to a smaller one. A trained model whose stored weight vector is not that
+  length returns =GPR_ERR_UNSUPPORTED= and writes nothing.
 - =gpr_model_fit_stop_reason= returns a static string: =budget= when an
   rgmin fit exhausts its iteration budget, =library= when it does not,
   =restored scg point= when a rejected L-BFGS fallback restores the SCG

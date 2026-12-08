@@ -4846,13 +4846,30 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
     if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!out || n <= 0) return GPR_FAIL(GPR_ERR_INVALID_ARG);
-    const auto& alpha = model->model->getAlpha();
-    if (n < alpha.size()) {
-        return fail(
-            GPR_ERR_INVALID_ARG,
-            "output buffer is smaller than the posterior weight vector");
+    // The documented length is the joint energy-gradient row count, not the
+    // stored vector. A random-feature replacement leaves that vector empty,
+    // and comparing the capacity with the empty length accepted every
+    // positive buffer and copied nothing.
+    const long long rows = model->training_data.R.rows();
+    const long long cols = model->n_coords;
+    if (rows <= 0 || cols <= 0 ||
+        rows > std::numeric_limits<long long>::max() / (cols + 1)) {
+        return fail(GPR_ERR_SIZE_LIMIT,
+                    "posterior weight vector exceeds the capacity type");
     }
-    std::memcpy(out, alpha.data(), alpha.size() * sizeof(double));
+    const long long need = rows * (cols + 1);
+    if (static_cast<long long>(n) < need) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "output buffer is smaller than n_obs * (1 + n_coords)");
+    }
+    const auto& alpha = model->model->getAlpha();
+    if (static_cast<long long>(alpha.size()) != need) {
+        return fail(GPR_ERR_UNSUPPORTED,
+                    "exact posterior weights of length n_obs * (1 + n_coords) "
+                    "are not stored");
+    }
+    std::memcpy(out, alpha.data(),
+                static_cast<std::size_t>(need) * sizeof(double));
     return GPR_SUCCESS;
     GPR_CATCH
 }

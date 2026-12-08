@@ -1,0 +1,1 @@
+`gpr_model_get_alpha` measures the caller buffer against `n_obs * (1 + n_coords)`. A shorter buffer is left unchanged and returns `GPR_ERR_INVALID_ARG`. When a trained model does not store a weight vector of that length, the call returns `GPR_ERR_UNSUPPORTED` and writes nothing.
