@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../../../gpr/ml/StudentTProcessRegression.h"
+#include "gpr/capi/gpridge_c.h"
 
 namespace gpr {
 namespace tests {
@@ -1118,6 +1119,70 @@ TEST_F(StudentTProcessRegressionTest,
         ASSERT_TRUE(tp.isDecomposedSuccessfully());
         ASSERT_NO_FATAL_FAILURE(expectHssvdEnergyIntervalEnclosesPoint(tp));
     }
+}
+
+// Five Lennard-Jones dimers, the public C train with max_iter 0, HS-SVD,
+// a = 2 and b = -50. The conditioned prefactor is negative and finite, so
+// the scaled upper endpoint is negative. That call returns GPR_ERR_CHOLESKY
+// and does not write either buffer.
+TEST_F(StudentTProcessRegressionTest, NegativePrefactorIntervalReturnsCholesky)
+{
+    constexpr int n_obs = 5;
+    constexpr int n_coords = 6;
+    double positions[n_obs * n_coords] = {};
+    double energies[n_obs] = {};
+    double gradients[n_obs * n_coords] = {};
+    for (int row = 0; row < n_obs; ++row) {
+        positions[row * n_coords + 3] = 1.0 + 0.12 * row;
+        positions[row * n_coords + 4] = 0.04 * row;
+        ASSERT_EQ(gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                                   energies + row, gradients + row * n_coords),
+                  GPR_SUCCESS);
+    }
+    const double query[n_coords] = {0.0, 0.0, 0.0, 1.07, 0.03, 0.0};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 0;
+    config.report_level = 0;
+    config.tp_hyperprior_a = 2.0;
+    config.tp_hyperprior_b = -50.0;
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
+
+    gpr_model_t model = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(
+        gpr_model_train(model, positions, energies, gradients, n_obs, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+
+    double prefactor = 0.0;
+    ASSERT_EQ(gpr_model_tp_prefactor(model, &prefactor), GPR_SUCCESS);
+    ASSERT_TRUE(std::isfinite(prefactor));
+    ASSERT_LT(prefactor, 0.0) << std::setprecision(17) << prefactor;
+
+    double variance = 1.0;
+    double gradient_variance[n_coords] = {};
+    ASSERT_EQ(gpr_model_predict_variance(model, query, &variance,
+                                         gradient_variance, n_coords),
+              GPR_SUCCESS);
+    EXPECT_LT(variance, 0.0) << std::setprecision(17) << variance;
+
+    double lower = 7.0;
+    double upper = 7.0;
+    EXPECT_EQ(gpr_model_predict_energy_variance_interval(
+                  model, query, 1, n_coords, &lower, &upper),
+              GPR_ERR_CHOLESKY)
+        << std::setprecision(17) << gpr_last_error() << " prefactor "
+        << prefactor << " variance " << variance << " lower " << lower
+        << " upper " << upper;
+    EXPECT_DOUBLE_EQ(lower, 7.0);
+    EXPECT_DOUBLE_EQ(upper, 7.0);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 }  // namespace tests

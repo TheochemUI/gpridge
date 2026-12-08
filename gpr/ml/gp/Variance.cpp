@@ -909,12 +909,22 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
     }
     // The energy gate multiplies by this factor when it is finite and not 1.
     // These endpoints are that operator after the output-scale and calibration
-    // enclosure, so they take the same factor. A unit factor, which is every
-    // Gaussian process, leaves the stored endpoints untouched.
+    // enclosure, so they take the same factor before the sign check. A unit
+    // factor, which is every Gaussian process, leaves the stored endpoints
+    // untouched. A negative finite factor reverses them; the upper endpoint
+    // is then negative, which is the documented domain_error.
     const double predictive_scale = predictiveVarianceScale();
     if (predictive_scale != 1.0 && std::isfinite(predictive_scale)) {
         energy_variance_lower.array() *= predictive_scale;
         energy_variance_upper.array() *= predictive_scale;
+        for (Index_t i = 0; i < n; ++i) {
+            if (!(energy_variance_upper(i) >= 0.0))
+                throw std::domain_error(
+                    "the bordered variance upper bound is negative");
+            if (!(energy_variance_upper(i) >= energy_variance_lower(i)))
+                throw std::logic_error(
+                    "energy variance interval endpoints are inconsistent");
+        }
     }
     return true;
 }
