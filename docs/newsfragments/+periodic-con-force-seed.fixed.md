@@ -1,0 +1,1 @@
+`--gp-seed-con-forces` keeps a periodic product's stored energy and forces when the band places that product on the reactant minimum image. An orthorhombic or triclinic half-cell tie is that image too, and so is a product left on the coordinate the file stored. The search no longer buys another endpoint evaluation for a geometry the CON already named.

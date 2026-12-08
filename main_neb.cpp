@@ -4744,8 +4744,12 @@ static int runGprn(int argc, char** argv)
         } else if (perm_identity) {
             // Identity correspondence with a non-trivial rigid frame: apply
             // the Kabsch rotation + translation; atom identity is preserved.
+            // A periodic cell only translates each atom onto the reactant
+            // minimum image. Those forces still belong to the atoms, so a
+            // CON force seed stays attached. A Kabsch rotation moves each
+            // atom off the frame its force was stored in.
             product.positions = assign.aligned;
-            product.forces_follow_positions = false;
+            if (!reactant.has_cell) product.forces_follow_positions = false;
             if (reactant.has_cell) {
                 std::cout << "Endpoint assignment: product unwrapped onto the "
                              "reactant minimum image (identity atom "
@@ -5575,19 +5579,32 @@ static int runGprn(int argc, char** argv)
         return 2;
     }
 
-    auto seed_con_endpoint = [&](const LoadedFrame& frame) {
+    auto seed_con_endpoint = [&](const LoadedFrame& frame,
+                                 const Eigen::VectorXd& positions) {
         if (!cli.gp_seed_con_forces) return;
         if (!frame.has_energy_forces || !frame.forces_follow_positions) return;
-        if (frame.forces.size() != frame.positions.size() ||
-            !frame.forces.allFinite() || !std::isfinite(frame.energy))
+        if (frame.forces.size() != positions.size() ||
+            !frame.forces.allFinite() || !positions.allFinite() ||
+            !std::isfinite(frame.energy))
             return;
         // CON stores forces. appendObservation takes the gradient.
         session_owner->appendObservation(
-            frame.positions, frame.energy,
+            positions, frame.energy,
             gpr::io::energyGradientFromConForces(frame.forces));
     };
-    seed_con_endpoint(reactant);
-    seed_con_endpoint(product);
+    seed_con_endpoint(reactant, reactant.positions);
+    // The band stores a periodic product on the reactant minimum image,
+    // including the orthorhombic half-cell tie. Seed that image. The file
+    // coordinate is a lattice translate, and a Cartesian match misses it,
+    // so both endpoints are purchased again. Assignment already unwraps
+    // when it is on; this call is then idempotent, and it covers
+    // --endpoint-assign false.
+    Eigen::VectorXd product_seed = product.positions;
+    if (reactant.has_cell && product.forces_follow_positions &&
+        product.positions.size() == reactant.positions.size())
+        product_seed = aux::unwrapEndpointsMinimumImage(
+            reactant.positions, product.positions, reactant.box);
+    seed_con_endpoint(product, product_seed);
 
     int oracle_session_transition_calls = 0;
     auto run_oci_session = [&]() -> gpr::neb::OCINEBResult {
