@@ -350,7 +350,10 @@ implement =prepareMeanHessian= and =prepareMeanHessianVector= (with analytic
 =prepareMean= and =meanHessianVector= on =Matern52=). A kernel that prepares
 an exact Hessian and then refuses it returns =GPR_ERR_UNSUPPORTED= rather
 than a finite-difference stencil. A random-feature mean uses the exact
-cosine-feature Hessian-vector product.
+cosine-feature Hessian-vector product. When that feature model replaces the
+exact posterior, the batched mean Hessian uses the same product, and the
+joint observation covariance is the feature posterior rather than the kernel
+prior of the cleared factor.
 =MeanHessianVectorIsExactAndMakesNoPredictions= checks that product against
 a Richardson difference and a frozen potential-call count. A mean with no
 analytic contraction still uses a fourth-order central difference of the

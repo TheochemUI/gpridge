@@ -519,4 +519,59 @@ void RFFModel::calculateVariance(Observation& image) const
     }
 }
 
+void RFFModel::calculateObservationCovariance(const EigenMatrix& positions,
+                                              EigenMatrix& covariance) const
+{
+    if (!inverse_) {
+        throw std::logic_error(
+            "RFFModel::calculateObservationCovariance called before build()");
+    }
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index D = positions.cols();
+    if (n == 0) {
+        covariance.resize(0, 0);
+        return;
+    }
+    if (D <= 0 || !positions.allFinite()) {
+        throw std::invalid_argument(
+            "RFFModel::calculateObservationCovariance: invalid positions");
+    }
+    // Channel-major order matches assembleMatrixOfRepetitiveCoordinates
+    // and the diagonal of calculateVariance: energy of point i, then
+    // gradient component d of point i at n + d * n + i.
+    const Eigen::Index channels = n * (D + 1);
+    const Eigen::Index D_rff = W_.rows();
+    EigenMatrix features(D_rff + 1, channels);
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        Coord xi(1, D);
+        xi.row(0) = positions.row(i);
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info_, phi, J_phi, far_field_radius_);
+        if (phi.size() != W_.cols() || J_phi.cols() != D) {
+            throw std::logic_error(
+                "RFFModel::calculateObservationCovariance: descriptor shape");
+        }
+        const Eigen::VectorXd u = W_ * phi + b_;
+        features.col(i).head(D_rff) = c_ * u.array().cos().matrix();
+        features(D_rff, i) = 1.0;
+        const Eigen::VectorXd sin_u = u.array().sin().matrix();
+        const EigenMatrix WJ = W_ * J_phi;
+        for (Eigen::Index d = 0; d < D; ++d) {
+            const Eigen::Index column = n + d * n + i;
+            features.col(column).head(D_rff) =
+                (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
+            features(D_rff, column) = 0.0;
+        }
+    }
+    // One solve per column, the same KernelInverse::solve calculateVariance
+    // uses, so a marginal variance and this diagonal are one quadratic form.
+    EigenMatrix solved(D_rff + 1, channels);
+    for (Eigen::Index column = 0; column < channels; ++column)
+        solved.col(column) = inverse_->solve(features.col(column));
+    covariance.noalias() = features.transpose() * solved;
+    covariance = 0.5 * (covariance + covariance.transpose());
+}
+
 }  // namespace gpr

@@ -1,0 +1,1 @@
+When random features replace the exact posterior, the batched mean Hessian is the cosine-feature Hessian and the joint observation covariance is the feature posterior. Both previously followed the cleared exact factor: the batch Hessian was refused, and the joint covariance was the kernel prior.

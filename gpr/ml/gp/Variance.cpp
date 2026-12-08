@@ -1092,6 +1092,20 @@ void GaussianProcessRegression::calculateObservationPosteriorCovariance(
         calculateActivePosteriorCovariance(positions, K_post);
         return;
     }
+    // Above the design cutoff the exact factor is cleared and the feature
+    // regression is the posterior. The kernel prior of that cleared factor
+    // is not the predictive covariance. Layered Laplace-slice features
+    // replace the mean only, so their variance stays on the arms below.
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+        rff_model_.calculateObservationCovariance(positions, K_post);
+        if (rff_standardized_targets_) {
+            const double scale =
+                (std::isfinite(y_scale_) && y_scale_ > 0.0) ? y_scale_ : 1.0;
+            const double scale_sq = scale * scale;
+            if (scale_sq != 1.0) K_post *= scale_sq;
+        }
+        return;
+    }
     if (calculateLaplaceObservationCovariance(positions, K_post)) return;
     calculateBackgroundObservationPosteriorCovariance(positions, K_post,
                                                       allow_hssvd_local);
@@ -1110,6 +1124,18 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
         return calculateAtomicEnvironmentFunctionalVariance(positions, weights);
     if (active_posterior_)
         return calculateActivePosteriorFunctionalVariance(positions, weights);
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+        EigenMatrix covariance;
+        rff_model_.calculateObservationCovariance(positions, covariance);
+        if (rff_standardized_targets_) {
+            const double scale =
+                (std::isfinite(y_scale_) && y_scale_ > 0.0) ? y_scale_ : 1.0;
+            const double scale_sq = scale * scale;
+            if (scale_sq != 1.0) covariance *= scale_sq;
+        }
+        return static_cast<double>(weights.cast<long double>().dot(
+            covariance.cast<long double>() * weights.cast<long double>()));
+    }
     EigenMatrix integrated;
     if (calculateLaplaceObservationCovariance(positions, integrated, &weights))
         return integrated(0, 0);

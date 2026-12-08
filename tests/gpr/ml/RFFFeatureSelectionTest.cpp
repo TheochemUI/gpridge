@@ -17,6 +17,7 @@
 
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/PosteriorDerivatives.h"
 #include "gpr/ml/RFFFeatureSelection.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "structures/Structures.h"
@@ -844,5 +845,93 @@ TEST(RFFFeatureSelection, MeanHessianFollowsTheRffMeanInEveryUncertaintyMode)
             (4.0 * central(0.5 * h) - central(h)) / 3.0;
         EXPECT_LE((hv - richardson).cwiseAbs().maxCoeff(),
                   1e-8 * hv.cwiseAbs().maxCoeff());
+    }
+}
+
+// Replacing the exact factor drops its Cholesky. The published Hessian and
+// the joint posterior still have to be the feature model: the batch Hessian
+// is the derivative of that mean, and the joint diagonal is the marginal
+// variance of that same posterior, not the unconditioned kernel.
+TEST(RFFFeatureSelection, PosteriorDerivativesFollowTheFeatureModel)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.setRFFFeaturesRequested(16);
+    const gpr::Observation obs = harmonicPair(64);
+    model.updateModelWithFullData(obs);
+    ASSERT_TRUE(model.isRFFBuilt());
+    ASSERT_GT(model.getRFFFeatures(), 0);
+
+    gpr::Coord query = obs.R.topRows(1);
+    query(0, 3) += 0.031;
+    query(0, 4) -= 0.017;
+    Eigen::MatrixXd point(1, 6);
+    point.row(0) = query.row(0);
+
+    std::vector<Eigen::MatrixXd> hessians;
+    const auto report =
+        gpr::posterior::meanHessians(model, point, {}, hessians);
+    EXPECT_TRUE(report.ok()) << report.message;
+    if (report.ok()) {
+        ASSERT_EQ(hessians.size(), 1u);
+        EXPECT_LT((hessians[0] - hessians[0].transpose()).norm(), 1e-12);
+        Eigen::VectorXd v(6);
+        v << -0.6, 0.1, 0.2, 0.4, 0.7, -0.3;
+        const auto gradient_at = [&](double t) {
+            gpr::Observation image;
+            image.R = query + t * v.transpose();
+            model.calculatePotentialDispatched(image);
+            return Eigen::VectorXd(image.G.row(0).transpose());
+        };
+        const auto central = [&](double h) {
+            return Eigen::VectorXd((gradient_at(h) - gradient_at(-h)) /
+                                   (2.0 * h));
+        };
+        constexpr double h = 1e-3;
+        const Eigen::VectorXd richardson =
+            (4.0 * central(0.5 * h) - central(h)) / 3.0;
+        const Eigen::VectorXd hv = hessians[0] * v;
+        EXPECT_LE((hv - richardson).cwiseAbs().maxCoeff(),
+                  1e-8 * std::max(1.0, hv.cwiseAbs().maxCoeff()));
+    }
+
+    gpr::Observation variance;
+    variance.R = query;
+    model.calculateVarianceDispatched(variance);
+    gpr::EigenMatrix joint;
+    model.calculateObservationPosteriorCovariance(point, joint);
+    ASSERT_EQ(joint.rows(), 7);
+    ASSERT_EQ(joint.cols(), 7);
+    EXPECT_NEAR(variance.E(0, 0), joint(0, 0),
+                1e-10 * std::max(1.0, std::abs(variance.E(0, 0))));
+    for (int c = 0; c < 6; ++c)
+        EXPECT_NEAR(variance.G(0, c), joint(c + 1, c + 1),
+                    1e-10 * std::max(1.0, std::abs(variance.G(0, c))));
+
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.5, 0.1, 0.4, 0.3, -0.7;
+    direction.normalize();
+    constexpr double step = 1e-3;
+    gpr::posterior::DerivativeOptions options;
+    options.variance_step = step;
+    std::vector<Eigen::VectorXd> bilinear;
+    const auto curved = gpr::posterior::hessianBilinearVariances(
+        model, point, {direction.transpose()}, options, bilinear);
+    EXPECT_TRUE(curved.ok()) << curved.message;
+    if (curved.ok()) {
+        gpr::EigenMatrix ends(2, 6);
+        ends.row(0) = point.row(0) + step * direction.transpose();
+        ends.row(1) = point.row(0) - step * direction.transpose();
+        gpr::EigenMatrix stencil;
+        model.calculateObservationPosteriorCovariance(ends, stencil);
+        Eigen::VectorXd weights = Eigen::VectorXd::Zero(2 * 7);
+        for (int c = 0; c < 6; ++c) {
+            weights(2 + c * 2) = direction(c) / (2.0 * step);
+            weights(3 + c * 2) = -weights(2 + c * 2);
+        }
+        const double independent = weights.dot(stencil * weights);
+        EXPECT_NEAR(bilinear[0](0), independent,
+                    1e-8 * std::max(1.0, std::abs(independent)));
     }
 }

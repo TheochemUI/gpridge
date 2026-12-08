@@ -2566,6 +2566,20 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
                                                     bool analytic_only)
 {
     if (R.rows() != 1 || R.cols() == 0 || !R.allFinite()) return {};
+    // The feature mean is exact in the cosine features. It owns the action
+    // on the same arms as calculateMeanHessianVectorDispatched, including
+    // the analytic-only batch Hessian, which otherwise has no operator once
+    // the exact factor has been cleared.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        rff_model_.isBuilt() &&
+        (rff_replaces_exact_ ||
+         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
+          rff_features_ > 0))) {
+        return [this, R](const Eigen::VectorXd& direction,
+                         Eigen::VectorXd& action) {
+            return calculateMeanHessianVectorDispatched(R, direction, action);
+        };
+    }
     if (atomic_environment_model_) {
         if (analytic_only) return {};
         return [this, R](const Eigen::VectorXd& direction,

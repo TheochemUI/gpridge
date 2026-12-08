@@ -97,6 +97,18 @@ public:
     void calculateVariance(Observation& image) const;
 
     /**
+     * @brief Joint posterior covariance of the energy and gradient channels.
+     *
+     * Columns are the energy of every geometry, then gradient component c
+     * of every geometry, the same order as the exact observation
+     * covariance. The matrix is Z^T A^{-1} Z for the cosine features of
+     * calculateVariance, symmetrized. It is the latent feature posterior,
+     * in the units of the fitted targets.
+     */
+    void calculateObservationCovariance(const EigenMatrix& positions,
+                                        EigenMatrix& covariance) const;
+
+    /**
      * @brief Exact Hessian of the predicted energy at x applied to v.
      *
      * Differentiates calculatePotential's mean twice: the cosine features
