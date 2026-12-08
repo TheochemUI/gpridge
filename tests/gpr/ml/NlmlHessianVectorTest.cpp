@@ -272,6 +272,7 @@ double maxAbs(const Eigen::VectorXd& v)
     return v.cwiseAbs().maxCoeff();
 }
 
+#ifndef GPR_LINALG_SCALAPACK
 // The Gaussian product at the shared theta, checked against its own
 // central difference so the comparison below measures the objective.
 Eigen::VectorXd gaussianProduct(const Eigen::VectorXd& direction)
@@ -289,6 +290,7 @@ Eigen::VectorXd gaussianProduct(const Eigen::VectorXd& direction)
     EXPECT_LE(maxAbs(product - finite), 1.0e-6 * std::max(1.0, maxAbs(finite)));
     return product;
 }
+#endif
 
 Eigen::VectorXd probeDirection()
 {
@@ -312,8 +314,7 @@ TEST(NlmlHessianVector, DefaultHssvdCholeskyFormSupportsTheProduct)
     Eigen::VectorXd product;
     EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, probeDirection(), product));
-    return;
-#endif
+#else
     EXPECT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 
     Eigen::VectorXd product;
@@ -324,6 +325,7 @@ TEST(NlmlHessianVector, DefaultHssvdCholeskyFormSupportsTheProduct)
         fixed.x_ind, fixed.x, fixed.y, probeDirection(), curvature));
     EXPECT_NEAR(probeDirection().dot(product), curvature,
                 1.0e-9 * std::max(1.0, std::abs(curvature)));
+#endif
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -946,8 +948,7 @@ TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
     Eigen::VectorXd refused;
     EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
-    return;
-#endif
+#else
     ASSERT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 
     const Eigen::MatrixXd factor = fixed.model.getL();
@@ -982,6 +983,7 @@ TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
         gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
+#endif
 }
 
 TEST(NlmlHessianVector, ChartCurvatureIncludesTheLearnedNoiseDirection)
