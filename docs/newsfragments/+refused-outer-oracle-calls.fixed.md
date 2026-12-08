@@ -1,0 +1,1 @@
+GP-OIE counts every outer-loop oracle call that the potential was asked for, including a geometry the potential refuses, in `oracle_calls` and `oracle_calls_outer`. A measured climbing-image step that the potential refuses is counted the same way.

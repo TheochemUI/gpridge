@@ -3700,7 +3700,19 @@ bool applyOieMeasuredClimbingImageStep(
         std::tie(energy, gradient) = evaluateOieOraclePosition(stepped, oracle);
     } catch (const OracleSessionRestartRequested&) {
         throw;
+    } catch (const gpr::WallClockLimitReached& error) {
+        // The limit is checked before the potential runs, so this throw
+        // is not an oracle call.
+        if (verbose) {
+            std::cout << "[oie-measured-step] outer=" << outer
+                      << " image=" << image_idx
+                      << " oracle refused the stepped geometry: "
+                      << error.what() << std::endl;
+        }
+        return false;
     } catch (const std::exception& error) {
+        // The potential was asked and refused. The call still counts.
+        ++oracle_calls;
         if (verbose) {
             std::cout << "[oie-measured-step] outer=" << outer
                       << " image=" << image_idx
@@ -14721,8 +14733,14 @@ GPNEBResult runGpOieNeb(
             // that returned. Single-rank contract: every rank
             // evaluates its own points, so a refusal on one rank of a
             // multi-rank run still propagates through the agreed mask.
+            // The submitted batch is what the oracle was asked for. A
+            // later shrink keeps only the accepted rows; the refused
+            // calls still count.
+            const int attempted_oracle_calls =
+                static_cast<int>(oracle_positions_batch.size());
             std::vector<EvalResult> oracle_results;
             bool oracle_refused = false;
+            bool acquisition_completed = false;
             std::vector<char> oracle_accepted(oracle_positions_batch.size(), 0);
             std::string oracle_refusal;
             try {
@@ -14732,6 +14750,7 @@ GPNEBResult runGpOieNeb(
                     config.oracle_session_restart_requested,
                     &config.batch_oracle, config.oracle_batch_chunk,
                     &oracle_accepted, &oracle_refusal);
+                acquisition_completed = true;
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const gpr::WallClockLimitReached&) {
@@ -14799,6 +14818,13 @@ GPNEBResult runGpOieNeb(
             if (oracle_accepted.empty() || !oracle_accepted[0])
                 rho_pred_gradient.resize(0);
             gpr::PhaseTimers::notePeak("after_oracle");
+            // parallelEvaluate returns only after every submitted point
+            // has been asked. A wall-clock or session-restart throw
+            // leaves before that return and is not counted here.
+            if (acquisition_completed) {
+                result.oracle_calls += attempted_oracle_calls;
+                result.oracle_calls_outer += attempted_oracle_calls;
+            }
             if (!oracle_refused) {
                 if (config.active_posterior_refits) {
                     const Eigen::Index count = oracle_positions_batch.size();
@@ -14825,10 +14851,6 @@ GPNEBResult runGpOieNeb(
                         break;
                     }
                 }
-                result.oracle_calls +=
-                    static_cast<int>(oracle_positions_batch.size());
-                result.oracle_calls_outer +=
-                    static_cast<int>(oracle_positions_batch.size());
                 if (config.rho_trust && !oracle_results.empty() &&
                     rho_pred_gradient.size() > 0 &&
                     rho_pred_gradient.size() ==
