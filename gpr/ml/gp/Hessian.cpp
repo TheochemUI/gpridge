@@ -9,6 +9,7 @@
 // assembleExactHessianLocalDense is the rank-local helper.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/KernelInverse.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../../linalg/TeamFactor.h"
@@ -35,6 +36,80 @@ using detail::priorParametersVector;
 using detail::symmetrizeObservedInformation;
 
 namespace {
+
+/// Non-owning KernelInverse adapter over the cached training Cholesky factor
+/// and its linalg backend so directional-curvature algebra routes through the
+/// KernelInverse operator contract without refactorising C.
+class TrainingFactorKernelInverse final : public linalg::KernelInverse {
+public:
+    TrainingFactorKernelInverse(linalg::linop::DenseCholeskySolver solver,
+                                linalg::BackendContext& backend_ctx,
+                                const EigenMatrix& factor) noexcept
+        : solver_(std::move(solver)), backend_(backend_ctx), factor_(factor)
+    {
+    }
+
+    [[nodiscard]] Kind kind() const noexcept override
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return Kind::Distributed;
+#else
+        return Kind::RankLocal;
+#endif
+    }
+
+    [[nodiscard]] Eigen::VectorXd solve(
+        const Eigen::VectorXd& rhs) const override
+    {
+        return solver_.solve(rhs);
+    }
+
+    [[nodiscard]] EigenMatrix solve_mat(const EigenMatrix& rhs) const override
+    {
+        return solver_.solveColumns(rhs);
+    }
+
+    [[nodiscard]] double log_det() const override
+    {
+        return solver_.logDeterminant();
+    }
+
+    [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override
+    {
+        // Distributed builds use tile-ordered factor trace so the sum is
+        // invariant across rank counts without caching C^{-1}.
+#ifdef GPR_LINALG_SCALAPACK
+        return backend_.trace_inverse_times_symmetric(factor_, A);
+#else
+        (void)factor_;
+        return backend_.trace_product(solver_.inverse(), A);
+#endif
+    }
+
+private:
+    linalg::linop::DenseCholeskySolver solver_;
+    linalg::BackendContext& backend_;
+    const EigenMatrix& factor_;
+};
+
+/// Williams-Rasmussen 5.9 data curvature term:
+///   0.5 * (-tr(K^{-1} D K^{-1} D) + tr(K^{-1} E)
+///          + 2 alpha^T D K^{-1} D alpha - alpha^T E alpha).
+[[nodiscard]] double directionalCurvatureFromKernelInverse(
+    const linalg::KernelInverse& kernel_inverse,
+    linalg::BackendContext& backend_ctx, const Eigen::VectorXd& alpha,
+    const EigenMatrix& first, const EigenMatrix& second)
+{
+    const EigenMatrix solve_first = kernel_inverse.solve_mat(first);
+    const double trace_adad =
+        backend_ctx.trace_product(solve_first, solve_first.transpose());
+    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd z = kernel_inverse.solve(v);
+    const double trace_ae = kernel_inverse.trace_inv_times(second);
+    const double quad = v.dot(z);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    return 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha);
+}
 
 /// First and second directional derivative of the charted covariance along
 /// `direction`. `terms` holds one dK/dtheta per covariance parameter, and
@@ -281,17 +356,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         second = gpr::permuteSymmetricMatrix(second, training_permutation_);
     }
 
-    // One trace formula at every rank count. A distributed build takes the
-    // trace of C^{-1} second from the inverse of the cached factor, formed
-    // by the same tile-ordered routine and summed exactly at one rank as at
-    // several, so the rounding does not change with the rank count; the
-    // inverse is not cached. A serial build has one path.
-#ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = true;
-#else
-    const bool use_solve_based_trace = false;
-#endif
-
+    // Route Williams-Rasmussen 5.9 trace and solve contractions through the
+    // KernelInverse operator backed by the cached training factor.
     const double prior_curvature =
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
@@ -335,26 +401,87 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         rigid_curvature = rigid_deflation_.rigidCurvature(
             noise_first, noise_first, noise_second);
     }
-    const EigenMatrix solve_first = trainingSolver().solveColumns(first);
-    const double trace_adad =
-        backend().trace_product(solve_first, solve_first.transpose());
-    const Eigen::VectorXd v = first * alpha;
-    const Eigen::VectorXd z = trainingSolver().solve(v);
+    const TrainingFactorKernelInverse kernel_inverse(trainingSolver(),
+                                                     backend(), L);
+    curvature = directionalCurvatureFromKernelInverse(kernel_inverse, backend(),
+                                                      alpha, first, second) +
+                rigid_curvature + prior_curvature;
+    return std::isfinite(curvature);
+}
 
-    double trace_ae = 0.0;
-    if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-        trace_ae = backend().trace_inverse_times_symmetric(L, second);
-#endif
-    } else {
-        trace_ae = backend().trace_product(trainingSolver().inverse(), second);
+bool GaussianProcessRegression::evaluateDirectionalCurvatureWithInverse(
+    const linalg::KernelInverse& kernel_inverse, const Eigen::VectorXd& x_ind,
+    const EigenMatrix& x, const Eigen::VectorXd& y,
+    const Eigen::VectorXd& direction, double& curvature,
+    const TrainingKernelGeometry* training_geom)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO) {
+        return false;
+    }
+    if (direction.size() == 0 || !direction.allFinite() || y.size() == 0) {
+        return false;
+    }
+    if (sexpat_cov_func == nullptr) return false;
+
+    const double prior_curvature =
+        -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+    if (sexpat_cov_func->usesManifoldChart()) {
+        std::vector<EigenMatrix> dC;
+        EigenMatrix Cpp;
+        if (!assembleCompositeJointCovarianceDerivatives(
+                x, x_ind, *sexpat_cov_func, dC) ||
+            dC.size() < 2 ||
+            !assembleCompositeJointCovarianceSecondDerivative(
+                x, x_ind, *sexpat_cov_func, direction, Cpp)) {
+            return false;
+        }
+        if (dC[0].rows() != y.size() || Cpp.rows() != y.size()) return false;
+        const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
+        const Eigen::VectorXd alpha = kernel_inverse.solve(y);
+        if (alpha.size() != y.size() || !alpha.allFinite()) return false;
+        curvature = directionalCurvatureFromKernelInverse(
+                        kernel_inverse, backend(), alpha, Cp, Cpp) +
+                    prior_curvature;
+        return std::isfinite(curvature);
     }
 
-    const double quad = v.dot(z);
-    const double alpha_e_alpha = alpha.dot(second * alpha);
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
 
-    curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
-                rigid_curvature + prior_curvature;
+    EigenMatrix first;
+    EigenMatrix second;
+    bool derivatives_ready = false;
+    TrainingKernelGeometry local_geom;
+    if (training_geom == nullptr) {
+        if (use_pair_local_directional_tiles_ && use_pair_local_tiles_)
+            training_geom = fitGeometryFor(x, x_ind);
+        else if (prepareTrainingKernelGeometry(x, x_ind, local_geom))
+            training_geom = &local_geom;
+    }
+    if (training_geom != nullptr) {
+        derivatives_ready =
+            assembleDirectionalCovarianceDerivativesFromGeometry(
+                *training_geom, x, x_ind, uDdim, direction, first, second,
+                /*serial_per_rank=*/false);
+    }
+    if (!derivatives_ready) {
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second,
+                                                 /*serial_per_rank=*/false);
+    }
+    if (first.rows() != y.size() || second.rows() != y.size()) return false;
+
+    const Eigen::VectorXd alpha = kernel_inverse.solve(y);
+    if (alpha.size() != y.size() || !alpha.allFinite()) return false;
+
+    curvature = directionalCurvatureFromKernelInverse(kernel_inverse, backend(),
+                                                      alpha, first, second) +
+                prior_curvature;
     return std::isfinite(curvature);
 }
 
