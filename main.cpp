@@ -2752,13 +2752,24 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
                         atomic_dimer.getEnergyForAllObservationPointsRef();
                     // The search stores energies relative to its first oracle
                     // call. The file keeps the absolute oracle energies, the
-                    // same shift the band harvester adds back.
+                    // same shift the band harvester adds back. The output
+                    // mean was fit in that relative frame, so the snapshot
+                    // records it shifted by the same constant. The model
+                    // that is still running is left unchanged; a reload
+                    // standardizes the absolute rows with the saved mean.
                     if (zero != 0.0) trained.E.array() += zero;
                     trained.G =
                         atomic_dimer.getGradientForAllObservationPointsRef();
+                    const double absolute_mean = model->outputMean() + zero;
+                    const double output_scale = model->outputScale();
+                    std::optional<double> recorded_mean;
+                    if (zero != 0.0 && std::isfinite(absolute_mean) &&
+                        std::isfinite(output_scale) && output_scale > 0.0)
+                        recorded_mean = absolute_mean;
                     const auto path = dimer_seed.state_dir + "/gp-state.npz";
                     gpr::io::saveTrainedGpState(path, *model, trained,
-                                                model->getAtomsConfig());
+                                                model->getAtomsConfig(),
+                                                recorded_mean);
                     std::ofstream provenance(dimer_seed.state_dir +
                                              "/seed-provenance.txt");
                     provenance

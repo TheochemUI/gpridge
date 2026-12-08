@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -2056,6 +2057,196 @@ TEST(GprdCliTest, SavedDimerEnergiesReloadAsAbsoluteOracleEnergies)
         EXPECT_NEAR(reloaded.getEnergyForAllObservationPointsRef()(row, 0),
                     loaded.observations.E(row, 0), 0.0);
     }
+}
+
+// The dimer fits after subtracting its energy zero, then gprd writes the
+// absolute oracle energies. The saved output mean has to move by that same
+// constant: a reload keeps the imported kernel and standardizes those
+// absolute rows with the mean in the file. Leaving the relative-frame mean
+// centres an absolute energy on the wrong origin.
+TEST(GprdCliTest, SavedDimerOutputMeanUsesTheAbsoluteEnergyFrame)
+{
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters params = shortDimerParameters();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+    ASSERT_NE(dimer.getGPRModel(), nullptr);
+
+    std::vector<Eigen::VectorXd> calls;
+    std::vector<double> call_energies;
+    auto potential = recordingOracle(calls, call_energies);
+    dimer.execute(potential);
+    ASSERT_FALSE(calls.empty());
+    const auto energy_zero = dimer.getEnergyZeroLevel();
+    ASSERT_EQ(energy_zero.size(), 1);
+    const double zero = energy_zero(0, 0);
+    ASSERT_GT(std::abs(zero), 1.0);
+    const double relative_mean = dimer.getGPRModel()->outputMean();
+
+    const auto directory = std::filesystem::path(::testing::TempDir()) /
+                           "gprd-absolute-output-mean";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    dimer_seed = {};
+    dimer_seed.state_dir = directory.string();
+    reportDimerSearch(dimer, false);
+    const auto saved = directory / "gp-state.npz";
+    ASSERT_TRUE(std::filesystem::is_regular_file(saved));
+
+    const auto loaded = gpr::io::loadTrainedGpState(saved.string());
+    EXPECT_NEAR(loaded.output_mean, relative_mean + zero, 1e-8)
+        << "relative mean " << relative_mean << " energy zero " << zero;
+    const auto marker = loaded.kernel_text.find("outputTransform ");
+    ASSERT_NE(marker, std::string::npos) << loaded.kernel_text;
+    std::istringstream transform(loaded.kernel_text.substr(marker));
+    std::string key;
+    double text_mean = 0.0;
+    double text_scale = 1.0;
+    int frozen = 0;
+    ASSERT_TRUE(transform >> key >> text_mean >> text_scale >> frozen);
+    EXPECT_EQ(key, "outputTransform");
+    EXPECT_NEAR(text_mean, relative_mean + zero, 1e-8);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->outputMean(), relative_mean);
+}
+
+// Writing the checkpoint used to shift the live output transform and then
+// put the old numbers back. That clears the posterior, so a model that
+// predicted a finite energy before the report predicts NaN afterwards
+// while outputMean() looks restored. The snapshot records the absolute
+// mean; the model that is still running must predict the same energy
+// and forces, bit for bit.
+TEST(GprdCliTest, ReportDimerSearchLeavesTheLivePredictionUnchanged)
+{
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+    atmd::AtomicDimer dimer;
+    gpr::InputParameters params = shortDimerParameters();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+    auto* model = dimer.getGPRModel();
+    ASSERT_NE(model, nullptr);
+
+    std::vector<Eigen::VectorXd> calls;
+    std::vector<double> call_energies;
+    auto potential = recordingOracle(calls, call_energies);
+    dimer.execute(potential);
+    ASSERT_FALSE(calls.empty());
+    const auto energy_zero = dimer.getEnergyZeroLevel();
+    ASSERT_EQ(energy_zero.size(), 1);
+    ASSERT_GT(std::abs(energy_zero(0, 0)), 1.0);
+
+    gpr::Observation training;
+    training.R = dimer.getMidPointCoordForAllObservationPointsRef();
+    training.E = dimer.getEnergyForAllObservationPointsRef();
+    training.G = dimer.getGradientForAllObservationPointsRef();
+    ASSERT_GT(training.R.rows(), 0);
+    if (!model->isDecomposedSuccessfully()) {
+        model->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model->updateModelWithFullData(training);
+    }
+    ASSERT_TRUE(model->isDecomposedSuccessfully());
+
+    gpr::Observation query;
+    query.R = training.R.topRows(1);
+    model->calculatePotentialDispatched(query);
+    ASSERT_GT(query.E.size(), 0);
+    ASSERT_GT(query.G.size(), 0);
+    ASSERT_TRUE(query.E.allFinite()) << query.E;
+    ASSERT_TRUE(query.G.allFinite()) << query.G;
+    const gpr::FieldMatrixd energy = query.E;
+    const gpr::Coord forces = query.G;
+    const double relative_mean = model->outputMean();
+
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-live-prediction";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    dimer_seed = {};
+    dimer_seed.state_dir = directory.string();
+    reportDimerSearch(dimer, false);
+
+    gpr::Observation again;
+    again.R = query.R;
+    model->calculatePotentialDispatched(again);
+    ASSERT_EQ(again.E.rows(), energy.rows());
+    ASSERT_EQ(again.E.cols(), energy.cols());
+    ASSERT_EQ(again.G.rows(), forces.rows());
+    ASSERT_EQ(again.G.cols(), forces.cols());
+    ASSERT_TRUE(again.E.allFinite()) << again.E;
+    ASSERT_TRUE(again.G.allFinite()) << again.G;
+    EXPECT_EQ(
+        std::memcmp(again.E.data(), energy.data(),
+                    static_cast<std::size_t>(energy.size()) * sizeof(double)),
+        0);
+    EXPECT_EQ(
+        std::memcmp(again.G.data(), forces.data(),
+                    static_cast<std::size_t>(forces.size()) * sizeof(double)),
+        0);
+    EXPECT_EQ(model->outputMean(), relative_mean);
+
+    const auto loaded =
+        gpr::io::loadTrainedGpState((directory / "gp-state.npz").string());
+    EXPECT_NEAR(loaded.output_mean, relative_mean + energy_zero(0, 0), 1e-8);
 }
 
 #ifdef USE_CAPNP

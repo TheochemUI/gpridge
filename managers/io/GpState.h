@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "../../structures/Structures.h"
@@ -38,10 +39,13 @@ struct TrainedGpState {
 };
 
 /// Write `gp-state.npz`. A second save of the same state is the same bytes.
-void saveTrainedGpState(const std::string& path,
-                        const GaussianProcessRegression& gp,
-                        const Observation& observations,
-                        const AtomsConfiguration& atoms);
+/// When `recorded_output_mean` is set, that value is stored in
+/// `output_mean.npy` and on the kernel `outputTransform` line. The model
+/// is not modified.
+void saveTrainedGpState(
+    const std::string& path, const GaussianProcessRegression& gp,
+    const Observation& observations, const AtomsConfiguration& atoms,
+    std::optional<double> recorded_output_mean = std::nullopt);
 
 [[nodiscard]] TrainedGpState loadTrainedGpState(const std::string& path);
 

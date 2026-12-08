@@ -8,9 +8,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -445,16 +447,38 @@ void copyMatrix(FieldMatrixd& destination, const FieldMatrixd& source)
                     static_cast<std::size_t>(source.size()) * sizeof(double));
 }
 
+// Replace only the mean token on the seed-kernel `outputTransform` line.
+// Scale and the frozen flag stay as `writeSeedKernel` printed them.
+std::string kernelTextWithRecordedOutputMean(std::string text, double mean)
+{
+    const std::string key = "outputTransform ";
+    const auto at = text.find(key);
+    if (at == std::string::npos) return text;
+    const auto value = at + key.size();
+    const auto line_end = text.find('\n', value);
+    const auto first_space = text.find(' ', value);
+    if (first_space == std::string::npos ||
+        (line_end != std::string::npos && first_space >= line_end))
+        return text;
+    std::ostringstream printed;
+    printed << std::setprecision(17) << mean;
+    text.replace(value, first_space - value, printed.str());
+    return text;
+}
+
 }  // namespace
 
 void saveTrainedGpState(const std::string& path,
                         const GaussianProcessRegression& gp,
                         const Observation& observations,
-                        const AtomsConfiguration& atoms)
+                        const AtomsConfiguration& atoms,
+                        std::optional<double> recorded_output_mean)
 {
     TrainedGpState state;
     state.observations = normalizedObservations(observations);
-    state.output_mean = gp.outputMean();
+    const bool record_mean = recorded_output_mean.has_value() &&
+                             std::isfinite(*recorded_output_mean);
+    state.output_mean = record_mean ? *recorded_output_mean : gp.outputMean();
     state.output_scale = gp.outputScale();
     state.output_mean_frozen = gp.outputMeanFrozen();
     state.model_profile = static_cast<int>(gp.getModelProfile());
@@ -464,6 +488,9 @@ void saveTrainedGpState(const std::string& path,
         std::ostringstream kernel;
         writeSeedKernel(kernel, gp, atoms);
         state.kernel_text = kernel.str();
+        if (record_mean)
+            state.kernel_text = kernelTextWithRecordedOutputMean(
+                state.kernel_text, *recorded_output_mean);
         state.identity = seedKernelIdentity(gp, atoms);
         const auto& covariance = gp.getSexpAtCovarianceFunction();
         state.magn_sigma2 = covariance.getMagnSigma2();
