@@ -794,6 +794,17 @@ double sanitizePosteriorVariance(double variance)
     return variance > 0.0 ? variance : 0.0;
 }
 
+double physicalLikelihoodVariance(
+    const gpr::GaussianProcessRegression& model) noexcept
+{
+    const double training = model.likelihoodNoiseVariance();
+    if (!std::isfinite(training) || !(training > 0.0)) return 0.0;
+    const double scale = model.outputScale();
+    if (!std::isfinite(scale) || !(scale > 0.0)) return 0.0;
+    const double physical = training * scale * scale;
+    return std::isfinite(physical) && physical > 0.0 ? physical : 0.0;
+}
+
 bool posteriorVarianceWithinNoiseFloor(double variance, double noise_variance)
 {
     if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
@@ -11544,7 +11555,7 @@ GPNEBResult runGpOieNeb(
                             detail::selectOieBandActionAcquisition(
                                 trial_positions, band_objective.imageDof(),
                                 action_covariance, training_obs,
-                                gp.getLikGaussian().getSigma2())
+                                detail::physicalLikelihoodVariance(gp))
                                 .target;
                     }
                     if (!pending_band_action_acquisition) {
@@ -12418,7 +12429,8 @@ GPNEBResult runGpOieNeb(
                     proposal_energy_var[i] =
                         proposal_variance_probe.per_image[i].energy;
                 }
-                const double noise_floor = gp.likelihoodNoiseVariance();
+                const double noise_floor =
+                    detail::physicalLikelihoodVariance(gp);
                 detail::ProposalAcquisitionTarget restricted_var_target =
                     detail::selectRestrictedVarianceAcquisitionTarget(
                         band_objective.positions(), band_objective.imageDof(),
@@ -12495,7 +12507,7 @@ GPNEBResult runGpOieNeb(
                                         trial_positions,
                                         band_objective.imageDof(),
                                         action_covariance, training_obs,
-                                        gp.getLikGaussian().getSigma2())
+                                        detail::physicalLikelihoodVariance(gp))
                                         .target;
                             }
                             if (!pending_band_action_acquisition) {
@@ -12761,7 +12773,7 @@ GPNEBResult runGpOieNeb(
                 }
                 const double acquisition_noise_floor =
                     config.restricted_variance_acquisition
-                        ? std::max(0.0, gp.likelihoodNoiseVariance())
+                        ? detail::physicalLikelihoodVariance(gp)
                         : std::max(0.0, gp.getSigma2());
                 std::vector<char> proposal_eligible(path.numImages(), 0);
                 std::vector<double> proposal_acquisition_score =
@@ -13222,8 +13234,7 @@ GPNEBResult runGpOieNeb(
             }
             double best_score = -std::numeric_limits<double>::infinity();
             const double kappa = config.ucb_kappa;
-            const double sigma_n_sq =
-                std::max(0.0, gp.getLikGaussian().getSigma2());
+            const double sigma_n_sq = detail::physicalLikelihoodVariance(gp);
             if (config.acquisition == AcquisitionType::PSBAX &&
                 !joint_readiness.resolved()) {
                 acquisition_score = joint_readiness.per_image_deficit;

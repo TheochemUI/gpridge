@@ -22,6 +22,7 @@
 #include "../../../gpr/linalg/DistributedState.h"
 #endif
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/ml/ObservationAcquisition.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
@@ -6940,6 +6941,124 @@ TEST(GPNEBTest, RestrictedVarianceCertificateChecksInteriorChain)
 TEST(GPNEBTest, RestrictedVarianceAcquisitionDefaultOff)
 {
     EXPECT_FALSE(gpr::neb::GPNEBConfig{}.restricted_variance_acquisition);
+}
+
+// Three H-H geometries. Energies -20, 0, 20 eV have sample standard
+// deviation 20, so the default output standardization sets y_scale to 20
+// and stores the likelihood on the training diagonal divided by 400.
+gpr::Observation wideEnergyObservation()
+{
+    gpr::Observation observation;
+    observation.R.resize(3, 6);
+    observation.E.resize(3, 1);
+    observation.G.resize(3, 6);
+    observation.G.setZero();
+    const double distances[3] = {0.8, 1.0, 1.2};
+    const double energies[3] = {-20.0, 0.0, 20.0};
+    for (int row = 0; row < 3; ++row) {
+        observation.R.row(row).setZero();
+        observation.R(row, 0) = -0.5 * distances[row];
+        observation.R(row, 3) = 0.5 * distances[row];
+        observation.E(row, 0) = energies[row];
+        const double slope = 0.01 * (distances[row] - 1.0);
+        observation.G(row, 0) = -slope;
+        observation.G(row, 3) = slope;
+    }
+    return observation;
+}
+
+gpr::AtomsConfiguration twoHydrogenConfiguration()
+{
+    gpr::AtomsConfiguration configuration;
+    constexpr gpr::Index_t n_atoms = 2;
+    configuration.positions.resize(1, 3 * n_atoms);
+    configuration.positions << -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    configuration.is_frozen.resize(1, n_atoms);
+    configuration.is_frozen.setConstant(MOVING_ATOM);
+    configuration.id.resize(1, n_atoms);
+    configuration.id << 0, 1;
+    configuration.atomicNrs.resize(1, n_atoms);
+    configuration.atomicNrs.setConstant(1);
+    configuration.type.resize(1, n_atoms);
+    configuration.type.setZero();
+    configuration.atoms_mov.resize(n_atoms);
+    configuration.atoms_mov.type.resize(1, n_atoms);
+    configuration.atoms_mov.type.setZero();
+    for (gpr::Index_t atom = 0; atom < n_atoms; ++atom) {
+        gpr::coord::set(configuration.atoms_mov.positions, 0, atom,
+                        gpr::coord::at(configuration.positions, atom));
+    }
+    configuration.pairtype.resize(1, 1);
+    configuration.pairtype(0, 0) = 0;
+    configuration.n_pt = 1;
+    return configuration;
+}
+
+TEST(GPNEBTest, AcquisitionNoiseFloorUsesPhysicalLikelihood)
+{
+    gpr::InputParameters parameters;
+    parameters.gp_sigma2.value = 1e-4;
+    parameters.sigma2.value = 1e-4;
+    parameters.jitter_sigma2.value = 1e-8;
+    parameters.magnSigma2.value = 1.0;
+    parameters.constSigma2.value = 0.0;
+    const gpr::AtomsConfiguration configuration = twoHydrogenConfiguration();
+    const gpr::Observation observation = wideEnergyObservation();
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, configuration);
+    model.setHyperparameters(observation, configuration, false, false, false);
+
+    const double scale = model.outputScale();
+    const double training = model.likelihoodNoiseVariance();
+    const double physical = gpr::neb::detail::physicalLikelihoodVariance(model);
+    ASSERT_NEAR(scale, 20.0, 1e-9);
+    ASSERT_GT(training, 0.0);
+    EXPECT_NEAR(physical, training * scale * scale, 1e-18);
+    EXPECT_GT(physical / training, 100.0);
+
+    // Reported energy variance between the training diagonal and the
+    // physical likelihood. The old floor acquires it; the physical floor
+    // leaves it inside the likelihood.
+    const double between = std::sqrt(training * physical);
+    ASSERT_GT(between, training);
+    ASSERT_LT(between, physical);
+    Eigen::VectorXd proposed(2);
+    proposed << 0.2, -0.2;
+    const std::vector<double> energy_variance = {
+        std::numeric_limits<double>::infinity(), between,
+        std::numeric_limits<double>::infinity()};
+    gpr::Observation empty;
+    const auto target =
+        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
+            proposed, /*image_dof=*/2, energy_variance, physical, empty);
+    EXPECT_FALSE(target);
+    const auto training_floor_target =
+        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
+            proposed, /*image_dof=*/2, energy_variance, training, empty);
+    EXPECT_TRUE(training_floor_target);
+
+    // Same physical nugget on a latent covariance comparable to it. The
+    // training diagonal removes almost the whole force trace; the physical
+    // likelihood leaves about half.
+    Eigen::MatrixXd covariance = Eigen::MatrixXd::Identity(4, 4) * physical;
+    const std::vector<Eigen::Index> queries = {0, 1};
+    const auto training_reduction = gpr::jointObservationForceVarianceReduction(
+        covariance, /*query_count=*/2, /*dimensions=*/1, /*candidate_query=*/0,
+        queries, training);
+    const auto physical_reduction = gpr::jointObservationForceVarianceReduction(
+        covariance, /*query_count=*/2, /*dimensions=*/1, /*candidate_query=*/0,
+        queries, physical);
+    ASSERT_TRUE(training_reduction);
+    ASSERT_TRUE(physical_reduction);
+    EXPECT_GT(training_reduction->variance_reduction,
+              1.5 * physical_reduction->variance_reduction);
+
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(observation, configuration, false, false, false);
+    EXPECT_DOUBLE_EQ(model.outputScale(), 1.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::physicalLikelihoodVariance(model),
+                     model.likelihoodNoiseVariance());
 }
 
 TEST(GPNEBTest, RestrictedVarianceAcquisitionOraclesBaker05ClassExtrapolation)

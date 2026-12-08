@@ -2075,6 +2075,17 @@ struct OieBandPosteriorReadiness {
 /// Negative finite values clamp to 0.
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
+/// Fitted Gaussian likelihood in the physical output frame.
+///
+/// `likelihoodNoiseVariance()` is the training diagonal. Output
+/// standardization divides that diagonal by the squared output scale and
+/// multiplies reported energy variance and the joint observation
+/// covariance by the same factor. A noise floor or a new-observation
+/// nugget in those units is this product. A unit scale leaves the
+/// training diagonal unchanged.
+[[nodiscard]] double physicalLikelihoodVariance(
+    const gpr::GaussianProcessRegression& model) noexcept;
+
 /// True when the energy posterior variance sits at or below the fitted
 /// likelihood noise. NaN and +inf are uncertified. Negative finite
 /// artifacts sanitize to 0. Invalid (non-positive or non-finite) noise
