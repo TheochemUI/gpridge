@@ -306,37 +306,101 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 #endif
 }
 
-GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
-GaussianProcessRegression::setLikelihoodNoiseVariance(
-    double physical_sigma2, const Observation* full_observation)
+double GaussianProcessRegression::fittedLikelihoodNoiseVariance() const noexcept
 {
-    if (!std::isfinite(physical_sigma2) || !(physical_sigma2 > 0.0) ||
-        lik_gaussian == nullptr) {
+    if (lik_gaussian != nullptr) {
+        const double live_training = lik_gaussian->getSigma2();
+        if (std::isfinite(live_training) && live_training > 0.0 &&
+            !(std::isfinite(last_effective_training_sigma2_) &&
+              live_training == last_effective_training_sigma2_)) {
+            const double live_physical =
+                trainingToPhysicalNoiseVariance(live_training);
+            if (std::isfinite(live_physical) && live_physical > 0.0) {
+                return live_physical;
+            }
+        }
+    }
+    if (std::isfinite(fitted_likelihood_sigma2_) &&
+        fitted_likelihood_sigma2_ > 0.0) {
+        return fitted_likelihood_sigma2_;
+    }
+    if (lik_gaussian != nullptr) {
+        const double live_training = lik_gaussian->getSigma2();
+        if (std::isfinite(live_training) && live_training > 0.0) {
+            const double live_physical =
+                trainingToPhysicalNoiseVariance(live_training);
+            if (std::isfinite(live_physical) && live_physical > 0.0) {
+                return live_physical;
+            }
+        }
+    }
+    return std::isfinite(sigma2) && sigma2 > 0.0
+               ? sigma2
+               : std::numeric_limits<double>::quiet_NaN();
+}
+
+double GaussianProcessRegression::effectiveFromFitted(
+    double fitted) const noexcept
+{
+    const bool fitted_valid = std::isfinite(fitted) && fitted > 0.0;
+    const bool floor_valid =
+        std::isfinite(external_likelihood_noise_floor_sigma2_) &&
+        external_likelihood_noise_floor_sigma2_ > 0.0;
+    if (floor_valid && fitted_valid) {
+        return std::max(fitted, external_likelihood_noise_floor_sigma2_);
+    }
+    if (floor_valid) return external_likelihood_noise_floor_sigma2_;
+    return fitted;
+}
+
+double GaussianProcessRegression::effectiveLikelihoodNoiseVariance()
+    const noexcept
+{
+    return effectiveFromFitted(fittedLikelihoodNoiseVariance());
+}
+
+GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
+GaussianProcessRegression::synchronizeEffectiveLikelihoodNoise(
+    double fitted_physical, const Observation* full_observation)
+{
+    if (lik_gaussian == nullptr) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    if (std::isfinite(fitted_physical) && fitted_physical > 0.0) {
+        fitted_likelihood_sigma2_ = fitted_physical;
+    }
+    const double effective_physical_sigma2 =
+        effectiveFromFitted(fitted_likelihood_sigma2_);
+    if (!std::isfinite(effective_physical_sigma2) ||
+        !(effective_physical_sigma2 > 0.0)) {
         return LikelihoodNoiseVarianceUpdate::Invalid;
     }
 
     const double training_sigma2 =
-        physicalToTrainingNoiseVariance(physical_sigma2);
+        physicalToTrainingNoiseVariance(effective_physical_sigma2);
     if (!std::isfinite(training_sigma2) || !(training_sigma2 > 0.0)) {
         return LikelihoodNoiseVarianceUpdate::Invalid;
     }
 
     const double current_training_sigma2 = lik_gaussian->getSigma2();
     const bool representations_match =
-        std::isfinite(sigma2) && sigma2 == physical_sigma2 &&
+        std::isfinite(sigma2) && sigma2 == effective_physical_sigma2 &&
         std::isfinite(current_training_sigma2) &&
         current_training_sigma2 == training_sigma2;
     if (representations_match) {
+        last_effective_training_sigma2_ = training_sigma2;
         return LikelihoodNoiseVarianceUpdate::Unchanged;
     }
 
     const bool rebuild_layered_rff =
         rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
     lik_gaussian->setSigma2(training_sigma2);
-    sigma2 = physical_sigma2;
+    sigma2 = effective_physical_sigma2;
+    last_effective_training_sigma2_ = training_sigma2;
     if (atomic_environment_model_ && atomic_environment_parameters_.size() >= 2)
         atomic_environment_parameters_.tail(2).setConstant(
-            std::log(physical_sigma2));
+            std::log(effective_physical_sigma2));
     invalidateLikelihoodNoiseDependentState();
 
     if (full_observation == nullptr) {
@@ -352,6 +416,46 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
         buildRFFModel(*full_observation, rff_features_requested_);
     }
     return LikelihoodNoiseVarianceUpdate::Rebuilt;
+}
+
+GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
+GaussianProcessRegression::setLikelihoodNoiseVariance(
+    double physical_sigma2, const Observation* full_observation)
+{
+    if (!std::isfinite(physical_sigma2) || !(physical_sigma2 > 0.0) ||
+        lik_gaussian == nullptr) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    const double training_sigma2 =
+        physicalToTrainingNoiseVariance(physical_sigma2);
+    if (!std::isfinite(training_sigma2) || !(training_sigma2 > 0.0)) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    return synchronizeEffectiveLikelihoodNoise(physical_sigma2,
+                                               full_observation);
+}
+
+GaussianProcessRegression::LikelihoodNoiseVarianceUpdate
+GaussianProcessRegression::setExternalLikelihoodNoiseVarianceFloor(
+    double floor_sigma2, const Observation* full_observation)
+{
+    if (lik_gaussian == nullptr) {
+        return LikelihoodNoiseVarianceUpdate::Invalid;
+    }
+
+    // Preserve the model's current fitted likelihood before updating the floor
+    // so later floor decreases can relax back toward max(fitted, floor).
+    const double current_fitted = fittedLikelihoodNoiseVariance();
+
+    external_likelihood_noise_floor_sigma2_ =
+        (std::isfinite(floor_sigma2) && floor_sigma2 > 0.0)
+            ? floor_sigma2
+            : std::numeric_limits<double>::quiet_NaN();
+
+    return synchronizeEffectiveLikelihoodNoise(current_fitted,
+                                               full_observation);
 }
 
 bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
@@ -1243,6 +1347,13 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     prior_parameters.setNu(parameters.prior_nu.value);
     prior_parameters.setS2(parameters.prior_s2.value);
     lik_gaussian->setSigma2(parameters.sigma2.value);
+    fitted_likelihood_sigma2_ =
+        (std::isfinite(parameters.sigma2.value) && parameters.sigma2.value > 0.0)
+            ? parameters.sigma2.value
+            : std::numeric_limits<double>::quiet_NaN();
+    external_likelihood_noise_floor_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    last_effective_training_sigma2_ = parameters.sigma2.value;
 
     // Initialize constant covariance function
     //    Field<double> lengthScale; <----- ? is it calculated or is in initial
@@ -1470,9 +1581,19 @@ void GaussianProcessRegression::setHyperparameters(
     // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
     // predictions. The signal scale is the unbiased target variance when a
     // Bayesian hyperparameter bracketing path needs it.
+    const double captured_fitted_likelihood =
+        lik_gaussian != nullptr ? fittedLikelihoodNoiseVariance()
+                                : std::numeric_limits<double>::quiet_NaN();
+    if (std::isfinite(captured_fitted_likelihood) &&
+        captured_fitted_likelihood > 0.0) {
+        fitted_likelihood_sigma2_ = captured_fitted_likelihood;
+    }
     const double physical_likelihood_variance =
         lik_gaussian != nullptr
-            ? trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2())
+            ? ((std::isfinite(effectiveLikelihoodNoiseVariance()) &&
+                effectiveLikelihoodNoiseVariance() > 0.0)
+                   ? effectiveLikelihoodNoiseVariance()
+                   : trainingToPhysicalNoiseVariance(lik_gaussian->getSigma2()))
             : 0.0;
     const double physical_signal_variance =
         trainingToPhysicalNoiseVariance(sexpat_cov_func->getMagnSigma2());
@@ -1566,6 +1687,12 @@ void GaussianProcessRegression::setHyperparameters(
             // energies and Cartesian gradients, preserving its physical units.
             lik_gaussian->setSigma2(training_variance);
             invalidateLikelihoodNoiseDependentState();
+        }
+        last_effective_training_sigma2_ = lik_gaussian->getSigma2();
+        if (std::isfinite(external_likelihood_noise_floor_sigma2_) &&
+            external_likelihood_noise_floor_sigma2_ > 0.0 &&
+            physical_likelihood_variance > 0.0) {
+            sigma2 = physical_likelihood_variance;
         }
     }
 
@@ -2143,8 +2270,22 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
     if (theta_includes_likelihood_noise_) {
         const double noise = numerics::exp(w(w.rows() - 1));
-        sigma2 = trainingToPhysicalNoiseVariance(noise);
-        lik_gaussian->setSigma2(noise);
+        const double fitted_physical = trainingToPhysicalNoiseVariance(noise);
+        if (std::isfinite(fitted_physical) && fitted_physical > 0.0) {
+            fitted_likelihood_sigma2_ = fitted_physical;
+        }
+        const double effective_physical = effectiveFromFitted(fitted_physical);
+        if (std::isfinite(effective_physical) && effective_physical > 0.0) {
+            const double effective_training =
+                physicalToTrainingNoiseVariance(effective_physical);
+            sigma2 = effective_physical;
+            lik_gaussian->setSigma2(effective_training);
+            last_effective_training_sigma2_ = effective_training;
+        } else {
+            sigma2 = fitted_physical;
+            lik_gaussian->setSigma2(noise);
+            last_effective_training_sigma2_ = noise;
+        }
     }
 }
 

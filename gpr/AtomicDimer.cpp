@@ -699,11 +699,16 @@ void AtomicDimer::clear()
 
 void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
 {
+    if (gpr_model == nullptr) return;
     if (!std::isfinite(likelihood_noise_floor_sigma2_) ||
         !(likelihood_noise_floor_sigma2_ > 0.0)) {
+        if (std::isfinite(gpr_model->externalLikelihoodNoiseVarianceFloor())) {
+            (void)gpr_model->setExternalLikelihoodNoiseVarianceFloor(
+                std::numeric_limits<double>::quiet_NaN(), all_obs);
+        }
         return;
     }
-    (void)gpr_model->applyLikelihoodNoiseVarianceFloor(
+    (void)gpr_model->setExternalLikelihoodNoiseVarianceFloor(
         likelihood_noise_floor_sigma2_, all_obs);
 }
 
@@ -1037,6 +1042,15 @@ void AtomicDimer::optimizeGPRModel()
             model.clearOptimizationRequiredRows();
         }
     } fit_rows_lease{*gpr_model};
+    if (std::isfinite(likelihood_noise_floor_sigma2_) &&
+        likelihood_noise_floor_sigma2_ > 0.0) {
+        (void)gpr_model->setExternalLikelihoodNoiseVarianceFloor(
+            likelihood_noise_floor_sigma2_);
+    } else if (std::isfinite(
+                   gpr_model->externalLikelihoodNoiseVarianceFloor())) {
+        (void)gpr_model->setExternalLikelihoodNoiseVarianceFloor(
+            std::numeric_limits<double>::quiet_NaN());
+    }
     gpr_model->optimize(all_obs);
     markGPRModelOptimizedForObservedData();
     if (!profile_phase_timing_) return;

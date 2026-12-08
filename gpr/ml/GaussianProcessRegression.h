@@ -1077,6 +1077,50 @@ public:
     }
 
     /**
+     * @brief Return the model's own fitted/configured likelihood noise variance
+     * in physical output sigma^2 units, separate from any external live floor.
+     */
+    [[nodiscard]] double fittedLikelihoodNoiseVariance() const noexcept;
+
+    /**
+     * @brief Return the active external live likelihood noise floor in physical
+     * output sigma^2 units, or NaN when no external floor is active.
+     */
+    [[nodiscard]] double externalLikelihoodNoiseVarianceFloor() const noexcept
+    {
+        return external_likelihood_noise_floor_sigma2_;
+    }
+
+    /**
+     * @brief Explicit effective likelihood noise variance in physical output
+     * sigma^2 units: max(fitted, external_floor) when an external floor is
+     * active, otherwise fitted.
+     */
+    [[nodiscard]] double effectiveLikelihoodNoiseVariance() const noexcept;
+
+    /**
+     * @brief Set or update the external live likelihood noise floor in physical
+     * output sigma^2 units.
+     *
+     * Unlike applyLikelihoodNoiseVarianceFloor, this keeps fitted likelihood
+     * noise separate from the external floor, so a decreasing floor lowers the
+     * effective likelihood back toward max(fitted, new_floor), and a
+     * non-finite or non-positive floor clears the external floor so the
+     * effective likelihood returns to the fitted value.
+     */
+    [[nodiscard]] LikelihoodNoiseVarianceUpdate
+    setExternalLikelihoodNoiseVarianceFloor(
+        double floor_sigma2, const Observation* full_observation = nullptr);
+
+    [[nodiscard]] LikelihoodNoiseVarianceUpdate
+    setExternalLikelihoodNoiseVarianceFloor(
+        double floor_sigma2, const Observation& full_observation)
+    {
+        return setExternalLikelihoodNoiseVarianceFloor(floor_sigma2,
+                                                       &full_observation);
+    }
+
+    /**
      * @brief Raise the Gaussian likelihood noise variance to a floor.
      *
      * A valid likelihood variance above the floor is preserved. Its physical
@@ -5606,6 +5650,17 @@ protected:
     bool serial_factor_rigid_deflation_enabled_ = false;
     detail::RigidDeflationState rigid_deflation_;
     RigidDeflationDiagnostic rigid_deflation_diag_;
+
+    [[nodiscard]] double effectiveFromFitted(double fitted) const noexcept;
+    [[nodiscard]] LikelihoodNoiseVarianceUpdate
+    synchronizeEffectiveLikelihoodNoise(double fitted_physical,
+                                        const Observation* full_observation);
+    double fitted_likelihood_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    double external_likelihood_noise_floor_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
+    double last_effective_training_sigma2_ =
+        std::numeric_limits<double>::quiet_NaN();
 };
 
 } /* namespace gpr */

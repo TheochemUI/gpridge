@@ -3710,6 +3710,131 @@ TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
     }
 }
 
+TEST(GPNEBTest,
+     SessionNoiseFloorIncreasesAndDecreasesOptimizeThetaAndFactors)
+{
+    constexpr double kFittedPhysicalSigma2 = 1.0e-4;
+    auto configure_params = [](gpr::InputParameters& params,
+                               gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.sigma2.value = kFittedPhysicalSigma2;
+        params.gp_sigma2.value = 0.0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = configure_params;
+    double noise_rms = 0.2;
+    session.setLikelihoodNoiseFloorRms(&noise_rms);
+    session.refreshLikelihoodNoiseFloor();
+    session.initialise();
+    session.gp.setHssvdBackend(false);
+    session.initializePerImage(3);
+
+    const Eigen::VectorXd base = makeTwoAtomGPConfig().positions.row(0);
+    for (int k = 0; k < 5; ++k) {
+        Eigen::VectorXd pos = base;
+        const double d = 0.12 * static_cast<double>(k + 1);
+        pos(2) += d;
+        pos(5) -= 0.07 * static_cast<double>(k + 1);
+        // Non-quadratic energy so optimal theta genuinely depends on noise.
+        const double energy =
+            0.5 * pos.squaredNorm() + 0.35 * std::sin(2.5 * d);
+        Eigen::VectorXd grad = pos;
+        grad(2) += 0.35 * 2.5 * std::cos(2.5 * d);
+        session.appendObservation(1, pos, energy, grad);
+    }
+
+    auto verify_stage = [&](double rms_value, bool reinit_seeds) {
+        noise_rms = rms_value;
+        session.refreshLikelihoodNoiseFloor();
+        const std::uint64_t epoch_before = session.gp.factorEpoch();
+        session.refitGP(reinit_seeds);
+        const Eigen::VectorXd actual_theta =
+            session.gp.packInlaHyperparameters();
+        const Eigen::Index training_rows =
+            session.training_obs.R.rows() * (session.training_obs.R.cols() + 1);
+        EXPECT_TRUE(session.gp.hasTrainingCholeskyFactor(training_rows));
+        const Eigen::VectorXd actual_alpha = session.gp.getAlpha();
+        EXPECT_EQ(actual_alpha.size(), training_rows);
+
+        const double expected_effective =
+            rms_value > 0.0
+                ? std::max(kFittedPhysicalSigma2, rms_value * rms_value)
+                : kFittedPhysicalSigma2;
+        const double y_scale_sq =
+            session.gp.outputScale() * session.gp.outputScale();
+
+        EXPECT_DOUBLE_EQ(session.gp.fittedLikelihoodNoiseVariance(),
+                         kFittedPhysicalSigma2);
+        EXPECT_DOUBLE_EQ(session.gp.effectiveLikelihoodNoiseVariance(),
+                         expected_effective);
+        EXPECT_DOUBLE_EQ(session.gp.getSigma2(), expected_effective);
+        EXPECT_NEAR(session.gp.getLikGaussian().getSigma2(),
+                    expected_effective / y_scale_sq, 1e-12);
+        EXPECT_GT(session.gp.factorEpoch(), epoch_before);
+
+        // Verify the materialized posterior matches an exact rebuild at the
+        // effective likelihood noise (not a stale factor from a prior RMS).
+        gpr::GaussianProcessRegression reference;
+        gpr::InputParameters ref_params;
+        gpr::AtomsConfiguration ref_config;
+        configure_params(ref_params, ref_config);
+        reference.initialize(ref_params, ref_config);
+        reference.setHssvdBackend(false);
+        reference.setHyperparameters(session.training_obs, ref_config, true,
+                                     true, true);
+        reference.setParameters(actual_theta);
+        EXPECT_NE(reference.setLikelihoodNoiseVariance(expected_effective,
+                                                       session.training_obs),
+                  gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                      Invalid);
+        EXPECT_TRUE(reference.hasTrainingCholeskyFactor(training_rows));
+        EXPECT_NEAR((actual_alpha - reference.getAlpha()).norm(), 0.0, 1e-10);
+
+        // Per-image model tracks both increases and decreases through the live
+        // floor without overwriting the inherited fitted likelihood.
+        session.refitImageGP(1);
+        auto local = session.acquireImageModel(1);
+        const double local_scale_sq =
+            local.gp().outputScale() * local.gp().outputScale();
+        EXPECT_DOUBLE_EQ(local.gp().fittedLikelihoodNoiseVariance(),
+                         kFittedPhysicalSigma2);
+        EXPECT_DOUBLE_EQ(local.gp().effectiveLikelihoodNoiseVariance(),
+                         expected_effective);
+        EXPECT_DOUBLE_EQ(local.gp().getSigma2(), expected_effective);
+        EXPECT_NEAR(local.gp().getLikGaussian().getSigma2(),
+                    expected_effective / local_scale_sq, 1e-12);
+        return std::pair<Eigen::VectorXd, Eigen::VectorXd>{actual_theta,
+                                                           actual_alpha};
+    };
+
+    // Initial fit at moderate floor (0.2 -> 0.04).
+    const auto [theta_02, alpha_02] =
+        verify_stage(0.2, /*reinit_seeds=*/true);
+
+    // Increase live floor (0.2 -> 0.8 -> 0.64): theta and posterior must update.
+    const auto [theta_08, alpha_08] =
+        verify_stage(0.8, /*reinit_seeds=*/false);
+    EXPECT_GT((theta_08 - theta_02).norm(), 1e-4);
+    EXPECT_GT((alpha_08 - alpha_02).norm(), 1e-3);
+
+    // Decrease live floor (0.8 -> 0.1 -> 0.01): effective noise drops below 0.64
+    // and theta/posterior re-optimize against the lower effective likelihood.
+    const auto [theta_01, alpha_01] =
+        verify_stage(0.1, /*reinit_seeds=*/false);
+    EXPECT_GT((theta_01 - theta_08).norm(), 1e-4);
+    EXPECT_GT((alpha_01 - alpha_08).norm(), 1e-3);
+
+    // Disable live floor (0.0): effective noise returns to fitted (1e-4).
+    const auto [theta_00, alpha_00] =
+        verify_stage(0.0, /*reinit_seeds=*/false);
+    EXPECT_TRUE(
+        std::isnan(session.gp.externalLikelihoodNoiseVarianceFloor()));
+    EXPECT_GT((alpha_00 - alpha_01).norm(), 1e-3);
+    (void)theta_00;
+}
+
 TEST(GPNEBTest, SessionCovarianceRefreshAppliesRefreshedNoiseFloor)
 {
     gpr::neb::ActiveLearningSession session;
