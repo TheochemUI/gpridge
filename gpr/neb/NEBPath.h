@@ -251,6 +251,12 @@ public:
         return periodic_;
     }
 
+    /// Minimum-image box of a periodic cell, or null when the path is open.
+    [[nodiscard]] const gpr::geometry::PairBox* minimumImageBox() const noexcept
+    {
+        return periodic_ ? &periodic_box_ : nullptr;
+    }
+
     /**
      * @brief Get the NEB force for image i.
      */

@@ -236,3 +236,27 @@ TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)
     const auto all = gpr::neb::detail::selectLocalPolishDofs(a, a, 0.1, 0.0);
     EXPECT_EQ(all.size(), 9u);
 }
+
+TEST(LocalPolishDofs, PeriodicCellUsesTheMinimumImage)
+{
+    // Cell of 10 A. Atom 0 is stored 9.5 A away and 0.5 A away on the
+    // minimum image. Atom 1 moves 0.4 A. Atom 2 sits 0.3 A from atom 0
+    // across the boundary. Fraction 0.1 is the gp_local default, and the
+    // 0.5 A radius is inside the default 3 A grow shell.
+    Eigen::VectorXd initial(9), final_state(9);
+    initial << 0.2, 0.0, 0.0, 5.0, 0.0, 0.0, 9.9, 0.0, 0.0;
+    final_state << 9.7, 0.0, 0.0, 5.4, 0.0, 0.0, 9.9, 0.0, 0.0;
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 10.0;
+    const gpr::geometry::PairBox box(cell);
+
+    const auto cartesian =
+        gpr::neb::detail::selectLocalPolishDofs(initial, final_state, 0.1, 0.5);
+    const std::vector<Eigen::Index> crossed_only = {0, 1, 2};
+    EXPECT_EQ(cartesian, crossed_only);
+
+    const auto mic = gpr::neb::detail::selectLocalPolishDofs(
+        initial, final_state, 0.1, 0.5, &box);
+    const std::vector<Eigen::Index> every = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    EXPECT_EQ(mic, every);
+}

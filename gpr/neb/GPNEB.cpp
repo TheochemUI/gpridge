@@ -119,20 +119,26 @@ std::ostream& bandLog()
 
 std::vector<Eigen::Index> selectLocalPolishDofs(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
-    double fraction, double radius)
+    double fraction, double radius, const gpr::geometry::PairBox* box)
 {
     std::vector<Eigen::Index> dofs;
     if (initial.size() != final_state.size() || initial.size() == 0)
         return dofs;
     const Eigen::Index per = (initial.size() % 3 == 0) ? 3 : 1;
     const Eigen::Index groups = initial.size() / per;
-    const Eigen::VectorXd delta = final_state - initial;
+    const bool mic = box != nullptr && box->periodic() && per == 3;
+    const Eigen::VectorXd delta =
+        mic ? Eigen::VectorXd() : (final_state - initial);
     std::vector<double> motion(static_cast<std::size_t>(groups), 0.0);
     double largest = 0.0;
     for (Eigen::Index g = 0; g < groups; ++g) {
-        motion[static_cast<std::size_t>(g)] =
-            delta.segment(g * per, per).norm();
-        largest = std::max(largest, motion[static_cast<std::size_t>(g)]);
+        const double moved =
+            mic ? box->displacement(initial.segment<3>(3 * g),
+                                    final_state.segment<3>(3 * g))
+                      .norm()
+                : delta.segment(g * per, per).norm();
+        motion[static_cast<std::size_t>(g)] = moved;
+        largest = std::max(largest, moved);
     }
     std::vector<char> picked(static_cast<std::size_t>(groups), 0);
     if (largest > 0.0 && std::isfinite(largest)) {
@@ -152,8 +158,12 @@ std::vector<Eigen::Index> selectLocalPolishDofs(
             for (Eigen::Index h = 0; h < groups; ++h) {
                 if (grown[static_cast<std::size_t>(h)]) continue;
                 const double distance =
-                    (initial.segment(g * 3, 3) - initial.segment(h * 3, 3))
-                        .norm();
+                    mic ? box->displacement(initial.segment<3>(3 * g),
+                                            initial.segment<3>(3 * h))
+                              .norm()
+                        : (initial.segment(g * 3, 3) -
+                           initial.segment(h * 3, 3))
+                              .norm();
                 if (distance <= radius) grown[static_cast<std::size_t>(h)] = 1;
             }
         }
@@ -18227,7 +18237,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         n_images > 0 ? path.image(0).positions.size() : Eigen::Index(0);
     std::vector<Eigen::Index> local_dofs = detail::selectLocalPolishDofs(
         path.image(0).positions, path.image(n_images - 1).positions,
-        config.gp_local_fraction, config.gp_local_radius);
+        config.gp_local_fraction, config.gp_local_radius,
+        path.minimumImageBox());
     std::vector<char> is_local(static_cast<std::size_t>(band_dof), 0);
     std::vector<Eigen::Index> far_dofs;
     Eigen::Index d = 0, df = 0;
@@ -18274,7 +18285,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             const auto grown = detail::selectLocalPolishDofs(
                 path.image(0).positions, path.image(n_images - 1).positions,
                 config.gp_local_fraction,
-                std::max(config.gp_local_radius, phase_radius));
+                std::max(config.gp_local_radius, phase_radius),
+                path.minimumImageBox());
             phase_dofs.insert(phase_dofs.end(), grown.begin(), grown.end());
             std::sort(phase_dofs.begin(), phase_dofs.end());
             phase_dofs.erase(std::unique(phase_dofs.begin(), phase_dofs.end()),
@@ -20315,7 +20327,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             local_dofs = detail::selectLocalPolishDofs(
                 path.image(0).positions,
                 path.image(path.numImages() - 1).positions,
-                config.gp_local_fraction, config.gp_local_radius);
+                config.gp_local_fraction, config.gp_local_radius,
+                path.minimumImageBox());
             if (!local_dofs.empty()) {
                 local_gp =
                     std::make_unique<LocalCartesianGP>(band_dof, local_dofs);

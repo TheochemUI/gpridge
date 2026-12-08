@@ -612,14 +612,40 @@ void NEBPath::interpolateFromEndpoints()
     const int total = numImages();
     if (total < 2) return;
     const Eigen::VectorXd initial = images_[0].positions;
-    const Eigen::VectorXd final_state = images_.back().positions;
-    const Eigen::VectorXd chord = segmentDisplacement(initial, final_state);
+    const Eigen::VectorXd stored_final = images_.back().positions;
+    // Interior images already follow this chord. A product atom stored on
+    // another lattice image is the same geometry with a long Cartesian
+    // jump, which the local residual then treats as a large displacement.
+    // Keep the stored coordinate when it already is the minimum image, so
+    // an endpoint that did not cross the cell stays bit for bit.
+    const Eigen::VectorXd chord = segmentDisplacement(initial, stored_final);
+    if (periodic_ && initial.size() == stored_final.size() &&
+        initial.size() % 3 == 0) {
+        const Eigen::VectorXd unwrapped = initial + chord;
+        Eigen::VectorXd final_state = stored_final;
+        bool reimaged = false;
+        for (Eigen::Index atom = 0; atom < initial.size() / 3; ++atom) {
+            if ((unwrapped.segment<3>(3 * atom) -
+                 stored_final.segment<3>(3 * atom))
+                    .norm() <= 1e-8)
+                continue;
+            final_state.segment<3>(3 * atom) = unwrapped.segment<3>(3 * atom);
+            reimaged = true;
+        }
+        if (reimaged) {
+            images_.back().positions = final_state;
+            images_.back().energy = 0.0;
+            images_.back().evaluated = false;
+            if (images_.back().gradient.size() == final_state.size())
+                images_.back().gradient.setZero();
+        }
+    }
     for (int i = 1; i < total - 1; ++i) {
         const double t = static_cast<double>(i) / (total - 1);
         if (periodic_)
             images_[i].positions = initial + t * chord;
         else
-            images_[i].positions = (1.0 - t) * initial + t * final_state;
+            images_[i].positions = (1.0 - t) * initial + t * stored_final;
         images_[i].gradient = Eigen::VectorXd::Zero(initial.size());
         images_[i].energy = 0.0;
         images_[i].evaluated = false;

@@ -150,14 +150,16 @@ TEST(SolidStateSearchTest, LinkedSidppSeedConvergesThePeriodicWire)
     EXPECT_NEAR(plain.barrier_energy, reference.barrier, 0.05);
     EXPECT_NEAR(accelerated.barrier_energy, reference.barrier, 0.05);
     // The linked quick-min S-IDPP seed is already a converged band, so
-    // plain NEB stops after the initial evaluation. The GP search spends
-    // its acquisitions and returns the same barrier.
+    // plain NEB stops after the initial evaluation. The product lies on
+    // the reactant minimum image, so that seed is the short periodic
+    // chord. The outer search then returns the same barrier in four
+    // acquisitions.
     EXPECT_EQ(plain.oracle_calls_endpoints, 2);
     EXPECT_EQ(plain.oracle_calls_initial, 5);
     EXPECT_EQ(plain.oracle_calls_outer, 0);
     EXPECT_EQ(accelerated.oracle_calls_endpoints, 2);
     EXPECT_EQ(accelerated.oracle_calls_initial, 0);
-    EXPECT_EQ(accelerated.oracle_calls_outer, 5);
+    EXPECT_EQ(accelerated.oracle_calls_outer, 4);
 }
 
 int plainDimerCalls(const ReferenceBarrier&)

@@ -1,0 +1,1 @@
+A periodic band stores the product on the reactant minimum image, and the local band chooses its atoms and their neighbour shell with that image. An atom that crosses the cell is no longer a long Cartesian jump, and a neighbour across the boundary stays inside the grow radius.

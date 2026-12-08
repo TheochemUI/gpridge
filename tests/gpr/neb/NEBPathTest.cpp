@@ -1271,6 +1271,31 @@ TEST(NEBPathTest, PeriodicChordTakesTheShortImageAndHoldsFixedAtoms)
     EXPECT_GT(std::abs(0.5 * (reactant(3) + product(3)) - 2.0), 1.0);
 }
 
+TEST(NEBPathTest, PeriodicProductSitsOnTheReactantMinimumImage)
+{
+    Eigen::VectorXd reactant(3), product(3);
+    reactant << 0.2, 1.0, 2.0;
+    product << 9.7, 1.0, 2.0;
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 10.0;
+    gpr::neb::NEBPath path(reactant, product, 3, 1.0);
+    path.setPeriodicCell(cell);
+    path.interpolateFromEndpoints();
+
+    // 9.7 - 0.2 = 9.5 A across the cell, 0.5 A the other way. The product
+    // stored for the Cartesian residual is the short image, 0.2 - 0.5.
+    EXPECT_NEAR(path.image(path.numImages() - 1).positions(0), -0.3, 1.0e-12);
+    EXPECT_NEAR(path.image(path.numImages() - 1).positions(1), 1.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 0.075, 1.0e-12);
+    // An endpoint that is already the minimum image is left unchanged.
+    Eigen::VectorXd near(3);
+    near << 0.7, 1.0, 2.0;
+    gpr::neb::NEBPath open(reactant, near, 1, 1.0);
+    open.setPeriodicCell(cell);
+    open.interpolateFromEndpoints();
+    EXPECT_NEAR(open.image(open.numImages() - 1).positions(0), 0.7, 0.0);
+}
+
 TEST(NEBPathTest, PeriodicTangentAndSpringUseTheMinimumImage)
 {
     gpr::EigenMatrix images(3, 6);

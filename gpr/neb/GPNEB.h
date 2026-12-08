@@ -1275,11 +1275,14 @@ namespace detail {
 
 /// Coordinates of the atoms whose endpoint displacement reaches `fraction`
 /// of the largest endpoint displacement, grown by every atom within
-/// `radius` of a selected one. Inputs of a length not divisible by three
-/// select single coordinates. No endpoint motion selects every coordinate.
+/// `radius` of a selected one. A periodic `box` measures the displacement
+/// and the neighbour distance on the minimum image. Inputs of a length not
+/// divisible by three select single coordinates and ignore `box`. No
+/// endpoint motion selects every coordinate.
 std::vector<Eigen::Index> selectLocalPolishDofs(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
-    double fraction, double radius);
+    double fraction, double radius,
+    const gpr::geometry::PairBox* box = nullptr);
 
 class BandRelaxationEngine;
 
