@@ -907,6 +907,15 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
         energy_variance_lower(i) = lo;
         energy_variance_upper(i) = hi;
     }
+    // The energy gate multiplies by this factor when it is finite and not 1.
+    // These endpoints are that operator after the output-scale and calibration
+    // enclosure, so they take the same factor. A unit factor, which is every
+    // Gaussian process, leaves the stored endpoints untouched.
+    const double predictive_scale = predictiveVarianceScale();
+    if (predictive_scale != 1.0 && std::isfinite(predictive_scale)) {
+        energy_variance_lower.array() *= predictive_scale;
+        energy_variance_upper.array() *= predictive_scale;
+    }
     return true;
 }
 

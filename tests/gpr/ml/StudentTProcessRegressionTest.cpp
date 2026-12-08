@@ -7,6 +7,7 @@
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -529,6 +530,38 @@ Observation headRows(const Observation& all, Eigen::Index rows)
     return out;
 }
 
+void expectHssvdEnergyIntervalEnclosesPoint(StudentTProcessRegression& model)
+{
+    const double prefactor = model.getTPPrefactor();
+    ASSERT_TRUE(std::isfinite(prefactor));
+    ASSERT_GT(std::abs(prefactor - 1.0), 0.05) << prefactor;
+
+    Observation point = makeLjQueryObservation();
+    model.calculateVarianceDispatched(point);
+    ASSERT_EQ(point.E.rows(), 1);
+    ASSERT_GT(point.E.cols(), 0);
+    ASSERT_TRUE(point.E.allFinite());
+
+    Eigen::RowVectorXd lower;
+    Eigen::RowVectorXd upper;
+    ASSERT_TRUE(model.tryGateEnergyVarianceInterval(makeLjQueryObservation(),
+                                                    lower, upper))
+        << "prefactor " << prefactor;
+    ASSERT_EQ(lower.size(), point.E.cols());
+    ASSERT_EQ(upper.size(), point.E.cols());
+    for (Eigen::Index col = 0; col < lower.size(); ++col) {
+        EXPECT_LE(lower(col), upper(col));
+        EXPECT_LE(lower(col), point.E(0, col))
+            << std::setprecision(17) << "lo " << lower(col) << " point "
+            << point.E(0, col) << " hi " << upper(col) << " prefactor "
+            << prefactor;
+        EXPECT_LE(point.E(0, col), upper(col))
+            << std::setprecision(17) << "lo " << lower(col) << " point "
+            << point.E(0, col) << " hi " << upper(col) << " prefactor "
+            << prefactor;
+    }
+}
+
 }  // namespace
 
 TEST_F(StudentTProcessRegressionTest,
@@ -1019,6 +1052,72 @@ TEST_F(StudentTProcessRegressionTest, AppendedRowsUpdateVariancePrefactor)
               1e-8);
     EXPECT_LT(maxRelativeDelta(tp_var.G, full_moments.prefactor * gp_var.G),
               1e-8);
+}
+
+// The HS-SVD energy-variance interval is the bordered enclosure of the energy
+// operator. Once a Student-t posterior is conditioned, the point variance
+// includes (2b+S)/(2a+n-2), and the interval has to contain that scaled
+// point. The first case never calls evaluateEnergy. The second is a
+// one-iteration fit, which does.
+TEST_F(StudentTProcessRegressionTest,
+       HssvdEnergyVarianceIntervalEnclosesScaledPoint)
+{
+    constexpr double shape = 2.0;
+    constexpr double scale = 0.5;
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    const InputParameters params = makeDefaultTpParams();
+
+    {
+        SCOPED_TRACE("without evaluateEnergy");
+        ExposedStudentT tp;
+        ExposedGaussianProcess gp;
+        tp.setHyperpriorParameters(shape, scale);
+        conditionFixed(tp, obs, cfg, params, true);
+        conditionFixed(gp, obs, cfg, params, true);
+        ASSERT_TRUE(tp.isDecomposedSuccessfully());
+        ASSERT_TRUE(gp.isDecomposedSuccessfully());
+        ASSERT_DOUBLE_EQ(tp.outputScale(), 1.0);
+        ASSERT_DOUBLE_EQ(gp.outputScale(), 1.0);
+
+        const double prefactor = tp.getTPPrefactor();
+        ASSERT_NO_FATAL_FAILURE(expectHssvdEnergyIntervalEnclosesPoint(tp));
+
+        Observation tp_point = makeLjQueryObservation();
+        Observation gp_point = makeLjQueryObservation();
+        tp.calculateVarianceDispatched(tp_point);
+        gp.calculateVarianceDispatched(gp_point);
+        EXPECT_LT(maxRelativeDelta(tp_point.E, prefactor * gp_point.E), 1e-8);
+        EXPECT_LT(maxRelativeDelta(tp_point.G, prefactor * gp_point.G), 1e-8);
+
+        Eigen::RowVectorXd tp_lo, tp_hi, gp_lo, gp_hi;
+        ASSERT_TRUE(tp.tryGateEnergyVarianceInterval(makeLjQueryObservation(),
+                                                     tp_lo, tp_hi));
+        ASSERT_TRUE(gp.tryGateEnergyVarianceInterval(makeLjQueryObservation(),
+                                                     gp_lo, gp_hi));
+        ASSERT_EQ(tp_lo.size(), gp_lo.size());
+        ASSERT_EQ(tp_hi.size(), gp_hi.size());
+        for (Eigen::Index col = 0; col < gp_lo.size(); ++col) {
+            EXPECT_LE(gp_lo(col), gp_point.E(0, col));
+            EXPECT_LE(gp_point.E(0, col), gp_hi(col));
+            EXPECT_DOUBLE_EQ(tp_lo(col), prefactor * gp_lo(col));
+            EXPECT_DOUBLE_EQ(tp_hi(col), prefactor * gp_hi(col));
+        }
+    }
+
+    {
+        SCOPED_TRACE("after a fit");
+        InputParameters fit_params = params;
+        fit_params.max_iter.value = 1;
+        ExposedStudentT tp;
+        tp.initialize(fit_params, cfg);
+        tp.setHyperpriorParameters(shape, scale);
+        tp.setHssvdBackend(true);
+        tp.setHyperparameters(obs, cfg);
+        tp.optimize(obs);
+        ASSERT_TRUE(tp.isDecomposedSuccessfully());
+        ASSERT_NO_FATAL_FAILURE(expectHssvdEnergyIntervalEnclosesPoint(tp));
+    }
 }
 
 }  // namespace tests
