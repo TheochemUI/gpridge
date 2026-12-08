@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <string>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -386,6 +387,80 @@ TEST(IncrementalAppendProbe, RowEnergyOnColumnPrefixMatchesFreshFactor)
         fresh.updateModelWithFullData(all);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
         EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0u);
+        const double tolerance =
+            toleranceFromCondition(fresh.trainingCovarianceForTesting());
+        SCOPED_TRACE(tolerance);
+        expectPredictions(grown, fresh, queryNear(cfg), tolerance);
+    }
+}
+
+TEST(IncrementalAppendProbe, ObservationAppendJoinsEitherEnergyShape)
+{
+    const auto cfg = pairConfiguration();
+    for (const bool stored_row: {true, false}) {
+        SCOPED_TRACE(stored_row);
+        const gpr::Observation all =
+            makeObservation(cfg, 5, 31, true, false, false);
+        gpr::Observation stored =
+            stored_row ? head(all, 3) : columnEnergyPrefix(all, 3);
+        gpr::Observation added;
+        added.R = all.R.bottomRows(2);
+        added.G = all.G.bottomRows(2);
+        if (stored_row) {
+            added.E.resize(2, 1);
+            added.E << all.E(0, 3), all.E(0, 4);
+        } else {
+            added.E = all.E.rightCols(2);
+        }
+        stored.append(added);
+        ASSERT_EQ(stored.R.rows(), 5);
+        ASSERT_EQ(stored.G.rows(), 5);
+        ASSERT_EQ(stored.E.size(), 5);
+        EXPECT_EQ(stored.E.rows() == 1, stored_row);
+        for (Eigen::Index i = 0; i < 5; ++i)
+            EXPECT_EQ(stored.E.data()[i], all.E(0, i)) << i;
+    }
+
+    gpr::Observation stored =
+        columnEnergyPrefix(makeObservation(cfg, 3, 31, true, false, false), 3);
+    gpr::Observation wide = stored;
+    wide.E.resize(3, 2);
+    wide.E.setZero();
+    EXPECT_THROW(stored.append(wide), std::invalid_argument);
+    EXPECT_EQ(stored.R.rows(), 3);
+    EXPECT_EQ(stored.E.size(), 3);
+}
+
+TEST(IncrementalAppendProbe, ColumnRowsOnStoredRowEnergyMatchFreshFactor)
+{
+    const auto cfg = pairConfiguration();
+    for (const Eigen::Index old_n: {2, 3, 5}) {
+        SCOPED_TRACE(old_n);
+        const gpr::Observation all =
+            makeObservation(cfg, old_n + 2, 37, true, false, false);
+        const gpr::Observation training = head(all, old_n);
+        ASSERT_EQ(training.E.rows(), 1);
+        gpr::Observation added;
+        added.R = all.R.bottomRows(2);
+        added.G = all.G.bottomRows(2);
+        added.E.resize(2, 1);
+        added.E << all.E(0, old_n), all.E(0, old_n + 1);
+
+        gpr::GaussianProcessRegression grown;
+        prepare(grown, cfg, false);
+        grown.updateModelWithFullData(training);
+        ASSERT_TRUE(grown.isDecomposedSuccessfully());
+        gpr::Observation combined = training;
+        combined.append(added);
+        ASSERT_EQ(combined.E.size(), old_n + 2);
+        const auto before = grown.incrementalCholeskyUpdatesForTesting();
+        ASSERT_TRUE(grown.appendFixedHyperparameters(combined));
+        EXPECT_EQ(grown.incrementalCholeskyUpdatesForTesting(), before + 1);
+
+        gpr::GaussianProcessRegression fresh;
+        prepare(fresh, cfg, false);
+        fresh.updateModelWithFullData(all);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
         const double tolerance =
             toleranceFromCondition(fresh.trainingCovarianceForTesting());
         SCOPED_TRACE(tolerance);

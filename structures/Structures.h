@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "../data_types/Coord.h"
@@ -1038,10 +1039,33 @@ struct Observation {
         G.resize(0, 0);
     }
 
+    /// Energies are one row or one column. When either side is a row, the
+    /// energies are joined in storage order and keep the orientation stored
+    /// here; stacking a row under a column would write past the block.
     void append(const Observation& other)
     {
+        const bool vectors = (E.rows() == 1 || E.cols() == 1) &&
+                             (other.E.rows() == 1 || other.E.cols() == 1);
+        const bool join_vector = E.size() > 0 && other.E.size() > 0 &&
+                                 vectors &&
+                                 (E.cols() > 1 || other.E.cols() > 1);
+        if (!join_vector && E.size() > 0 && other.E.rows() > 0 &&
+            E.cols() != other.E.cols()) {
+            throw std::invalid_argument(
+                "Observation::append requires energies of matching width");
+        }
         gpr::field::appendRows(R, other.R);
-        gpr::field::appendRows(E, other.E);
+        if (join_vector) {
+            const Eigen::Index n = E.size();
+            const Eigen::Index k = other.E.size();
+            FieldMatrixd joined =
+                E.cols() > 1 ? FieldMatrixd(1, n + k) : FieldMatrixd(n + k, 1);
+            std::copy_n(E.data(), n, joined.data());
+            std::copy_n(other.E.data(), k, joined.data() + n);
+            E = std::move(joined);
+        } else {
+            gpr::field::appendRows(E, other.E);
+        }
         gpr::field::appendRows(G, other.G);
     }
 

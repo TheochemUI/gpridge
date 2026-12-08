@@ -1,0 +1,1 @@
+`Observation::append` joins energies stored as one row or one column in storage order. Appending column energies to row-shaped training energies, as the fixed-hyperparameter append and `condition_fixed` callers do, no longer writes past the energy block, and energies of mismatched width raise `std::invalid_argument` before the observation is changed.
