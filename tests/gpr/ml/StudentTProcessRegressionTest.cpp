@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -438,6 +440,95 @@ Observation makeLjQueryObservation()
     return q;
 }
 
+class ExposedGaussianProcess final : public GaussianProcessRegression {
+public:
+    using GaussianProcessRegression::energy_and_gradient;
+};
+
+class ExposedStudentT final : public StudentTProcessRegression {
+public:
+    using GaussianProcessRegression::energy_and_gradient;
+    using StudentTProcessRegression::evaluateEnergy;
+};
+
+struct DocumentedMoments {
+    double rows = 0.0;
+    double quadratic = 0.0;
+    double half_logdet = 0.0;
+    double prefactor = 0.0;
+    bool factored = false;
+};
+
+// Independent dense factorization of K + (sigma2 + jitter) I. The documented
+// Student-t prefactor is (2b + S) / (2a + n - 2), S = y^T K^{-1} y, n = |y|.
+DocumentedMoments documentedMoments(ExposedStudentT& model, double shape,
+                                    double scale)
+{
+    DocumentedMoments moments;
+    const Eigen::VectorXd& targets = model.energy_and_gradient;
+    EigenMatrix cov;
+    model.evaluateTrainingCovarianceMatrix(
+        model.getRMatrix(), model.getRIndices(), cov,
+        /*serial_per_rank=*/true, /*include_constant=*/true,
+        /*include_noise=*/false);
+    if (cov.rows() != targets.size() || cov.cols() != targets.size() ||
+        !cov.allFinite() || !targets.allFinite())
+        return moments;
+    cov.diagonal().array() += model.totalPosteriorNoiseVarianceForTesting();
+    const Eigen::MatrixXd kernel = cov;
+    const Eigen::LLT<Eigen::MatrixXd> factor(kernel);
+    if (factor.info() != Eigen::Success) return moments;
+    const Eigen::VectorXd solved = factor.solve(targets);
+    if (!solved.allFinite()) return moments;
+    moments.rows = static_cast<double>(targets.size());
+    moments.quadratic = targets.dot(solved);
+    const Eigen::MatrixXd lower = factor.matrixL();
+    moments.half_logdet = lower.diagonal().array().log().sum();
+    const double adjusted = moments.rows > 2.0 ? moments.rows - 2.0 : 0.0;
+    moments.prefactor =
+        (2.0 * scale + moments.quadratic) / (2.0 * shape + adjusted);
+    moments.factored =
+        std::isfinite(moments.prefactor) && std::isfinite(moments.half_logdet);
+    return moments;
+}
+
+void conditionFixed(GaussianProcessRegression& model, const Observation& obs,
+                    const AtomsConfiguration& cfg,
+                    const InputParameters& params, bool hssvd)
+{
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(hssvd);
+    model.setHyperparameters(obs, cfg);
+    model.updateModelWithFullData(obs);
+}
+
+template <typename DerivedA, typename DerivedB>
+double maxRelativeDelta(const Eigen::MatrixBase<DerivedA>& actual,
+                        const Eigen::MatrixBase<DerivedB>& expected)
+{
+    if (actual.rows() != expected.rows() || actual.cols() != expected.cols())
+        return std::numeric_limits<double>::infinity();
+    double worst = 0.0;
+    for (Eigen::Index col = 0; col < actual.cols(); ++col) {
+        for (Eigen::Index row = 0; row < actual.rows(); ++row) {
+            const double denom = std::max(1.0, std::abs(expected(row, col)));
+            worst = std::max(
+                worst, std::abs(actual(row, col) - expected(row, col)) / denom);
+        }
+    }
+    return worst;
+}
+
+Observation headRows(const Observation& all, Eigen::Index rows)
+{
+    Observation out;
+    out.R = all.R.topRows(rows);
+    out.G = all.G.topRows(rows);
+    out.E = all.E.topRows(rows);
+    return out;
+}
+
 }  // namespace
 
 TEST_F(StudentTProcessRegressionTest,
@@ -738,6 +829,196 @@ TEST_F(StudentTProcessRegressionTest,
     EXPECT_EQ(rebuilt_var.E, fresh_var.E);
     EXPECT_EQ(rebuilt_var.G, fresh_var.G);
     EXPECT_NE(rebuilt_var.E(0, 0), flat_var.E(0, 0));
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       PosteriorPrefactorMatchesDocumentedKernelFormula)
+{
+    constexpr double shape = 2.0;
+    constexpr double scale = 0.5;
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    const InputParameters params = makeDefaultTpParams();
+    const double joint_rows =
+        static_cast<double>(obs.R.rows() * (obs.R.cols() + 1));
+
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd ? "hssvd" : "cholesky");
+        ExposedStudentT tp;
+        ExposedGaussianProcess gp;
+        tp.setHyperpriorParameters(shape, scale);
+        conditionFixed(tp, obs, cfg, params, hssvd);
+        conditionFixed(gp, obs, cfg, params, hssvd);
+        ASSERT_TRUE(tp.isDecomposedSuccessfully());
+        ASSERT_TRUE(gp.isDecomposedSuccessfully());
+        ASSERT_DOUBLE_EQ(tp.outputScale(), 1.0);
+        ASSERT_DOUBLE_EQ(gp.outputScale(), 1.0);
+        ASSERT_TRUE(
+            tp.energy_and_gradient.isApprox(gp.energy_and_gradient, 0.0));
+        const DocumentedMoments moments = documentedMoments(tp, shape, scale);
+        ASSERT_TRUE(moments.factored);
+        ASSERT_DOUBLE_EQ(moments.rows, joint_rows);
+        ASSERT_GT(std::abs(moments.prefactor - 1.0), 0.05)
+            << "oracle prefactor " << moments.prefactor << " quadratic "
+            << moments.quadratic;
+
+        EXPECT_NEAR(tp.getTPPrefactor(), moments.prefactor,
+                    1e-8 * std::max(1.0, std::abs(moments.prefactor)))
+            << "stored " << tp.getTPPrefactor() << " documented "
+            << moments.prefactor;
+
+        Observation tp_mean = makeLjQueryObservation();
+        Observation gp_mean = makeLjQueryObservation();
+        tp.calculatePotentialDispatched(tp_mean);
+        gp.calculatePotentialDispatched(gp_mean);
+        EXPECT_LT(maxRelativeDelta(tp_mean.E, gp_mean.E), 1e-8);
+        EXPECT_LT(maxRelativeDelta(tp_mean.G, gp_mean.G), 1e-8);
+
+        Observation tp_var = makeLjQueryObservation();
+        Observation gp_var = makeLjQueryObservation();
+        tp.calculateVarianceDispatched(tp_var);
+        gp.calculateVarianceDispatched(gp_var);
+        ASSERT_TRUE(gp_var.E.allFinite());
+        ASSERT_GT(std::abs(gp_var.E(0, 0)), 0.0);
+        const FieldMatrixd expected_E = moments.prefactor * gp_var.E;
+        const FieldMatrixd expected_G = moments.prefactor * gp_var.G;
+        EXPECT_LT(maxRelativeDelta(tp_var.E, expected_E), 1e-8)
+            << "tp\n"
+            << tp_var.E << "\nexpected\n"
+            << expected_E;
+        EXPECT_LT(maxRelativeDelta(tp_var.G, expected_G), 1e-8);
+
+        Observation tp_virtual = makeLjQueryObservation();
+        tp.calculateVariance(tp_virtual);
+        EXPECT_LT(maxRelativeDelta(tp_virtual.E, tp_var.E), 1e-12);
+        EXPECT_LT(maxRelativeDelta(tp_virtual.G, tp_var.G), 1e-12);
+
+        Eigen::RowVectorXd tp_gate;
+        Eigen::RowVectorXd gp_gate;
+        ASSERT_TRUE(
+            tp.tryGateEnergyVariance(makeLjQueryObservation(), tp_gate));
+        ASSERT_TRUE(
+            gp.tryGateEnergyVariance(makeLjQueryObservation(), gp_gate));
+        EXPECT_LT(maxRelativeDelta(tp_gate, moments.prefactor * gp_gate), 1e-8);
+
+        constexpr double edited_shape = 8.0;
+        constexpr double edited_scale = 3.0;
+        tp.setHyperpriorParameters(edited_shape, edited_scale);
+        const double edited_prefactor =
+            (2.0 * edited_scale + moments.quadratic) /
+            (2.0 * edited_shape + moments.rows - 2.0);
+        EXPECT_NEAR(tp.getTPPrefactor(), edited_prefactor,
+                    1e-8 * std::max(1.0, std::abs(edited_prefactor)));
+        Observation edited_var = makeLjQueryObservation();
+        tp.calculateVarianceDispatched(edited_var);
+        EXPECT_LT(maxRelativeDelta(edited_var.E, edited_prefactor * gp_var.E),
+                  1e-8);
+        EXPECT_LT(maxRelativeDelta(edited_var.G, edited_prefactor * gp_var.G),
+                  1e-8);
+        Eigen::RowVectorXd edited_gate;
+        ASSERT_TRUE(
+            tp.tryGateEnergyVariance(makeLjQueryObservation(), edited_gate));
+        EXPECT_LT(maxRelativeDelta(edited_gate, edited_prefactor * gp_gate),
+                  1e-8);
+
+        tp.setHyperpriorParameters(shape, scale);
+        EXPECT_NEAR(tp.getTPPrefactor(), moments.prefactor,
+                    1e-8 * std::max(1.0, std::abs(moments.prefactor)));
+
+        const auto rebuilt = tp.setLikelihoodNoiseVariance(1e-2, obs);
+        EXPECT_EQ(
+            rebuilt,
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        const DocumentedMoments noisy = documentedMoments(tp, shape, scale);
+        ASSERT_TRUE(noisy.factored);
+        EXPECT_GT(std::abs(noisy.quadratic - moments.quadratic), 1e-6);
+        EXPECT_NEAR(tp.getTPPrefactor(), noisy.prefactor,
+                    1e-8 * std::max(1.0, std::abs(noisy.prefactor)));
+        ExposedGaussianProcess noisy_gp;
+        conditionFixed(noisy_gp, obs, cfg, params, hssvd);
+        ASSERT_EQ(
+            noisy_gp.setLikelihoodNoiseVariance(1e-2, obs),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        Observation noisy_tp_var = makeLjQueryObservation();
+        Observation noisy_gp_var = makeLjQueryObservation();
+        tp.calculateVarianceDispatched(noisy_tp_var);
+        noisy_gp.calculateVarianceDispatched(noisy_gp_var);
+        EXPECT_LT(
+            maxRelativeDelta(noisy_tp_var.E, noisy.prefactor * noisy_gp_var.E),
+            1e-8);
+        EXPECT_LT(
+            maxRelativeDelta(noisy_tp_var.G, noisy.prefactor * noisy_gp_var.G),
+            1e-8);
+    }
+
+    ExposedStudentT nlml_model;
+    nlml_model.setHyperpriorParameters(shape, scale);
+    conditionFixed(nlml_model, obs, cfg, params, true);
+    const DocumentedMoments nlml_moments =
+        documentedMoments(nlml_model, shape, scale);
+    ASSERT_TRUE(nlml_moments.factored);
+    const double prior =
+        nlml_model.getSexpAtCovarianceFunction().calculateLogPrior();
+    const double documented_nlml =
+        nlml_moments.half_logdet +
+        0.5 * (2.0 * shape + nlml_moments.rows) *
+            std::log(1.0 + nlml_moments.quadratic / (2.0 * scale)) -
+        prior;
+    const double energy = nlml_model.evaluateEnergy(
+        nlml_model.getRMatrix(), nlml_model.getRIndices(),
+        nlml_model.energy_and_gradient);
+    EXPECT_NEAR(energy, documented_nlml,
+                1e-8 * std::max(1.0, std::abs(documented_nlml)))
+        << "energy " << energy << " documented " << documented_nlml;
+}
+
+TEST_F(StudentTProcessRegressionTest, AppendedRowsUpdateVariancePrefactor)
+{
+    constexpr double shape = 2.0;
+    constexpr double scale = 0.5;
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation full = makeLjDimersObservation();
+    const Observation prefix = headRows(full, 3);
+    const InputParameters params = makeDefaultTpParams();
+
+    ExposedStudentT tp;
+    tp.setHyperpriorParameters(shape, scale);
+    conditionFixed(tp, prefix, cfg, params, false);
+    tp.markHyperparametersFitted();
+    ASSERT_TRUE(tp.isDecomposedSuccessfully());
+    const DocumentedMoments prefix_moments =
+        documentedMoments(tp, shape, scale);
+    ASSERT_TRUE(prefix_moments.factored);
+    ASSERT_DOUBLE_EQ(
+        prefix_moments.rows,
+        static_cast<double>(prefix.R.rows() * (prefix.R.cols() + 1)));
+    EXPECT_NEAR(tp.getTPPrefactor(), prefix_moments.prefactor,
+                1e-8 * std::max(1.0, std::abs(prefix_moments.prefactor)));
+
+    ASSERT_TRUE(tp.trainingFactorAppendable(full.R.rows()));
+    ASSERT_TRUE(tp.appendFixedHyperparameters(full));
+    const DocumentedMoments full_moments = documentedMoments(tp, shape, scale);
+    ASSERT_TRUE(full_moments.factored);
+    ASSERT_GT(full_moments.rows, prefix_moments.rows);
+    EXPECT_GT(std::abs(full_moments.prefactor - prefix_moments.prefactor),
+              1e-4);
+    EXPECT_NEAR(tp.getTPPrefactor(), full_moments.prefactor,
+                1e-8 * std::max(1.0, std::abs(full_moments.prefactor)))
+        << "stored " << tp.getTPPrefactor() << " documented "
+        << full_moments.prefactor;
+
+    ExposedGaussianProcess gp;
+    conditionFixed(gp, prefix, cfg, params, false);
+    gp.markHyperparametersFitted();
+    ASSERT_TRUE(gp.appendFixedHyperparameters(full));
+    Observation tp_var = makeLjQueryObservation();
+    Observation gp_var = makeLjQueryObservation();
+    tp.calculateVarianceDispatched(tp_var);
+    gp.calculateVarianceDispatched(gp_var);
+    EXPECT_LT(maxRelativeDelta(tp_var.E, full_moments.prefactor * gp_var.E),
+              1e-8);
+    EXPECT_LT(maxRelativeDelta(tp_var.G, full_moments.prefactor * gp_var.G),
+              1e-8);
 }
 
 }  // namespace tests

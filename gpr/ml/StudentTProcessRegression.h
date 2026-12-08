@@ -49,7 +49,8 @@ public:
      * @brief Set the inverse-gamma hyperprior parameters.
      *
      * Small values (1e-20) approximate a non-informative (flat) prior,
-     * reducing the TP to GP behavior.
+     * reducing the TP to GP behavior. After a posterior is on record, the
+     * variance prefactor is refreshed from the stored quadratic form.
      *
      * @param a Shape parameter (alpha)
      * @param b Scale parameter (beta)
@@ -71,6 +72,12 @@ public:
      * Valid after training. Used to scale prediction variance.
      */
     double getTPPrefactor() const
+    {
+        return tp_prefactor_;
+    }
+
+    /// @brief Student-t variance prefactor of the conditioned posterior.
+    [[nodiscard]] double predictiveVarianceScale() const noexcept override
     {
         return tp_prefactor_;
     }
@@ -97,6 +104,10 @@ protected:
      */
     double hyperparameterDataTermScale() const override;
     void recordHyperparameterDataTerm(double rows, double quadratic) override;
+    [[nodiscard]] bool recordsDensePosteriorQuadratic() const noexcept override
+    {
+        return true;
+    }
 
     bool hyperparameterEnergyIsGaussian() const override
     {

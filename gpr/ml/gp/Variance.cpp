@@ -606,6 +606,11 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
 {
     ScopedVarianceTimer variance_timer;
     energy_variance.resize(0);
+    const auto apply_predictive_scale = [&]() {
+        const double scale = predictiveVarianceScale();
+        if (scale != 1.0 && std::isfinite(scale) && energy_variance.size() > 0)
+            energy_variance.array() *= scale;
+    };
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
     if (n <= 0 || D <= 0) return false;
@@ -710,6 +715,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
         energy_variance = var_e.transpose();
+        apply_predictive_scale();
         return energy_variance.size() == n;
     }
 
@@ -768,6 +774,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         energy_variance =
             (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
             var_e.transpose();
+        apply_predictive_scale();
         return true;
     }
 #endif
@@ -793,6 +800,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
         var_e.transpose();
+    apply_predictive_scale();
     return true;
 }
 

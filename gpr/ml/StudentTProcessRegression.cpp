@@ -24,6 +24,10 @@ void StudentTProcessRegression::setHyperpriorParameters(double a, double b)
 {
     hp_a_ = a;
     hp_b_ = b;
+    // S does not depend on a or b. A posterior already on record keeps its
+    // quadratic form and refreshes (2b + S) / (2a + n - 2).
+    if (data_rows_ > 0.0 && std::isfinite(data_quadratic_))
+        recordHyperparameterDataTerm(data_rows_, data_quadratic_);
 }
 
 double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
@@ -90,6 +94,13 @@ void StudentTProcessRegression::recordHyperparameterDataTerm(double rows,
 {
     data_rows_ = rows;
     data_quadratic_ = quadratic;
+    if (!std::isfinite(rows) || !std::isfinite(quadratic) || !(rows > 0.0))
+        return;
+    const double n_adj = (rows > 2.0) ? (rows - 2.0) : 0.0;
+    const double denom = 2.0 * hp_a_ + n_adj;
+    if (!(denom > 0.0) || !std::isfinite(denom)) return;
+    const double prefactor = (2.0 * hp_b_ + quadratic) / denom;
+    if (std::isfinite(prefactor)) tp_prefactor_ = prefactor;
 }
 
 void StudentTProcessRegression::calculateVariance(Observation& image1)

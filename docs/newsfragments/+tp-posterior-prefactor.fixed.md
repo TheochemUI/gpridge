@@ -1,0 +1,1 @@
+Student-t predictive variances use the prefactor (2b+S)/(2a+n-2) of the posterior the model conditions on, including the HS-SVD variance path and after an append, a noise rebuild, or a hyperprior edit.

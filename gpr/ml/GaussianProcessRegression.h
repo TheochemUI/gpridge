@@ -3586,11 +3586,21 @@ protected:
     }
 
     /// Rows and y^T C^{-1} y of the posterior weights just written. The
-    /// Student-t gradient scale reads them, so a later update, append,
-    /// retain or refit cannot keep an earlier training vector's weight.
+    /// Student-t gradient scale and variance prefactor read them, so a later
+    /// update, append, retain or refit cannot keep an earlier training
+    /// vector's weight.
     virtual void recordHyperparameterDataTerm(double /*rows*/,
                                               double /*quadratic*/)
     {
+    }
+
+    /// @brief Whether that quadratic form is the dense training-kernel solve.
+    ///
+    /// A truncated eigen-expansion is not y^T K^{-1} y. The Gaussian process
+    /// ignores the recorded value. The Student-t prefactor does not.
+    [[nodiscard]] virtual bool recordsDensePosteriorQuadratic() const noexcept
+    {
+        return false;
     }
 
     /// False when `evaluateEnergy(x, x_ind, y)` is not the Gaussian marginal
@@ -3947,6 +3957,16 @@ public:
      * Corresponds to MATLAB get_variance.m
      */
     virtual void calculateVariance(Observation& image1);
+
+    /// @brief Dimensionless factor on every predictive variance.
+    ///
+    /// The Gaussian process is 1, and callers skip the multiply so that
+    /// posterior is unchanged. The Student-t process returns
+    /// (2b + S) / (2a + n - 2) for the posterior it conditions on.
+    [[nodiscard]] virtual double predictiveVarianceScale() const noexcept
+    {
+        return 1.0;
+    }
 
     /// Energy-channel posterior variance from a cached factorization.
     ///
@@ -4671,6 +4691,7 @@ private:
         bool subset_footprint = false;
         int subset_configurations = 0;
         double sigma2 = 0.0;
+        double predictive_scale = 1.0;
         std::uint64_t geometry_noise_revision = 0;
         std::vector<int> subset_ids;
         Eigen::MatrixXd positions;

@@ -1964,6 +1964,7 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
             cached.subset_configurations != variance_subset_configurations_ ||
             cached.subset_ids != variance_subset_forced_ids_ ||
             cached.sigma2 != sigma2 ||
+            cached.predictive_scale != predictiveVarianceScale() ||
             cached.geometry_noise_revision != noise_revision ||
             cached.output_scale != y_scale_ ||
             cached.calibration != calibration ||
@@ -2000,6 +2001,7 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
     cached.subset_configurations = variance_subset_configurations_;
     cached.subset_ids = variance_subset_forced_ids_;
     cached.sigma2 = lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+    cached.predictive_scale = predictiveVarianceScale();
     cached.geometry_noise_revision =
         lik_gaussian != nullptr ? lik_gaussian->geometryNoiseRevision() : 0;
     cached.positions = query.R;
@@ -2037,6 +2039,11 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     // their own posterior operators.
     if (uncertainty_mode_ == UncertaintyMode::MAP && canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
+        const double scale = predictiveVarianceScale();
+        if (scale != 1.0 && std::isfinite(scale)) {
+            if (image1.E.size() > 0) image1.E.array() *= scale;
+            if (image1.G.size() > 0) image1.G.array() *= scale;
+        }
         return;
     }
     switch (uncertainty_mode_) {

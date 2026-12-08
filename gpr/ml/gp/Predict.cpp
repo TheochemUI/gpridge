@@ -280,6 +280,36 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
     // through to the non-HS-SVD path below on this call must not keep a
     // calibration factor fit to a previous, now-stale basis.
     hssvd_variance_calibration_factor_ = 1.0;
+    // The Gaussian override records nothing. The Student-t prefactor is the
+    // dense quadratic form, which a truncated eigen-expansion does not
+    // reproduce, so that model solves K y = targets and restores the flag
+    // this assembly would otherwise leave set while the Cholesky is empty.
+    const auto record_posterior_quadratic = [&](double approximate) {
+        double quadratic = approximate;
+        if (recordsDensePosteriorQuadratic() && y.size() == R_matrix.rows() &&
+            y.allFinite()) {
+            const bool training_cov_was_evaluated =
+                is_training_cov_matrix_evaluated;
+            EigenMatrix cov;
+            evaluateTrainingCovarianceMatrix(
+                R_matrix, R_indices, cov, /*serial_per_rank=*/true,
+                /*include_constant=*/true, /*include_noise=*/false);
+            is_training_cov_matrix_evaluated = training_cov_was_evaluated;
+            if (cov.rows() == y.size() && cov.cols() == y.size() &&
+                cov.allFinite()) {
+                cov.diagonal().array() += totalPosteriorNoiseVariance();
+                const Eigen::MatrixXd kernel = cov;
+                const Eigen::LLT<Eigen::MatrixXd> factor(kernel);
+                if (factor.info() == Eigen::Success) {
+                    const Eigen::VectorXd solved = factor.solve(y);
+                    if (solved.allFinite()) quadratic = y.dot(solved);
+                }
+            }
+        }
+        if (std::isfinite(quadratic))
+            recordHyperparameterDataTerm(static_cast<double>(y.size()),
+                                         quadratic);
+    };
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
         const double total_sigma2 = totalPosteriorNoiseVariance();
@@ -339,6 +369,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
             hssvd_dual_predict_weights_.resize(0);
             hssvd_dual_force_jacobian_weights_.resize(0, 0);
         }
+        if (weights.alpha.size() == y.size() && weights.alpha.allFinite())
+            record_posterior_quadratic(y.dot(weights.alpha));
         b.resize(0);
         return;
     }
@@ -411,6 +443,8 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         return;
     }
     a = permuteTrainingVector(pcg_result.x);
+    if (pcg_result.x.size() == y.size() && pcg_result.x.allFinite())
+        record_posterior_quadratic(y.dot(pcg_result.x));
     b.resize(0);
     // LOO calibration from the same factor the mean used: q = diag(K^-1)
     // as the column norms of L^-1, alpha = the natural-order PCG solution
