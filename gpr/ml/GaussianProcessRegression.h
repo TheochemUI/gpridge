@@ -5567,10 +5567,12 @@ protected:
         double saved_jitter_sigma2 = 0.0;
         double saved_const_sigma2 = 0.0;
         bool has_const_covariance = false;
-        // Sexpat signal variance and length scales at entry. leave() puts
-        // them back when the frame scaled the targets, so a throw after
-        // setParameters cannot leave those getters in frame units. A normal
-        // exit still installs the caller's unscaled theta afterwards.
+        // Output-noise variance, and the Sexpat signal variance and length
+        // scales, at entry. leave() writes them back when the frame scaled
+        // the targets. The output-noise member is this saved value, not the
+        // likelihood. A normal exit still installs the caller's unscaled
+        // theta afterwards.
+        double saved_sigma2 = 0.0;
         bool saved_kernel = false;
         double saved_magn_sigma2 = 0.0;
         FieldMatrixd saved_length_scales;
@@ -5585,8 +5587,8 @@ protected:
     /// Restores the frame on every exit, including an exception from the
     /// objective. Explicit leave() disarms it so the saved state is restored
     /// once, with the theta pointer the caller passes. When the frame scaled
-    /// the targets, that restore includes the physical output-noise variance
-    /// and the Sexpat signal variance and length scales saved at entry.
+    /// the targets, that restore includes the output-noise variance saved at
+    /// entry and the Sexpat signal variance and length scales saved at entry.
     class OptimizationObjectiveFrameGuard {
     public:
         explicit OptimizationObjectiveFrameGuard(

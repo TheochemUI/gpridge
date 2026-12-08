@@ -1599,6 +1599,7 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
     frame.has_const_covariance = static_cast<bool>(const_cov_fun);
     frame.saved_const_sigma2 =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    frame.saved_sigma2 = sigma2;
     if (sexpat_cov_func) {
         frame.saved_kernel = true;
         frame.saved_magn_sigma2 = sexpat_cov_func->getMagnSigma2();
@@ -1678,11 +1679,13 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
     if (frame.saved_magnitude_prior && sexpat_cov_func) {
         sexpat_cov_func->setPriorParametersSqrtt(*frame.saved_magnitude_prior);
     }
-    // The likelihood object is back in physical units. The sigma2 member
-    // is the getter for that same variance; the objective's setParameters
-    // wrote the frame-scaled value and a fallback vector has no trailing
-    // noise entry with which to rewrite it.
-    restorePhysicalLikelihoodNoise();
+    // The sigma2 member is the caller's output-noise variance. The
+    // objective's setParameters writes the frame-scaled likelihood when
+    // that variance is in the theta, and a later setParameters rewrites
+    // the member only when the returned vector still carries that entry.
+    // Put back the value saved at entry. The likelihood seed is a
+    // different number when noise is not being learned.
+    sigma2 = frame.saved_sigma2;
     if (frame.saved_kernel && sexpat_cov_func) {
         sexpat_cov_func->setMagnSigma2(frame.saved_magn_sigma2);
         auto& lengths = sexpat_cov_func->getLengthScaleRef();

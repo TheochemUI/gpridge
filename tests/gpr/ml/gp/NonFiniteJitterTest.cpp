@@ -10,11 +10,13 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -350,4 +352,109 @@ TEST(NonFiniteJitter, OptimizationFrameRestoresPhysicalNoiseAndKernel)
         expectSameBits(kernel_after(i), kernel_before(i),
                        "kernel parameter after an objective exception");
     }
+}
+
+gpr::Observation scaledHarmonic()
+{
+    gpr::Observation obs = harmonic();
+    obs.E *= 80.0;
+    obs.G *= 80.0;
+    return obs;
+}
+
+void prepareSplit(Probe& model, double gp_sigma2, double likelihood)
+{
+    gpr::InputParameters params = finiteParameters();
+    params.gp_sigma2.value = gp_sigma2;
+    params.sigma2.value = likelihood;
+    params.report_level.value = 0;
+    model.initialize(params, h2Config());
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    model.setUseZBLPriorMean(false);
+    model.setJitterSigma2(0.0);
+    model.updateModelWithFullData(scaledHarmonic());
+}
+
+// Noise optimization is off, so the fit never writes getSigma2(). A budget
+// stop must leave the gp_sigma2 seed. The likelihood seed is a different
+// number.
+TEST(NonFiniteJitter, BudgetStopKeepsSeededOutputNoise)
+{
+    const gpr::Observation obs = scaledHarmonic();
+    Probe model;
+    prepareSplit(model, 1.0e-4, 1.0e-2);
+    model.setScgMaxIterationsForTesting(1);
+    model.setHyperparameters(obs, h2Config());
+    model.getLikGaussian().setOptimizeSigma2(false);
+    expectSameBits(model.getSigma2(), 1.0e-4, "seeded physical noise");
+    expectSameBits(model.getLikGaussian().getSigma2(), 1.0e-2,
+                   "seeded likelihood");
+
+    model.optimize(obs);
+    EXPECT_TRUE(model.lastScgHitIterationBudgetForTesting());
+    EXPECT_STREQ(model.lastFitStopReason(), "budget");
+    expectSameBits(model.getSigma2(), 1.0e-4,
+                   "physical noise after a budget stop");
+    expectSameBits(model.getLikGaussian().getSigma2(), 1.0e-2,
+                   "likelihood after a budget stop");
+}
+
+// A finished fit with noise learning off keeps gp_sigma2. Copying the
+// likelihood into the member would replace 0.25 (0x3fd0000000000000)
+// with 0.01.
+TEST(NonFiniteJitter, FinishedFitKeepsSeededOutputNoise)
+{
+    const gpr::Observation obs = scaledHarmonic();
+    Probe model;
+    prepareSplit(model, 0.25, 0.01);
+    model.setScgMaxIterationsForTesting(40);
+    model.setHyperparameters(obs, h2Config());
+    model.getLikGaussian().setOptimizeSigma2(false);
+    expectSameBits(model.getSigma2(), 0.25, "seeded physical noise");
+    expectSameBits(model.getLikGaussian().getSigma2(), 0.01,
+                   "seeded likelihood");
+
+    model.optimize(obs);
+    EXPECT_FALSE(model.failedOptim());
+    EXPECT_STREQ(model.lastFitStopReason(), "library");
+    expectSameBits(model.getSigma2(), 0.25,
+                   "physical noise after a finished fit");
+    expectSameBits(model.getLikGaussian().getSigma2(), 0.01,
+                   "likelihood after a finished fit");
+}
+
+// Equal seeds, noise learning on, normalization off. The wall clock expires
+// after the objective has installed the scaled theta, and the fallback
+// vector has no trailing noise entry. getSigma2() must return to the seeded
+// 0.01 rather than 0.01/rms^2.
+TEST(NonFiniteJitter, WallClockFallbackKeepsEqualSeedNoise)
+{
+    const gpr::Observation obs = scaledHarmonic();
+    Probe model;
+    prepare(model, 1.0e-2);
+    model.setHyperparameters(obs, h2Config());
+    model.getLikGaussian().setOptimizeSigma2(true);
+    expectSameBits(model.getSigma2(), 1.0e-2, "seeded physical noise");
+    expectSameBits(model.getLikGaussian().getSigma2(), 1.0e-2,
+                   "seeded likelihood");
+
+    auto reads = std::make_shared<int>(0);
+    const auto start = gpr::WallClockLimit::Clock::now();
+    model.setWallClockLimit(
+        std::make_shared<const gpr::WallClockLimit>(1.0, [reads, start] {
+            const int n = (*reads)++;
+            return n < 11 ? start : start + std::chrono::hours(1);
+        }));
+    try {
+        model.optimize(obs);
+    } catch (const gpr::WallClockLimitReached& error) {
+        ADD_FAILURE() << "wall clock escaped optimize: " << error.what();
+    }
+    EXPECT_STREQ(model.lastFitStopReason(), "wall-clock limit");
+    EXPECT_GT(*reads, 11);
+    expectSameBits(model.getSigma2(), 1.0e-2,
+                   "physical noise after a wall-clock fallback");
+    expectSameBits(model.getLikGaussian().getSigma2(), 1.0e-2,
+                   "likelihood after a wall-clock fallback");
 }
