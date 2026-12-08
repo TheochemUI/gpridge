@@ -1,0 +1,1 @@
+A gp_local history geometry the squared-exponential kernel cannot separate from a new measurement is stored once. A repeat in a full window still drops the oldest other row, and a resolved new geometry drops one oldest row.

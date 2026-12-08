@@ -1261,4 +1261,100 @@ TEST(GPNEBTest, UnseededLocalRebuildRefitsFromDataOnTheSecondSchedule)
         << " fixed " << result.fixed_theta_refreshes;
 }
 
+// Muller-Brown, minima 0 to 1, seven images, window 4, trust 1e-8.
+// The clock stops the local band after 28 oracle calls. A geometry the
+// squared-exponential kernel cannot separate from a history row replaces
+// that row, and the rebuild every outer iteration trains on one identity.
+// Image 3 comes back where the analytic surface is 6.18174. The path
+// stores the surrogate (the image is no longer within 1e-12 of its
+// measurement), and that surrogate stays on the surface. The run that
+// never rebuilds is left as it was. The base library keeps the
+// near-duplicate rows, so this scheduled run refits 13 times and stops
+// at a different image-3 position.
+TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
+{
+    using namespace gpr::neb;
+    struct Stopped {
+        GPNEBResult result;
+        int calls = 0;
+    };
+    const auto run = [](int refit_every) {
+        Eigen::VectorXd min1(2), min2(2);
+        min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+        min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+        int calls = 0;
+        const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+        auto limit = std::make_shared<gpr::WallClockLimit>(
+            27.5, [&] { return epoch + std::chrono::seconds(calls); });
+        const auto oracle = [&](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            ++calls;
+            std::vector<double> xy = {x(0), x(1)};
+            auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
+            return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
+        };
+        GPNEBConfig config;
+        config.mode = NEBMode::GP_LOCAL;
+        config.max_outer_iter = 400;
+        config.conv_tol = 0.5;
+        config.spring_constant = 1.0;
+        config.lbfgs_max_move = 0.1;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = false;
+        config.gp_local_window = 4;
+        config.gp_local_trust = 1e-8;
+        config.gp_local_refit_every = refit_every;
+        config.gp_local_refit_iters = 0;
+        config.gp_local_pair_cutoff = 0.0;
+        config.gp_local_carry_springs = true;
+        config.verbose = false;
+        config.force_stop_certificate = false;
+        config.wall_clock_limit = limit;
+        Stopped stopped;
+        stopped.result = gpNEB(oracle, min1, min2, 7, config);
+        stopped.calls = calls;
+        return stopped;
+    };
+    const Stopped held = run(0);
+    const Stopped rebuilt = run(1);
+    ASSERT_NE(held.result.path, nullptr);
+    ASSERT_NE(rebuilt.result.path, nullptr);
+    ASSERT_GE(rebuilt.result.path->numImages(), 4);
+    const auto& quiet = held.result.path->image(3);
+    EXPECT_NEAR(quiet.positions(0), -0.11507788310574263, 1e-12);
+    EXPECT_NEAR(quiet.positions(1), 0.91159299414364137, 1e-12);
+    EXPECT_NEAR(quiet.energy, -2.4945292071134162, 1e-8);
+    EXPECT_EQ(rebuilt.result.stop_reason, GPNEBStopReason::WallClockLimit)
+        << "calls " << rebuilt.calls << " oracle "
+        << rebuilt.result.oracle_calls << " refits "
+        << rebuilt.result.hyperparameter_refits;
+    EXPECT_EQ(rebuilt.calls, 28);
+    EXPECT_EQ(rebuilt.result.hyperparameter_refits, 14);
+    EXPECT_EQ(rebuilt.result.max_energy_image, 2);
+    const auto& scheduled = rebuilt.result.path->image(3);
+    EXPECT_FALSE(scheduled.evaluated);
+    EXPECT_NEAR(scheduled.positions(0), -0.11507789598813171, 1e-12);
+    EXPECT_NEAR(scheduled.positions(1), 0.91159298719533499, 1e-12);
+    std::vector<double> xy = {scheduled.positions(0), scheduled.positions(1)};
+    const auto true_surface = gpr::potentials::muller_brown_energy_gradient(xy);
+    EXPECT_NEAR(scheduled.energy, true_surface.first, 1e-5)
+        << "stored " << scheduled.energy << " true " << true_surface.first
+        << " at " << scheduled.positions.transpose() << " refits "
+        << rebuilt.result.hyperparameter_refits << " saddle "
+        << rebuilt.result.max_energy_image;
+    // Base stores 6.1817376056256927 at its own image-3 geometry.
+    EXPECT_NEAR(scheduled.energy, 6.1817376056256927, 1e-5);
+}
+
+TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
+{
+    const auto local = mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false);
+    EXPECT_TRUE(local.converged);
+    EXPECT_EQ(local.oracle_calls, 61);
+    EXPECT_NEAR(local.returned_true_force, 0.127771, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
+}
+
 }  // namespace

@@ -73,6 +73,15 @@ public:
              const Eigen::VectorXd& local_gradient,
              double duplicate_distance = 1e-7);
 
+    /**
+     * @brief Separation at which two inputs are one observation.
+     *
+     * At least `duplicate_distance`. Wider when the squared-exponential
+     * energy kernel at the length-scale floor cannot rise above the
+     * diagonal noise at the current signal variance.
+     */
+    double sameInputDistance(double duplicate_distance = 1e-7) const;
+
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
     /// condition. Returns the negative log marginal likelihood.

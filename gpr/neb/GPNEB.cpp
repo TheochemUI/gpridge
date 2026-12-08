@@ -18633,11 +18633,39 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // pair function is pinned down, new points only feed the residual.
     bool pair_dirty = true;
     int pair_skipped = 0;
+    // sameInputDistance is LocalCartesianGP::add's 1e-7, widened when the
+    // energy kernel at the length-scale floor is within the diagonal noise.
+    // That row is removed and the measurement is appended, so the rebuild
+    // trains on one identity. A repeat in a full window still drops the
+    // oldest other row, which is the slot an appended copy would have
+    // taken. A resolved new geometry drops one oldest row.
     auto record = [&](const Eigen::VectorXd& x, double energy,
                       const Eigen::VectorXd& gradient, int slot) {
-        raw.push_back({x, energy, gradient, slot});
-        while (static_cast<int>(raw.size()) > config.gp_local_window)
-            raw.pop_front();
+        const double reach = gp.sameInputDistance(1e-7);
+        std::size_t matched = raw.size();
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            if (raw[i].x.size() == x.size() && (raw[i].x - x).norm() <= reach) {
+                matched = i;
+                break;
+            }
+        }
+        if (matched < raw.size()) {
+            const bool exact =
+                static_cast<int>(raw.size()) == config.gp_local_window;
+            const bool front = matched == 0;
+            raw.erase(raw.begin() + static_cast<std::ptrdiff_t>(matched));
+            raw.push_back({x, energy, gradient, slot});
+            while (static_cast<int>(raw.size()) > config.gp_local_window &&
+                   raw.size() > 1)
+                raw.pop_front();
+            if (exact && !front && raw.size() > 1) raw.pop_front();
+        } else {
+            raw.push_back({x, energy, gradient, slot});
+            while (static_cast<int>(raw.size()) > config.gp_local_window &&
+                   !raw.empty())
+                raw.pop_front();
+        }
+        const std::size_t index = raw.empty() ? 0 : raw.size() - 1;
         const auto t0 = std::chrono::steady_clock::now();
         if (pair) {
             bool needed = true;
@@ -18659,7 +18687,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 .count();
         double e;
         Eigen::VectorXd g;
-        residual_targets(raw.back(), e, g);
+        residual_targets(raw[index], e, g);
         gp.add(x, e, g);
     };
     // Fit the baseline when it has new data, refresh the substrate Hessian
