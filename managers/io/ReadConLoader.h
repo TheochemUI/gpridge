@@ -135,6 +135,18 @@ struct FrameEnergyForces {
     return out;
 }
 
+/// @brief Energy gradient stored for one CON force section.
+///
+/// A CON column is the Cartesian force, the negative of the energy
+/// gradient. The model trains on the gradient, so the sign flips once.
+/// ObservationArchive applies the same conversion when it reads a force
+/// section back.
+[[nodiscard]] inline Eigen::VectorXd energyGradientFromConForces(
+    const Eigen::VectorXd& forces)
+{
+    return -forces;
+}
+
 #ifdef USE_READCON_DB
 /// Copy every `*.con` under `tree` into a new corpus at `corpus_dir`.
 /// One trajectory per file, in directory order. Returns the file count.

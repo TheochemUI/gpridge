@@ -466,6 +466,10 @@ void setUpProblemFromCon(
 #endif
     if (seed_con_forces && con_measurement.complete &&
         con_forces.size() == R_init.cols() && con_forces.allFinite()) {
+        // CON stores forces. The model trains on the gradient, so the
+        // sign flips once, as ObservationArchive does on the way back.
+        const Eigen::VectorXd con_gradient =
+            gpr::io::energyGradientFromConForces(con_forces);
         bool already = false;
         for (Eigen::Index row = 0; row < init_observations.R.rows(); ++row) {
             if (init_observations.R.cols() == con_forces.size() &&
@@ -483,12 +487,12 @@ void setUpProblemFromCon(
             init_observations.G.conservativeResize(row + 1, R_init.cols());
             init_observations.R.row(row) = R_init.row(0);
             init_observations.E(row, 0) = con_measurement.energy;
-            init_observations.G.row(row) = con_forces.transpose();
+            init_observations.G.row(row) = con_gradient.transpose();
         }
         if (init_middle_point.E.size() == 0) {
             init_middle_point.E =
                 gpr::FieldMatrixd::Constant(1, 1, con_measurement.energy);
-            init_middle_point.G = con_forces.transpose();
+            init_middle_point.G = con_gradient.transpose();
         }
     }
     if (seed_archive_dir && *seed_archive_dir) {

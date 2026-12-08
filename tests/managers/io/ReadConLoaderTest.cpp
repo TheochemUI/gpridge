@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <limits>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/potentials/GprMeanPotential.h"
 #include "../../../managers/io/ReadConLoader.h"
 #include "../../../managers/io/ReadconAbi.h"
 #include "readcon-core.h"
@@ -704,6 +706,257 @@ TEST(ReadConLoaderTest, ForcesRoundTripAndTheBandIsRereadByTrajectory)
     EXPECT_NEAR(measured.forces[0], 0.1, 1e-12);
     EXPECT_NEAR(measured.forces[1], -0.2, 1e-12);
     EXPECT_NEAR(measured.forces[2], 0.3, 1e-12);
+    std::filesystem::remove_all(dir);
+}
+
+gpr::AtomsConfiguration diatomicConfiguration()
+{
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions = gpr::Coord::Zero(1, 6);
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type << 0, 1;
+    conf.atoms_froz_active.positions.resize(1, 3);
+    conf.atoms_froz_active.positions << 0.0, 1.1, 0.2;
+    conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Ones(1, 1);
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, 2;
+    conf.n_pt = 3;
+    conf.cell[0] = conf.cell[4] = conf.cell[8] = 20.0;
+    conf.pair_cutoff = 5.0;
+    conf.pair_cutoff_width = 1.0;
+    conf.atomicNrs.resize(1, 2);
+    conf.atomicNrs.setConstant(1);
+    return conf;
+}
+
+gpr::Coord diatomicPositions(double separation)
+{
+    gpr::Coord result(1, 6);
+    result << 0.0, 0.0, 0.0, separation, 0.1, 0.0;
+    return result;
+}
+
+struct HarmonicSample {
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    Eigen::VectorXd forces;
+};
+
+HarmonicSample harmonicSample(double separation)
+{
+    const double delta = separation - 4.4;
+    HarmonicSample sample;
+    sample.energy = 0.5 * delta * delta;
+    sample.gradient = Eigen::VectorXd::Zero(6);
+    sample.gradient(0) = -delta;
+    sample.gradient(3) = delta;
+    sample.forces = -sample.gradient;
+    return sample;
+}
+
+Eigen::VectorXd readConForces(const std::filesystem::path& path, double energy,
+                              double separation, const Eigen::VectorXd& forces)
+{
+    const double cell[3] = {20.0, 20.0, 20.0};
+    const double angles[3] = {90.0, 90.0, 90.0};
+    const double first[3] = {forces(0), forces(1), forces(2)};
+    const double second[3] = {forces(3), forces(4), forces(5)};
+    readcon::RKRConFrameBuilder* builder =
+        readcon::rkr_frame_new(cell, angles, "force seed", nullptr, "", "");
+    if (builder == nullptr) {
+        ADD_FAILURE() << "frame builder";
+        return {};
+    }
+    if (readcon::rkr_frame_builder_set_energy(builder, energy) != 0 ||
+        gpr::io::addAtomWithOptionalForce(builder, "H", 0.0, 0.0, 0.0, false, 0,
+                                          1.008, first) != 0 ||
+        gpr::io::addAtomWithOptionalForce(builder, "H", separation, 0.1, 0.0,
+                                          false, 1, 1.008, second) != 0) {
+        ADD_FAILURE() << "frame atoms";
+        return {};
+    }
+    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(builder);
+    if (written == nullptr) {
+        ADD_FAILURE() << "frame build";
+        return {};
+    }
+    readcon::RKRConFrameWriter* writer =
+        readcon::create_writer_from_path_c(path.string().c_str());
+    if (writer == nullptr ||
+        readcon::rkr_writer_extend(
+            writer, std::array<const readcon::RKRConFrame*, 1>{written}.data(),
+            1) != 0) {
+        if (writer != nullptr) readcon::free_rkr_writer(writer);
+        readcon::free_rkr_frame(written);
+        ADD_FAILURE() << "frame write";
+        return {};
+    }
+    readcon::free_rkr_writer(writer);
+    readcon::free_rkr_frame(written);
+
+    const readcon::Trajectory trajectory(path, false);
+    if (trajectory.size() != 1u) {
+        ADD_FAILURE() << "frame count";
+        return {};
+    }
+    const readcon::ConFrame frame = trajectory.at(0);
+    readcon::CFrame* parsed = readcon::rkr_frame_to_c_frame(frame.get_handle());
+    if (parsed == nullptr) {
+        ADD_FAILURE() << "frame parse";
+        return {};
+    }
+    const auto measured =
+        gpr::io::frameEnergyForces(frame.get_handle(), *parsed);
+    readcon::free_c_frame(parsed);
+    if (!measured.complete || std::abs(measured.energy - energy) > 1e-12) {
+        ADD_FAILURE() << "frame energy";
+        return {};
+    }
+    return Eigen::Map<const Eigen::VectorXd>(
+        measured.forces.data(),
+        static_cast<Eigen::Index>(measured.forces.size()));
+}
+
+void fitDiatomic(gpr::GaussianProcessRegression& model,
+                 const gpr::Observation& training,
+                 const gpr::AtomsConfiguration& conf)
+{
+    gpr::InputParameters parameters;
+    parameters.sigma2.value = 1e-6;
+    parameters.jitter_sigma2.value = 0.0;
+    model.initialize(parameters, conf);
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, conf);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.2);
+    ASSERT_EQ(model.getSexpAtCovarianceFunction().getLengthScaleRef().size(),
+              3);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef() << 0.3, 0.4, 0.5;
+    model.updateModelWithFullData(training);
+}
+
+struct SurfacePrediction {
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    double energy_variance = 0.0;
+    Eigen::VectorXd gradient_variance;
+};
+
+SurfacePrediction predictSurface(gpr::GaussianProcessRegression& model,
+                                 const gpr::Coord& row)
+{
+    gpr::Observation query;
+    query.R = row;
+    model.calculatePotentialDispatched(query);
+    SurfacePrediction out;
+    out.energy = query.E(0, 0);
+    out.gradient = query.G.row(0).transpose();
+    model.calculateVarianceDispatched(query);
+    out.energy_variance = query.E(0, 0);
+    out.gradient_variance = query.G.row(0).transpose();
+    return out;
+}
+
+void expectExportedForceMatchesEnergySlope(
+    gpr::GaussianProcessRegression& model, const gpr::Coord& row)
+{
+    gpr::Observation query;
+    query.R = row;
+    model.calculatePotentialDispatched(query);
+    constexpr double step = 1e-5;
+    gpr::Observation plus;
+    gpr::Observation minus;
+    plus.R = row;
+    minus.R = row;
+    plus.R(0, 3) += step;
+    minus.R(0, 3) -= step;
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    const double derivative = (plus.E(0, 0) - minus.E(0, 0)) / (2.0 * step);
+
+    pot::GprMeanPotential surface(model);
+    std::vector<double> forces(6, 0.0);
+    double energy = 0.0;
+    double variance = 0.0;
+    const int species[2] = {1, 1};
+    std::array<double, 9> box{};
+    const auto& cell = model.getAtomsConfig().cell;
+    for (int i = 0; i < 9; ++i)
+        box[static_cast<std::size_t>(i)] = cell[i];
+    surface.force(2, row.data(), species, forces.data(), &energy, &variance,
+                  box.data());
+    EXPECT_NEAR(energy, query.E(0, 0), 1e-9);
+    EXPECT_NEAR(forces[3], -query.G(0, 3), 1e-9);
+    EXPECT_NEAR(forces[3], -derivative, 1e-5);
+    // Variance is unchanged by the force sign. A negated copy would be the
+    // wrong component variance whenever the component is not zero.
+    gpr::Observation variance_query;
+    variance_query.R = row;
+    model.calculateVarianceDispatched(variance_query);
+    const double gradient_variance = variance_query.G(0, 3);
+    EXPECT_GT(gradient_variance, 0.0);
+}
+
+TEST(ReadConLoaderTest, ConForceSeedMatchesAnalyticGradientTraining)
+{
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpr-con-force-seed";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const double separations[] = {3.9, 4.5, 5.2};
+    gpr::Observation from_forces;
+    gpr::Observation from_gradients;
+    from_forces.R.resize(3, 6);
+    from_gradients.R.resize(3, 6);
+    from_forces.E.resize(1, 3);
+    from_gradients.E.resize(1, 3);
+    from_forces.G = gpr::Coord::Zero(3, 6);
+    from_gradients.G = gpr::Coord::Zero(3, 6);
+    for (int i = 0; i < 3; ++i) {
+        const HarmonicSample sample = harmonicSample(separations[i]);
+        const auto path = dir / ("frame-" + std::to_string(i) + ".con");
+        const Eigen::VectorXd loaded =
+            readConForces(path, sample.energy, separations[i], sample.forces);
+        ASSERT_EQ(loaded.size(), sample.forces.size());
+        for (Eigen::Index k = 0; k < loaded.size(); ++k)
+            EXPECT_NEAR(loaded(k), sample.forces(k), 1e-12);
+        const Eigen::VectorXd trained =
+            gpr::io::energyGradientFromConForces(loaded);
+        const gpr::Coord row = diatomicPositions(separations[i]);
+        from_forces.R.row(i) = row;
+        from_gradients.R.row(i) = row;
+        from_forces.E(0, i) = sample.energy;
+        from_gradients.E(0, i) = sample.energy;
+        from_forces.G.row(i) = trained.transpose();
+        from_gradients.G.row(i) = sample.gradient.transpose();
+        EXPECT_LT((trained - sample.gradient).norm(), 1e-9)
+            << "CON forces entered the gradient slot without a sign flip";
+    }
+
+    const gpr::AtomsConfiguration conf = diatomicConfiguration();
+    gpr::GaussianProcessRegression force_model;
+    gpr::GaussianProcessRegression gradient_model;
+    fitDiatomic(force_model, from_forces, conf);
+    fitDiatomic(gradient_model, from_gradients, conf);
+
+    for (const double separation: {5.2, 4.9}) {
+        SCOPED_TRACE(separation);
+        const gpr::Coord row = diatomicPositions(separation);
+        const SurfacePrediction force_pred = predictSurface(force_model, row);
+        const SurfacePrediction gradient_pred =
+            predictSurface(gradient_model, row);
+        EXPECT_NEAR(force_pred.energy, gradient_pred.energy, 1e-8);
+        EXPECT_NEAR(force_pred.energy_variance, gradient_pred.energy_variance,
+                    1e-8);
+        ASSERT_EQ(force_pred.gradient.size(), gradient_pred.gradient.size());
+        EXPECT_LT((force_pred.gradient - gradient_pred.gradient).norm(), 1e-8);
+        EXPECT_LT(
+            (force_pred.gradient_variance - gradient_pred.gradient_variance)
+                .norm(),
+            1e-8);
+    }
+
+    expectExportedForceMatchesEnergySlope(force_model, diatomicPositions(4.9));
     std::filesystem::remove_all(dir);
 }
 

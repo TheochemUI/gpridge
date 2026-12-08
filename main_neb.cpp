@@ -5541,8 +5541,10 @@ static int runGprn(int argc, char** argv)
         if (frame.forces.size() != frame.positions.size() ||
             !frame.forces.allFinite() || !std::isfinite(frame.energy))
             return;
-        session_owner->appendObservation(frame.positions, frame.energy,
-                                         frame.forces);
+        // CON stores forces. appendObservation takes the gradient.
+        session_owner->appendObservation(
+            frame.positions, frame.energy,
+            gpr::io::energyGradientFromConForces(frame.forces));
     };
     seed_con_endpoint(reactant);
     seed_con_endpoint(product);
