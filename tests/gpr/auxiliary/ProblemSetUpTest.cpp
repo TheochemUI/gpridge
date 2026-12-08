@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+#include "../../../gpr/auxiliary/Distance.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
 // Same dual-generation gate as CuH2PotTest.h: legacy rgpot ships
@@ -700,6 +701,90 @@ TEST_F(ProblemSetUpTest, RemoveDuplicatesUnsortedOrder)
     EXPECT_EQ(active_atoms.positions.cols(), 3);  // 1 atom left * 3 coords
     EXPECT_NEAR(active_atoms.positions(0, 0), 2.0,
                 1e-6);  // Only middle atom remains
+}
+
+TEST_F(ProblemSetUpTest, ActivateAllFrozenPopulatesPairtypesAndSupportsDistAt)
+{
+    for (const double activation_distance: {0.0, -1.0}) {
+        gpr::AtomsConfiguration atoms_conf;
+        atoms_conf.atoms_mov.resize(2);
+        atoms_conf.atoms_mov.type.setConstant(0);
+        gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {0.0, 0.0, 1.0});
+        gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 1, {1.5, 0.0, 1.0});
+        atoms_conf.atoms_froz_active.resize(0);
+        atoms_conf.atoms_froz_inactive.resize(2);
+        atoms_conf.atoms_froz_inactive.type.setConstant(1);
+        gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                        {0.0, 0.0, 0.0});
+        gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 1,
+                        {1.5, 0.0, 0.0});
+        atoms_conf.pairtype.resize(2, 2);
+        atoms_conf.pairtype.setConstant(EMPTY);
+        atoms_conf.pairtype(0, 0) = 0;
+        atoms_conf.n_pt = 1;
+
+        gpr::Coord R(2, 6);
+        R << 0.0, 0.0, 1.0, 1.5, 0.0, 1.0,  //
+            0.2, 0.0, 1.2, 1.6, 0.0, 1.1;
+
+        EXPECT_TRUE(
+            setup.activateFrozenAtoms(R, activation_distance, atoms_conf));
+        EXPECT_EQ(atoms_conf.atoms_froz_active.type.size(), 2);
+        EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.size(), 0);
+        EXPECT_EQ(atoms_conf.n_pt, 2);
+        EXPECT_EQ(atoms_conf.pairtype(0, 1), 1);
+        EXPECT_EQ(atoms_conf.pairtype(1, 0), 1);
+
+        aux::Distance distance;
+        gpr::FieldMatrixd lengthscale(1, 2);
+        lengthscale << 1.0, 1.0;
+        gpr::FieldMatrixd dist;
+        distance.dist_at(R, R, atoms_conf, lengthscale, dist);
+        ASSERT_EQ(dist.rows(), 2);
+        ASSERT_EQ(dist.cols(), 2);
+        EXPECT_TRUE(dist.allFinite());
+        EXPECT_GT(dist(0, 1), 0.0);
+    }
+}
+
+TEST_F(ProblemSetUpTest,
+       ActivateAllFrozenPreservesExistingActiveAtomsAndPopulatesPairtypes)
+{
+    gpr::AtomsConfiguration atoms_conf;
+    atoms_conf.atoms_mov.resize(1);
+    atoms_conf.atoms_mov.type.setConstant(0);
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {0.0, 0.0, 1.0});
+
+    atoms_conf.atoms_froz_active.resize(1);
+    atoms_conf.atoms_froz_active.type.setConstant(1);
+    gpr::coord::set(atoms_conf.atoms_froz_active.positions, 0, 0,
+                    {0.0, 0.0, 0.0});
+
+    atoms_conf.atoms_froz_inactive.resize(1);
+    atoms_conf.atoms_froz_inactive.type.setConstant(2);
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                    {2.0, 0.0, 0.0});
+
+    atoms_conf.pairtype.resize(3, 3);
+    atoms_conf.pairtype.setConstant(EMPTY);
+    atoms_conf.pairtype(0, 0) = 0;
+    atoms_conf.pairtype(0, 1) = 1;
+    atoms_conf.pairtype(1, 0) = 1;
+    atoms_conf.n_pt = 2;
+
+    const gpr::Coord R = atoms_conf.atoms_mov.positions;
+    EXPECT_TRUE(setup.activateFrozenAtoms(R, -1.0, atoms_conf));
+    ASSERT_EQ(atoms_conf.atoms_froz_active.type.size(), 2);
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.size(), 0);
+    EXPECT_EQ(atoms_conf.atoms_froz_active.type(0, 0), 1);
+    EXPECT_EQ(atoms_conf.atoms_froz_active.type(0, 1), 2);
+    EXPECT_EQ(gpr::coord::at(atoms_conf.atoms_froz_active.positions, 0),
+              Eigen::Vector3d(0.0, 0.0, 0.0));
+    EXPECT_EQ(gpr::coord::at(atoms_conf.atoms_froz_active.positions, 1),
+              Eigen::Vector3d(2.0, 0.0, 0.0));
+    EXPECT_EQ(atoms_conf.n_pt, 3);
+    EXPECT_EQ(atoms_conf.pairtype(0, 2), 2);
+    EXPECT_EQ(atoms_conf.pairtype(2, 0), 2);
 }
 
 } /* namespace tests */

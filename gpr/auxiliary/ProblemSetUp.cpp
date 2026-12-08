@@ -358,10 +358,41 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                 active_set_changed = true;
             }
         } else {
-            // Activate all inactive frozen atoms
-            active_set_changed = true;
-            atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
-            inactive_atoms->clear();
+            // Activate all inactive frozen atoms, preserving any already-active
+            // frozen atoms and recording newly activated atom types so their
+            // moving x frozen pairtypes are registered below.
+            const gpr::Index_t num_inactive_atoms =
+                gpr::coord::numPoints(inactive_atoms->positions);
+            if (num_inactive_atoms > 0) {
+                const gpr::Index_t existing_active =
+                    static_cast<gpr::Index_t>(active_atoms->type.size());
+                gpr::Coord existing_positions = active_atoms->positions;
+                gpr::FieldMatrixIdx existing_type = active_atoms->type;
+
+                active_atoms->resize(existing_active + num_inactive_atoms);
+                activated_atomtypes.resize(
+                    static_cast<std::size_t>(num_inactive_atoms));
+
+                for (gpr::Index_t k = 0; k < existing_active; ++k) {
+                    gpr::coord::set(active_atoms->positions, 0, k,
+                                    gpr::coord::at(existing_positions, k));
+                    *(active_atoms->type.data() + k) =
+                        *(existing_type.data() + k);
+                }
+                for (gpr::Index_t n = 0; n < num_inactive_atoms; ++n) {
+                    const gpr::Index_t dst = existing_active + n;
+                    gpr::coord::set(
+                        active_atoms->positions, 0, dst,
+                        gpr::coord::at(inactive_atoms->positions, n));
+                    const gpr::Index_t atom_type =
+                        *(inactive_atoms->type.data() + n);
+                    *(active_atoms->type.data() + dst) = atom_type;
+                    activated_atomtypes[static_cast<std::size_t>(n)] =
+                        atom_type;
+                }
+                inactive_atoms->clear();
+                active_set_changed = true;
+            }
         }
 
         // Activate new pairtypes if necessary
