@@ -243,7 +243,7 @@ class PackageAndReadmeMetadataTest(unittest.TestCase):
         self.assertIn("https://arxiv.org/abs/2611.20591", r_desc)
 
         meson_text = (ROOT / "meson.build").read_text(encoding="utf-8")
-        self.assertIn("license: 'MIT'", meson_text)
+        self.assertIn("license: 'MIT AND SunPro'", meson_text)
 
     def test_github_settings_suggestions_respect_github_limits(self):
         settings = (ROOT / "docs" / "maintainer" / "github-settings.md").read_text(
