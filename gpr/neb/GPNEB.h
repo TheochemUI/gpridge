@@ -1269,6 +1269,12 @@ struct GPNEBConfig {
     const policy::TrainingPolicy* training_policy = nullptr;
     /// Label published to the policy. runOCINEB sets OciNeb.
     policy::SearchKind training_search_kind = policy::SearchKind::Neb;
+
+    /// Called after every local-band record with the history inputs and
+    /// the live model's retained inputs, both oldest first. Empty skips it.
+    std::function<void(const std::vector<Eigen::VectorXd>& history,
+                       const std::vector<Eigen::VectorXd>& live)>
+        gp_local_row_probe;
 };
 
 namespace detail {

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -245,8 +246,45 @@ TEST(GPNEBTest, StandardNEB)
 
 namespace {
 
-gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep,
-                                      bool verbose = false)
+bool sameLocalRows(const std::vector<Eigen::VectorXd>& history,
+                   const std::vector<Eigen::VectorXd>& live)
+{
+    if (history.size() != live.size()) return false;
+    std::vector<char> used(live.size(), 0);
+    for (const auto& row: history) {
+        bool found = false;
+        for (std::size_t i = 0; i < live.size(); ++i) {
+            if (used[i] || row.size() != live[i].size() ||
+                (row - live[i]).squaredNorm() != 0.0)
+                continue;
+            used[i] = 1;
+            found = true;
+            break;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
+// `add` drops the oldest quarter when a new row overflows, and the history
+// drops one. The live rows are then the newest history rows.
+bool liveIsNewestHistory(const std::vector<Eigen::VectorXd>& history,
+                         const std::vector<Eigen::VectorXd>& live)
+{
+    if (live.size() > history.size()) return false;
+    const std::size_t offset = history.size() - live.size();
+    for (std::size_t i = 0; i < live.size(); ++i) {
+        if (history[offset + i].size() != live[i].size() ||
+            (history[offset + i] - live[i]).squaredNorm() != 0.0)
+            return false;
+    }
+    return true;
+}
+
+gpr::neb::GPNEBResult mullerBrownBand(
+    gpr::neb::NEBMode mode, bool sweep, bool verbose = false,
+    const std::function<void(const std::vector<Eigen::VectorXd>&,
+                             const std::vector<Eigen::VectorXd>&)>& probe = {})
 {
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
@@ -254,6 +292,7 @@ gpr::neb::GPNEBResult mullerBrownBand(gpr::neb::NEBMode mode, bool sweep,
     min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
         gpr::potentials::MULLER_BROWN_MINIMA[1][1];
     gpr::neb::GPNEBConfig config;
+    config.gp_local_row_probe = probe;
     config.mode = mode;
     config.max_outer_iter = 400;
     config.conv_tol = 0.5;
@@ -1262,21 +1301,22 @@ TEST(GPNEBTest, UnseededLocalRebuildRefitsFromDataOnTheSecondSchedule)
 }
 
 // Muller-Brown, minima 0 to 1, seven images, window 4, trust 1e-8.
-// The clock stops the local band after 28 oracle calls. A geometry the
-// squared-exponential kernel cannot separate from a history row replaces
-// that row, and the rebuild every outer iteration trains on one identity.
-// Image 3 comes back where the analytic surface is 6.18174. The path
-// stores the surrogate (the image is no longer within 1e-12 of its
-// measurement), and that surrogate stays on the surface. The run that
-// never rebuilds is left as it was. The base library keeps the
-// near-duplicate rows, so this scheduled run refits 13 times and stops
-// at a different image-3 position.
+// The clock stops the local band after 28 oracle calls. History, the live
+// add, and the rebuild's add share one duplicate distance, so after every
+// record the two row sets match and the rebuild trains on that set. A
+// repeat overwrites in place. Image 3 stores a surrogate within 1e-5 of
+// the analytic surface. The base library keeps a different row on the near
+// steps, so this scheduled run refits 13 times and stops at a different
+// image-3 position. Passing that distance into the live model moves the
+// no-rebuild surrogate off the base value.
 TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
 {
     using namespace gpr::neb;
     struct Stopped {
         GPNEBResult result;
         int calls = 0;
+        int probes = 0;
+        std::string mismatch;
     };
     const auto run = [](int refit_every) {
         Eigen::VectorXd min1(2), min2(2);
@@ -1313,8 +1353,20 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
         config.force_stop_certificate = false;
         config.wall_clock_limit = limit;
         Stopped stopped;
+        int probes = 0;
+        std::string mismatch;
+        config.gp_local_row_probe =
+            [&](const std::vector<Eigen::VectorXd>& history,
+                const std::vector<Eigen::VectorXd>& live) {
+                ++probes;
+                if (!mismatch.empty() || sameLocalRows(history, live)) return;
+                mismatch = "history " + std::to_string(history.size()) +
+                           " live " + std::to_string(live.size());
+            };
         stopped.result = gpNEB(oracle, min1, min2, 7, config);
         stopped.calls = calls;
+        stopped.probes = probes;
+        stopped.mismatch = std::move(mismatch);
         return stopped;
     };
     const Stopped held = run(0);
@@ -1322,10 +1374,14 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     ASSERT_NE(held.result.path, nullptr);
     ASSERT_NE(rebuilt.result.path, nullptr);
     ASSERT_GE(rebuilt.result.path->numImages(), 4);
+    EXPECT_GT(held.probes, 0);
+    EXPECT_TRUE(held.mismatch.empty()) << held.mismatch;
+    EXPECT_GT(rebuilt.probes, 0);
+    EXPECT_TRUE(rebuilt.mismatch.empty()) << rebuilt.mismatch;
     const auto& quiet = held.result.path->image(3);
-    EXPECT_NEAR(quiet.positions(0), -0.11507788310574263, 1e-12);
-    EXPECT_NEAR(quiet.positions(1), 0.91159299414364137, 1e-12);
-    EXPECT_NEAR(quiet.energy, -2.4945292071134162, 1e-8);
+    EXPECT_NEAR(quiet.positions(0), -0.11507788208949017, 1e-12);
+    EXPECT_NEAR(quiet.positions(1), 0.91159299294740259, 1e-12);
+    EXPECT_NEAR(quiet.energy, -6.9221751807561418, 1e-8);
     EXPECT_EQ(rebuilt.result.stop_reason, GPNEBStopReason::WallClockLimit)
         << "calls " << rebuilt.calls << " oracle "
         << rebuilt.result.oracle_calls << " refits "
@@ -1335,8 +1391,8 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     EXPECT_EQ(rebuilt.result.max_energy_image, 2);
     const auto& scheduled = rebuilt.result.path->image(3);
     EXPECT_FALSE(scheduled.evaluated);
-    EXPECT_NEAR(scheduled.positions(0), -0.11507789598813171, 1e-12);
-    EXPECT_NEAR(scheduled.positions(1), 0.91159298719533499, 1e-12);
+    EXPECT_NEAR(scheduled.positions(0), -0.11507789112675193, 1e-12);
+    EXPECT_NEAR(scheduled.positions(1), 0.91159298824559432, 1e-12);
     std::vector<double> xy = {scheduled.positions(0), scheduled.positions(1)};
     const auto true_surface = gpr::potentials::muller_brown_energy_gradient(xy);
     EXPECT_NEAR(scheduled.energy, true_surface.first, 1e-5)
@@ -1350,7 +1406,35 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
 
 TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
 {
-    const auto local = mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false);
+    const auto local =
+        mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false, false);
+    EXPECT_TRUE(local.converged);
+    EXPECT_EQ(local.oracle_calls, 61);
+    EXPECT_NEAR(local.returned_true_force, 0.127771, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
+}
+
+// The default window-16 band does not repeat a geometry inside the shared
+// duplicate distance. `add` drops the oldest quarter of a new row that
+// overflows, and the history drops one, so the live rows are the newest
+// history rows. Forcing the two lengths together moves this band off 61
+// calls, force 0.127771 and barrier 106.03468974014862. The base library's
+// record does not report the sets, so this fails before the fix.
+TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
+{
+    int probes = 0;
+    std::string mismatch;
+    const auto local = mullerBrownBand(
+        gpr::neb::NEBMode::GP_LOCAL, false, false,
+        [&](const std::vector<Eigen::VectorXd>& history,
+            const std::vector<Eigen::VectorXd>& live) {
+            ++probes;
+            if (!mismatch.empty() || liveIsNewestHistory(history, live)) return;
+            mismatch = "history " + std::to_string(history.size()) + " live " +
+                       std::to_string(live.size());
+        });
+    EXPECT_GT(probes, 0);
+    EXPECT_TRUE(mismatch.empty()) << mismatch;
     EXPECT_TRUE(local.converged);
     EXPECT_EQ(local.oracle_calls, 61);
     EXPECT_NEAR(local.returned_true_force, 0.127771, 1e-5);

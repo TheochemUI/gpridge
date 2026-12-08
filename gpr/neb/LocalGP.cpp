@@ -124,12 +124,22 @@ bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
     return true;
 }
 
+void LocalCartesianGP::retainedInputs(
+    std::vector<Eigen::VectorXd>& inputs) const
+{
+    inputs.clear();
+    inputs.reserve(obs_.size());
+    for (const auto& observation: obs_)
+        inputs.push_back(observation.x);
+}
+
 double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
 {
     // kernelBlock's energy entry is sf2 * exp(-0.5 * ||dx||^2 / ell^2).
-    // assemble adds noise_energy_^2 on that diagonal. At ell_lower_ the
-    // kernel is as local as the fit allows, so a closer pair is one row
-    // at every admissible length scale.
+    // assemble adds noise_energy_^2 on that diagonal. The reach is the
+    // distance at which that entry has fallen from sf2 by the noise
+    // variance, at ell_lower_. A closer pair is one row at every
+    // admissible length scale.
     double reach = duplicate_distance;
     const double noise2 = noise_energy_ * noise_energy_;
     if (sf2_ > noise2 && ell_lower_ > 0.0) {

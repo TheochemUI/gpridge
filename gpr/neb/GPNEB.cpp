@@ -18528,12 +18528,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     gp.setNoise(config.gp_local_noise, config.gp_local_noise);
     gp.setLengthScaleBounds(0.05, 50.0);
     gp.setHyperparameters(1.0, 1.0);
-    struct Raw {
-        Eigen::VectorXd x;
-        double energy;
-        Eigen::VectorXd gradient;
-        int slot;  // band image the geometry belongs to, for its pair list
-    };
+    // slot is the band image the geometry belongs to, for its pair list.
+    using Raw = LocalObservation;
     std::deque<Raw> raw;
     // A fit has happened. This is not an imported kernel.
     bool gp_seeded = false;
@@ -18565,7 +18561,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             double e;
             Eigen::VectorXd g;
             residual_targets(r, e, g);
-            gp.add(r.x, e, g);
+            gp.add(r.x, e, g, gp.sameInputDistance());
         }
         if (gp.size() < 2) {
             gp.condition();
@@ -18616,7 +18612,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             const Eigen::VectorXd x = obs.R.row(row).transpose();
             bool seen = false;
             for (const auto& have: raw) {
-                if (have.x.size() == x.size() && (have.x - x).norm() <= 1e-7) {
+                if (have.x.size() == x.size() &&
+                    (have.x - x).norm() <=
+                        LocalCartesianGP::default_duplicate_distance) {
                     seen = true;
                     break;
                 }
@@ -18633,39 +18631,19 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // pair function is pinned down, new points only feed the residual.
     bool pair_dirty = true;
     int pair_skipped = 0;
-    // sameInputDistance is LocalCartesianGP::add's 1e-7, widened when the
-    // energy kernel at the length-scale floor is within the diagonal noise.
-    // That row is removed and the measurement is appended, so the rebuild
-    // trains on one identity. A repeat in a full window still drops the
-    // oldest other row, which is the slot an appended copy would have
-    // taken. A resolved new geometry drops one oldest row.
+    // One distance for the history, the live add, and the rebuild's add.
+    // A repeat overwrites that history row and does not drop another.
+    // A new geometry drops the oldest history row while the deque is
+    // past the window. `add` still drops the oldest quarter on overflow.
     auto record = [&](const Eigen::VectorXd& x, double energy,
                       const Eigen::VectorXd& gradient, int slot) {
-        const double reach = gp.sameInputDistance(1e-7);
-        std::size_t matched = raw.size();
-        for (std::size_t i = 0; i < raw.size(); ++i) {
-            if (raw[i].x.size() == x.size() && (raw[i].x - x).norm() <= reach) {
-                matched = i;
-                break;
-            }
-        }
-        if (matched < raw.size()) {
-            const bool exact =
-                static_cast<int>(raw.size()) == config.gp_local_window;
-            const bool front = matched == 0;
-            raw.erase(raw.begin() + static_cast<std::ptrdiff_t>(matched));
-            raw.push_back({x, energy, gradient, slot});
-            while (static_cast<int>(raw.size()) > config.gp_local_window &&
-                   raw.size() > 1)
-                raw.pop_front();
-            if (exact && !front && raw.size() > 1) raw.pop_front();
-        } else {
-            raw.push_back({x, energy, gradient, slot});
-            while (static_cast<int>(raw.size()) > config.gp_local_window &&
-                   !raw.empty())
-                raw.pop_front();
-        }
-        const std::size_t index = raw.empty() ? 0 : raw.size() - 1;
+        const double reach = gp.sameInputDistance();
+        Raw incoming;
+        incoming.x = x;
+        incoming.energy = energy;
+        incoming.gradient = gradient;
+        incoming.slot = slot;
+        retainLocalObservation(raw, incoming, config.gp_local_window, reach);
         const auto t0 = std::chrono::steady_clock::now();
         if (pair) {
             bool needed = true;
@@ -18687,8 +18665,24 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 .count();
         double e;
         Eigen::VectorXd g;
-        residual_targets(raw[index], e, g);
-        gp.add(x, e, g);
+        Raw stored = incoming;
+        for (const auto& row: raw) {
+            if (row.x.size() == x.size() && (row.x - x).squaredNorm() == 0.0) {
+                stored = row;
+                break;
+            }
+        }
+        residual_targets(stored, e, g);
+        gp.add(x, e, g, reach);
+        if (config.gp_local_row_probe) {
+            std::vector<Eigen::VectorXd> history;
+            history.reserve(raw.size());
+            for (const auto& row: raw)
+                history.push_back(row.x);
+            std::vector<Eigen::VectorXd> live;
+            gp.retainedInputs(live);
+            config.gp_local_row_probe(history, live);
+        }
     };
     // Fit the baseline when it has new data, refresh the substrate Hessian
     // and rebuild the residual model on the new baseline. Returns whether
@@ -18727,7 +18721,13 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         m.energy = image.energy;
         m.gradient = image.gradient;
         m.count = 1;
-        raw.push_back({image.positions, image.energy, image.gradient, i});
+        Raw seeded;
+        seeded.x = image.positions;
+        seeded.energy = image.energy;
+        seeded.gradient = image.gradient;
+        seeded.slot = i;
+        retainLocalObservation(raw, seeded, config.gp_local_window,
+                               gp.sameInputDistance());
         if (pair)
             pair->observe(image.positions, image.energy, image.gradient, i);
     }

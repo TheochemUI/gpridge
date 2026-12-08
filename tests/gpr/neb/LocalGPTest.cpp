@@ -127,6 +127,63 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
 }
 
+TEST(LocalCartesianGP, FullWindowRepeatOfANonOldestRowKeepsBothSets)
+{
+    // A 1.5e-8 step of a row that is not the oldest, in a full window.
+    // History and the live model both overwrite that row and keep four.
+    gpr::neb::LocalCartesianGP gp(2, {0, 1});
+    gp.setWindow(4);
+    gp.setNoise(1e-3, 1e-3);
+    gp.setLengthScaleBounds(0.05, 50.0);
+    gp.setHyperparameters(1.0, 1.0);
+    const double reach = gp.sameInputDistance();
+    ASSERT_GT(reach, 1.5e-8);
+    ASSERT_GT(reach, gpr::neb::LocalCartesianGP::default_duplicate_distance);
+    std::deque<gpr::neb::LocalObservation> raw;
+    Eigen::VectorXd oldest(2);
+    for (int n = 0; n < 4; ++n) {
+        gpr::neb::LocalObservation row;
+        row.x.resize(2);
+        row.x << 0.2 * n, -0.15 * n;
+        row.gradient.resize(2);
+        row.gradient << 1.0, -1.0;
+        row.energy = 0.1 * n;
+        row.slot = n;
+        if (n == 0) oldest = row.x;
+        ASSERT_FALSE(gpr::neb::retainLocalObservation(raw, row, 4, reach));
+        ASSERT_TRUE(gp.add(row.x, row.energy, row.gradient, reach));
+    }
+    ASSERT_EQ(raw.size(), 4u);
+    ASSERT_EQ(gp.size(), 4);
+    gpr::neb::LocalObservation again = raw[1];
+    again.x(0) += 1.5e-8;
+    again.energy = 3.5;
+    again.gradient << 2.0, -2.0;
+    ASSERT_LT((again.x - raw[1].x).norm(), reach);
+    ASSERT_GT((again.x - raw[0].x).norm(), reach);
+    ASSERT_TRUE(gpr::neb::retainLocalObservation(raw, again, 4, reach));
+    ASSERT_TRUE(gp.add(again.x, again.energy, again.gradient, reach));
+    EXPECT_EQ(raw.size(), 4u);
+    EXPECT_EQ(gp.size(), 4);
+    EXPECT_EQ((raw.front().x - oldest).squaredNorm(), 0.0);
+    std::vector<Eigen::VectorXd> live;
+    gp.retainedInputs(live);
+    ASSERT_EQ(live.size(), raw.size());
+    std::vector<char> used(live.size(), 0);
+    for (const auto& row: raw) {
+        bool found = false;
+        for (std::size_t i = 0; i < live.size(); ++i) {
+            if (used[i] || row.x.size() != live[i].size() ||
+                (row.x - live[i]).squaredNorm() != 0.0)
+                continue;
+            used[i] = 1;
+            found = true;
+            break;
+        }
+        EXPECT_TRUE(found);
+    }
+}
+
 TEST(LocalCartesianGP, PartialGradientsStayConsistentWhenContextMoves)
 {
     // Energy depends on four coordinates; gradient rows cover the first

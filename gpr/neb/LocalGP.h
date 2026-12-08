@@ -6,6 +6,7 @@
 #define GPR_NEB_LOCALGP_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <vector>
@@ -69,18 +70,27 @@ public:
      * retained observation replaces that observation. Nonfinite values
      * are rejected and the model is unchanged.
      */
+    /// Distance at which `add` replaces an observation when the caller
+    /// does not pass a wider reach.
+    static constexpr double default_duplicate_distance = 1e-7;
+
     bool add(const Eigen::VectorXd& x, double energy,
              const Eigen::VectorXd& local_gradient,
-             double duplicate_distance = 1e-7);
+             double duplicate_distance = default_duplicate_distance);
 
     /**
      * @brief Separation at which two inputs are one observation.
      *
-     * At least `duplicate_distance`. Wider when the squared-exponential
-     * energy kernel at the length-scale floor cannot rise above the
-     * diagonal noise at the current signal variance.
+     * At least `duplicate_distance`. Wider when, at the length-scale
+     * floor, the squared-exponential energy kernel has fallen from the
+     * signal variance by the diagonal noise variance. A closer pair is
+     * one observation at every admissible length scale.
      */
-    double sameInputDistance(double duplicate_distance = 1e-7) const;
+    double sameInputDistance(
+        double duplicate_distance = default_duplicate_distance) const;
+
+    /// @brief Inputs of the retained observations, oldest first.
+    void retainedInputs(std::vector<Eigen::VectorXd>& inputs) const;
 
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
@@ -169,6 +179,41 @@ private:
     Eigen::MatrixXd L_;
     Eigen::VectorXd alpha_;
 };
+
+/// One measured geometry in the local-band history.
+struct LocalObservation {
+    Eigen::VectorXd x;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    int slot = 0;
+};
+
+/**
+ * @brief Keep one history row per inseparable geometry.
+ *
+ * An input within `reach` overwrites that row in place and does not
+ * drop another row. A new input is appended, and the oldest row leaves
+ * only while the deque is past the window. `window` is floored at 2,
+ * as `setWindow` does. Returns true when an existing row was
+ * overwritten.
+ */
+inline bool retainLocalObservation(std::deque<LocalObservation>& rows,
+                                   const LocalObservation& incoming, int window,
+                                   double reach)
+{
+    const int kept = std::max(2, window);
+    for (auto& row: rows) {
+        if (row.x.size() == incoming.x.size() &&
+            (row.x - incoming.x).norm() <= reach) {
+            row = incoming;
+            return true;
+        }
+    }
+    rows.push_back(incoming);
+    while (static_cast<int>(rows.size()) > kept && rows.size() > 1)
+        rows.pop_front();
+    return false;
+}
 
 }  // namespace neb
 }  // namespace gpr
