@@ -364,10 +364,10 @@ struct GPNEBConfig {
     double unc_convergence = 0.05;
 
     // Restricted-variance acquisition (qog0). When true, a proposed
-    // interior whose energy posterior variance exceeds the fitted
-    // likelihood noise (or is NaN/+inf) becomes an oracle target. It
-    // is not AND-ed into proposalTrustCertified: that wiring deadlocks
-    // Baker03 at inner=0 / exit=trust_cert. Default off is
+    // interior whose reported energy posterior variance exceeds the
+    // fitted physical likelihood (or is NaN/+inf) becomes an oracle
+    // target. It is not AND-ed into proposalTrustCertified: that wiring
+    // deadlocks Baker03 at inner=0 / exit=trust_cert. Default off is
     // byte-identical to the unflagged path.
     bool restricted_variance_acquisition = false;
 

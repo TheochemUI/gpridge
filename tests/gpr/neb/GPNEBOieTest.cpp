@@ -8,9 +8,11 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -26,6 +28,7 @@
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/policy/TrainingPolicy.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 #include "BandObjectiveHelpers.h"
@@ -7017,27 +7020,6 @@ TEST(GPNEBTest, AcquisitionNoiseFloorUsesPhysicalLikelihood)
     EXPECT_NEAR(physical, training * scale * scale, 1e-18);
     EXPECT_GT(physical / training, 100.0);
 
-    // Reported energy variance between the training diagonal and the
-    // physical likelihood. The old floor acquires it; the physical floor
-    // leaves it inside the likelihood.
-    const double between = std::sqrt(training * physical);
-    ASSERT_GT(between, training);
-    ASSERT_LT(between, physical);
-    Eigen::VectorXd proposed(2);
-    proposed << 0.2, -0.2;
-    const std::vector<double> energy_variance = {
-        std::numeric_limits<double>::infinity(), between,
-        std::numeric_limits<double>::infinity()};
-    gpr::Observation empty;
-    const auto target =
-        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
-            proposed, /*image_dof=*/2, energy_variance, physical, empty);
-    EXPECT_FALSE(target);
-    const auto training_floor_target =
-        gpr::neb::detail::selectRestrictedVarianceAcquisitionTarget(
-            proposed, /*image_dof=*/2, energy_variance, training, empty);
-    EXPECT_TRUE(training_floor_target);
-
     // Same physical nugget on a latent covariance comparable to it. The
     // training diagonal removes almost the whole force trace; the physical
     // likelihood leaves about half.
@@ -7059,6 +7041,270 @@ TEST(GPNEBTest, AcquisitionNoiseFloorUsesPhysicalLikelihood)
     EXPECT_DOUBLE_EQ(model.outputScale(), 1.0);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::physicalLikelihoodVariance(model),
                      model.likelihoodNoiseVariance());
+}
+
+double hydrogenBondLength(const Eigen::VectorXd& positions)
+{
+    return (positions.tail<3>() - positions.head<3>()).norm();
+}
+
+Eigen::VectorXd hydrogenBondGeometry(double bond)
+{
+    Eigen::VectorXd positions(6);
+    positions.setZero();
+    positions(0) = -0.5 * bond;
+    positions(3) = 0.5 * bond;
+    return positions;
+}
+
+// Bond of length `bond` tilted in the xy plane. `slope` is dy/dx of the
+// bond axis. Zero is the collinear geometry.
+Eigen::VectorXd hydrogenBondGeometryTilted(double bond, double slope)
+{
+    const double dx = bond / std::hypot(1.0, slope);
+    const double dy = slope * dx;
+    Eigen::VectorXd positions(6);
+    positions.setZero();
+    positions(0) = -0.5 * dx;
+    positions(1) = -0.5 * dy;
+    positions(3) = 0.5 * dx;
+    positions(4) = 0.5 * dy;
+    return positions;
+}
+
+// E = 100 (r - 1). Two endpoints at 0.61 and 1.01 have sample standard
+// deviation sqrt(800), so output standardization sets a scale far from 1
+// and stores the likelihood on the training diagonal divided by 800.
+std::pair<double, Eigen::VectorXd> hydrogenSlopeOracle(
+    const Eigen::VectorXd& positions)
+{
+    const Eigen::Vector3d delta = positions.tail<3>() - positions.head<3>();
+    const double bond = delta.norm();
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    if (bond > 0.0) {
+        const Eigen::Vector3d bond_gradient = 100.0 * delta / bond;
+        gradient.head<3>() = -bond_gradient;
+        gradient.tail<3>() = bond_gradient;
+    }
+    return {100.0 * (bond - 1.0), gradient};
+}
+
+struct CoutCapture {
+    std::stringstream buffer;
+    std::streambuf* previous;
+    CoutCapture() : previous(std::cout.rdbuf(buffer.rdbuf())) { }
+    ~CoutCapture()
+    {
+        std::cout.rdbuf(previous);
+    }
+    [[nodiscard]] std::string str() const
+    {
+        return buffer.str();
+    }
+};
+
+// One hyperparameter fit installs the output scale. Later fits would move
+// the length, so they keep the factor only.
+class FitScaleThenHoldLength : public gpr::policy::TrainingPolicy {
+public:
+    bool should_retrain_hyperparameters(
+        const gpr::policy::SearchState&) const override
+    {
+        return fits_++ == 0;
+    }
+
+private:
+    mutable int fits_ = 0;
+};
+
+// Public gpNEB decision. An interior whose latent energy variance sits
+// between the training diagonal and the physical likelihood is an oracle
+// target against the training diagonal and is not one against the physical
+// likelihood. The run below is that band: normalization on, one tilted H-H
+// interior, restricted-variance acquisition, and a single inner step.
+TEST(GPNEBTest, GpNebWithholdsInteriorInsidePhysicalLikelihood)
+{
+    constexpr double kReactantBond = 0.61;
+    constexpr double kProductBond = 1.01;
+    constexpr double kLength = 8.0;
+    constexpr double kInteriorBond = 0.81;
+    constexpr double kSlope = 0.05;
+
+    gpr::InputParameters parameters = makeTwoAtomGPParams();
+    parameters.max_iter.value = 0;
+    parameters.tolerance_func.value = 1.0e6;
+    parameters.tolerance_sol.value = 1.0e6;
+    parameters.report_level.value = 0;
+    parameters.gp_sigma2.value = 1.0;
+    parameters.sigma2.value = 1.0;
+    parameters.jitter_sigma2.value = 1e-12;
+    parameters.magnSigma2.value = 1.0;
+    const gpr::AtomsConfiguration atoms = twoHydrogenConfiguration();
+
+    gpr::Observation endpoints;
+    endpoints.R.resize(2, 6);
+    endpoints.E.resize(2, 1);
+    endpoints.G.resize(2, 6);
+    for (int row = 0; row < 2; ++row) {
+        const double bond = row == 0 ? kReactantBond : kProductBond;
+        const Eigen::VectorXd geometry = hydrogenBondGeometry(bond);
+        const auto sample = hydrogenSlopeOracle(geometry);
+        endpoints.R.row(row) = geometry.transpose();
+        endpoints.E(row, 0) = sample.first;
+        endpoints.G.row(row) = sample.second.transpose();
+    }
+
+    // The descriptor seed is shorter than the endpoint separation, so the
+    // interior energy variance sits above the physical likelihood. A length
+    // that contains both endpoints leaves that variance between the training
+    // diagonal and the physical likelihood. The tilt gives the band a
+    // perpendicular force, so the true residual stays open and the inner
+    // step is the acquisition decision.
+    const Eigen::VectorXd chosen_interior =
+        hydrogenBondGeometryTilted(kInteriorBond, kSlope);
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, atoms);
+    model.setHssvdBackend(false);
+    model.setPrincipledNugget(false);
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    model.setHyperparameters(endpoints, atoms, true, true, true);
+    model.getSexpAtCovarianceFunction().setLengthScale(kLength);
+    model.updateModelWithFullData(endpoints);
+
+    const double scale = model.outputScale();
+    const double training = model.likelihoodNoiseVariance();
+    const double physical = training * scale * scale;
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = chosen_interior.transpose();
+    model.calculateVarianceDispatched(query);
+    const double interior_variance = query.E(0, 0);
+    const double interior_force_trace = query.G.sum();
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.n_atoms = 2;
+    config.atomic_numbers = {1, 1};
+    config.use_idpp = false;
+    config.max_outer_iter = 1;
+    config.max_inner_iter_gp = 1;
+    config.conv_tol = 1.0e-4;
+    config.trust_radius = 1.0e-3;
+    config.use_drift_budget = false;
+    config.restricted_variance_acquisition = true;
+    config.acquisition = gpr::neb::AcquisitionType::IMSPE;
+    config.use_hssvd_solver = false;
+    config.principled_nugget = false;
+    config.climbing_image = false;
+    config.verbose = true;
+    config.has_initial_path = true;
+    config.initial_path.resize(3, 6);
+    config.initial_path.row(0) =
+        hydrogenBondGeometry(kReactantBond).transpose();
+    config.initial_path.row(1) = chosen_interior.transpose();
+    config.initial_path.row(2) = hydrogenBondGeometry(kProductBond).transpose();
+    config.gp_setup = [parameters](gpr::InputParameters& params,
+                                   gpr::AtomsConfiguration& atoms_config) {
+        params = parameters;
+        atoms_config = twoHydrogenConfiguration();
+    };
+    FitScaleThenHoldLength hold_length;
+    config.training_policy = &hold_length;
+
+    std::vector<double> oracle_bonds;
+    auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        oracle_bonds.push_back(hydrogenBondLength(positions));
+        return hydrogenSlopeOracle(positions);
+    };
+
+    gpr::neb::ActiveLearningSession session;
+    session.setAfterInitialise([](gpr::GaussianProcessRegression& fitted,
+                                  const gpr::AtomsConfiguration&,
+                                  const gpr::Observation&) {
+        auto& kernel = fitted.getSexpAtCovarianceFunction();
+        kernel.setLengthScale(kLength);
+        const Eigen::Index lengths = kernel.getLengthScaleRef().size();
+        const bool optimize_noise = fitted.getLikGaussian().getOptimizeSigma2();
+        std::vector<bool> mask(
+            static_cast<std::size_t>(1 + lengths) + (optimize_noise ? 1U : 0U),
+            true);
+        if (lengths > 0) {
+            std::fill(mask.begin() + 1, mask.begin() + 1 + lengths, false);
+        }
+        fitted.setHyperparameterActiveMaskForTesting(mask);
+        fitted.setScgMaxIterationsForTesting(0);
+        fitted.setFitTolerancesForTesting(1.0e6, 1.0e6);
+        fitted.markHyperparametersFitted();
+        return true;
+    });
+    std::string log;
+    gpr::neb::GPNEBResult result = [&] {
+        CoutCapture captured_out;
+        auto run = gpr::neb::gpNEB(oracle, hydrogenBondGeometry(kReactantBond),
+                                   hydrogenBondGeometry(kProductBond),
+                                   /*n_images=*/1, config, &session);
+        log = captured_out.str();
+        return run;
+    }();
+
+    const auto read_log = [&](const char* key) {
+        const std::string token(key);
+        const auto at = log.rfind(token);
+        double value = std::numeric_limits<double>::quiet_NaN();
+        if (at != std::string::npos) {
+            std::istringstream in(log.substr(at + token.size()));
+            in >> value;
+        }
+        return value;
+    };
+    const double logged_length = read_log("lmin=");
+    const double logged_variance = read_log("max_var=");
+
+    std::ostringstream report;
+    report << "scale=" << scale << " training=" << training
+           << " physical=" << physical
+           << " interior_variance=" << interior_variance
+           << " force_trace=" << interior_force_trace << " length=" << kLength
+           << " logged_length=" << logged_length
+           << " logged_variance=" << logged_variance
+           << " sigma2=" << model.getSigma2()
+           << " oracle_calls=" << result.oracle_calls << " bonds=";
+    for (double bond: oracle_bonds)
+        report << bond << ",";
+    report << " evaluated="
+           << (result.path && result.path->numImages() > 2 &&
+                       result.path->image(1).evaluated
+                   ? 1
+                   : 0)
+           << " energy="
+           << (result.path && result.path->numImages() > 2
+                   ? result.path->image(1).energy
+                   : std::numeric_limits<double>::quiet_NaN())
+           << "\n"
+           << log;
+
+    ASSERT_GT(scale, 10.0) << report.str();
+    ASSERT_GT(training, 0.0) << report.str();
+    ASSERT_GT(physical / training, 100.0) << report.str();
+    ASSERT_GT(interior_variance, training) << report.str();
+    ASSERT_LT(interior_variance, physical) << report.str();
+    ASSERT_NEAR(logged_length, kLength, 1.0e-6) << report.str();
+    ASSERT_GT(logged_variance, training) << report.str();
+    ASSERT_LT(logged_variance, physical) << report.str();
+    ASSERT_NE(result.path, nullptr) << report.str();
+    ASSERT_EQ(result.path->numImages(), 3) << report.str();
+    // The training diagonal refuses the step (restricted_var, image left
+    // unevaluated). The physical likelihood keeps it (itercap). The
+    // current-chain row then measures that accepted step: it is the open
+    // residual force, not a comparison with the likelihood floor.
+    EXPECT_TRUE(result.path->image(1).evaluated) << report.str();
+    EXPECT_NE(log.find("exit=itercap"), std::string::npos) << report.str();
+    EXPECT_EQ(log.find("exit=restricted_var"), std::string::npos)
+        << report.str();
+    EXPECT_NE(log.find("arm=current_chain"), std::string::npos) << report.str();
 }
 
 TEST(GPNEBTest, RestrictedVarianceAcquisitionOraclesBaker05ClassExtrapolation)
