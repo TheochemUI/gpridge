@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -89,9 +90,8 @@ void prepare(gpr::GaussianProcessRegression& model,
 }
 
 gpr::Observation makeObservation(const gpr::AtomsConfiguration& cfg,
-                                 Eigen::Index n, unsigned seed,
-                                 bool row_energy, bool duplicate_equal,
-                                 bool duplicate_shifted)
+                                 Eigen::Index n, unsigned seed, bool row_energy,
+                                 bool duplicate_equal, bool duplicate_shifted)
 {
     std::mt19937 rng(seed);
     std::normal_distribution<double> noise(0.0, 0.08);
@@ -136,14 +136,17 @@ gpr::Observation head(const gpr::Observation& all, Eigen::Index n)
     return out;
 }
 
-void expectClose(const char* name, double actual, double expected)
+constexpr double kFixedRelative = 1.0e-10;
+
+void expectClose(const char* name, double actual, double expected,
+                 double relative)
 {
     const double scale = std::max(1.0, std::abs(expected));
-    EXPECT_NEAR(actual, expected, 1.0e-10 * scale) << name;
+    EXPECT_NEAR(actual, expected, relative * scale) << name;
 }
 
 void expectVector(const char* name, const Eigen::VectorXd& actual,
-                  const Eigen::VectorXd& expected)
+                  const Eigen::VectorXd& expected, double relative)
 {
     ASSERT_EQ(actual.size(), expected.size()) << name;
     double worst = 0.0;
@@ -156,37 +159,37 @@ void expectVector(const char* name, const Eigen::VectorXd& actual,
             at = i;
         }
     }
-    EXPECT_LT(worst, 1.0e-10)
-        << name << " worst relative " << worst << " at " << at
-        << " actual " << actual(at) << " expected " << expected(at);
+    EXPECT_LT(worst, relative)
+        << name << " worst relative " << worst << " at " << at << " actual "
+        << actual(at) << " expected " << expected(at);
 }
 
 void expectMatrix(const char* name, const gpr::EigenMatrix& actual,
-                  const gpr::EigenMatrix& expected)
+                  const gpr::EigenMatrix& expected, double relative)
 {
     ASSERT_EQ(actual.rows(), expected.rows()) << name;
     ASSERT_EQ(actual.cols(), expected.cols()) << name;
     const double scale = std::max(1.0, expected.norm());
-    EXPECT_LT((actual - expected).norm(), 1.0e-10 * scale) << name;
+    EXPECT_LT((actual - expected).norm(), relative * scale) << name;
 }
 
 void expectPredictions(gpr::GaussianProcessRegression& grown,
                        gpr::GaussianProcessRegression& fresh,
-                       const gpr::Observation& query)
+                       const gpr::Observation& query, double relative)
 {
     gpr::Observation mean = query;
     gpr::Observation mean_fresh = query;
     grown.calculatePotential(mean);
     fresh.calculatePotential(mean_fresh);
-    expectMatrix("energy", mean.E, mean_fresh.E);
-    expectMatrix("gradient", mean.G, mean_fresh.G);
+    expectMatrix("energy", mean.E, mean_fresh.E, relative);
+    expectMatrix("gradient", mean.G, mean_fresh.G, relative);
     gpr::Observation variance = query;
     gpr::Observation variance_fresh = query;
     grown.calculateVariance(variance);
     fresh.calculateVariance(variance_fresh);
-    expectMatrix("energy variance", variance.E, variance_fresh.E);
-    expectMatrix("gradient variance", variance.G, variance_fresh.G);
-    expectVector("alpha", grown.getAlpha(), fresh.getAlpha());
+    expectMatrix("energy variance", variance.E, variance_fresh.E, relative);
+    expectMatrix("gradient variance", variance.G, variance_fresh.G, relative);
+    expectVector("alpha", grown.getAlpha(), fresh.getAlpha(), relative);
     const auto& grown_L = grown.getL();
     const auto& fresh_L = fresh.getL();
     ASSERT_EQ(grown_L.rows(), fresh_L.rows());
@@ -196,17 +199,48 @@ void expectPredictions(gpr::GaussianProcessRegression& grown,
         grown_logdet += std::log(grown_L(i, i));
         fresh_logdet += std::log(fresh_L(i, i));
     }
-    expectClose("logdet", grown_logdet, fresh_logdet);
+    expectClose("logdet", grown_logdet, fresh_logdet, relative);
     expectVector("inverse diagonal", grown.trainingInverseDiagonalForTesting(),
-                 fresh.trainingInverseDiagonalForTesting());
+                 fresh.trainingInverseDiagonalForTesting(), relative);
     const auto grown_loo = grown.calibrateLeaveOneOut(0.9);
     const auto fresh_loo = fresh.calibrateLeaveOneOut(0.9);
     expectClose("loo coverage", grown_loo.empirical_coverage,
-                fresh_loo.empirical_coverage);
+                fresh_loo.empirical_coverage, relative);
     expectClose("loo rms", grown_loo.rms_standardized_residual,
-                fresh_loo.rms_standardized_residual);
+                fresh_loo.rms_standardized_residual, relative);
     expectMatrix("covariance", grown.trainingCovarianceForTesting(),
-                 fresh.trainingCovarianceForTesting());
+                 fresh.trainingCovarianceForTesting(), relative);
+}
+
+// cond_2(K) = lambda_max / lambda_min of the training covariance. A
+// backward-stable factorization moves a solved entry by about one unit
+// of eps * cond_2(K) for each row of the factor, relative to that entry.
+double toleranceFromCondition(const gpr::EigenMatrix& covariance)
+{
+    const gpr::EigenMatrix symmetric =
+        0.5 * (covariance + covariance.transpose());
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> solver(symmetric);
+    EXPECT_EQ(solver.info(), Eigen::Success);
+    const auto eigenvalues = solver.eigenvalues();
+    const double lambda_min = eigenvalues(0);
+    const double lambda_max = eigenvalues(eigenvalues.size() - 1);
+    EXPECT_GT(lambda_min, 0.0);
+    const double cond = lambda_max / lambda_min;
+    const double tolerance = static_cast<double>(symmetric.rows()) *
+                             std::numeric_limits<double>::epsilon() * cond;
+    EXPECT_TRUE(std::isfinite(cond));
+    EXPECT_GT(tolerance, 0.0);
+    return tolerance;
+}
+
+gpr::Observation columnEnergyPrefix(const gpr::Observation& all, Eigen::Index n)
+{
+    gpr::Observation out = head(all, n);
+    Eigen::VectorXd energy(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        energy(i) = all.E.rows() == 1 ? all.E(0, i) : all.E(i, 0);
+    out.E = energy;
+    return out;
 }
 
 gpr::Observation queryNear(const gpr::AtomsConfiguration& cfg)
@@ -228,7 +262,8 @@ void growOneByOne(gpr::GaussianProcessRegression& model,
         const auto before = model.incrementalCholeskyUpdatesForTesting();
         ASSERT_TRUE(model.trainingFactorAppendable(n))
             << "refused append to " << n;
-        model.updateModelWithFullData(head(all, n));
+        ASSERT_TRUE(model.appendFixedHyperparameters(head(all, n)))
+            << "append to " << n;
         ASSERT_TRUE(model.isDecomposedSuccessfully());
         EXPECT_EQ(model.incrementalCholeskyUpdatesForTesting(), before + 1)
             << "growth to " << n << " did not append";
@@ -256,7 +291,7 @@ void compareGrowth(const gpr::AtomsConfiguration& cfg, const char* label,
     fresh.updateModelWithFullData(all);
     ASSERT_TRUE(fresh.isDecomposedSuccessfully());
     EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0u);
-    expectPredictions(grown, fresh, queryNear(cfg));
+    expectPredictions(grown, fresh, queryNear(cfg), kFixedRelative);
 }
 
 }  // namespace
@@ -309,6 +344,94 @@ TEST(IncrementalAppendProbe, EitherEnergyShapeAppendsTheFixedFactor)
         prepare(fresh, cfg, false);
         fresh.updateModelWithFullData(all);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
-        expectPredictions(grown, fresh, queryNear(cfg));
+        expectPredictions(grown, fresh, queryNear(cfg), kFixedRelative);
+    }
+}
+
+TEST(IncrementalAppendProbe, RowEnergyOnColumnPrefixMatchesFreshFactor)
+{
+    static_assert(gpr::FieldMatrixd::IsRowMajor == 1);
+    const auto cfg = pairConfiguration();
+    for (const Eigen::Index old_n: {2, 3, 5, 8}) {
+        SCOPED_TRACE(old_n);
+        const Eigen::Index full_n = old_n + 1;
+        const gpr::Observation all =
+            makeObservation(cfg, full_n, 29, true, false, false);
+        ASSERT_EQ(all.E.rows(), 1);
+        ASSERT_EQ(all.E.cols(), full_n);
+        const gpr::Observation prefix = columnEnergyPrefix(all, old_n);
+        ASSERT_EQ(prefix.E.rows(), old_n);
+        ASSERT_EQ(prefix.E.cols(), 1);
+        for (Eigen::Index i = 0; i < old_n; ++i) {
+            ASSERT_DOUBLE_EQ(prefix.E(i, 0), all.E(0, i));
+            ASSERT_DOUBLE_EQ(prefix.E.data()[i], all.E.data()[i]);
+        }
+
+        gpr::GaussianProcessRegression grown;
+        prepare(grown, cfg, false);
+        grown.updateModelWithFullData(prefix);
+        ASSERT_TRUE(grown.isDecomposedSuccessfully());
+        ASSERT_EQ(grown.fullFitObservationCount(), old_n);
+        const auto before = grown.incrementalCholeskyUpdatesForTesting();
+        if (!grown.appendFixedHyperparameters(all)) {
+            ADD_FAILURE() << "row " << all.E.rows() << "x" << all.E.cols()
+                          << " onto column " << prefix.E.rows() << "x"
+                          << prefix.E.cols();
+            continue;
+        }
+        EXPECT_EQ(grown.incrementalCholeskyUpdatesForTesting(), before + 1);
+
+        gpr::GaussianProcessRegression fresh;
+        prepare(fresh, cfg, false);
+        fresh.updateModelWithFullData(all);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+        EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0u);
+        const double tolerance =
+            toleranceFromCondition(fresh.trainingCovarianceForTesting());
+        SCOPED_TRACE(tolerance);
+        expectPredictions(grown, fresh, queryNear(cfg), tolerance);
+    }
+}
+
+TEST(IncrementalAppendProbe, MismatchedPrefixRefusesFixedAppend)
+{
+    const auto cfg = pairConfiguration();
+    for (const Eigen::Index old_n: {2, 3, 5, 8}) {
+        SCOPED_TRACE(old_n);
+        const gpr::Observation all =
+            makeObservation(cfg, old_n + 1, 29, true, false, false);
+        const gpr::Observation prefix = columnEnergyPrefix(all, old_n);
+        ASSERT_EQ(all.E.rows(), 1);
+        ASSERT_EQ(prefix.E.cols(), 1);
+
+        gpr::Observation energy_off = all;
+        energy_off.E(0, old_n - 1) += 0.25;
+        ASSERT_NE(energy_off.E(0, old_n - 1), prefix.E(old_n - 1, 0));
+
+        gpr::GaussianProcessRegression energy_model;
+        prepare(energy_model, cfg, false);
+        energy_model.updateModelWithFullData(prefix);
+        ASSERT_TRUE(energy_model.isDecomposedSuccessfully());
+        const Eigen::VectorXd energy_alpha = energy_model.getAlpha();
+        ASSERT_FALSE(energy_model.appendFixedHyperparameters(energy_off));
+        EXPECT_EQ(energy_model.fullFitObservationCount(), old_n);
+        EXPECT_TRUE(energy_model.isDecomposedSuccessfully());
+        EXPECT_EQ((energy_model.getAlpha() - energy_alpha).norm(), 0.0);
+
+        gpr::Observation gradient_off = all;
+        gradient_off.G(old_n - 1, 1) += 0.2;
+        ASSERT_NE(gradient_off.G(old_n - 1, 1), prefix.G(old_n - 1, 1));
+        for (Eigen::Index i = 0; i < old_n; ++i)
+            ASSERT_DOUBLE_EQ(gradient_off.E.data()[i], prefix.E.data()[i]);
+
+        gpr::GaussianProcessRegression gradient_model;
+        prepare(gradient_model, cfg, false);
+        gradient_model.updateModelWithFullData(prefix);
+        ASSERT_TRUE(gradient_model.isDecomposedSuccessfully());
+        const Eigen::VectorXd gradient_alpha = gradient_model.getAlpha();
+        ASSERT_FALSE(gradient_model.appendFixedHyperparameters(gradient_off));
+        EXPECT_EQ(gradient_model.fullFitObservationCount(), old_n);
+        EXPECT_TRUE(gradient_model.isDecomposedSuccessfully());
+        EXPECT_EQ((gradient_model.getAlpha() - gradient_alpha).norm(), 0.0);
     }
 }
