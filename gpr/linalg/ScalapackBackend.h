@@ -406,9 +406,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
     }
 
     transformDistributedLower(buf_std, desc_std, n, scaling, true, st);
-    L = st.gather(buf_std.data(), desc_std, n, n);
-    L.triangularView<Eigen::StrictlyUpper>().setZero();
     st.cache_L(std::move(buf_std), desc_std, n);
+    L.resize(0, 0);
     return true;
 }
 

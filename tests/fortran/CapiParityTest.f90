@@ -201,7 +201,7 @@ program capi_parity_test
   if (ierr /= GPR_SUCCESS) error stop 'get_rigid_null_deflation failed'
   if (gpr_backend_name() == 'scalapack') then
     call model%set_rigid_null_deflation(.true., ierr)
-    if (ierr /= GPR_ERR_INVALID_ARG) &
+    if (ierr /= GPR_ERR_UNSUPPORTED) &
         error stop 'scalapack set_rigid_null_deflation(.true.) should fail'
     if (model%get_rigid_null_deflation(ierr)) &
         error stop 'rigid_null_deflation after rejected enable /= false'

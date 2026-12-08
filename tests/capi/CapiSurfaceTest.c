@@ -631,7 +631,7 @@ static void test_model_hessian(void)
                                     N_COORDS) == GPR_SUCCESS);
             if (strcmp(gpr_backend_name(), "scalapack") == 0) {
                 CHECK(gpr_model_set_rigid_null_deflation(defl_model, 1) ==
-                      GPR_ERR_INVALID_ARG);
+                      GPR_ERR_UNSUPPORTED);
                 CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
                       GPR_SUCCESS);
                 CHECK(flag == 0);

@@ -20,6 +20,9 @@
 #include "gpr/bo/SplitMix64.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
 #include "gpr/ml/LaplaceINLA.h"
 #include "gpr/ml/RgminOpt.h"
 #include "gpr/ml/laplace/PsisLaplace.h"
@@ -172,6 +175,14 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
         throw BayesianQuadratureCholeskyError(
             "covariance Cholesky factorization failed");
     }
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor.size() == 0) {
+        auto& st = gpr::linalg::DistributedState::instance();
+        const int n_mat = static_cast<int>(covariance.rows());
+        factor = st.gather(st.cached_L(), st.cached_L_desc(), n_mat, n_mat);
+        factor.triangularView<Eigen::StrictlyUpper>().setZero();
+    }
+#endif
     return {std::move(factor),
             (largest + nugget) /
                 std::max(smallest + nugget, std::numeric_limits<double>::min()),

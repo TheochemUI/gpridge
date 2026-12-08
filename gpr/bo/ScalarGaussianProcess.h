@@ -28,6 +28,9 @@
 #include <utility>
 
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
 
 namespace gpr {
 namespace bo {
@@ -183,6 +186,15 @@ public:
                             std::max(smallest + effective_nugget_,
                                      std::numeric_limits<double>::min());
         if (!gpr::linalg::cholesky(kernel, factor_)) return false;
+#ifdef GPR_LINALG_SCALAPACK
+        if (factor_.size() == 0) {
+            auto& st = gpr::linalg::DistributedState::instance();
+            const int n_mat = static_cast<int>(kernel.rows());
+            factor_ =
+                st.gather(st.cached_L(), st.cached_L_desc(), n_mat, n_mat);
+            factor_.triangularView<Eigen::StrictlyUpper>().setZero();
+        }
+#endif
 
         Eigen::VectorXd residual = y_;
         if (mean_basis_) {

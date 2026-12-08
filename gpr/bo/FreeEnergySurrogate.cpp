@@ -15,6 +15,9 @@
 #include "gpr/derivatives/NestedAutoDiff.h"
 #include "gpr/derivatives/RadialMeanDerivatives.h"
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/DistributedState.h"
+#endif
 #include "gpr/ml/MapObjective.h"
 #include "gpr/ml/RgminScg.h"
 
@@ -278,7 +281,7 @@ public:
         const Eigen::VectorXd alpha = gpr::linalg::back_solve(
             factor, gpr::linalg::forward_solve(factor, design_.targets));
         const double log_determinant =
-            2.0 * factor.diagonal().array().log().sum();
+            2.0 * gpr::linalg::log_det_cholesky(factor);
         const double count = static_cast<double>(design_.targets.size());
         const double energy =
             0.5 * (design_.targets.dot(alpha) + log_determinant +
@@ -742,6 +745,14 @@ void FreeEnergySurrogate::train(const FreeEnergyObservations& observations)
             "free-energy training covariance does not factor at the fitted "
             "hyperparameters");
     }
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor.size() == 0) {
+        auto& st = gpr::linalg::DistributedState::instance();
+        const int n_mat = static_cast<int>(covariance.rows());
+        factor = st.gather(st.cached_L(), st.cached_L_desc(), n_mat, n_mat);
+        factor.triangularView<Eigen::StrictlyUpper>().setZero();
+    }
+#endif
     if (!std::isfinite(fitted_objective)) {
         throw FreeEnergyInferenceError(
             "free-energy hyperparameters ended outside the prior barrier");
@@ -1222,8 +1233,14 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
         throw std::runtime_error(
             "free-energy path covariance has no eigendecomposition");
     }
+    Eigen::MatrixXd vectors = eigen.eigenvectors();
+    for (Eigen::Index col = 0; col < vectors.cols(); ++col) {
+        Eigen::Index pivot = 0;
+        vectors.col(col).cwiseAbs().maxCoeff(&pivot);
+        if (vectors(pivot, col) < 0.0) vectors.col(col) = -vectors.col(col);
+    }
     const Eigen::MatrixXd root =
-        eigen.eigenvectors() *
+        vectors *
         eigen.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
     const double two_pi = 2.0 * std::acos(-1.0);
     const Eigen::VectorXd diffusion_root = config.diffusion.cwiseSqrt();
