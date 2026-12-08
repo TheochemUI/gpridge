@@ -2077,12 +2077,12 @@ struct OieBandPosteriorReadiness {
 
 /// Fitted Gaussian likelihood in the physical output frame.
 ///
-/// `likelihoodNoiseVariance()` is the training diagonal. Output
-/// standardization divides that diagonal by the squared output scale and
-/// multiplies reported energy variance and the joint observation
-/// covariance by the same factor. A noise floor or a new-observation
-/// nugget in those units is this product. A unit scale leaves the
-/// training diagonal unchanged.
+/// `likelihoodNoiseVariance()` is the training diagonal (the physical
+/// likelihood divided by the squared output scale). Reported energy
+/// variance and the joint observation covariance are multiplied by the
+/// squared output scale, so a noise floor or a new-observation nugget in
+/// those physical units is `likelihoodNoiseVariance() * outputScale()^2`.
+/// A unit scale leaves the training diagonal unchanged.
 [[nodiscard]] double physicalLikelihoodVariance(
     const gpr::GaussianProcessRegression& model) noexcept;
 

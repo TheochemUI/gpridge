@@ -3416,9 +3416,9 @@ public:
     /// Training-diagonal Gaussian likelihood variance sigma_n^2.
     /// Output standardization stores the physical likelihood divided by
     /// the squared output scale on this diagonal. Reported energy variance
-    /// and the joint observation covariance are multiplied by that scale,
-    /// so the restricted-variance acquisition floor in those units is this
-    /// value times the squared output scale. The SE signal scale is
+    /// and the joint observation covariance are multiplied by that squared
+    /// scale, so the restricted-variance acquisition floor in those units is
+    /// this value times the squared output scale. The SE signal scale is
     /// SexpatCF::getMagnSigma2().
     [[nodiscard]] double likelihoodNoiseVariance() const noexcept;
 
