@@ -3600,9 +3600,10 @@ bool applyOieMeasuredClimbingImageStep(
     bool surrogate_measured_non_descent, int outer, bool verbose,
     const std::array<double, 9>& cell,
     const geometry::ElementPairContactFloor& contact_floor,
-    bool* marginal_progress)
+    bool* marginal_progress, bool* counted_refusal)
 {
     if (marginal_progress != nullptr) *marginal_progress = false;
+    if (counted_refusal != nullptr) *counted_refusal = false;
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
     Image& image = path.image(image_idx);
     if (!std::isfinite(radius) || radius < 0.0) return false;
@@ -3711,8 +3712,10 @@ bool applyOieMeasuredClimbingImageStep(
         }
         return false;
     } catch (const std::exception& error) {
-        // The potential was asked and refused. The call still counts.
+        // The potential was asked and refused. The call still counts,
+        // and it bought no row.
         ++oracle_calls;
+        if (counted_refusal != nullptr) *counted_refusal = true;
         if (verbose) {
             std::cout << "[oie-measured-step] outer=" << outer
                       << " image=" << image_idx
@@ -7853,6 +7856,11 @@ private:
 /// When @p accepted is null, any refusal throws on every rank and the
 /// value collective does not run. When @p accepted is set, a refused
 /// point stays unaccepted and the points that returned are kept.
+/// When @p completed_callbacks is set and the wall-clock limit stops the
+/// batch, it receives the points whose callbacks already returned and the
+/// points that raised some other error. The point where the limit fired
+/// before the callback, and any point not yet entered, are left out. A
+/// session restart does not write the count.
 std::vector<EvalResult> parallelEvaluate(
     const std::vector<Eigen::VectorXd>& points, const NEBOracle& oracle,
     const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
@@ -7860,7 +7868,8 @@ std::vector<EvalResult> parallelEvaluate(
         {},
     const std::function<bool()>& session_restart_requested = {},
     const NEBBatchOracle* batch_oracle = nullptr, Eigen::Index batch_chunk = 0,
-    std::vector<char>* accepted = nullptr, std::string* refusal_out = nullptr)
+    std::vector<char>* accepted = nullptr, std::string* refusal_out = nullptr,
+    int* completed_callbacks = nullptr)
 {
     const auto n_pts = static_cast<Eigen::Index>(points.size());
     std::vector<EvalResult> results(static_cast<std::size_t>(n_pts));
@@ -7903,6 +7912,14 @@ std::vector<EvalResult> parallelEvaluate(
     std::string refusal;
     bool wall_clock_limit = false;
     std::vector<char> accepted_local(static_cast<std::size_t>(n_pts), 0);
+    // Points whose callback returned, or whose callback raised something
+    // other than the wall-clock limit. The limit is checked before the
+    // callback, so that point is not entered.
+    std::vector<char> entered_local(static_cast<std::size_t>(n_pts), 0);
+    const auto mark_entered = [&](Eigen::Index i) {
+        if (completed_callbacks == nullptr) return;
+        entered_local[static_cast<std::size_t>(i)] = 1;
+    };
     const auto note_failure = [&](const std::string& message) {
         status = pot::OracleBatchStatus::Failed;
         if (refusal.empty()) refusal = message;
@@ -7931,6 +7948,8 @@ std::vector<EvalResult> parallelEvaluate(
                         "batch oracle returned a different number of rows "
                         "than points");
                 }
+                for (const Eigen::Index i: group)
+                    mark_entered(i);
                 for (std::size_t k = 0; k < group.size(); ++k) {
                     store(group[k], rows[k].first, rows[k].second);
                     accept_point(group[k]);
@@ -7942,6 +7961,7 @@ std::vector<EvalResult> parallelEvaluate(
                     const auto [e, g] = oracle(points[i]);
                     store(i, e, g);
                     accept_point(i);
+                    mark_entered(i);
                 }
             } else {
                 for (const Eigen::Index i: group) {
@@ -7951,6 +7971,7 @@ std::vector<EvalResult> parallelEvaluate(
                         const auto [e, g] = oracle(points[i]);
                         store(i, e, g);
                         accept_point(i);
+                        mark_entered(i);
                     } catch (const OracleSessionRestartRequested&) {
                         status = pot::OracleBatchStatus::Restart;
                         break;
@@ -7958,8 +7979,10 @@ std::vector<EvalResult> parallelEvaluate(
                         note_wall_clock_limit();
                         break;
                     } catch (const std::exception& error) {
+                        mark_entered(i);
                         note_failure(error.what());
                     } catch (...) {
+                        mark_entered(i);
                         note_failure("oracle raised a non-standard exception");
                     }
                 }
@@ -7976,8 +7999,16 @@ std::vector<EvalResult> parallelEvaluate(
     }
 
     const auto outcome = pot::agreeOracleBatchStatus(status, refusal, layout);
-    if (outcome.status == pot::OracleBatchStatus::WallClockLimit)
+    if (outcome.status == pot::OracleBatchStatus::WallClockLimit) {
+        if (completed_callbacks != nullptr) {
+            pot::allreduceOwnedOracleMask(entered_local, layout);
+            int entered = 0;
+            for (const char bit: entered_local)
+                entered += bit != 0 ? 1 : 0;
+            *completed_callbacks = entered;
+        }
         throw gpr::WallClockLimitReached{};
+    }
     if (outcome.status == pot::OracleBatchStatus::Restart)
         throw OracleSessionRestartRequested{};
     if (accepted == nullptr && outcome.status != pot::OracleBatchStatus::Ok) {
@@ -11914,6 +11945,14 @@ GPNEBResult runGpOieNeb(
         // is a geometric guard and does not set it.
         bool outer_oracle_refusal = false;
         std::string outer_oracle_refusal_text;
+        // A row this outer's acquisition kept. The consecutive-failure
+        // bound reads this, not whether oracle_calls moved: a refused
+        // batch is counted and is still a failure.
+        bool acquisition_accepted_row = false;
+        // Calls this outer that were counted and bought no row. Progress
+        // and the fixed-point epoch compare the counter with these
+        // removed, which is the reading from before refused calls counted.
+        int calls_without_a_row = 0;
         gpr::TrustRadius drift_metric;
         drift_metric.setAtomsConfiguration(atoms_config);
         drift_metric.setDistanceMetric(config.trust_metric);
@@ -14743,17 +14782,22 @@ GPNEBResult runGpOieNeb(
             bool acquisition_completed = false;
             std::vector<char> oracle_accepted(oracle_positions_batch.size(), 0);
             std::string oracle_refusal;
+            int completed_callbacks = 0;
             try {
                 oracle_results = parallelEvaluate(
                     oracle_positions_batch, oracle, &oracle_context_batch,
                     config.oracle_evaluation_context,
                     config.oracle_session_restart_requested,
                     &config.batch_oracle, config.oracle_batch_chunk,
-                    &oracle_accepted, &oracle_refusal);
+                    &oracle_accepted, &oracle_refusal, &completed_callbacks);
                 acquisition_completed = true;
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const gpr::WallClockLimitReached&) {
+                // Each callback that already returned is a call. The point
+                // where the limit fired before the callback is not.
+                result.oracle_calls += completed_callbacks;
+                result.oracle_calls_outer += completed_callbacks;
                 wallClockReached();
                 break;
             } catch (const std::exception& error) {
@@ -14782,7 +14826,10 @@ GPNEBResult runGpOieNeb(
                 outer_oracle_refusal = true;
                 outer_oracle_refusal_text = oracle_refusal;
             }
-            if (oracle_kept > 0) oracle_failures.measured();
+            if (oracle_kept > 0) {
+                oracle_failures.measured();
+                acquisition_accepted_row = true;
+            }
             if (oracle_kept == 0) {
                 oracle_refused = true;
                 acquisition_refused = true;
@@ -14819,11 +14866,13 @@ GPNEBResult runGpOieNeb(
                 rho_pred_gradient.resize(0);
             gpr::PhaseTimers::notePeak("after_oracle");
             // parallelEvaluate returns only after every submitted point
-            // has been asked. A wall-clock or session-restart throw
-            // leaves before that return and is not counted here.
+            // has been asked. The wall-clock catch above counts the
+            // prefix that already returned. A session-restart throw
+            // leaves before that return and is not counted.
             if (acquisition_completed) {
                 result.oracle_calls += attempted_oracle_calls;
                 result.oracle_calls_outer += attempted_oracle_calls;
+                calls_without_a_row += attempted_oracle_calls - oracle_kept;
             }
             if (!oracle_refused) {
                 if (config.active_posterior_refits) {
@@ -16382,6 +16431,7 @@ GPNEBResult runGpOieNeb(
                 measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
                     .first->second;
             bool marginal_step = false;
+            bool counted_refusal = false;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
@@ -16389,9 +16439,11 @@ GPNEBResult runGpOieNeb(
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/false, outer,
                     config.verbose && log_rank == 0, config.cell,
-                    acquisition_contact_floor, &marginal_step);
+                    acquisition_contact_floor, &marginal_step,
+                    &counted_refusal);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
+            if (counted_refusal) calls_without_a_row += measured_step_calls;
             const double marginal_radius = step_radius;
             if (measured_ci_step_applied) {
                 // An accepted step is a measured improvement at a measured
@@ -16503,6 +16555,7 @@ GPNEBResult runGpOieNeb(
                 measured_step_radius.try_emplace(conv_ci_idx, band_max_step)
                     .first->second;
             bool marginal_step = false;
+            bool counted_refusal = false;
             measured_ci_step_applied =
                 detail::applyOieMeasuredClimbingImageStep(
                     path, conv_ci_idx, *session, oracle, measured_step_calls,
@@ -16510,9 +16563,11 @@ GPNEBResult runGpOieNeb(
                     config.conv_tol, band_max_step, step_radius,
                     /*surrogate_measured_non_descent=*/true, outer,
                     config.verbose && log_rank == 0, config.cell,
-                    acquisition_contact_floor, &marginal_step);
+                    acquisition_contact_floor, &marginal_step,
+                    &counted_refusal);
             result.oracle_calls += measured_step_calls;
             result.oracle_calls_outer += measured_step_calls;
+            if (counted_refusal) calls_without_a_row += measured_step_calls;
             // Accepted or not, the band stands at a measured climb whose
             // force is the best measured at this image; the restart
             // bookkeeping records that geometry so the next outer relaxes
@@ -17475,9 +17530,12 @@ GPNEBResult runGpOieNeb(
         // A refused purchase supplies no evidence. Release actions waiting on
         // that purchase and let fixed-point recovery select admissible data
         // or report non-convergence when it has no remaining action.
+        // The submitted batch is counted even when every row is refused, so
+        // a still counter is not the refusal. No accepted row is.
+        const long information_oracle_calls =
+            static_cast<long>(result.oracle_calls) - calls_without_a_row;
         const bool acquisition_blocked =
-            acquisition_refused &&
-            static_cast<long>(result.oracle_calls) == outer_start_oracle_calls;
+            acquisition_refused && !acquisition_accepted_row;
         if (acquisition_blocked) {
             pending_fixed_point.clear();
             pending_band_action.clear();
@@ -17511,7 +17569,7 @@ GPNEBResult runGpOieNeb(
             // pruning kept the row count level (irc 11_trans_butadiene
             // ocineb: off-band acquisition at image 1, one row pruned,
             // fixed point declared at outer 84).
-            static_cast<long>(result.oracle_calls) == outer_start_oracle_calls;
+            information_oracle_calls == outer_start_oracle_calls;
         if (!outer_without_new_information) {
             outer_cycle_anchor.resize(0);
             outer_cycle_epoch.clear();
@@ -17522,7 +17580,7 @@ GPNEBResult runGpOieNeb(
             const Eigen::VectorXd current_signature =
                 interiorPositionSignature(path);
             std::vector<std::uint64_t> current_epoch{
-                static_cast<std::uint64_t>(result.oracle_calls),
+                static_cast<std::uint64_t>(information_oracle_calls),
                 static_cast<std::uint64_t>(training_obs.R.rows()),
                 session ? session->trainingRevision() : 0,
                 gp.factorEpoch(),
@@ -17647,8 +17705,9 @@ GPNEBResult runGpOieNeb(
                     interiorPositionSignature(path);
                 fixed_point_history.observeTraining(
                     training_obs.R.rows(),
-                    session ? session->trainingRevision()
-                            : static_cast<std::uint64_t>(result.oracle_calls));
+                    session
+                        ? session->trainingRevision()
+                        : static_cast<std::uint64_t>(information_oracle_calls));
                 // Only await when an acquisition target is still open.
                 // Empty reselect (all current geometries already in the
                 // training set) must fall through to re-schedule or clear;

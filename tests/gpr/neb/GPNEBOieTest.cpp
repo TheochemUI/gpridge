@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -676,6 +677,151 @@ TEST(GPNEBTest, RefusedOuterAcquisitionCountsAsAnOracleCall)
         << result.oracle_calls_initial << " outer " << result.oracle_calls_outer
         << " validation " << result.oracle_calls_validation << " refusals "
         << refusals;
+    EXPECT_EQ(result.oracle_calls_endpoints + result.oracle_calls_initial +
+                  result.oracle_calls_outer + result.oracle_calls_validation,
+              result.oracle_calls);
+}
+
+// Counting a refused acquisition must not retire the consecutive-failure
+// bound. Nine outers, every interior refused: the run throws at the bound
+// of 8, and the log's oracle_calls equals the callbacks. The throw leaves
+// no GPNEBResult, so the count is the last oracle_calls= line.
+TEST(GPNEBTest, RefusedAcquisitionStillTripsTheConsecutiveFailureBound)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 9;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = true;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int calls = 0;
+    int refusals = 0;
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const bool endpoint =
+            x.isApprox(initial, 1e-8) || x.isApprox(final_state, 1e-8);
+        if (!endpoint) {
+            ++refusals;
+            throw std::runtime_error(
+                "engine evaluation failed at this input (status 2)");
+        }
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+
+    std::ostringstream captured;
+    std::streambuf* const previous = std::cout.rdbuf(captured.rdbuf());
+    struct RestoreCout {
+        std::streambuf* previous;
+        explicit RestoreCout(std::streambuf* previous) : previous(previous) { }
+        ~RestoreCout()
+        {
+            std::cout.rdbuf(previous);
+        }
+        RestoreCout(const RestoreCout&) = delete;
+        RestoreCout& operator=(const RestoreCout&) = delete;
+    } restore(previous);
+
+    gpr::neb::GPNEBResult result;
+    bool threw = false;
+    std::string what;
+    try {
+        result = gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg);
+    } catch (const std::runtime_error& error) {
+        threw = true;
+        what = error.what();
+    }
+    const std::string log = captured.str();
+    const std::string key = "oracle_calls=";
+    const auto pos = log.rfind(key);
+    const int logged =
+        pos == std::string::npos ? -1 : std::stoi(log.substr(pos + key.size()));
+    ASSERT_TRUE(threw) << "stop=" << static_cast<int>(result.stop_reason)
+                       << " calls=" << calls << " refusals=" << refusals
+                       << " oracle_calls=" << result.oracle_calls
+                       << " logged=" << logged;
+    EXPECT_NE(what.find("9 consecutive acquisition evaluations, past the "
+                        "bound of 8"),
+              std::string::npos)
+        << what;
+    EXPECT_EQ(calls, 6);
+    EXPECT_EQ(refusals, 4);
+    EXPECT_EQ(logged, calls);
+}
+
+// A wall-clock limit that fires inside one acquisition batch still counts
+// each callback that already returned. The limit is checked before the
+// callback, so the call that finds the limit is not counted. Four
+// callbacks return (two endpoints and two interiors) and the fifth is
+// refused by the limit.
+TEST(GPNEBTest, WallClockMidBatchCountsCompletedCallbacks)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 1;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int calls = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    const auto call_cost = std::chrono::milliseconds(10);
+    cfg.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(
+        std::chrono::duration<double>(4 * call_cost).count(),
+        [&] { return epoch + calls * call_cost; });
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+
+    gpr::neb::GPNEBResult result;
+    ASSERT_NO_THROW(result =
+                        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::WallClockLimit);
+    EXPECT_EQ(calls, 4);
+    EXPECT_EQ(result.oracle_calls, calls);
+    EXPECT_EQ(result.oracle_calls_endpoints, 2);
+    EXPECT_EQ(result.oracle_calls_initial, 0);
+    EXPECT_EQ(result.oracle_calls_outer, 2);
+    EXPECT_EQ(result.oracle_calls_validation, 0);
     EXPECT_EQ(result.oracle_calls_endpoints + result.oracle_calls_initial +
                   result.oracle_calls_outer + result.oracle_calls_validation,
               result.oracle_calls);

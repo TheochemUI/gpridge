@@ -1,0 +1,1 @@
+A fully refused GP-OIE acquisition still counts in `oracle_calls` and still advances the consecutive oracle-failure bound: the bound reads the refusal, not whether the counter moved. A wall-clock limit that stops an acquisition batch counts each callback that already returned.
