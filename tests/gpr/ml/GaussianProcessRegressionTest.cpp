@@ -1676,6 +1676,101 @@ TEST_F(GaussianProcessRegressionTest, SecantQuadraticLayersOnTheZblPrior)
     EXPECT_TRUE(action.isApprox(zbl_action + stored * direction, 1.0e-12));
 }
 
+// The secant quadratic is part of the posterior mean. Its Hessian belongs in
+// v^T H_mu v, the same term the Hessian-vector product and a difference of
+// the predicted gradient already carry. The Cartesian MAP contraction is the
+// one taken when neither the HS-SVD block nor the descriptor predictor is
+// the mean.
+TEST_F(GaussianProcessRegressionTest,
+       ExactDirectionalCurvatureIncludesTheSecantQuadratic)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.80);
+    const Eigen::VectorXd reference = h2ZblPositions(0.80).transpose();
+    const Eigen::VectorXd slope =
+        (Eigen::VectorXd(6) << 0.2, -0.1, 0.05, -0.2, 0.1, -0.05).finished();
+    Eigen::MatrixXd curvature = Eigen::MatrixXd::Zero(6, 6);
+    curvature(0, 0) = 4.0;
+    curvature(3, 3) = 4.0;
+    curvature(0, 3) = curvature(3, 0) = -4.0;
+    const double reference_energy = 0.7;
+    const auto quadratic_energy = [&](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd d = x - reference;
+        return reference_energy + slope.dot(d) + 0.5 * d.dot(curvature * d);
+    };
+    const auto quadratic_gradient = [&](const Eigen::VectorXd& x) {
+        return Eigen::VectorXd(slope + curvature * (x - reference));
+    };
+    gpr::Observation training;
+    const std::vector<double> distances = {0.70, 0.76, 0.84, 0.90};
+    training.R.resize(4, 6);
+    training.E.resize(4, 1);
+    training.G.resize(4, 6);
+    for (Eigen::Index row = 0; row < 4; ++row) {
+        const Eigen::VectorXd x =
+            h2ZblPositions(distances[static_cast<std::size_t>(row)])
+                .transpose();
+        training.R.row(row) = x.transpose();
+        training.E(row, 0) = quadratic_energy(x);
+        training.G.row(row) = quadratic_gradient(x).transpose();
+    }
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    this->initialize(params, cfg);
+    this->setDisableOutputNormalization(true);
+    this->setHssvdBackend(false);
+    this->setDescriptorPredictor(false);
+    this->setSecantQuadraticPrior(reference, slope, curvature,
+                                  reference_energy);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setLengthScale(2.0);
+    this->getConstantCovarianceFunction().setConstSigma2(0.0);
+    this->setJitterSigma2(1e-8);
+    ASSERT_EQ(
+        this->setLikelihoodNoiseVariance(1e-8),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    ASSERT_FALSE(this->hasReusableHssvdPosterior());
+
+    gpr::Coord position(1, 6);
+    position.row(0) = h2ZblPositions(0.83);
+    Eigen::VectorXd direction(6);
+    direction << 1.0, 0.0, 0.0, -1.0, 0.0, 0.0;
+    direction.normalize();
+    const double secant_form =
+        direction.dot(this->secantQuadraticHessian() * direction);
+    ASSERT_GT(std::abs(secant_form), 1.0);
+
+    Eigen::VectorXd action;
+    ASSERT_TRUE(this->calculateMeanHessianVectorDispatched(position, direction,
+                                                           action));
+    const double from_product = direction.dot(action);
+    double reported = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->calculateExactDirectionalCurvature(position, direction,
+                                                         reported));
+    ASSERT_TRUE(std::isfinite(reported));
+
+    constexpr double step = 1.0e-5;
+    gpr::Observation plus;
+    gpr::Observation minus;
+    plus.R = position;
+    minus.R = position;
+    plus.R.row(0) += step * direction.transpose();
+    minus.R.row(0) -= step * direction.transpose();
+    this->calculatePotentialDispatched(plus);
+    this->calculatePotentialDispatched(minus);
+    ASSERT_EQ(plus.G.cols(), direction.size());
+    ASSERT_EQ(minus.G.cols(), direction.size());
+    const Eigen::VectorXd finite_difference =
+        (plus.G.row(0) - minus.G.row(0)).transpose() / (2.0 * step);
+    const double from_difference = direction.dot(finite_difference);
+    const double scale = std::max(1.0, std::abs(secant_form));
+    EXPECT_NEAR(from_product, from_difference, 1.0e-4 * scale);
+    EXPECT_NEAR(reported, from_product, 1.0e-8 * scale);
+}
+
 TEST_F(GaussianProcessRegressionTest, RestoresRetainedSecantQuadraticPrior)
 {
     const gpr::AtomsConfiguration cfg = makeH2ZblConfig();

@@ -2985,6 +2985,10 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        // The secant quadratic is part of the same posterior mean. The
+        // Hessian-vector product adds its Hessian on every analytic path.
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
     };
 
     const auto mean_is_exact = [](const KernelOperator& kernel) {

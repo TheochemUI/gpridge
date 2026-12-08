@@ -1,0 +1,1 @@
+Exact directional curvature of the posterior mean now includes the secant quadratic Hessian on the active-posterior, manifold-chart, and MAP kernel paths. That Hessian was already part of the predicted energy, the gradient, the dense mean Hessian, and the Hessian-vector product, so a curvature taken as v^T H_mu v dropped a term those channels kept.
