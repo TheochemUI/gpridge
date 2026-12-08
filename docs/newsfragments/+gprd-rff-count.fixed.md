@@ -1,0 +1,1 @@
+`gprd` stored a positive `--rff-features` count only when `--uncertainty-mode` was also set, so the default MAP arm left that count unused and kept the exact posterior. A named mode and `--rff-features auto` were already applied, and the classic profiles still reset a fixed count to 0.

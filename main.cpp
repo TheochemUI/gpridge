@@ -2167,23 +2167,6 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             throw std::invalid_argument("unknown --uncertainty-mode value: " +
                                         cli.uncertainty_mode);
         }
-        // RFF request is uncertainty-mode-agnostic: the cutoff-gated
-        // RFF-replace path serves mean AND variance from the RFF
-        // posterior for every mode (MAP included). Above the design
-        // cutoff it replaces the exact eigensolve; below it is dormant
-        // (bit-identical). Set outside the laplace-slice branch so the
-        // MAP campaign large-rank cells use it too.
-        if (cli.rff_features == -1) {
-            if (!std::isfinite(cli.rff_force_tol_fraction) ||
-                cli.rff_force_tol_fraction < 0.0 ||
-                cli.rff_force_tol_fraction >= 1.0) {
-                std::cerr << "--rff-force-tol-fraction must be in [0, 1)\n";
-                std::exit(1);
-            }
-            gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
-        } else {
-            gp->setRFFFeaturesRequested(cli.rff_features);
-        }
     }
 
     const gpr::HyperparameterObjectiveMode hyperparameter_objective =
@@ -2236,6 +2219,22 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 
     // The profile supplies defaults; explicit objective and factorization
     // choices apply to the resulting model, as in the NEB entry point.
+    // The RFF count is uncertainty-mode-agnostic: the cutoff-gated
+    // replacement serves the mean and the variance for every arm, and
+    // the default arm is MAP, which is what an omitted --uncertainty-mode
+    // leaves in place. Store the request before the profile. chemgp and
+    // gprd_zbl clear a fixed count; automatic selection is put back after.
+    if (cli.rff_features == -1) {
+        if (!std::isfinite(cli.rff_force_tol_fraction) ||
+            cli.rff_force_tol_fraction < 0.0 ||
+            cli.rff_force_tol_fraction >= 1.0) {
+            std::cerr << "--rff-force-tol-fraction must be in [0, 1)\n";
+            std::exit(1);
+        }
+        gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
+    } else {
+        gp->setRFFFeaturesRequested(cli.rff_features);
+    }
     gp->setModelProfile(parseModelProfile(cli.model_profile));
     if (cli.rff_features == -1) {
         gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);

@@ -1366,6 +1366,63 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
     }
 }
 
+// The published default arm is MAP, which is what an omitted
+// --uncertainty-mode leaves in place. A positive --rff-features count is
+// part of that request. Classic profiles still clear a fixed count; they
+// keep automatic selection.
+TEST(GprdCliTest, FixedRffCountReachesTheDefaultMapModel)
+{
+    const auto apply = [](atmd::AtomicDimer& dimer,
+                          std::initializer_list<const char*> extra) {
+        std::vector<const char*> arguments = {"gprd", "--pos", "pos.con"};
+        arguments.insert(arguments.end(), extra.begin(), extra.end());
+        std::vector<char*> argv;
+        argv.reserve(arguments.size());
+        for (const char* argument: arguments)
+            argv.push_back(const_cast<char*>(argument));
+        configureSeedKernelDimer(dimer);
+        applyGpCliOptions(parseCli(argv.size(), argv.data()), dimer);
+    };
+
+    {
+        atmd::AtomicDimer dimer;
+        apply(dimer, {"--rff-features", "64"});
+        const auto* gp = dimer.getGPRModel();
+        EXPECT_EQ(gp->getUncertaintyMode(), gpr::UncertaintyMode::MAP);
+        EXPECT_EQ(gp->getRFFFeaturesRequested(), 64);
+        EXPECT_FALSE(gp->rffFeatureSelectionAuto());
+    }
+    {
+        atmd::AtomicDimer dimer;
+        apply(dimer, {"--uncertainty-mode", "map", "--rff-features", "64"});
+        const auto* gp = dimer.getGPRModel();
+        EXPECT_EQ(gp->getRFFFeaturesRequested(), 64);
+        EXPECT_FALSE(gp->rffFeatureSelectionAuto());
+    }
+    {
+        atmd::AtomicDimer dimer;
+        apply(dimer,
+              {"--gp-model-profile", "gprd_zbl", "--rff-features", "64"});
+        const auto* gp = dimer.getGPRModel();
+        EXPECT_EQ(gp->getRFFFeaturesRequested(), 0);
+        EXPECT_FALSE(gp->rffFeatureSelectionAuto());
+    }
+    {
+        atmd::AtomicDimer dimer;
+        apply(dimer,
+              {"--gp-model-profile", "chemgp", "--rff-features", "auto"});
+        const auto* gp = dimer.getGPRModel();
+        EXPECT_TRUE(gp->rffFeatureSelectionAuto());
+        EXPECT_EQ(gp->getRFFFeaturesRequested(), 0);
+    }
+    {
+        atmd::AtomicDimer dimer;
+        apply(dimer, {"--rff-features", "auto"});
+        EXPECT_TRUE(dimer.getGPRModel()->rffFeatureSelectionAuto());
+        EXPECT_EQ(dimer.getGPRModel()->getRFFFeaturesRequested(), 0);
+    }
+}
+
 TEST(GprdCliTest,
      ExplicitObjectiveSelectsItsRequiredFactorizationAfterTheProfile)
 {
