@@ -1599,6 +1599,11 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
     frame.has_const_covariance = static_cast<bool>(const_cov_fun);
     frame.saved_const_sigma2 =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    if (sexpat_cov_func) {
+        frame.saved_kernel = true;
+        frame.saved_magn_sigma2 = sexpat_cov_func->getMagnSigma2();
+        frame.saved_length_scales = sexpat_cov_func->getLengthScaleRef();
+    }
 
     if (disable_output_normalization_) {
         // Center the energy block first (standardizeTargets divides by
@@ -1672,6 +1677,24 @@ void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
     }
     if (frame.saved_magnitude_prior && sexpat_cov_func) {
         sexpat_cov_func->setPriorParametersSqrtt(*frame.saved_magnitude_prior);
+    }
+    // The likelihood object is back in physical units. The sigma2 member
+    // is the getter for that same variance; the objective's setParameters
+    // wrote the frame-scaled value and a fallback vector has no trailing
+    // noise entry with which to rewrite it.
+    restorePhysicalLikelihoodNoise();
+    if (frame.saved_kernel && sexpat_cov_func) {
+        sexpat_cov_func->setMagnSigma2(frame.saved_magn_sigma2);
+        auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        const FieldMatrixd& saved = frame.saved_length_scales;
+        if (lengths.rows() == saved.rows() && lengths.cols() == saved.cols()) {
+            const Eigen::Index n = lengths.size();
+            double* dst = lengths.data();
+            const double* src = saved.data();
+            for (Eigen::Index i = 0; i < n; ++i)
+                dst[i] = src[i];
+        }
+        sexpat_cov_func->clearDistanceCache();
     }
 
     if (theta != nullptr && theta->size() > 0) {

@@ -308,3 +308,46 @@ TEST(NonFiniteJitter, OptimizationFrameRestoresJitterAndLikelihood)
     expectSameBits(throwing.getLikGaussian().getSigma2(), throw_likelihood,
                    "likelihood after an objective exception");
 }
+
+// Output normalization is off, so the objective frame divides learned
+// variances by the centered-target rms. getSigma2() is the physical
+// output-noise variance, and the Sexpat parameters are in that same output
+// unit. An objective that throws after installing the frame theta must
+// leave both where they were.
+TEST(NonFiniteJitter, OptimizationFrameRestoresPhysicalNoiseAndKernel)
+{
+    gpr::Observation obs = harmonic();
+    obs.E *= 80.0;
+    obs.G *= 80.0;
+    const gpr::AtomsConfiguration cfg = h2Config();
+
+    ObjectiveEscapes model;
+    prepare(model, 1.0e-2);
+    model.setScgMaxIterationsForTesting(1);
+    model.setHyperparameters(obs, cfg);
+    model.getLikGaussian().setOptimizeSigma2(true);
+    const double sigma_before = model.getSigma2();
+    const double likelihood_before = model.getLikGaussian().getSigma2();
+    const Eigen::VectorXd kernel_before = model.fittedKernelParameters();
+    ASSERT_GT(kernel_before.size(), 0);
+    ASSERT_TRUE(std::isfinite(sigma_before));
+    expectSameBits(sigma_before, 1.0e-2, "seeded physical noise");
+
+    bool escaped = false;
+    try {
+        model.optimize(obs);
+    } catch (const std::runtime_error& error) {
+        escaped = std::string(error.what()) == "objective escaped";
+    }
+    EXPECT_TRUE(escaped) << "objective exception did not escape optimize";
+    expectSameBits(model.getSigma2(), sigma_before,
+                   "physical noise after an objective exception");
+    expectSameBits(model.getLikGaussian().getSigma2(), likelihood_before,
+                   "likelihood after an objective exception");
+    const Eigen::VectorXd kernel_after = model.fittedKernelParameters();
+    ASSERT_EQ(kernel_after.size(), kernel_before.size());
+    for (Eigen::Index i = 0; i < kernel_before.size(); ++i) {
+        expectSameBits(kernel_after(i), kernel_before(i),
+                       "kernel parameter after an objective exception");
+    }
+}
