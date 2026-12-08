@@ -3728,37 +3728,74 @@ constexpr const char* kElementSymbols[] = {
     "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am",
     "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
 
-// Forces (minus the flat gradient) onto the template atom count. A
-// moving-only gradient is written on the mobile atoms and the fixed atoms
-// get a zero force. The CON forces section holds forces, as the observation
-// archive does.
-bool placeImageForces(const Eigen::VectorXd& gradient,
-                      const readcon::CFrame& tmpl, std::vector<double>& out)
+// Scatter a packed band vector onto the reactant frame. moving_index is
+// the file index of each packed coordinate. A vector that already holds
+// one coordinate per template atom is copied as-is. fill supplies atoms
+// the band does not carry (reactant coordinates, or null for zeros).
+bool expandBandVector(std::size_t n_atoms, const std::vector<int>& moving_index,
+                      const double* values, Eigen::Index n_values,
+                      const double* fill, std::vector<double>& out)
 {
-    const auto n_atoms = tmpl.num_atoms;
-    int n_moving = 0;
-    for (std::size_t a = 0; a < n_atoms; ++a)
-        if (!tmpl.atoms[a].is_fixed) ++n_moving;
-    out.assign(3 * n_atoms, 0.0);
-    if (gradient.size() == static_cast<Eigen::Index>(3 * n_atoms)) {
-        for (Eigen::Index k = 0; k < gradient.size(); ++k)
-            out[static_cast<std::size_t>(k)] = -gradient[k];
-        return gradient.allFinite();
+    if (n_values < 0) {
+        out.clear();
+        return false;
     }
-    if (n_moving > 0 &&
-        gradient.size() == static_cast<Eigen::Index>(3 * n_moving)) {
-        int moving = 0;
-        for (std::size_t a = 0; a < n_atoms; ++a) {
-            if (tmpl.atoms[a].is_fixed) continue;
-            out[3 * a] = -gradient[3 * moving];
-            out[3 * a + 1] = -gradient[3 * moving + 1];
-            out[3 * a + 2] = -gradient[3 * moving + 2];
-            ++moving;
+    const auto full = static_cast<Eigen::Index>(3 * n_atoms);
+    out.assign(3 * n_atoms, 0.0);
+    if (fill != nullptr) {
+        for (std::size_t k = 0; k < out.size(); ++k)
+            out[k] = fill[k];
+    }
+    if (n_values == full) {
+        if (n_values > 0 && values == nullptr) {
+            out.clear();
+            return false;
         }
-        return gradient.allFinite();
+        for (Eigen::Index k = 0; k < n_values; ++k)
+            out[static_cast<std::size_t>(k)] = values[k];
+        return true;
+    }
+    if (!moving_index.empty() &&
+        n_values == static_cast<Eigen::Index>(3 * moving_index.size())) {
+        if (values == nullptr) {
+            out.clear();
+            return false;
+        }
+        for (std::size_t k = 0; k < moving_index.size(); ++k) {
+            const int index = moving_index[k];
+            if (index < 0 || static_cast<std::size_t>(index) >= n_atoms) {
+                out.clear();
+                return false;
+            }
+            const std::size_t dst = 3 * static_cast<std::size_t>(index);
+            const std::size_t src = 3 * k;
+            out[dst] = values[src];
+            out[dst + 1] = values[src + 1];
+            out[dst + 2] = values[src + 2];
+        }
+        return true;
     }
     out.clear();
     return false;
+}
+
+// Forces (minus the flat gradient) onto the template atom count. A
+// moving-only gradient is written on moving_index and every other atom
+// gets a zero force. The CON forces section holds forces, as the observation
+// archive does.
+bool placeImageForces(const Eigen::VectorXd& gradient,
+                      const readcon::CFrame& tmpl,
+                      const std::vector<int>& moving_index,
+                      std::vector<double>& out)
+{
+    if (!expandBandVector(tmpl.num_atoms, moving_index, gradient.data(),
+                          gradient.size(), nullptr, out)) {
+        out.clear();
+        return false;
+    }
+    for (double& component: out)
+        component = -component;
+    return gradient.allFinite();
 }
 
 #ifdef USE_READCON_DB
@@ -3817,6 +3854,7 @@ void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
 void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                   const char* reactant_path,
                   const std::vector<std::vector<uint64_t>>& image_ids,
+                  const std::vector<int>& moving_index,
                   const std::string& summary_json = {})
 {
     if (!result.path || path == nullptr) return;
@@ -3851,45 +3889,33 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
                               tmpl->angles[2]};
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
-    int n_moving = 0;
-    for (std::size_t a = 0; a < n_atoms; ++a)
-        if (!tmpl->atoms[a].is_fixed) ++n_moving;
+    std::vector<double> reactant_xyz(3 * n_atoms);
+    for (std::size_t a = 0; a < n_atoms; ++a) {
+        reactant_xyz[3 * a + 0] = tmpl->atoms[a].x;
+        reactant_xyz[3 * a + 1] = tmpl->atoms[a].y;
+        reactant_xyz[3 * a + 2] = tmpl->atoms[a].z;
+    }
 
     bool ok = true;
     for (int i = 0; i < n_images && ok; ++i) {
         const auto& im = result.path->image(i);
         std::vector<double> expanded;
-        const double* placed = im.positions.data();
-        if (im.positions.size() == static_cast<Eigen::Index>(3 * n_moving) &&
-            n_moving > 0 && n_moving != static_cast<int>(n_atoms)) {
-            expanded.assign(3 * n_atoms, 0.0);
-            int moving = 0;
-            for (std::size_t a = 0; a < n_atoms; ++a) {
-                if (tmpl->atoms[a].is_fixed) {
-                    expanded[3 * a + 0] = tmpl->atoms[a].x;
-                    expanded[3 * a + 1] = tmpl->atoms[a].y;
-                    expanded[3 * a + 2] = tmpl->atoms[a].z;
-                } else {
-                    expanded[3 * a + 0] = im.positions[3 * moving + 0];
-                    expanded[3 * a + 1] = im.positions[3 * moving + 1];
-                    expanded[3 * a + 2] = im.positions[3 * moving + 2];
-                    ++moving;
-                }
-            }
-            placed = expanded.data();
-        } else if (im.positions.size() !=
-                   static_cast<Eigen::Index>(3 * n_atoms)) {
+        if (!expandBandVector(n_atoms, moving_index, im.positions.data(),
+                              im.positions.size(), reactant_xyz.data(),
+                              expanded)) {
             std::cerr << "write-con: image " << i << " has "
                       << im.positions.size() / 3 << " atoms, template has "
                       << n_atoms << "\n";
             ok = false;
             break;
         }
+        const double* placed = expanded.data();
         // The writer regenerates the JSON line from builder metadata and
         // emits the spec-v3 units object itself; the header-line argument
         // is ignored, so the energy goes in through the metadata call.
         std::vector<double> forces;
-        const bool have_forces = placeImageForces(im.gradient, *tmpl, forces);
+        const bool have_forces =
+            placeImageForces(im.gradient, *tmpl, moving_index, forces);
         const double fmax =
             have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
                         : std::numeric_limits<double>::quiet_NaN();
@@ -3984,7 +4010,8 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
 // reconstructed and visualized from the con trace alone. Requires the run to
 // have recorded geometries (config.record_band_trace_geometry).
 void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
-                   const char* reactant_path)
+                   const char* reactant_path,
+                   const std::vector<int>& moving_index)
 {
     if (path == nullptr || result.band_trace.empty()) return;
 
@@ -4016,13 +4043,25 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
     const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
                               tmpl->angles[2]};
     const auto n_atoms = tmpl->num_atoms;
+    std::vector<double> reactant_xyz(3 * n_atoms);
+    for (std::size_t a = 0; a < n_atoms; ++a) {
+        reactant_xyz[3 * a + 0] = tmpl->atoms[a].x;
+        reactant_xyz[3 * a + 1] = tmpl->atoms[a].y;
+        reactant_xyz[3 * a + 2] = tmpl->atoms[a].z;
+    }
 
     bool ok = true;
     for (const auto& rec: result.band_trace) {
         const int n_images = static_cast<int>(rec.positions.size());
         for (int i = 0; i < n_images && ok; ++i) {
             const auto& pos = rec.positions[static_cast<size_t>(i)];
-            if (pos.size() != static_cast<size_t>(3 * n_atoms)) {
+            std::vector<double> placed;
+            if (!expandBandVector(n_atoms, moving_index, pos.data(),
+                                  static_cast<Eigen::Index>(pos.size()),
+                                  reactant_xyz.data(), placed)) {
+                std::cerr << "trace-con: image " << i << " has "
+                          << pos.size() / 3 << " atoms, template has "
+                          << n_atoms << "\n";
                 ok = false;
                 break;
             }
@@ -4043,7 +4082,8 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
                     stored.data(), static_cast<Eigen::Index>(stored.size()));
             }
             std::vector<double> forces;
-            const bool have_forces = placeImageForces(gradient, *tmpl, forces);
+            const bool have_forces =
+                placeImageForces(gradient, *tmpl, moving_index, forces);
             const double fmax =
                 have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
                             : std::numeric_limits<double>::quiet_NaN();
@@ -4080,9 +4120,9 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
                 const double* force =
                     have_forces ? forces.data() + 3 * a : nullptr;
                 if (gpr::io::addAtomWithOptionalForce(
-                        builder, symbol, pos[3 * a], pos[3 * a + 1],
-                        pos[3 * a + 2], atom.is_fixed, atom.atom_id, atom.mass,
-                        force) != 0) {
+                        builder, symbol, placed[3 * a], placed[3 * a + 1],
+                        placed[3 * a + 2], atom.is_fixed, atom.atom_id,
+                        atom.mass, force) != 0) {
                     ok = false;
                 }
             }
@@ -6736,11 +6776,13 @@ static int runGprn(int argc, char** argv)
     if (writer_rank == 0 && cli.con_output != nullptr) {
         if (result.path) ensure_image_ids(result.path->numImages());
         writePathCon(cli.con_output, result, cli.reactant_file, *image_ids,
+                     moving_file_index,
                      bandSummaryJson(result, oracle_summary));
         std::cout << "Con path written to: " << cli.con_output << "\n";
     }
     if (writer_rank == 0 && cli.trace_con_output != nullptr) {
-        writeTraceCon(cli.trace_con_output, result, cli.reactant_file);
+        writeTraceCon(cli.trace_con_output, result, cli.reactant_file,
+                      moving_file_index);
         std::cout << "Band-trace con written to: " << cli.trace_con_output
                   << " (" << result.band_trace.size() << " outer records)\n";
     }
