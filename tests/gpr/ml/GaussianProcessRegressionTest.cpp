@@ -35,6 +35,7 @@
 #include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
+#include "../../../gpr/ml/PosteriorDerivatives.h"
 #include "../../../gpr/ml/gp/CalibrationBounds.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
@@ -1769,6 +1770,267 @@ TEST_F(GaussianProcessRegressionTest,
     const double scale = std::max(1.0, std::abs(secant_form));
     EXPECT_NEAR(from_product, from_difference, 1.0e-4 * scale);
     EXPECT_NEAR(reported, from_product, 1.0e-8 * scale);
+}
+
+namespace {
+
+template <typename DerivedA, typename DerivedB>
+bool sameCoefficients(const Eigen::MatrixBase<DerivedA>& left,
+                      const Eigen::MatrixBase<DerivedB>& right)
+{
+    if (left.rows() != right.rows() || left.cols() != right.cols())
+        return false;
+    for (Eigen::Index col = 0; col < left.cols(); ++col)
+        for (Eigen::Index row = 0; row < left.rows(); ++row)
+            if (left(row, col) != right(row, col)) return false;
+    return true;
+}
+
+gpr::AtomsConfiguration h2CutoffConfig()
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.pair_cutoff = 5.0;
+    cfg.pair_cutoff_width = 0.5;
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.90);
+    return cfg;
+}
+
+gpr::Observation h2CutoffTraining()
+{
+    const std::vector<double> distances = {0.70, 0.85, 1.10, 1.30};
+    gpr::Observation training;
+    training.R.resize(4, 6);
+    training.E.resize(4, 1);
+    training.G.resize(4, 6);
+    for (Eigen::Index row = 0; row < 4; ++row) {
+        const double distance = distances[static_cast<std::size_t>(row)];
+        const double delta = distance - 1.0;
+        Eigen::RowVectorXd gradient = Eigen::RowVectorXd::Zero(6);
+        gradient(0) = -2.0 * delta;
+        gradient(3) = 2.0 * delta;
+        training.R.row(row) = h2ZblPositions(distance);
+        training.E(row, 0) = delta * delta;
+        training.G.row(row) = gradient;
+    }
+    return training;
+}
+
+gpr::Coord h2CutoffQuery()
+{
+    gpr::Coord query(1, 6);
+    query.row(0) = h2ZblPositions(0.95);
+    query(0, 4) = 0.04;
+    return query;
+}
+
+bool prepareCutoffModel(gpr::GaussianProcessRegression& model, bool hssvd,
+                        double length)
+{
+    const gpr::AtomsConfiguration cfg = h2CutoffConfig();
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(hssvd);
+    model.getSexpAtCovarianceFunction().setConfInfo(cfg);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(length);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    model.setJitterSigma2(1e-10);
+    return model.setLikelihoodNoiseVariance(1e-8) ==
+           gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+               Updated;
+}
+
+Eigen::MatrixXd centralDifferenceOfGradient(
+    gpr::GaussianProcessRegression& model, const gpr::Coord& position)
+{
+    constexpr double step = 1.0e-5;
+    Eigen::MatrixXd hessian(position.cols(), position.cols());
+    for (Eigen::Index column = 0; column < position.cols(); ++column) {
+        gpr::Observation plus;
+        gpr::Observation minus;
+        plus.R = position;
+        minus.R = position;
+        plus.R(0, column) += step;
+        minus.R(0, column) -= step;
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        hessian.col(column) =
+            (plus.G.row(0) - minus.G.row(0)).transpose() / (2.0 * step);
+    }
+    return hessian;
+}
+
+void expectCurvatureMatchesGradient(gpr::GaussianProcessRegression& model,
+                                    const gpr::Coord& query,
+                                    const Eigen::MatrixXd& difference)
+{
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(model.calculateMeanHessian(query, hessian));
+    const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
+    const double scale = std::max(1.0, difference.cwiseAbs().maxCoeff());
+    EXPECT_LT((symmetric - difference).cwiseAbs().maxCoeff(), 1.0e-5 * scale);
+
+    Eigen::VectorXd direction(query.cols());
+    direction << 0.2, -0.1, 0.3, 0.4, 0.05, -0.2;
+    const auto action = model.prepareMeanHessian(query);
+    ASSERT_TRUE(action);
+    Eigen::VectorXd product;
+    ASSERT_TRUE(action(direction, product));
+    const double action_scale = std::max(1.0, (difference * direction).norm());
+    EXPECT_LT((product - difference * direction).norm(), 1.0e-5 * action_scale);
+
+    std::vector<Eigen::MatrixXd> batch;
+    const auto report = gpr::posterior::meanHessians(
+        model, query, gpr::posterior::DerivativeOptions{}, batch, nullptr);
+    ASSERT_TRUE(report.ok()) << report.message;
+    ASSERT_EQ(batch.size(), 1u);
+    EXPECT_LT((batch[0] - difference).cwiseAbs().maxCoeff(), 1.0e-5 * scale);
+}
+
+}  // namespace
+
+// H2, pair cutoff 5, Cholesky. Train at length 2, then store 0.35 without a
+// refit. The published gradient stays on the prepared posterior. Its dense
+// Hessian, the Hessian action, and the batch Hessian match a central
+// difference of that gradient.
+TEST_F(GaussianProcessRegressionTest, CutoffLengthEditKeepsPreparedGradient)
+{
+    ASSERT_TRUE(prepareCutoffModel(*this, false, 2.0));
+    const gpr::Observation training = h2CutoffTraining();
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+
+    const gpr::Coord query = h2CutoffQuery();
+    this->resetHssvdHessianVectorCallsForTesting();
+    const Eigen::MatrixXd trained_difference =
+        centralDifferenceOfGradient(*this, query);
+    expectCurvatureMatchesGradient(*this, query, trained_difference);
+    EXPECT_GE(this->getHssvdHessianVectorCallsForTesting(), 1u);
+
+    gpr::Observation trained_gradient;
+    trained_gradient.R = query;
+    this->calculatePotentialDispatched(trained_gradient);
+    gpr::Observation trained_variance;
+    trained_variance.R = query;
+    this->calculateVarianceDispatched(trained_variance);
+    ASSERT_EQ(trained_variance.E.size(), 1);
+    ASSERT_GE(trained_variance.E(0, 0), 0.0);
+
+    this->getSexpAtCovarianceFunction().setLengthScale(0.35);
+
+    gpr::Observation edited_gradient;
+    edited_gradient.R = query;
+    this->calculatePotentialDispatched(edited_gradient);
+    ASSERT_EQ(edited_gradient.G.rows(), trained_gradient.G.rows());
+    ASSERT_EQ(edited_gradient.G.cols(), trained_gradient.G.cols());
+    EXPECT_TRUE(sameCoefficients(edited_gradient.G, trained_gradient.G))
+        << "published gradient changed by "
+        << (edited_gradient.G - trained_gradient.G).cwiseAbs().maxCoeff();
+    EXPECT_TRUE(sameCoefficients(edited_gradient.E, trained_gradient.E))
+        << "published energy changed by "
+        << (edited_gradient.E - trained_gradient.E).cwiseAbs().maxCoeff();
+
+    const Eigen::MatrixXd edited_difference =
+        centralDifferenceOfGradient(*this, query);
+    expectCurvatureMatchesGradient(*this, query, edited_difference);
+}
+
+// An explicit refit after the length-scale store rebuilds the posterior at
+// the stored scale. The cutoff gradient then leaves the length-2 posterior
+// and the Hessian matches that new gradient.
+TEST_F(GaussianProcessRegressionTest, CutoffLengthEditRefitUsesTheNewScale)
+{
+    ASSERT_TRUE(prepareCutoffModel(*this, false, 2.0));
+    const gpr::Observation training = h2CutoffTraining();
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const gpr::Coord query = h2CutoffQuery();
+    gpr::Observation trained_gradient;
+    trained_gradient.R = query;
+    this->calculatePotentialDispatched(trained_gradient);
+
+    this->getSexpAtCovarianceFunction().setLengthScale(0.35);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    gpr::Observation refit_gradient;
+    refit_gradient.R = query;
+    this->calculatePotentialDispatched(refit_gradient);
+    ASSERT_EQ(refit_gradient.G.cols(), trained_gradient.G.cols());
+    EXPECT_FALSE(sameCoefficients(refit_gradient.G, trained_gradient.G));
+
+    gpr::GaussianProcessRegression fresh;
+    ASSERT_TRUE(prepareCutoffModel(fresh, false, 0.35));
+    fresh.updateModelWithFullData(training);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    gpr::Observation fresh_gradient;
+    fresh_gradient.R = query;
+    fresh.calculatePotentialDispatched(fresh_gradient);
+    EXPECT_TRUE(sameCoefficients(refit_gradient.G, fresh_gradient.G))
+        << "refit gradient differs from a model trained at 0.35 by "
+        << (refit_gradient.G - fresh_gradient.G).cwiseAbs().maxCoeff();
+
+    const Eigen::MatrixXd difference =
+        centralDifferenceOfGradient(*this, query);
+    expectCurvatureMatchesGradient(*this, query, difference);
+}
+
+// The HS-SVD dual mean with a pair cutoff uses the same prepared Alpha-K
+// rows. A length-scale store leaves that gradient on the last factor, and
+// the descriptor Hessian stays the derivative of it.
+TEST_F(GaussianProcessRegressionTest,
+       HssvdCutoffLengthEditKeepsPreparedGradient)
+{
+    ASSERT_TRUE(prepareCutoffModel(*this, true, 2.0));
+    const gpr::Observation training = h2CutoffTraining();
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    ASSERT_TRUE(this->hasReusableHssvdPosterior());
+
+    const gpr::Coord query = h2CutoffQuery();
+    gpr::Observation trained_gradient;
+    trained_gradient.R = query;
+    this->calculatePotentialDispatched(trained_gradient);
+    gpr::Observation trained_variance;
+    trained_variance.R = query;
+    this->calculateVarianceDispatched(trained_variance);
+
+    this->getSexpAtCovarianceFunction().setLengthScale(0.35);
+    gpr::Observation edited_gradient;
+    edited_gradient.R = query;
+    this->calculatePotentialDispatched(edited_gradient);
+    ASSERT_EQ(edited_gradient.G.rows(), trained_gradient.G.rows());
+    ASSERT_EQ(edited_gradient.G.cols(), trained_gradient.G.cols());
+    const double move =
+        (edited_gradient.G - trained_gradient.G).cwiseAbs().maxCoeff();
+    EXPECT_TRUE(sameCoefficients(edited_gradient.G, trained_gradient.G))
+        << "published gradient changed by " << move;
+
+    const Eigen::MatrixXd difference =
+        centralDifferenceOfGradient(*this, query);
+    expectCurvatureMatchesGradient(*this, query, difference);
+
+    this->getSexpAtCovarianceFunction().setLengthScale(0.35);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    gpr::Observation refit_gradient;
+    refit_gradient.R = query;
+    this->calculatePotentialDispatched(refit_gradient);
+    EXPECT_FALSE(sameCoefficients(refit_gradient.G, trained_gradient.G));
+    gpr::GaussianProcessRegression fresh;
+    ASSERT_TRUE(prepareCutoffModel(fresh, true, 0.35));
+    fresh.updateModelWithFullData(training);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    gpr::Observation fresh_gradient;
+    fresh_gradient.R = query;
+    fresh.calculatePotentialDispatched(fresh_gradient);
+    EXPECT_TRUE(sameCoefficients(refit_gradient.G, fresh_gradient.G))
+        << "refit gradient differs from a model trained at 0.35 by "
+        << (refit_gradient.G - fresh_gradient.G).cwiseAbs().maxCoeff();
+    expectCurvatureMatchesGradient(*this, query,
+                                   centralDifferenceOfGradient(*this, query));
 }
 
 TEST_F(GaussianProcessRegressionTest, RestoresRetainedSecantQuadraticPrior)

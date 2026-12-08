@@ -403,6 +403,7 @@ public:
         std::vector<double> c_p_train;
         std::vector<CutoffPairFeatures> cutoff_rows;
         std::vector<std::vector<double>> cutoff_gradient_weights;
+        std::vector<double> cutoff_inv_l2;
         bool valid = false;
     };
 

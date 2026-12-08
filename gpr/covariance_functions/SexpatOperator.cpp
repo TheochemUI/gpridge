@@ -1128,6 +1128,20 @@ Eigen::VectorXd Sexpat::applyJointCrossCovariance(
     return result;
 }
 
+namespace {
+
+// The dense Alpha-K pairs store this factor on AlphaKPairInfo::inv_l2.
+[[nodiscard]] double preparedCutoffInvL2(const std::vector<double>& inverse,
+                                         Eigen::Index type)
+{
+    if (inverse.size() != 1 &&
+        type >= static_cast<Eigen::Index>(inverse.size()))
+        return 0.0;
+    return inverse[static_cast<std::size_t>(inverse.size() == 1 ? 0 : type)];
+}
+
+}  // namespace
+
 void Sexpat::predictMeanAlphaK(
     const Coord& x_train, const Coord& x_test,
     const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
@@ -1181,6 +1195,13 @@ bool Sexpat::prepareAlphaK(
                 }
                 weights.push_back(contraction.value());
             }
+        }
+        prepared.cutoff_inv_l2.resize(
+            static_cast<std::size_t>(lengthScale.size()));
+        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
+            const double length = *(lengthScale.data() + n);
+            prepared.cutoff_inv_l2[static_cast<std::size_t>(n)] =
+                1.0 / (length * length);
         }
         prepared.valid = true;
         return true;
@@ -1362,7 +1383,6 @@ void Sexpat::predictMeanAlphaKPrepared(
                 "cutoff prediction output has incompatible dimensions");
         const auto query =
             radialPairFeatures(x_test, conf_info, primitive_->farFieldRadius());
-        const auto& lengths = primitive_->lengthScale;
         for (Eigen::Index m = 0; m < x_test.rows(); ++m) {
             std::vector<double> kernel_terms;
             std::vector<double> coefficient_terms;
@@ -1372,20 +1392,13 @@ void Sexpat::predictMeanAlphaKPrepared(
             for (Eigen::Index i = 0; i < prepared.num_train; ++i) {
                 const auto& training = prepared.cutoff_rows[i];
                 const auto& weights = prepared.cutoff_gradient_weights[i];
-                const auto inverse_length_squared = [&](Eigen::Index type) {
-                    if (lengths.size() != 1 && type >= lengths.size())
-                        return 0.0;
-                    const double length =
-                        lengths.data()[lengths.size() == 1 ? 0 : type];
-                    return 1.0 / (length * length);
-                };
                 linalg::CompensatedSum distance, linear;
                 forEachCutoffPair(
                     training, query[m],
                     [&](const CutoffPairFeature* a,
                         const CutoffPairFeature* b) {
-                        const double inverse =
-                            inverse_length_squared(a ? a->type : b->type);
+                        const double inverse = preparedCutoffInvL2(
+                            prepared.cutoff_inv_l2, a ? a->type : b->type);
                         const double delta =
                             (a ? a->value : 0.0) - (b ? b->value : 0.0);
                         const double weight =
@@ -1403,7 +1416,8 @@ void Sexpat::predictMeanAlphaKPrepared(
                     [&](const CutoffPairFeature* a,
                         const CutoffPairFeature* b) {
                         if (!b) return;
-                        const double inverse = inverse_length_squared(b->type);
+                        const double inverse = preparedCutoffInvL2(
+                            prepared.cutoff_inv_l2, b->type);
                         const double delta = (a ? a->value : 0.0) - b->value;
                         const double weight =
                             a ? weights[a - training.data()] : 0.0;
@@ -1667,7 +1681,6 @@ void Sexpat::trainingGradientAlphaK(
                         const Eigen::Index h =
                             lengthScale.size() == 1 ? 0 : type;
                         if (h >= lengthScale.size()) return;
-                        const double length = lengthScale.data()[h];
                         const double delta =
                             (a ? a->value : 0.0) - (b ? b->value : 0.0);
                         const double ci =
@@ -1678,8 +1691,10 @@ void Sexpat::trainingGradientAlphaK(
                         const double cj = b ? prepared.cutoff_gradient_weights
                                                   [j][b - right_row.data()]
                                             : 0.0;
-                        accumulate_pair(h, 1.0 / (length * length), delta, ci,
-                                        cj);
+                        accumulate_pair(
+                            h,
+                            preparedCutoffInvL2(prepared.cutoff_inv_l2, type),
+                            delta, ci, cj);
                     });
             } else {
                 for (Eigen::Index p = 0; p < n_pairs; ++p) {
