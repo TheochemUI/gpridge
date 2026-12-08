@@ -370,9 +370,17 @@ error during a train; it does not affect the result.
 =gpr_model_fit_iterations= returns the optimizer iterations of the last
 train. The count is rgmin's SCG steps plus the L-BFGS fallback steps that
 finish a stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
-count covers both passes. =gpr_model_fit_stop_reason= names why the fit
+count covers both passes. An INLA train counts the Newton steps of that mode
+search instead. A chemistry-factorized grid that selects a scale reports zero
+rgmin steps. An atomic-environment fit reports that optimizer's steps.
+=gpr_model_fit_stop_reason= names why the fit
 stopped: "budget" when an rgmin fit exhausts its iteration budget,
-"library" when it does not, "restored scg point" when a rejected L-BFGS
+"library" when it does not. An INLA train uses those two words for its Newton
+search: "budget" when the search uses its step cap without meeting its
+gradient tolerance, and "library" when the gradient test stops it. A
+chemistry-factorized grid that selects a scale reports "library". An
+atomic-environment fit reports "budget" or "library" for that optimizer.
+"restored scg point" when a rejected L-BFGS
 fallback restores the SCG point, "wall-clock limit" when the wall is
 already spent, "non-finite marginal likelihood" when a failed fit keeps
 a non-finite input marginal likelihood, "unset" before any train, and
@@ -389,7 +397,8 @@ The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
 scales. The iteration count is rgmin's SCG steps plus the L-BFGS fallback
-steps that finish a stalled rgmin SCG fit. The caller supplies
+steps that finish a stalled rgmin SCG fit, or the Newton steps of an INLA
+mode search. The caller supplies
 the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy

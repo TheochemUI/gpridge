@@ -238,6 +238,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 {
     theta_mode.resize(0);
     if (wallClockLimitReached()) return false;
+    last_inla_iterations_ = 0;
+    last_inla_met_gradient_tolerance_ = false;
+    last_inla_exhausted_step_cap_ = false;
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
@@ -344,9 +347,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             }
             if (report.grad_norm <=
                 kGradientTolerance * (1.0 + std::abs(report.value))) {
+                last_inla_met_gradient_tolerance_ = true;
                 break;
             }
         }
+        last_inla_exhausted_step_cap_ =
+            !last_inla_met_gradient_tolerance_ &&
+            last_inla_iterations_ == static_cast<std::size_t>(kMaxIterations);
     } catch (...) {
         ctx.failure.report();
         return false;
@@ -463,6 +470,19 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
         sexpat_cov_func->clearDistanceCache();
     }
 
+    // The public iteration count and stop reason describe this mode search.
+    // A previous rgmin budget must not stay attached to the INLA point.
+    // "budget" is the step cap without the gradient test; "library" is that
+    // test, or a search that stopped before taking a step.
+    const auto publishInlaStop = [&](bool failed) {
+        failedOptimizer = failed;
+        last_fit_iterations_ = static_cast<int>(last_inla_iterations_);
+        last_fit_restarts_ = 0;
+        last_scg_exhausted_iteration_budget_ = last_inla_exhausted_step_cap_;
+        last_fit_stop_reason_ =
+            last_inla_exhausted_step_cap_ ? "budget" : "library";
+    };
+
     if (!mode_ok) {
         failedOptimizer = true;
         setParameters(fallback_parameters);
@@ -470,6 +490,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
             last_fit_stop_reason_ = "wall-clock limit";
             return;
         }
+        publishInlaStop(true);
         updateModelWithFullData(observation);
         return;
     }
@@ -483,10 +504,12 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     }
     updateModelWithFullData(observation);
     if (!is_decomposed_succesfully) {
-        failedOptimizer = true;
         setParameters(fallback_parameters);
         updateModelWithFullData(observation);
+        publishInlaStop(true);
+        return;
     }
+    publishInlaStop(false);
 }
 
 }  // namespace gpr

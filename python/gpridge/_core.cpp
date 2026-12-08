@@ -3749,7 +3749,11 @@ NB_MODULE(_core, m) {
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
            "Optimizer iterations the last fit ran: rgmin's SCG steps plus the "
            "L-BFGS fallback steps that finish a stalled rgmin SCG fit. After a "
-           "restarted marginal-likelihood fit the count covers both passes.")
+           "restarted marginal-likelihood fit the count covers both passes. "
+           "An INLA train counts the Newton steps of that mode search instead. "
+           "A chemistry-factorized grid that selects a scale reports zero "
+           "rgmin steps. An atomic-environment fit reports that optimizer's "
+           "steps.")
       .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
            "Restarts the last fit needed: 1 after a restarted "
            "marginal-likelihood fit, otherwise 0.")
@@ -3760,7 +3764,12 @@ NB_MODULE(_core, m) {
             return reason ? std::string(reason) : std::string("unset");
           },
           "Why the last fit stopped: budget, library, restored scg point, "
-          "wall-clock limit, non-finite marginal likelihood, or unset.")
+          "wall-clock limit, non-finite marginal likelihood, or unset. An "
+          "INLA train uses budget when its Newton search uses the step cap "
+          "without meeting its gradient tolerance, and library when that "
+          "test stops it. A chemistry-factorized grid that selects a scale "
+          "reports library. An atomic-environment fit reports budget or "
+          "library for that optimizer.")
       .def(
           "predict_hessian",
           [](gpr::GaussianProcessRegression &gp,

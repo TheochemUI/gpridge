@@ -56,10 +56,17 @@ copies.
 
 =FitDiagnostics= contains =iterations=, =stop_reason=, and
 =optimizer_failed=. =iterations= is rgmin's SCG steps plus the L-BFGS
-fallback steps that finish a stalled rgmin SCG fit. An unfitted model reports =iterations=-1=,
+fallback steps that finish a stalled rgmin SCG fit. An INLA train counts the
+Newton steps of that mode search instead, and a chemistry-factorized grid that
+selects a scale reports zero rgmin steps. An atomic-environment fit reports
+that optimizer's steps. An unfitted model reports =iterations=-1=,
 =stop_reason="unset"=, and =optimizer_failed=False=. A fitted model reports
 =budget=, =library=, =restored scg point=, =wall-clock limit=,
-=non-finite marginal likelihood=, or =unset=.
+=non-finite marginal likelihood=, or =unset=. An INLA train reports =budget=
+when its Newton search uses the step cap without the gradient test, and
+=library= when that test stops it. A chemistry-factorized grid that selects a
+scale reports =library=. An atomic-environment fit reports =budget= or
+=library= for that optimizer.
 
 The core does not provide model serialization. There are no =save= or =load=
 methods.

@@ -5260,6 +5260,13 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
                 << "\n";
     }
     if (stopForWallClock()) return;
+    // The grid is not an rgmin fit. A previous budget must not stay attached
+    // to the scale this search adopted.
+    failedOptimizer = false;
+    last_scg_exhausted_iteration_budget_ = false;
+    last_fit_iterations_ = 0;
+    last_fit_restarts_ = 0;
+    last_fit_stop_reason_ = "library";
     updateModelWithFullData(observation);
 }
 

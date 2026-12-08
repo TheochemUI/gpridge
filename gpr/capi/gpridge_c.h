@@ -1283,7 +1283,10 @@ void gpr_train_phase_reset(void);
  *
  * The count is rgmin's SCG steps plus the L-BFGS fallback steps that
  * finish a stalled rgmin SCG fit. After a restarted marginal-likelihood
- * fit this sums both passes.
+ * fit this sums both passes. An INLA train counts the Newton steps of
+ * that mode search instead. A chemistry-factorized grid that selects a
+ * scale reports zero rgmin steps. An atomic-environment fit reports that
+ * optimizer's steps.
  */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**
@@ -1301,7 +1304,12 @@ int gpr_model_fit_restarts(gpr_model_t model, int* out);
  * @brief Why the last train stopped, as a static string.
  *
  * "budget" when an rgmin fit exhausts its iteration budget, "library" when
- * it does not. "restored scg point" when a rejected L-BFGS fallback
+ * it does not. An INLA train uses those two words for its Newton search:
+ * "budget" when the search uses its step cap without meeting its gradient
+ * tolerance, and "library" when the gradient test stops it. A
+ * chemistry-factorized grid that selects a scale reports "library". An
+ * atomic-environment fit reports "budget" or "library" for that optimizer.
+ * "restored scg point" when a rejected L-BFGS fallback
  * restores the SCG point. "wall-clock limit" when the wall is already
  * spent. "non-finite marginal likelihood" when a failed fit keeps a
  * non-finite input marginal likelihood. "unset" before any train.

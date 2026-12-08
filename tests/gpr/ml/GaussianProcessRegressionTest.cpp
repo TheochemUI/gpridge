@@ -10950,6 +10950,48 @@ void configureOneStepFit(gpr::GaussianProcessRegression& model,
 
 }  // namespace
 
+TEST_F(GaussianProcessRegressionTest,
+       InlaFitReportsItsOwnStopInsteadOfThePreviousBudget)
+{
+    // A one-step rgmin fit exhausts its budget. The following INLA train
+    // adopts a different point. Its public iteration count and stop reason
+    // have to describe that Newton search, not the discarded rgmin budget.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 4, 6);
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    model.setSubsetFailureEscalation(false);
+    model.optimize(observation);
+    const Eigen::VectorXd stalled =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_TRUE(model.failedOptim());
+    ASSERT_STREQ(model.lastFitStopReason(), "budget");
+    ASSERT_EQ(model.lastFitIterations(), 2);
+
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
+    model.optimize(observation);
+    const Eigen::VectorXd adopted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    const double shift = (adopted - stalled).norm();
+    ASSERT_GT(shift, 1e-3) << "INLA did not adopt a new point";
+    EXPECT_FALSE(model.failedOptim());
+    ASSERT_GT(model.lastInlaIterations(), 0u);
+    EXPECT_EQ(model.lastFitIterations(),
+              static_cast<int>(model.lastInlaIterations()))
+        << "public iterations " << model.lastFitIterations() << " stop "
+        << model.lastFitStopReason() << " inla steps "
+        << model.lastInlaIterations() << " shift " << shift;
+    // The mode search stops on its gradient test before the step cap, or
+    // on the cap. The cap is the ten Newton steps in computeInlaPosteriorMode.
+    if (model.lastInlaIterations() < 10) {
+        EXPECT_STREQ(model.lastFitStopReason(), "library");
+    } else {
+        EXPECT_TRUE(std::strcmp(model.lastFitStopReason(), "library") == 0 ||
+                    std::strcmp(model.lastFitStopReason(), "budget") == 0);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, StalledSubsetFitEscalatesByDefault)
 {
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();

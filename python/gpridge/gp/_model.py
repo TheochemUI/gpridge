@@ -735,7 +735,10 @@ class GaussianProcess(_CALC_BASE):
         """Optimizer iterations of the last fit, or -1 if unfitted.
 
         The count is rgmin's SCG steps plus the L-BFGS fallback steps that
-        finish a stalled rgmin SCG fit.
+        finish a stalled rgmin SCG fit. An INLA train counts the Newton steps
+        of that mode search instead. A chemistry-factorized grid that selects
+        a scale reports zero rgmin steps. An atomic-environment fit reports
+        that optimizer's steps.
         """
         if not self._is_fit:
             return -1

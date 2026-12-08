@@ -481,9 +481,16 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
                     failedOptimizer = optimizer.failedOptim;
                     if constexpr (requires {
                                       optimizer.exhaustedIterationBudget;
-                                  })
+                                      optimizer.completedIterations;
+                                  }) {
                         last_scg_exhausted_iteration_budget_ =
                             optimizer.exhaustedIterationBudget;
+                        last_fit_iterations_ = optimizer.completedIterations;
+                        last_fit_restarts_ = 0;
+                        last_fit_stop_reason_ =
+                            optimizer.exhaustedIterationBudget ? "budget"
+                                                               : "library";
+                    }
                 }
             },
             optimizer_state_->optimizer);

@@ -3377,7 +3377,9 @@ contains
 
   !> Optimizer iterations the last train ran, or -1 if missing. The count is
   !> rgmin's SCG steps plus the L-BFGS fallback steps that finish a stalled
-  !> rgmin SCG fit.
+  !> rgmin SCG fit. An INLA train counts the Newton steps of that mode search
+  !> instead. A chemistry-factorized grid that selects a scale reports zero
+  !> rgmin steps. An atomic-environment fit reports that optimizer's steps.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters
@@ -3399,7 +3401,12 @@ contains
   end subroutine
 
   !> Why the last train stopped: "budget" when an rgmin fit exhausts its
-  !> iteration budget, "library" when it does not, "restored scg point" when
+  !> iteration budget, "library" when it does not. An INLA train uses those
+  !> two words for its Newton search: "budget" when the search uses its step
+  !> cap without meeting its gradient tolerance, and "library" when the
+  !> gradient test stops it. A chemistry-factorized grid that selects a scale
+  !> reports "library". An atomic-environment fit reports "budget" or
+  !> "library" for that optimizer. "restored scg point" when
   !> a rejected L-BFGS fallback restores the SCG point, "wall-clock limit"
   !> when the wall is already spent, "non-finite marginal likelihood" when a
   !> failed fit keeps a non-finite input marginal likelihood, "unset" before

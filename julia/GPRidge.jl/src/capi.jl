@@ -1574,7 +1574,10 @@ model_type(model::Model) =
     model_fit_iterations(model)
 
 Optimizer iterations of the last train: rgmin's SCG steps plus the L-BFGS
-fallback steps that finish a stalled rgmin SCG fit.
+fallback steps that finish a stalled rgmin SCG fit. An INLA train counts the
+Newton steps of that mode search instead. A chemistry-factorized grid that
+selects a scale reports zero rgmin steps. An atomic-environment fit reports
+that optimizer's steps.
 """
 model_fit_iterations(model::Model) =
     Int(GC.@preserve model ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
@@ -1592,11 +1595,15 @@ end
 
 """
 Why the last train stopped, as a static string. "budget" when an rgmin fit
-exhausts its iteration budget, "library" when it does not, "restored scg
-point" when a rejected L-BFGS fallback restores the SCG point, "wall-clock
-limit" when the wall is already spent, "non-finite marginal likelihood" when
-a failed fit keeps a non-finite input marginal likelihood, "unset" before any
-train has run, "missing" for a NULL handle.
+exhausts its iteration budget, "library" when it does not. An INLA train uses
+those two words for its Newton search: "budget" when the search uses its step
+cap without meeting its gradient tolerance, and "library" when the gradient
+test stops it. A chemistry-factorized grid that selects a scale reports
+"library". An atomic-environment fit reports "budget" or "library" for that
+optimizer. "restored scg point" when a rejected L-BFGS fallback restores the
+SCG point, "wall-clock limit" when the wall is already spent, "non-finite
+marginal likelihood" when a failed fit keeps a non-finite input marginal
+likelihood, "unset" before any train has run, "missing" for a NULL handle.
 """
 model_fit_stop_reason(model::Model) =
     GC.@preserve model unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))

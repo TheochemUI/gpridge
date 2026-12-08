@@ -1,0 +1,1 @@
+An INLA train reports that mode search's Newton steps and whether the gradient test or the step cap stopped it. A chemistry-factorized grid that selects a scale and an atomic-environment fit report that search, not a previous rgmin budget.
