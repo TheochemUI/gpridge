@@ -5080,8 +5080,9 @@ TEST_F(AtomicDimerTest, ReferenceConnectedSelectionFallsBackWithoutNegativeMode)
 }
 
 // Residual dots of an unresolved connection are eigensolver noise. The larger
-// of two 1e-13 overlaps must not choose the mode; the canonical signed vector
-// does, so OpenBLAS, Eigen and the reference LAPACK take the same step.
+// of two 1e-13 overlaps must not choose the mode; the lowest-curvature mode
+// is chosen instead, independent of +/- 1e-13 symmetry-zero noise in
+// eigenvector components across OpenBLAS, Eigen, ScaLAPACK and cuSOLVER.
 TEST_F(AtomicDimerTest, ReferenceConnectedSelectionIgnoresResidualOverlap)
 {
     Eigen::VectorXd eigenvalues(4);
@@ -5098,15 +5099,33 @@ TEST_F(AtomicDimerTest, ReferenceConnectedSelectionIgnoresResidualOverlap)
     EXPECT_EQ(atmd::selectHssvdModeIndex(
                   eigenvalues, eigenvectors, reference,
                   atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
-              2);
+              0);
+
+    Eigen::MatrixXd perturbed = eigenvectors;
+    perturbed(0, 1) = +1.0e-13;
+    perturbed(0, 2) = -4.0e-14;
+    for (Eigen::Index i = 0; i < perturbed.cols(); ++i)
+        perturbed.col(i).normalize();
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, perturbed, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
+    perturbed(0, 1) = -1.0e-13;
+    perturbed(0, 2) = +4.0e-14;
+    for (Eigen::Index i = 0; i < perturbed.cols(); ++i)
+        perturbed.col(i).normalize();
+    EXPECT_EQ(atmd::selectHssvdModeIndex(
+                  eigenvalues, perturbed, reference,
+                  atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
+              0);
 
     Eigen::VectorXd connected = reference;
-    connected += 1.0e-4 * eigenvectors.col(0);
+    connected += 1.0e-4 * eigenvectors.col(1);
     connected.normalize();
     EXPECT_EQ(atmd::selectHssvdModeIndex(
                   eigenvalues, eigenvectors, connected,
                   atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative),
-              0);
+              1);
 }
 
 TEST_F(AtomicDimerTest,

@@ -99,19 +99,20 @@ TEST(GprParamsOracle, MissingPluginIsReportedAgainstTheLibrary)
 {
     const auto cfg = buildGprParams([](::GprParams::Builder& p) {
         p.setCertifyBelowForce(0.05);
-        auto u = p.initOracle().initUma();
-        u.setModelPath("/nonexistent/model.pt2");
+        auto m = p.initOracle().initMetatomic();
+        m.setModelPath("/nonexistent/model.pt");
     });
     Engine eng;
     if (!eng.open()) GTEST_SKIP() << "set GPR_ENGINE_LIBRARY";
     char err[1024]{};
     RgpotEnginePot* pot = eng.create(cfg.data(), cfg.size(), err, sizeof err);
-    // The uma plugin is not built into this test binary, so create must
-    // fail -- but against the LIBRARY, which is what tells a user the
-    // message was understood and the arm resolved.
+    // The metatomic plugin is not built by gpridge (and even when present,
+    // the model path does not exist), so create must fail against the
+    // LIBRARY -- which tells the user the message was understood and the
+    // arm resolved.
     EXPECT_EQ(pot, nullptr);
     const std::string msg(err);
-    EXPECT_NE(msg.find("libuma_engine.so"), std::string::npos) << err;
+    EXPECT_NE(msg.find("libmetatomic_engine.so"), std::string::npos) << err;
     if (pot != nullptr) eng.destroy(pot);
 }
 

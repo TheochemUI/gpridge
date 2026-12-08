@@ -588,6 +588,7 @@ TEST(EngineSearch, MissingLibraryNamesEveryPlaceSearchedAndDoesNotFallBack)
     std::filesystem::create_directories(tree.root / "prefix" / "bin");
     setenv("RGPOT_ENGINE_PATH", "/nonexistent/a:/nonexistent/b", 1);
     auto request = uma();
+    request.potential = "metatomic";
     request.executable_dir = (tree.root / "prefix" / "bin").string();
     std::string err;
     auto engine = pot::openEngine(request, err);
@@ -598,12 +599,12 @@ TEST(EngineSearch, MissingLibraryNamesEveryPlaceSearchedAndDoesNotFallBack)
           (tree.root / "prefix" / "lib64").string(),
           (tree.root / "prefix" / "bin").string(),
           (tree.root / "prefix" / "bin" / "subprojects" / "rgpot" / "CppCore" /
-           "rgpot" / "UmaPot")
+           "rgpot" / "MetatomicPot")
               .string(),
           std::string("loader's search path")}) {
         EXPECT_NE(err.find(place), std::string::npos)
             << "'" << place << "' missing from: " << err;
     }
-    EXPECT_NE(err.find("libuma_engine.so"), std::string::npos) << err;
+    EXPECT_NE(err.find("libmetatomic_engine.so"), std::string::npos) << err;
 }
 #endif  // USE_CAPNP

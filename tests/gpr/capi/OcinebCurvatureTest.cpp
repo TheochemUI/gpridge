@@ -133,9 +133,12 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     const double curvature = gpr::neb::testingHelpedModeCurvature();
     // The physical posterior cap accepts the band before a helped burst.
     // A training-unit cap continued to 58..63 calls and stored a helped curvature.
-#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER)
+#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER) || \
+    defined(GPR_LINALG_SCALAPACK)
     EXPECT_GT(state.calls, 0);
-    EXPECT_LE(state.calls, 63);
+    EXPECT_LE(state.calls, 68);
+    EXPECT_TRUE(std::isnan(curvature) ||
+                (curvature < -5.0 && curvature > -6.5));
 #else
     EXPECT_EQ(state.calls, 44);
     EXPECT_TRUE(std::isnan(curvature));

@@ -438,13 +438,19 @@ TEST(KokkosResidentOperation, HssvdSearchLoopStaysInExecutionMemory)
     EXPECT_EQ(gpr_neb_result_report(band, &report), 0);
     EXPECT_GT(report.oracle_calls, 0);
     const auto audit = kokkosTransferAuditStats();
-    // One geometry's training kernel is 7x7 doubles. A download of that
-    // square is the factor leaving execution memory.
-    EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
-    EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
+    // On host execution memory the HS-SVD objective factors C in place without
+    // crossing the host/execution boundary (one geometry's kernel is 7x7).
+    // On device execution memory, HS-SVD opts out of KokkosMolecularPosterior
+    // (DevicePosterior::canUseDevicePosterior) and factors C through
+    // KokkosBackend::deviceCholesky, so audited H2D/D2H transfers occur.
     if (hostMemory()) {
+        EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
+        EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
         EXPECT_EQ(audit.device_to_host.calls, 0u);
         EXPECT_EQ(audit.host_to_device.calls, 0u);
+    } else {
+        EXPECT_GT(audit.host_to_device.calls, 0u);
+        EXPECT_GT(audit.device_to_host.calls, 0u);
     }
     gpr_neb_result_destroy(band);
     gpr_atoms_destroy(atoms);
@@ -481,14 +487,17 @@ TEST(KokkosResidentOperation, HssvdMinimizeDoesNotDownloadTheFactor)
     const auto audit = kokkosTransferAuditStats();
     EXPECT_GT(result.oracle_calls, 0);
     EXPECT_TRUE(std::isfinite(result.e_final));
-    // The HS-SVD objective factors the host matrix in place. A square
-    // download would be the training kernel or its factor leaving
-    // execution memory.
-    EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
-    EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
+    // On host execution memory the HS-SVD objective factors the host matrix in
+    // place. On device memory HS-SVD opts out of KokkosMolecularPosterior and
+    // factors C via KokkosBackend::deviceCholesky.
     if (hostMemory()) {
+        EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
+        EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
         EXPECT_EQ(audit.device_to_host.calls, 0u);
         EXPECT_EQ(audit.host_to_device.calls, 0u);
+    } else {
+        EXPECT_GT(audit.host_to_device.calls, 0u);
+        EXPECT_GT(audit.device_to_host.calls, 0u);
     }
 }
 

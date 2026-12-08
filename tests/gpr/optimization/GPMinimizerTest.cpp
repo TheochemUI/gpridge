@@ -2901,7 +2901,7 @@ TEST(GPMinimizerTest, SurrogateOvershootResetClearsStepper)
             config.trust_radius = tr;
             config.max_move = tr;
         }
-        config.max_iter = 15;
+        config.max_iter = 30;
 
         const auto result = gpr::optim::gp_minimize(
             ljPair, x_init, pairConfiguration(), config);

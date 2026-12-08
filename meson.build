@@ -656,65 +656,6 @@ endif
 
 if get_option('use_openblas')
     gpridge_args += ['-DGPR_HAVE_OPENBLAS']
-    # OpenBLAS stays linked for ScaLAPACK and for the thread count.
-    # EIGEN_USE_BLAS / EIGEN_USE_LAPACKE are not set. That is the
-    # fix/build-determinism result (d10772a42; it is not in develop
-    # 6df202d77): the macros route the hyperparameter product through
-    # OpenBLAS, and the Newton step then changes the oracle count.
-    # The GP factor, triangular solve and hyperparameter gradient use
-    # Eigen's own blocked kernels. The stable-basis eigenpairs stay on
-    # the LAPACK the build linked, not a dlopen of liblapack.so.
-    # Threaded reductions stay off in configureLinalgThreads.
-    if torch_in_process
-        if openblas_archive == ''
-            _ob_hint = '$CONDA_PREFIX/lib'
-            if env_libdir != ''
-                _ob_hint = env_libdir
-            endif
-            error(
-                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
-            )
-        endif
-        gpridge_deps += openblas_static_dep
-    else
-        openblas_dep = dependency('openblas', required: true)
-        gpridge_deps += openblas_dep
-        # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
-        # packages ship those in liblapacke rather than libopenblas.
-        lapacke_dep = cpp_compiler.find_library('lapacke', required: false)
-        if lapacke_dep.found()
-            gpridge_deps += lapacke_dep
-        endif
-    endif
-elif openblas_archive != ''
-    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
-    # whatever liblapack.so the loader finds. With torch in the process
-    # they come from the static archive, so no BLAS DSO is a DT_NEEDED of
-    # the library.
-    gpridge_deps += openblas_static_dep
-else
-    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
-    # whatever liblapack.so the loader finds. A loaded FlexiBLAS provider
-    # supplies LAPACK without linking its implementation libraries directly.
-    _flexiblas = dependency('flexiblas', required: false)
-    if not _flexiblas.found()
-        _flexiblas = cpp_compiler.find_library('flexiblas', required: false)
-    endif
-    if _flexiblas.found()
-        gpridge_deps += _flexiblas
-    else
-        _ref_lapack = cpp_compiler.find_library('lapack', required: false)
-        _ref_blas = cpp_compiler.find_library('blas', required: false)
-        if not _ref_lapack.found()
-            error(
-                'use_openblas=false needs FlexiBLAS or reference LAPACK for dsyevr_ and dsbevd_.',
-            )
-        endif
-        gpridge_deps += _ref_lapack
-        if _ref_blas.found()
-            gpridge_deps += _ref_blas
-        endif
-    endif
 endif
 
 linalg_backend = get_option('linalg_backend')
@@ -983,6 +924,72 @@ elif linalg_backend == 'slate'
         scalapack_dep,
         dependency('openmp', language: 'cpp', required: true),
     ]
+endif
+
+# Link BLAS/LAPACK after linalg_backend so static archives such as
+# libopenblas.a (used when torch is in process) satisfy Fortran BLAS
+# references (dtrsm_, dgemm_) from static backend archives like
+# libkokkoskernels.a instead of leaving them unresolved for libtorch_cpu.
+if get_option('use_openblas')
+    # OpenBLAS stays linked for ScaLAPACK and for the thread count.
+    # EIGEN_USE_BLAS / EIGEN_USE_LAPACKE are not set. That is the
+    # fix/build-determinism result (d10772a42; it is not in develop
+    # 6df202d77): the macros route the hyperparameter product through
+    # OpenBLAS, and the Newton step then changes the oracle count.
+    # The GP factor, triangular solve and hyperparameter gradient use
+    # Eigen's own blocked kernels. The stable-basis eigenpairs stay on
+    # the LAPACK the build linked, not a dlopen of liblapack.so.
+    # Threaded reductions stay off in configureLinalgThreads.
+    if torch_in_process
+        if openblas_archive == ''
+            _ob_hint = '$CONDA_PREFIX/lib'
+            if env_libdir != ''
+                _ob_hint = env_libdir
+            endif
+            error(
+                'use_openblas=true with use_rgpot_uma/use_rgpot_metatomic ' + 'needs static libopenblas.a so cblas_sgemm_batch is not ' + 'exported ahead of libtorch_cpu. Shared libopenblas ' + 'SIGSEGVs at 0x160 in inner_small_matrix_thread on the ' + 'first UmaPot force. Install libopenblas.a under ' + _ob_hint + ' or keep use_openblas=false.',
+            )
+        endif
+        gpridge_deps += openblas_static_dep
+    else
+        openblas_dep = dependency('openblas', required: true)
+        gpridge_deps += openblas_dep
+        # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
+        # packages ship those in liblapacke rather than libopenblas.
+        lapacke_dep = cpp_compiler.find_library('lapacke', required: false)
+        if lapacke_dep.found()
+            gpridge_deps += lapacke_dep
+        endif
+    endif
+elif openblas_archive != ''
+    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
+    # whatever liblapack.so the loader finds. With torch in the process
+    # they come from the static archive, so no BLAS DSO is a DT_NEEDED of
+    # the library.
+    gpridge_deps += openblas_static_dep
+else
+    # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
+    # whatever liblapack.so the loader finds. A loaded FlexiBLAS provider
+    # supplies LAPACK without linking its implementation libraries directly.
+    _flexiblas = dependency('flexiblas', required: false)
+    if not _flexiblas.found()
+        _flexiblas = cpp_compiler.find_library('flexiblas', required: false)
+    endif
+    if _flexiblas.found()
+        gpridge_deps += _flexiblas
+    else
+        _ref_lapack = cpp_compiler.find_library('lapack', required: false)
+        _ref_blas = cpp_compiler.find_library('blas', required: false)
+        if not _ref_lapack.found()
+            error(
+                'use_openblas=false needs FlexiBLAS or reference LAPACK for dsyevr_ and dsbevd_.',
+            )
+        endif
+        gpridge_deps += _ref_lapack
+        if _ref_blas.found()
+            gpridge_deps += _ref_blas
+        endif
+    endif
 endif
 
 if get_option('use_cutlass')

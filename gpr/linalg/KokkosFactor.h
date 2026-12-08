@@ -4,6 +4,8 @@
 
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
+#include <atomic>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <memory>
@@ -63,13 +65,19 @@ private:
 struct CusolverHandlePool {
     std::mutex mutex;
     std::map<int, cusolverDnHandle_t> handles;
+    std::atomic<bool> exiting{false};
     bool hook_registered = false;
     bool finalized = false;
 
     static CusolverHandlePool& instance()
     {
-        static CusolverHandlePool pool;
-        return pool;
+        // Keep the mutex and handle map alive past function-local static
+        // teardown: ensure_kokkos() registers Kokkos::finalize() with
+        // std::atexit() before the first factorization constructs this pool,
+        // so LIFO exit order would destroy a local static before Kokkos runs
+        // our finalize hook.
+        static CusolverHandlePool* pool = new CusolverHandlePool();
+        return *pool;
     }
 
     // Caller holds `mutex` and has already bound `device_id`.
@@ -77,29 +85,41 @@ struct CusolverHandlePool {
     {
         if (finalized)
             throw std::logic_error("cannot use cuSOLVER after Kokkos::finalize");
+        auto it = handles.find(device_id);
+        if (it != handles.end() && it->second != nullptr) return it->second;
+        cusolverDnHandle_t raw = nullptr;
+        kokkosCusolverCheck(cusolverDnCreate(&raw), "cusolverDnCreate");
+        handles[device_id] = raw;
         if (!hook_registered) {
+            // Register after cusolverDnCreate so LIFO std::atexit marks
+            // process exit before libcusolver tears down its internal state
+            // and before ensure_kokkos()'s atexit calls Kokkos::finalize().
+            std::atexit([]() noexcept {
+                CusolverHandlePool::instance().exiting.store(
+                    true, std::memory_order_release);
+            });
             Kokkos::push_finalize_hook([]() noexcept {
                 auto& pool = CusolverHandlePool::instance();
                 std::lock_guard<std::mutex> guard(pool.mutex);
                 pool.finalized = true;
-                for (auto& [dev, handle]: pool.handles) {
-                    if (handle != nullptr) {
-                        int prev = 0;
-                        const bool has_prev = cudaGetDevice(&prev) == cudaSuccess;
-                        (void)cudaSetDevice(dev);
-                        (void)cusolverDnDestroy(handle);
-                        if (has_prev && prev != dev) (void)cudaSetDevice(prev);
+                if (!pool.exiting.load(std::memory_order_acquire)) {
+                    int prev = 0;
+                    const cudaError_t probe = cudaGetDevice(&prev);
+                    if (probe != cudaErrorCudartUnloading) {
+                        const bool has_prev = (probe == cudaSuccess);
+                        for (auto& [dev, handle]: pool.handles) {
+                            if (handle != nullptr) {
+                                (void)cudaSetDevice(dev);
+                                (void)cusolverDnDestroy(handle);
+                            }
+                        }
+                        if (has_prev) (void)cudaSetDevice(prev);
                     }
                 }
                 pool.handles.clear();
             });
             hook_registered = true;
         }
-        auto it = handles.find(device_id);
-        if (it != handles.end() && it->second != nullptr) return it->second;
-        cusolverDnHandle_t raw = nullptr;
-        kokkosCusolverCheck(cusolverDnCreate(&raw), "cusolverDnCreate");
-        handles[device_id] = raw;
         return raw;
     }
 };
@@ -142,13 +162,16 @@ private:
 struct RocblasHandlePool {
     std::mutex mutex;
     std::map<int, rocblas_handle> handles;
+    std::atomic<bool> exiting{false};
     bool hook_registered = false;
     bool finalized = false;
 
     static RocblasHandlePool& instance()
     {
-        static RocblasHandlePool pool;
-        return pool;
+        // Keep the mutex and handle map alive until Kokkos::finalize() runs
+        // its finalize hook during std::atexit() (see CusolverHandlePool).
+        static RocblasHandlePool* pool = new RocblasHandlePool();
+        return *pool;
     }
 
     // Caller holds `mutex` and has already bound `device_id`.
@@ -156,29 +179,38 @@ struct RocblasHandlePool {
     {
         if (finalized)
             throw std::logic_error("cannot use rocBLAS after Kokkos::finalize");
+        auto it = handles.find(device_id);
+        if (it != handles.end() && it->second != nullptr) return it->second;
+        rocblas_handle raw = nullptr;
+        kokkosRocblasCheck(rocblas_create_handle(&raw), "rocblas_create_handle");
+        handles[device_id] = raw;
         if (!hook_registered) {
+            std::atexit([]() noexcept {
+                RocblasHandlePool::instance().exiting.store(
+                    true, std::memory_order_release);
+            });
             Kokkos::push_finalize_hook([]() noexcept {
                 auto& pool = RocblasHandlePool::instance();
                 std::lock_guard<std::mutex> guard(pool.mutex);
                 pool.finalized = true;
-                for (auto& [dev, handle]: pool.handles) {
-                    if (handle != nullptr) {
-                        int prev = 0;
-                        const bool has_prev = hipGetDevice(&prev) == hipSuccess;
-                        (void)hipSetDevice(dev);
-                        (void)rocblas_destroy_handle(handle);
-                        if (has_prev && prev != dev) (void)hipSetDevice(prev);
+                if (!pool.exiting.load(std::memory_order_acquire)) {
+                    int prev = 0;
+                    const hipError_t probe = hipGetDevice(&prev);
+                    if (probe != hipErrorDeinitialized) {
+                        const bool has_prev = (probe == hipSuccess);
+                        for (auto& [dev, handle]: pool.handles) {
+                            if (handle != nullptr) {
+                                (void)hipSetDevice(dev);
+                                (void)rocblas_destroy_handle(handle);
+                            }
+                        }
+                        if (has_prev) (void)hipSetDevice(prev);
                     }
                 }
                 pool.handles.clear();
             });
             hook_registered = true;
         }
-        auto it = handles.find(device_id);
-        if (it != handles.end() && it->second != nullptr) return it->second;
-        rocblas_handle raw = nullptr;
-        kokkosRocblasCheck(rocblas_create_handle(&raw), "rocblas_create_handle");
-        handles[device_id] = raw;
         return raw;
     }
 };

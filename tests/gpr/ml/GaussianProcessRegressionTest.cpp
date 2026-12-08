@@ -148,8 +148,7 @@ double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
 
 std::size_t fullFactorBuilds(const GaussianProcessRegression& model)
 {
-    return model.fullCholeskyFactorizationsForTesting() +
-           model.distributedTrainingCovarianceAssemblyCallsForTesting();
+    return model.fullCholeskyFactorizationsForTesting();
 }
 
 EigenMatrix diagnosticTrainingCovariance(GaussianProcessRegression& model,
@@ -13707,11 +13706,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(grown);
     ASSERT_TRUE(this->is_decomposed_succesfully);
-#ifndef GPR_LINALG_SCALAPACK
     EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1u);
-#else
-    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0u);
-#endif
 
     gpr::Observation query;
     query.R = grown.R;
@@ -14494,11 +14489,15 @@ TEST_F(GaussianProcessRegressionTest,
 
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
     this->resetIncrementalCholeskyCountersForTesting();
+    const auto distributed_appends_before =
+        this->distributedFactorAppendsForTesting();
 #ifdef GPR_LINALG_SLATE
     gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
 #endif
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
-    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 0U);
+    ASSERT_EQ(this->distributedFactorAppendsForTesting(),
+              distributed_appends_before + 1U);
+    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
 #ifdef GPR_LINALG_SLATE
     EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
               std::size_t{1});
@@ -22153,8 +22152,7 @@ TEST_F(GaussianProcessRegressionTest,
                                        0.05);
     this->setHssvdBackend(false);
     const auto builds = [&]() {
-        return this->fullCholeskyFactorizationsForTesting() +
-               this->distributedTrainingCovarianceAssemblyCallsForTesting();
+        return this->fullCholeskyFactorizationsForTesting();
     };
     this->updateModelWithFullData(training);
     ASSERT_TRUE(this->isDecomposedSuccessfully());

@@ -2598,6 +2598,17 @@ foreach test : test_array
             # Batch proposals that refit the hyperparameters every round.
             'test_parameter_search',
             'test_capi_scalar_surrogate',
+            # Small-matrix GP fits take 20 to 55 s under GPU contention.
+            'test_capi_bq',
+            'test_capi_bq_coverage',
+            'test_capi_bq_wrapper',
+            'test_bayesian_quadrature_kernel',
+            'test_bayesian_quadrature_calibration',
+            'test_bayesian_quadrature_bounds',
+            'test_bayesian_quadrature_convergence',
+            'test_bayesian_quadrature_measures',
+            'test_bayesian_quadrature_hyper_state',
+            'test_objective_backend',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

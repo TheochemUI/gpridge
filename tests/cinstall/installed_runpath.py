@@ -73,6 +73,10 @@ def ensure_multiarch_build(meson: str, source: Path, hinted: Path | None) -> Pat
         "-Dwith_tests=false",
         "-Duse_hdf5=false",
     ]
+    if hinted is not None:
+        use_openblas = build_option(hinted, "use_openblas").lower()
+        if use_openblas in ("true", "false"):
+            cmd.append(f"-Duse_openblas={use_openblas}")
     if (dest / "meson-info" / "meson-info.json").is_file():
         cmd.insert(2, "--reconfigure")
     run(cmd)
