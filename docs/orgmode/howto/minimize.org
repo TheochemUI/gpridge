@@ -262,6 +262,7 @@ bond lengths 1.1225 1.1225 1.1225
 =oracle_calls= as above, plus:
 
 - =total_iterations=: the surrogate steps across all outer cycles;
-- =energy_trajectory=: the oracle energy of each evaluation in order. The
-  first five are the initial design; the rest are the trust-region exits and
-  stop checks, falling to \(-3\).
+- =energy_trajectory=: the oracle energy of each evaluation in order. A
+  prior row from =gp= or =init_data= is not an evaluation of this run and
+  is not an entry. The first five are the initial design; the rest are the
+  trust-region exits and stop checks, falling to \(-3\).

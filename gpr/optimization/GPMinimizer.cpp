@@ -434,10 +434,10 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     }
 
     // Step 1: Initial oracle evaluations. A seed row at x_init is prior
-    // data and is not an oracle call.
+    // data and is not an oracle call, so it is not an energy_trajectory
+    // entry. The returned energy and gradient still come from that row.
     if (const RawOracleObservation* seeded =
             find_exact_raw_observation(x_init)) {
-        result.energy_trajectory.push_back(seeded->energy);
         best_observed_energy = seeded->energy;
         best_observed_x = seeded->x;
         best_observed_g = seeded->gradient;

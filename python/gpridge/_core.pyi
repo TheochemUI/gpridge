@@ -2871,7 +2871,8 @@ def gp_minimize(
 ) -> MinimizationResult:
     """Run GP-accelerated geometry minimization. ``policy`` is a training
     policy, or None for the engine's own decisions. ``gp`` and ``init_data``
-    are prior observations and are not counted as oracle calls."""
+    are prior observations and are not counted as oracle calls. A prior
+    row is not an energy_trajectory entry."""
     ...
 
 def save_gp_state(

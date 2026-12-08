@@ -113,6 +113,8 @@ struct MinimizationResult {
     SecantSeedStatus last_secant_seed_status = SecantSeedStatus::NoAcceptedPair;
     double last_secant_relative_error =
         std::numeric_limits<double>::quiet_NaN();
+    /// @brief Finite energies returned by this run's oracle, in order.
+    /// Prior rows supplied by the caller are not entries.
     std::vector<double> energy_trajectory;
 };
 

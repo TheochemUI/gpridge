@@ -1,0 +1,1 @@
+A warm-started `gp_minimize` no longer records a prior seed energy in `energy_trajectory`. That list is the oracle energies of this run, so its length matches `oracle_calls` when every call returns a finite energy. The seed still supplies the returned geometry, energy and gradient when the run makes no new call.

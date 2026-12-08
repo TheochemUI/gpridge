@@ -6131,7 +6131,8 @@ NB_MODULE(_core, m) {
       "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run GP-accelerated geometry minimization. policy is a training "
       "policy, or None for the engine's own decisions. gp and init_data "
-      "are prior observations and are not counted as oracle calls.");
+      "are prior observations and are not counted as oracle calls. A "
+      "prior row is not an energy_trajectory entry.");
 
   // --- Harmonic (Vineyard) prefactors ---
   m.def(

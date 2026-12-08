@@ -74,6 +74,12 @@ TEST(GPMinimizerTest, SeededStartIsNotAnOracleCall)
     EXPECT_EQ(warm.prior_observations, 1);
     EXPECT_EQ(warm.e_final, cold.e_final);
     EXPECT_EQ(warm.g_final, cold.g_final);
+    // energy_trajectory is this run's oracle energies. A prior row at the
+    // start is not a call, so the list stays empty when nothing is measured.
+    EXPECT_EQ(cold.energy_trajectory.size(),
+              static_cast<std::size_t>(cold.oracle_calls));
+    EXPECT_EQ(warm.energy_trajectory.size(),
+              static_cast<std::size_t>(warm.oracle_calls));
 }
 
 TEST(GPMinimizerTest, MismatchedKernelWarnsAndKeepsSeedRows)
