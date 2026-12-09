@@ -1627,6 +1627,10 @@ test_array = [  #
     ['test_objective_backend', files('gpr/ml/gp/ObjectiveBackendTest.cpp')],
     ['test_nonfinite_jitter', files('gpr/ml/gp/NonFiniteJitterTest.cpp')],
     [
+        'test_hssvd_training_row_nan',
+        files('gpr/ml/gp/HssvdTrainingRowNanTest.cpp'),
+    ],
+    [
         'test_band_variance_resolved',
         files('gpr/neb/BandVarianceResolvedTest.cpp'),
     ],

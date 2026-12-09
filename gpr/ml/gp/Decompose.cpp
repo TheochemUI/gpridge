@@ -1904,6 +1904,10 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
     const geometry::PairBox box(atoms_config.cell);
     const auto same_position = [&](const Eigen::RowVectorXd& position,
                                    const Eigen::RowVectorXd& query) {
+        // maxCoeff keeps its first value when a later entry is NaN, so a
+        // trailing non-finite coordinate would compare as an exact match
+        // and the latent formula would publish that row's finite variance.
+        if (!position.allFinite() || !query.allFinite()) return false;
         const Eigen::VectorXd a = position.transpose();
         const Eigen::VectorXd b = query.transpose();
         Eigen::VectorXd delta = a - b;
