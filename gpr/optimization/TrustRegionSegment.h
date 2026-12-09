@@ -24,6 +24,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,7 @@ namespace detail {
 /// a final group.
 inline double maxAtomDisplacement(const Eigen::VectorXd& delta)
 {
+    if (!delta.allFinite()) return std::numeric_limits<double>::infinity();
     const Eigen::Index d = delta.size();
     const Eigen::Index n_atoms = d / 3;
     double max_disp = 0.0;
@@ -54,6 +56,10 @@ inline bool segmentBallInterval(const Eigen::VectorXd& from,
                                 const Eigen::VectorXd& center, double radius,
                                 double& lo, double& hi)
 {
+    if (std::isnan(radius) || !from.allFinite() || !step.allFinite() ||
+        !center.allFinite()) {
+        return false;
+    }
     const Eigen::Index d = from.size();
     lo = 0.0;
     hi = 1.0;

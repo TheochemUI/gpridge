@@ -1,0 +1,1 @@
+A NaN radius, a non-finite training center or endpoint, and a NaN atom displacement are no longer certified as inside the trust-ball union. `std::max` dropped a NaN atom displacement to 0, and `std::min` and `std::max` turned a NaN ball into the whole segment. Finite segments keep the same covered fraction.

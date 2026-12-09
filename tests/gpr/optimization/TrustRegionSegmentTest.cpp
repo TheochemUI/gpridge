@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
 
@@ -171,6 +172,42 @@ TEST(TrustRegionSegmentTest, MatchesDenseSamplingOnRandomGeometries)
         }
     }
     EXPECT_GT(partial, 5);
+}
+
+// std::max(0, NaN) is 0 and std::min(1, NaN) is 1, so a non-finite center,
+// endpoint or radius used to cover the whole segment and a NaN atom used to
+// report a zero displacement. The trust set is the union of finite balls
+// (docs/orgmode/howto/minimize.org): a point that is not in that union has
+// covered fraction 0, and a non-finite atom displacement is not finite.
+TEST(TrustRegionSegmentTest, NonFiniteGeometryIsOutsideTheTrustUnion)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const Eigen::VectorXd from = vec({0.0, 0.0, 0.0});
+    const Eigen::VectorXd to = vec({4.0, 0.0, 0.0});
+    const Eigen::MatrixXd origin = rowsOf({{0.0, 0.0, 0.0}});
+
+    EXPECT_EQ(trustCoveredFraction(rowsOf({{nan, 0.0, 0.0}}), from, to, 1.0),
+              0.0);
+    EXPECT_EQ(trustCoveredFraction(rowsOf({{inf, 0.0, 0.0}}), from, to, 1.0),
+              0.0);
+    // The origin ball covers s in [0, 0.25]. A NaN row must not extend it.
+    EXPECT_NEAR(trustCoveredFraction(rowsOf({{0.0, 0.0, 0.0}, {nan, 0.0, 0.0}}),
+                                     from, to, 1.0),
+                0.25, 1.0e-12);
+    EXPECT_NEAR(trustCoveredFraction(origin, from, to, 1.0), 0.25, 1.0e-12);
+
+    Eigen::VectorXd to_nan = to;
+    to_nan(1) = nan;
+    EXPECT_EQ(trustCoveredFraction(origin, from, to_nan, 1.0), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, from, to, nan), 0.0);
+
+    EXPECT_TRUE(std::isinf(maxAtomDisplacement(vec({nan, 0.0, 0.0}))));
+    // The finite atom is 3; dropping the NaN atom would report 3.
+    EXPECT_TRUE(
+        std::isinf(maxAtomDisplacement(vec({nan, 0.0, 0.0, 3.0, 0.0, 0.0}))));
+    EXPECT_EQ(maxAtomDisplacement(vec({2.0, 0.0, 0.0})), 2.0);
+    EXPECT_TRUE(std::isinf(maxAtomDisplacement(vec({inf, 0.0, 0.0}))));
 }
 
 }  // namespace
