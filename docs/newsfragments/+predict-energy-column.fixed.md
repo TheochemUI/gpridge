@@ -1,0 +1,1 @@
+Python ``predict``, ``predict_variance``, ``predict_full``, ``calculate_potential`` and ``calculate_variance`` return energies with shape ``(n_queries, 1)``. A multi-row query used to come back as one row, so ``E[:, 0]`` held only the first energy.

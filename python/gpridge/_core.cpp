@@ -2035,6 +2035,22 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
   return state;
 }
 
+// calculatePotential and calculateVariance store energies as a row
+// (1, n_queries), the layout those predictors index with E(0, q).
+// Observation.E is a column (n_queries, 1), one energy per observation,
+// so a multi-row query is readable as E[:, 0]. A single query is (1, 1)
+// and is left as it is.
+gpr::FieldMatrixd energy_column(const gpr::FieldMatrixd &energy) {
+  if (energy.rows() == 1 && energy.cols() > 1)
+    return gpr::FieldMatrixd(energy.transpose());
+  return energy;
+}
+
+void present_energy_column(gpr::Observation &observation) {
+  if (observation.E.rows() == 1 && observation.E.cols() > 1)
+    observation.E = gpr::FieldMatrixd(observation.E.transpose());
+}
+
 } // namespace
 
 NB_MODULE(_core, m) {
@@ -3247,26 +3263,49 @@ NB_MODULE(_core, m) {
       // knowing the transform existed. Measured on a three-point harmonic
       // fit: self-prediction came back -1.154 for a training energy of 0,
       // which is exactly (E - mean)/std.
-      .def("calculate_potential",
-           &gpr::GaussianProcessRegression::calculatePotentialDispatched,
-           "observation"_a,
-           "Predict energy and gradient in physical units for the given "
-           "observation (in-place).")
-      .def("calculate_variance",
-           &gpr::GaussianProcessRegression::calculateVarianceDispatched,
-           "observation"_a,
-           "Predict variance in physical units for the given observation "
-           "(in-place).")
-      .def("_predict_mean_observation",
-           &gpr::GaussianProcessRegression::calculatePotentialDispatched,
-           "observation"_a,
-           "Internal Python hook: predict mean through the configured "
-           "posterior path, mutating the supplied Observation in-place.")
-      .def("_predict_variance_observation",
-           &gpr::GaussianProcessRegression::calculateVarianceDispatched,
-           "observation"_a,
-           "Internal Python hook: predict variance through the configured "
-           "posterior path, mutating the supplied Observation in-place.")
+      .def(
+          "calculate_potential",
+          [](gpr::GaussianProcessRegression &self,
+             gpr::Observation &observation) {
+            self.calculatePotentialDispatched(observation);
+            present_energy_column(observation);
+          },
+          "observation"_a,
+          "Predict energy and gradient in physical units for the given "
+          "observation (in-place). Energies are left with shape "
+          "(n_queries, 1).")
+      .def(
+          "calculate_variance",
+          [](gpr::GaussianProcessRegression &self,
+             gpr::Observation &observation) {
+            self.calculateVarianceDispatched(observation);
+            present_energy_column(observation);
+          },
+          "observation"_a,
+          "Predict variance in physical units for the given observation "
+          "(in-place). Energy variances are left with shape (n_queries, 1).")
+      .def(
+          "_predict_mean_observation",
+          [](gpr::GaussianProcessRegression &self,
+             gpr::Observation &observation) {
+            self.calculatePotentialDispatched(observation);
+            present_energy_column(observation);
+          },
+          "observation"_a,
+          "Internal Python hook: predict mean through the configured "
+          "posterior path, mutating the supplied Observation in-place. "
+          "Energies are left with shape (n_queries, 1).")
+      .def(
+          "_predict_variance_observation",
+          [](gpr::GaussianProcessRegression &self,
+             gpr::Observation &observation) {
+            self.calculateVarianceDispatched(observation);
+            present_energy_column(observation);
+          },
+          "observation"_a,
+          "Internal Python hook: predict variance through the configured "
+          "posterior path, mutating the supplied Observation in-place. "
+          "Energy variances are left with shape (n_queries, 1).")
       .def(
           "update",
           [](gpr::GaussianProcessRegression &self,
@@ -3313,10 +3352,11 @@ NB_MODULE(_core, m) {
             query.G =
                 gpr::FieldMatrixd::Zero(positions.rows(), positions.cols());
             self.calculatePotentialDispatched(query);
-            return nb::make_tuple(query.E, query.G);
+            return nb::make_tuple(energy_column(query.E), query.G);
           },
           "positions"_a,
-          "Predict energy and gradient arrays for row-major coordinates.")
+          "Predict energy and gradient arrays for row-major coordinates. "
+          "Energy has shape (n_queries, 1).")
       .def(
           "predict_variance",
           [](gpr::GaussianProcessRegression &self,
@@ -3333,11 +3373,11 @@ NB_MODULE(_core, m) {
             query.G =
                 gpr::FieldMatrixd::Zero(positions.rows(), positions.cols());
             self.calculateVarianceDispatched(query);
-            return nb::make_tuple(query.E, query.G);
+            return nb::make_tuple(energy_column(query.E), query.G);
           },
           "positions"_a,
           "Predict energy and gradient variance arrays for row-major "
-          "coordinates.")
+          "coordinates. Energy variance has shape (n_queries, 1).")
       .def(
           "predict_full",
           [](gpr::GaussianProcessRegression &self,
@@ -3360,10 +3400,12 @@ NB_MODULE(_core, m) {
             vquery.G =
                 gpr::FieldMatrixd::Zero(positions.rows(), positions.cols());
             self.calculateVarianceDispatched(vquery);
-            return nb::make_tuple(query.E, query.G, vquery.E, vquery.G);
+            return nb::make_tuple(energy_column(query.E), query.G,
+                                  energy_column(vquery.E), vquery.G);
           },
           "positions"_a,
-          "Predict energy, gradient, and their variances in one call.")
+          "Predict energy, gradient, and their variances in one call. "
+          "Energies and energy variances have shape (n_queries, 1).")
       .def(
           "predict_batch",
           [](gpr::GaussianProcessRegression &self,

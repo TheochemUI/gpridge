@@ -1343,12 +1343,12 @@ class GaussianProcessRegression:
         ...
     def calculate_potential(self, observation: Observation) -> None:
         """Predict energy and gradient in physical units for the given
-        observation (in-place).
+        observation (in-place). Energies are left with shape (n_queries, 1).
         """
         ...
     def calculate_variance(self, observation: Observation) -> None:
         """Predict variance in physical units for the given observation
-        (in-place).
+        (in-place). Energy variances are left with shape (n_queries, 1).
         """
         ...
     def _predict_mean_observation(self, observation: Observation) -> None: ...
@@ -1356,12 +1356,12 @@ class GaussianProcessRegression:
     def predict(
         self, positions: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Predict energy and gradient arrays for row-major coordinates."""
+        """Predict energy and gradient arrays for row-major coordinates. Energy has shape (n_queries, 1)."""
         ...
     def predict_variance(
         self, positions: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Predict energy and gradient variance arrays for row-major coordinates."""
+        """Predict energy and gradient variance arrays for row-major coordinates. Energy variance has shape (n_queries, 1)."""
         ...
     def predict_full(
         self, positions: NDArray[np.float64]
@@ -1371,7 +1371,7 @@ class GaussianProcessRegression:
         NDArray[np.float64],
         NDArray[np.float64],
     ]:
-        """Predict energy, gradient, and their variances in one call."""
+        """Predict energy, gradient, and their variances in one call. Energies and energy variances have shape (n_queries, 1)."""
         ...
     def predict_batch(
         self,

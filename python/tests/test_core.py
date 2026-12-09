@@ -605,6 +605,104 @@ class TestGaussianProcessRegression:
         np.testing.assert_allclose(E_returned, E_var)
         np.testing.assert_allclose(G_returned, G_var)
 
+    def test_multi_query_energy_is_a_column(self):
+        """Energies from a multi-row query are one column, shape (n_queries, 1).
+
+        Observation.E is documented as (N_obs, 1). predict, predict_variance
+        and predict_full return that column, and calculate_potential /
+        calculate_variance leave the same shape on the observation. A single
+        query is (1, 1), which matches a row and a column, so this uses two
+        queries. Indexing ``E[:, 0]`` is that column. A later predict does
+        not rewrite an array already returned.
+        """
+        cfg, obs, params = self._make_config_and_obs(n_obs=5)
+        params["max_iter"] = 20
+        params["report_level"] = 0
+
+        gp = gpridge.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        gp.set_hyperparameters(obs, cfg)
+        gp.optimize(obs)
+
+        queries = np.array(
+            [
+                [0.10, 0.00, 0.00, 0.00, 0.10, 0.00],
+                [-0.20, 0.05, 0.00, 0.10, -0.05, 0.02],
+            ],
+            dtype=np.float64,
+        )
+
+        query = gpridge.Observation()
+        query.R = queries.copy()
+        gp.calculate_potential(query)
+        energy = np.asarray(query.E)
+        gradient = np.asarray(query.G)
+        assert energy.shape == (queries.shape[0], 1)
+        assert gradient.shape == queries.shape
+        assert np.all(np.isfinite(energy))
+        assert np.all(np.isfinite(gradient))
+
+        returned_e, returned_g = gp.predict(queries)
+        assert np.asarray(returned_e).shape == (queries.shape[0], 1)
+        assert np.asarray(returned_g).shape == queries.shape
+        np.testing.assert_allclose(returned_e, energy)
+        np.testing.assert_allclose(returned_g, gradient)
+
+        for i in range(queries.shape[0]):
+            one = gpridge.Observation()
+            one.R = queries[i : i + 1].copy()
+            gp.calculate_potential(one)
+            np.testing.assert_allclose(energy[i, 0], np.asarray(one.E).reshape(-1)[0])
+            np.testing.assert_allclose(gradient[i], np.asarray(one.G).reshape(-1))
+
+        # float32 is converted to the same float64 values numpy rounds to.
+        # Fortran order and a reversed view keep each query's column.
+        rounded = np.asarray(queries, dtype=np.float32).astype(np.float64)
+        e32, g32 = gp.predict(queries.astype(np.float32))
+        e_round, g_round = gp.predict(rounded)
+        assert np.asarray(e32).shape == (queries.shape[0], 1)
+        np.testing.assert_allclose(e32, e_round, rtol=0, atol=0)
+        np.testing.assert_allclose(g32, g_round, rtol=0, atol=0)
+        fortran = np.asfortranarray(queries)
+        assert fortran.flags.f_contiguous and not fortran.flags.c_contiguous
+        e_f, g_f = gp.predict(fortran)
+        np.testing.assert_allclose(e_f, energy, rtol=0, atol=0)
+        np.testing.assert_allclose(g_f, gradient, rtol=0, atol=0)
+        reversed_queries = queries[::-1]
+        assert not reversed_queries.flags.c_contiguous
+        e_rev, g_rev = gp.predict(reversed_queries)
+        assert np.asarray(e_rev).shape == (queries.shape[0], 1)
+        np.testing.assert_allclose(e_rev[0, 0], energy[1, 0])
+        np.testing.assert_allclose(e_rev[1, 0], energy[0, 0])
+        np.testing.assert_allclose(g_rev[0], gradient[1])
+        np.testing.assert_allclose(g_rev[1], gradient[0])
+
+        var = gpridge.Observation()
+        var.R = queries.copy()
+        gp.calculate_variance(var)
+        assert np.asarray(var.E).shape == (queries.shape[0], 1)
+        assert np.asarray(var.G).shape == queries.shape
+        e_var, g_var = gp.predict_variance(queries)
+        assert np.asarray(e_var).shape == (queries.shape[0], 1)
+        assert np.asarray(g_var).shape == queries.shape
+        np.testing.assert_allclose(e_var, np.asarray(var.E))
+        np.testing.assert_allclose(g_var, np.asarray(var.G))
+
+        e_full, g_full, ve_full, vg_full = gp.predict_full(queries)
+        assert np.asarray(e_full).shape == (queries.shape[0], 1)
+        assert np.asarray(ve_full).shape == (queries.shape[0], 1)
+        assert np.asarray(g_full).shape == queries.shape
+        assert np.asarray(vg_full).shape == queries.shape
+        np.testing.assert_allclose(e_full, energy)
+        np.testing.assert_allclose(g_full, gradient)
+        np.testing.assert_allclose(ve_full, np.asarray(var.E))
+        np.testing.assert_allclose(vg_full, np.asarray(var.G))
+
+        held = np.array(returned_e, copy=True)
+        again_e, _again_g = gp.predict(queries * 0.5)
+        np.testing.assert_array_equal(returned_e, held)
+        assert not np.allclose(again_e, held)
+
     def test_posterior_alpha_and_configured_jitter(self):
         """Trained weights are an owned copy; jitter is the configured value."""
         cfg, obs, params = self._make_config_and_obs(n_obs=2)
