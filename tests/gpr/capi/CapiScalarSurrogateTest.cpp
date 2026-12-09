@@ -445,6 +445,75 @@ TEST(CapiPsearch, UsesConstraintsAndTheNoisyIncumbent)
     gpr_psearch_destroy(search);
 }
 
+// A rejected call keeps the previous handle. The search object is what
+// fixes the axes, so a failure before any accepted observation or
+// proposal must still allow gpr_psearch_set_allowed_values_checked.
+TEST(CapiPsearch, RejectedCallLeavesAxesOpen)
+{
+    const double lower[2] = {1.0, 1.0};
+    const double upper[2] = {20.0, 32.0};
+    const double divisors[6] = {1.0, 2.0, 4.0, 8.0, 16.0, 32.0};
+
+    gpr_psearch_t unread = gpr_psearch_create(lower, 2, upper, 2, nullptr, 0, 2,
+                                              GPR_BQ_KERNEL_SE, 0);
+    ASSERT_NE(unread, nullptr);
+    double x[2] = {kCanary, kCanary};
+    double loss = kCanary;
+    EXPECT_EQ(gpr_psearch_best_checked(unread, x, 2, &loss),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(x[0], kCanary);
+    EXPECT_EQ(x[1], kCanary);
+    EXPECT_EQ(loss, kCanary);
+    EXPECT_EQ(gpr_psearch_set_allowed_values_checked(unread, 1, divisors, 6, 0),
+              GPR_SUCCESS);
+    gpr_psearch_destroy(unread);
+
+    gpr_psearch_t search = gpr_psearch_create(lower, 2, upper, 2, nullptr, 0, 2,
+                                              GPR_BQ_KERNEL_SE, 0);
+    ASSERT_NE(search, nullptr);
+    const double rows[4] = {3.0, 4.0, 5.0, 8.0};
+    const double losses[2] = {1.0, 2.0};
+    // The second row's noise is negative, so the call records nothing.
+    const double mixed_noise[2] = {0.1, -1.0};
+    EXPECT_EQ(gpr_psearch_observe_checked(search, rows, 4, losses, 2,
+                                          mixed_noise, 2, nullptr, 0, 2, 2),
+              GPR_ERR_INVALID_ARG);
+    const double nan_loss = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr_psearch_observe_checked(search, rows, 2, &nan_loss, 1,
+                                          nullptr, 0, nullptr, 0, 1, 2),
+              GPR_ERR_INVALID_ARG);
+    x[0] = kCanary;
+    x[1] = kCanary;
+    loss = kCanary;
+    EXPECT_EQ(gpr_psearch_best_checked(search, x, 2, &loss),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(x[0], kCanary);
+    EXPECT_EQ(loss, kCanary);
+    ASSERT_EQ(gpr_psearch_set_allowed_values_checked(search, 1, divisors, 6, 0),
+              GPR_SUCCESS);
+
+    const double point[2] = {7.0, 8.0};
+    const double value = 0.2;
+    ASSERT_EQ(gpr_psearch_observe_checked(search, point, 2, &value, 1, nullptr,
+                                          0, nullptr, 0, 1, 2),
+              GPR_SUCCESS);
+    EXPECT_EQ(gpr_psearch_set_allowed_values_checked(search, 1, divisors, 6, 0),
+              GPR_ERR_INVALID_ARG);
+    std::vector<double> batch(4, kCanary);
+    int proposed = -1;
+    ASSERT_EQ(
+        gpr_psearch_propose_checked(search, 2, batch.data(), 4, 2, &proposed),
+        GPR_SUCCESS);
+    ASSERT_GE(proposed, 1);
+    ASSERT_LE(proposed, 2);
+    for (int row = 0; row < proposed; ++row) {
+        const double cores = batch[static_cast<std::size_t>(2 * row + 1)];
+        EXPECT_NE(std::find(divisors, divisors + 6, cores), divisors + 6)
+            << cores;
+    }
+    gpr_psearch_destroy(search);
+}
+
 TEST(CapiWrapper, DrivesTheScalarSurrogateAndTheSearch)
 {
     std::vector<double> x;

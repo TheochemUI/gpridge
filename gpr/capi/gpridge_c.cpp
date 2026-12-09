@@ -326,8 +326,8 @@ struct gpr_sgp_s {
 struct gpr_psearch_s {
     std::vector<gpr::bo::ParameterBound> bounds;
     gpr::bo::ParameterSearchConfig config;
-    /// Built at the first observation or proposal, after which the axes
-    /// are fixed.
+    /// Installed when the first observation or proposal succeeds, after
+    /// which the axes are fixed. A rejected call leaves this empty.
     std::unique_ptr<gpr::bo::ParameterSearch> search;
 };
 
@@ -7512,14 +7512,17 @@ int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
     GPR_CATCH
 }
 
-// The search object of a handle, built on first use.
-static gpr::bo::ParameterSearch& psearch_object(gpr_psearch_t search)
+// A working copy. The handle takes it only after the call succeeds, so a
+// rejected observation, proposal, or incumbent query leaves the previous
+// handle in place, including one whose search object is still unset.
+static std::unique_ptr<gpr::bo::ParameterSearch> psearch_trial(
+    gpr_psearch_t search)
 {
-    if (!search->search) {
-        search->search = std::make_unique<gpr::bo::ParameterSearch>(
-            search->bounds, search->config);
+    if (search->search) {
+        return std::make_unique<gpr::bo::ParameterSearch>(*search->search);
     }
-    return *search->search;
+    return std::make_unique<gpr::bo::ParameterSearch>(search->bounds,
+                                                      search->config);
 }
 
 int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
@@ -7549,8 +7552,8 @@ int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
     // The rows go into a copy, so a rejected row leaves the handle as it
-    // was.
-    gpr::bo::ParameterSearch trial = psearch_object(search);
+    // was. The copy is published only after every row is accepted.
+    auto trial = psearch_trial(search);
     const Eigen::MatrixXd points = bq_matrix(X, n_obs, n_dims);
     for (int i = 0; i < n_obs; ++i) {
         gpr::bo::ParameterObservation observation;
@@ -7561,9 +7564,9 @@ int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
             observation.noise_variance = noise_var[i];
         }
         if (constraint != nullptr) observation.constraint = constraint[i];
-        trial.observe(observation);
+        trial->observe(observation);
     }
-    *search->search = std::move(trial);
+    search->search = std::move(trial);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -7578,9 +7581,10 @@ int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
         n_dims != static_cast<int>(search->bounds.size())) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
+    auto trial = psearch_trial(search);
     std::vector<Eigen::VectorXd> batch;
     try {
-        batch = psearch_object(search).propose(q);
+        batch = trial->propose(q);
     } catch (const std::invalid_argument&) {
         throw;
     } catch (const std::runtime_error& error) {
@@ -7593,6 +7597,7 @@ int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
         }
     }
     *n_proposed_out = static_cast<int>(batch.size());
+    search->search = std::move(trial);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -7604,9 +7609,10 @@ int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
     if (const int live = guard_psearch(__func__, search)) return live;
     const std::size_t dimension = search->bounds.size();
     if (!x_out || x_len < dimension) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    auto trial = psearch_trial(search);
     gpr::bo::ParameterSearchResult best;
     try {
-        best = psearch_object(search).best();
+        best = trial->best();
     } catch (const std::invalid_argument&) {
         throw;
     } catch (const std::logic_error&) {
@@ -7619,6 +7625,7 @@ int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
         x_out[dim] = best.parameters[static_cast<Eigen::Index>(dim)];
     }
     if (loss_out) *loss_out = best.loss;
+    search->search = std::move(trial);
     return GPR_SUCCESS;
     GPR_CATCH
 }

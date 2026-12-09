@@ -1,0 +1,1 @@
+A rejected parameter-search call no longer installs the search object. `gpr_psearch_best_checked` before any observation, and `gpr_psearch_observe_checked` when a row is rejected, left the axes fixed, so a later `gpr_psearch_set_allowed_values_checked` failed even though no row was recorded. The trial is published only after the call succeeds.
