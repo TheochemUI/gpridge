@@ -157,7 +157,7 @@ The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default 0.0
 ** GPLocalBand and search_local
 
 =GPLocalBand(reactant, product, calculator)= relaxes a band between two periodic endpoints with the local band mode, the Python form of =gpr_neb_search_local=.
-It handles fixed atoms, takes the minimum image in the endpoints' cell and starts from a linear, ="idpp"= or ="sidpp"= path.
+It handles fixed atoms and takes the minimum image along each periodic axis of the endpoints. An open axis is a zero row of that cell. The path starts linear, ="idpp"= or ="sidpp"=.
 =GPLocalBand.from_con= reads =.con= endpoints with =readcon=, which keeps the cell, the periodicity and the fixed atoms.
 =n_images= is the number of images between the endpoints, so the band has =n_images + 2= images.
 Any further keyword is a =GPNEBConfig= field by name.

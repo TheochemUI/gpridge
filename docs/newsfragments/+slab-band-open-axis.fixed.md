@@ -1,0 +1,1 @@
+GPLocalBand follows each periodic axis of the endpoints. An open axis stays open for the calculator and is a zero row of the cell the band images, so a displacement along that axis is not wrapped into the cell.

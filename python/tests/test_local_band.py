@@ -156,6 +156,79 @@ Coordinates of Component 1
 """
 
 
+def _pair(cell, pbc, shift):
+    reactant = ase.Atoms(
+        "H2",
+        positions=[[0.2, 0.3, 0.4], [1.0, 1.0, 0.5]],
+        cell=cell,
+        pbc=pbc,
+    )
+    product = reactant.copy()
+    product.positions[1] = reactant.positions[1] + np.asarray(shift, dtype=float)
+    return reactant, product
+
+
+def test_open_axis_is_a_zero_row_and_matches_find_mic():
+    """A slab must not wrap the open axis.
+
+    ASE ``find_mic`` with the endpoints' flags is the reference. The
+    band images a row only when that row is nonzero.
+    """
+    from ase.geometry import find_mic
+
+    orthorhombic = np.diag([10.0, 12.0, 5.0])
+    tilted = np.array([[8.0, 0.0, 0.0], [1.5, 7.0, 0.0], [0.3, -0.4, 6.0]], dtype=float)
+    cases = (
+        (orthorhombic, [True, True, False], [0.0, 0.0, 4.2]),
+        (tilted, [True, False, True], tilted[1] * 0.8),
+    )
+    for cell, pbc, shift in cases:
+        reactant, product = _pair(cell, pbc, shift)
+        band = GPLocalBand(reactant, product, object(), n_images=1)
+        cfg = band.config(fmax=0.05, steps=1, norm=None)
+        band_cell = np.asarray(list(cfg.cell), dtype=float).reshape(3, 3)
+        flags = np.asarray(pbc, dtype=bool)
+        np.testing.assert_allclose(band_cell[~flags], 0.0)
+        np.testing.assert_allclose(band_cell[flags], np.asarray(cell)[flags])
+        assert np.asarray(band._template.pbc, dtype=bool).tolist() == flags.tolist()
+        delta = product.positions - reactant.positions
+        reference, _ = find_mic(delta, cell, pbc=flags)
+        imaged, _ = find_mic(delta, band_cell, pbc=np.any(band_cell != 0.0, axis=1))
+        np.testing.assert_allclose(imaged, reference)
+        wrapped, _ = find_mic(delta, cell, pbc=True)
+        assert not np.allclose(reference, wrapped)
+
+
+def test_fully_periodic_and_open_bands_keep_their_cell():
+    cell = np.diag([10.0, 12.0, 5.0])
+    reactant, product = _pair(cell, True, [0.0, 0.0, 4.2])
+    full = GPLocalBand(reactant, product, object(), n_images=1)
+    assert full.periodic
+    assert list(full.config(0.05, 1, None).cell) == [
+        float(x) for x in np.asarray(cell, dtype=float).reshape(-1)
+    ]
+    assert np.asarray(full._template.pbc, dtype=bool).tolist() == [True, True, True]
+
+    reactant, product = _pair(cell, False, [0.0, 0.0, 4.2])
+    opened = GPLocalBand(reactant, product, object(), n_images=1)
+    assert not opened.periodic
+    assert list(opened.config(0.05, 1, None).cell) == [0.0] * 9
+    assert np.asarray(opened._template.pbc, dtype=bool).tolist() == [
+        False,
+        False,
+        False,
+    ]
+
+    # An explicit flag still covers every nonzero row, or none of them.
+    reactant, product = _pair(cell, [True, True, False], [0.0, 0.0, 4.2])
+    forced = GPLocalBand(reactant, product, object(), n_images=1, periodic=True)
+    assert list(forced.config(0.05, 1, None).cell) == [
+        float(x) for x in np.asarray(cell, dtype=float).reshape(-1)
+    ]
+    held = GPLocalBand(reactant, product, object(), n_images=1, periodic=False)
+    assert list(held.config(0.05, 1, None).cell) == [0.0] * 9
+
+
 def test_from_con_builds_a_non_periodic_band_from_a_zero_box(tmp_path):
     # A gas-phase .con stores a zero box; readcon reports it periodic, which
     # made from_con refuse it as a periodic band without a cell.

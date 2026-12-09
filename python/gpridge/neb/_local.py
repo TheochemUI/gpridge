@@ -54,9 +54,12 @@ class GPLocalBand:
         Write the C++ progress report to standard error. ``None`` selects
         the shared default, which is off.
     periodic:
-        Apply the minimum image in the endpoints' cell, in the band and in
-        every geometry handed to the calculator. ``None`` follows the
-        endpoints' ``pbc``. :meth:`from_con` reads ``.con`` endpoints with
+        Apply the minimum image in the band and in every geometry handed
+        to the calculator. ``True`` images every nonzero row of the
+        endpoints' cell. ``False`` images none. ``None`` follows the
+        endpoints' ``pbc`` one axis at a time: an open axis is a zero row
+        of the cell the band passes on, and the calculator keeps that
+        axis open. :meth:`from_con` reads ``.con`` endpoints with
         readcon, which keeps the file's cell, periodicity and fixed atoms;
         ASE's eOn reader leaves ``pbc`` False for the same file.
     options:
@@ -135,14 +138,27 @@ class GPLocalBand:
         self.climb = bool(climb)
         self.max_move = float(max_move)
         self.initial = initial
-        self.periodic = (
-            bool(np.any(reactant.pbc)) if periodic is None else bool(periodic)
-        )
+        endpoint_pbc = np.asarray(reactant.pbc, dtype=bool).reshape(-1)
+        if endpoint_pbc.shape != (3,):
+            raise ValueError("pbc has three flags")
+        if periodic is None:
+            axes = endpoint_pbc.copy()
+        else:
+            axes = np.full(3, bool(periodic), dtype=bool)
+        # A nonzero row is periodic and a zero row is open. The flag is
+        # kept per axis; collapsing it would image an open row.
+        self._periodic_axes = np.array(axes, dtype=bool, copy=True)
+        self.periodic = bool(axes.any())
         if self.periodic and not np.any(reactant.cell.array):
             raise ValueError("a periodic band needs a nonzero cell")
         # The calculator sees the same boundary conditions as the band.
-        self._template.pbc = self.periodic
-        self._product.pbc = self.periodic
+        # All-periodic and all-open keep the single flag they had.
+        if bool(axes.all()) or not self.periodic:
+            self._template.pbc = self.periodic
+            self._product.pbc = self.periodic
+        else:
+            self._template.pbc = axes
+            self._product.pbc = axes
         self.seed = int(seed)
         self.verbose = bool(verbose)
         self.options = dict(options)
@@ -242,7 +258,14 @@ class GPLocalBand:
         )
         cfg.frozen_atomic_numbers = [int(z) for z in self._numbers[self._frozen]]
         if self.periodic:
-            cfg.cell = [float(x) for x in self._template.cell.array.reshape(-1)]
+            if bool(np.all(self._periodic_axes)):
+                cfg.cell = [float(x) for x in self._template.cell.array.reshape(-1)]
+            else:
+                # Open axes are zero rows, the form every distance
+                # consumer reads as non-periodic.
+                cell = np.array(self._template.cell.array, dtype=np.float64, copy=True)
+                cell[~self._periodic_axes] = 0.0
+                cfg.cell = [float(x) for x in cell.reshape(-1)]
         cfg.spring_constant = self.spring_constant
         cfg.spring_constant_min = self.spring_constant
         cfg.climbing_image = self.climb
