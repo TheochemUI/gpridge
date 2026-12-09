@@ -2145,6 +2145,50 @@ TEST(GPNEBTest, ImageModelRevisionTracksDistinctLocalInformation)
     EXPECT_EQ(model.observationRevision(), 1U);
 }
 
+// A policy prune rewrites selected global indices and rebuilds those
+// rows from the surviving training set. Rows that ride behind the
+// selected prefix are not global rows. The prune leaves them, with the
+// energy and gradient stored on each row, where they were.
+TEST(GPNEBTest, PolicyRetainKeepsRowsBehindTheSelectedPrefix)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(1);
+    Eigen::VectorXd pos0(2), pos1(2), grad(2);
+    pos0 << 0.0, 0.0;
+    pos1 << 3.0, 0.0;
+    grad << 0.1, -0.2;
+    session.appendObservation(0, pos0, 1.0, grad);
+    session.appendObservation(0, pos1, 2.0, 2.0 * grad);
+
+    gpr::Observation local = makeRows(3, 2);
+    local.R.row(0) = session.training_obs.R.row(0);
+    local.E(0, 0) = session.training_obs.E(0, 0);
+    local.G.row(0) = session.training_obs.G.row(0);
+    local.R.row(1) = session.training_obs.R.row(1);
+    local.E(1, 0) = session.training_obs.E(1, 0);
+    local.G.row(1) = session.training_obs.G.row(1);
+    local.R.row(2).setConstant(9.0);
+    local.E(2, 0) = 42.0;
+    local.G.row(2).setConstant(-7.0);
+    session.image_models[0].replaceNeighborhood(local, std::vector<int>{0, 1},
+                                                std::vector<std::uint64_t>{7});
+
+    gpr::policy::SizeCapPolicy policy(1);
+    ASSERT_TRUE(session.retainTrainingRowsForPolicy(policy));
+
+    const auto& model = session.image_models[0];
+    EXPECT_EQ(model.selectedIndices(), (std::vector<int>{0}));
+    EXPECT_EQ(model.archivedKeys(), (std::vector<std::uint64_t>{7}));
+    const auto& rows = model.observations();
+    ASSERT_EQ(rows.R.rows(), 2);
+    EXPECT_TRUE(rows.R.row(0).isApprox(session.training_obs.R.row(0), 0.0));
+    EXPECT_NEAR(rows.E(0, 0), session.training_obs.E(0, 0), 0.0);
+    EXPECT_TRUE(rows.G.row(0).isApprox(session.training_obs.G.row(0), 0.0));
+    EXPECT_TRUE((rows.R.row(1).array() == 9.0).all());
+    EXPECT_NEAR(rows.E(1, 0), 42.0, 0.0);
+    EXPECT_TRUE((rows.G.row(1).array() == -7.0).all());
+}
+
 TEST(GPNEBTest, ImageModelSurrogateRevisionTracksAllPredictionInputs)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;

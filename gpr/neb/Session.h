@@ -774,17 +774,23 @@ struct ActiveLearningSession {
 
         /// Rewrite global-row indices after a policy prune. ~old_to_new~
         /// maps a previous training row to its row in ~global~, or -1 when
-        /// that row was dropped. The local observations and, when this
-        /// image already has a posterior, its factor follow the new order.
+        /// that row was dropped. Selected rows follow that order and take
+        /// their targets from ~global~. Rows that ride behind the selected
+        /// prefix are not global rows; a prune leaves them, and their
+        /// stored energies and gradients, in place. A behind row whose
+        /// energy or gradient is not stored is left out. An image that
+        /// already has a posterior rebuilds its factor on that set.
         void remapGlobalRows(const std::vector<int>& old_to_new,
                              const gpr::Observation& global)
         {
             const std::vector<int> previous_selected = selected_indices_;
             const std::size_t direct_before = direct_indices_.size();
-            auto rewrite = [&old_to_new](std::vector<int>& indices) {
+            // Written at each index vector. A lambda here is outlined as
+            // its own dynamic symbol once this function grows.
+            {
                 std::vector<int> next;
-                next.reserve(indices.size());
-                for (const int old_index: indices) {
+                next.reserve(selected_indices_.size());
+                for (const int old_index: selected_indices_) {
                     if (old_index < 0 || static_cast<std::size_t>(old_index) >=
                                              old_to_new.size())
                         continue;
@@ -792,10 +798,21 @@ struct ActiveLearningSession {
                         old_to_new[static_cast<std::size_t>(old_index)];
                     if (mapped >= 0) next.push_back(mapped);
                 }
-                indices.swap(next);
-            };
-            rewrite(selected_indices_);
-            rewrite(direct_indices_);
+                selected_indices_.swap(next);
+            }
+            {
+                std::vector<int> next;
+                next.reserve(direct_indices_.size());
+                for (const int old_index: direct_indices_) {
+                    if (old_index < 0 || static_cast<std::size_t>(old_index) >=
+                                             old_to_new.size())
+                        continue;
+                    const int mapped =
+                        old_to_new[static_cast<std::size_t>(old_index)];
+                    if (mapped >= 0) next.push_back(mapped);
+                }
+                direct_indices_.swap(next);
+            }
             if (direct_indices_.size() < direct_before) {
                 const int removed =
                     static_cast<int>(direct_before - direct_indices_.size());
@@ -803,6 +820,26 @@ struct ActiveLearningSession {
                     std::max(0, direct_observation_count_ - removed);
             }
             if (selected_indices_ == previous_selected) return;
+            // Row k is selected_indices_[k]. Archived rows ride behind
+            // that prefix. They are not rows of ~global~, so the prune
+            // keeps them and the energy and gradient stored on them.
+            const Eigen::Index prefix =
+                static_cast<Eigen::Index>(previous_selected.size());
+            const Eigen::Index stored = observations_.R.rows();
+            gpr::Observation behind;
+            if (prefix < stored) {
+                const Eigen::Index n_behind = stored - prefix;
+                behind.R = observations_.R.bottomRows(n_behind);
+                if (observations_.E.rows() == stored &&
+                    observations_.E.cols() > 0) {
+                    behind.E = observations_.E.bottomRows(n_behind);
+                } else if (observations_.E.rows() == 1 &&
+                           observations_.E.cols() == stored) {
+                    behind.E = observations_.E.rightCols(n_behind);
+                }
+                if (observations_.G.rows() == stored)
+                    behind.G = observations_.G.bottomRows(n_behind);
+            }
             gpr::Observation local;
             for (const int row: selected_indices_) {
                 if (row < 0 || row >= global.R.rows()) continue;
@@ -815,6 +852,23 @@ struct ActiveLearningSession {
                     gradient.setZero();
                 detail::appendObservationRow(
                     local, global.R.row(row).transpose(), energy, gradient);
+            }
+            for (Eigen::Index r = 0; r < behind.R.rows(); ++r) {
+                const bool energy_column =
+                    behind.E.rows() == behind.R.rows() && behind.E.cols() > 0;
+                const bool energy_row = !energy_column &&
+                                        behind.E.rows() == 1 &&
+                                        r < behind.E.cols();
+                if (!energy_column && !energy_row) continue;
+                if (r >= behind.G.rows() ||
+                    behind.G.cols() != behind.R.cols()) {
+                    continue;
+                }
+                const double energy =
+                    energy_column ? behind.E(r, 0) : behind.E(0, r);
+                const Eigen::VectorXd gradient = behind.G.row(r).transpose();
+                detail::appendObservationRow(local, behind.R.row(r).transpose(),
+                                             energy, gradient);
             }
             observations_ = std::move(local);
             recordObservationMutation();
