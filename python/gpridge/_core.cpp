@@ -1836,7 +1836,11 @@ gpr::io::TrainedGpState pack_band_seed(gpr::io::TrainedGpState seed,
     packed.G.row(row) =
         layout.pack(seed.observations.G.row(row).transpose()).transpose();
   }
-  return gpr::io::observationState(packed);
+  // The slice changes the coordinate width only. The fitted kernel stays
+  // the one the file stored: signal variance, output mean and scale,
+  // likelihood noise, and kernel identity.
+  seed.observations = gpr::io::observationState(packed).observations;
+  return seed;
 }
 
 void unpack_band_result(gpr::neb::GPNEBResult &result,
