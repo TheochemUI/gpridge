@@ -85,7 +85,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-rgmin-translation <BOOL>` | bool | unset | Deprecated. The dimer translation always takes a bounded rgmin step, and false is an error. |
 | `--dimer-hssvd-analytic-curvature [<BOOL>]` | bool | unset | Use analytic GP curvature in the dimer independently of the covariance solver. Unset follows `--gp-hssvd`. |
 | `--eval-image1-each-phase <BOOL>` | bool | unset | Evaluate image 1 of the dimer on the oracle in every phase, which gives a companion force observation that constrains the learned curvature. Unset: true when `--gp-hssvd` is true, otherwise the dimer's own default of false. |
-| `--convergence-force-norm <NORM>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
+| `--convergence-force-norm <NORM>` | string | `auto` | Force norm compared with the convergence threshold. auto keeps the norm of this search; l2, linf and max_force_on_atom select one. Default auto. |
 | `--converged-force <EV_PER_A>` | float | `0.0` | true-PES force norm that ends the search, in eV/A; overrides T_dimer. |
 | `--dimer-kappa-beta <LENGTH>` | float | `0.0` | Basin constrained kappa dimer switching length (0 disables; paper uses 5 A). |
 | `--uncertainty-aware-rotation [<BOOL>]` | bool | `false` | UA-Dimer: rotate against the surrogate's force variance metric. |

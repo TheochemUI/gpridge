@@ -1311,6 +1311,67 @@ TEST(GprdCliTest, MolecularBoundaryIsSelectableIndependentlyOfTheInputCell)
     EXPECT_FALSE(parseCli(3, argv.data()).gp_nonperiodic);
 }
 
+TEST(GprdCliTest, AutoConvergenceForceNormKeepsTheSearchNorm)
+{
+    Eigen::RowVectorXd positions;
+    Eigen::RowVectorXd gradient(6);
+    gradient << 3.0, 4.0, 0.0, 1.0, 0.0, 0.0;
+    const auto measured = [&](const atmd::AtomicDimer& dimer) {
+        return dimer.convergenceForceNorm(positions, gradient);
+    };
+    const double linf =
+        gpr::forceNorm(gradient, ConvergenceNormType::LINF_NORM);
+    const double per_atom =
+        gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    const double l2 = gpr::forceNorm(gradient, ConvergenceNormType::L2_NORM);
+
+    std::array<char*, 5> named = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--convergence-force-norm"),
+        const_cast<char*>("auto"),
+    };
+    const auto cli = parseCli(static_cast<int>(named.size()), named.data());
+    EXPECT_EQ(cli.convergence_force_norm, "auto");
+    atmd::AtomicDimer dimer;
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::LINF_NORM));
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_DOUBLE_EQ(measured(dimer), linf);
+
+    std::array<char*, 3> omitted = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    const auto defaults =
+        parseCli(static_cast<int>(omitted.size()), omitted.data());
+    EXPECT_EQ(defaults.convergence_force_norm, "auto");
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    applyDimerCliOptions(defaults, dimer);
+    EXPECT_DOUBLE_EQ(measured(dimer), per_atom);
+
+    named[4] = const_cast<char*>("l2");
+    applyDimerCliOptions(parseCli(static_cast<int>(named.size()), named.data()),
+                         dimer);
+    EXPECT_DOUBLE_EQ(measured(dimer), l2);
+    named[4] = const_cast<char*>("linf");
+    applyDimerCliOptions(parseCli(static_cast<int>(named.size()), named.data()),
+                         dimer);
+    EXPECT_DOUBLE_EQ(measured(dimer), linf);
+    named[4] = const_cast<char*>("max_force_on_atom");
+    applyDimerCliOptions(parseCli(static_cast<int>(named.size()), named.data()),
+                         dimer);
+    EXPECT_DOUBLE_EQ(measured(dimer), per_atom);
+
+    named[4] = const_cast<char*>("not-a-norm");
+    const auto bad = parseCli(static_cast<int>(named.size()), named.data());
+    EXPECT_EXIT(applyDimerCliOptions(bad, dimer), ::testing::ExitedWithCode(2),
+                "unknown convergence force norm");
+}
+
 TEST(GprdCliTest, KappaDimerSwitchingLengthIsSelectable)
 {
     std::array<char*, 5> argv = {

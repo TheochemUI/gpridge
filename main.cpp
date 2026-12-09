@@ -881,7 +881,9 @@ struct CliArgs {
     bool profile_gradient_split =
         false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
-    std::string convergence_force_norm;  // --convergence-force-norm <norm>
+    // auto keeps the norm the search already has. An empty string is the
+    // same choice for a CliArgs built without the member initializer.
+    std::string convergence_force_norm = "auto";  // --convergence-force-norm
     // 0 leaves T_dimer from the parameter file or the built-in default.
     double converged_force = 0.0;  // --converged-force <eV/A>
     // ---- Tracking (MLflow) ----
@@ -1609,7 +1611,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--convergence-force-norm")
                    .argName("NORM")
-                   .help("convergence-force-norm l2|linf|max_force_on_atom")
+                   .help("Force norm compared with the convergence threshold. "
+                         "auto keeps the norm of this search; l2, linf and "
+                         "max_force_on_atom select one. Default auto.")
                    .handler([&](std::string_view value) {
                        args.convergence_force_norm = value;
                    }));
@@ -2448,7 +2452,10 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.converged_force > 0.0)
         dimer.setConvergenceForce(cli.converged_force);
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
-    if (!cli.convergence_force_norm.empty()) {
+    // Documented default auto leaves the norm this search already has:
+    // the parameter file, or L2 when that file does not select one.
+    if (!cli.convergence_force_norm.empty() &&
+        cli.convergence_force_norm != "auto") {
         try {
             dimer.setConvergenceForceNorm(
                 parseConvergenceForceNorm(cli.convergence_force_norm));
