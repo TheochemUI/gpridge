@@ -5280,6 +5280,500 @@ bool GaussianProcessRegression::observationBandInfluence(
     return true;
 }
 
+bool GaussianProcessRegression::selectCeilingEvictions(
+    const Observation& observation, Eigen::Index count,
+    const std::vector<char>& protected_rows,
+    std::vector<Eigen::Index>& evicted_rows, bool collective)
+{
+    evicted_rows.clear();
+    if (count <= 0) return true;
+
+    const Eigen::Index n_obs = observation.R.rows();
+    const Eigen::Index dim = observation.R.cols();
+    if (n_obs == 0 || dim == 0 || observation.E.size() != n_obs ||
+        observation.G.rows() != n_obs || observation.G.cols() != dim ||
+        (!protected_rows.empty() &&
+         protected_rows.size() != static_cast<std::size_t>(n_obs))) {
+        return false;
+    }
+    const Eigen::Index block = dim + 1;
+
+    Eigen::VectorXi excluded = Eigen::VectorXi::Zero(n_obs);
+    for (std::size_t row = 0; row < protected_rows.size(); ++row)
+        excluded(static_cast<Eigen::Index>(row)) = protected_rows[row] != 0;
+#ifdef GPR_LINALG_SCALAPACK
+    if (collective) {
+        const auto context = backend().mpi();
+        if (context.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, excluded.data(),
+                          static_cast<int>(n_obs), MPI_INT, MPI_MIN,
+                          context.comm);
+    }
+#else
+    (void)collective;
+#endif
+    Eigen::Index available = 0;
+    for (Eigen::Index row = 0; row < n_obs; ++row)
+        if (excluded(row) == 0) ++available;
+    if (available == 0) return true;
+    const Eigen::Index target = std::min(count, available);
+
+    // Helper: compute exact removal_norm for a single observation set without
+    // forming band queries (K_qt / W). Reuses the live Cholesky factor when
+    // available (same contract as observationBandInfluence).
+    const auto computeSingleStepRemovalNorms =
+        [&](const Observation& obs, const Eigen::VectorXi& excl,
+            Eigen::VectorXd& removal_norm) -> bool {
+        const Eigen::Index m_obs = obs.R.rows();
+        aux::AuxiliaryFunctionality aux_func;
+        EigenMatrix x;
+        Eigen::VectorXd x_ind;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(obs.R, x, x_ind);
+        Eigen::VectorXd y;
+        aux_func.assembleVectorFromEnergyAndGradient(obs, y);
+        subtractPriorMeanFromTargets(obs.R, obs.E.size(), y);
+        standardizeTargets(y, obs.E.size());
+
+        const Eigen::Index order = y.size();
+        bool reuse_factor =
+            !use_hssvd_backend_ && !active_posterior_ && !use_correction_ &&
+            sexpat_cov_func != nullptr && lik_gaussian != nullptr &&
+            !sexpat_cov_func->usesManifoldChart() &&
+            !sexpat_cov_func->usesGeodesicHeatKernel() &&
+            hasTrainingCholeskyFactor(order);
+        if (reuse_factor) {
+            const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_KOKKOS
+            if (hasDevicePosterior()) {
+                const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+                reuse_factor = device_posterior_->matchesTraining(
+                    ordered_rows, permuteTrainingVector(x_ind),
+                    lik_gaussian->evaluateTrainingVariance(ordered_rows),
+                    Eigen::Map<const Eigen::VectorXd>(lengths.data(),
+                                                      lengths.size()),
+                    sexpat_cov_func->getMagnSigma2(),
+                    const_cov_fun->getConstSigma2(),
+                    kernelNuggetCoefficient(order), jitter_sigma2);
+            } else {
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+                const auto& signature =
+                    scalapack_state_->distributed_factor_signature;
+                reuse_factor =
+                    collective && signature.jitter == 0.0 &&
+                    signature.configured_jitter == jitter_sigma2 &&
+                    detail::sameSexpatGeometry(
+                        signature.kernel_configuration,
+                        sexpat_cov_func->getConfInfo(),
+                        signature.far_field_radius,
+                        sexpat_cov_func->farFieldRadius());
+#else
+                const auto& signature = serial_factor_signature_;
+                reuse_factor =
+                    signature.valid &&
+                    signature.indices.size() == x_ind.size() &&
+                    signature.jitter_sigma2 == jitter_sigma2 &&
+                    !signature.manifold_chart && !signature.geodesic_heat &&
+                    signature.indices == permuteTrainingVector(x_ind) &&
+                    detail::sameSexpatGeometry(
+                        signature.kernel_geometry,
+                        sexpat_cov_func->getConfInfo(),
+                        signature.far_field_radius,
+                        sexpat_cov_func->farFieldRadius());
+#endif
+                reuse_factor =
+                    reuse_factor && signature.valid &&
+                    signature.nugget_coefficient ==
+                        kernelNuggetCoefficient(order) &&
+                    signature.theta == sexpat_cov_func->combineParameters() &&
+                    signature.rows.rows() == order &&
+                    signature.rows.cols() == ordered_rows.cols() &&
+                    signature.rows == ordered_rows;
+                if (reuse_factor) {
+                    const Eigen::VectorXd noise = permuteTrainingVector(
+                        lik_gaussian->evaluateTrainingVariance(x));
+                    const Eigen::VectorXd constant =
+                        permuteTrainingVector(detail::constantCovarianceUpdate(
+                            const_cov_fun.get(), x_ind));
+                    reuse_factor = noise == signature.noise &&
+                                   constant == signature.constant;
+                }
+#ifdef GPR_LINALG_KOKKOS
+            }
+#endif
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        if (collective) {
+            const auto context = backend().mpi();
+            int reusable = reuse_factor ? 1 : 0;
+            if (context.is_distributed())
+                MPI_Allreduce(MPI_IN_PLACE, &reusable, 1, MPI_INT, MPI_MIN,
+                              context.comm);
+            reuse_factor = reusable != 0;
+        }
+#endif
+        EigenMatrix local_lower;
+        Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int>
+            observation_major;
+        bool collective_assembly = false;
+#ifdef GPR_LINALG_SCALAPACK
+        collective_assembly = collective && backend().mpi().is_distributed();
+#endif
+        if (!reuse_factor) {
+            if (order != m_obs * block) return false;
+            EigenMatrix covariance;
+            evaluateTrainingCovarianceMatrix(
+                x, x_ind, covariance,
+                /*serial_per_rank=*/!collective_assembly);
+            if (covariance.rows() != order) return false;
+            observation_major.resize(order);
+            for (Eigen::Index j = 0; j < m_obs; ++j)
+                for (Eigen::Index b = 0; b < block; ++b)
+                    observation_major.indices()(j + b * m_obs) =
+                        static_cast<int>(j * block + b);
+            local_lower = EigenMatrix::Zero(order, order);
+            for (Eigen::Index j = 0; j < m_obs; ++j) {
+                for (Eigen::Index b = 0; b < block; ++b) {
+                    const Eigen::Index target_col = j * block + b;
+                    const double* source = covariance.col(j + b * m_obs).data();
+                    double* column = local_lower.col(target_col).data();
+                    for (Eigen::Index channel = 0; channel < block; ++channel) {
+                        const double* segment = source + channel * m_obs;
+                        const Eigen::Index first =
+                            target_col > channel
+                                ? (target_col - channel + block - 1) / block
+                                : 0;
+                        for (Eigen::Index row = first; row < m_obs; ++row)
+                            column[row * block + channel] = segment[row];
+                    }
+                }
+            }
+            covariance.resize(0, 0);
+            if (jitter_sigma2 > 0.0)
+                local_lower.diagonal().array() += jitter_sigma2;
+            const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
+            if (factor.info() != Eigen::Success) return false;
+        } else {
+            ++band_influence_factor_reuses_for_testing_;
+        }
+
+        removal_norm = Eigen::VectorXd::Constant(
+            m_obs, std::numeric_limits<double>::infinity());
+        if (excl.minCoeff() != 0) return true;
+
+        const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
+            if (reuse_factor) {
+                EigenMatrix rhs_perm = permuteTrainingRows(rhs);
+                if (rigid_deflation_.isActiveForFullOrder(rhs_perm.rows()))
+                    rhs_perm = rigid_deflation_.projectRows(rhs_perm);
+                return trainingSolver().whitenColumns(rhs_perm);
+            }
+            rhs = observation_major * rhs;
+            local_lower.template triangularView<Eigen::Lower>().solveInPlace(
+                rhs);
+            return rhs;
+        };
+        const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
+            if (reuse_factor &&
+                rigid_deflation_.isActiveForFullOrder(rhs.rows())) {
+                EigenMatrix rhs_perm = permuteTrainingRows(rhs);
+                EigenMatrix rhs_proj = rigid_deflation_.projectRows(rhs_perm);
+                EigenMatrix solved_r = trainingSolver().solveColumns(rhs_proj);
+                EigenMatrix result =
+                    rigid_deflation_.liftSolvedColumns(rhs_perm, solved_r);
+                if (hasTrainingPermutation())
+                    result =
+                        gpr::unpermuteMatrixRows(result, training_permutation_);
+                return result;
+            }
+            EigenMatrix result = whiten(rhs);
+            if (reuse_factor) {
+                result = trainingSolver().unwhitenColumns(result);
+                if (hasTrainingPermutation())
+                    result =
+                        gpr::unpermuteMatrixRows(result, training_permutation_);
+            } else {
+                local_lower.transpose()
+                    .template triangularView<Eigen::Upper>()
+                    .solveInPlace(result);
+                result = observation_major.transpose() * result;
+            }
+            return result;
+        };
+        const Eigen::VectorXd alpha = solve(y);
+
+        EigenMatrix columns;
+        if (reuse_factor) columns = EigenMatrix::Zero(order, block);
+
+        int owner_rank = 0, owners = 1;
+#ifdef GPR_LINALG_SCALAPACK
+        const bool share_geometries = !reuse_factor && collective_assembly;
+        if (share_geometries) {
+            owner_rank = backend().mpi().rank;
+            owners = backend().mpi().nprocs;
+        }
+#endif
+        Eigen::VectorXi idx(block);
+        EigenMatrix gram(block, block);
+        Eigen::VectorXd alpha_block(block);
+        for (Eigen::Index j = 0; j < m_obs; ++j) {
+            if (excl(j)) continue;
+            if (j % owners != owner_rank) continue;
+            for (Eigen::Index b = 0; b < block; ++b)
+                idx(b) = static_cast<int>(j + b * m_obs);
+            for (Eigen::Index r = 0; r < block; ++r)
+                alpha_block(r) = alpha(idx(r));
+            EigenMatrix block_whitened;
+            if (reuse_factor) {
+                columns.setZero();
+                for (Eigen::Index r = 0; r < block; ++r)
+                    columns(idx(r), r) = 1.0;
+                block_whitened = whiten(columns);
+            } else {
+                const Eigen::Index first = j * block;
+                const Eigen::Index trailing = order - first;
+                block_whitened = EigenMatrix::Zero(trailing, block);
+                block_whitened.topRows(block).setIdentity();
+                local_lower.bottomRightCorner(trailing, trailing)
+                    .template triangularView<Eigen::Lower>()
+                    .solveInPlace(block_whitened);
+            }
+            gram.noalias() = block_whitened.transpose() * block_whitened;
+            if (reuse_factor && rigid_deflation_.isActiveForFullOrder(order)) {
+                const EigenMatrix cols_perm = permuteTrainingRows(columns);
+                for (Eigen::Index i = 0; i < rigid_deflation_.num_geometries;
+                     ++i) {
+                    const auto& blk =
+                        rigid_deflation_.blocks[static_cast<std::size_t>(i)];
+                    if (blk.rigid_modes <= 0) continue;
+                    const auto g_block = cols_perm.middleRows(
+                        blk.full_row_offset + 1, blk.full_grad_dim);
+                    if (g_block.isZero(0.0)) continue;
+                    const EigenMatrix r_proj = blk.R.transpose() * g_block;
+                    gram.noalias() += (1.0 / blk.grad_noise_variance) *
+                                      (r_proj.transpose() * r_proj);
+                }
+            }
+            const Eigen::LDLT<EigenMatrix> gram_solver(gram);
+            if (gram_solver.info() != Eigen::Success) continue;
+            const Eigen::VectorXd u = gram_solver.solve(alpha_block);
+            const double squared = alpha_block.dot(u);
+            if (std::isfinite(squared))
+                removal_norm(j) = std::sqrt(std::max(squared, 0.0));
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        if (share_geometries) {
+            const auto context = backend().mpi();
+            MPI_Allreduce(MPI_IN_PLACE, removal_norm.data(),
+                          static_cast<int>(m_obs), MPI_DOUBLE, MPI_MIN,
+                          context.comm);
+        }
+#endif
+        return true;
+    };
+
+    // Single eviction or count-dependent principled nugget: step sequentially
+    // using the exact single-step norm path (no K_qt / W).
+    if (target == 1 || principled_nugget_) {
+        Observation working = observation;
+        Eigen::VectorXi working_excl = excluded;
+        std::vector<Eigen::Index> orig_index(static_cast<std::size_t>(n_obs));
+        for (Eigen::Index i = 0; i < n_obs; ++i)
+            orig_index[static_cast<std::size_t>(i)] = i;
+        const auto erase_working = [&](Eigen::Index row) {
+            const Eigen::Index cur = working.R.rows();
+            const Eigen::Index keep = cur - 1;
+            const auto drop_row = [&](auto& mat) {
+                if (row + 1 < cur)
+                    mat.middleRows(row, keep - row) =
+                        mat.bottomRows(keep - row).eval();
+                mat.conservativeResize(keep, Eigen::NoChange);
+            };
+            drop_row(working.R);
+            drop_row(working.G);
+            if (working.E.rows() == 1 && working.E.cols() == cur) {
+                if (row + 1 < cur)
+                    working.E.middleCols(row, keep - row) =
+                        working.E.rightCols(keep - row).eval();
+                working.E.conservativeResize(Eigen::NoChange, keep);
+            } else if (working.E.rows() == cur) {
+                drop_row(working.E);
+            }
+            if (row + 1 < cur)
+                working_excl.segment(row, keep - row) =
+                    working_excl.tail(keep - row).eval();
+            working_excl.conservativeResize(keep);
+            orig_index.erase(orig_index.begin() + row);
+        };
+
+        for (Eigen::Index step = 0; step < target; ++step) {
+            Eigen::VectorXd norms;
+            if (!computeSingleStepRemovalNorms(working, working_excl, norms) ||
+                norms.size() != working.R.rows()) {
+                return step > 0;
+            }
+            Eigen::Index least = -1;
+            for (Eigen::Index row = 0; row < norms.size(); ++row) {
+                if (working_excl(row) || !std::isfinite(norms(row))) continue;
+                if (least < 0 || norms(row) < norms(least)) least = row;
+            }
+            if (least < 0) break;
+            evicted_rows.push_back(orig_index[static_cast<std::size_t>(least)]);
+            if (step + 1 < target) erase_working(least);
+        }
+        return !evicted_rows.empty();
+    }
+
+    // Multi-eviction exact block Schur-complement path (!principled_nugget_):
+    // Removing geometry J leaves C_{AA} an exact principal submatrix of C, so
+    //   P_{-J}     = P_{AA} - P_{AJ} P_{JJ}^{-1} P_{JA},
+    //   alpha_{-J} = alpha_A - P_{AJ} P_{JJ}^{-1} alpha_J
+    // matches re-assembling and re-factorizing C_{AA} after every eviction.
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, x, x_ind);
+    Eigen::VectorXd y;
+    aux_func.assembleVectorFromEnergyAndGradient(observation, y);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(), y);
+    standardizeTargets(y, observation.E.size());
+
+    const Eigen::Index order = y.size();
+    if (order != n_obs * block) return false;
+
+    bool collective_assembly = false;
+#ifdef GPR_LINALG_SCALAPACK
+    collective_assembly = collective && backend().mpi().is_distributed();
+#endif
+    EigenMatrix covariance;
+    evaluateTrainingCovarianceMatrix(x, x_ind, covariance,
+                                     /*serial_per_rank=*/!collective_assembly);
+    if (covariance.rows() != order) return false;
+
+    // Permute covariance and y into observation-major order [j * block + b].
+    EigenMatrix local_lower = EigenMatrix::Zero(order, order);
+    Eigen::VectorXd y_obs(order);
+    for (Eigen::Index j = 0; j < n_obs; ++j) {
+        for (Eigen::Index b = 0; b < block; ++b) {
+            const Eigen::Index target_col = j * block + b;
+            y_obs(target_col) = y(j + b * n_obs);
+            const double* source = covariance.col(j + b * n_obs).data();
+            double* column = local_lower.col(target_col).data();
+            for (Eigen::Index channel = 0; channel < block; ++channel) {
+                const double* segment = source + channel * n_obs;
+                const Eigen::Index first =
+                    target_col > channel
+                        ? (target_col - channel + block - 1) / block
+                        : 0;
+                for (Eigen::Index row = first; row < n_obs; ++row)
+                    column[row * block + channel] = segment[row];
+            }
+        }
+    }
+    covariance.resize(0, 0);
+    if (jitter_sigma2 > 0.0) local_lower.diagonal().array() += jitter_sigma2;
+
+    const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
+    if (factor.info() != Eigen::Success) return false;
+
+    // Exact alpha = C^{-1} y in observation-major order via Cholesky solves.
+    Eigen::VectorXd alpha_obs = y_obs;
+    local_lower.template triangularView<Eigen::Lower>().solveInPlace(alpha_obs);
+    local_lower.transpose()
+        .template triangularView<Eigen::Upper>()
+        .solveInPlace(alpha_obs);
+
+    // Exact precision matrix P = L^{-T} L^{-1} in observation-major order.
+    EigenMatrix inv_lower = EigenMatrix::Identity(order, order);
+    local_lower.template triangularView<Eigen::Lower>().solveInPlace(inv_lower);
+    local_lower.resize(0, 0);
+    EigenMatrix precision = EigenMatrix::Zero(order, order);
+    precision.template selfadjointView<Eigen::Lower>().rankUpdate(
+        inv_lower.transpose());
+    inv_lower.resize(0, 0);
+    precision.template triangularView<Eigen::StrictlyUpper>() =
+        precision.transpose().template triangularView<Eigen::StrictlyUpper>();
+
+    std::vector<Eigen::Index> active_rows(static_cast<std::size_t>(n_obs));
+    for (Eigen::Index j = 0; j < n_obs; ++j)
+        active_rows[static_cast<std::size_t>(j)] = j;
+
+    Eigen::Index m = n_obs;
+    EigenMatrix gram(block, block);
+    EigenMatrix swap_buf;
+    for (Eigen::Index step = 0; step < target; ++step) {
+        Eigen::Index best_pos = -1;
+        Eigen::Index best_orig = -1;
+        double best_norm = std::numeric_limits<double>::infinity();
+
+        for (Eigen::Index pos = 0; pos < m; ++pos) {
+            const Eigen::Index orig = active_rows[static_cast<std::size_t>(pos)];
+            if (excluded(orig)) continue;
+            const Eigen::Index off = pos * block;
+            gram = precision.block(off, off, block, block);
+            gram = 0.5 * (gram + gram.transpose());
+            const Eigen::LDLT<EigenMatrix> gram_solver(gram);
+            if (gram_solver.info() != Eigen::Success) continue;
+            const auto alpha_block = alpha_obs.segment(off, block);
+            const Eigen::VectorXd u = gram_solver.solve(alpha_block);
+            const double squared = alpha_block.dot(u);
+            if (!std::isfinite(squared)) continue;
+            const double norm = std::sqrt(std::max(squared, 0.0));
+            if (best_pos < 0 || norm < best_norm ||
+                (norm == best_norm && orig < best_orig)) {
+                best_pos = pos;
+                best_orig = orig;
+                best_norm = norm;
+            }
+        }
+        if (best_pos < 0) break;
+        evicted_rows.push_back(best_orig);
+        if (step + 1 >= target) break;
+
+        // Swap evicted block to the tail slot [m - 1] for contiguous BLAS-3
+        // Schur complement downdate on P[0:r, 0:r] and alpha[0:r].
+        const Eigen::Index last = m - 1;
+        const Eigen::Index active_order = m * block;
+        if (best_pos != last) {
+            const Eigen::Index a_off = best_pos * block;
+            const Eigen::Index b_off = last * block;
+            swap_buf = precision.block(a_off, 0, block, active_order);
+            precision.block(a_off, 0, block, active_order) =
+                precision.block(b_off, 0, block, active_order);
+            precision.block(b_off, 0, block, active_order) = swap_buf;
+
+            swap_buf = precision.block(0, a_off, active_order, block);
+            precision.block(0, a_off, active_order, block) =
+                precision.block(0, b_off, active_order, block);
+            precision.block(0, b_off, active_order, block) = swap_buf;
+
+            const Eigen::VectorXd tmp_a = alpha_obs.segment(a_off, block);
+            alpha_obs.segment(a_off, block) = alpha_obs.segment(b_off, block);
+            alpha_obs.segment(b_off, block) = tmp_a;
+
+            std::swap(active_rows[static_cast<std::size_t>(best_pos)],
+                      active_rows[static_cast<std::size_t>(last)]);
+        }
+
+        const Eigen::Index r = last * block;
+        gram = precision.block(r, r, block, block);
+        gram = 0.5 * (gram + gram.transpose());
+        const Eigen::LDLT<EigenMatrix> pjj_solver(gram);
+        if (pjj_solver.info() != Eigen::Success) break;
+
+        const auto p_aj = precision.block(0, r, r, block);
+        const Eigen::VectorXd u_evict =
+            pjj_solver.solve(alpha_obs.segment(r, block));
+        alpha_obs.head(r).noalias() -= p_aj * u_evict;
+
+        const EigenMatrix t_ja = pjj_solver.solve(p_aj.transpose());
+        precision.topLeftCorner(r, r).noalias() -= p_aj * t_ja;
+        active_rows.pop_back();
+        --m;
+    }
+    return !evicted_rows.empty();
+}
+
 void GaussianProcessRegression::optimizeChemistryFactorized(
     const Observation& observation)
 {

@@ -6675,6 +6675,96 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       SelectCeilingEvictionsMatchesSequentialBandInfluence)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 10, 91, 0.25);
+    const Observation observation =
+        makePairPotentialObservation(configuration, set);
+    const auto queries = makePairLocalTrainingSet(configuration, 3, 97, 0.15);
+    const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
+
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        configurePairLocalModel(*this, configuration, pairLocalTheta());
+        this->setJitterSigma2(1e-6);
+        this->setPrincipledNugget(nugget);
+        this->setKappaMax(1000.0);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getLikGaussian().setSigma2(0.001);
+        this->setUseZBLPriorMean(false);
+        this->setHssvdBackend(false);
+        this->updateModelWithFullData(observation);
+
+        std::vector<char> protected_rows(
+            static_cast<std::size_t>(observation.R.rows()), 0);
+        protected_rows[0] = 1;
+        protected_rows[observation.R.rows() - 1] = 1;
+        protected_rows[3] = 1;
+
+        for (const Eigen::Index drop_count:
+             {Eigen::Index{1}, Eigen::Index{4}}) {
+            SCOPED_TRACE(drop_count);
+            // Reference sequence via observationBandInfluence(..., &removal_norm)
+            Observation ref_obs = observation;
+            std::vector<char> ref_prot = protected_rows;
+            std::vector<Eigen::Index> orig_idx(
+                static_cast<std::size_t>(observation.R.rows()));
+            for (Eigen::Index i = 0; i < observation.R.rows(); ++i)
+                orig_idx[static_cast<std::size_t>(i)] = i;
+            std::vector<Eigen::Index> expected;
+            for (Eigen::Index step = 0; step < drop_count; ++step) {
+                Eigen::VectorXd influence, removal_norm;
+                ASSERT_TRUE(this->observationBandInfluence(
+                    ref_obs, band, influence, /*collective=*/false, ref_prot,
+                    &removal_norm));
+                Eigen::Index least = -1;
+                for (Eigen::Index r = 0; r < removal_norm.size(); ++r) {
+                    if (ref_prot[static_cast<std::size_t>(r)] ||
+                        !std::isfinite(removal_norm(r)))
+                        continue;
+                    if (least < 0 || removal_norm(r) < removal_norm(least))
+                        least = r;
+                }
+                ASSERT_GE(least, 0);
+                expected.push_back(orig_idx[static_cast<std::size_t>(least)]);
+                const Eigen::Index cur = ref_obs.R.rows();
+                const Eigen::Index keep = cur - 1;
+                auto drop = [&](auto& m) {
+                    if (least + 1 < cur)
+                        m.middleRows(least, keep - least) =
+                            m.bottomRows(keep - least).eval();
+                    m.conservativeResize(keep, Eigen::NoChange);
+                };
+                drop(ref_obs.R);
+                drop(ref_obs.G);
+                if (ref_obs.E.rows() == 1 && ref_obs.E.cols() == cur) {
+                    if (least + 1 < cur)
+                        ref_obs.E.middleCols(least, keep - least) =
+                            ref_obs.E.rightCols(keep - least).eval();
+                    ref_obs.E.conservativeResize(Eigen::NoChange, keep);
+                } else {
+                    drop(ref_obs.E);
+                }
+                ref_prot.erase(ref_prot.begin() + least);
+                orig_idx.erase(orig_idx.begin() + least);
+            }
+
+            std::vector<Eigen::Index> actual;
+            const auto reuses_before =
+                this->bandInfluenceFactorReusesForTesting();
+            ASSERT_TRUE(this->selectCeilingEvictions(
+                observation, drop_count, protected_rows, actual,
+                /*collective=*/false));
+            EXPECT_EQ(actual, expected);
+            if (drop_count == 1)
+                EXPECT_GT(this->bandInfluenceFactorReusesForTesting(),
+                          reuses_before);
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        AppendedRegularizedFactorMatchesDensePrecisionAcrossNuggetChanges)
 {
     const auto configuration = makePairLocalConfiguration();

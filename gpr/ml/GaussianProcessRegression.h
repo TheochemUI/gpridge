@@ -1212,6 +1212,23 @@ public:
         const std::vector<char>& protected_rows,
         Eigen::VectorXd* removal_norm = nullptr);
 
+    /// Select up to `count` unprotected observations to drop sequentially
+    /// under the exact leave-one-out posterior-mean kernel norm
+    /// sqrt(alpha_J^T (P_JJ)^{-1} alpha_J), P = C^{-1}.
+    ///
+    /// Matches repeated calls to observationBandInfluence(..., &removal_norm)
+    /// selecting the unprotected row with smallest removal_norm, without
+    /// forming band-query cross-covariances (K_qt / W). When count > 1 and
+    /// the training covariance submatrix is independent of n_obs (no
+    /// count-dependent principled nugget), updates P and alpha after each
+    /// eviction by the exact block Schur complement instead of re-assembling
+    /// and re-factorizing C. Returned indices are original row indices in
+    /// `observation`, in eviction order.
+    [[nodiscard]] bool selectCeilingEvictions(
+        const Observation& observation, Eigen::Index count,
+        const std::vector<char>& protected_rows,
+        std::vector<Eigen::Index>& evicted_rows, bool collective = false);
+
     inline void setChemFactorizedHyperparameters(bool enabled) noexcept
     {
         use_chem_factorized_hyper_ = enabled;

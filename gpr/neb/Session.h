@@ -1559,27 +1559,19 @@ struct ActiveLearningSession {
         // geometry, so a measured row far from the band that still holds
         // the band out of the region it left is kept, and a row its
         // neighbours reproduce is dropped. One removal changes what every
-        // remaining row is worth, so the norms are evaluated again before
-        // the next one.
+        // remaining row is worth, so selectCeilingEvictions updates the
+        // precision matrix and weights via the exact block Schur complement
+        // between removals (without forming unused band-query cross-blocks).
         Eigen::Index pending = removed;
-        while (pending > 0 && gp_model_ready_ && gp.hasBeenOptimized()) {
-            Eigen::VectorXd influence, removal_norm;
-            if (!gp.observationBandInfluence(training_obs, band_positions,
-                                             influence, /*collective=*/true,
-                                             protected_row, &removal_norm) ||
-                removal_norm.size() != training_obs.R.rows())
-                break;
-            Eigen::Index least = -1;
-            for (Eigen::Index row = 0; row < removal_norm.size(); ++row) {
-                if (protected_row[static_cast<std::size_t>(row)] ||
-                    !std::isfinite(removal_norm(row)))
-                    continue;
-                if (least < 0 || removal_norm(row) < removal_norm(least))
-                    least = row;
+        if (pending > 0 && gp_model_ready_ && gp.hasBeenOptimized()) {
+            std::vector<Eigen::Index> evicted;
+            if (gp.selectCeilingEvictions(training_obs, pending, protected_row,
+                                          evicted, /*collective=*/true) &&
+                !evicted.empty()) {
+                std::sort(evicted.begin(), evicted.end(), std::greater<>());
+                for (const Eigen::Index row: evicted) erase_row(row);
+                pending -= static_cast<Eigen::Index>(evicted.size());
             }
-            if (least < 0) break;
-            erase_row(least);
-            --pending;
         }
         if (pending > 0) {
             // Without a fitted model, or if the fitted downdate cannot score
