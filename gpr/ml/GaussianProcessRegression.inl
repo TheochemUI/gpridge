@@ -2155,10 +2155,39 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     "estimator for tr(C^{-1} dK)");
             }
             std::vector<EigenMatrix> dk_trace;
+#ifndef GPR_LINALG_CHOLMOD
+            auto build_local_trace_inverse = [&]() -> EigenMatrix {
+                ScopedPhaseTimer inverse_timer(
+                    PhaseTimers::gradient_inverse_seconds);
+                EigenMatrix inv_local =
+                    linalg::dense_factor_inverse(*trace_factor);
+                if (active_deflation.isActiveForFullOrder(Ddim_rows) &&
+                    trace_factor->rows() == active_deflation.deflated_rows &&
+                    trace_factor->cols() == active_deflation.deflated_rows) {
+                    const EigenMatrix left =
+                        active_deflation.liftRowsZeroRigid(inv_local);
+                    inv_local =
+                        active_deflation.liftRowsZeroRigid(left.transpose())
+                            .transpose();
+                    inv_local = 0.5 * (inv_local + inv_local.transpose());
+                }
+                if (hasTrainingPermutation() &&
+                    static_cast<Eigen::Index>(
+                        training_permutation_.perm.size()) == Ddim_rows) {
+                    inv_local = gpr::unpermuteSymmetricMatrix(
+                        inv_local, training_permutation_);
+                }
+                return inv_local;
+            };
+#endif
             if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                 // Pair-local tiles in the repetitive layout: entry
                 // (c, i; c', j) sits at row c * N + i, column c' * N + j.
-                // The trace solves K X = dK instead of contracting K^{-1}.
+                // When n_active_hp <= 2, the trace solves K X = dK per
+                // hyperparameter (preserving single-species factor-solve bits);
+                // when n_active_hp > 2, forming K^{-1} = L^{-T} L^{-1} once
+                // avoids O(n_hp * N^2) memory and O(n_hp * N^3) triangular
+                // solves while contracting all pair tiles in one O(N^2) pass.
                 if (grad_geom_active && hutch_trace_W_ == nullptr &&
                     hssvd_trace_basis_ == nullptr &&
                     grad_geom_handle->pair_local.valid &&
@@ -2187,9 +2216,23 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 [static_cast<std::size_t>(elt)];
                         };
 #ifndef GPR_LINALG_CHOLMOD
+                        Index_t n_active_pair_hp = 0;
+                        for (Index_t elt = 0; elt < n_hp; ++elt)
+                            if (parameter_of(elt) >= 0) ++n_active_pair_hp;
+                        const bool use_local_inverse_trace =
+                            solve_trace && n_active_pair_hp > 2;
+                        const bool solve_trace_per_hp =
+                            solve_trace && !use_local_inverse_trace;
+                        EigenMatrix local_invC;
+                        if (use_local_inverse_trace)
+                            local_invC = build_local_trace_inverse();
+                        const EigenMatrix& trace_inv =
+                            use_local_inverse_trace ? local_invC : invC;
                         std::vector<linalg::CompensatedSum> trace(
                             static_cast<std::size_t>(n_hp));
                         Eigen::VectorXd part;
+#else
+                        const bool solve_trace_per_hp = solve_trace;
 #endif
                         std::vector<linalg::CompensatedSum> quad(
                             static_cast<std::size_t>(n_hp));
@@ -2198,14 +2241,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         EigenMatrix diag;
                         EigenMatrix deriv_tile;
                         std::vector<EigenMatrix> solved_dk;
-                        if (solve_trace) {
+                        if (solve_trace_per_hp) {
                             solved_dk.resize(static_cast<std::size_t>(n_hp));
                             for (auto& matrix: solved_dk)
                                 matrix =
                                     EigenMatrix::Zero(Ddim_rows, Ddim_rows);
                         }
 #ifndef GPR_LINALG_CHOLMOD
-                        const double* W = solve_trace ? nullptr : invC.data();
+                        const double* W =
+                            solve_trace_per_hp ? nullptr : trace_inv.data();
                         const Index_t row_stride = num_rep;
                         const Index_t col_stride = num_rep * Ddim_rows;
 #endif
@@ -2229,7 +2273,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 evaluator.prepare(obs_i, obs_j);
                                 const double weight =
                                     obs_i == obs_j ? 1.0 : 2.0;
-                                if (solve_trace) {
+                                if (solve_trace_per_hp) {
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
                                         const Eigen::Index p =
                                             parameter_of(elt);
@@ -2301,11 +2345,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             const double value =
                                                 diagonal_nugget * diag(p, c);
 #ifndef GPR_LINALG_CHOLMOD
-                                            if (!solve_trace)
+                                            if (!solve_trace_per_hp)
                                                 trace[static_cast<std::size_t>(
                                                           elt)]
-                                                    .addProduct(invC(row, row),
-                                                                value);
+                                                    .addProduct(
+                                                        trace_inv(row, row),
+                                                        value);
 #endif
                                             if (accumulate_quad_blocks ||
                                                 !alpha_k_quadratic.empty())
@@ -2318,7 +2363,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 }
                             }
                         }
-                        if (solve_trace) {
+                        if (solve_trace_per_hp) {
                             ScopedPhaseTimer inverse_timer(
                                 PhaseTimers::gradient_inverse_seconds);
                             for (Index_t elt = 0; elt < n_hp; ++elt)
@@ -2340,7 +2385,21 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-            if (solve_trace && !dense_pair_local_done) {
+#ifndef GPR_LINALG_CHOLMOD
+            const bool fallback_use_local_inv =
+                solve_trace && !dense_pair_local_done && n_hp > 2;
+            const bool fallback_solve_trace =
+                solve_trace && !fallback_use_local_inv;
+            EigenMatrix fallback_local_invC;
+            if (fallback_use_local_inv)
+                fallback_local_invC = build_local_trace_inverse();
+            const EigenMatrix& fallback_invC =
+                fallback_use_local_inv ? fallback_local_invC : invC;
+#else
+            const bool fallback_solve_trace = solve_trace;
+            const EigenMatrix& fallback_invC = invC;
+#endif
+            if (fallback_solve_trace && !dense_pair_local_done) {
                 dk_trace.resize(static_cast<std::size_t>(n_hp));
                 for (auto& matrix: dk_trace)
                     matrix = EigenMatrix::Zero(Ddim_rows, Ddim_rows);
@@ -2350,11 +2409,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 // parallelism.
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     accumulateBlockContribution(
-                        ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], invC, b, Cdl[elt],
-                        Bdl[elt],
+                        ind_Ddim, ind_Ddim, 0, 0, DKffa[elt], fallback_invC, b,
+                        Cdl[elt], Bdl[elt],
                         /*transpose_field=*/false, accumulate_quad_blocks,
                         diagonal_nugget,
-                        solve_trace ? &dk_trace[elt] : nullptr);
+                        fallback_solve_trace ? &dk_trace[elt] : nullptr);
                 }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
@@ -2368,10 +2427,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 EigenMatrix Cdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
                 EigenMatrix Bdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel if (serial_per_rank)                               \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                        \
-    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim, \
-               x_loc_0, DKffa, n_hp)
+#pragma omp parallel if (serial_per_rank)                                     \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                              \
+    shared(Cdl_slots, Bdl_slots, cov_func, fallback_invC, b, x, ind_Ddim,     \
+               uDdim, x_loc_0, DKffa, n_hp)
 #endif
                 {
                     std::vector<double> Cdl_col(static_cast<size_t>(n_hp), 0.0);
@@ -2445,23 +2504,26 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                             accumulateBlockContribution(
-                                ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC,
-                                b, Cdl_col[elt], Bdl_col[elt],
+                                ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt],
+                                fallback_invC, b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/false,
                                 accumulate_quad_blocks, diagonal_nugget,
-                                solve_trace ? &dk_trace[elt] : nullptr);
+                                fallback_solve_trace ? &dk_trace[elt]
+                                                     : nullptr);
                             accumulateBlockContribution(
-                                ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC,
-                                b, Cdl_col[elt], Bdl_col[elt],
+                                ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt],
+                                fallback_invC, b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/true,
                                 accumulate_quad_blocks, diagonal_nugget,
-                                solve_trace ? &dk_trace[elt] : nullptr);
+                                fallback_solve_trace ? &dk_trace[elt]
+                                                     : nullptr);
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
-                                invC, b, Cdl_col[elt], Bdl_col[elt],
+                                fallback_invC, b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/false,
                                 accumulate_quad_blocks, diagonal_nugget,
-                                solve_trace ? &dk_trace[elt] : nullptr);
+                                fallback_solve_trace ? &dk_trace[elt]
+                                                     : nullptr);
                         }
 
                         for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -2503,16 +2565,18 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                                 accumulateBlockContribution(
                                     ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
-                                    Kdf2[elt], invC, b, Cdl_col[elt],
+                                    Kdf2[elt], fallback_invC, b, Cdl_col[elt],
                                     Bdl_col[elt], /*transpose_field=*/false,
                                     accumulate_quad_blocks, diagonal_nugget,
-                                    solve_trace ? &dk_trace[elt] : nullptr);
+                                    fallback_solve_trace ? &dk_trace[elt]
+                                                         : nullptr);
                                 accumulateBlockContribution(
                                     ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
-                                    Kdf2[elt], invC, b, Cdl_col[elt],
+                                    Kdf2[elt], fallback_invC, b, Cdl_col[elt],
                                     Bdl_col[elt], /*transpose_field=*/true,
                                     accumulate_quad_blocks, diagonal_nugget,
-                                    solve_trace ? &dk_trace[elt] : nullptr);
+                                    fallback_solve_trace ? &dk_trace[elt]
+                                                         : nullptr);
                             }
                         }
 
@@ -2534,7 +2598,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Bdl[elt] = b_sum.value();
                 }
             }
-            if (solve_trace && !dense_pair_local_done) {
+            if (fallback_solve_trace && !dense_pair_local_done) {
                 ScopedPhaseTimer inverse_timer(
                     PhaseTimers::gradient_inverse_seconds);
                 for (Index_t elt = 0; elt < n_hp; ++elt)

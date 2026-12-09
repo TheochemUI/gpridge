@@ -280,6 +280,13 @@ TEST(EigenBackendTest, RankLocalDenseFactorTraceUsesEigen)
     EXPECT_DOUBLE_EQ(
         inverse_trace,
         lower.triangularView<Eigen::Lower>().solve(identity).squaredNorm());
+
+    const gpr::EigenMatrix dense_inv = gpr::linalg::dense_factor_inverse(lower);
+    ASSERT_EQ(dense_inv.rows(), 3);
+    ASSERT_EQ(dense_inv.cols(), 3);
+    EXPECT_NEAR((dense_inv * covariance - identity).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(dense_inv.cwiseProduct(derivative).sum(), traced, 1e-12);
+    EXPECT_NEAR(dense_inv.trace(), inverse_trace, 1e-12);
 }
 
 TEST(EigenBackendTest, TraceProduct)

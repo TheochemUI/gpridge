@@ -38,6 +38,21 @@ inline double dense_factor_inverse_trace(const EigenMatrix& L)
         .squaredNorm();
 }
 
+/// K^{-1} = L^{-T} L^{-1} for a dense factor K = L L^T already in hand.
+/// Same rank-local rule as trace_solve_product: never enters a distributed
+/// backend cache or collective.
+inline EigenMatrix dense_factor_inverse(const EigenMatrix& L)
+{
+    if (L.rows() != L.cols()) return EigenMatrix();
+    const Eigen::Index n = L.rows();
+    if (n == 0) return EigenMatrix();
+    const EigenMatrix L_inv =
+        L.triangularView<Eigen::Lower>().solve(EigenMatrix::Identity(n, n));
+    EigenMatrix inv(n, n);
+    inv.noalias() = L_inv.transpose() * L_inv;
+    return inv;
+}
+
 }  // namespace gpr::linalg
 
 #endif  // GPR_LINALG_DENSE_FACTOR_TRACE_H_
