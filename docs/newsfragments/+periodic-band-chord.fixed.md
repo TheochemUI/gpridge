@@ -1,0 +1,1 @@
+A periodic band's chord leak, spring rest lengths and arc-length resampling follow the minimum-image chords the tangent and the springs already use. A hop across the cell is no longer counted as a kink, and a refined image is placed on the short chord.

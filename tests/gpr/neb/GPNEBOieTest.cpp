@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -9723,6 +9724,120 @@ TEST(GPNEBTest, ChordTangentLeakMatchesCircularArcIdentity)
     EXPECT_NEAR(gpr::neb::detail::chordTangentPerpendicularLeak(
                     path, ci - 1, std::cos(0.5 * delta)),
                 std::sin(0.5 * delta), 1e-12);
+}
+
+TEST(GPNEBTest, PeriodicChordLeakAndResampleUseTheMinimumImage)
+{
+    // Cell length 4. The stored coordinates of the moving atom jump the
+    // long way across the boundary (3.6 -> 0.2 -> 0.8). setPeriodicCell
+    // makes inter-image chords, tangents, springs and arc-length
+    // resampling use the minimum image: both chords are +0.6 and the
+    // band is straight, so a unit force along the path leaks nothing
+    // and a resampled image lies on that short chord.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 3.6, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 0.2, 0.0, 0.0;
+    images.row(2) << 0.0, 0.0, 0.0, 0.8, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = 4.0;
+    path.setPeriodicCell(cell);
+    path.setMovingAtoms({0, 1});
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    const Eigen::VectorXd tau = path.tangentAt(1);
+    ASSERT_NEAR(tau(3), 1.0, 1e-12);
+
+    const double leak = gpr::neb::detail::chordTangentPerpendicularLeak(
+        path, 1, /*tangential_force=*/1.0);
+    EXPECT_NEAR(leak, 0.0, 1e-12);
+
+    const std::vector<double> rest =
+        gpr::neb::detail::chordLeakSpringRestLengths(path, /*force_tol=*/0.05);
+    ASSERT_EQ(rest.size(), 2u);
+    EXPECT_NEAR(rest[0] + rest[1], 1.2, 1e-12);
+    EXPECT_NEAR(rest[0], rest[1], 1e-12);
+
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::resamplePathByRestLengths(path, 5, {});
+    ASSERT_EQ(fine.rows(), 5);
+    EXPECT_NEAR(fine(2, 3), 4.2, 1e-12);
+
+    std::vector<double> inserted;
+    const gpr::EigenMatrix mid =
+        gpr::neb::detail::insertMidpointsAroundClimbingImage(path, &inserted);
+    ASSERT_GE(mid.rows(), 2);
+    EXPECT_NEAR(mid(1, 3), 3.9, 1e-12);
+}
+
+TEST(GPNEBTest, RigidMotionRemovedBandKeepsCartesianChordLeakAndRestLengths)
+{
+    // No periodic cell is installed, so molecular rigid motion can be
+    // removed. setPeriodicCell's minimum image does not apply: the chord
+    // leak and the rest lengths stay on the stored Cartesian difference.
+    // Image 1 is image 0 rotated 90 degrees about z, translated by
+    // (5, 0, 0), with atom 2 shifted by 0.4 A. Image 2 is a separate
+    // translation plus an internal stretch. The aligned displacement of
+    // that rotation is a different vector, and this test locks the
+    // Cartesian one.
+    gpr::EigenMatrix images(3, 9);
+    images.row(0) << -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0;
+    images.row(1) << 5.0, -1.0, 0.0, 5.0, 1.0, 0.0, 3.0, 0.4, 0.0;
+    images.row(2) << -1.0, 4.0, 1.0, 1.0, 4.0, 1.0, 0.0, 5.2, 1.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    path.setMolecularRigidMotion(true);
+    ASSERT_TRUE(path.molecularRigidMotion());
+    ASSERT_FALSE(path.usesPeriodicCell());
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = (i == 1) ? 1.0 : 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(9);
+        path.image(i).evaluated = true;
+    }
+
+    const Eigen::VectorXd cartesian0 =
+        path.image(1).positions - path.image(0).positions;
+    const Eigen::VectorXd cartesian1 =
+        path.image(2).positions - path.image(1).positions;
+    const double n0 = cartesian0.norm();
+    const double n1 = cartesian1.norm();
+    const Eigen::VectorXd aligned0 =
+        path.alignMolecularGeometry(path.image(0).positions,
+                                    path.image(1).positions) -
+        path.image(0).positions;
+    const Eigen::VectorXd aligned1 =
+        path.alignMolecularGeometry(path.image(1).positions,
+                                    path.image(2).positions) -
+        path.image(1).positions;
+    const double an0 = aligned0.norm();
+    const double an1 = aligned1.norm();
+    ASSERT_GT(an0, 0.0);
+    ASSERT_GT(an1, 0.0);
+    ASSERT_GT(std::abs((n0 + n1) - (an0 + an1)), 1.0);
+
+    const auto turning_leak = [](const Eigen::VectorXd& backward,
+                                 const Eigen::VectorXd& forward) {
+        const double nb = backward.norm();
+        const double nf = forward.norm();
+        const double cos_phi =
+            std::clamp(backward.dot(forward) / (nb * nf), -1.0, 1.0);
+        return std::tan(0.5 * std::acos(cos_phi));
+    };
+    const double cartesian_leak = turning_leak(cartesian0, cartesian1);
+    const double aligned_leak = turning_leak(aligned0, aligned1);
+    ASSERT_GT(std::abs(cartesian_leak - aligned_leak), 1e-3);
+
+    const double leak = gpr::neb::detail::chordTangentPerpendicularLeak(
+        path, 1, /*tangential_force=*/1.0);
+    EXPECT_NEAR(leak, cartesian_leak, 1e-12);
+
+    const std::vector<double> rest =
+        gpr::neb::detail::chordLeakSpringRestLengths(path, /*force_tol=*/0.05);
+    ASSERT_EQ(rest.size(), 2u);
+    EXPECT_NEAR(rest[0], 0.5 * (n0 + n1), 1e-12);
+    EXPECT_NEAR(rest[1], 0.5 * (n0 + n1), 1e-12);
 }
 
 TEST(GPNEBTest, BandDiscretizationCertificateExplainsCurvatureLeak)

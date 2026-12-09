@@ -2271,6 +2271,25 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
     return worst <= band_force_scale;
 }
 
+namespace {
+
+// Inter-image chord in the measure setPeriodicCell already names. A lattice
+// other than the 25 A vacuum box takes the minimum image on the periodic
+// axes. A vacuum box or a zero cell keeps the Cartesian difference, including
+// when molecular rigid motion is removed.
+Eigen::VectorXd bandChordDisplacement(const NEBPath& path,
+                                      const Eigen::VectorXd& from,
+                                      const Eigen::VectorXd& to)
+{
+    if (path.usesPeriodicCell()) {
+        return gpr::geometry::flatMinimumImageDisplacement(
+            path.minimumImageBox(), from, to);
+    }
+    return to - from;
+}
+
+}  // namespace
+
 double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
                                      double tangential_force)
 {
@@ -2279,9 +2298,11 @@ double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
         return 0.0;
     }
     const Eigen::VectorXd forward =
-        path.image(image_idx + 1).positions - path.image(image_idx).positions;
+        bandChordDisplacement(path, path.image(image_idx).positions,
+                              path.image(image_idx + 1).positions);
     const Eigen::VectorXd backward =
-        path.image(image_idx).positions - path.image(image_idx - 1).positions;
+        bandChordDisplacement(path, path.image(image_idx - 1).positions,
+                              path.image(image_idx).positions);
     const double nf = forward.norm();
     const double nb = backward.norm();
     if (!(nf > 0.0) || !(nb > 0.0) || forward.size() != backward.size()) {
@@ -2395,7 +2416,9 @@ std::vector<double> chordLeakSpringRestLengths(const NEBPath& path,
     double total_length = 0.0;
     for (int i = 0; i + 1 < n; ++i) {
         d[static_cast<std::size_t>(i)] =
-            (path.image(i + 1).positions - path.image(i).positions).norm();
+            bandChordDisplacement(path, path.image(i).positions,
+                                  path.image(i + 1).positions)
+                .norm();
         if (!(d[static_cast<std::size_t>(i)] > 0.0)) return rest;
         total_length += d[static_cast<std::size_t>(i)];
     }
@@ -2457,7 +2480,9 @@ EigenMatrix resamplePathByRestLengths(const NEBPath& path, int n_images_total,
     for (int i = 1; i < n; ++i)
         s[static_cast<std::size_t>(i)] =
             s[static_cast<std::size_t>(i - 1)] +
-            (path.image(i).positions - path.image(i - 1).positions).norm();
+            bandChordDisplacement(path, path.image(i - 1).positions,
+                                  path.image(i).positions)
+                .norm();
     std::vector<double> c(static_cast<std::size_t>(n), 0.0);
     const bool use_rest =
         static_cast<int>(rest_lengths.size()) == n - 1 &&
@@ -2501,7 +2526,8 @@ EigenMatrix resamplePathByRestLengths(const NEBPath& path, int n_images_total,
                 : 0.0;
         out.row(k) =
             (path.image(m).positions +
-             alpha * (path.image(m + 1).positions - path.image(m).positions))
+             alpha * bandChordDisplacement(path, path.image(m).positions,
+                                           path.image(m + 1).positions))
                 .transpose();
     }
     out.row(0) = path.image(0).positions.transpose();
@@ -2532,20 +2558,40 @@ EigenMatrix insertMidpointsAroundClimbingImage(
         out.row(row++) = path.image(i).positions.transpose();
         if (i == ci - 1 || i == ci) {
             // `m` points at the fractions k/(m+1) cut the segment into
-            // m + 1 pieces; m = 1 is the midpoint.
+            // m + 1 pieces; m = 1 is the midpoint. A cell that is not
+            // periodic keeps the Cartesian blend. A periodic cell steps
+            // along the minimum-image chord.
+            const bool periodic = path.usesPeriodicCell();
+            const Eigen::VectorXd step =
+                periodic ? bandChordDisplacement(path, path.image(i).positions,
+                                                 path.image(i + 1).positions)
+                         : Eigen::VectorXd();
             for (int k = 1; k <= m; ++k) {
                 const double t = static_cast<double>(k) / (m + 1.0);
-                out.row(row++) = ((1.0 - t) * path.image(i).positions +
-                                  t * path.image(i + 1).positions)
-                                     .transpose();
+                if (!periodic) {
+                    out.row(row++) = ((1.0 - t) * path.image(i).positions +
+                                      t * path.image(i + 1).positions)
+                                         .transpose();
+                } else {
+                    out.row(row++) =
+                        (path.image(i).positions + t * step).transpose();
+                }
             }
         }
     }
     if (rest_lengths) {
         rest_lengths->assign(static_cast<std::size_t>(n + added - 1), 0.0);
-        for (int i = 0; i + 1 < n + added; ++i)
-            (*rest_lengths)[static_cast<std::size_t>(i)] =
-                (out.row(i + 1) - out.row(i)).norm();
+        if (!path.usesPeriodicCell()) {
+            for (int i = 0; i + 1 < n + added; ++i)
+                (*rest_lengths)[static_cast<std::size_t>(i)] =
+                    (out.row(i + 1) - out.row(i)).norm();
+        } else {
+            for (int i = 0; i + 1 < n + added; ++i)
+                (*rest_lengths)[static_cast<std::size_t>(i)] =
+                    bandChordDisplacement(path, out.row(i).transpose(),
+                                          out.row(i + 1).transpose())
+                        .norm();
+        }
     }
     return out;
 }

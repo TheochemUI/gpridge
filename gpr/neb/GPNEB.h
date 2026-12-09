@@ -1817,7 +1817,10 @@ enum class OieRelaxationRestartSource {
 /// Perpendicular-force leak of a force parallel to the true path tangent when
 /// it is projected with the chord tangent at @p image_idx, expressed through
 /// its measured along-chord component: abs(F_along) tan(phi/2), with phi the
-/// turning angle between the two chords meeting there. Derived, not tuned
+/// turning angle between the two chords meeting there. A lattice other
+/// than the 25 A vacuum box makes these inter-image chords use the
+/// minimum image on the periodic axes. A zero cell keeps the Cartesian
+/// difference. Derived, not tuned
 /// (scripts/derive_chord_tangent_bound.py).
 [[nodiscard]] double chordTangentPerpendicularLeak(const NEBPath& path,
                                                    int image_idx,
@@ -1864,17 +1867,22 @@ struct BandDiscretizationCertificate {
 /// rest lengths are proportional to 1/M_i with the total path length kept,
 /// so every segment carries the same leak. A segment whose monitor is below
 /// 2 force_tol / L already satisfies the leak bound at the whole path length,
-/// so the monitor is floored there (derived, not tuned). Returns an empty
-/// vector when the band has no usable gradients.
+/// so the monitor is floored there (derived, not tuned). A lattice other
+/// than the 25 A vacuum box makes these segment lengths use the minimum
+/// image on the periodic axes. A zero cell keeps the Cartesian
+/// difference. Returns an empty vector when the band has no usable
+/// gradients.
 [[nodiscard]] std::vector<double> chordLeakSpringRestLengths(
     const NEBPath& path, double force_tol);
 
 /// Resample the band's polyline to @p n_images_total images (endpoints
 /// kept) so that each coarse segment receives new images in proportion to
 /// its rest length: the cumulative rest-length fraction is interpolated
-/// linearly in the image index. With empty @p rest_lengths the spacing is
-/// equal arc length. Used to warm-start a refined band from its converged
-/// coarse parent.
+/// linearly in the image index. A lattice other than the 25 A vacuum box
+/// makes this arc-length resampling use the minimum image on the periodic
+/// axes. A zero cell keeps the Cartesian difference. With empty
+/// @p rest_lengths the spacing is equal arc length. Used to warm-start a
+/// refined band from its converged coarse parent.
 [[nodiscard]] EigenMatrix resamplePathByRestLengths(
     const NEBPath& path, int n_images_total,
     const std::vector<double>& rest_lengths);
@@ -1883,9 +1891,11 @@ struct BandDiscretizationCertificate {
 /// adjacent to the highest-energy image (the images the certificate reads)
 /// and return the new positions, @p rest_lengths receiving the chord lengths
 /// of the new polyline so springs with those rest lengths hold the refined
-/// spacing. The leak at the climbing-image neighbours is O(h^2) next to the
-/// saddle, so one insertion quarters it. Returns an empty matrix when the
-/// band has no interior climbing image.
+/// spacing. A lattice other than the 25 A vacuum box makes these chords
+/// use the minimum image on the periodic axes. A zero cell keeps the
+/// Cartesian difference. The leak at the climbing-image neighbours is
+/// O(h^2) next to the saddle, so one insertion quarters it. Returns an
+/// empty matrix when the band has no interior climbing image.
 [[nodiscard]] EigenMatrix insertMidpointsAroundClimbingImage(
     const NEBPath& path, std::vector<double>* rest_lengths,
     int subdivisions = 1);
