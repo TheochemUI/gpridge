@@ -466,6 +466,17 @@ std::string kernelTextWithRecordedOutputMean(std::string text, double mean)
     return text;
 }
 
+// The file stores magn_sigma2 in training-target units. A non-unit output
+// scale converts that amplitude the same way the likelihood does:
+// physical = training * scale^2. A scale that cannot form a finite positive
+// square leaves the amplitude unchanged.
+double savedOutputScaleSquared(double output_scale) noexcept
+{
+    if (!std::isfinite(output_scale) || !(output_scale > 0.0)) return 1.0;
+    const double squared = output_scale * output_scale;
+    return std::isfinite(squared) && squared > 0.0 ? squared : 1.0;
+}
+
 }  // namespace
 
 void saveTrainedGpState(const std::string& path,
@@ -663,7 +674,12 @@ void noteLocalKernel(neb::ActiveLearningSession& session,
         }
     }
     if (count == 0) return;
-    session.noteLocalKernelSeed(state.magn_sigma2,
+    // The local Cartesian kernel multiplies physical energies. Its signal
+    // variance is the saved amplitude in those units. The length scale stays
+    // the geometric mean of the saved length scales.
+    const double physical =
+        state.magn_sigma2 * savedOutputScaleSquared(state.output_scale);
+    session.noteLocalKernelSeed(physical,
                                 std::exp(log_sum / static_cast<double>(count)));
 }
 

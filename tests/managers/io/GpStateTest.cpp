@@ -358,6 +358,48 @@ TEST(GpState, ReloadRestoresPhysicalLikelihoodNoise)
     EXPECT_EQ(restored.getSigma2(), physical);
 }
 
+TEST(GpState, LocalKernelSeedSignalIsPhysical)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression source;
+    initialize(source, atoms);
+    // The file stores the training amplitude. A local Cartesian kernel
+    // multiplies physical energies, so its signal variance is that
+    // amplitude times the squared output scale, the same conversion
+    // getSigma2 applies to the training likelihood.
+    ASSERT_EQ(source.getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
+    ASSERT_EQ(source.outputScale(), 1.5);
+
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gp-state-local-signal";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto path = directory / "gp-state.npz";
+    gpr::io::saveTrainedGpState(path.string(), source, twoRows(), atoms);
+    const auto loaded = gpr::io::loadTrainedGpState(path.string());
+    ASSERT_EQ(loaded.magn_sigma2, 2.0);
+    ASSERT_EQ(loaded.output_scale, 1.5);
+    ASSERT_EQ(loaded.length_scale(0, 0), 1.4);
+
+    gpr::neb::ActiveLearningSession session;
+    ASSERT_EQ(gpr::io::seedSession(session, loaded, false), 2);
+    ASSERT_TRUE(session.localKernelSeed().present);
+    EXPECT_DOUBLE_EQ(session.localKernelSeed().signal_variance, 4.5);
+    EXPECT_DOUBLE_EQ(session.localKernelSeed().length_scale, 1.4);
+
+    // Scale 1 leaves the saved amplitude unchanged, which is the
+    // identity the local-band seed test relies on.
+    gpr::io::TrainedGpState identity = loaded;
+    identity.output_scale = 1.0;
+    identity.magn_sigma2 = 16.0;
+    identity.length_scale(0, 0) = 0.2;
+    gpr::neb::ActiveLearningSession plain;
+    ASSERT_EQ(gpr::io::seedSession(plain, identity, false), 2);
+    ASSERT_TRUE(plain.localKernelSeed().present);
+    EXPECT_DOUBLE_EQ(plain.localKernelSeed().signal_variance, 16.0);
+    EXPECT_DOUBLE_EQ(plain.localKernelSeed().length_scale, 0.2);
+}
+
 TEST(GpState, RestartDirectoryResolvesTheSiblingFile)
 {
     const auto directory =

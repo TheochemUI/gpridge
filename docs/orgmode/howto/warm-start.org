@@ -60,9 +60,11 @@ observation table round-trips beside a fitted kernel.
 =search_local= and =search_periodic= report those rows as
 =prior_observations=. They are not part of =oracle_calls=. A local band
 (=GP_LOCAL=) installs the seed rows and, when the file has a positive
-signal variance and length scales, that signal variance and the geometric
-mean of the length scales. The kernel is not replaced by a spacing estimate
-unless the search was asked to refit.
+signal variance and length scales, the physical signal variance and the
+geometric mean of the length scales. The physical signal variance is the
+saved kernel amplitude times the squared output scale, in the local band's
+energy units. The kernel is not replaced by a spacing estimate unless the
+search was asked to refit.
 
 =run_dimer= and =gprd= keep an imported kernel through the next refit. A
 later observation does not reseed the signal variance back to 1. A minimizer

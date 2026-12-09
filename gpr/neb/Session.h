@@ -1352,9 +1352,11 @@ struct ActiveLearningSession {
         prior_observations_ = count;
     }
 
-    /// Isotropic stand-in for a saved kernel: signal variance and the
-    /// geometric mean of the positive length scales. The local band has
-    /// one length scale, so this is the kernel it can install.
+    /// Isotropic stand-in for a saved kernel. The signal variance is the
+    /// saved training amplitude times the squared output scale, in the
+    /// local band's physical energy units. The length scale is the
+    /// geometric mean of the positive saved length scales. The local band
+    /// has one length scale, so this is the kernel it can install.
     struct LocalKernelSeed {
         bool present = false;
         double signal_variance = 1.0;
