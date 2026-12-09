@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -1172,4 +1173,94 @@ TEST(EndpointConnectivity, SymmetricSaddlePerturbationKeepsForwardReverseLabels)
     EXPECT_LT(report_minus.forward_product, report_minus.forward_reactant);
     EXPECT_LT(report_plus.reverse_reactant, report_plus.reverse_product);
     EXPECT_LT(report_minus.reverse_reactant, report_minus.reverse_product);
+}
+
+// A 175-atom (525-DOF, m=519 vibrational complement) positive-definite minimum
+// matches the Pt(111) heptamer scale. Exhausting the vibrational complement
+// must stay O(m^3) rather than running O(m^4) dense projections, eigensolves,
+// and JacobiSVDs per Lanczos step.
+TEST(EndpointConnectivity, VibrationalMinimumLargeSystemStaysCubic)
+{
+    constexpr Eigen::Index kAtoms = 175;
+    constexpr Eigen::Index kDof = 3 * kAtoms;
+    Eigen::VectorXd positions(kDof);
+    for (Eigen::Index i = 0; i < kAtoms; ++i) {
+        positions(3 * i) = static_cast<double>(i % 7) * 2.75;
+        positions(3 * i + 1) = static_cast<double>((i / 7) % 5) * 2.75;
+        positions(3 * i + 2) = static_cast<double>(i / 35) * 2.30;
+    }
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(kAtoms);
+    Eigen::VectorXd diag(kDof);
+    for (Eigen::Index k = 0; k < kDof; ++k) {
+        diag(k) = 1.0 + 0.02 * static_cast<double>(k);
+    }
+    const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+        out = diag.cwiseProduct(x - positions);
+        return true;
+    };
+
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto vibrational = gpr::optim::probeVibrationalMinimum(
+        positions, masses, 0.01, gradient);
+    const double elapsed_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+
+    ASSERT_TRUE(vibrational.ok);
+    const Eigen::MatrixXd full_hessian = diag.asDiagonal();
+    const auto exact = gpr::optim::spectrumOfColumns(
+        full_hessian, 0.0, positions, masses,
+        std::numeric_limits<double>::infinity());
+    ASSERT_TRUE(exact.ok);
+    EXPECT_GT(vibrational.lowest, vibrational.resolution);
+    EXPECT_NEAR(vibrational.lowest, exact.lowest, 1e-6);
+    EXPECT_NEAR(vibrational.lambda_max, exact.lambda_max, 1e-5);
+    EXPECT_LT(elapsed_s, 10.0)
+        << "probeVibrationalMinimum on m=519 took " << elapsed_s << "s";
+}
+
+// On a 175-atom (m=519) saddle with one negative vibrational mode, the probe
+// must still certify the negative mode early without exhausting the complement.
+TEST(EndpointConnectivity, VibrationalProbeLargeSystemFindsNegativeModeEarly)
+{
+    constexpr Eigen::Index kAtoms = 175;
+    constexpr Eigen::Index kDof = 3 * kAtoms;
+    Eigen::VectorXd positions(kDof);
+    for (Eigen::Index i = 0; i < kAtoms; ++i) {
+        positions(3 * i) = static_cast<double>(i % 7) * 2.75;
+        positions(3 * i + 1) = static_cast<double>((i / 7) % 5) * 2.75;
+        positions(3 * i + 2) = static_cast<double>(i / 35) * 2.30;
+    }
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(kAtoms);
+    const Eigen::MatrixXd rigid = gpr::optim::cartesianRigidMotions(positions);
+    const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    const Eigen::MatrixXd basis = svd.matrixU().rightCols(kDof - svd.rank());
+    const Eigen::VectorXd neg_mode = basis.col(0);
+
+    int calls = 0;
+    const auto gradient = [&](const Eigen::VectorXd& x, Eigen::VectorXd& out) {
+        ++calls;
+        const Eigen::VectorXd dx = x - positions;
+        // Vibrational spectrum: -2.5 along neg_mode, positive 4.0 + slight
+        // dispersion along the orthogonal complement.
+        out = 4.0 * dx - 6.5 * neg_mode.dot(dx) * neg_mode;
+        for (Eigen::Index k = 0; k < kDof; ++k) {
+            out(k) += 0.05 * static_cast<double>(k % 11) * dx(k);
+        }
+        return true;
+    };
+
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto vibrational = gpr::optim::probeVibrationalMinimum(
+        positions, masses, 0.01, gradient);
+    const double elapsed_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+
+    ASSERT_TRUE(vibrational.ok);
+    EXPECT_LT(vibrational.lowest, -vibrational.resolution);
+    EXPECT_LT(vibrational.lowest, -2.0);
+    EXPECT_LT(calls, 200) << "expected early exit well below 2*519=1038 calls";
+    EXPECT_LT(elapsed_s, 5.0)
+        << "early negative-mode probe on m=519 took " << elapsed_s << "s";
 }

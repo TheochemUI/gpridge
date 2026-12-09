@@ -254,10 +254,7 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
         out.reason = "moving-block eigensolver failed";
         return out;
     }
-    const double antisymmetry =
-        antisym.size() == 0
-            ? 0.0
-            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
+    const double antisymmetry = gpr::optim::largestSingularValue(antisym);
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
     const double resolution =
         detail::stencilResolutionFloor(antisymmetry, scale, n);

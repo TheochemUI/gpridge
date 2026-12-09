@@ -15,6 +15,19 @@
 
 namespace gpr::optim {
 
+/// Largest singular value of `matrix`, using JacobiSVD for small matrices
+/// and BDCSVD for larger ones to avoid O(n^3) Jacobi sweep overhead at
+/// hundreds of degrees of freedom while preserving full-precision bounds.
+inline double largestSingularValue(const Eigen::MatrixXd& matrix)
+{
+    if (matrix.size() == 0) return 0.0;
+    const Eigen::Index dim = std::min(matrix.rows(), matrix.cols());
+    if (dim < 32) {
+        return Eigen::JacobiSVD<Eigen::MatrixXd>(matrix).singularValues()(0);
+    }
+    return Eigen::BDCSVD<Eigen::MatrixXd>(matrix).singularValues()(0);
+}
+
 /// Saddle index of a complete Cartesian central-difference stencil, decided
 /// as the independent validation decides it: the mass-weighted Hessian on
 /// the vibrational complement of rigid motion, signed against the spectral
@@ -93,10 +106,6 @@ inline StencilIndex analyzeStencilIndex(
     const Eigen::MatrixXd antisymmetric =
         (0.5 * (columns - columns.transpose())).cwiseProduct(weight);
     out.hessian = (0.5 * (columns + columns.transpose())).cwiseProduct(weight);
-    out.resolution = antisymmetric.size() > 0
-                         ? Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
-                               .singularValues()(0)
-                         : 0.0;
     const bool reduced = measured != nullptr && measured->rows() == dof &&
                          measured->cols() > 0 && measured->cols() < dof &&
                          measured->allFinite();
@@ -111,8 +120,7 @@ inline StencilIndex analyzeStencilIndex(
             qr.householderQ() *
             Eigen::MatrixXd::Identity(dof, measured->cols());
         const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
-        out.resolution =
-            Eigen::JacobiSVD<Eigen::MatrixXd>(block).singularValues()(0);
+        out.resolution = largestSingularValue(block);
         // A periodic stencil also measures the rotations, which are not
         // symmetries there; the spectrum still leaves them out, as it does
         // for a complete stencil. Directions that do not span the
@@ -122,6 +130,7 @@ inline StencilIndex analyzeStencilIndex(
             (vibrational - image * (image.transpose() * vibrational)).norm();
         if (vibrational.cols() == 0 || !(outside <= 1e-8)) vibrational = image;
     } else {
+        out.resolution = largestSingularValue(antisymmetric);
         vibrational = vibrationalComplement(positions, masses);
     }
     const Eigen::MatrixXd projected =
@@ -257,7 +266,7 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     if (spectrum.info() != Eigen::Success) return out;
     out.curvatures = spectrum.eigenvalues();
     out.modes = weak * spectrum.eigenvectors();
-    out.error = Eigen::JacobiSVD<Eigen::MatrixXd>(envelope).singularValues()(0);
+    out.error = largestSingularValue(envelope);
     out.action = action;
     out.truncation = truncation;
     out.directions = directions;

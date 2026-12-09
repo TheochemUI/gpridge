@@ -585,10 +585,7 @@ inline bool cartesianHessianColumns(
         directions.cols() < dof
             ? Eigen::MatrixXd(directions.transpose() * full * directions)
             : full;
-    resolution =
-        antisym.size() == 0
-            ? 0.0
-            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
+    resolution = largestSingularValue(antisym);
     if (raw_columns != nullptr) *raw_columns = raw;
     columns = 0.5 * (raw + raw.transpose());
     return columns.allFinite() && std::isfinite(resolution);
@@ -858,88 +855,108 @@ EndpointSpectrum probeVibrationalMinimum(
 
     Eigen::MatrixXd directions(m, m);
     Eigen::MatrixXd actions(m, m);
+    Eigen::MatrixXd projected(m, m);
+    Eigen::MatrixXd symmetric(m, m);
+    Eigen::VectorXd row_sq_norms = Eigen::VectorXd::Zero(m);
+    double actions_sq_norm = 0.0;
     Eigen::Index columns = 0;
     while (columns < m) {
         Eigen::VectorXd direction(m);
         if (columns == 0) {
             direction.setOnes();
         } else {
-            const Eigen::MatrixXd projected =
-                directions.leftCols(columns).transpose() *
-                actions.leftCols(columns);
-            const Eigen::MatrixXd symmetric =
-                0.5 * (projected + projected.transpose());
-            const Eigen::MatrixXd antisymmetric =
-                0.5 * (projected - projected.transpose());
-            const double resolution =
-                antisymmetric.size() == 0
-                    ? 0.0
-                    : Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
-                          .singularValues()(0);
-            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-                symmetric);
-            if (spectrum.info() != Eigen::Success ||
-                !spectrum.eigenvalues().allFinite())
-                return {};
-            const Eigen::VectorXd coordinate = spectrum.eigenvectors().col(0);
-            const double theta = spectrum.eigenvalues()(0);
-            Eigen::VectorXd residual =
-                actions.leftCols(columns) * coordinate -
-                theta * (directions.leftCols(columns) * coordinate);
-            // Full residual, before the part inside the Krylov subspace is
-            // removed. That norm bounds the distance from theta to the
-            // spectrum.
-            const double residual_norm = residual.norm();
-            if (columns >= 2 && std::isfinite(theta) &&
-                std::isfinite(residual_norm) && std::isfinite(resolution)) {
-                const double next = spectrum.eigenvalues()(1);
-                const double gap = next - theta;
-                const double noise = std::max(resolution, roundoff);
-                // The interval (theta ± residual) contains an eigenvalue of
-                // the vibrational operator. Inside the gap, and inside the
-                // stencil's own asymmetry, the Ritz vector is that mode.
-                if (theta + residual_norm < -resolution &&
-                    gap > residual_norm && residual_norm <= noise) {
-                    out.resolution = resolution;
-                    out.lowest = theta;
-                    out.lambda_max = spectrum.eigenvalues()(columns - 1);
-                    const double floor = std::max(resolution, 0.0);
-                    for (Eigen::Index i = 0; i < columns; ++i) {
-                        const double value = spectrum.eigenvalues()(i);
-                        if (value > floor && !std::isfinite(out.lambda_min))
-                            out.lambda_min = value;
+            // Check Rayleigh--Ritz every step for small systems and early
+            // Krylov dimensions (bit-for-bit identical on molecules m <= 48),
+            // and stride checks for large systems (m > 48) while advancing
+            // the Krylov basis with Lanczos H*v_{k-1} in between. This avoids
+            // O(m^4) dense eigensolves and JacobiSVDs on hundreds of DOFs.
+            const bool check_ritz =
+                (m <= 48) || (columns <= 32) ||
+                (columns <= 64 && (columns % 4 == 0)) || (columns % 16 == 0);
+            Eigen::VectorXd residual;
+            if (check_ritz) {
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+                    symmetric.topLeftCorner(columns, columns));
+                if (spectrum.info() != Eigen::Success ||
+                    !spectrum.eigenvalues().allFinite())
+                    return {};
+                const Eigen::VectorXd coordinate =
+                    spectrum.eigenvectors().col(0);
+                const double theta = spectrum.eigenvalues()(0);
+                residual =
+                    actions.leftCols(columns) * coordinate -
+                    theta * (directions.leftCols(columns) * coordinate);
+                // Full residual, before the part inside the Krylov subspace is
+                // removed. That norm bounds the distance from theta to the
+                // spectrum.
+                const double residual_norm = residual.norm();
+                if (columns >= 2 && std::isfinite(theta) &&
+                    std::isfinite(residual_norm)) {
+                    const double next = spectrum.eigenvalues()(1);
+                    const double gap = next - theta;
+                    // resolution = sigma_max(antisymmetric) >= 0, so
+                    // theta + residual_norm < -resolution cannot hold when
+                    // theta + residual_norm >= 0. Only compute the SVD when a
+                    // negative mode could actually certify.
+                    if (theta + residual_norm < 0.0 && gap > residual_norm) {
+                        const Eigen::MatrixXd antisymmetric =
+                            0.5 * (projected.topLeftCorner(columns, columns) -
+                                   projected.topLeftCorner(columns, columns)
+                                       .transpose());
+                        const double resolution =
+                            largestSingularValue(antisymmetric);
+                        if (std::isfinite(resolution)) {
+                            const double noise = std::max(resolution, roundoff);
+                            // The interval (theta ± residual) contains an
+                            // eigenvalue of the vibrational operator. Inside
+                            // the gap, and inside the stencil's own asymmetry,
+                            // the Ritz vector is that mode.
+                            if (theta + residual_norm < -resolution &&
+                                residual_norm <= noise) {
+                                out.resolution = resolution;
+                                out.lowest = theta;
+                                out.lambda_max =
+                                    spectrum.eigenvalues()(columns - 1);
+                                const double floor = std::max(resolution, 0.0);
+                                for (Eigen::Index i = 0; i < columns; ++i) {
+                                    const double value =
+                                        spectrum.eigenvalues()(i);
+                                    if (value > floor &&
+                                        !std::isfinite(out.lambda_min))
+                                        out.lambda_min = value;
+                                }
+                                Eigen::VectorXd cartesian =
+                                    basis *
+                                    (directions.leftCols(columns) * coordinate);
+                                const double norm = cartesian.norm();
+                                if (!(norm > 0.0) || !cartesian.allFinite())
+                                    return {};
+                                cartesian /= norm;
+                                out.cartesian_lowest = cartesian;
+                                out.cartesian = cartesian;
+                                double mass_norm = 0.0;
+                                for (Eigen::Index atom = 0;
+                                     atom < masses.size(); ++atom)
+                                    mass_norm +=
+                                        masses(atom) *
+                                        cartesian.segment<3>(3 * atom)
+                                            .squaredNorm();
+                                out.curvature =
+                                    mass_norm > 0.0 ? theta / mass_norm : theta;
+                                out.ok = std::isfinite(out.curvature);
+                                return out;
+                            }
+                        }
                     }
-                    Eigen::VectorXd cartesian =
-                        basis * (directions.leftCols(columns) * coordinate);
-                    const double norm = cartesian.norm();
-                    if (!(norm > 0.0) || !cartesian.allFinite()) return {};
-                    cartesian /= norm;
-                    out.cartesian_lowest = cartesian;
-                    out.cartesian = cartesian;
-                    double mass_norm = 0.0;
-                    for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
-                        mass_norm +=
-                            masses(atom) *
-                            cartesian.segment<3>(3 * atom).squaredNorm();
-                    out.curvature = mass_norm > 0.0 ? theta / mass_norm : theta;
-                    out.ok = std::isfinite(out.curvature);
-                    return out;
                 }
+            } else {
+                residual = actions.col(columns - 1);
             }
             orthogonalize(residual, directions, columns);
-            const double outside =
-                roundoff * (1.0 + actions.leftCols(columns).norm());
+            const double outside = roundoff * (1.0 + std::sqrt(actions_sq_norm));
             if (!(residual.norm() > outside)) {
                 Eigen::Index least = 0;
-                double smallest = std::numeric_limits<double>::infinity();
-                const Eigen::MatrixXd span = directions.leftCols(columns);
-                for (Eigen::Index i = 0; i < m; ++i) {
-                    const double represented = span.row(i).norm();
-                    if (represented < smallest) {
-                        smallest = represented;
-                        least = i;
-                    }
-                }
+                row_sq_norms.minCoeff(&least);
                 residual = Eigen::VectorXd::Unit(m, least);
                 orthogonalize(residual, directions, columns);
             }
@@ -952,22 +969,31 @@ EndpointSpectrum probeVibrationalMinimum(
         if (!product(direction, action)) return {};
         directions.col(columns) = direction;
         actions.col(columns) = action;
+        projected.col(columns).head(columns + 1) =
+            directions.leftCols(columns + 1).transpose() * action;
+        if (columns > 0) {
+            projected.row(columns).head(columns) =
+                direction.transpose() * actions.leftCols(columns);
+        }
+        symmetric(columns, columns) = projected(columns, columns);
+        for (Eigen::Index r = 0; r < columns; ++r) {
+            const double s =
+                0.5 * (projected(r, columns) + projected(columns, r));
+            symmetric(r, columns) = s;
+            symmetric(columns, r) = s;
+        }
+        row_sq_norms += direction.cwiseAbs2();
+        actions_sq_norm += action.squaredNorm();
         ++columns;
     }
 
-    const Eigen::MatrixXd projected = directions.transpose() * actions;
-    const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
     const Eigen::MatrixXd antisymmetric =
         0.5 * (projected - projected.transpose());
-    const double resolution =
-        antisymmetric.size() == 0
-            ? 0.0
-            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisymmetric)
-                  .singularValues()(0);
+    const double resolution = largestSingularValue(antisymmetric);
     if (!symmetric.allFinite() || !std::isfinite(resolution)) return {};
+    const Eigen::MatrixXd full_directions = basis * directions;
     const Eigen::MatrixXd hessian =
-        basis * (directions * symmetric * directions.transpose()) *
-        basis.transpose();
+        full_directions * symmetric * full_directions.transpose();
     return spectrumOfColumns(hessian, resolution, positions, masses,
                              stiff_floor);
 }
@@ -1010,10 +1036,7 @@ inline EndpointSpectrum spectrumOfModelHessian(const Eigen::MatrixXd& raw,
         !raw.allFinite())
         return {};
     const Eigen::MatrixXd antisym = 0.5 * (raw - raw.transpose());
-    const double resolution =
-        antisym.size() == 0
-            ? 0.0
-            : Eigen::JacobiSVD<Eigen::MatrixXd>(antisym).singularValues()(0);
+    const double resolution = largestSingularValue(antisym);
     return spectrumOfColumns(0.5 * (raw + raw.transpose()), resolution,
                              positions, masses, stiff_floor);
 }
