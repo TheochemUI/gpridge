@@ -2129,11 +2129,13 @@ static SEXP gpridge_model_lengthscales(SEXP model)
     SEXP out;
     if (n < 0) gpr_r_error(gpr_last_status());
     PROTECT(out = Rf_allocVector(REALSXP, n));
-    if (n == 0) {
-        UNPROTECT(1);
-        return out;
+    /* A zero-length REALSXP can have a null data pointer. Pass a dummy so
+     * gpr_model_get_lengthscales can return GPR_ERR_INVALID_ARG for an
+     * uninitialised model. */
+    {
+        double unused = 0.0;
+        status = gpr_model_get_lengthscales(m, n == 0 ? &unused : REAL(out));
     }
-    status = gpr_model_get_lengthscales(m, REAL(out));
     if (status != GPR_SUCCESS) {
         UNPROTECT(1);
         gpr_r_error(status);

@@ -322,6 +322,22 @@ end
     @test isempty(unprotected)
 end
 
+@testset "uninitialised model length scales" begin
+    # gpr_model_n_lengthscales is 0 before model_init, and
+    # gpr_model_get_lengthscales returns GPR_ERR_INVALID_ARG for that model.
+    model = model_create(GPR_MODEL_GP)
+    err = try
+        model_lengthscales(model)
+        nothing
+    catch caught
+        caught
+    end
+    @test err isa GPRidgeError
+    @test err.status_name == "GPR_ERR_INVALID_ARG"
+    @test err.message == last_error_message()
+    @test err.status_name == status_name(err.status)
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6

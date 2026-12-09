@@ -24,6 +24,20 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
+test_that("length scales of an uninitialised model are an invalid argument", {
+  # gpr_model_n_lengthscales is 0 before model_init, and
+  # gpr_model_get_lengthscales returns GPR_ERR_INVALID_ARG for that model.
+  model <- model_create("gp")
+  err <- tryCatch(
+    model_lengthscales(model),
+    gpridge_error = function(e) e
+  )
+  expect_s3_class(err, "gpridge_error")
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+  expect_identical(conditionMessage(err), last_error_message())
+  expect_identical(err$status_name, status_name(err$status))
+})
+
 test_that("use_hssvd_backend reaches the C API as a gpr_hssvd_backend_t", {
   k <- gpr_constants()
   n_obs <- 5L
