@@ -455,6 +455,7 @@ class ExposedStudentT final : public StudentTProcessRegression {
 public:
     using GaussianProcessRegression::energy_and_gradient;
     using StudentTProcessRegression::evaluateEnergy;
+    using StudentTProcessRegression::hyperparameterDataTermScale;
 };
 
 struct DocumentedMoments {
@@ -496,6 +497,56 @@ DocumentedMoments documentedMoments(ExposedStudentT& model, double shape,
     moments.factored =
         std::isfinite(moments.prefactor) && std::isfinite(moments.half_logdet);
     return moments;
+}
+
+// per_row_noise is the likelihood diagonal the Cholesky factor inverts
+// (uniform sigma2 plus any heteroscedastic geometry tag) followed by the
+// configured jitter. The other arm adds the uniform nugget in one step.
+DocumentedMoments factorTrainingQuadratic(ExposedStudentT& model, double shape,
+                                          double scale, bool per_row_noise)
+{
+    DocumentedMoments moments;
+    const Eigen::VectorXd& targets = model.energy_and_gradient;
+    EigenMatrix cov;
+    model.evaluateTrainingCovarianceMatrix(
+        model.getRMatrix(), model.getRIndices(), cov,
+        /*serial_per_rank=*/true, /*include_constant=*/true,
+        /*include_noise=*/per_row_noise);
+    if (cov.rows() != targets.size() || cov.cols() != targets.size() ||
+        !cov.allFinite() || !targets.allFinite())
+        return moments;
+    if (per_row_noise) {
+        const double jitter = model.getJitterSigma2();
+        if (jitter != 0.0) cov.diagonal().array() += jitter;
+    } else {
+        cov.diagonal().array() += model.totalPosteriorNoiseVarianceForTesting();
+    }
+    const Eigen::MatrixXd kernel = cov;
+    const Eigen::LLT<Eigen::MatrixXd> factor(kernel);
+    if (factor.info() != Eigen::Success) return moments;
+    const Eigen::VectorXd solved = factor.solve(targets);
+    if (!solved.allFinite()) return moments;
+    moments.rows = static_cast<double>(targets.size());
+    moments.quadratic = targets.dot(solved);
+    const double adjusted = moments.rows > 2.0 ? moments.rows - 2.0 : 0.0;
+    moments.prefactor =
+        (2.0 * scale + moments.quadratic) / (2.0 * shape + adjusted);
+    moments.factored = std::isfinite(moments.prefactor);
+    return moments;
+}
+
+void conditionWithGeometryNoise(GaussianProcessRegression& model,
+                                const Observation& obs,
+                                const AtomsConfiguration& cfg,
+                                const InputParameters& params, bool hssvd,
+                                const Eigen::VectorXd& extra)
+{
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(hssvd);
+    model.setHyperparameters(obs, cfg);
+    model.getLikGaussian().setGeometryExtraNoise(obs.R, extra);
+    model.updateModelWithFullData(obs);
 }
 
 void conditionFixed(GaussianProcessRegression& model, const Observation& obs,
@@ -1225,6 +1276,79 @@ TEST_F(StudentTProcessRegressionTest, NegativePrefactorIntervalReturnsCholesky)
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
+}
+
+// The recorded Student-t quadratic is y^T C^{-1} y of the covariance the
+// posterior inverts. C's diagonal is the per-row likelihood variance,
+// including a heteroscedastic geometry tag, plus jitter. A uniform nugget
+// is a different posterior, so the prefactor, the data-term scale and the
+// predictive variance would not match the fitted model.
+TEST_F(StudentTProcessRegressionTest,
+       HeteroscedasticNoiseEntersRecordedPosteriorQuadratic)
+{
+    constexpr double shape = 2.0;
+    constexpr double scale = 0.5;
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    const InputParameters params = makeDefaultTpParams();
+    Eigen::VectorXd extra(obs.R.rows());
+    extra << 0.0, 0.4, 0.0, 0.05, 0.8;
+
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd ? "hssvd" : "cholesky");
+        ExposedStudentT tp;
+        ExposedGaussianProcess gp;
+        tp.setHyperpriorParameters(shape, scale);
+        conditionWithGeometryNoise(tp, obs, cfg, params, hssvd, extra);
+        conditionWithGeometryNoise(gp, obs, cfg, params, hssvd, extra);
+        ASSERT_TRUE(tp.isDecomposedSuccessfully());
+        ASSERT_TRUE(gp.isDecomposedSuccessfully());
+
+        const Eigen::VectorXd row_noise =
+            tp.getLikGaussian().evaluateTrainingVariance(tp.getRMatrix());
+        ASSERT_EQ(row_noise.size(), tp.energy_and_gradient.size());
+        ASSERT_GT(row_noise.maxCoeff() - row_noise.minCoeff(), 0.1);
+
+        const DocumentedMoments hetero =
+            factorTrainingQuadratic(tp, shape, scale, true);
+        const DocumentedMoments uniform =
+            factorTrainingQuadratic(tp, shape, scale, false);
+        ASSERT_TRUE(hetero.factored);
+        ASSERT_TRUE(uniform.factored);
+        ASSERT_GT(std::abs(hetero.quadratic - uniform.quadratic), 1e-3)
+            << "hetero " << hetero.quadratic << " uniform "
+            << uniform.quadratic;
+
+        const double prefactor_tol =
+            1e-8 * std::max(1.0, std::abs(hetero.prefactor));
+        EXPECT_NEAR(tp.getTPPrefactor(), hetero.prefactor, prefactor_tol)
+            << "stored " << std::setprecision(17) << tp.getTPPrefactor()
+            << " documented " << hetero.prefactor << " uniform "
+            << uniform.prefactor;
+
+        const double expected_scale =
+            (shape + 0.5 * hetero.rows) / (scale + 0.5 * hetero.quadratic);
+        const double scale_tol = 1e-8 * std::max(1.0, std::abs(expected_scale));
+        EXPECT_NEAR(tp.hyperparameterDataTermScale(), expected_scale, scale_tol)
+            << "stored scale " << std::setprecision(17)
+            << tp.hyperparameterDataTermScale();
+
+        Observation tp_mean = makeLjQueryObservation();
+        Observation gp_mean = makeLjQueryObservation();
+        tp.calculatePotentialDispatched(tp_mean);
+        gp.calculatePotentialDispatched(gp_mean);
+        EXPECT_LT(maxRelativeDelta(tp_mean.E, gp_mean.E), 1e-8);
+        EXPECT_LT(maxRelativeDelta(tp_mean.G, gp_mean.G), 1e-8);
+
+        Observation tp_var = makeLjQueryObservation();
+        Observation gp_var = makeLjQueryObservation();
+        tp.calculateVarianceDispatched(tp_var);
+        gp.calculateVarianceDispatched(gp_var);
+        const FieldMatrixd expected_E = hetero.prefactor * gp_var.E;
+        const FieldMatrixd expected_G = hetero.prefactor * gp_var.G;
+        EXPECT_LT(maxRelativeDelta(tp_var.E, expected_E), 1e-8);
+        EXPECT_LT(maxRelativeDelta(tp_var.G, expected_G), 1e-8);
+    }
 }
 
 }  // namespace tests

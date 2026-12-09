@@ -1,0 +1,1 @@
+Student-t models record the posterior quadratic with the per-row likelihood variance, including heteroscedastic geometry noise, so the HS-SVD variance prefactor and hyperparameter data-term scale match the covariance the posterior inverts.

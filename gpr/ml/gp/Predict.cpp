@@ -297,7 +297,28 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
             is_training_cov_matrix_evaluated = training_cov_was_evaluated;
             if (cov.rows() == y.size() && cov.cols() == y.size() &&
                 cov.allFinite()) {
-                cov.diagonal().array() += totalPosteriorNoiseVariance();
+                // The stable basis keeps per-row likelihood variance
+                // (virtual pins and robust-geometry extras) and the weights
+                // add only the uniform sigma2 + jitter nugget. Rebuilding
+                // the signal kernel and adding that nugget drops the extras,
+                // so y^T C^{-1} y is not the posterior the weights invert.
+                // A uniform diagonal is the same addition as before.
+                const Eigen::VectorXd row_noise =
+                    lik_gaussian
+                        ? lik_gaussian->evaluateTrainingVariance(R_matrix)
+                        : Eigen::VectorXd();
+                const double base_sigma2 =
+                    lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+                const bool heteroscedastic =
+                    cov.rows() > 0 && row_noise.size() == cov.rows() &&
+                    (row_noise.array() - base_sigma2).abs().maxCoeff() > 0.0;
+                if (heteroscedastic) {
+                    cov.diagonal() += row_noise;
+                    if (jitter_sigma2 != 0.0)
+                        cov.diagonal().array() += jitter_sigma2;
+                } else {
+                    cov.diagonal().array() += totalPosteriorNoiseVariance();
+                }
                 const Eigen::MatrixXd kernel = cov;
                 const Eigen::LLT<Eigen::MatrixXd> factor(kernel);
                 if (factor.info() == Eigen::Success) {
