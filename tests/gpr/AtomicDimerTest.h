@@ -230,6 +230,7 @@ public:
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFootprintRefitKeepsTheMeasuredCurvature();
     void verifyPositiveDispMaxCapsFixedTrustThreshold();
+    void verifyMax1dLogRatioLimitStopsWhenReached();
     void verifySurrogateForceStopIgnoresUnreadMember();
     void verifyPositiveLargeIterationCountAssumesManyIterations();
     void verifyRotationToleranceOutsideOpenPiIntervalIsRejected();

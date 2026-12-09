@@ -1939,6 +1939,72 @@ void AtomicDimerTest::verifyPositiveDispMaxCapsFixedTrustThreshold()
         isInterAtomicDistanceTooBig(shifted, fixture.config.positions, stops));
 }
 
+void AtomicDimerTest::verifyMax1dLogRatioLimitStopsWhenReached()
+{
+    // Both bonds are powers of two, so each Euclidean length equals its
+    // coordinate and |log(r/r_obs)| equals |log(ratio_at_limit)|.
+    auto fixture = makeDimerInitFixture();
+    fixture.params.es_dist_metric.value = DistanceMetricType::MAX_1D_LOG;
+    fixture.params.ratio_at_limit.value = 0.5;
+    fixture.params.disp_max.value = 0.0;
+    fixture.params.es_use_adaptive_threshold.value = false;
+    initializeFixture(dimer, fixture);
+
+    const gpr::Coord& observed = fixture.config.positions;
+    const double ratio = fixture.params.ratio_at_limit.value;
+    gpr::Coord at_limit = observed;
+    at_limit(0, 3) = ratio;
+    const auto reached =
+        dimer.evaluateInterAtomicTrustDistance(at_limit, observed);
+    ASSERT_TRUE(std::isfinite(reached.distance));
+    ASSERT_TRUE(std::isfinite(reached.threshold));
+    EXPECT_EQ(reached.distance, reached.threshold);
+    EXPECT_EQ(reached.threshold, std::fabs(std::log(ratio)));
+    gpr::Index_t stops = 0;
+    EXPECT_TRUE(isInterAtomicDistanceTooBig(at_limit, observed, stops));
+    EXPECT_EQ(stops, static_cast<gpr::Index_t>(1));
+
+    gpr::Coord inside = observed;
+    inside(0, 3) = 0.75;
+    const auto interior =
+        dimer.evaluateInterAtomicTrustDistance(inside, observed);
+    EXPECT_LT(interior.distance, interior.threshold);
+    stops = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(inside, observed, stops));
+    EXPECT_EQ(stops, static_cast<gpr::Index_t>(0));
+
+    gpr::Coord outside = observed;
+    outside(0, 3) = 0.25;
+    const auto exterior =
+        dimer.evaluateInterAtomicTrustDistance(outside, observed);
+    EXPECT_GT(exterior.distance, exterior.threshold);
+    stops = 0;
+    EXPECT_TRUE(isInterAtomicDistanceTooBig(outside, observed, stops));
+    EXPECT_EQ(stops, static_cast<gpr::Index_t>(1));
+
+    // EMD still stops only when the midpoint is more than the cap.
+    auto emd = makeDimerInitFixture();
+    emd.params.disp_max.value = 0.0;
+    emd.params.es_use_adaptive_threshold.value = false;
+    emd.params.es_threshold.value = 4.0;
+    initializeFixture(dimer, emd);
+    gpr::Coord shifted(1, 6);
+    shifted << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+    const auto open =
+        dimer.evaluateInterAtomicTrustDistance(shifted, emd.config.positions);
+    ASSERT_TRUE(std::isfinite(open.distance));
+    ASSERT_GT(open.distance, 0.0);
+    emd.params.es_threshold.value = open.distance;
+    initializeFixture(dimer, emd);
+    const auto equal_emd =
+        dimer.evaluateInterAtomicTrustDistance(shifted, emd.config.positions);
+    EXPECT_DOUBLE_EQ(equal_emd.distance, equal_emd.threshold);
+    stops = 0;
+    EXPECT_FALSE(
+        isInterAtomicDistanceTooBig(shifted, emd.config.positions, stops));
+    EXPECT_EQ(stops, static_cast<gpr::Index_t>(0));
+}
+
 void AtomicDimerTest::verifySurrogateForceStopIgnoresUnreadMember()
 {
     auto fixture = makeDimerInitFixture();
@@ -2092,6 +2158,11 @@ void AtomicDimerTest::verifyVacuumOracleCellLogsSplitWithoutRetargetingOracle()
 TEST_F(AtomicDimerTest, PositiveDispMaxCapsFixedTrustThreshold)
 {
     verifyPositiveDispMaxCapsFixedTrustThreshold();
+}
+
+TEST_F(AtomicDimerTest, Max1dLogRatioLimitStopsWhenReached)
+{
+    verifyMax1dLogRatioLimitStopsWhenReached();
 }
 
 TEST_F(AtomicDimerTest, SurrogateForceStopIgnoresUnreadMember)

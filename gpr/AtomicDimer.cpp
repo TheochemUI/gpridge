@@ -4923,7 +4923,16 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
 {
     const InterAtomicTrustDistance trust =
         evaluateInterAtomicTrustDistance(R_new, R_all);
-    const bool res = trust.distance > trust.threshold;
+    // The max-1D-log phase stops when the interatomic ratio reaches
+    // ratio_at_limit. The trusted set is the open interval
+    // |log(r_im/r_nearobs)| < |log(ratio_at_limit)|, so equality is already
+    // outside it. EMD and RMSD stop only when the midpoint is more than
+    // the displacement cap, and a non-finite distance keeps that strict
+    // comparison (+inf is not greater than +inf).
+    const bool ratio_limit_reached =
+        early_params._dist_metric == DistanceMetricType::MAX_1D_LOG &&
+        trust.distance == trust.threshold && std::isfinite(trust.threshold);
+    const bool res = trust.distance > trust.threshold || ratio_limit_reached;
 
     if (res) {
         ++num_es1;
