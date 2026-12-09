@@ -229,6 +229,56 @@ def test_fully_periodic_and_open_bands_keep_their_cell():
     assert list(held.config(0.05, 1, None).cell) == [0.0] * 9
 
 
+def test_mismatched_endpoint_pbc_raises_when_periodic_is_none():
+    cell = np.diag([10.0, 12.0, 5.0])
+    reactant, product = _pair(cell, [True, True, False], [0.0, 0.0, 1.0])
+    product.pbc = [True, True, True]
+
+    for left, right in ((reactant, product), (product, reactant)):
+        with pytest.raises(ValueError, match="different periodicities"):
+            GPLocalBand(left, right, object(), n_images=1)
+
+    forced = GPLocalBand(reactant, product, object(), n_images=1, periodic=True)
+    assert forced.periodic
+    assert np.asarray(forced._template.pbc, dtype=bool).tolist() == [True, True, True]
+    held = GPLocalBand(reactant, product, object(), n_images=1, periodic=False)
+    assert not held.periodic
+    assert np.asarray(held._template.pbc, dtype=bool).tolist() == [False, False, False]
+
+
+def test_periodic_axis_zero_row_rejected_and_forced_periodic_tracks_nonzero_rows():
+    # A periodic axis with a zero cell row cannot be imaged by PairBox and
+    # must not pass through as an all-zero cell or a zero-vector ASE pbc.
+    for cell, pbc in (
+        (np.diag([10.0, 12.0, 0.0]), [False, False, True]),
+        (np.diag([10.0, 0.0, 5.0]), [True, True, False]),
+    ):
+        reactant, product = _pair(cell, pbc, [0.0, 0.0, 0.5])
+        with pytest.raises(ValueError, match="nonzero cell"):
+            GPLocalBand(reactant, product, object(), n_images=1)
+
+    zero_reactant, zero_product = _pair(np.zeros((3, 3)), False, [0.0, 0.0, 0.5])
+    with pytest.raises(ValueError, match="nonzero cell"):
+        GPLocalBand(zero_reactant, zero_product, object(), n_images=1, periodic=True)
+
+    # periodic=True images every nonzero row and leaves a zero row open for
+    # both the band cell and the calculator.
+    slab_zero_z = np.diag([10.0, 12.0, 0.0])
+    reactant, product = _pair(slab_zero_z, False, [0.5, 0.0, 0.0])
+    forced = GPLocalBand(reactant, product, MorsePotential(), n_images=1, periodic=True)
+    assert forced.periodic
+    assert np.asarray(forced._template.pbc, dtype=bool).tolist() == [True, True, False]
+    assert np.asarray(forced._product.pbc, dtype=bool).tolist() == [True, True, False]
+    assert list(forced.config(0.05, 1, None).cell) == [
+        float(x) for x in slab_zero_z.reshape(-1)
+    ]
+    oracle_energy, _ = forced._oracle(forced._band_coordinates(reactant))
+    reference = reactant.copy()
+    reference.pbc = [True, True, False]
+    reference.calc = MorsePotential()
+    assert oracle_energy == pytest.approx(reference.get_potential_energy())
+
+
 def test_from_con_builds_a_non_periodic_band_from_a_zero_box(tmp_path):
     # A gas-phase .con stores a zero box; readcon reports it periodic, which
     # made from_con refuse it as a periodic band without a cell.

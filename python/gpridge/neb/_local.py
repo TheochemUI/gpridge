@@ -138,27 +138,38 @@ class GPLocalBand:
         self.climb = bool(climb)
         self.max_move = float(max_move)
         self.initial = initial
-        endpoint_pbc = np.asarray(reactant.pbc, dtype=bool).reshape(-1)
-        if endpoint_pbc.shape != (3,):
-            raise ValueError("pbc has three flags")
+        cell_array = np.asarray(reactant.cell.array, dtype=np.float64)
+        nonzero_rows = np.any(cell_array != 0.0, axis=1)
         if periodic is None:
-            axes = endpoint_pbc.copy()
+            reactant_pbc = np.asarray(reactant.pbc, dtype=bool).reshape(-1)
+            product_pbc = np.asarray(product.pbc, dtype=bool).reshape(-1)
+            if reactant_pbc.shape != (3,) or product_pbc.shape != (3,):
+                raise ValueError("pbc has three flags")
+            if not np.array_equal(reactant_pbc, product_pbc):
+                raise ValueError("reactant and product have different periodicities")
+            axes = reactant_pbc.copy()
+            if bool(axes.any()) and not bool(np.all(nonzero_rows[axes])):
+                raise ValueError(
+                    "a periodic band needs a nonzero cell row on every periodic axis"
+                )
+        elif bool(periodic):
+            if not bool(nonzero_rows.any()):
+                raise ValueError("a periodic band needs a nonzero cell")
+            axes = nonzero_rows.copy()
         else:
-            axes = np.full(3, bool(periodic), dtype=bool)
+            axes = np.zeros(3, dtype=bool)
         # A nonzero row is periodic and a zero row is open. The flag is
         # kept per axis; collapsing it would image an open row.
         self._periodic_axes = np.array(axes, dtype=bool, copy=True)
         self.periodic = bool(axes.any())
-        if self.periodic and not np.any(reactant.cell.array):
-            raise ValueError("a periodic band needs a nonzero cell")
         # The calculator sees the same boundary conditions as the band.
         # All-periodic and all-open keep the single flag they had.
         if bool(axes.all()) or not self.periodic:
             self._template.pbc = self.periodic
             self._product.pbc = self.periodic
         else:
-            self._template.pbc = axes
-            self._product.pbc = axes
+            self._template.pbc = axes.copy()
+            self._product.pbc = axes.copy()
         self.seed = int(seed)
         self.verbose = bool(verbose)
         self.options = dict(options)
