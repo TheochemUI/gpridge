@@ -154,6 +154,10 @@ double TrustRadius::emdLipschitzRate(const Eigen::VectorXd& step) const
     std::map<gpr::Index_t, int> count_by_type;
     for (Eigen::Index i = 0; i < num_atoms; ++i) {
         const double atom_step = step.segment(3 * i, 3).norm();
+        // std::max keeps the finite value when the other is NaN.
+        if (!std::isfinite(atom_step)) {
+            return std::numeric_limits<double>::infinity();
+        }
         const gpr::Index_t type = types(0, i);
         sum_by_type[type] += atom_step;
         count_by_type[type] += 1;
@@ -185,6 +189,10 @@ double TrustRadius::certifiedLineStep(const Eigen::VectorXd& x_from,
     if (!std::isfinite(d_from)) return 0.0;
 
     const Eigen::VectorXd step = x_to - x_from;
+    // std::clamp keeps NaN. std::max keeps the finite value when the
+    // other is NaN.
+    if (step.hasNaN()) return 0.0;
+
     const double rate = (use_atomic_metric_ && has_atoms_config_)
                             ? emdLipschitzRate(step)
                             : step.norm();

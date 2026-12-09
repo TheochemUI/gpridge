@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <limits>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/Enums.h"
@@ -165,6 +166,111 @@ TEST(TrustRadiusAtomicDistanceTest, ProjectLineToTrustBoundaryUsesEMDMetric)
     EXPECT_LE(tr.distanceToTraining(projected), 0.2);
     EXPECT_GT((projected - current).norm(), 0.0);
     EXPECT_LT((projected - trial).norm(), (current - trial).norm());
+}
+
+TEST_F(TrustRadiusTest, CertifiedLineStepFiniteEuclideanFraction)
+{
+    Eigen::Vector3d from(0.0, 0.0, 0.0);
+    Eigen::Vector3d to(1.0, 0.0, 0.0);
+    EXPECT_DOUBLE_EQ(tr.certifiedLineStep(from, to, 0.5), 0.5);
+    EXPECT_DOUBLE_EQ(tr.certifiedLineStep(from, from, 0.5), 1.0);
+}
+
+TEST_F(TrustRadiusTest, CertifiedLineStepNanEndpointIsZero)
+{
+    // A trailing NaN makes the Euclidean norm NaN, and std::clamp keeps it.
+    Eigen::Vector3d from(0.0, 0.0, 0.0);
+    Eigen::Vector3d to(0.0, 0.0, 0.0);
+    to(2) = std::numeric_limits<double>::quiet_NaN();
+    const double alpha = tr.certifiedLineStep(from, to, 0.5);
+    EXPECT_TRUE(std::isfinite(alpha));
+    EXPECT_DOUBLE_EQ(alpha, 0.0);
+}
+
+TEST_F(TrustRadiusTest, CertifiedLineStepOverflowStepKeepsSignedZero)
+{
+    // The squared norm overflows. clamp of a negative numerator over +inf
+    // keeps the sign of zero.
+    Eigen::Vector3d from(-2.0, 0.0, 0.0);
+    Eigen::Vector3d to(1e200, 0.0, 0.1);
+    const double alpha = tr.certifiedLineStep(from, to, 0.0);
+    EXPECT_EQ(alpha, 0.0);
+    EXPECT_TRUE(std::signbit(alpha));
+
+    Eigen::Vector3d outside(2.0, 0.0, 0.0);
+    Eigen::Vector3d far = outside;
+    far(0) += 1e300;
+    const double alpha_300 = tr.certifiedLineStep(outside, far, 0.5);
+    EXPECT_EQ(alpha_300, 0.0);
+    EXPECT_TRUE(std::signbit(alpha_300));
+
+    Eigen::Vector3d at_max = outside;
+    at_max(0) = std::numeric_limits<double>::max();
+    const double alpha_max = tr.certifiedLineStep(outside, at_max, 0.5);
+    EXPECT_EQ(alpha_max, 0.0);
+    EXPECT_TRUE(std::signbit(alpha_max));
+
+    // Training on the largest finite coordinate, offset on another axis.
+    // The step overflows and the numerator is negative, so the clamp is -0.
+    const double big = std::numeric_limits<double>::max();
+    EigenMatrix R_big(1, 3);
+    R_big.row(0) << big, 0.0, 0.0;
+    TrustRadius far_train;
+    far_train.setTrainingData(R_big);
+    Eigen::Vector3d from_big(big, 10.0, 0.0);
+    Eigen::Vector3d to_neg(-big, 10.0, 0.0);
+    const double alpha_big = far_train.certifiedLineStep(from_big, to_neg, 0.0);
+    EXPECT_EQ(alpha_big, 0.0);
+    EXPECT_TRUE(std::signbit(alpha_big));
+}
+
+TEST(TrustRadiusAtomicDistanceTest, CertifiedLineStepFiniteEmdFraction)
+{
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    Eigen::VectorXd from = R_train.row(0).transpose();
+    Eigen::VectorXd to = from;
+    to(0) += 2.0;
+    EXPECT_DOUBLE_EQ(tr.certifiedLineStep(from, to, 0.5), 0.5);
+    EXPECT_DOUBLE_EQ(tr.certifiedLineStep(from, from, 0.5), 1.0);
+}
+
+TEST(TrustRadiusAtomicDistanceTest, CertifiedLineStepNanEmdEndpointIsZero)
+{
+    // std::max keeps the finite value when the other is NaN, so a NaN
+    // atom displacement would leave the rate at 0.
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    Eigen::VectorXd from = R_train.row(0).transpose();
+    Eigen::VectorXd to = from;
+    to(8) = std::numeric_limits<double>::quiet_NaN();
+    const double alpha = tr.certifiedLineStep(from, to, 0.5);
+    EXPECT_TRUE(std::isfinite(alpha));
+    EXPECT_DOUBLE_EQ(alpha, 0.0);
 }
 
 }  // namespace tests
