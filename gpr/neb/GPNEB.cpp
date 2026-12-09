@@ -11945,10 +11945,6 @@ GPNEBResult runGpOieNeb(
         // is a geometric guard and does not set it.
         bool outer_oracle_refusal = false;
         std::string outer_oracle_refusal_text;
-        // A row this outer's acquisition kept. The consecutive-failure
-        // bound reads this, not whether oracle_calls moved: a refused
-        // batch is counted and is still a failure.
-        bool acquisition_accepted_row = false;
         // Calls this outer that were counted and bought no row. Progress
         // and the fixed-point epoch compare the counter with these
         // removed, which is the reading from before refused calls counted.
@@ -14826,10 +14822,7 @@ GPNEBResult runGpOieNeb(
                 outer_oracle_refusal = true;
                 outer_oracle_refusal_text = oracle_refusal;
             }
-            if (oracle_kept > 0) {
-                oracle_failures.measured();
-                acquisition_accepted_row = true;
-            }
+            if (oracle_kept > 0) oracle_failures.measured();
             if (oracle_kept == 0) {
                 oracle_refused = true;
                 acquisition_refused = true;
@@ -17530,12 +17523,15 @@ GPNEBResult runGpOieNeb(
         // A refused purchase supplies no evidence. Release actions waiting on
         // that purchase and let fixed-point recovery select admissible data
         // or report non-convergence when it has no remaining action.
-        // The submitted batch is counted even when every row is refused, so
-        // a still counter is not the refusal. No accepted row is.
+        // Refused calls are in oracle_calls and out of the information
+        // counter. The bound advances only when that counter did not move,
+        // which is the base predicate: an accepted measured step or a band
+        // batch in the same outer is new information and is not a failure.
         const long information_oracle_calls =
             static_cast<long>(result.oracle_calls) - calls_without_a_row;
         const bool acquisition_blocked =
-            acquisition_refused && !acquisition_accepted_row;
+            acquisition_refused &&
+            information_oracle_calls == outer_start_oracle_calls;
         if (acquisition_blocked) {
             pending_fixed_point.clear();
             pending_band_action.clear();

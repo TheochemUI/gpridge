@@ -768,6 +768,150 @@ TEST(GPNEBTest, RefusedAcquisitionStillTripsTheConsecutiveFailureBound)
     EXPECT_EQ(logged, calls);
 }
 
+// Nine outers whose acquisition keeps no row. The first also accepts a
+// measured climbing step, so the information counter moves and that outer
+// is not a consecutive failure. The other eight leave the information
+// counter still and do count. Nine failures would throw; eight must not.
+// A predicate that ticks on every refused acquisition throws here.
+TEST(GPNEBTest, AcceptedMeasuredStepDoesNotAdvanceTheRefusalBound)
+{
+    auto position_at = [](double distance) {
+        Eigen::VectorXd position = Eigen::VectorXd::Zero(6);
+        position(0) = -0.5 * distance;
+        position(3) = 0.5 * distance;
+        return position;
+    };
+    auto surface = [](const Eigen::VectorXd& position) {
+        const Eigen::Vector3d separation =
+            position.tail<3>() - position.head<3>();
+        const double distance = std::max(separation.norm(), 1e-12);
+        const double residual = distance - 0.3;
+        Eigen::VectorXd gradient(6);
+        gradient.head<3>() = residual * separation / distance;
+        gradient.tail<3>() = -gradient.head<3>();
+        return std::pair<double, Eigen::VectorXd>{-0.5 * residual * residual,
+                                                  gradient};
+    };
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.sigma2.value = 0.1;
+        params.magnSigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    session.gp.setDisableOutputNormalization(true);
+    for (const double distance: {0.45, 0.5, 0.55, 0.6}) {
+        const Eigen::VectorXd position = position_at(distance);
+        const auto measured = surface(position);
+        session.appendObservation(position, measured.first, measured.second);
+    }
+    session.gp.setHyperparameters(session.training_obs, session.atoms_config,
+                                  false, false, false);
+    session.gp.getSexpAtCovarianceFunction()
+        .getAtomisticLengthScaleRef()
+        .setConstant(2.0);
+    session.gp.updateModelWithFullData(session.training_obs);
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(4, 6);
+    cfg.initial_path.row(0) = position_at(1.0).transpose();
+    cfg.initial_path.row(1) = position_at(0.5).transpose();
+    cfg.initial_path.row(2) = position_at(0.52).transpose();
+    cfg.initial_path.row(3) = position_at(1.0).transpose();
+    cfg.max_outer_iter = 9;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = true;
+    cfg.seed_full_chain = false;
+    cfg.conv_tol = 0.18;
+    cfg.ci_activation_tol = 1e6;
+    cfg.lbfgs_max_move = 0.2;
+    cfg.verbose = true;
+    cfg.gp_setup = session.gp_setup;
+    gpr::policy::FreezeHyperparametersPolicy freeze(0);
+    cfg.training_policy = &freeze;
+
+    gpr::neb::NEBOracleEvaluationContext seen;
+    bool hook_seen = false;
+    cfg.oracle_evaluation_context =
+        [&](const gpr::neb::NEBOracleEvaluationContext& context) {
+            seen = context;
+            hook_seen = true;
+        };
+    int calls = 0;
+    int acquisition_throws = 0;
+    int step_calls = 0;
+    const auto origin = surface(position_at(0.5));
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const bool indexed = hook_seen && seen.image_index >= 0;
+        hook_seen = false;
+        // The first two calls are the endpoints. Later indexed calls are
+        // the acquisition; an unindexed call is the measured step.
+        if (calls <= 2) return surface(x);
+        if (indexed) {
+            ++acquisition_throws;
+            throw std::runtime_error("refused acquisition geometry");
+        }
+        ++step_calls;
+        return {origin.first, Eigen::VectorXd(0.95 * origin.second)};
+    };
+
+    std::ostringstream captured;
+    std::streambuf* const previous = std::cout.rdbuf(captured.rdbuf());
+    struct RestoreCout {
+        std::streambuf* previous;
+        explicit RestoreCout(std::streambuf* previous) : previous(previous) { }
+        ~RestoreCout()
+        {
+            std::cout.rdbuf(previous);
+        }
+        RestoreCout(const RestoreCout&) = delete;
+        RestoreCout& operator=(const RestoreCout&) = delete;
+    } restore(previous);
+
+    const Eigen::VectorXd initial = position_at(1.0);
+    gpr::neb::GPNEBResult result;
+    bool threw = false;
+    std::string what;
+    try {
+        result = gpr::neb::gpNEB(oracle, initial, initial, 2, cfg, &session);
+    } catch (const std::runtime_error& error) {
+        threw = true;
+        what = error.what();
+    }
+    const std::string log = captured.str();
+    int refused_lines = 0;
+    for (std::size_t pos = 0;
+         (pos = log.find("[oracle-refused]", pos)) != std::string::npos;
+         pos += 16)
+        ++refused_lines;
+    const bool accepted_step =
+        log.find("[oie-measured-step]") != std::string::npos &&
+        log.find(" accepted next_radius=") != std::string::npos;
+    ASSERT_FALSE(threw) << what;
+    ASSERT_TRUE(accepted_step) << log;
+    EXPECT_EQ(result.outer_iterations, 9);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget);
+    EXPECT_GE(refused_lines, 9);
+    EXPECT_EQ(acquisition_throws, 2);
+    EXPECT_EQ(step_calls, 1);
+    EXPECT_EQ(calls, 5);
+    EXPECT_EQ(result.oracle_calls, calls);
+    EXPECT_EQ(result.oracle_calls_endpoints + result.oracle_calls_initial +
+                  result.oracle_calls_outer + result.oracle_calls_validation,
+              result.oracle_calls);
+}
+
 // A wall-clock limit that fires inside one acquisition batch still counts
 // each callback that already returned. The limit is checked before the
 // callback, so the call that finds the limit is not counted. Four
