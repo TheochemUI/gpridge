@@ -2439,3 +2439,151 @@ TEST(GprdCliTest, NonFiniteGpStateRowIsRefused)
     EXPECT_FALSE(dimer_seed.seeded);
 }
 #endif  // USE_CAPNP
+
+// A frozen atom between two moving atoms. gprd packs the search to the
+// moving coordinates. A gp-state table that already holds every atom is
+// sliced the same way; a moving-width table is unchanged; any other width
+// is still refused.
+TEST(GprdCliTest, FullFrameDimerSeedSlicesToMovingColumns)
+{
+    const auto directory =
+        std::filesystem::path(::testing::TempDir()) / "gprd-full-frame-seed";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto geometry = directory / "pos.con";
+    std::ofstream(geometry)
+        << "Full frame seed\n0\n30 30 30\n90 90 90\n0 0\n"
+           "0 0 0\n3\n1 1 1\n1.008 12.011 1.008\nH\n"
+           "Coordinates of Component 1\n1.0 2.0 3.0 0 0\nC\n"
+           "Coordinates of Component 2\n9.0 9.0 9.0 1 1\nH\n"
+           "Coordinates of Component 3\n4.0 5.0 6.0 0 2\n";
+
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 6);
+    atoms.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    atoms.atomicNrs = gpr::FieldMatrixi::Ones(1, 2);
+    atoms.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    atoms.is_frozen = gpr::FieldMatrixU8::Zero(1, 2);
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+    atoms.pairtype = gpr::FieldMatrixi::Zero(1, 1);
+    atoms.n_pt = 1;
+    gpr::InputParameters model_parameters;
+    model_parameters.magnSigma2.value = 2.0;
+    model_parameters.constSigma2.value = 0.3;
+    model_parameters.sigma2.value = 0.1;
+    model_parameters.gp_sigma2.value = 0.1;
+    gpr::GaussianProcessRegression model;
+    model.initialize(model_parameters, atoms);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(2.0);
+    model.getLikGaussian().setSigma2(0.1);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
+    model.markHyperparametersFitted();
+
+    const auto save = [&](const gpr::Observation& rows, const char* name) {
+        const auto path = directory / name;
+        gpr::io::saveTrainedGpState(path.string(), model, rows, atoms);
+        return path;
+    };
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    gpr::Observation full;
+    full.R.resize(2, 9);
+    full.G.resize(2, 9);
+    full.E.resize(2, 1);
+    full.R.row(0) << 1.0, 2.0, 3.0, nan, nan, nan, 4.0, 5.0, 6.0;
+    full.G.row(0) << 0.1, 0.2, 0.3, nan, nan, nan, 0.4, 0.5, 0.6;
+    full.E(0, 0) = -1.5;
+    full.R.row(1) << 7.0, 8.0, 9.0, 0.0, 0.0, 0.0, 10.0, 11.0, 12.0;
+    full.G.row(1) << -0.1, -0.2, -0.3, 1.0, 1.0, 1.0, -0.4, -0.5, -0.6;
+    full.E(1, 0) = 2.25;
+    const auto full_path = save(full, "full.npz");
+
+    const auto load = [&](const std::filesystem::path& state,
+                          atmd::AtomicDimer& dimer) {
+        gpr::InputParameters parameters = shortDimerParameters();
+        dimer_seed = {};
+        setUpProblemFromCon(geometry.string().c_str(), nullptr, nullptr, dimer,
+                            parameters, nullptr, nullptr, nullptr, nullptr,
+                            false, false, nullptr, -1, false,
+                            state.string().c_str());
+    };
+
+    atmd::AtomicDimer dimer;
+    try {
+        load(full_path, dimer);
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+    ASSERT_EQ(dimer.atoms_config.is_frozen.size(), 3);
+    EXPECT_EQ(dimer.atoms_config.is_frozen(0, 0), MOVING_ATOM);
+    EXPECT_EQ(dimer.atoms_config.is_frozen(0, 1), FROZEN_ATOM);
+    EXPECT_EQ(dimer.atoms_config.is_frozen(0, 2), MOVING_ATOM);
+    EXPECT_TRUE(dimer_seed.seeded);
+    EXPECT_EQ(dimer_seed.prior, 2);
+    const auto& positions = dimer.getMidPointCoordForAllObservationPointsRef();
+    const auto& gradients = dimer.getGradientForAllObservationPointsRef();
+    const auto& energies = dimer.getEnergyForAllObservationPointsRef();
+    ASSERT_EQ(positions.rows(), 2);
+    ASSERT_EQ(positions.cols(), 6);
+    ASSERT_EQ(gradients.cols(), 6);
+    const double expect_r0[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    const double expect_g0[] = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6};
+    const double expect_r1[] = {7.0, 8.0, 9.0, 10.0, 11.0, 12.0};
+    const double expect_g1[] = {-0.1, -0.2, -0.3, -0.4, -0.5, -0.6};
+    for (int column = 0; column < 6; ++column) {
+        EXPECT_DOUBLE_EQ(positions(0, column), expect_r0[column]);
+        EXPECT_DOUBLE_EQ(gradients(0, column), expect_g0[column]);
+        EXPECT_DOUBLE_EQ(positions(1, column), expect_r1[column]);
+        EXPECT_DOUBLE_EQ(gradients(1, column), expect_g1[column]);
+    }
+    EXPECT_DOUBLE_EQ(energies(0, 0), -1.5);
+    EXPECT_DOUBLE_EQ(energies(1, 0), 2.25);
+
+    gpr::Observation packed;
+    packed.R.resize(1, 6);
+    packed.E.resize(1, 1);
+    packed.G.resize(1, 6);
+    packed.R << 11.0, 12.0, 13.0, 14.0, 15.0, 16.0;
+    packed.G << 0.01, 0.02, 0.03, 0.04, 0.05, 0.06;
+    packed.E(0, 0) = 3.5;
+    atmd::AtomicDimer kept;
+    ASSERT_NO_THROW(load(save(packed, "packed.npz"), kept));
+    const auto& kept_positions =
+        kept.getMidPointCoordForAllObservationPointsRef();
+    ASSERT_EQ(kept_positions.cols(), 6);
+    EXPECT_DOUBLE_EQ(kept_positions(0, 0), 11.0);
+    EXPECT_DOUBLE_EQ(kept_positions(0, 5), 16.0);
+
+    auto refuses = [&](const gpr::Observation& rows, const char* name,
+                       const char* expected) {
+        atmd::AtomicDimer other;
+        bool refused = false;
+        try {
+            load(save(rows, name), other);
+        } catch (const std::runtime_error& error) {
+            refused =
+                std::string(error.what()).find(expected) != std::string::npos;
+        }
+        EXPECT_TRUE(refused) << expected;
+        EXPECT_FALSE(dimer_seed.seeded);
+    };
+
+    gpr::Observation wrong_width;
+    wrong_width.R.resize(1, 4);
+    wrong_width.E.resize(1, 1);
+    wrong_width.G.resize(1, 4);
+    wrong_width.R.setZero();
+    wrong_width.G.setZero();
+    wrong_width.E.setZero();
+    refuses(wrong_width, "wrong.npz", "coordinates do not match");
+
+    gpr::Observation moving_nan;
+    moving_nan.R.resize(1, 9);
+    moving_nan.E.resize(1, 1);
+    moving_nan.G.resize(1, 9);
+    moving_nan.R.setZero();
+    moving_nan.G.setZero();
+    moving_nan.E.setZero();
+    moving_nan.R(0, 0) = nan;
+    refuses(moving_nan, "moving-nan.npz", "non-finite");
+}

@@ -14,11 +14,58 @@
 #include <limits>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "managers/io/GpState.h"
+
+namespace {
+
+// warm-start.org: "A table that already holds every atom is sliced down
+// to the moving coordinates." The search width is the packed moving
+// row. A table that is already that width, a non-positive search width,
+// and every other width are left unchanged.
+void sliceFullAtomSeedToMovingColumns(gpr::Observation& observations,
+                                      const gpr::AtomsConfiguration& atoms,
+                                      Eigen::Index moving_cols)
+{
+    if (observations.R.rows() <= 0 || moving_cols <= 0 ||
+        observations.R.cols() == moving_cols || moving_cols % 3 != 0)
+        return;
+    const Eigen::Index n_atoms = atoms.is_frozen.size();
+    if (n_atoms <= 0 || observations.R.cols() % 3 != 0 ||
+        observations.R.cols() / 3 != n_atoms ||
+        observations.G.rows() != observations.R.rows() ||
+        observations.G.cols() != observations.R.cols())
+        return;
+    const auto* flags = atoms.is_frozen.data();
+    Eigen::Index counted = 0;
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
+        if (flags[atom] == MOVING_ATOM) ++counted;
+    if (counted != moving_cols / 3) return;
+
+    gpr::FieldMatrixd positions(observations.R.rows(), moving_cols);
+    gpr::FieldMatrixd gradients(observations.R.rows(), moving_cols);
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        Eigen::Index moving = 0;
+        for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+            if (flags[atom] != MOVING_ATOM) continue;
+            for (Eigen::Index axis = 0; axis < 3; ++axis) {
+                positions(row, 3 * moving + axis) =
+                    observations.R(row, 3 * atom + axis);
+                gradients(row, 3 * moving + axis) =
+                    observations.G(row, 3 * atom + axis);
+            }
+            ++moving;
+        }
+    }
+    observations.R = std::move(positions);
+    observations.G = std::move(gradients);
+}
+
+}  // namespace
 
 namespace atmd {
 
@@ -29,13 +76,18 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
     // Every seed entry uses the same refusal, including a row that never
-    // came from a file. A bad width or a non-finite value stops here.
+    // came from a file. A table that already holds every atom is sliced
+    // down to the moving coordinates first. A bad width or a non-finite
+    // moving coordinate still stops here.
     Eigen::Index seed_cols = -1;
     if (init_middle_point.R.cols() > 0)
         seed_cols = init_middle_point.R.cols();
     else if (init_orientation.cols() > 0)
         seed_cols = init_orientation.cols();
-    gpr::io::refuseNonFiniteSeedRows(init_observations, seed_cols);
+    gpr::Observation seed_observations = init_observations;
+    sliceFullAtomSeedToMovingColumns(seed_observations, init_atoms_config,
+                                     seed_cols);
+    gpr::io::refuseNonFiniteSeedRows(seed_observations, seed_cols);
 
     // A non-positive separation is not a dimer stencil. Initialization
     // refuses it instead of installing a machine-epsilon dedup width.
@@ -121,7 +173,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     orient_init = init_orientation;
 
     middle_point_init = init_middle_point;
-    all_obs = init_observations;
+    all_obs = seed_observations;
     refit_oracle_batch_.clear();
     N_obs_init = all_obs.R.rows();
     markObservedDataChanged();

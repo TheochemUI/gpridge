@@ -663,3 +663,126 @@ TEST(GpState, DimensionAboveEigenIndexIsRefused)
     EXPECT_TRUE(loadRefusedForShapeOverflow(path))
         << "a dimension above the Eigen index maximum was stored";
 }
+
+// A dimer seed written by gprd has one column per moving coordinate. A table
+// that already holds every atom is sliced to those columns, and a frozen atom
+// does not have to be a suffix. Any other width, and a non-finite moving
+// coordinate, are still refused.
+TEST(GpState, FullFrameDimerSeedSlicesToMovingColumns)
+{
+    gpr::InputParameters parameters;
+    parameters.dimer_sep.value = 0.01;
+    parameters.T_anglerot_init.value = 0.0873;
+    parameters.T_anglerot_gp.value = 0.01;
+
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 1.0, 2.0, 3.0, 9.0, 9.0, 9.0, 4.0, 5.0, 6.0;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen.data()[0] = MOVING_ATOM;
+    atoms.is_frozen.data()[1] = FROZEN_ATOM;
+    atoms.is_frozen.data()[2] = MOVING_ATOM;
+    atoms.type.resize(1, 3);
+    atoms.type.setZero();
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setConstant(0);
+    atoms.atoms_mov.resize(2);
+    atoms.atoms_mov.positions << 1.0, 2.0, 3.0, 4.0, 5.0, 6.0;
+    atoms.atoms_froz_inactive.resize(1);
+    atoms.atoms_froz_inactive.positions << 9.0, 9.0, 9.0;
+
+    gpr::Observation middle;
+    middle.R.resize(1, 6);
+    middle.R.setZero();
+    gpr::Coord orientation(1, 6);
+    orientation.setZero();
+    orientation(0, 0) = 1.0;
+
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    gpr::Observation full;
+    full.R.resize(2, 9);
+    full.G.resize(2, 9);
+    full.E.resize(2, 1);
+    full.R.row(0) << 1.0, 2.0, 3.0, nan, nan, nan, 4.0, 5.0, 6.0;
+    full.G.row(0) << 0.1, 0.2, 0.3, nan, nan, nan, 0.4, 0.5, 0.6;
+    full.E(0, 0) = -1.5;
+    full.R.row(1) << 7.0, 8.0, 9.0, 0.0, 0.0, 0.0, 10.0, 11.0, 12.0;
+    full.G.row(1) << -0.1, -0.2, -0.3, 1.0, 1.0, 1.0, -0.4, -0.5, -0.6;
+    full.E(1, 0) = 2.25;
+
+    atmd::AtomicDimer dimer;
+    try {
+        dimer.initialize(parameters, full, middle, orientation, atoms);
+    } catch (const std::exception& error) {
+        FAIL() << error.what();
+    }
+    const auto& positions = dimer.getMidPointCoordForAllObservationPointsRef();
+    const auto& gradients = dimer.getGradientForAllObservationPointsRef();
+    const auto& energies = dimer.getEnergyForAllObservationPointsRef();
+    ASSERT_EQ(positions.rows(), 2);
+    ASSERT_EQ(positions.cols(), 6);
+    ASSERT_EQ(gradients.rows(), 2);
+    ASSERT_EQ(gradients.cols(), 6);
+    ASSERT_EQ(energies.rows(), 2);
+    ASSERT_EQ(energies.cols(), 1);
+    const double expect_r0[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    const double expect_g0[] = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6};
+    const double expect_r1[] = {7.0, 8.0, 9.0, 10.0, 11.0, 12.0};
+    const double expect_g1[] = {-0.1, -0.2, -0.3, -0.4, -0.5, -0.6};
+    for (int column = 0; column < 6; ++column) {
+        EXPECT_DOUBLE_EQ(positions(0, column), expect_r0[column]);
+        EXPECT_DOUBLE_EQ(gradients(0, column), expect_g0[column]);
+        EXPECT_DOUBLE_EQ(positions(1, column), expect_r1[column]);
+        EXPECT_DOUBLE_EQ(gradients(1, column), expect_g1[column]);
+    }
+    EXPECT_DOUBLE_EQ(energies(0, 0), -1.5);
+    EXPECT_DOUBLE_EQ(energies(1, 0), 2.25);
+
+    auto refuses = [&](const gpr::Observation& rows, const char* expected) {
+        atmd::AtomicDimer other;
+        bool refused = false;
+        try {
+            other.initialize(parameters, rows, middle, orientation, atoms);
+        } catch (const std::runtime_error& error) {
+            refused =
+                std::string(error.what()).find(expected) != std::string::npos;
+        }
+        EXPECT_TRUE(refused) << expected;
+    };
+
+    gpr::Observation wrong_width;
+    wrong_width.R.resize(1, 4);
+    wrong_width.E.resize(1, 1);
+    wrong_width.G.resize(1, 4);
+    wrong_width.R.setZero();
+    wrong_width.G.setZero();
+    wrong_width.E.setZero();
+    refuses(wrong_width, "coordinates do not match");
+
+    gpr::Observation moving_nan;
+    moving_nan.R.resize(1, 9);
+    moving_nan.E.resize(1, 1);
+    moving_nan.G.resize(1, 9);
+    moving_nan.R.setZero();
+    moving_nan.G.setZero();
+    moving_nan.E.setZero();
+    moving_nan.R(0, 0) = nan;
+    refuses(moving_nan, "non-finite");
+
+    gpr::Observation packed;
+    packed.R.resize(1, 6);
+    packed.E.resize(1, 1);
+    packed.G.resize(1, 6);
+    packed.R << 11.0, 12.0, 13.0, 14.0, 15.0, 16.0;
+    packed.G << 0.01, 0.02, 0.03, 0.04, 0.05, 0.06;
+    packed.E(0, 0) = 3.5;
+    atmd::AtomicDimer kept;
+    ASSERT_NO_THROW(
+        kept.initialize(parameters, packed, middle, orientation, atoms));
+    const auto& kept_positions =
+        kept.getMidPointCoordForAllObservationPointsRef();
+    ASSERT_EQ(kept_positions.cols(), 6);
+    EXPECT_DOUBLE_EQ(kept_positions(0, 0), 11.0);
+    EXPECT_DOUBLE_EQ(kept_positions(0, 5), 16.0);
+}

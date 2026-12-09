@@ -147,6 +147,48 @@ bool parseCliBool(std::string_view flag, std::string_view value)
                                 std::string(value) + "'");
 }
 
+// warm-start.org: "A table that already holds every atom is sliced down
+// to the moving coordinates." The search width is the packed moving
+// row. A table that is already that width, a non-positive search width,
+// and every other width are left unchanged.
+void sliceFullAtomSeedToMovingColumns(gpr::Observation& observations,
+                                      const gpr::AtomsConfiguration& atoms,
+                                      Eigen::Index moving_cols)
+{
+    if (observations.R.rows() <= 0 || moving_cols <= 0 ||
+        observations.R.cols() == moving_cols || moving_cols % 3 != 0)
+        return;
+    const Eigen::Index n_atoms = atoms.is_frozen.size();
+    if (n_atoms <= 0 || observations.R.cols() % 3 != 0 ||
+        observations.R.cols() / 3 != n_atoms ||
+        observations.G.rows() != observations.R.rows() ||
+        observations.G.cols() != observations.R.cols())
+        return;
+    const auto* flags = atoms.is_frozen.data();
+    Eigen::Index counted = 0;
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
+        if (flags[atom] == MOVING_ATOM) ++counted;
+    if (counted != moving_cols / 3) return;
+
+    gpr::FieldMatrixd positions(observations.R.rows(), moving_cols);
+    gpr::FieldMatrixd gradients(observations.R.rows(), moving_cols);
+    for (Eigen::Index row = 0; row < observations.R.rows(); ++row) {
+        Eigen::Index moving = 0;
+        for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+            if (flags[atom] != MOVING_ATOM) continue;
+            for (Eigen::Index axis = 0; axis < 3; ++axis) {
+                positions(row, 3 * moving + axis) =
+                    observations.R(row, 3 * atom + axis);
+                gradients(row, 3 * moving + axis) =
+                    observations.G(row, 3 * atom + axis);
+            }
+            ++moving;
+        }
+    }
+    observations.R = std::move(positions);
+    observations.G = std::move(gradients);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -511,7 +553,12 @@ void setUpProblemFromCon(
     }
 
     if (gp_state_path && *gp_state_path) {
-        const auto state = gpr::io::loadTrainedGpState(gp_state_path);
+        auto state = gpr::io::loadTrainedGpState(gp_state_path);
+        // The midpoint row is already the moving atoms. A table that
+        // already holds every atom is sliced down to the moving
+        // coordinates before the width check.
+        sliceFullAtomSeedToMovingColumns(state.observations, atoms_config,
+                                         R_init.cols());
         gpr::io::refuseNonFiniteSeedRows(state.observations, R_init.cols());
         const Eigen::Index first = init_observations.R.rows();
         init_observations.append(state.observations);
