@@ -4195,6 +4195,28 @@ bool AtomicDimer::isApproximateRotationalConvergenceReached(
     return std::isfinite(omega) && omega <= stop_criteria;
 }
 
+namespace {
+
+bool sameDimerCoordinates(const gpr::Coord& left, const gpr::Coord& right)
+{
+    return left.rows() == right.rows() && left.cols() == right.cols() &&
+           (left.size() == 0 || (left.array() == right.array()).all());
+}
+
+// A positive tolerance contains the zero angle of an unchanged axis. The
+// angle test reports that as convergence only for a completed step, so a
+// step that stays outside the tolerance without moving the axis was refused.
+bool finiteDifferenceRotationWasRefused(const double stop_criteria,
+                                        bool terminated,
+                                        const gpr::Coord& orient,
+                                        const gpr::Coord& orient_before)
+{
+    return !terminated && stop_criteria > 0.0 &&
+           sameDimerCoordinates(orient, orient_before);
+}
+
+}  // namespace
+
 bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::LBFGSInfo& rot_info,
                               gpr::Observation& middle_point,
@@ -4288,6 +4310,14 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         endpoint_is_measured = true;
     }
 
+    // A refused finite-difference step clears the image and leaves the
+    // axis. The midpoint staged into `observed` is not an evaluated
+    // endpoint. The angle test is the rotation tolerance of a completed
+    // step, so a cleared image is not inside that tolerance.
+    const bool rotation_refused =
+        !used_analytic_hessian && observed.R.size() == 0;
+    if (rotation_refused) observed = middle_point;
+
     if (observed.R.size() != 0) {
         // NOTE: inline updateLocation for image 1
         for (gpr::Index_t n = 0; n < approx_obs.R.cols(); ++n) {
@@ -4317,11 +4347,11 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         approx_obs.E(0, 1) = reduced_obs.E(0, 0);
 
         terminate_loop =
+            !rotation_refused &&
             checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
-        terminate_loop = true;
-        log_man << "Dimer rotation converged (omega < T_anglerot); "
-                   "skipping image-1 update\n";
+        terminate_loop = false;
+        log_man << "Dimer rotation produced no image; not converged.\n";
     }
 
     return terminate_loop;
@@ -6163,11 +6193,14 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
         max_iter_relax_rot.inner > 0) {
         requireWallClock();
         log_man << "  Inner rotational iteration: 0\n";
+        const gpr::Coord orient_before_finite = orient;
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                         middle_point, approx_obs);
-
-        if (!terminate_loop) {
+        const bool finite_rotation_refused = finiteDifferenceRotationWasRefused(
+            stop_citeria_gpr.angle_rotation, terminate_loop, orient,
+            orient_before_finite);
+        if (!terminate_loop && !finite_rotation_refused) {
             orient = hssvd_orient;
             approx_obs = hssvd_approx_obs;
             rot_info = hssvd_rot_info;
@@ -6178,11 +6211,16 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
             requireWallClock();
             log_man << "  Inner rotational iteration: " << inner_iter_rot
                     << "\n";
+            const gpr::Coord orient_before_finite = orient;
             bool terminate_loop =
                 rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                             middle_point, approx_obs);
 
             if (terminate_loop) break;
+            if (finiteDifferenceRotationWasRefused(
+                    stop_citeria_gpr.angle_rotation, terminate_loop, orient,
+                    orient_before_finite))
+                break;
         }
     }
 
@@ -7849,17 +7887,31 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         rot_info.num_lbfgs_iter = middle_point.R.cols();
 
         gpr::Index_t inner_iter;
+        bool rotation_refused = false;
         for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
              ++inner_iter) {
             requireWallClock();
             log_man << " Inner rotational iteration: " << inner_iter << "\n";
+            const gpr::Coord orient_before_finite = orient;
             bool terminate_loop =
                 rotateDimer(stop_citeria_gpr_init, orient, rot_info,
                             middle_point, approx_obs);
             if (terminate_loop) break;
+            if (finiteDifferenceRotationWasRefused(stop_citeria_gpr_init,
+                                                   terminate_loop, orient,
+                                                   orient_before_finite)) {
+                rotation_refused = true;
+                break;
+            }
         }
         checkIfMaxIterReachedAndPrintWarning(
             inner_iter, max_iter_init_rot.inner, "dimer rotation");
+
+        if (rotation_refused) {
+            log_man << "GP dimer rotation was refused; orientation left "
+                       "unchanged.\n";
+            break;
+        }
 
         if (inner_iter == 0) {
             log_man << "Rotated the initial dimer in " << outer_iter + 1

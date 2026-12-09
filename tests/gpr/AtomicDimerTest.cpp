@@ -2202,6 +2202,121 @@ TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
     EXPECT_FALSE(checkRotationalConvergenceForTest(axis, orthogonal, 1.0e-12));
 }
 
+// A refused finite-difference rotation leaves the axis where it was. The
+// angle of an unchanged axis is zero, which is inside a positive tolerance,
+// but the rotation did not run. The GP stencil test already refuses a
+// non-finite gradient, and the accurate initial rotation throws.
+TEST_F(AtomicDimerTest, FailedRotationIsNotRotationalConvergence)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient.normalize();
+    const gpr::Coord orient_before = orient;
+
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, 6);
+    approx_obs.R.row(0) = middle_point.R.row(0);
+    approx_obs.R.row(1) = middle_point.R.row(0);
+    approx_obs.G.resize(2, 6);
+    approx_obs.G.setZero();
+    approx_obs.G(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    approx_obs.E.resize(1, 2);
+    approx_obs.E.setZero();
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = middle_point.R.cols();
+    rot_info.num_lbfgs_iter = middle_point.R.cols();
+
+    const bool converged =
+        dimer.rotateDimer(0.01, orient, rot_info, middle_point, approx_obs);
+    EXPECT_FALSE(converged);
+    ASSERT_EQ(orient.rows(), orient_before.rows());
+    ASSERT_EQ(orient.cols(), orient_before.cols());
+    EXPECT_TRUE((orient.array() == orient_before.array()).all());
+}
+
+// A finite stencil whose image can be evaluated still stops on the angle.
+// The orientation, image, curvature and prediction count are the completed
+// step; a later refusal must not move them.
+TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    // The analytic Hessian path is a different rotator. This control is the
+    // finite-difference step that Dimer::rotate forwards.
+    dimer.getGPRModel()->setHssvdBackend(false);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    const gpr::Coord orient_before = orient;
+
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, 6);
+    approx_obs.R.row(0) = middle_point.R.row(0);
+    approx_obs.R.row(1) = middle_point.R.row(0);
+    approx_obs.G.resize(2, 6);
+    approx_obs.G.row(0) = middle_point.G.row(0);
+    approx_obs.G.row(1) = middle_point.G.row(0);
+    approx_obs.E.resize(1, 2);
+    approx_obs.E(0, 0) = middle_point.E(0, 0);
+    approx_obs.E(0, 1) = middle_point.E(0, 0);
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = middle_point.R.cols();
+    rot_info.num_lbfgs_iter = middle_point.R.cols();
+
+    const int predict_before = gpr::PhaseTimers::predict_count;
+    const bool converged =
+        dimer.rotateDimer(0.01, orient, rot_info, middle_point, approx_obs);
+    const int predictions = gpr::PhaseTimers::predict_count - predict_before;
+    const double curvature = calculateCurvatureForTest(orient, approx_obs);
+
+    EXPECT_FALSE(converged);
+    EXPECT_EQ(predictions, 3);
+    EXPECT_EQ(converged,
+              checkRotationalConvergenceForTest(orient, orient_before, 0.01));
+    const double orient_expected[] = {
+        0.0054790285817573276, -0.0, 0.67786768717980317,
+        -0.28453607433998518,  -0.0, -0.67786768717980317};
+    const double gradient_expected[] = {
+        -0.00038796990515118599, 0.0, 0.46640151121651796,
+        0.00038796990515118599,  0.0, -0.46640151121651796};
+    ASSERT_EQ(orient.cols(), 6);
+    ASSERT_EQ(approx_obs.G.rows(), 2);
+    ASSERT_EQ(approx_obs.G.cols(), 6);
+    ASSERT_EQ(approx_obs.E.cols(), 2);
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(orient(0, i)),
+                  std::bit_cast<std::uint64_t>(orient_expected[i]));
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(approx_obs.G(1, i)),
+                  std::bit_cast<std::uint64_t>(gradient_expected[i]));
+    }
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(approx_obs.E(0, 1)),
+              std::bit_cast<std::uint64_t>(0.16281284121865841));
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(curvature),
+              std::bit_cast<std::uint64_t>(-14.302811615614132));
+}
+
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
 {
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));

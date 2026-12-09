@@ -221,9 +221,21 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                candidate.G.allFinite() && candidate.E.rows() >= 1 &&
                candidate.E.cols() >= 1 && candidate.E.allFinite();
     };
-    (void)rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
-                                    image1_evaluator, rotinfo, orient_new, Curv,
-                                    image1);
+    const gpr::Coord axis_before = orient_new;
+    const RotationStepResult step = rotateWithImage1Evaluator(
+        R, orient, G01, T_anglerot, estim_Curv, image1_evaluator, rotinfo,
+        orient_new, Curv, image1);
+    // EvaluationFailed that does not write a new axis leaves no image.
+    // The caller owns the angle test, and that test is the rotation
+    // tolerance of a completed step. A step that wrote an axis keeps the
+    // image it wrote.
+    if (step != RotationStepResult::EvaluationFailed) return;
+    const bool axis_unchanged =
+        orient_new.rows() == axis_before.rows() &&
+        orient_new.cols() == axis_before.cols() &&
+        (orient_new.size() == 0 ||
+         (orient_new.array() == axis_before.array()).all());
+    if (axis_unchanged) image1.clear();
 }
 
 Dimer::RotationStepResult Dimer::rotateWithHessian(
