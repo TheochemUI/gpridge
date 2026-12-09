@@ -399,11 +399,30 @@ void setUpProblemFromCon(
         }
     }
 
-    // Composition and cell for the observation archive: fixed for the
-    // run, captured before the frame is freed.
+    // Composition and cell for the observation archive, captured before
+    // the frame is freed. The row is packed moving coordinates when the
+    // configuration mixes moving and held atoms, one Z per moving atom
+    // in file order, the same walk that packs R_init and the list gprn
+    // stores. A configuration with no frozen atoms, or with every atom
+    // frozen, is not packed and keeps the full list.
     if (z_out) {
         z_out->clear();
-        for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i) {
+        const Eigen::Index n = atoms_config.atomicNrs.size();
+        bool any_moving = false;
+        bool any_held = false;
+        const bool flagged = atoms_config.is_frozen.size() == n;
+        if (flagged) {
+            for (Eigen::Index i = 0; i < n; ++i) {
+                if (atoms_config.is_frozen(0, i) == MOVING_ATOM)
+                    any_moving = true;
+                else
+                    any_held = true;
+            }
+        }
+        const bool packed_row = flagged && any_moving && any_held;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            if (packed_row && atoms_config.is_frozen(0, i) != MOVING_ATOM)
+                continue;
             z_out->push_back(static_cast<int>(atoms_config.atomicNrs(0, i)));
         }
     }

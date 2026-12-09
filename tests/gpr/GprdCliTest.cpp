@@ -163,6 +163,56 @@ TEST(GprdCliTest, SeedArchiveUsesOneReaderForTheDimerProcessGroup)
         EXPECT_EQ(loaded_box, box);
     }
 }
+
+// A frozen atom between two movers. gprn packs the archive to the
+// moving atoms in file order (H then O). The dimer must open that
+// composition: the full list would name the copper and drop the row.
+TEST(GprdCliTest, SeedArchiveCompositionIsTheMovingAtomsInFileOrder)
+{
+    SeedKernelFile file("");
+    const auto geometry = (file.directory / "pos.con").string();
+    std::ofstream(geometry)
+        << "Frozen middle seed archive\n0\n30 30 30\n90 90 90\n0 0\n"
+           "0 0 0\n3\n1 1 1\n1.008 63.546 15.999\n"
+           "H\nCoordinates of Component 1\n0.2 0.0 0.0 0 11\n"
+           "Cu\nCoordinates of Component 2\n1.0 0.0 0.0 1 8\n"
+           "O\nCoordinates of Component 3\n2.4 0.0 0.0 0 9\n";
+    const auto archive_directory = file.directory / "seed";
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 30.0;
+    Eigen::VectorXd position(6), gradient(6);
+    position << 0.2, 0, 0, 2.4, 0, 0;
+    gradient << 0.4, -0.1, 0.2, -0.3, 0.5, -0.2;
+    {
+        gpr::neb::ObservationArchive archive(archive_directory.string(), {1, 8},
+                                             box);
+        ASSERT_TRUE(archive.append(position, -3.0, gradient));
+    }
+    gpr::InputParameters parameters;
+    gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+    atmd::AtomicDimer dimer;
+    std::vector<int> z;
+    std::array<double, 9> loaded_box{};
+    setUpProblemFromCon(geometry.c_str(), nullptr, nullptr, dimer, parameters,
+                        &z, &loaded_box, archive_directory.c_str());
+    EXPECT_EQ(z, (std::vector<int>{1, 8}));
+    ASSERT_EQ(dimer.getInitialObservationCount(), 1u);
+    EXPECT_DOUBLE_EQ(dimer.getEnergyForAllObservationPointsRef()(0, 0), -3.0);
+    EXPECT_TRUE(
+        dimer.getMidPointCoordForAllObservationPointsRef().row(0).isApprox(
+            position.transpose(), 0.0));
+    EXPECT_TRUE(dimer.getGradientForAllObservationPointsRef().row(0).isApprox(
+        gradient.transpose(), 0.0));
+    EXPECT_EQ(loaded_box, box);
+
+    // The dimer's own archive is opened with this same list. A packed
+    // evaluation has to be accepted.
+    const auto record = file.directory / "obs-archive";
+    gpr::neb::ObservationArchive written(record.string(), z, loaded_box);
+    Eigen::VectorXd shifted = position;
+    shifted(0) += 0.01;
+    EXPECT_TRUE(written.append(shifted, -2.5, gradient));
+}
 #endif
 
 TEST(GprdCliTest, SeedKernelRoundTripPreservesOutputUnitsAndDestinationNoise)
