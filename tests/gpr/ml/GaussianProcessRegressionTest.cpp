@@ -3454,6 +3454,104 @@ Eigen::VectorXd pairLocalTheta()
 }
 }  // namespace
 
+// 1/2 log|2 pi K| is zero at a positive amplitude while d/d log(magnSigma2)
+// is one half. A gradient wiped because the value is within an ulp of zero
+// stops SCG on a point that is not stationary.
+TEST_F(GaussianProcessRegressionTest,
+       NearZeroNlmlKeepsItsHyperparameterGradient)
+{
+    const AtomsConfiguration cfg = makePairLocalConfiguration();
+    Eigen::VectorXd theta = pairLocalTheta();
+    theta(0) = -std::log(2.0 * M_PI);
+    configurePairLocalModel(*this, cfg, theta, 0);
+    setHssvdBackend(false);
+    setHssvdObjectiveContractions(false);
+    getConstantCovarianceFunction().setConstSigma2(0.0);
+    getLikGaussian().setSigma2(0.0);
+    getLikGaussian().setOptimizeSigma2(false);
+    getSexpAtCovarianceFunction().setMagnSigma2(std::exp(theta(0)));
+
+    gpr::EigenMatrix positions(1, cfg.atoms_mov.positions.cols());
+    positions = cfg.atoms_mov.positions;
+    gpr::EigenMatrix full;
+    Eigen::VectorXd full_ind;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        positions, full, full_ind);
+    ASSERT_GT(full.rows(), 0);
+    ASSERT_DOUBLE_EQ(full_ind(0), 0.0);
+    const gpr::EigenMatrix x = full.row(0);
+    Eigen::VectorXd x_ind(1);
+    x_ind(0) = 0.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(1);
+
+    Eigen::VectorXd w = getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_GE(w.size(), 1);
+    const auto energy_at = [&](double log_magnitude) {
+        Eigen::VectorXd trial = w;
+        trial(0) = log_magnitude;
+        return evaluateEnergy(trial, x, x_ind, y);
+    };
+    double low = -8.0;
+    double high = 8.0;
+    const double energy_low = energy_at(low);
+    const double energy_high = energy_at(high);
+    ASSERT_TRUE(std::isfinite(energy_low));
+    ASSERT_TRUE(std::isfinite(energy_high));
+    ASSERT_LT(energy_low * energy_high, 0.0)
+        << energy_low << " " << energy_high;
+    for (int step = 0; step < 80; ++step) {
+        const double mid = 0.5 * (low + high);
+        const double energy_mid = energy_at(mid);
+        ASSERT_TRUE(std::isfinite(energy_mid)) << mid;
+        if (std::fabs(energy_mid) <= DBL_EPSILON) {
+            low = high = mid;
+            break;
+        }
+        if ((energy_mid > 0.0) == (energy_high > 0.0))
+            high = mid;
+        else
+            low = mid;
+    }
+    double log_magnitude = 0.5 * (low + high);
+    double energy = energy_at(log_magnitude);
+    for (int step = 0; step < 16 && std::fabs(energy) > DBL_EPSILON; ++step) {
+        const double toward = energy > 0.0
+                                  ? -std::numeric_limits<double>::infinity()
+                                  : std::numeric_limits<double>::infinity();
+        log_magnitude = std::nextafter(log_magnitude, toward);
+        energy = energy_at(log_magnitude);
+    }
+    ASSERT_LE(std::fabs(energy), DBL_EPSILON) << energy;
+
+    w(0) = log_magnitude;
+    const double step = 1.0e-6;
+    Eigen::VectorXd above = w;
+    Eigen::VectorXd below = w;
+    above(0) += step;
+    below(0) -= step;
+    const double finite_difference = (evaluateEnergy(above, x, x_ind, y) -
+                                      evaluateEnergy(below, x, x_ind, y)) /
+                                     (2.0 * step);
+
+    double dense_energy = 0.0;
+    Eigen::VectorXd dense_gradient;
+    gpr::EnergyAndGradient dense(dense_energy, dense_gradient);
+    evaluateEnergyAndGradient(w, x, x_ind, y, dense);
+    ASSERT_LE(std::fabs(dense.energy), DBL_EPSILON) << dense.energy;
+    ASSERT_EQ(dense.gradient.size(), w.size());
+    EXPECT_NEAR(dense.gradient(0), finite_difference, 1.0e-4)
+        << dense.gradient.transpose();
+
+    double local_energy = 0.0;
+    Eigen::VectorXd local_gradient;
+    gpr::EnergyAndGradient local(local_energy, local_gradient);
+    evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+    ASSERT_LE(std::fabs(local.energy), DBL_EPSILON) << local.energy;
+    ASSERT_EQ(local.gradient.size(), w.size());
+    EXPECT_NEAR(local.gradient(0), finite_difference, 1.0e-4)
+        << local.gradient.transpose();
+}
+
 TEST_F(GaussianProcessRegressionTest,
        CovarianceAssemblyTimingFitsInsideItsEnclosingWallTime)
 {

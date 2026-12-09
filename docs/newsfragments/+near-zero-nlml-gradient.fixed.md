@@ -1,0 +1,1 @@
+A dense or rank-local NLML whose value landed within an ulp of zero reported a zero hyperparameter gradient. The derivative of that finite value is kept, including where one half log determinant of 2 pi K crosses zero.

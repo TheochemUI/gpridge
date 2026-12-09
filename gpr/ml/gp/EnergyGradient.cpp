@@ -173,20 +173,18 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
 
-    if (!std::isfinite(energy_and_gradient.energy) ||
-        fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
+    if (!std::isfinite(energy_and_gradient.energy)) {
         if (report_level >= 1) {
-            if (!std::isfinite(energy_and_gradient.energy)) {
-                log_man << "Energy is not finite; skipping gradient "
-                           "evaluation.\n";
-            } else {
-                log_man << "Energy field is empty!\n";
-            }
+            log_man << "Energy is not finite; skipping gradient "
+                       "evaluation.\n";
         }
         // When energy is non-finite, fall back to a sized zero gradient.
         // setConstant(NaN) cascades through SCG's evaluate_penalized retry
         // loop and corrupts the next iteration's gamma = (p.dot(r_new - r))
-        // / sigma step.
+        // / sigma step. A finite NLML near zero is a real stationary
+        // candidate only when its gradient says so: the data term
+        // 1/2 log|2 pi K| crosses zero at a positive noise or amplitude
+        // derivative.
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
     } else {
@@ -312,11 +310,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     const double energy = e_data + e_prior;
     energy_and_gradient.energy = energy;
 
-    if (!std::isfinite(energy) ||
-        std::fabs(energy) <= std::numeric_limits<double>::epsilon()) {
+    if (!std::isfinite(energy)) {
         // Mirror evaluateEnergyAndGradient: SCG's evaluate_penalized
-        // retry loop expects a sized zero gradient (not NaN) on
-        // degenerate energies.
+        // retry loop expects a sized zero gradient (not NaN) when the
+        // objective is not finite. A finite value inside an ulp of zero
+        // still has a derivative.
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
         return;
