@@ -671,3 +671,56 @@ TEST(NonFiniteJitter, ClassicProfileProbeDeadlineKeepsPhysicalPosteriorVariance)
         << "posterior energy variance " << variance << " reference "
         << reference << " shift " << shift;
 }
+
+// Same stationarity-probe handoff when the model uses INLA hyperparameter
+// optimization and the deadline expires after entering optimizeLaplaceINLA.
+// optimize() must still publish the dropped posterior before returning.
+TEST(NonFiniteJitter,
+     ClassicProfileProbeInlaDeadlineKeepsPhysicalPosteriorVariance)
+{
+    constexpr double scale = 80.0;
+    constexpr double jitter = 1.0e-8;
+    const gpr::Observation obs = scaledHarmonic(scale);
+    const Eigen::RowVectorXd query = h2At(1.05);
+
+    Probe model;
+    model.initialize(finiteParameters(), h2Config());
+    model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
+    model.setHssvdBackend(false);
+    model.setUseZBLPriorMean(false);
+    model.setJitterSigma2(jitter);
+    model.getLikGaussian().setOptimizeSigma2(false);
+    model.setHyperparameters(obs, h2Config());
+    model.updateModelWithFullData(obs);
+
+    auto in_optimize = std::make_shared<std::atomic<bool>>(false);
+    auto checks = std::make_shared<std::atomic<int>>(0);
+    const auto origin = gpr::WallClockLimit::Clock::now();
+    model.setWallClockLimit(std::make_shared<const gpr::WallClockLimit>(
+        1.0, [in_optimize, checks, origin] {
+            if (!in_optimize->load()) return origin;
+            return checks->fetch_add(1) >= 1 ? origin + std::chrono::hours(1)
+                                             : origin;
+        }));
+
+    double shift = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_FALSE(
+        model.refreshFullDataPosteriorIfObjectiveStationary(obs, &shift))
+        << "shift " << shift;
+    ASSERT_TRUE(std::isfinite(shift)) << "shift " << shift;
+
+    in_optimize->store(true);
+    model.optimize(obs);
+
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_STREQ(model.lastFitStopReason(), "wall-clock limit");
+    const double variance = dispatchedEnergy(model, query, true);
+    const double reference = independentEnergyVariance(model, query);
+    ASSERT_TRUE(std::isfinite(reference));
+    EXPECT_GT(variance, 0.0);
+    EXPECT_NEAR(variance, reference, 1e-8 * std::max(1.0, std::abs(reference)))
+        << "posterior energy variance " << variance << " reference "
+        << reference << " shift " << shift;
+}

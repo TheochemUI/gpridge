@@ -694,6 +694,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
         optimizeLaplaceINLA(observation);
+        // An early wall-clock return inside INLA skips the full-data
+        // rebuild. A prior stationarity probe may already have dropped the
+        // scaled frame factor.
+        publishDroppedObjectivePosterior(observation);
         return;
     }
 

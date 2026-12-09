@@ -425,6 +425,8 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y)
 {
 #ifdef GPR_LINALG_KOKKOS
+    if (canUseDevicePosterior() && x.rows() != 0)
+        noteObjectiveFrameBorrowedFactor();
     if (const auto value = conditionDevicePosterior(x, x_ind, y))
         return unregularized_marginal_likelihood_
                    ? *value
