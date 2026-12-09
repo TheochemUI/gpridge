@@ -2917,6 +2917,142 @@ TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
         << expected.gradient;
 }
 
+// setRFFFeaturesRequested(0) disables the feature model. A reused model
+// that already fitted features must then match a model that never asked
+// for them: a layered model drops them immediately, and a model that
+// replaced the exact solve drops them on the next full-data rebuild.
+TEST_F(GaussianProcessRegressionTest,
+       DisabledRFFCountMatchesAModelThatNeverRequestedFeatures)
+{
+    const double bond = 0.74;
+    const double k = 25.0;
+    const auto spring = [&](gpr::Observation& obs,
+                            const std::vector<double>& distances) {
+        const auto n = static_cast<Eigen::Index>(distances.size());
+        obs.R.resize(n, 6);
+        obs.E.resize(n, 1);
+        obs.G.resize(n, 6);
+        for (Eigen::Index row = 0; row < n; ++row) {
+            const double r = distances[static_cast<std::size_t>(row)];
+            const double delta = r - bond;
+            obs.R.row(row) = h2ZblPositions(r);
+            obs.E(row, 0) = 0.5 * k * delta * delta;
+            obs.G.row(row) << -k * delta, 0.0, 0.0, k * delta, 0.0, 0.0;
+        }
+    };
+    const gpr::AtomsConfiguration cfg = makeMovingH2Config(bond);
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(true);
+        model.setHssvdBackend(false);
+        model.setDescriptorPredictor(false);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(0.4);
+        model.getConstantCovarianceFunction().setConstSigma2(0.0);
+        model.setJitterSigma2(1e-8);
+        EXPECT_EQ(model.setLikelihoodNoiseVariance(1e-6),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+    };
+    const auto predict = [](gpr::GaussianProcessRegression& model,
+                            gpr::Observation& query) {
+        query.R.resize(1, 6);
+        query.R.row(0) = h2ZblPositions(0.70);
+        query.E.resize(1, 1);
+        query.E.setZero();
+        query.G.resize(1, 6);
+        query.G.setZero();
+        model.calculatePotentialDispatched(query);
+    };
+    const auto expect_same = [](const gpr::Observation& reused_q,
+                                const gpr::Observation& fresh_q) {
+        EXPECT_DOUBLE_EQ(reused_q.E(0, 0), fresh_q.E(0, 0))
+            << "reused " << reused_q.E(0, 0) << " fresh " << fresh_q.E(0, 0);
+        EXPECT_EQ(reused_q.G.cols(), fresh_q.G.cols());
+        for (Eigen::Index col = 0; col < reused_q.G.cols(); ++col) {
+            EXPECT_DOUBLE_EQ(reused_q.G(0, col), fresh_q.G(0, col)) << col;
+        }
+    };
+
+    // Four rows: 28 design rows replace the exact solve at D_rff = 8
+    // (cutoff 16). The feature model is the only posterior until the
+    // next rebuild with the count at 0.
+    {
+        gpr::Observation obs;
+        spring(obs, {0.55, 0.67, 0.79, 0.91});
+        gpr::GaussianProcessRegression reused;
+        prepare(reused);
+        reused.setRFFFeaturesRequested(8);
+        reused.updateModelWithFullData(obs);
+        ASSERT_TRUE(reused.isDecomposedSuccessfully());
+        ASSERT_EQ(reused.getRFFFeatures(), 8);
+        ASSERT_TRUE(reused.isRFFBuilt());
+        gpr::Observation feature_q;
+        predict(reused, feature_q);
+        const double feature_energy = feature_q.E(0, 0);
+
+        reused.setRFFFeaturesRequested(0);
+        EXPECT_EQ(reused.getRFFFeatures(), 8);
+        EXPECT_TRUE(reused.isRFFBuilt());
+        reused.updateModelWithFullData(obs);
+        EXPECT_EQ(reused.getRFFFeatures(), 0);
+        EXPECT_FALSE(reused.isRFFBuilt());
+
+        gpr::GaussianProcessRegression fresh;
+        prepare(fresh);
+        fresh.updateModelWithFullData(obs);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+        ASSERT_EQ(fresh.getRFFFeatures(), 0);
+        ASSERT_FALSE(fresh.isRFFBuilt());
+        gpr::Observation fresh_q;
+        predict(fresh, fresh_q);
+        ASSERT_NE(feature_energy, fresh_q.E(0, 0))
+            << "feature " << feature_energy << " fresh " << fresh_q.E(0, 0);
+
+        gpr::Observation reused_q;
+        predict(reused, reused_q);
+        expect_same(reused_q, fresh_q);
+    }
+
+    // Three rows stay under the cutoff at D_rff = 16, so the exact factor
+    // remains and buildRFFModel only layers the mean. Count 0 drops that
+    // layer before another rebuild.
+    {
+        gpr::Observation obs;
+        spring(obs, {0.68, 0.74, 0.80});
+        gpr::GaussianProcessRegression reused;
+        prepare(reused);
+        reused.setRFFFeaturesRequested(16);
+        reused.updateModelWithFullData(obs);
+        ASSERT_TRUE(reused.isDecomposedSuccessfully());
+        reused.buildRFFModel(obs, 16);
+        ASSERT_EQ(reused.getRFFFeatures(), 16);
+        ASSERT_TRUE(reused.isRFFBuilt());
+        gpr::Observation feature_q;
+        predict(reused, feature_q);
+
+        reused.setRFFFeaturesRequested(0);
+        EXPECT_EQ(reused.getRFFFeatures(), 0);
+        EXPECT_FALSE(reused.isRFFBuilt());
+
+        gpr::GaussianProcessRegression fresh;
+        prepare(fresh);
+        fresh.updateModelWithFullData(obs);
+        ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+        gpr::Observation fresh_q;
+        predict(fresh, fresh_q);
+        ASSERT_NE(feature_q.E(0, 0), fresh_q.E(0, 0))
+            << "layered " << feature_q.E(0, 0) << " fresh " << fresh_q.E(0, 0);
+
+        gpr::Observation reused_q;
+        predict(reused, reused_q);
+        expect_same(reused_q, fresh_q);
+    }
+}
+
 // The random-feature model fits what the prior mean leaves and adds the
 // prior mean back at predict. Targets equal to the prior mean leave nothing
 // to fit, so the prediction has to be the prior mean itself, once.

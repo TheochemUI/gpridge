@@ -2204,6 +2204,16 @@ public:
         }
         rff_features_requested_ = D_rff;
         rff_auto_ = false;
+        // 0 disables. When the exact factor is still the published
+        // posterior, drop the layered feature model now so a Laplace-slice
+        // mean matches a model that never requested features. When the
+        // feature model replaced the exact solve it is the only posterior,
+        // and the next full-data rebuild installs the exact one.
+        if (D_rff == 0 && !rff_replaces_exact_) {
+            rff_features_ = 0;
+            rff_standardized_targets_ = false;
+            rff_model_.clear();
+        }
     }
     [[nodiscard]] int getRFFFeaturesRequested() const noexcept
     {

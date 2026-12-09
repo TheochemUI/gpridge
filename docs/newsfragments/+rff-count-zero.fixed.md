@@ -1,0 +1,1 @@
+A full-data rebuild with the random-feature count set back to 0 drops the feature model from an earlier fit, and a layered model drops it as soon as the count is 0. A Laplace-slice mean then matches a model that never requested features.

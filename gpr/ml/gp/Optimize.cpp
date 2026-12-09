@@ -4401,9 +4401,14 @@ void GaussianProcessRegression::updateModelWithFullData(
     // posterior well-conditioned (matches the layered-RFF gate). RFF
     // build failure falls through to the exact decompose.
     rff_replaces_exact_ = false;
-    if (rff_auto_ && selected_features == 0) {
+    // A count of 0 disables the feature model. The exact posterior below
+    // is what a model that never requested features publishes; an earlier
+    // feature fit is not that posterior. Automatic deferral already took
+    // this arm. A refusal throws above and does not reach it.
+    if (selected_features == 0) {
         rff_features_ = 0;
         rff_standardized_targets_ = false;
+        rff_model_.clear();
     }
     if (selected_features > 0 && full_observation.E.size() > 0) {
         const Eigen::Index n_design =

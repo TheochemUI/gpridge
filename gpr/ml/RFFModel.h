@@ -124,6 +124,23 @@ public:
     {
         return built_;
     }
+
+    /**
+     * @brief Drop a fitted feature model and keep the communicator.
+     *
+     * The next build() starts from the same state as a model that was
+     * never fitted.
+     */
+    void clear()
+    {
+        std::shared_ptr<const linalg::MpiCommunicator> communication =
+            communication_;
+        if (communication) {
+            *this = RFFModel(std::move(communication));
+        } else {
+            *this = RFFModel();
+        }
+    }
     [[nodiscard]] NormalEquationBackend normalEquationBackend() const noexcept
     {
         return normal_equation_backend_;
