@@ -4042,6 +4042,29 @@ TEST(GPNEBTest, ActiveOieRestartKeepsCertifiedBestOverUncertifiedLatest)
         /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/0.53));
 }
 
+TEST(GPNEBTest, ActiveOieRestartYieldsAfterStalledRestoreBudgetExhausted)
+{
+    // Before the stall budget is exhausted, certified best-climb restoration
+    // stays active even over an uncertified latest branch.
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.1137, /*latest_climb_force=*/0.766,
+        /*best_climb_ci_idx=*/5, /*best_climb_barrier=*/1.473,
+        /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/1.28,
+        /*best_climb_stalled_restores=*/17,
+        /*max_best_climb_stalled_restores=*/18));
+    // Once the stall budget is exhausted without improving best_climb_force,
+    // restoration yields to the live walk so the band cannot cycle forever on
+    // a non-converging shoulder (25_hcnh2 reproducible-mode failure mode).
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.1137, /*latest_climb_force=*/0.766,
+        /*best_climb_ci_idx=*/5, /*best_climb_barrier=*/1.473,
+        /*latest_climb_ci_idx=*/-1, /*latest_climb_barrier=*/1.28,
+        /*best_climb_stalled_restores=*/18,
+        /*max_best_climb_stalled_restores=*/18));
+}
+
 TEST(GPNEBTest, ContinuationRewardCountsOnlyImprovementOfTheBestMerit)
 {
     using gpr::neb::detail::oieContinuationReward;

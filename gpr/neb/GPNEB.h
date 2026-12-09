@@ -1717,14 +1717,18 @@ private:
 /// outer. A finite lower-force latest restart path takes priority because it
 /// is the active trust-bounded climb branch. A finite lower-barrier latest
 /// branch at another climbing marker also takes priority because it represents
-/// the active saddle branch.
+/// the active saddle branch. When a bounded stall budget is supplied and
+/// exhausted without improving the stored climb merit, restoration yields to
+/// the live walk so the band cannot cycle on a stalled shoulder.
 [[nodiscard]] bool shouldUseOieBestClimbRestart(
     bool ci_active, bool have_best_climb_positions, double best_climb_force,
     double latest_restart_force = std::numeric_limits<double>::infinity(),
     int best_climb_ci_idx = -1,
     double best_climb_barrier = std::numeric_limits<double>::infinity(),
     int latest_climb_ci_idx = -1,
-    double latest_climb_barrier = std::numeric_limits<double>::infinity());
+    double latest_climb_barrier = std::numeric_limits<double>::infinity(),
+    int best_climb_stalled_restores = 0,
+    int max_best_climb_stalled_restores = 0);
 
 [[nodiscard]] bool shouldPreferLatestOieClimbRestart(
     bool ci_active, bool have_latest_climb_positions,

@@ -1813,10 +1813,15 @@ bool shouldUseOieBestClimbRestart(
     bool ci_active, bool have_best_climb_positions, double best_climb_force,
     double latest_restart_force, int best_climb_ci_idx,
     double best_climb_barrier, int latest_climb_ci_idx,
-    double latest_climb_barrier)
+    double latest_climb_barrier, int best_climb_stalled_restores,
+    int max_best_climb_stalled_restores)
 {
     if (!(ci_active && have_best_climb_positions &&
           std::isfinite(best_climb_force) && best_climb_force > 0.0)) {
+        return false;
+    }
+    if (max_best_climb_stalled_restores > 0 &&
+        best_climb_stalled_restores >= max_best_climb_stalled_restores) {
         return false;
     }
     // Energy-certified indices (ci_idx > 0) come from
@@ -10367,6 +10372,9 @@ GPNEBResult runGpOieNeb(
     double best_oracle_force = std::numeric_limits<double>::infinity();
     double best_climb_oracle_force = std::numeric_limits<double>::infinity();
     double last_outer_oracle_force = std::numeric_limits<double>::infinity();
+    int best_climb_stalled_restores = 0;
+    const int max_best_climb_stalled_restores =
+        std::max(1, path.numImages() - 2);
     // The best climb's own measurement travels with its snapshot so the
     // band can return to that measured point within an outer.
     double best_climb_ci_energy = std::numeric_limits<double>::quiet_NaN();
@@ -10458,6 +10466,7 @@ GPNEBResult runGpOieNeb(
     auto recordBestClimbRestartSnapshot = [&](int climb_idx) {
         best_climb_positions = snapshotPathPositions();
         have_best_climb_positions = true;
+        best_climb_stalled_restores = 0;
         // The step radius describes the model at the previous best climb.
         measured_step_radius.erase(climb_idx);
         best_climb_ci_idx = certifiedClimbIndex(climb_idx);
@@ -10903,7 +10912,8 @@ GPNEBResult runGpOieNeb(
                     ci_active, have_best_climb_positions,
                     best_climb_oracle_force, last_outer_oracle_force,
                     best_climb_ci_idx, best_climb_barrier, latest_climb_ci_idx,
-                    latest_climb_barrier);
+                    latest_climb_barrier, best_climb_stalled_restores,
+                    max_best_climb_stalled_restores);
             if (use_drift_climb_restart) {
                 latest_climb_from_drift = false;
             }
@@ -10928,6 +10938,7 @@ GPNEBResult runGpOieNeb(
             switch (restart_source) {
                 case detail::OieRelaxationRestartSource::BestClimb:
                     restorePathPositions(best_climb_positions);
+                    ++best_climb_stalled_restores;
                     break;
                 case detail::OieRelaxationRestartSource::BestPath:
                     restorePathPositions(best_path_positions);
@@ -15328,6 +15339,21 @@ GPNEBResult runGpOieNeb(
                     recordLatestClimbRestartSnapshot(
                         adjacent_mep_recovery.ciIndex(),
                         /*from_drift=*/false);
+                    // Preserve accepted neighbor MEP improvements inside the
+                    // retained best-climb band when the climbing image itself
+                    // is unchanged, so the next outer's BestClimb restart does
+                    // not immediately undo the accepted trial.
+                    if (have_best_climb_positions &&
+                        best_climb_ci_idx == adjacent_mep_recovery.ciIndex() &&
+                        best_climb_ci_idx > 0 &&
+                        best_climb_ci_idx <
+                            static_cast<int>(best_climb_positions.size()) &&
+                        detail::positionsCoincide(
+                            path.image(best_climb_ci_idx).positions,
+                            best_climb_positions[static_cast<std::size_t>(
+                                best_climb_ci_idx)])) {
+                        best_climb_positions = snapshotPathPositions();
+                    }
                 } else {
                     applied_action = detail::MeasuredResidualStepAction::Reject;
                     adjacent_mep_recovery.clearPendingTrial();
@@ -15760,19 +15786,22 @@ GPNEBResult runGpOieNeb(
             best_oracle_force = max_oracle_force;
             best_path_positions = snapshotPathPositions();
         }
-        if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
-            last_outer_oracle_force = max_oracle_force;
-        }
+        const bool use_ci_only_merit = detail::shouldUseCiOnlyClimbMerit(
+            /*mmf_handoff_snapshot=*/false,
+            config.climbing_image_converged_only);
         const double current_ci_merit_force = detail::oieClimbMeritForce(
             ci_active,
             current_ci_oracle_updates_path ? true : oracle_updates_current_path,
             current_ci_oracle_updates_path ? ci_idx : worst_idx, ci_idx,
             current_ci_oracle_updates_path ? current_ci_oracle_force
                                            : oracle_target_force,
-            max_oracle_force, max_oracle_force_idx,
-            detail::shouldUseCiOnlyClimbMerit(
-                /*mmf_handoff_snapshot=*/false,
-                config.climbing_image_converged_only));
+            max_oracle_force, max_oracle_force_idx, use_ci_only_merit);
+        if (use_ci_only_merit && std::isfinite(current_ci_merit_force) &&
+            current_ci_merit_force > 0.0) {
+            last_outer_oracle_force = current_ci_merit_force;
+        } else if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
+            last_outer_oracle_force = max_oracle_force;
+        }
         if (detail::shouldRetainOieBestClimbSnapshot(
                 ci_active, current_ci_merit_force, best_climb_oracle_force,
                 detail::hasTruePesSaddleEnergyCertificate(path, ci_idx,
