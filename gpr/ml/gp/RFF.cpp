@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
+#include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
 #include "../RFFModel.h"
@@ -69,12 +71,11 @@ void GaussianProcessRegression::calculatePotentialRFF(Observation& image1)
 
 void GaussianProcessRegression::calculateVarianceRFF(Observation& image1)
 {
-    // Pass-through: RFFModel writes the BLR predictive variance into
-    // image1.E / image1.G. For the LAPLACE_SLICE + INLA-Delta arm the
-    // dispatch routes variance through calculateVarianceLaplaceDelta
-    // instead (calibrated hyperparameter posterior) and only uses the
-    // RFF variance on the bare-GP arm. Kept for completeness so the
-    // RFF path is self-contained.
+    // RFFModel writes the latent feature variance z^T A^{-1} z. The
+    // LAPLACE_SLICE arm does not call this: its variance stays on
+    // calculateVarianceLaplaceDelta. The replace arm reports this
+    // variance, then applies the same likelihood convention as the
+    // exact path.
     rff_model_.calculateVariance(image1);
     if (rff_standardized_targets_) {
         const double scale =
@@ -84,6 +85,40 @@ void GaussianProcessRegression::calculateVarianceRFF(Observation& image1)
             if (image1.E.size() > 0) image1.E *= scale_sq;
             if (image1.G.size() > 0) image1.G *= scale_sq;
         }
+    }
+    // z^T A^{-1} z is the latent feature posterior. Predictive is the
+    // exact-path convention: add the likelihood variance of a new
+    // observation, in physical units. The joint feature covariance stays
+    // latent, so a marginal and that diagonal differ by this nugget.
+    if (variance_convention_ != VarianceConvention::Predictive) return;
+    const Eigen::Index n = image1.R.rows();
+    const Eigen::Index d = image1.R.cols();
+    if (n <= 0 || d <= 0 || lik_gaussian == nullptr) return;
+    if (image1.E.rows() != 1 || image1.E.cols() != n || image1.G.rows() != n ||
+        image1.G.cols() != d) {
+        throw std::logic_error(
+            "RFF predictive variance: observation layout is not the "
+            "feature-model layout");
+    }
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        image1.R, rows, indices);
+    Eigen::VectorXd noise = likelihoodDiagonal(rows);
+    const double scale2 = outputVarianceScaleSquared();
+    if (noise.size() != n * (d + 1) || !std::isfinite(scale2) ||
+        !(scale2 > 0.0)) {
+        throw std::runtime_error(
+            "RFF predictive variance needs a likelihood diagonal");
+    }
+    noise *= scale2;
+    if (!noise.allFinite() || (noise.array() < 0.0).any()) {
+        throw std::runtime_error("RFF predictive observation noise is invalid");
+    }
+    for (Eigen::Index i = 0; i < n; ++i) {
+        image1.E(0, i) += noise(i);
+        for (Eigen::Index channel = 0; channel < d; ++channel)
+            image1.G(i, channel) += noise(n + channel * n + i);
     }
 }
 

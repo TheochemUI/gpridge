@@ -898,6 +898,11 @@ TEST(RFFFeatureSelection, PosteriorDerivativesFollowTheFeatureModel)
 
     gpr::Observation variance;
     variance.R = query;
+    // The joint feature covariance is the latent posterior. The default
+    // convention is predictive, which adds the likelihood nugget only on
+    // the reported marginal.
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
     model.calculateVarianceDispatched(variance);
     gpr::EigenMatrix joint;
     model.calculateObservationPosteriorCovariance(point, joint);
@@ -934,4 +939,62 @@ TEST(RFFFeatureSelection, PosteriorDerivativesFollowTheFeatureModel)
         EXPECT_NEAR(bilinear[0](0), independent,
                     1e-8 * std::max(1.0, std::abs(independent)));
     }
+}
+
+// --gp-variance-convention predictive adds the likelihood nugget to the
+// reported variance. Latent leaves it off. The joint feature covariance
+// stays the latent posterior, the same split the exact path uses. Above
+// the design cutoff the reported variance is the feature model, so the
+// convention still applies.
+TEST(RFFFeatureSelection, PredictiveVarianceAddsTheLikelihoodNugget)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.setRFFFeaturesRequested(16);
+    const gpr::Observation obs = harmonicPair(64);
+    model.updateModelWithFullData(obs);
+    ASSERT_TRUE(model.isRFFBuilt());
+    ASSERT_EQ(model.getRFFFeatures(), 16);
+    const Eigen::Index n_design = obs.R.rows() * (1 + obs.R.cols());
+    ASSERT_GE(n_design, 2 * model.getRFFFeatures());
+
+    gpr::Observation query;
+    query.R = obs.R.topRows(1);
+    query.R(0, 3) += 0.031;
+    query.R(0, 4) -= 0.017;
+
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    gpr::Observation latent = query;
+    model.calculateVarianceDispatched(latent);
+
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Predictive);
+    gpr::Observation predictive = query;
+    model.calculateVarianceDispatched(predictive);
+
+    gpr::EigenMatrix joint;
+    model.calculateObservationPosteriorCovariance(query.R, joint);
+    ASSERT_EQ(joint.rows(), 7);
+    ASSERT_EQ(joint.cols(), 7);
+
+    const double nugget = model.getLikGaussian().getSigma2();
+    ASSERT_GT(nugget, 0.0);
+    EXPECT_DOUBLE_EQ(predictive.E(0, 0) - latent.E(0, 0), nugget);
+    const auto near_joint = [](double reported, double latent_joint,
+                               double noise) {
+        const double expected = latent_joint + noise;
+        EXPECT_NEAR(reported, expected,
+                    1e-10 * std::max(1.0, std::abs(expected)));
+    };
+    near_joint(predictive.E(0, 0), joint(0, 0), nugget);
+    ASSERT_EQ(predictive.G.rows(), 1);
+    ASSERT_EQ(predictive.G.cols(), 6);
+    for (int c = 0; c < 6; ++c) {
+        EXPECT_DOUBLE_EQ(predictive.G(0, c) - latent.G(0, c), nugget);
+        near_joint(predictive.G(0, c), joint(c + 1, c + 1), nugget);
+        EXPECT_GE(predictive.G(0, c), 0.0);
+    }
+    EXPECT_GE(predictive.E(0, 0), 0.0);
 }
