@@ -971,6 +971,86 @@ TEST(GPNEBTest, WallClockMidBatchCountsCompletedCallbacks)
               result.oracle_calls);
 }
 
+// A batched acquisition whose earlier chunk threw a refusal error before a
+// later chunk hit the wall-clock limit still counts the refused chunk in
+// oracle_calls.
+TEST(GPNEBTest, BatchedWallClockMidBatchCountsRefusedChunk)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.n_atoms = 2;
+    cfg.atomic_numbers = {1, 1};
+    cfg.use_idpp = false;
+    cfg.has_initial_path = true;
+    cfg.initial_path = gpr::EigenMatrix::Zero(5, 6);
+    cfg.initial_path.col(5) << 2.0, 8.0, 9.0, 10.0, 3.0;
+    cfg.max_outer_iter = 1;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.oracle_batch_chunk = 1;
+    cfg.gp_setup = [](gpr::InputParameters& params,
+                      gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    const Eigen::VectorXd initial = cfg.initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state = cfg.initial_path.row(4).transpose();
+    int calls = 0;
+    int refusals = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    const auto call_cost = std::chrono::milliseconds(10);
+    cfg.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(
+        std::chrono::duration<double>(4 * call_cost).count(),
+        [&] { return epoch + calls * call_cost; });
+    auto evaluate_one =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+        const double distance = std::max(delta.norm(), 1e-12);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() = (distance - 2.5) * delta / distance;
+        gradient.head<3>() = -gradient.tail<3>();
+        return {0.5 * std::pow(distance - 2.5, 2), gradient};
+    };
+    auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return evaluate_one(x);
+    };
+    cfg.batch_oracle = [&](const std::vector<Eigen::VectorXd>& batch)
+        -> std::vector<std::pair<double, Eigen::VectorXd>> {
+        std::vector<std::pair<double, Eigen::VectorXd>> out;
+        out.reserve(batch.size());
+        for (const auto& x: batch) {
+            ++calls;
+            const bool endpoint =
+                x.isApprox(initial, 1e-8) || x.isApprox(final_state, 1e-8);
+            if (!endpoint && refusals == 0) {
+                ++refusals;
+                throw std::runtime_error("refused batched chunk");
+            }
+            out.push_back(evaluate_one(x));
+        }
+        return out;
+    };
+
+    gpr::neb::GPNEBResult result;
+    ASSERT_NO_THROW(result =
+                        gpr::neb::gpNEB(oracle, initial, final_state, 3, cfg));
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::WallClockLimit);
+    EXPECT_EQ(refusals, 1);
+    EXPECT_EQ(calls, 4);
+    EXPECT_EQ(result.oracle_calls, calls);
+    EXPECT_EQ(result.oracle_calls_endpoints, 2);
+    EXPECT_EQ(result.oracle_calls_initial, 0);
+    EXPECT_EQ(result.oracle_calls_outer, 2);
+    EXPECT_EQ(result.oracle_calls_validation, 0);
+    EXPECT_EQ(result.oracle_calls_endpoints + result.oracle_calls_initial +
+                  result.oracle_calls_outer + result.oracle_calls_validation,
+              result.oracle_calls);
+}
+
 TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
 {
     Eigen::VectorXd initial(2), final_state(2);

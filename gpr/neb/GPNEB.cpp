@@ -7942,26 +7942,46 @@ std::vector<EvalResult> parallelEvaluate(
                 owned.reserve(group.size());
                 for (const Eigen::Index i: group)
                     owned.push_back(points[i]);
-                const auto rows = (*batch_oracle)(owned);
+                std::vector<std::pair<double, Eigen::VectorXd>> rows;
+                try {
+                    rows = (*batch_oracle)(owned);
+                } catch (const OracleSessionRestartRequested&) {
+                    throw;
+                } catch (const gpr::WallClockLimitReached&) {
+                    throw;
+                } catch (...) {
+                    for (const Eigen::Index i: group)
+                        mark_entered(i);
+                    throw;
+                }
+                for (const Eigen::Index i: group)
+                    mark_entered(i);
                 if (rows.size() != group.size()) {
                     throw std::runtime_error(
                         "batch oracle returned a different number of rows "
                         "than points");
                 }
-                for (const Eigen::Index i: group)
-                    mark_entered(i);
                 for (std::size_t k = 0; k < group.size(); ++k) {
                     store(group[k], rows[k].first, rows[k].second);
                     accept_point(group[k]);
                 }
             } else if (accepted == nullptr) {
                 for (const Eigen::Index i: group) {
-                    const ScopedOracleEvaluationContext context_scope(
-                        context_hook, context_of(i));
-                    const auto [e, g] = oracle(points[i]);
-                    store(i, e, g);
-                    accept_point(i);
-                    mark_entered(i);
+                    try {
+                        const ScopedOracleEvaluationContext context_scope(
+                            context_hook, context_of(i));
+                        const auto [e, g] = oracle(points[i]);
+                        store(i, e, g);
+                        accept_point(i);
+                        mark_entered(i);
+                    } catch (const OracleSessionRestartRequested&) {
+                        throw;
+                    } catch (const gpr::WallClockLimitReached&) {
+                        throw;
+                    } catch (...) {
+                        mark_entered(i);
+                        throw;
+                    }
                 }
             } else {
                 for (const Eigen::Index i: group) {
@@ -10573,6 +10593,11 @@ GPNEBResult runGpOieNeb(
             gpr::PhaseTimers::band_drift_seconds += drift;
         }
     };
+    // Cumulative oracle calls across outers that were counted and bought
+    // no row. Progress and the fixed-point epoch compare
+    // result.oracle_calls with these removed, which is the reading from
+    // before refused calls counted.
+    long calls_without_a_row = 0;
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
         if (config.training_policy != nullptr)
@@ -11938,17 +11963,13 @@ GPNEBResult runGpOieNeb(
             return v;
         }();
         const Eigen::Index outer_start_ntrain = training_obs.R.rows();
-        const long outer_start_oracle_calls =
-            static_cast<long>(result.oracle_calls);
+        const long outer_start_information_oracle_calls =
+            static_cast<long>(result.oracle_calls) - calls_without_a_row;
         // Set when the oracle refused this outer's acquisition (directly,
         // or at a geometry it refused before); a contact-floor rejection
         // is a geometric guard and does not set it.
         bool outer_oracle_refusal = false;
         std::string outer_oracle_refusal_text;
-        // Calls this outer that were counted and bought no row. Progress
-        // and the fixed-point epoch compare the counter with these
-        // removed, which is the reading from before refused calls counted.
-        int calls_without_a_row = 0;
         gpr::TrustRadius drift_metric;
         drift_metric.setAtomsConfiguration(atoms_config);
         drift_metric.setDistanceMetric(config.trust_metric);
@@ -17531,7 +17552,7 @@ GPNEBResult runGpOieNeb(
             static_cast<long>(result.oracle_calls) - calls_without_a_row;
         const bool acquisition_blocked =
             acquisition_refused &&
-            information_oracle_calls == outer_start_oracle_calls;
+            information_oracle_calls == outer_start_information_oracle_calls;
         if (acquisition_blocked) {
             pending_fixed_point.clear();
             pending_band_action.clear();
@@ -17565,7 +17586,7 @@ GPNEBResult runGpOieNeb(
             // pruning kept the row count level (irc 11_trans_butadiene
             // ocineb: off-band acquisition at image 1, one row pruned,
             // fixed point declared at outer 84).
-            information_oracle_calls == outer_start_oracle_calls;
+            information_oracle_calls == outer_start_information_oracle_calls;
         if (!outer_without_new_information) {
             outer_cycle_anchor.resize(0);
             outer_cycle_epoch.clear();
