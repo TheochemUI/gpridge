@@ -444,6 +444,27 @@ uint64_t dimerTraceTrajId(const std::string& phase)
     return 0;
 }
 
+// Moving atoms in file order when the observation is that set.
+// callGeneralPotentialFromEON passes one species per coordinate atom,
+// gathered the same way: a loaded configuration stores frozen atoms
+// first, so the full atomicNrs row is not the species of the packed
+// coordinates. An empty result means the configuration is already in
+// coordinate order.
+std::vector<Eigen::Index> dimerTraceMovingAtoms(
+    const gpr::AtomsConfiguration& cfg, Eigen::Index natoms)
+{
+    const Eigen::Index species_n = cfg.atomicNrs.size();
+    if (!(species_n > natoms) || cfg.is_frozen.size() != species_n) return {};
+    std::vector<Eigen::Index> moving;
+    moving.reserve(static_cast<std::size_t>(natoms));
+    for (Eigen::Index atom = 0; atom < species_n; ++atom) {
+        if (cfg.is_frozen(0, atom) != MOVING_ATOM) continue;
+        moving.push_back(atom);
+    }
+    if (static_cast<Eigen::Index>(moving.size()) != natoms) return {};
+    return moving;
+}
+
 // Returns an owned RKRConFrame*; the caller frees it with
 // free_rkr_frame. Previously this serialised the frame to a temporary
 // file and read it back as text, which cost a filesystem round trip per
@@ -495,18 +516,27 @@ readcon::RKRConFrame* buildDimerTraceFrame(
                                                                  "fmax", fmax);
     }
 
+    const std::vector<Eigen::Index> moving =
+        dimerTraceMovingAtoms(atoms_config, natoms);
     bool ok = true;
     for (Eigen::Index a = 0; a < natoms && ok; ++a) {
+        const Eigen::Index src =
+            moving.empty() ? a : moving[static_cast<std::size_t>(a)];
         int z = 1;
-        if (atoms_config.atomicNrs.size() > a) {
-            z = static_cast<int>(atoms_config.atomicNrs(0, a));
+        if (atoms_config.atomicNrs.size() > src) {
+            z = static_cast<int>(atoms_config.atomicNrs(0, src));
         }
         bool frozen = false;
-        if (atoms_config.is_frozen.size() > a) {
-            frozen = atoms_config.is_frozen(0, a) != MOVING_ATOM;
+        if (atoms_config.is_frozen.size() > src) {
+            frozen = atoms_config.is_frozen(0, src) != MOVING_ATOM;
         }
         uint64_t atom_id = static_cast<uint64_t>(a);
-        if (atoms_config.id.size() > a) {
+        const bool id_follows_file =
+            moving.empty() ||
+            atoms_config.id.size() == atoms_config.atomicNrs.size();
+        if (id_follows_file && atoms_config.id.size() > src) {
+            atom_id = static_cast<uint64_t>(atoms_config.id(0, src));
+        } else if (atoms_config.id.size() > a) {
             atom_id = static_cast<uint64_t>(atoms_config.id(0, a));
         }
         double force_buf[3];

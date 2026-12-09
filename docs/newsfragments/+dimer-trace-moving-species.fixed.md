@@ -1,0 +1,1 @@
+gprd's dimer trace names each packed coordinate with the moving atom. A loaded configuration stores frozen atoms first, and the writer was reading the species, the fixed flag, and the atom id at the packed index, so a hydrogen coordinate was written as the copper it replaced and marked fixed. The potential call already gathers the moving species in file order.

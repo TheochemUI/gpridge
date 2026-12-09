@@ -7679,6 +7679,95 @@ TEST_F(AtomicDimerTest, WriteTraceFrameStoresForcesNotGradients)
     }
 }
 
+// callGeneralPotentialFromEON gathers one species per moving coordinate.
+// A loaded configuration stores frozen atoms first, so the full
+// atomicNrs row is not the species of the packed observation. The
+// trace of that observation has to name the same atoms.
+TEST_F(AtomicDimerTest, WriteTraceFrameNamesTheMovingAtoms)
+{
+    auto expect_named = [&](const char* tag, std::initializer_list<int> z,
+                            std::initializer_list<int> frozen,
+                            std::initializer_list<int> ids,
+                            std::initializer_list<int> expect_z,
+                            std::initializer_list<uint64_t> expect_id) {
+        initializeDimerForTraceTest(dimer);
+        gpr::AtomsConfiguration& cfg = dimer.atoms_config;
+        const Eigen::Index n = static_cast<Eigen::Index>(z.size());
+        cfg.atomicNrs.resize(1, n);
+        cfg.is_frozen.resize(1, n);
+        cfg.id.resize(1, n);
+        Eigen::Index col = 0;
+        for (int value: z)
+            cfg.atomicNrs(0, col++) = value;
+        col = 0;
+        for (int value: frozen)
+            cfg.is_frozen(0, col++) = static_cast<std::uint8_t>(value);
+        col = 0;
+        for (int value: ids)
+            cfg.id(0, col++) = value;
+
+        const std::string corpus_dir = uniqueTraceDir(tag);
+        dimer.setTraceCorpus(corpus_dir);
+        gpr::Observation obs = makeTraceObservation(2.2, -1.25);
+        obs.R << 1.1, 2.2, 3.3, 4.4, 5.5, 6.6;
+        for (Eigen::Index c = 0; c < obs.G.cols(); ++c)
+            obs.G(0, c) = 0.1 * static_cast<double>(c + 1);
+        dimer.writeTraceFrame(obs, "outer_loop", 0);
+
+        const std::string trace_con = corpus_dir + "/trace.con";
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(trace_con.c_str());
+        ASSERT_NE(frame, nullptr) << tag;
+        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+        ASSERT_NE(cf, nullptr) << tag;
+        ASSERT_EQ(cf->num_atoms, static_cast<uintptr_t>(2)) << tag;
+        int atom = 0;
+        for (int ez: expect_z) {
+            EXPECT_EQ(cf->atoms[atom].atomic_number, static_cast<uint64_t>(ez))
+                << tag << " atom " << atom;
+            ++atom;
+        }
+        atom = 0;
+        for (uint64_t eid: expect_id) {
+            EXPECT_EQ(cf->atoms[atom].atom_id, eid) << tag << " atom " << atom;
+            EXPECT_FALSE(cf->atoms[atom].is_fixed) << tag << " atom " << atom;
+            EXPECT_FALSE(cf->atoms[atom].fixed_x) << tag << " atom " << atom;
+            EXPECT_FALSE(cf->atoms[atom].fixed_y) << tag << " atom " << atom;
+            EXPECT_FALSE(cf->atoms[atom].fixed_z) << tag << " atom " << atom;
+            ++atom;
+        }
+        EXPECT_NEAR(cf->atoms[0].x, 1.1, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[0].y, 2.2, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[0].z, 3.3, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].x, 4.4, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].y, 5.5, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].z, 6.6, 1.0e-12) << tag;
+        ASSERT_TRUE(cf->has_forces) << tag;
+        ASSERT_TRUE(cf->atoms[0].has_forces) << tag;
+        ASSERT_TRUE(cf->atoms[1].has_forces) << tag;
+        EXPECT_NEAR(cf->atoms[0].fx, -0.1, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[0].fy, -0.2, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[0].fz, -0.3, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].fx, -0.4, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].fy, -0.5, 1.0e-12) << tag;
+        EXPECT_NEAR(cf->atoms[1].fz, -0.6, 1.0e-12) << tag;
+        readcon::free_c_frame(cf);
+        readcon::free_rkr_frame(frame);
+    };
+
+    // Frozen atoms first, the order a loaded configuration stores.
+    expect_named("frozen-first", {29, 1, 1},
+                 {FROZEN_ATOM, MOVING_ATOM, MOVING_ATOM}, {4, 11, 12}, {1, 1},
+                 {11, 12});
+    // A frozen atom between the moving ones.
+    expect_named("frozen-middle", {1, 29, 8},
+                 {MOVING_ATOM, FROZEN_ATOM, MOVING_ATOM}, {7, 8, 9}, {1, 8},
+                 {7, 9});
+    // The mask already matches the observation, so the index is the atom.
+    expect_named("all-moving", {1, 8}, {MOVING_ATOM, MOVING_ATOM}, {0, 1},
+                 {1, 8}, {0, 1});
+}
+
 TEST_F(AtomicDimerTest, WriteTraceFrameSequentialIndicesOnSamePhase)
 {
     initializeDimerForTraceTest(dimer);
