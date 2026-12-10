@@ -712,8 +712,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
-    const Eigen::VectorXd fallback_parameters =
+    // Caller's hyperparameters. A wall-clock abort and a failed
+    // full-data factorization put this vector back. An attempt that
+    // fails without a strict improvement restores attempt_input, the
+    // point published for that attempt, which is this vector only on
+    // the first attempt.
+    const Eigen::VectorXd entry_parameters =
         sexpat_cov_func->combineParameters();
+    Eigen::VectorXd attempt_input = entry_parameters;
     bool retry_full_observation = false;
     bool optimizer_attempted = false;
 
@@ -774,7 +780,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             sexpat_cov_func->clearDistanceCache();
             failedOptimizer = true;
             last_fit_stop_reason_ = "wall-clock limit";
-            setParameters(fallback_parameters);
+            setParameters(entry_parameters);
             break;
         }
         sexpat_cov_func->clearDistanceCache();
@@ -790,8 +796,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // of the same MAP objective. Preserve it without reporting convergence.
         if (failedOptimizer) {
             // A rejected L-BFGS recovery already put the feasible SCG point
-            // in optimized_parameters. Keeping fallback_parameters here would
+            // in optimized_parameters. Keeping attempt_input here would
             // discard that restore while the stop reason still names it.
+            // attempt_input is the point this attempt started from, so a
+            // retry that does not improve cannot replace an earlier
+            // feasible point with the hyperparameters from entry.
             const bool restored_scg_point =
                 optimizer_state_->last_fallback_rejected;
             if (report_level >= 1) {
@@ -806,7 +815,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
             setParameters(last_failed_fit_improved_ || restored_scg_point
                               ? optimized_parameters
-                              : fallback_parameters);
+                              : attempt_input);
             // The estimator is fixed by the configuration, not by the outcome
             // of the previous attempt: a subset fit that stalls keeps its
             // objective unless the subset carries no evaluable likelihood.
@@ -815,6 +824,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             if (escalate && !retry_full_observation &&
                 optimization_observation.E.size() < observation.E.size()) {
                 retry_full_observation = true;
+                attempt_input = sexpat_cov_func->combineParameters();
                 last_warm_start_infeasible_ = false;
                 scg_opt_settings.active_parameters =
                     fullRefitMask(sexpat_cov_func.get(), lik_gaussian.get());
@@ -841,6 +851,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
+        attempt_input = sexpat_cov_func->combineParameters();
         if (retry_full_observation) break;
         {
             const double gradient_tolerance =
@@ -904,7 +915,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             log_man << "Reverting to the last feasible hyperparameters after "
                        "full-dataset factorization failed.\n";
         }
-        setParameters(fallback_parameters);
+        setParameters(entry_parameters);
         updateModelWithFullData(observation);
     }
 

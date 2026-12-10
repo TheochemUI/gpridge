@@ -23969,4 +23969,116 @@ TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
     EXPECT_GT((fitted - initial).norm(), 1e-3);
 }
 
+namespace {
+
+// The two-row objective falls as the log-magnitude decreases and its
+// gradient stays positive, so one iteration fails after a feasible step.
+// The three-row retry is constant with a nonzero gradient, so it fails
+// without a strict improvement. That retry's input is the published
+// subset point and has to remain installed.
+class EscalatedFlatRetryRegression : public gpr::GaussianProcessRegression {
+public:
+    Eigen::Index subset_rows = -1;
+    Eigen::VectorXd subset_open;
+    Eigen::VectorXd retry_open;
+    bool have_subset = false;
+    bool have_retry = false;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd& y) override
+    {
+        const Eigen::VectorXd theta =
+            getSexpAtCovarianceFunction().combineParameters();
+        if (!have_subset) {
+            subset_rows = y.size();
+            subset_open = theta;
+            have_subset = true;
+        }
+        if (y.size() == subset_rows) {
+            return std::exp(theta(0) - subset_open(0));
+        }
+        if (!have_retry) {
+            retry_open = theta;
+            have_retry = true;
+        }
+        return 1.0;
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd& y,
+                          Eigen::VectorXd& gradient) override
+    {
+        const Eigen::VectorXd theta =
+            getSexpAtCovarianceFunction().combineParameters();
+        gradient =
+            Eigen::VectorXd::Zero(std::max<Eigen::Index>(theta.size(), 1));
+        if (!have_subset || y.size() == subset_rows) {
+            const double origin = have_subset ? subset_open(0) : theta(0);
+            gradient(0) = std::exp(theta(0) - origin);
+            return;
+        }
+        gradient(0) = 1.0;
+    }
+};
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       FailedEscalationKeepsTheFeasibleSubsetImprovement)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::Observation observation;
+    observation.R.resize(3, 9);
+    observation.E = Eigen::RowVectorXd::Zero(3);
+    observation.G.resize(3, 9);
+    observation.G.setConstant(std::sqrt(10.0 / 9.0));
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        observation.R.row(row) = cfg.atoms_mov.positions.row(0);
+        observation.R(row, 0) += 0.08 * static_cast<double>(row);
+    }
+
+    EscalatedFlatRetryRegression model;
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    params.curvature_mode.value = "finite_difference";
+    params.use_training_geometry_handle.value = false;
+    model.initialize(params, cfg);
+    model.setDisableOutputNormalization(true);
+    model.setHssvdBackend(false);
+    model.getLikGaussian().setSigma2(1.0e-6);
+    model.getConstantCovarianceFunction().setConstSigma2(1.0);
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+        sexpat.getLengthScaleRef()(0, t) = std::exp(theta(1 + t));
+    sexpat.setMagnSigma2(std::exp(theta(0)));
+    sexpat.setConfInfo(cfg);
+    model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    model.setFitStepStop(false);
+    model.setHssvdBackend(false);
+    model.setOptimizationSubsetHistory(2);
+    model.setScgMaxIterationsForTesting(1);
+    model.setFitTolerancesForTesting(1.0e-12, 1.0e-12);
+    model.setSubsetFailureEscalation(true);
+
+    const Eigen::VectorXd entry =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    model.optimize(observation);
+    const Eigen::VectorXd fitted =
+        model.getSexpAtCovarianceFunction().combineParameters();
+
+    ASSERT_TRUE(model.have_subset);
+    ASSERT_TRUE(model.have_retry);
+    ASSERT_GT(model.retry_open.size(), 0);
+    ASSERT_EQ(model.subset_open.size(), model.retry_open.size());
+    const Eigen::VectorXd kept = model.retry_open - model.subset_open;
+    ASSERT_GT(kept.norm(), 1.0e-3)
+        << "the subset fit did not publish a different point";
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_LT((fitted - (entry + kept)).norm(), 1.0e-8);
+    EXPECT_GT((fitted - entry).norm(), 1.0e-3);
+}
+
 }  // namespace gpr::tests

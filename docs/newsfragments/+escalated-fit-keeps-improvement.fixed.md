@@ -1,0 +1,1 @@
+A failed hyperparameter attempt restores the point that attempt started from. After a subset fit has published a feasible improvement, a later attempt that does not improve keeps that point instead of the hyperparameters from the start of the fit.
