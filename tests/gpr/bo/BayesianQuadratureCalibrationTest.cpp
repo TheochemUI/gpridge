@@ -437,3 +437,107 @@ TEST(BayesianQuadratureCalibration,
                         std::max(1.0, std::abs(expected)));
     }
 }
+
+void expectCoincidentScoresMatchRefit(
+    const gpr::bo::BayesianQuadratureConfig& config, bool separated_match)
+{
+    Eigen::MatrixXd points(4, 1);
+    points << 0.2, 0.2, 0.55, 0.8;
+    Eigen::VectorXd values(4);
+    values << 1.0, 3.0, -0.4, 0.5;
+    Eigen::VectorXd noise(4);
+    noise << 0.04, 0.01, 0.02, 0.03;
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const auto report = model.calibrateLoo(0.9);
+    ASSERT_EQ(report.z_scores.size(), 4U);
+    for (Eigen::Index held_out = 0; held_out < points.rows(); ++held_out) {
+        Eigen::MatrixXd training_points(points.rows() - 1, 1);
+        Eigen::VectorXd training_values(values.size() - 1);
+        Eigen::VectorXd training_noise(noise.size() - 1);
+        Eigen::Index target = 0;
+        for (Eigen::Index row = 0; row < points.rows(); ++row) {
+            if (row == held_out) continue;
+            training_points.row(target) = points.row(row);
+            training_values[target] = values[row];
+            training_noise[target] = noise[row];
+            ++target;
+        }
+        gpr::bo::BayesianQuadratureModel refit(config);
+        refit.train(training_points, training_values, training_noise);
+        Eigen::MatrixXd query(1, 1);
+        query.row(0) = points.row(held_out);
+        Eigen::VectorXd mean;
+        Eigen::VectorXd latent_variance;
+        refit.predict(query, mean, &latent_variance);
+        const double predictive_variance =
+            latent_variance[0] + noise[held_out] + config.extra_sigma2;
+        const double expected =
+            (values[held_out] - mean[0]) / std::sqrt(predictive_variance);
+        const bool coincident = held_out < 2;
+        if (!coincident && !separated_match) continue;
+        EXPECT_NEAR(report.z_scores[static_cast<std::size_t>(held_out)],
+                    expected,
+                    256.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(expected)))
+            << "held " << held_out << " score "
+            << report.z_scores[static_cast<std::size_t>(held_out)] << " refit "
+            << expected;
+    }
+}
+
+TEST(BayesianQuadratureCalibration,
+     CoincidentLeaveOneOutMatchesBruteForceRefits)
+{
+    const double extras[] = {0.0, 1e-4, 0.015};
+    const double jitters[] = {0.0, 1e-4};
+    const gpr::bo::BayesianQuadratureBasis bases[] = {
+        gpr::bo::BayesianQuadratureBasis::None,
+        gpr::bo::BayesianQuadratureBasis::Constant,
+        gpr::bo::BayesianQuadratureBasis::Affine};
+    for (const double extra: extras) {
+        for (const double jitter: jitters) {
+            for (const gpr::bo::BayesianQuadratureBasis basis: bases) {
+                gpr::bo::BayesianQuadratureConfig config;
+                config.dimension = 1;
+                config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+                config.magn_sigma2 = 1.0;
+                config.lengthscale = 0.5;
+                config.extra_sigma2 = extra;
+                config.jitter_sigma2 = jitter;
+                config.basis = basis;
+                config.use_prior_mean = false;
+                expectCoincidentScoresMatchRefit(config, jitter == 0.0);
+            }
+        }
+    }
+}
+
+TEST(BayesianQuadratureCalibration,
+     CoincidentStudentTLeaveOneOutMatchesBruteForceRefits)
+{
+    const double extras[] = {0.0, 0.015};
+    const double jitters[] = {0.0, 1e-4};
+    const gpr::bo::BayesianQuadratureHyperMode modes[] = {
+        gpr::bo::BayesianQuadratureHyperMode::TpMarginal,
+        gpr::bo::BayesianQuadratureHyperMode::Marginalized};
+    for (const gpr::bo::BayesianQuadratureHyperMode mode: modes) {
+        for (const double extra: extras) {
+            for (const double jitter: jitters) {
+                gpr::bo::BayesianQuadratureConfig config;
+                config.dimension = 1;
+                config.hyper_mode = mode;
+                config.extra_sigma2 = extra;
+                config.jitter_sigma2 = jitter;
+                config.basis = gpr::bo::BayesianQuadratureBasis::None;
+                config.use_prior_mean = false;
+                config.tp_hyperprior_b = 0.05;
+                if (mode == gpr::bo::BayesianQuadratureHyperMode::TpMarginal) {
+                    config.lengthscale = 0.5;
+                    config.magn_sigma2 = 1.0;
+                }
+                expectCoincidentScoresMatchRefit(config, false);
+            }
+        }
+    }
+}

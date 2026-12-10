@@ -2461,64 +2461,178 @@ public:
             log_leave_one_out_weights.reserve(posteriors_.size());
             double maximum_log_weight =
                 -std::numeric_limits<double>::infinity();
-            for (const Posterior& posterior: posteriors_) {
-                const Eigen::Index posterior_observation =
-                    posterior.original_to_merged.empty()
-                        ? observation
-                        : posterior.original_to_merged[static_cast<std::size_t>(
-                              observation)];
-                const Eigen::VectorXd& targets = posteriorTargets(posterior);
-                const double precision =
-                    posterior.loo_precision[posterior_observation];
-                if (!(precision > 0.0)) {
-                    throw std::runtime_error(
-                        "leave-one-out precision is not positive");
+            int cluster_size = 1;
+            if (!posteriors_.empty() &&
+                !posteriors_.front().original_to_merged.empty()) {
+                const std::vector<Eigen::Index>& merged =
+                    posteriors_.front().original_to_merged;
+                const Eigen::Index slot =
+                    merged[static_cast<std::size_t>(observation)];
+                cluster_size = 0;
+                for (const Eigen::Index index: merged) {
+                    if (index == slot) ++cluster_size;
                 }
-                const double node_mean =
-                    targets[posterior_observation] -
-                    posterior.alpha[posterior_observation] / precision;
-                const double residual = values_[observation] - node_mean;
-                double node_variance = 1.0 / precision;
-                double node_log_density = 0.0;
-                if (posterior.student_t) {
-                    const double unit_precision =
-                        posterior.signal_variance * precision;
-                    const double unit_alpha =
-                        posterior.signal_variance *
-                        posterior.alpha[posterior_observation];
-                    const double numerator =
-                        posterior.tp_scale_numerator -
-                        unit_alpha * unit_alpha / unit_precision;
-                    const double degrees = posterior.tp_degrees - 1.0;
-                    if (!(numerator > 0.0) || !(degrees > 2.0)) {
-                        throw std::runtime_error(
-                            "Student-t leave-one-out variance is undefined");
+            }
+            // The stored row is every reading at this site. A refit drops
+            // one reading, merges what remains, and keeps extra noise and
+            // jitter on that covariance. Student-t modes redo the conjugate
+            // scale on the reduced sample.
+            if (cluster_size > 1) {
+                const Eigen::Index count = points_.rows();
+                Eigen::MatrixXd rest_points(count - 1, points_.cols());
+                Eigen::VectorXd rest_values(count - 1);
+                Eigen::VectorXd rest_noise(count - 1);
+                Eigen::Index target = 0;
+                for (Eigen::Index row = 0; row < count; ++row) {
+                    if (row == observation) continue;
+                    rest_points.row(target) = points_.row(row);
+                    rest_values[target] = values_[row];
+                    rest_noise[target] = noise_[row];
+                    ++target;
+                }
+                auto* mutable_this = const_cast<Impl*>(this);
+                const BoundState saved_bounds = captureBounds();
+                const int saved_failed = last_failed_trials_;
+                const int saved_evaluations = last_optimizer_evaluations_;
+                const double saved_extra = config_.extra_sigma2;
+                mutable_this->has_bounds_ = false;
+                std::vector<Posterior> reduced;
+                try {
+                    reduced = mutable_this->buildPosteriors(
+                        rest_points, rest_values, rest_noise,
+                        config_.hyper_mode);
+                } catch (...) {
+                    mutable_this->restoreBounds(saved_bounds);
+                    mutable_this->last_failed_trials_ = saved_failed;
+                    mutable_this->last_optimizer_evaluations_ =
+                        saved_evaluations;
+                    mutable_this->config_.extra_sigma2 = saved_extra;
+                    throw;
+                }
+                mutable_this->restoreBounds(saved_bounds);
+                mutable_this->last_failed_trials_ = saved_failed;
+                mutable_this->last_optimizer_evaluations_ = saved_evaluations;
+                mutable_this->config_.extra_sigma2 = saved_extra;
+
+                double mean = 0.0;
+                double latent = 0.0;
+                std::vector<double> reduced_means;
+                reduced_means.reserve(reduced.size());
+                for (const Posterior& node: reduced) {
+                    const Eigen::MatrixXd& design = node.locations.rows() > 0
+                                                        ? node.locations
+                                                        : rest_points;
+                    Eigen::VectorXd cross(design.rows());
+                    for (Eigen::Index row = 0; row < design.rows(); ++row) {
+                        cross[row] =
+                            node.signal_variance *
+                            unitCovariance(config_.kernel, node.lengthscales,
+                                           design.row(row),
+                                           points_.row(observation));
                     }
-                    const double scale_squared =
-                        numerator / (degrees * unit_precision);
-                    node_variance = scale_squared * degrees / (degrees - 2.0);
-                    node_log_density =
-                        std::lgamma(0.5 * (degrees + 1.0)) -
-                        std::lgamma(0.5 * degrees) -
-                        0.5 * std::log(degrees * std::acos(-1.0) *
-                                       scale_squared) -
-                        0.5 * (degrees + 1.0) *
-                            std::log1p(residual * residual /
-                                       (degrees * scale_squared));
-                } else {
-                    node_log_density =
-                        -0.5 *
-                        (std::log(2.0 * std::acos(-1.0) * node_variance) +
-                         residual * residual / node_variance);
+                    const Eigen::VectorXd precision_cross =
+                        gpr::linalg::back_solve(
+                            node.factor,
+                            gpr::linalg::forward_solve(node.factor, cross));
+                    Eigen::VectorXd phi(node.basis_count);
+                    if (phi.size() > 0) phi[0] = 1.0;
+                    if (phi.size() > 1) {
+                        phi.tail(config_.dimension) =
+                            points_.row(observation).transpose();
+                    }
+                    double node_mean = cross.dot(node.alpha);
+                    double node_latent =
+                        node.signal_variance - cross.dot(precision_cross);
+                    if (node.basis_count > 0) {
+                        node_mean += phi.dot(node.basis_coefficients);
+                        const Eigen::VectorXd left =
+                            phi - node.basis_solved.transpose() * cross;
+                        node_latent += left.dot(node.basis_gram.solve(left));
+                    }
+                    node_latent = node.tp_scale * std::max(0.0, node_latent);
+                    mean += node.weight * node_mean;
+                    latent += node.weight * node_latent;
+                    reduced_means.push_back(node_mean);
                 }
-                const double node_log_weight =
-                    std::log(posterior.weight) - node_log_density;
-                node_means.push_back(node_mean);
+                for (std::size_t node = 0; node < reduced.size(); ++node) {
+                    const double delta = reduced_means[node] - mean;
+                    latent += reduced[node].weight * delta * delta;
+                }
+                const double node_variance =
+                    latent + noise_[observation] + config_.extra_sigma2;
+                const double residual = values_[observation] - mean;
+                const double node_log_density =
+                    -0.5 * (std::log(2.0 * std::acos(-1.0) * node_variance) +
+                            residual * residual / node_variance);
+                node_means.push_back(mean);
                 node_variances.push_back(node_variance);
                 log_predictive_densities.push_back(node_log_density);
-                log_leave_one_out_weights.push_back(node_log_weight);
-                maximum_log_weight =
-                    std::max(maximum_log_weight, node_log_weight);
+                log_leave_one_out_weights.push_back(-node_log_density);
+                maximum_log_weight = -node_log_density;
+            } else {
+                for (const Posterior& posterior: posteriors_) {
+                    const Eigen::Index posterior_observation =
+                        posterior.original_to_merged.empty()
+                            ? observation
+                            : posterior
+                                  .original_to_merged[static_cast<std::size_t>(
+                                      observation)];
+                    const Eigen::VectorXd& targets =
+                        posteriorTargets(posterior);
+                    const double precision =
+                        posterior.loo_precision[posterior_observation];
+                    if (!(precision > 0.0)) {
+                        throw std::runtime_error(
+                            "leave-one-out precision is not positive");
+                    }
+                    const double node_mean =
+                        targets[posterior_observation] -
+                        posterior.alpha[posterior_observation] / precision;
+                    const double residual = values_[observation] - node_mean;
+                    double node_variance = 1.0 / precision;
+                    double node_log_density = 0.0;
+                    if (posterior.student_t) {
+                        const double unit_precision =
+                            posterior.signal_variance * precision;
+                        const double unit_alpha =
+                            posterior.signal_variance *
+                            posterior.alpha[posterior_observation];
+                        const double numerator =
+                            posterior.tp_scale_numerator -
+                            unit_alpha * unit_alpha / unit_precision;
+                        const double degrees = posterior.tp_degrees - 1.0;
+                        if (!(numerator > 0.0) || !(degrees > 2.0)) {
+                            throw std::runtime_error(
+                                "Student-t leave-one-out variance is "
+                                "undefined");
+                        }
+                        const double scale_squared =
+                            numerator / (degrees * unit_precision);
+                        node_variance =
+                            scale_squared * degrees / (degrees - 2.0);
+                        node_log_density =
+                            std::lgamma(0.5 * (degrees + 1.0)) -
+                            std::lgamma(0.5 * degrees) -
+                            0.5 * std::log(degrees * std::acos(-1.0) *
+                                           scale_squared) -
+                            0.5 * (degrees + 1.0) *
+                                std::log1p(residual * residual /
+                                           (degrees * scale_squared));
+                    } else {
+                        node_log_density =
+                            -0.5 *
+                            (std::log(2.0 * std::acos(-1.0) * node_variance) +
+                             residual * residual / node_variance);
+                    }
+                    const double node_log_weight =
+                        std::log(posterior.weight) - node_log_density;
+                    node_means.push_back(node_mean);
+                    node_variances.push_back(node_variance);
+                    log_predictive_densities.push_back(node_log_density);
+                    log_leave_one_out_weights.push_back(node_log_weight);
+                    maximum_log_weight =
+                        std::max(maximum_log_weight, node_log_weight);
+                }
             }
             long double weight_total = 0.0L;
             for (const double log_weight: log_leave_one_out_weights) {
@@ -2527,7 +2641,7 @@ public:
             long double mean = 0.0L;
             long double second = 0.0L;
             long double predictive_density = 0.0L;
-            for (std::size_t node = 0; node < posteriors_.size(); ++node) {
+            for (std::size_t node = 0; node < node_means.size(); ++node) {
                 const double weight = static_cast<double>(
                     std::exp(log_leave_one_out_weights[node] -
                              maximum_log_weight) /
