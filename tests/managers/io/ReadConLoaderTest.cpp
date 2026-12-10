@@ -385,13 +385,43 @@ TEST(ReadConLoaderTest, LatticeVectorsReplaceTheLengthAndAngleCell)
 
     EXPECT_THROW(loaded_cell(plain, "{\"lattice_vectors\": [1, 2, 3]}"),
                  std::invalid_argument);
+    EXPECT_THROW(
+        loaded_cell(plain,
+                    "{\"lattice_vectors\": [[1,0,0],[0,1,0],[0,0,1]] extra}"),
+        std::invalid_argument);
+    EXPECT_THROW(
+        loaded_cell(plain,
+                    "{\"lattice_vectors\": [[1,0,0],[0,1,0],[0,0,NaN]]}"),
+        std::invalid_argument);
+    EXPECT_THROW(
+        loaded_cell(plain,
+                    "{\"lattice_vectors\": [[1,0,0],[0,1,0],[0,0,1e999]]}"),
+        std::invalid_argument);
     const auto decoy = loaded_cell(plain, "{\"note\": \"lattice_vectors\"}");
+    const auto nested_only = loaded_cell(
+        plain,
+        "{\"provenance\": {\"lattice_vectors\": "
+        "[[5.0, 1.0, 0.0], [0.0, 6.0, 1.0], [1.0, 0.0, 7.0]]}}");
+    const auto nested_before_top = loaded_cell(
+        plain,
+        "{\"audit\": {\"lattice_vectors\": [1, 2, 3]}, "
+        "\"arr\": [{\"lattice_vectors\": [[9, 0, 0], [0, 9, 0], [0, 0, 9]]}], "
+        "\"escaped\": \"a\\\\\", "
+        "\"quoted\": \"{\\\"lattice_vectors\\\": [1]}\", "
+        "\"lattice_vectors\": "
+        "[[5.0, 1.0, 0.0], [0.0, 6.0, 1.0], [1.0, 0.0, 7.0]]}");
     const auto from_lengths = loaded_cell(plain, nullptr);
     const auto from_basis = loaded_cell(oriented, nullptr);
     const auto from_turned = loaded_cell(right_angles, nullptr);
     for (int i = 0; i < 9; ++i) {
         EXPECT_EQ(decoy[static_cast<std::size_t>(i)],
                   conventional[static_cast<std::size_t>(i)])
+            << i;
+        EXPECT_EQ(nested_only[static_cast<std::size_t>(i)],
+                  conventional[static_cast<std::size_t>(i)])
+            << i;
+        EXPECT_EQ(nested_before_top[static_cast<std::size_t>(i)],
+                  basis[static_cast<std::size_t>(i)])
             << i;
         EXPECT_EQ(from_lengths[static_cast<std::size_t>(i)],
                   conventional[static_cast<std::size_t>(i)])
@@ -405,6 +435,7 @@ TEST(ReadConLoaderTest, LatticeVectorsReplaceTheLengthAndAngleCell)
     EXPECT_EQ(from_turned[5], 10.0);
     EXPECT_EQ(from_turned[6], 10.0);
     EXPECT_NE(from_turned[0], 10.0);
+    std::filesystem::remove_all(dir);
 }
 
 TEST(ReadConLoaderTest, DegenerateConAngleIsRefused)

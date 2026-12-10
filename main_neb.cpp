@@ -3107,7 +3107,7 @@ struct FrameMetadata {
             text.assign(raw);
             readcon::rkr_free_string(raw);
         }
-        if (!text.empty()) parameters.conf_info.value = &text;
+        parameters.conf_info.value = text.empty() ? nullptr : &text;
     }
 
     ~FrameMetadata()
@@ -3126,6 +3126,9 @@ struct FrameMetadata {
 
 std::string formatLatticeNumber(double value)
 {
+    if (!std::isfinite(value))
+        throw std::invalid_argument(
+            "lattice_vectors value is not a finite decimal");
     char buf[64];
     const auto written = std::to_chars(buf, buf + sizeof buf, value,
                                        std::chars_format::general, 17);

@@ -205,7 +205,7 @@ struct FrameMetadata {
             text.assign(raw);
             readcon::rkr_free_string(raw);
         }
-        if (!text.empty()) parameters.conf_info.value = &text;
+        parameters.conf_info.value = text.empty() ? nullptr : &text;
     }
 
     ~FrameMetadata()
