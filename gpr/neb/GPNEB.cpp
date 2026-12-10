@@ -2238,7 +2238,10 @@ double ciPerpendicularForceResidual(const NEBPath& path, int image_idx)
     if (perpendicular_force.size() == 0 || !perpendicular_force.allFinite()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    return perpendicular_force.lpNorm<Eigen::Infinity>();
+    // Same norm the climbing image is stopped on. The Cartesian infinity
+    // norm is at most that value, so a multi-component atomic force can
+    // sit under an eV/Angstrom tolerance here and still fail saddleForce.
+    return path.forceMagnitude(perpendicular_force);
 }
 
 bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
@@ -2765,8 +2768,8 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
             os << "missing";
         }
     };
-    write_residual("left_perp_linf", left);
-    write_residual("right_perp_linf", right);
+    write_residual("left_perp", left);
+    write_residual("right_perp", right);
     // Name the band-wide blocker: the accept demands every interior image
     // under mep_tol, and a reject with quiet adjacents is otherwise
     // unreadable from this line alone.
@@ -2780,7 +2783,7 @@ std::string oieHookConvergenceRejectionDiagnostic(const NEBPath& path,
             worst_residual = residual;
         }
     }
-    os << " band_worst_idx=" << worst_idx << " band_worst_perp_linf=";
+    os << " band_worst_idx=" << worst_idx << " band_worst_perp=";
     if (worst_idx >= 0) {
         os << worst_residual;
     } else {
@@ -3403,9 +3406,7 @@ bool AdjacentMepRecoveryState::arm(const NEBPath& path, int ci_idx,
     const Image& source = path.image(target_idx);
     Eigen::VectorXd source_force = ciPerpendicularForceVector(path, target_idx);
     const double source_residual =
-        source_force.size() > 0 && source_force.allFinite()
-            ? source_force.lpNorm<Eigen::Infinity>()
-            : std::numeric_limits<double>::quiet_NaN();
+        ciPerpendicularForceResidual(path, target_idx);
     if (!source.evaluated || source.positions.size() == 0 ||
         source_force.size() != source.positions.size() ||
         !std::isfinite(source_residual) || source_residual < force_tol) {
@@ -3568,11 +3569,7 @@ AdjacentMepTrialAssessment AdjacentMepRecoveryState::assessPendingTrial(
     trial.evaluated = true;
     assessment.perpendicular_force =
         ciPerpendicularForceVector(trial_path, target_idx_);
-    if (assessment.perpendicular_force.size() > 0 &&
-        assessment.perpendicular_force.allFinite()) {
-        assessment.residual =
-            assessment.perpendicular_force.lpNorm<Eigen::Infinity>();
-    }
+    assessment.residual = ciPerpendicularForceResidual(trial_path, target_idx_);
     assessment.saddle_energy_certificate = hasTruePesSaddleEnergyCertificate(
         trial_path, ci_idx_, energy_force_tol);
     assessment.step = assessMeasuredResidualStep(
@@ -15306,9 +15303,9 @@ GPNEBResult runGpOieNeb(
                         : "reject";
                 neb_log() << "[gp_oie] outer=" << outer << " mep_trial: image="
                           << adjacent_mep_recovery.targetImage()
-                          << " source_perp_linf="
+                          << " source_perp="
                           << adjacent_mep_recovery.sourceResidual()
-                          << " trial_perp_linf=" << assessment.residual
+                          << " trial_perp=" << assessment.residual
                           << " saddle_energy_ok="
                           << assessment.saddle_energy_certificate
                           << " action=" << action_name;

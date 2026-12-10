@@ -2753,8 +2753,8 @@ TEST(GPNEBTest, OieHookRejectDiagnosticReportsCertificateResiduals)
 
     EXPECT_NE(diagnostic.find("saddle_energy_ok=1"), std::string::npos);
     EXPECT_NE(diagnostic.find("adj_perp_ok=0"), std::string::npos);
-    EXPECT_NE(diagnostic.find("left_perp_linf=0.2"), std::string::npos);
-    EXPECT_NE(diagnostic.find("right_perp_linf=0.01"), std::string::npos);
+    EXPECT_NE(diagnostic.find("left_perp=0.2"), std::string::npos);
+    EXPECT_NE(diagnostic.find("right_perp=0.01"), std::string::npos);
     EXPECT_NE(diagnostic.find("mep_tol=0.05"), std::string::npos);
 }
 
@@ -3222,6 +3222,88 @@ TEST(GPNEBTest, CiAdjacentPerpForceCertificateUsesEvaluatedRefutations)
     path.computeNEBForces();
     EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
         path, /*ci_idx=*/2, tol));
+}
+
+TEST(GPNEBTest, PerpForceResidualUsesClimbingImageConvergenceNorm)
+{
+    // Two atoms, band along atom 0's x. The neighbour gradient
+    // (0, 0.03, 0.04) is perpendicular to that tangent. Its Cartesian
+    // infinity norm is 0.04; the climbing-image tolerance is the maximum
+    // atomic force, hypot(0.03, 0.04), in eV/Angstrom.
+    Eigen::VectorXd init(6), final_state(6);
+    init.setZero();
+    final_state.setZero();
+    final_state(0) = 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+    }
+    path.image(2).energy = 1.0;
+    path.image(1).gradient(1) = 0.03;
+    path.image(1).gradient(2) = 0.04;
+
+    const Eigen::VectorXd perpendicular =
+        gpr::neb::detail::ciPerpendicularForceVector(path, 1);
+    const double residual =
+        gpr::neb::detail::ciPerpendicularForceResidual(path, 1);
+    const double atomic = std::hypot(0.03, 0.04);
+    EXPECT_DOUBLE_EQ(residual, path.forceMagnitude(perpendicular));
+    EXPECT_DOUBLE_EQ(residual, gpr::neb::saddleForceMagnitude(perpendicular));
+    EXPECT_DOUBLE_EQ(residual, atomic);
+    EXPECT_GT(perpendicular.lpNorm<Eigen::Infinity>(), 0.0);
+    EXPECT_LT(perpendicular.lpNorm<Eigen::Infinity>(), atomic);
+
+    const double tol = 0.045;
+    EXPECT_LT(perpendicular.lpNorm<Eigen::Infinity>(), tol);
+    EXPECT_GT(atomic, tol);
+    EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+        path, /*ci_idx=*/2, tol));
+    EXPECT_FALSE(gpr::neb::detail::bandPerpendicularForceConverged(path, tol));
+
+    // A two-coordinate surface stops on the Euclidean norm. A perpendicular
+    // gradient (-0.04, 0.03) has infinity norm 0.04 and Euclidean norm
+    // hypot(0.04, 0.03).
+    Eigen::VectorXd surface_init(2), surface_final(2);
+    surface_init << 0.0, 0.0;
+    surface_final << 3.0, 4.0;
+    gpr::neb::NEBPath surface(surface_init, surface_final, 3, 1.0);
+    for (int i = 0; i < surface.numImages(); ++i) {
+        surface.image(i).energy = 0.0;
+        surface.image(i).evaluated = true;
+        surface.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    surface.image(2).energy = 1.0;
+    surface.image(1).gradient << -0.04, 0.03;
+    const double surface_residual =
+        gpr::neb::detail::ciPerpendicularForceResidual(surface, 1);
+    EXPECT_DOUBLE_EQ(surface_residual, std::hypot(0.04, 0.03));
+    EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+        surface, /*ci_idx=*/2, tol));
+
+    path.image(2).gradient(0) = 0.02;
+    EXPECT_LT(path.saddleForce(2), tol);
+    EXPECT_EQ(gpr::neb::detail::selectOieAdjacentMepRecoveryTarget(
+                  /*ci_active=*/true, /*local_recovery_owner=*/false, path,
+                  /*ci_idx=*/2, /*energy_force_tol=*/0.05,
+                  /*mep_force_tol=*/tol),
+              1);
+    gpr::neb::detail::AdjacentMepRecoveryState recovery;
+    EXPECT_TRUE(recovery.arm(path, /*ci_idx=*/2, /*target_idx=*/1, tol));
+    EXPECT_DOUBLE_EQ(recovery.sourceResidual(), atomic);
+
+    Eigen::VectorXd trial_position = path.image(1).positions;
+    trial_position(0) += 0.01;
+    ASSERT_TRUE(recovery.setPendingTrialPosition(trial_position));
+    Eigen::VectorXd trial_gradient = Eigen::VectorXd::Zero(6);
+    trial_gradient(1) = 0.06;
+    trial_gradient(2) = 0.08;
+    const auto assessment =
+        recovery.assessPendingTrial(path, /*trial_energy=*/0.0, trial_gradient,
+                                    /*energy_force_tol=*/0.05);
+    EXPECT_DOUBLE_EQ(assessment.residual, std::hypot(0.06, 0.08));
+    EXPECT_GT(std::hypot(0.06, 0.08), trial_gradient.lpNorm<Eigen::Infinity>());
 }
 
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)

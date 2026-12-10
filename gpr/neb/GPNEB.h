@@ -1800,7 +1800,10 @@ enum class OieRelaxationRestartSource {
 
 /// MEP certificate over available exact CI-adjacent gradients. Callers that
 /// require an exhaustive certificate fill the adjacent stencil first;
-/// missing gradients provide no refuting evidence here.
+/// missing gradients provide no refuting evidence here. The value is
+/// NEBPath::forceMagnitude of the perpendicular true force: the maximum
+/// atomic force when the coordinates are atomic, and the Euclidean norm
+/// otherwise, the same norm as the climbing-image saddle force.
 [[nodiscard]] double ciPerpendicularForceResidual(const NEBPath& path,
                                                   int image_idx);
 
