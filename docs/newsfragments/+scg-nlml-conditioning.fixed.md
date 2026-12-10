@@ -1,0 +1,1 @@
+The end-of-run conditioning line is the running maximum of cond(K), estimated from the Cholesky diagonal, and of max|alpha| across SCG NLML evaluations. Only the rank-local SVGD evaluator updated those maxima, so a dense Cholesky SCG evaluation left both at zero. The SCG solve now records the same estimate from the factor it used.

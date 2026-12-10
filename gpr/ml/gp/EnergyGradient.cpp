@@ -49,15 +49,39 @@ using detail::principledKappaMaxDefault;
 using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
 
-// Conditioning diagnostics: running max of cond(K) (from the local Cholesky
-// diagonal) and max|alpha| across SCG NLML evaluations. Surfaced in the
-// end-of-run telemetry to discriminate ill-conditioning (huge alpha, the
-// prediction mu = sum alpha_i k_i becomes a catastrophic cancellation of large
-// terms) from descriptor cancellation as the source of FP hypersensitivity.
+// Conditioning diagnostics: running max of cond(K), estimated as
+// (max |L_ii| / min |L_ii|)^2 from the Cholesky diagonal, and of max|alpha|
+// across SCG NLML evaluations. Surfaced in the end-of-run telemetry to
+// discriminate ill-conditioning (huge alpha, the prediction
+// mu = sum alpha_i k_i becomes a catastrophic cancellation of large terms)
+// from descriptor cancellation as the source of FP hypersensitivity.
+// The rank-local SVGD evaluator and the dense SCG Cholesky solve both
+// update these.
 double g_max_cond_k = 0.0;
 double g_max_abs_alpha = 0.0;
 
 namespace {
+// cond(K) ~ (max |L_ii| / min |L_ii|)^2, and max|alpha| of the weights that
+// factor produced. Both are running maxima over successful evaluations.
+void noteScgNlmlConditioning(const EigenMatrix& factor,
+                             const Eigen::VectorXd& alpha)
+{
+    if (factor.rows() > 0 && factor.rows() == factor.cols()) {
+        const auto ldiag = factor.diagonal().array().abs();
+        const double lmin = ldiag.minCoeff();
+        const double lmax = ldiag.maxCoeff();
+        if (lmin > 0.0) {
+            const double ratio = lmax / lmin;
+            const double cond = ratio * ratio;
+            if (cond > g_max_cond_k) g_max_cond_k = cond;
+        }
+    }
+    if (alpha.size() > 0) {
+        const double amax = alpha.cwiseAbs().maxCoeff();
+        if (amax > g_max_abs_alpha) g_max_abs_alpha = amax;
+    }
+}
+
 bool extractGroupedGeometryPositions(
     const EigenMatrix& rows, const detail::ObservationChannelLayout& channels,
     const AtomsConfiguration& configuration, Coord& positions)
@@ -269,22 +293,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         } else {
             alpha_local = alpha_factor;
         }
-        // cond(K) ~ (max L_ii / min L_ii)^2 from the Cholesky diagonal; track
-        // it and max|alpha| to attribute the FP hypersensitivity.
-        {
-            const auto ldiag = matrix_llt.diagonal().array().abs();
-            const double lmin = ldiag.minCoeff();
-            const double lmax = ldiag.maxCoeff();
-            if (lmin > 0.0) {
-                const double ratio = lmax / lmin;
-                const double cond = ratio * ratio;
-                if (cond > g_max_cond_k) g_max_cond_k = cond;
-            }
-            if (alpha_local.size() > 0) {
-                const double amax = alpha_local.cwiseAbs().maxCoeff();
-                if (amax > g_max_abs_alpha) g_max_abs_alpha = amax;
-            }
-        }
+        // cond(K) ~ (max |L_ii| / min |L_ii|)^2 from this factor, and
+        // max|alpha|, the same running maxima the SCG solve records.
+        noteScgNlmlConditioning(matrix_llt, alpha_local);
     }
 
     if (!factorise_ok) {
@@ -2165,6 +2176,12 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
 #endif
     }
+
+    // The end-of-run line is the running max of this estimate across SCG
+    // NLML evaluations. Record the factor this solve used, before the
+    // data-term scale (that scale is a gradient weight, not K^{-1} y).
+    if (!use_hssvd_gradient && is_decomposed_succesfully)
+        noteScgNlmlConditioning(L, alpha);
 
     if (const double data_term_scale = hyperparameterDataTermScale();
         data_term_scale != 1.0)

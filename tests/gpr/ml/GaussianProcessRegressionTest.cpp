@@ -60,6 +60,11 @@
 #endif
 
 namespace gpr {
+// Defined in gpr/ml/gp/EnergyGradient.cpp. The end-of-run conditioning
+// line is their running maximum across SCG NLML evaluations.
+extern double g_max_cond_k;
+extern double g_max_abs_alpha;
+
 namespace tests {
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1447,6 +1452,64 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(totals.gradient_inverse_seconds, 0.0);
     EXPECT_GE(totals.gradient_const_seconds, 0.0);
     EXPECT_GE(totals.gradient_sexpat_seconds, 0.0);
+}
+
+// The end-of-run line is the running max of cond(K), from the Cholesky
+// diagonal, and of max|alpha| across SCG NLML evaluations. A successful
+// factor has that estimate at least 1, so a maximum left at zero is not it.
+TEST_F(GaussianProcessRegressionTest, ScgNlmlRecordsCholeskyConditioning)
+{
+    this->setHssvdBackend(false);
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    gpr::g_max_cond_k = 0.0;
+    gpr::g_max_abs_alpha = 0.0;
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient first(energy, gradient);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, first);
+    ASSERT_TRUE(std::isfinite(first.energy));
+
+    const gpr::EigenMatrix& factor = this->getL();
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor.rows() == 0) {
+        GTEST_SKIP() << "the ScaLAPACK factor is not a dense Cholesky";
+    }
+#endif
+    ASSERT_GT(factor.rows(), 0);
+    ASSERT_EQ(factor.rows(), factor.cols());
+    const Eigen::ArrayXd diag = factor.diagonal().array().abs();
+    const double lmin = diag.minCoeff();
+    const double lmax = diag.maxCoeff();
+    ASSERT_GT(lmin, 0.0);
+    const double expected_cond = (lmax / lmin) * (lmax / lmin);
+    ASSERT_GE(expected_cond, 1.0);
+    // The objective stores L^{-1} y in the whitened vector. alpha = L^{-T} b
+    // is the weight the gradient forms and the conditioning line reports.
+    // An NLML evaluation does not publish that weight through getAlpha().
+    Eigen::VectorXd y_factor = inputs.y;
+    if (this->hasTrainingPermutation())
+        y_factor =
+            gpr::permuteVector(y_factor, this->trainingPermutationForTesting());
+    ASSERT_EQ(factor.rows(), y_factor.size());
+    const auto lower = factor.triangularView<Eigen::Lower>();
+    const Eigen::VectorXd solved = lower.adjoint().solve(lower.solve(y_factor));
+    const double expected_alpha = solved.cwiseAbs().maxCoeff();
+    ASSERT_GT(expected_alpha, 0.0);
+
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, expected_cond);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, expected_alpha);
+
+    double energy_again = 0.0;
+    Eigen::VectorXd gradient_again;
+    gpr::EnergyAndGradient second(energy_again, gradient_again);
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, second);
+    EXPECT_DOUBLE_EQ(second.energy, first.energy);
+    ASSERT_EQ(second.gradient.size(), first.gradient.size());
+    EXPECT_TRUE((second.gradient.array() == first.gradient.array()).all());
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, expected_cond);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, expected_alpha);
 }
 
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
