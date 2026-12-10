@@ -18367,6 +18367,21 @@ bool wholeBandHookConverged(const GPNEBConfig& config, NEBPath& path,
                                                         max_force);
 }
 
+/// The hook's converged flag is not the band stop. With climbing-image
+/// convergence on, the oracle force at the bead the search would return
+/// has to be under the force tolerance. With it off, the maximum NEB
+/// force over the whole band has to meet that tolerance.
+bool stallStopHookCertified(const GPNEBConfig& config, NEBPath& path,
+                            bool ci_active, bool handoff_converged)
+{
+    if (!handoff_converged) return false;
+    if (config.climbing_image_converged_only) {
+        return detail::evaluatedTrueForceBelowFinalTolerance(
+            path, detail::climbingStopImage(path), config.conv_tol, !ci_active);
+    }
+    return wholeBandHookConverged(config, path, ci_active);
+}
+
 /**
  * @brief GP_LOCAL driver: one oracle call per outer iteration.
  *
@@ -19960,10 +19975,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             config.outer_iter_hook(path, handoff_ci, outer,
                                                    *session, handoff_converged,
                                                    /*trap_detected=*/false);
-                            if (handoff_converged &&
-                                (config.climbing_image_converged_only ||
-                                 wholeBandHookConverged(config, path,
-                                                        ci_active))) {
+                            if (stallStopHookCertified(config, path, ci_active,
+                                                       handoff_converged)) {
                                 result.converged = true;
                                 result.convergence_status = detail::
                                     convergenceStatusForCurrentTolerance(
@@ -21184,10 +21197,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                        *session,
                                                        handoff_converged,
                                                        /*trap_detected=*/false);
-                                if (handoff_converged &&
-                                    (config.climbing_image_converged_only ||
-                                     wholeBandHookConverged(config, path,
-                                                            ci_active))) {
+                                if (stallStopHookCertified(config, path,
+                                                           ci_active,
+                                                           handoff_converged)) {
                                     result.converged = true;
                                     result.convergence_status = detail::
                                         convergenceStatusForCurrentTolerance(
@@ -21316,6 +21328,39 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
 
 namespace {
 
+/// The row the search returns, after restore and after any fallback. A
+/// surrogate row is not an oracle force. With climbing-image convergence
+/// that row's oracle force is the stop, including before a marker exists.
+/// A marker that is already installed does not fall back to the band. With
+/// the flag off, and before a marker exists, the stop is the maximum NEB
+/// force.
+bool returnedRowCertifiesConvergence(const GPNEBConfig& config,
+                                     const GPNEBResult& result)
+{
+    if (!result.converged || result.path == nullptr) return true;
+    const NEBPath& path = *result.path;
+    const int image = result.max_energy_image;
+    if (image <= 0 || image >= path.numImages() - 1 ||
+        !path.image(image).evaluated)
+        return false;
+    const int climbing = detail::activeClimbingMarkerIndex(path);
+    if (config.climbing_image_converged_only) {
+        const double tolerance = detail::effectiveModelNoiseTolerance(config);
+        const double force = result.returned_true_force;
+        if (std::isfinite(force) && std::isfinite(tolerance) &&
+            force < tolerance)
+            return true;
+        if (climbing > 0) return false;
+    }
+    double max_force = 0.0;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!path.image(i).evaluated) return false;
+        max_force = std::max(max_force, path.nebForceMagnitude(i));
+    }
+    return detail::outerConvergenceCertifiedByTolerance(
+        config, path, climbing > 0, max_force);
+}
+
 void resumeFromSteppedPath(GPNEBConfig& cfg, const GPNEBConfig& original,
                            const GPNEBResult& result, long cap, long spent)
 {
@@ -21401,6 +21446,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.force_stop_certificate_calls += carried_certificate;
         result.index_gate_true_calls += carried_true;
         spent += result.outer_iterations;
+        if (result.converged && result.path &&
+            !returnedRowCertifiesConvergence(cfg, result)) {
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            if (result.stop_reason == GPNEBStopReason::Converged)
+                result.stop_reason = GPNEBStopReason::IterationBudget;
+        }
         if (config.force_stop_certificate && result.converged &&
             !result.index_checked && result.path) {
             const int image = result.max_energy_image;

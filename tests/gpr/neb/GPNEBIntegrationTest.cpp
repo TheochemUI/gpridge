@@ -1370,6 +1370,215 @@ TEST(GPNEBTest, WholeBandHookConvergedDoesNotAcceptUnconvergedBand)
     EXPECT_FALSE(result.converged);
 }
 
+// A stalled climb whose oracle force is still above --converged-force is
+// not converged. The dimer hook can report its burst converged; that flag
+// does not replace the climbing-image force stop. A hook that does bring
+// the returned bead's oracle force under the tolerance is the stop.
+TEST(GPNEBTest, StallStopRechecksTheOracleForceAfterTheHook)
+{
+    constexpr double tolerance = 0.05;
+    const auto run = [](bool bring_force_under) {
+        const gpr::neb::NEBOracle oracle =
+            [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+            if (std::abs(x(0) - 10.0) >= 4.0) return {0.0, gradient};
+            gradient(1) = 0.4;
+            return {5.0, gradient};
+        };
+        gpr::EigenMatrix band(3, 3);
+        band.row(0) << 0.0, 0.0, 0.0;
+        band.row(1) << 10.0, 0.0, 0.0;
+        band.row(2) << 20.0, 0.0, 0.0;
+        gpr::neb::GPNEBConfig config;
+        config.mode = gpr::neb::NEBMode::Standard;
+        config.has_initial_path = true;
+        config.initial_path = band;
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = true;
+        config.convergence_force_norm = std::nullopt;
+        config.conv_tol = tolerance;
+        config.ci_activation_tol = 1.0;
+        config.ci_activation_factor = 0.0;
+        config.spring_constant = 1e-8;
+        config.spring_constant_min = 1e-8;
+        config.lbfgs_finite_difference = 0.0;
+        config.lbfgs_auto_scale = false;
+        config.lbfgs_inverse_curvature = 0.01;
+        config.lbfgs_max_move = 0.05;
+        config.band_stall = true;
+        config.verbose = false;
+        config.n_atoms = 1;
+        config.remove_molecular_rigid_motion = false;
+        config.force_stop_certificate = false;
+        // Three images: the stall window is the six ordered pairs. One
+        // improving sample, then a quiet window, a restore, and a second
+        // quiet window, is the stop.
+        config.max_outer_iter = 40;
+        struct Outcome {
+            gpr::neb::GPNEBResult result;
+            int stall_hooks = 0;
+        };
+        Outcome outcome;
+        config.outer_iter_hook = [&](gpr::neb::NEBPath& path, int image, int,
+                                     gpr::neb::ActiveLearningSession& session,
+                                     bool& converged, bool) {
+            if (!session.stagnation_handoff) return;
+            ++outcome.stall_hooks;
+            if (bring_force_under && image > 0 &&
+                image < path.numImages() - 1) {
+                path.image(image).gradient =
+                    Eigen::VectorXd::Zero(path.image(image).positions.size());
+                path.image(image).gradient(1) = 0.01;
+                path.image(image).energy = 5.0;
+                path.image(image).evaluated = true;
+            }
+            converged = true;
+        };
+        gpr::neb::ActiveLearningSession session;
+        outcome.result = gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                                         band.row(2).transpose(), band.rows(),
+                                         config, &session);
+        return outcome;
+    };
+
+    const auto loud = run(false);
+    ASSERT_NE(loud.result.path, nullptr);
+    EXPECT_EQ(loud.stall_hooks, 1) << "outers " << loud.result.outer_iterations;
+    EXPECT_EQ(loud.result.oracle_calls, 29);
+    EXPECT_GE(loud.result.returned_true_force, tolerance);
+    EXPECT_FALSE(loud.result.converged);
+    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+
+    const auto quiet = run(true);
+    ASSERT_NE(quiet.result.path, nullptr);
+    EXPECT_EQ(quiet.stall_hooks, 1)
+        << "outers " << quiet.result.outer_iterations;
+    EXPECT_EQ(quiet.result.oracle_calls, 29);
+    EXPECT_LT(quiet.result.returned_true_force, tolerance);
+    EXPECT_TRUE(quiet.result.converged);
+    EXPECT_EQ(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+}
+
+// GP_LOCAL restores the pre-hook measurement after the stall hook. The
+// returned bead is that restored row: a quiet hook's write does not stay,
+// and a moved bead comes back as the surrogate. Neither is converged.
+// The loud hook leaves the force above the tolerance, so the carry-springs
+// fallback must not report converged either.
+TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
+{
+    constexpr double tolerance = 0.05;
+    enum class Hook { Loud, Quiet, Shift };
+    const auto run = [](Hook hook) {
+        const gpr::neb::NEBOracle oracle =
+            [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+            if (std::abs(x(0) - 10.0) >= 4.0) return {0.0, gradient};
+            gradient(1) = 0.4;
+            return {5.0, gradient};
+        };
+        gpr::EigenMatrix band(3, 3);
+        band.row(0) << 0.0, 0.0, 0.0;
+        band.row(1) << 10.0, 0.0, 0.0;
+        band.row(2) << 20.0, 0.0, 0.0;
+        gpr::neb::GPNEBConfig config;
+        config.mode = gpr::neb::NEBMode::GP_LOCAL;
+        config.has_initial_path = true;
+        config.initial_path = band;
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = true;
+        config.convergence_force_norm = std::nullopt;
+        config.conv_tol = tolerance;
+        config.ci_activation_tol = 1.0;
+        config.ci_activation_factor = 0.0;
+        config.spring_constant = 1e-8;
+        config.spring_constant_min = 1e-8;
+        config.lbfgs_finite_difference = 0.0;
+        config.lbfgs_auto_scale = false;
+        config.lbfgs_inverse_curvature = 0.01;
+        config.lbfgs_max_move = 0.05;
+        config.band_stall = true;
+        config.verbose = false;
+        config.n_atoms = 1;
+        config.remove_molecular_rigid_motion = false;
+        config.force_stop_certificate = false;
+        config.max_outer_iter = 40;
+        struct Outcome {
+            gpr::neb::GPNEBResult result;
+            int stall_hooks = 0;
+        };
+        Outcome outcome;
+        config.outer_iter_hook = [&](gpr::neb::NEBPath& path, int image, int,
+                                     gpr::neb::ActiveLearningSession& session,
+                                     bool& converged, bool) {
+            if (!session.stagnation_handoff) return;
+            ++outcome.stall_hooks;
+            if (hook != Hook::Loud && image > 0 &&
+                image < path.numImages() - 1) {
+                if (hook == Hook::Shift) path.image(image).positions(0) += 0.5;
+                path.image(image).gradient =
+                    Eigen::VectorXd::Zero(path.image(image).positions.size());
+                path.image(image).gradient(1) = 0.01;
+                path.image(image).energy = 5.0;
+                path.image(image).evaluated = true;
+            }
+            converged = true;
+        };
+        gpr::neb::ActiveLearningSession session;
+        outcome.result = gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                                         band.row(2).transpose(), band.rows(),
+                                         config, &session);
+        return outcome;
+    };
+
+    const auto quiet = run(Hook::Quiet);
+    ASSERT_NE(quiet.result.path, nullptr);
+    EXPECT_EQ(quiet.stall_hooks, 1)
+        << "outers " << quiet.result.outer_iterations;
+    EXPECT_EQ(quiet.result.oracle_calls, 16);
+    ASSERT_GT(quiet.result.max_energy_image, 0);
+    const auto& quiet_bead =
+        quiet.result.path->image(quiet.result.max_energy_image);
+    EXPECT_TRUE(quiet_bead.evaluated);
+    EXPECT_NEAR(quiet_bead.positions(0), 10.0, 1e-9);
+    ASSERT_GT(quiet_bead.gradient.size(), 1);
+    EXPECT_NEAR(quiet_bead.gradient(1), 0.4, 1e-12);
+    EXPECT_GE(quiet.result.returned_true_force, tolerance);
+    EXPECT_FALSE(quiet.result.converged);
+    EXPECT_NE(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+
+    const auto shift = run(Hook::Shift);
+    ASSERT_NE(shift.result.path, nullptr);
+    EXPECT_EQ(shift.stall_hooks, 1)
+        << "outers " << shift.result.outer_iterations;
+    EXPECT_EQ(shift.result.oracle_calls, 16);
+    ASSERT_GT(shift.result.max_energy_image, 0);
+    const auto& shifted =
+        shift.result.path->image(shift.result.max_energy_image);
+    EXPECT_FALSE(shifted.evaluated);
+    EXPECT_NEAR(shifted.positions(0), 10.5, 1e-9);
+    EXPECT_FALSE(std::isfinite(shift.result.returned_true_force));
+    EXPECT_FALSE(shift.result.converged);
+    EXPECT_NE(shift.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+
+    const auto loud = run(Hook::Loud);
+    ASSERT_NE(loud.result.path, nullptr);
+    // The stall rejects the loud hook, so the existing carry-springs
+    // fallback runs. That search still returns the bead above the
+    // tolerance; the final check is what clears converged.
+    EXPECT_EQ(loud.stall_hooks, 2) << "outers " << loud.result.outer_iterations;
+    EXPECT_EQ(loud.result.oracle_calls, 64);
+    EXPECT_GE(loud.result.returned_true_force, tolerance)
+        << "oracle " << loud.result.oracle_calls;
+    EXPECT_FALSE(loud.result.converged)
+        << "oracle " << loud.result.oracle_calls << " F "
+        << loud.result.returned_true_force;
+    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+}
+
 // After the step the climbing bead is under the tolerance and a different
 // bead is the energy maximum, still above it. The stop is the climbing
 // bead's force. It does not wait for that maximum, and it does not
