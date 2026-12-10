@@ -8084,6 +8084,98 @@ void AtomicDimerTest::verifyTraceFrameKeepsTheCrystallographicCell()
     EXPECT_DOUBLE_EQ(vacuum_frame->angles[2], 90.0);
     readcon::free_c_frame(vacuum_frame);
     readcon::free_rkr_frame(vacuum_owned);
+
+    // Near-collinear cells where acos(cos(theta)) would snap to 0 or 180
+    // degrees must retain their angle so a reload rebuilds the lattice.
+    for (const double near_gamma: {5.0e-7, 180.0 - 5.0e-7}) {
+        initializeDimerForTraceTest(dimer);
+        gpr::InputParameters skew;
+        const std::array<double, 3> skew_lengths = {4.0, 5.0, 6.0};
+        const std::array<double, 3> skew_angles = {90.0, 90.0, near_gamma};
+        gpr::io::setCellDimensionsFromLengthsAndAngles(skew_lengths,
+                                                       skew_angles, skew);
+        for (int index = 0; index < 9; ++index) {
+            dimer.cell_dimensions[index / 3](index % 3) =
+                skew.cell_dimensions.value[index];
+        }
+        const std::string skew_dir =
+            uniqueTraceDir(near_gamma < 90.0 ? "near-zero-angle"
+                                             : "near-straight-angle");
+        dimer.setTraceCorpus(skew_dir);
+        dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop",
+                              0);
+
+        readcon::CFrame* skew_frame = nullptr;
+        readcon::RKRConFrame* skew_owned =
+            read_cell(skew_dir + "/trace.con", &skew_frame);
+        ASSERT_NE(skew_frame, nullptr);
+        EXPECT_NEAR(skew_frame->cell[0], skew_lengths[0], 1.0e-9);
+        EXPECT_NEAR(skew_frame->cell[1], skew_lengths[1], 1.0e-9);
+        EXPECT_NEAR(skew_frame->cell[2], skew_lengths[2], 1.0e-9);
+        EXPECT_NEAR(skew_frame->angles[0], 90.0, 1.0e-9);
+        EXPECT_NEAR(skew_frame->angles[1], 90.0, 1.0e-9);
+        EXPECT_NEAR(skew_frame->angles[2], near_gamma, 1.0e-12);
+        gpr::InputParameters skew_reloaded;
+        EXPECT_NO_THROW(gpr::io::setCellDimensionsFromLengthsAndAngles(
+            {skew_frame->cell[0], skew_frame->cell[1], skew_frame->cell[2]},
+            {skew_frame->angles[0], skew_frame->angles[1],
+             skew_frame->angles[2]},
+            skew_reloaded));
+        for (int index = 0; index < 9; ++index) {
+            EXPECT_NEAR(skew_reloaded.cell_dimensions.value[index],
+                        skew.cell_dimensions.value[index], 1.0e-8)
+                << index;
+        }
+        readcon::free_c_frame(skew_frame);
+        readcon::free_rkr_frame(skew_owned);
+    }
+
+    // A 2D non-orthogonal slab with a zero third axis keeps the in-plane
+    // angle while substituting the 25 Å stand-in and right angles for c.
+    initializeDimerForTraceTest(dimer);
+    const double hex_slab[9] = {4.0, 0.0, 0.0, -2.0, 2.0 * std::sqrt(3.0),
+                                0.0, 0.0, 0.0, 0.0};
+    for (int index = 0; index < 9; ++index)
+        dimer.cell_dimensions[index / 3](index % 3) = hex_slab[index];
+    const std::string slab_dir = uniqueTraceDir("hex-open-c");
+    dimer.setTraceCorpus(slab_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop", 0);
+    readcon::CFrame* slab_frame = nullptr;
+    readcon::RKRConFrame* slab_owned =
+        read_cell(slab_dir + "/trace.con", &slab_frame);
+    ASSERT_NE(slab_frame, nullptr);
+    EXPECT_NEAR(slab_frame->cell[0], 4.0, 1.0e-9);
+    EXPECT_NEAR(slab_frame->cell[1], 4.0, 1.0e-9);
+    EXPECT_DOUBLE_EQ(slab_frame->cell[2], 25.0);
+    EXPECT_DOUBLE_EQ(slab_frame->angles[0], 90.0);
+    EXPECT_DOUBLE_EQ(slab_frame->angles[1], 90.0);
+    EXPECT_NEAR(slab_frame->angles[2], 120.0, 1.0e-8);
+    readcon::free_c_frame(slab_frame);
+    readcon::free_rkr_frame(slab_owned);
+
+    // Non-finite lattice components fall back to the finite 25 Å stand-in
+    // and right angles rather than emitting inf or nan into the CON header.
+    initializeDimerForTraceTest(dimer);
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nonfinite_cell[9] = {4.0, 0.0, 0.0, 1.0, inf,
+                                      0.0, 0.0, 0.0, 6.0};
+    for (int index = 0; index < 9; ++index)
+        dimer.cell_dimensions[index / 3](index % 3) = nonfinite_cell[index];
+    const std::string nonfinite_dir = uniqueTraceDir("nonfinite-cell");
+    dimer.setTraceCorpus(nonfinite_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop", 0);
+    readcon::CFrame* nonfinite_frame = nullptr;
+    readcon::RKRConFrame* nonfinite_owned =
+        read_cell(nonfinite_dir + "/trace.con", &nonfinite_frame);
+    ASSERT_NE(nonfinite_frame, nullptr);
+    EXPECT_NEAR(nonfinite_frame->cell[0], 4.0, 1.0e-9);
+    EXPECT_DOUBLE_EQ(nonfinite_frame->cell[1], 25.0);
+    EXPECT_NEAR(nonfinite_frame->cell[2], 6.0, 1.0e-9);
+    EXPECT_DOUBLE_EQ(nonfinite_frame->angles[0], 90.0);
+    EXPECT_DOUBLE_EQ(nonfinite_frame->angles[1], 90.0);
+    EXPECT_DOUBLE_EQ(nonfinite_frame->angles[2], 90.0);
+    readcon::free_c_frame(nonfinite_frame);
+    readcon::free_rkr_frame(nonfinite_owned);
 }
 
 TEST_F(AtomicDimerTest, WriteTraceFrameKeepsTheCrystallographicCell)

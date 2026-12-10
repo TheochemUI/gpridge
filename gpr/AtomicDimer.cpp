@@ -469,9 +469,10 @@ std::vector<Eigen::Index> dimerTraceMovingAtoms(
 // .con stores edge lengths and crystallographic angles (alpha, beta,
 // gamma, degrees), not the entries of the lattice matrix. An
 // axis-aligned box is already that record: the diagonal entries are
-// the lengths, and a non-positive edge is the 25 Å stand-in. Any
-// other box is the cell passed to the oracle, so the lengths are the
-// lattice-vector norms and the angles are the angles between them.
+// the lengths, and a non-positive or non-finite edge is the 25 Å
+// stand-in. Any other box is the cell passed to the oracle, so the
+// lengths are the lattice-vector norms and the angles are the angles
+// between them.
 void dimerTraceConCell(const gpr::vector3_reg (&lattice)[3], double cell[3],
                        double angles[3])
 {
@@ -484,46 +485,58 @@ void dimerTraceConCell(const gpr::vector3_reg (&lattice)[3], double cell[3],
         cell[0] = box[0];
         cell[1] = box[4];
         cell[2] = box[8];
-        if (!(cell[0] > 0.0)) cell[0] = 25.0;
-        if (!(cell[1] > 0.0)) cell[1] = 25.0;
-        if (!(cell[2] > 0.0)) cell[2] = 25.0;
+        if (!(std::isfinite(cell[0]) && cell[0] > 0.0)) cell[0] = 25.0;
+        if (!(std::isfinite(cell[1]) && cell[1] > 0.0)) cell[1] = 25.0;
+        if (!(std::isfinite(cell[2]) && cell[2] > 0.0)) cell[2] = 25.0;
         angles[0] = 90.0;
         angles[1] = 90.0;
         angles[2] = 90.0;
         return;
     }
 
-    const auto edge = [](double x, double y, double z) {
-        return std::sqrt(x * x + y * y + z * z);
-    };
-    const double a = edge(box[0], box[1], box[2]);
-    const double b = edge(box[3], box[4], box[5]);
-    const double c = edge(box[6], box[7], box[8]);
-    cell[0] = a > 0.0 ? a : 25.0;
-    cell[1] = b > 0.0 ? b : 25.0;
-    cell[2] = c > 0.0 ? c : 25.0;
-    if (!(a > 0.0) || !(b > 0.0) || !(c > 0.0)) {
-        angles[0] = 90.0;
-        angles[1] = 90.0;
-        angles[2] = 90.0;
-        return;
+    double unit[3][3] = {};
+    bool valid[3] = {false, false, false};
+    for (int axis = 0; axis < 3; ++axis) {
+        const double x = box[3 * axis];
+        const double y = box[3 * axis + 1];
+        const double z = box[3 * axis + 2];
+        if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+            const double norm = std::hypot(x, y, z);
+            if (std::isfinite(norm) && norm > 0.0) {
+                const double ux = x / norm;
+                const double uy = y / norm;
+                const double uz = z / norm;
+                if (std::isfinite(ux) && std::isfinite(uy) &&
+                    std::isfinite(uz)) {
+                    cell[axis] = norm;
+                    unit[axis][0] = ux;
+                    unit[axis][1] = uy;
+                    unit[axis][2] = uz;
+                    valid[axis] = true;
+                    continue;
+                }
+            }
+        }
+        cell[axis] = 25.0;
     }
-    const auto degrees = [](double dot, double left, double right) {
+
+    // Use atan2(|u x v|, u . v) on unit vectors so near-collinear and
+    // extreme-scale cells retain precision without overflow or underflow.
+    const auto degrees = [](const double u[3], const double v[3]) {
+        const double dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
         if (dot == 0.0) return 90.0;
-        double cosine = dot / (left * right);
-        if (cosine > 1.0) cosine = 1.0;
-        if (cosine < -1.0) cosine = -1.0;
-        if (cosine == 0.0) return 90.0;
-        return std::acos(cosine) * (180.0 / std::numbers::pi);
+        const double cx = u[1] * v[2] - u[2] * v[1];
+        const double cy = u[2] * v[0] - u[0] * v[2];
+        const double cz = u[0] * v[1] - u[1] * v[0];
+        const double angle = std::atan2(std::hypot(cx, cy, cz), dot) *
+                             (180.0 / std::numbers::pi);
+        return std::isfinite(angle) ? angle : 90.0;
     };
-    const double ab = box[0] * box[3] + box[1] * box[4] + box[2] * box[5];
-    const double ac = box[0] * box[6] + box[1] * box[7] + box[2] * box[8];
-    const double bc = box[3] * box[6] + box[4] * box[7] + box[5] * box[8];
     // alpha is the angle between b and c, beta between a and c, gamma
     // between a and b. That is the .con order.
-    angles[0] = degrees(bc, b, c);
-    angles[1] = degrees(ac, a, c);
-    angles[2] = degrees(ab, a, b);
+    angles[0] = (valid[1] && valid[2]) ? degrees(unit[1], unit[2]) : 90.0;
+    angles[1] = (valid[0] && valid[2]) ? degrees(unit[0], unit[2]) : 90.0;
+    angles[2] = (valid[0] && valid[1]) ? degrees(unit[0], unit[1]) : 90.0;
 }
 
 // Returns an owned RKRConFrame*; the caller frees it with
