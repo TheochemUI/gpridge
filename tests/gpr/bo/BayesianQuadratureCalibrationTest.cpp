@@ -541,3 +541,144 @@ TEST(BayesianQuadratureCalibration,
         }
     }
 }
+
+TEST(BayesianQuadratureCalibration,
+     CoincidentLeaveOneOutPreservesBoundsNearMergeOptimizedExtraAndPins)
+{
+    Eigen::MatrixXd points(4, 1);
+    points << 0.2, 0.2, 0.55, 0.8;
+    Eigen::VectorXd values(4);
+    values << 1.0, 3.0, -0.4, 0.5;
+    Eigen::VectorXd noise(4);
+    noise << 0.04, 0.01, 0.02, 0.03;
+
+    const auto checkRefit =
+        [](const gpr::bo::BayesianQuadratureModel& model,
+           const gpr::bo::BayesianQuadratureConfig& refit_config,
+           const Eigen::MatrixXd& design, const Eigen::VectorXd& targets,
+           const Eigen::VectorXd& variances, const Eigen::VectorXd* lower,
+           const Eigen::VectorXd* upper, const char* label) {
+            const auto report = model.calibrateLoo(0.9);
+            ASSERT_EQ(report.z_scores.size(), 4U) << label;
+            for (Eigen::Index held_out = 0; held_out < 2; ++held_out) {
+                Eigen::MatrixXd training_points(design.rows() - 1, 1);
+                Eigen::VectorXd training_values(targets.size() - 1);
+                Eigen::VectorXd training_noise(variances.size() - 1);
+                Eigen::Index target = 0;
+                for (Eigen::Index row = 0; row < design.rows(); ++row) {
+                    if (row == held_out) continue;
+                    training_points.row(target) = design.row(row);
+                    training_values[target] = targets[row];
+                    training_noise[target] = variances[row];
+                    ++target;
+                }
+                gpr::bo::BayesianQuadratureModel refit(refit_config);
+                if (lower != nullptr && upper != nullptr) {
+                    refit.train(training_points, training_values,
+                                training_noise, *lower, *upper);
+                } else {
+                    refit.train(training_points, training_values,
+                                training_noise);
+                }
+                Eigen::MatrixXd query(1, 1);
+                query.row(0) = design.row(held_out);
+                Eigen::VectorXd mean;
+                Eigen::VectorXd latent_variance;
+                refit.predict(query, mean, &latent_variance);
+                const double predictive_variance = latent_variance[0] +
+                                                   variances[held_out] +
+                                                   refit.extraNoiseVariance();
+                const double expected = (targets[held_out] - mean[0]) /
+                                        std::sqrt(predictive_variance);
+                EXPECT_NEAR(report.z_scores[static_cast<std::size_t>(held_out)],
+                            expected,
+                            256.0 * std::numeric_limits<double>::epsilon() *
+                                std::max(1.0, std::abs(expected)))
+                    << label << " held " << held_out;
+            }
+        };
+
+    {
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Marginalized;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.use_prior_mean = false;
+        config.tp_hyperprior_b = 0.05;
+        const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+        const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 2.0);
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(points, values, noise, lower, upper);
+        checkRefit(model, config, points, values, noise, &lower, &upper,
+                   "bounded");
+    }
+
+    {
+        Eigen::MatrixXd near_points(4, 1);
+        near_points << 0.2, 0.2 + 1e-8, 0.55, 0.8;
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Marginalized;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.use_prior_mean = false;
+        config.tp_hyperprior_b = 0.05;
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(near_points, values, noise);
+        checkRefit(model, config, near_points, values, noise, nullptr, nullptr,
+                   "near-coincident");
+    }
+
+    {
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode =
+            gpr::bo::BayesianQuadratureHyperMode::MarginalLikelihood;
+        config.optimize_extra_sigma2 = true;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.use_prior_mean = false;
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(points, values, noise);
+        checkRefit(model, config, points, values, noise, nullptr, nullptr,
+                   "optimize-extra");
+    }
+
+    {
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Marginalized;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.use_prior_mean = false;
+        config.tp_hyperprior_b = 0.05;
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(points, values, noise);
+        model.setLengthscales(Eigen::VectorXd::Constant(1, 0.5));
+        gpr::bo::BayesianQuadratureConfig fixed_config = config;
+        fixed_config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+        fixed_config.lengthscale = model.lengthscales()[0];
+        fixed_config.magn_sigma2 = model.signalVariance();
+        checkRefit(model, fixed_config, points, values, noise, nullptr, nullptr,
+                   "pinned-lengthscales");
+    }
+
+    {
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+        config.magn_sigma2 = 1.0;
+        config.lengthscale = 0.5;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.use_prior_mean = false;
+        Eigen::VectorXd extreme_values(4);
+        extreme_values << 0.0, 1e150, 0.0, 0.0;
+        Eigen::VectorXd tiny_noise(4);
+        tiny_noise << 1e-10, 1e-10, 1.0, 1.0;
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(points, extreme_values, tiny_noise);
+        const auto report = model.calibrateLoo(0.9);
+        ASSERT_EQ(report.z_scores.size(), 4U);
+        for (const double score: report.z_scores) {
+            EXPECT_TRUE(std::isfinite(score));
+        }
+        EXPECT_TRUE(std::isfinite(report.mean_log_predictive_density));
+    }
+}

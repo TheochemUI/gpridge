@@ -371,6 +371,8 @@ public:
         current_lengthscales_ = Eigen::VectorXd::Constant(
             config.ard ? config.dimension : 1, config.lengthscale);
         signal_variance_ = config.magn_sigma2;
+        configured_extra_sigma2_ = config.extra_sigma2;
+        fixed_posterior_override_ = false;
         last_optimizer_evaluations_ = 0;
     }
 
@@ -466,6 +468,7 @@ public:
             values_ = std::move(new_values);
             noise_ = std::move(new_noise);
             posteriors_ = new_posteriors;
+            fixed_posterior_override_ = false;
             updateCurrentParameters();
         } catch (...) {
             restoreBounds(saved);
@@ -495,6 +498,7 @@ public:
             values_ = std::move(new_values);
             noise_ = std::move(new_noise);
             posteriors_ = new_posteriors;
+            fixed_posterior_override_ = false;
             updateCurrentParameters();
         } catch (...) {
             restoreBounds(saved);
@@ -2451,33 +2455,29 @@ public:
         int covered = 0;
         for (Eigen::Index observation = 0; observation < points_.rows();
              ++observation) {
-            std::vector<double> node_means;
-            std::vector<double> node_variances;
-            std::vector<double> log_predictive_densities;
-            std::vector<double> log_leave_one_out_weights;
-            node_means.reserve(posteriors_.size());
-            node_variances.reserve(posteriors_.size());
-            log_predictive_densities.reserve(posteriors_.size());
-            log_leave_one_out_weights.reserve(posteriors_.size());
-            double maximum_log_weight =
-                -std::numeric_limits<double>::infinity();
-            int cluster_size = 1;
-            if (!posteriors_.empty() &&
-                !posteriors_.front().original_to_merged.empty()) {
-                const std::vector<Eigen::Index>& merged =
-                    posteriors_.front().original_to_merged;
+            bool merged_cluster = false;
+            for (const Posterior& posterior: posteriors_) {
+                if (posterior.original_to_merged.empty()) continue;
                 const Eigen::Index slot =
-                    merged[static_cast<std::size_t>(observation)];
-                cluster_size = 0;
-                for (const Eigen::Index index: merged) {
-                    if (index == slot) ++cluster_size;
+                    posterior.original_to_merged[static_cast<std::size_t>(
+                        observation)];
+                int slot_count = 0;
+                for (const Eigen::Index index: posterior.original_to_merged) {
+                    if (index == slot && ++slot_count > 1) {
+                        merged_cluster = true;
+                        break;
+                    }
                 }
+                if (merged_cluster) break;
             }
+            long double mean = 0.0L;
+            double variance = std::numeric_limits<double>::min();
+            long double predictive_density = 0.0L;
             // The stored row is every reading at this site. A refit drops
             // one reading, merges what remains, and keeps extra noise and
             // jitter on that covariance. Student-t modes redo the conjugate
             // scale on the reduced sample.
-            if (cluster_size > 1) {
+            if (merged_cluster) {
                 const Eigen::Index count = points_.rows();
                 Eigen::MatrixXd rest_points(count - 1, points_.cols());
                 Eigen::VectorXd rest_values(count - 1);
@@ -2490,35 +2490,35 @@ public:
                     rest_noise[target] = noise_[row];
                     ++target;
                 }
-                auto* mutable_this = const_cast<Impl*>(this);
-                const BoundState saved_bounds = captureBounds();
-                const int saved_failed = last_failed_trials_;
-                const int saved_evaluations = last_optimizer_evaluations_;
-                const double saved_extra = config_.extra_sigma2;
-                mutable_this->has_bounds_ = false;
-                std::vector<Posterior> reduced;
-                try {
-                    reduced = mutable_this->buildPosteriors(
-                        rest_points, rest_values, rest_noise,
-                        config_.hyper_mode);
-                } catch (...) {
-                    mutable_this->restoreBounds(saved_bounds);
-                    mutable_this->last_failed_trials_ = saved_failed;
-                    mutable_this->last_optimizer_evaluations_ =
-                        saved_evaluations;
-                    mutable_this->config_.extra_sigma2 = saved_extra;
-                    throw;
+                Impl reduced_impl(config_);
+                reduced_impl.has_bounds_ = has_bounds_;
+                reduced_impl.bound_lower_ = bound_lower_;
+                reduced_impl.bound_upper_ = bound_upper_;
+                reduced_impl.fixed_lengthscales_ = fixed_lengthscales_;
+                HyperMode refit_mode = config_.hyper_mode;
+                if (fixed_posterior_override_) {
+                    refit_mode = HyperMode::Fixed;
+                    reduced_impl.config_.lengthscale = current_lengthscales_[0];
+                    reduced_impl.config_.magn_sigma2 = signal_variance_;
+                    reduced_impl.fixed_lengthscales_ =
+                        expandedLengthscales(current_lengthscales_);
+                } else if (config_.optimize_extra_sigma2) {
+                    reduced_impl.config_.extra_sigma2 =
+                        configured_extra_sigma2_;
                 }
-                mutable_this->restoreBounds(saved_bounds);
-                mutable_this->last_failed_trials_ = saved_failed;
-                mutable_this->last_optimizer_evaluations_ = saved_evaluations;
-                mutable_this->config_.extra_sigma2 = saved_extra;
-
-                double mean = 0.0;
-                double latent = 0.0;
+                const std::vector<Posterior> reduced =
+                    reduced_impl.buildPosteriors(rest_points, rest_values,
+                                                 rest_noise, refit_mode);
                 std::vector<double> reduced_means;
+                std::vector<double> reduced_variances;
+                std::vector<double> reduced_weights;
                 reduced_means.reserve(reduced.size());
+                reduced_variances.reserve(reduced.size());
+                reduced_weights.reserve(reduced.size());
+                const Eigen::VectorXd phi =
+                    basisValues(points_.row(observation).transpose());
                 for (const Posterior& node: reduced) {
+                    if (!(node.weight > 0.0)) continue;
                     const Eigen::MatrixXd& design = node.locations.rows() > 0
                                                         ? node.locations
                                                         : rest_points;
@@ -2534,42 +2534,72 @@ public:
                         gpr::linalg::back_solve(
                             node.factor,
                             gpr::linalg::forward_solve(node.factor, cross));
-                    Eigen::VectorXd phi(node.basis_count);
-                    if (phi.size() > 0) phi[0] = 1.0;
-                    if (phi.size() > 1) {
-                        phi.tail(config_.dimension) =
-                            points_.row(observation).transpose();
-                    }
                     double node_mean = cross.dot(node.alpha);
                     double node_latent =
                         node.signal_variance - cross.dot(precision_cross);
                     if (node.basis_count > 0) {
                         node_mean += phi.dot(node.basis_coefficients);
                         const Eigen::VectorXd left =
-                            phi - node.basis_solved.transpose() * cross;
-                        node_latent += left.dot(node.basis_gram.solve(left));
+                            basisResidual(node, phi, cross);
+                        node_latent += basisCorrection(node, left, left);
                     }
                     node_latent = node.tp_scale * std::max(0.0, node_latent);
-                    mean += node.weight * node_mean;
-                    latent += node.weight * node_latent;
+                    const double node_variance = node_latent +
+                                                 noise_[observation] +
+                                                 node.extra_noise_variance;
+                    const double residual = values_[observation] - node_mean;
+                    double node_log_density = 0.0;
+                    if (node.student_t && node.tp_degrees > 2.0) {
+                        const double degrees = node.tp_degrees;
+                        const double scale_squared =
+                            node_variance * (degrees - 2.0) / degrees;
+                        const double scaled_residual =
+                            residual / std::sqrt(degrees * scale_squared);
+                        node_log_density =
+                            std::lgamma(0.5 * (degrees + 1.0)) -
+                            std::lgamma(0.5 * degrees) -
+                            0.5 * std::log(degrees * std::acos(-1.0) *
+                                           scale_squared) -
+                            0.5 * (degrees + 1.0) *
+                                std::log1p(scaled_residual * scaled_residual);
+                    } else {
+                        const double standardized =
+                            residual / std::sqrt(node_variance);
+                        node_log_density =
+                            -0.5 *
+                            (std::log(2.0 * std::acos(-1.0) * node_variance) +
+                             standardized * standardized);
+                    }
+                    mean += static_cast<long double>(node.weight) * node_mean;
+                    predictive_density +=
+                        static_cast<long double>(node.weight) *
+                        std::exp(node_log_density);
                     reduced_means.push_back(node_mean);
+                    reduced_variances.push_back(node_variance);
+                    reduced_weights.push_back(node.weight);
                 }
-                for (std::size_t node = 0; node < reduced.size(); ++node) {
-                    const double delta = reduced_means[node] - mean;
-                    latent += reduced[node].weight * delta * delta;
+                long double total_variance = 0.0L;
+                for (std::size_t node = 0; node < reduced_means.size();
+                     ++node) {
+                    const long double delta = reduced_means[node] - mean;
+                    total_variance +=
+                        static_cast<long double>(reduced_weights[node]) *
+                        (static_cast<long double>(reduced_variances[node]) +
+                         delta * delta);
                 }
-                const double node_variance =
-                    latent + noise_[observation] + config_.extra_sigma2;
-                const double residual = values_[observation] - mean;
-                const double node_log_density =
-                    -0.5 * (std::log(2.0 * std::acos(-1.0) * node_variance) +
-                            residual * residual / node_variance);
-                node_means.push_back(mean);
-                node_variances.push_back(node_variance);
-                log_predictive_densities.push_back(node_log_density);
-                log_leave_one_out_weights.push_back(-node_log_density);
-                maximum_log_weight = -node_log_density;
+                variance = std::max(std::numeric_limits<double>::min(),
+                                    static_cast<double>(total_variance));
             } else {
+                std::vector<double> node_means;
+                std::vector<double> node_variances;
+                std::vector<double> log_predictive_densities;
+                std::vector<double> log_leave_one_out_weights;
+                node_means.reserve(posteriors_.size());
+                node_variances.reserve(posteriors_.size());
+                log_predictive_densities.reserve(posteriors_.size());
+                log_leave_one_out_weights.reserve(posteriors_.size());
+                double maximum_log_weight =
+                    -std::numeric_limits<double>::infinity();
                 for (const Posterior& posterior: posteriors_) {
                     const Eigen::Index posterior_observation =
                         posterior.original_to_merged.empty()
@@ -2633,28 +2663,25 @@ public:
                     maximum_log_weight =
                         std::max(maximum_log_weight, node_log_weight);
                 }
+                long double weight_total = 0.0L;
+                for (const double log_weight: log_leave_one_out_weights) {
+                    weight_total += std::exp(log_weight - maximum_log_weight);
+                }
+                long double second = 0.0L;
+                for (std::size_t node = 0; node < node_means.size(); ++node) {
+                    const double weight = static_cast<double>(
+                        std::exp(log_leave_one_out_weights[node] -
+                                 maximum_log_weight) /
+                        weight_total);
+                    mean += weight * node_means[node];
+                    second += weight * (node_variances[node] +
+                                        node_means[node] * node_means[node]);
+                    predictive_density +=
+                        weight * std::exp(log_predictive_densities[node]);
+                }
+                variance = std::max(std::numeric_limits<double>::min(),
+                                    static_cast<double>(second - mean * mean));
             }
-            long double weight_total = 0.0L;
-            for (const double log_weight: log_leave_one_out_weights) {
-                weight_total += std::exp(log_weight - maximum_log_weight);
-            }
-            long double mean = 0.0L;
-            long double second = 0.0L;
-            long double predictive_density = 0.0L;
-            for (std::size_t node = 0; node < node_means.size(); ++node) {
-                const double weight = static_cast<double>(
-                    std::exp(log_leave_one_out_weights[node] -
-                             maximum_log_weight) /
-                    weight_total);
-                mean += weight * node_means[node];
-                second += weight * (node_variances[node] +
-                                    node_means[node] * node_means[node]);
-                predictive_density +=
-                    weight * std::exp(log_predictive_densities[node]);
-            }
-            const double variance =
-                std::max(std::numeric_limits<double>::min(),
-                         static_cast<double>(second - mean * mean));
             const double score =
                 (values_[observation] - static_cast<double>(mean)) /
                 std::sqrt(variance);
@@ -2702,6 +2729,8 @@ public:
     Eigen::VectorXd current_lengthscales_;
     Eigen::VectorXd fixed_lengthscales_;
     double signal_variance_ = 0.0;
+    double configured_extra_sigma2_ = 0.0;
+    bool fixed_posterior_override_ = false;
     int last_optimizer_evaluations_ = 0;
     int last_failed_trials_ = 0;
 };
@@ -2796,6 +2825,7 @@ void BayesianQuadratureModel::append(
         impl_->values_ = std::move(combined_values);
         impl_->noise_ = std::move(combined_noise);
         impl_->posteriors_ = posteriors;
+        impl_->fixed_posterior_override_ = !refit;
         impl_->updateCurrentParameters();
     } catch (...) {
         impl_->config_.lengthscale = saved_lengthscale;
@@ -2816,6 +2846,7 @@ BayesianQuadratureFitReport BayesianQuadratureModel::fitHyperparameters(
         impl_->points_, impl_->values_, impl_->noise_, mode);
     impl_->posteriors_ = posteriors;
     impl_->config_.hyper_mode = mode;
+    impl_->fixed_posterior_override_ = false;
     impl_->updateCurrentParameters();
     BayesianQuadratureFitReport report;
     for (const Posterior& posterior: impl_->posteriors_) {
@@ -2858,6 +2889,7 @@ void BayesianQuadratureModel::setLengthscales(
         const auto posteriors = impl_->buildPosteriors(
             impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
         impl_->posteriors_ = posteriors;
+        impl_->fixed_posterior_override_ = true;
         impl_->updateCurrentParameters();
     } catch (...) {
         impl_->current_lengthscales_ = saved_current;
@@ -2899,6 +2931,7 @@ void BayesianQuadratureModel::setBasis(BayesianQuadratureBasis basis)
             impl_->buildPosteriors(impl_->points_, impl_->values_,
                                    impl_->noise_, impl_->config_.hyper_mode);
         impl_->posteriors_ = posteriors;
+        impl_->fixed_posterior_override_ = false;
         impl_->updateCurrentParameters();
     } catch (...) {
         impl_->config_.basis = previous;
@@ -2925,6 +2958,7 @@ void BayesianQuadratureModel::setSignalVariance(double value)
         const auto posteriors = impl_->buildPosteriors(
             impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
         impl_->posteriors_ = posteriors;
+        impl_->fixed_posterior_override_ = true;
         impl_->updateCurrentParameters();
     } catch (...) {
         impl_->signal_variance_ = saved_variance;
@@ -2952,12 +2986,15 @@ void BayesianQuadratureModel::setExtraNoiseVariance(double value)
             "BQ extra noise variance must be non-negative");
     }
     const double saved_extra = impl_->config_.extra_sigma2;
+    const double saved_configured_extra = impl_->configured_extra_sigma2_;
     impl_->config_.extra_sigma2 = value;
+    impl_->configured_extra_sigma2_ = value;
     if (!trained()) return;
     try {
         fitHyperparameters(impl_->config_.hyper_mode);
     } catch (...) {
         impl_->config_.extra_sigma2 = saved_extra;
+        impl_->configured_extra_sigma2_ = saved_configured_extra;
         throw;
     }
 }
