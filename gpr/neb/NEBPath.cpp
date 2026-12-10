@@ -1308,6 +1308,7 @@ double NEBPath::maxSpacingDeviation() const
         seg[i] = springArcLength(delta, spring_coordinates_, spring_weights_);
         total += seg[i];
     }
+    if (!std::isfinite(total)) return std::numeric_limits<double>::quiet_NaN();
     if (total < 1e-30) return 0.0;
     const double h = total / static_cast<double>(N - 1);
     double max_dev = 0.0;
@@ -1761,11 +1762,23 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
                 "NEBPath cumulative arc must be non-decreasing");
         }
     }
+    for (int i = 0; i < N; ++i) {
+        if (!images_[i].positions.allFinite()) {
+            throw std::invalid_argument(
+                "NEBPath image positions contain non-finite entries");
+        }
+    }
 
     const Eigen::Index dof = images_[0].positions.size();
     const double L = s[N - 1];
     if (L <= std::numeric_limits<double>::min()) return 0.0;
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
+    const double left_length = keep_anchor ? (s[anchor_index] - s[0]) : L;
+    const double right_length = keep_anchor ? (s[N - 1] - s[anchor_index]) : L;
+    const bool resample_left =
+        !keep_anchor || left_length > std::numeric_limits<double>::min();
+    const bool resample_right =
+        !keep_anchor || right_length > std::numeric_limits<double>::min();
 
     // Target cumulative fractions c_j: the rest-length fractions when
     // spring rest lengths are set, equal spacing otherwise. With an anchor
@@ -1786,8 +1799,6 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     c[N - 1] = 1.0;
     std::vector<double> target(N - 1, 0.0);
     if (keep_anchor) {
-        const double left_length = s[anchor_index] - s[0];
-        const double right_length = s[N - 1] - s[anchor_index];
         const double c_a = c[anchor_index];
         for (int i = 0; i < N - 1; ++i) {
             if (i < anchor_index) {
@@ -1822,11 +1833,18 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     // so j=1 and j=N-2 are not edge cases.
     for (int j = 1; j < N - 1; ++j) {
         if (keep_anchor && j == anchor_index) continue;
-        double s_target = s[0];
-        for (int i = 0; i < j; ++i)
+        if (keep_anchor && j < anchor_index && !resample_left) continue;
+        if (keep_anchor && j > anchor_index && !resample_right) continue;
+        double s_target =
+            (keep_anchor && j > anchor_index) ? s[anchor_index] : s[0];
+        const int start_i =
+            (keep_anchor && j > anchor_index) ? anchor_index : 0;
+        for (int i = start_i; i < j; ++i)
             s_target += target[i];
-        int k = 0;
-        while (k < N - 2 && s[k + 1] < s_target)
+        int k = (keep_anchor && j > anchor_index) ? anchor_index : 0;
+        const int k_max =
+            (keep_anchor && j < anchor_index) ? (anchor_index - 1) : (N - 2);
+        while (k < k_max && s[k + 1] < s_target)
             ++k;
         const double denom = s[k + 1] - s[k];
         const double alpha = (denom > std::numeric_limits<double>::min())

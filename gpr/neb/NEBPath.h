@@ -457,10 +457,11 @@ public:
      *
      * For a chain of total arc length L with N images, the uniform
      * segment length is h = L / (N-1). This returns max_i abs(s_i - h) / h
-     * where s_i = ||r_{i+1} - r_i||. Zero means uniformly spaced; a
-     * value >1 means at least one segment is more than 2x the mean.
-     * Callers gate path reparametrization on this returning above a
-     * tolerance.
+     * where s_i is the segment displacement norm (or the weighted spring
+     * length after removing a free periodic crystal's net translation when
+     * spring coordinates are set). Zero means uniformly spaced; a value >1
+     * means at least one segment is more than 2x the mean. Callers gate
+     * path reparametrization on this returning above a tolerance.
      */
     double maxSpacingDeviation() const;
 

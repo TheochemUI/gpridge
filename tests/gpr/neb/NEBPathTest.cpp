@@ -1975,4 +1975,86 @@ TEST(NEBPathTest, ArcLengthReparametrizationUsesSpringCoordinates)
     EXPECT_NEAR(periodic.image(2).positions(0), 4.0, 0.0);
 }
 
+TEST(NEBPathTest, AnchoredSpringArcLengthPreservesZeroSpringSubchain)
+{
+    // Left subchain has zero spring arc length (only spectator coordinate 1
+    // moves on [0, 2]); right subchain moves on spring coordinate 0.
+    // Image 1 must stay at (0, 5) rather than collapsing onto endpoint 0.
+    {
+        Eigen::VectorXd initial(2), final_state(2);
+        initial << 0.0, 0.0;
+        final_state << 4.0, 20.0;
+        gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+        path.image(1).positions << 0.0, 5.0;
+        path.image(2).positions << 0.0, 10.0;
+        path.image(3).positions << 0.0, 20.0;
+        path.image(1).evaluated = true;
+        path.setSpringCoordinates({0});
+        path.reparametrizeByArcLengthKeepingImage(2);
+        EXPECT_DOUBLE_EQ(path.image(1).positions(0), 0.0);
+        EXPECT_DOUBLE_EQ(path.image(1).positions(1), 5.0);
+        EXPECT_TRUE(path.image(1).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(0), 0.0);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(1), 10.0);
+        EXPECT_NEAR(path.image(3).positions(0), 2.0, 1e-12);
+        EXPECT_NEAR(path.image(3).positions(1), 20.0, 1e-12);
+    }
+
+    // Right subchain has zero spring arc length while the left side moves
+    // on spring coordinate 0. Image 3 must stay at (4, 15) rather than
+    // jumping across the anchor onto image 1 or the anchor.
+    {
+        Eigen::VectorXd initial(2), final_state(2);
+        initial << 0.0, 0.0;
+        final_state << 4.0, 20.0;
+        gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
+        path.image(1).positions << 4.0, 0.0;
+        path.image(2).positions << 4.0, 10.0;
+        path.image(3).positions << 4.0, 15.0;
+        path.image(3).evaluated = true;
+        path.setSpringCoordinates({0});
+        path.reparametrizeByArcLengthKeepingImage(2);
+        EXPECT_NEAR(path.image(1).positions(0), 2.0, 1e-12);
+        EXPECT_NEAR(path.image(1).positions(1), 0.0, 1e-12);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(0), 4.0);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(1), 10.0);
+        EXPECT_DOUBLE_EQ(path.image(3).positions(0), 4.0);
+        EXPECT_DOUBLE_EQ(path.image(3).positions(1), 15.0);
+        EXPECT_TRUE(path.image(3).evaluated);
+    }
+}
+
+TEST(NEBPathTest, SpringArcLengthHandlesZeroWeightsAndNonFinitePositions)
+{
+    // All-zero spring weights yield zero total spring length and leave
+    // the chain untouched without dividing by zero.
+    {
+        auto path = spectatorArcBand();
+        path.setSpringCoordinates({0, 1}, {0.0, 0.0});
+        EXPECT_DOUBLE_EQ(path.maxSpacingDeviation(), 0.0);
+        EXPECT_DOUBLE_EQ(path.reparametrizeByArcLength(), 0.0);
+        EXPECT_DOUBLE_EQ(path.image(1).positions(0), 0.0);
+        EXPECT_DOUBLE_EQ(path.image(1).positions(1), 10.0);
+    }
+
+    // Non-finite spring coordinate: maxSpacingDeviation reports NaN and
+    // reparametrization throws instead of corrupting the band.
+    {
+        auto path = spectatorArcBand();
+        path.setSpringCoordinates({0});
+        path.image(1).positions(0) = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_TRUE(std::isnan(path.maxSpacingDeviation()));
+        EXPECT_THROW(path.reparametrizeByArcLength(), std::invalid_argument);
+    }
+
+    // Non-finite non-spring coordinate: reparametrization still throws
+    // instead of propagating NaN across resampled images.
+    {
+        auto path = spectatorArcBand();
+        path.setSpringCoordinates({0});
+        path.image(1).positions(1) = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(path.reparametrizeByArcLength(), std::invalid_argument);
+    }
+}
+
 }  // namespace
