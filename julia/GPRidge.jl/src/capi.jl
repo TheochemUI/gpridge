@@ -692,7 +692,7 @@ function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=n
         (cfg = with(cfg; use_hssvd_backend=hssvd_selection(use_hssvd_backend)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
-        ccall((:gpr_model_init, lib[]), Cint,
+        GC.@preserve model atoms ccall((:gpr_model_init, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{ModelConfig}, Ptr{Cvoid}),
               handle(model), Base.unsafe_convert(Ptr{ModelConfig}, pref), handle(atoms))
     end
@@ -1206,14 +1206,14 @@ function model_train(model::Model, positions::AbstractMatrix{<:Real},
         throw(ArgumentError("energies must have one value per observation"))
     flat_e = Vector{Float64}(energies)
     status = if checked
-        ccall((:gpr_model_train_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_train_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                Ptr{Cdouble}, Csize_t, Cint, Cint),
               handle(model), flat_r, Csize_t(length(flat_r)),
               flat_e, Csize_t(length(flat_e)),
               flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord))
     else
-        ccall((:gpr_model_train, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_train, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint),
               handle(model), flat_r, flat_e, flat_g, Cint(nobs), Cint(ncoord))
     end
@@ -1237,7 +1237,7 @@ function model_train_marginal_likelihood(model::Model, positions::AbstractMatrix
     ls = Vector{Float64}(undef, n_ls)
     rep = Ref(zero_struct(MarginalLikelihoodReport))
     status = GC.@preserve rep begin
-        ccall((:gpr_model_train_marginal_likelihood_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_train_marginal_likelihood_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{MarginalLikelihoodReport},
                Ptr{Cdouble}, Csize_t),
@@ -1271,14 +1271,14 @@ function model_update(model::Model, positions::AbstractMatrix{<:Real},
         throw(ArgumentError("energies must have one value per observation"))
     flat_e = Vector{Float64}(energies)
     status = if checked
-        ccall((:gpr_model_update_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_update_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                Ptr{Cdouble}, Csize_t, Cint, Cint),
               handle(model), flat_r, Csize_t(length(flat_r)),
               flat_e, Csize_t(length(flat_e)),
               flat_g, Csize_t(length(flat_g)), Cint(nnew), Cint(ncoord))
     else
-        ccall((:gpr_model_update, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_update, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint),
               handle(model), flat_r, flat_e, flat_g, Cint(nnew), Cint(ncoord))
     end
@@ -1297,7 +1297,7 @@ function model_append_fixed(model::Model, positions::AbstractMatrix{<:Real},
     length(energies) == nnew ||
         throw(ArgumentError("energies must have one value per observation"))
     flat_e = Vector{Float64}(energies)
-    status = ccall((:gpr_model_append_fixed_checked, lib[]), Cint,
+    status = GC.@preserve model ccall((:gpr_model_append_fixed_checked, lib[]), Cint,
                    (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                     Ptr{Cdouble}, Csize_t, Cint, Cint),
                    handle(model), flat_r, Csize_t(length(flat_r)),
@@ -1329,7 +1329,7 @@ function model_calibrate_forces(model::Model, positions::AbstractMatrix{<:Real},
         throw(ArgumentError("gradients must have the same shape as positions"))
     rep = Ref(zero_struct(CalibrationReport))
     status = GC.@preserve rep begin
-        ccall((:gpr_model_calibrate_forces_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_calibrate_forces_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                Cint, Cint, Cdouble, Ptr{CalibrationReport}),
               handle(model), flat_r, Csize_t(length(flat_r)),
@@ -1345,7 +1345,7 @@ end
 function model_calibrate_loo(model::Model, nominal_probability::Real)
     rep = Ref(zero_struct(CalibrationReport))
     status = GC.@preserve rep begin
-        ccall((:gpr_model_calibrate_loo_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_calibrate_loo_checked, lib[]), Cint,
               (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
               handle(model), Cdouble(nominal_probability),
               Base.unsafe_convert(Ptr{CalibrationReport}, rep))
@@ -1360,12 +1360,12 @@ function model_predict(model::Model, query::AbstractVector{<:Real}; checked::Boo
     energy = Ref{Cdouble}()
     gradient = Vector{Float64}(undef, length(point))
     status = if checked
-        ccall((:gpr_model_predict_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
               handle(model), point, Csize_t(length(point)), energy, gradient,
               Csize_t(length(gradient)), Cint(length(point)))
     else
-        ccall((:gpr_model_predict, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
               handle(model), point, energy, gradient, Cint(length(point)))
     end
@@ -1379,12 +1379,12 @@ function model_predict_variance(model::Model, query::AbstractVector{<:Real}; che
     variance = Ref{Cdouble}()
     gradient = Vector{Float64}(undef, length(point))
     status = if checked
-        ccall((:gpr_model_predict_variance_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_variance_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
               handle(model), point, Csize_t(length(point)), variance, gradient,
               Csize_t(length(gradient)), Cint(length(point)))
     else
-        ccall((:gpr_model_predict_variance, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_variance, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
               handle(model), point, variance, gradient, Cint(length(point)))
     end
@@ -1401,12 +1401,12 @@ function model_predict_full(model::Model, query::AbstractVector{<:Real}; checked
     ve = Ref{Cdouble}()
     vg = Vector{Float64}(undef, n)
     status = if checked
-        ccall((:gpr_model_predict_full_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_full_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t,
                Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
               handle(model), point, Csize_t(n), e, g, Csize_t(n), ve, vg, Csize_t(n), Cint(n))
     else
-        ccall((:gpr_model_predict_full, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_full, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
               handle(model), point, e, g, ve, vg, Cint(n))
     end
@@ -1428,7 +1428,7 @@ function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
     vg_len = vg_out === nothing ? Csize_t(0) : Csize_t(length(vg_out))
     status = GC.@preserve ve_out vg_out begin
         if checked
-            ccall((:gpr_model_predict_batch_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_predict_batch_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                    Cint, Cint),
@@ -1436,7 +1436,7 @@ function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
                   g_out, Csize_t(length(g_out)), ve_ptr, ve_len, vg_ptr, vg_len,
                   Cint(nq), Cint(ncoord))
         else
-            ccall((:gpr_model_predict_batch, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_predict_batch, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
                    Ptr{Cdouble}, Cint, Cint),
                   handle(model), flat_q, e_out, g_out, ve_ptr, vg_ptr, Cint(nq), Cint(ncoord))
@@ -1455,13 +1455,13 @@ function model_predict_energy_variance_interval(model::Model, queries::AbstractM
     lower = Vector{Float64}(undef, nq)
     upper = Vector{Float64}(undef, nq)
     status = if checked
-        ccall((:gpr_model_predict_energy_variance_interval_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_energy_variance_interval_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
               handle(model), flat_q, Csize_t(length(flat_q)), Cint(nq), Cint(ncoord),
               lower, Csize_t(nq), upper, Csize_t(nq))
     else
-        ccall((:gpr_model_predict_energy_variance_interval, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_energy_variance_interval, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(model), flat_q, Cint(nq), Cint(ncoord), lower, upper)
     end
@@ -1473,7 +1473,7 @@ end
 function model_noise_floor_report(model::Model)
     out = Ref(zero_struct(NoiseFloorReport))
     status = GC.@preserve out begin
-        ccall((:gpr_model_get_noise_floor_report, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_get_noise_floor_report, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{NoiseFloorReport}),
               handle(model), Base.unsafe_convert(Ptr{NoiseFloorReport}, out))
     end
@@ -1488,11 +1488,11 @@ function model_predict_hessian(model::Model, query::AbstractVector{<:Real};
     n = length(point)
     h = Vector{Float64}(undef, n * n)
     status = if checked
-        ccall((:gpr_model_predict_hessian_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_hessian_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint),
               handle(model), point, Csize_t(n), h, Csize_t(length(h)), Cint(n))
     else
-        ccall((:gpr_model_predict_hessian, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_hessian, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
               handle(model), point, h, Cint(n))
     end
@@ -1511,13 +1511,13 @@ function model_predict_hessian_action(model::Model, query::AbstractVector{<:Real
     n = length(point)
     hv = Vector{Float64}(undef, n)
     status = if checked
-        ccall((:gpr_model_predict_hessian_action_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_hessian_action_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                Ptr{Cdouble}, Csize_t, Cint),
               handle(model), point, Csize_t(n), v, Csize_t(length(v)),
               hv, Csize_t(n), Cint(n))
     else
-        ccall((:gpr_model_predict_hessian_action, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_predict_hessian_action, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
               handle(model), point, v, hv, Cint(n))
     end
@@ -1532,11 +1532,11 @@ function model_prediction_supported(model::Model, query::AbstractVector{<:Real};
     n = length(point)
     supported = Ref{Cint}(0)
     status = if checked
-        ccall((:gpr_model_prediction_supported_checked, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_prediction_supported_checked, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cint}),
               handle(model), point, Csize_t(n), Cint(n), supported)
     else
-        ccall((:gpr_model_prediction_supported, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_prediction_supported, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cint}),
               handle(model), point, Cint(n), supported)
     end
@@ -1555,7 +1555,7 @@ function model_prediction_factors(model::Model, query::AbstractVector{<:Real},
     order = Ref{Cint}(0)
     kstar = Vector{Float64}(undef, max(0, cap))
     weights = Vector{Float64}(undef, max(0, cap))
-    status = ccall((:gpr_model_prediction_factors, lib[]), Cint,
+    status = GC.@preserve model ccall((:gpr_model_prediction_factors, lib[]), Cint,
                    (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cdouble},
                     Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Ptr{Cint}),
                    handle(model), point, Cint(length(point)), energy, scale, mean,
@@ -1568,7 +1568,7 @@ end
 
 """Query model type."""
 model_type(model::Model) =
-    ccall((:gpr_model_type, lib[]), Cint, (Ptr{Cvoid},), handle(model))
+    GC.@preserve model ccall((:gpr_model_type, lib[]), Cint, (Ptr{Cvoid},), handle(model))
 
 """
     model_fit_iterations(model)
@@ -1577,7 +1577,7 @@ Optimizer iterations of the last train: rgmin's SCG steps plus the L-BFGS
 fallback steps that finish a stalled rgmin SCG fit.
 """
 model_fit_iterations(model::Model) =
-    Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+    Int(GC.@preserve model ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
 
 """
 Restarts the last train needed (ABI 1.15).
@@ -1586,7 +1586,7 @@ start fails to converge and reports 1; every other train reports 0.
 """
 function model_fit_restarts(model::Model)
     out = Ref{Cint}(0)
-    check(ccall((:gpr_model_fit_restarts, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    check(GC.@preserve model ccall((:gpr_model_fit_restarts, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return Int(out[])
 end
 
@@ -1599,11 +1599,11 @@ a failed fit keeps a non-finite input marginal likelihood, "unset" before any
 train has run, "missing" for a NULL handle.
 """
 model_fit_stop_reason(model::Model) =
-    unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
+    unsafe_string(GC.@preserve model ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
 
 """Set the random-feature count or turn held-out selection on (ABI 1.9)."""
 function model_set_rff_features(model::Model, n_features::Integer, force_tol_fraction::Real=0.0)
-    check(ccall((:gpr_model_set_rff_features, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_rff_features, lib[]), Cint,
                 (Ptr{Cvoid}, Cint, Cdouble),
                 handle(model), Cint(n_features), Cdouble(force_tol_fraction)))
     return model
@@ -1613,7 +1613,7 @@ end
 function model_rff_selection(model::Model)
     out = Ref(zero_struct(RffSelection))
     status = GC.@preserve out begin
-        ccall((:gpr_model_get_rff_selection, lib[]), Cint,
+        GC.@preserve model ccall((:gpr_model_get_rff_selection, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{RffSelection}),
               handle(model), Base.unsafe_convert(Ptr{RffSelection}, out))
     end
@@ -1623,7 +1623,7 @@ end
 
 """Enable or disable rigid-motion nullspace deflation on training factorizations."""
 function model_set_rigid_null_deflation(model::Model, enabled::Bool)
-    check(ccall((:gpr_model_set_rigid_null_deflation, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_rigid_null_deflation, lib[]), Cint,
                 (Ptr{Cvoid}, Cint),
                 handle(model), Cint(enabled ? 1 : 0)))
     return model
@@ -1632,19 +1632,19 @@ end
 """Return whether rigid-motion nullspace deflation is enabled."""
 function model_rigid_null_deflation(model::Model)
     out = Ref{Cint}(0)
-    check(ccall((:gpr_model_get_rigid_null_deflation, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_get_rigid_null_deflation, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return out[] != 0
 end
 
 """Number of kernel lengthscale parameters."""
 model_n_lengthscales(model::Model) =
-    Int(ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+    Int(GC.@preserve model ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
 
 """Set lengthscale values."""
 function model_set_lengthscales(model::Model, values::AbstractVector{<:Real})
     vals = Vector{Float64}(values)
-    check(ccall((:gpr_model_set_lengthscales, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_lengthscales, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Cint),
                 handle(model), vals, Cint(length(vals))))
     return model
@@ -1652,7 +1652,7 @@ end
 
 """Set signal variance."""
 function model_set_magn_sigma2(model::Model, value::Real)
-    check(ccall((:gpr_model_set_magn_sigma2, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_magn_sigma2, lib[]), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
     return model
 end
@@ -1660,7 +1660,7 @@ end
 """Get physical output-noise variance (sigma2)."""
 function model_sigma2(model::Model)
     out = Ref{Cdouble}(0.0)
-    check(ccall((:gpr_model_get_sigma2, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    check(GC.@preserve model ccall((:gpr_model_get_sigma2, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
@@ -1669,7 +1669,7 @@ Set a positive finite physical output-noise variance and refresh a trained
 model's noise-dependent posterior state.
 """
 function model_set_sigma2(model::Model, value::Real)
-    check(ccall((:gpr_model_set_sigma2, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_sigma2, lib[]), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
     return model
 end
@@ -1677,13 +1677,13 @@ end
 """Get the initialized model's numerical diagonal jitter variance."""
 function model_jitter(model::Model)
     out = Ref{Cdouble}(0.0)
-    check(ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    check(GC.@preserve model ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
 """Select the posterior solver for the next train (ABI 1.19)."""
 function model_set_hssvd_backend(model::Model, selection::Integer)
-    check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
                 (Ptr{Cvoid}, Cint), handle(model), hssvd_selection(selection)))
     return model
 end
@@ -1691,7 +1691,7 @@ end
 """True unless the selected posterior solver is Cholesky (ABI 1.19)."""
 function model_hssvd_backend(model::Model)
     out = Ref{Cint}(0)
-    check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return out[] != GPR_HSSVD_BACKEND_CHOLESKY
 end
@@ -1699,7 +1699,7 @@ end
 """Get posterior mean weights (alpha vector). Size = n_obs * (1 + n_coords)."""
 function model_alpha(model::Model, capacity::Integer)
     out = Vector{Float64}(undef, max(0, Int(capacity)))
-    check(ccall((:gpr_model_get_alpha, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_get_alpha, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Cint), handle(model), out, Cint(capacity)))
     return out
 end
@@ -1707,13 +1707,13 @@ end
 """TP-specific: get signal variance prefactor (valid after training)."""
 function model_tp_prefactor(model::Model)
     out = Ref{Cdouble}(0.0)
-    check(ccall((:gpr_model_tp_prefactor, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    check(GC.@preserve model ccall((:gpr_model_tp_prefactor, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
 end
 
 """Number of training observations currently stored."""
 function model_n_observations(model::Model)
-    n = ccall((:gpr_model_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(model))
+    n = GC.@preserve model ccall((:gpr_model_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(model))
     n < 0 && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
     return Int(n)
 end
@@ -1739,7 +1739,7 @@ end
 """Get signal variance (magnSigma2)."""
 function model_magn_sigma2(model::Model)
     out = Ref{Cdouble}()
-    status = ccall((:gpr_model_get_magn_sigma2, lib[]), Cint,
+    status = GC.@preserve model ccall((:gpr_model_get_magn_sigma2, lib[]), Cint,
                    (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out)
     check(status)
     return out[]
@@ -2687,14 +2687,14 @@ function model_mean_hessian_batch(model::Model, points;
     report = _derivative_report()
     status = GC.@preserve r h res opts report begin
         if checked
-            ccall((:gpr_model_mean_hessian_batch_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_mean_hessian_batch_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
                   handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
                   h, Csize_t(length(h)), res_ptr,
                   Csize_t(res === nothing ? 0 : length(res)), report)
         else
-            ccall((:gpr_model_mean_hessian_batch, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_mean_hessian_batch, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
                   handle(model), opts, r, Cint(n_points), Cint(n_coords), h, res_ptr, report)
@@ -2722,13 +2722,13 @@ function model_mean_hessian_action_batch(model::Model, points, vectors;
     report = _derivative_report()
     status = GC.@preserve r v hv opts report begin
         if checked
-            ccall((:gpr_model_mean_hessian_action_batch_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_mean_hessian_action_batch_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                    Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
                   handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
                   v, Csize_t(length(v)), Cint(k), hv, Csize_t(length(hv)), report)
         else
-            ccall((:gpr_model_mean_hessian_action_batch, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_mean_hessian_action_batch, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
                    Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
                   handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(k), hv, report)
@@ -2758,7 +2758,7 @@ function model_hessian_bilinear_covariance(model::Model, points, left, right;
     report = _derivative_report()
     status = GC.@preserve r v w cov opts report begin
         if checked
-            ccall((:gpr_model_hessian_bilinear_covariance_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_hessian_bilinear_covariance_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                    Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint,
                    Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
@@ -2766,7 +2766,7 @@ function model_hessian_bilinear_covariance(model::Model, points, left, right;
                   v, Csize_t(length(v)), Cint(nl), w, Csize_t(length(w)), Cint(nr),
                   cov, Csize_t(length(cov)), report)
         else
-            ccall((:gpr_model_hessian_bilinear_covariance, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_hessian_bilinear_covariance, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
                    Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{DerivativeReport}),
                   handle(model), opts, r, Cint(n_points), Cint(n_coords), v, Cint(nl),
@@ -2796,13 +2796,13 @@ function model_hessian_trace_variance(model::Model, points, matrices;
     report = _derivative_report()
     status = GC.@preserve r a out opts report begin
         if checked
-            ccall((:gpr_model_hessian_trace_variance_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_hessian_trace_variance_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
                   handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
                   a, Csize_t(length(a)), out, Csize_t(n_points), report)
         else
-            ccall((:gpr_model_hessian_trace_variance, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_hessian_trace_variance, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
                   handle(model), opts, r, Cint(n_points), Cint(n_coords), a, out, report)
@@ -2823,13 +2823,13 @@ function model_posterior_variance_batch(model::Model, points;
     report = _derivative_report()
     status = GC.@preserve r var_e var_g opts report begin
         if checked
-            ccall((:gpr_model_posterior_variance_batch_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_posterior_variance_batch_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
                   handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
                   var_e, Csize_t(n_points), var_g, Csize_t(length(var_g)), report)
         else
-            ccall((:gpr_model_posterior_variance_batch, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_posterior_variance_batch, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
                   handle(model), opts, r, Cint(n_points), Cint(n_coords), var_e, var_g, report)
@@ -2867,7 +2867,7 @@ function model_condition_fixed(model::Model, positions, energies::AbstractVector
     report = _derivative_report()
     status = GC.@preserve r_new e_new g_new r_q e g var_e var_g opts report begin
         if checked
-            ccall((:gpr_model_condition_fixed_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_condition_fixed_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
                    Ptr{Cdouble}, Csize_t, Cint, Cint,
@@ -2879,7 +2879,7 @@ function model_condition_fixed(model::Model, positions, energies::AbstractVector
                   e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
                   var_g, Csize_t(length(var_g)), report)
         else
-            ccall((:gpr_model_condition_fixed, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_condition_fixed, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
                    Ptr{Cdouble}, Cint, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble},
                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DerivativeReport}),
@@ -2929,7 +2929,7 @@ function model_condition_fixed_hessian(model::Model, positions,
         h_ptr = hessian === nothing ? Ptr{Cdouble}(0) : pointer(h_flat)
         ud = hvp === nothing ? C_NULL : pointer_from_objref(cb)
         if checked
-            ccall((:gpr_model_condition_fixed_hessian_checked, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_condition_fixed_hessian_checked, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t,
                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
                    Ptr{Cdouble}, Csize_t, Ptr{Cvoid}, Ptr{Cvoid},
@@ -2943,7 +2943,7 @@ function model_condition_fixed_hessian(model::Model, positions,
                   e, Csize_t(n_query), g, Csize_t(length(g)), var_e, Csize_t(n_query),
                   var_g, Csize_t(length(var_g)), report)
         else
-            ccall((:gpr_model_condition_fixed_hessian, lib[]), Cint,
+            GC.@preserve model ccall((:gpr_model_condition_fixed_hessian, lib[]), Cint,
                   (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Ptr{Cdouble},
                    Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cvoid}, Ptr{Cvoid},
                    Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble},

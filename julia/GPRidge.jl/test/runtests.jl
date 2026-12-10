@@ -397,6 +397,157 @@ end
     @test isempty(active)
 end
 
+# The Julia reference trains a Lennard-Jones model and predicts at the first
+# row (docs/orgmode/reference/bindings/r_julia.org). model_init, model_train
+# and model_predict pass handle(model), a raw pointer, into ccall. The
+# finalizer on Model frees that pointer when the object is collected, so the
+# model has to stay reachable until each of those calls returns. The same
+# rule covers every other model_* wrapper. model_init also passes
+# handle(atoms). Atoms has the same finalizer, and gpr_model_init reads
+# atoms->config, so that call roots the atoms slot as well. A collection in
+# that window cannot be provoked on demand; the lowered IR is the check, as
+# for model_lengthscales.
+function _foreign_preserves(ci)
+    active = Dict{Int, Set{Any}}()
+    found = Tuple{Symbol, Set{Any}}[]
+    for (idx, stmt) in enumerate(ci.code)
+        if stmt isa Expr && stmt.head === :gc_preserve_begin
+            active[idx] = Set{Any}(stmt.args)
+        elseif stmt isa Expr && stmt.head === :gc_preserve_end
+            for tok in stmt.args
+                tok isa Core.SSAValue && delete!(active, tok.id)
+            end
+        else
+            fcall = if stmt isa Expr && stmt.head === :foreigncall
+                stmt
+            elseif stmt isa Expr && stmt.head === :(=) && length(stmt.args) == 2 &&
+                   stmt.args[2] isa Expr && stmt.args[2].head === :foreigncall
+                stmt.args[2]
+            else
+                nothing
+            end
+            fcall === nothing && continue
+            target = fcall.args[1]
+            sym = if target isa Expr && target.head === :call && length(target.args) >= 2 &&
+                     target.args[2] isa QuoteNode && target.args[2].value isa Symbol
+                target.args[2].value
+            elseif target isa Tuple && !isempty(target) && target[1] isa Symbol
+                target[1]
+            else
+                nothing
+            end
+            sym === nothing && continue
+            roots = Set{Any}()
+            for rooted in values(active)
+                union!(roots, rooted)
+            end
+            push!(found, (sym, roots))
+        end
+    end
+    return found
+end
+
+function _body_methods(m::Method)
+    isempty(Base.kwarg_decl(m)) && return Method[m]
+    return collect(methods(Base.bodyfunction(m)))
+end
+
+function _lowered_method(m::Method)
+    sig = Base.unwrap_unionall(m.sig)
+    f = sig.parameters[1].instance
+    argt = Tuple{sig.parameters[2:end]...}
+    return only(code_lowered(f, argt))
+end
+
+@testset "model calls keep the model handle alive" begin
+    # gpr_model_create builds the handle. gpr_model_config_defaults takes no
+    # model. Every other gpr_model_* ccall in a model_* wrapper passes one.
+    skip_syms = Set((:gpr_model_create, :gpr_model_destroy, :gpr_model_config_defaults))
+    source = read(joinpath(dirname(pathof(GPRidge)), "capi.jl"), String)
+    source_calls = 0
+    cursor = 1
+    while true
+        found_at = findnext("ccall((:gpr_model_", source, cursor)
+        found_at === nothing && break
+        open_at = findnext('(', source, first(found_at))
+        depth = 0
+        close_at = open_at
+        while close_at <= lastindex(source)
+            ch = source[close_at]
+            if ch == '('
+                depth += 1
+            elseif ch == ')'
+                depth -= 1
+                depth == 0 && break
+            end
+            close_at = nextind(source, close_at)
+        end
+        expr = source[first(found_at):close_at]
+        occursin("handle(model)", expr) && (source_calls += 1)
+        cursor = nextind(source, close_at)
+    end
+
+    gaps = Tuple{String, Symbol}[]
+    seen = Set{Tuple{String, Symbol}}()
+    ir_calls = 0
+    init_atoms_slot = nothing
+    init_atoms_roots = Set{Any}()
+    for name in sort!(String.(names(GPRidge)))
+        startswith(name, "model_") || continue
+        f = getproperty(GPRidge, Symbol(name))
+        f isa Function || continue
+        for m in methods(f)
+            m.module == GPRidge || continue
+            sig = Base.unwrap_unionall(m.sig)
+            any(==(Model), sig.parameters) || continue
+            for bm in _body_methods(m)
+                ci = _lowered_method(bm)
+                slot = findfirst(==(:model), ci.slotnames)
+                if slot === nothing
+                    push!(gaps, (name, :model))
+                    continue
+                end
+                model_slot = Core.SlotNumber(slot)
+                atoms_idx = findfirst(==(:atoms), ci.slotnames)
+                atoms_slot = atoms_idx === nothing ? nothing : Core.SlotNumber(atoms_idx)
+                for (sym, roots) in _foreign_preserves(ci)
+                    startswith(string(sym), "gpr_model_") || continue
+                    sym in skip_syms && continue
+                    ir_calls += 1
+                    push!(seen, (name, sym))
+                    rooted = model_slot in roots
+                    if (name, sym) == ("model_init", :gpr_model_init)
+                        init_atoms_slot = atoms_slot
+                        init_atoms_roots = copy(roots)
+                        rooted = rooted && atoms_slot !== nothing && atoms_slot in roots
+                    end
+                    rooted || push!(gaps, (name, sym))
+                end
+            end
+        end
+    end
+    @test source_calls == ir_calls
+    if !isempty(gaps)
+        println("unprotected model ccalls: ", length(gaps))
+        for (name, sym) in gaps
+            println("  ", name, " ", sym)
+        end
+    end
+    @test isempty(gaps)
+    # Documented Lennard-Jones sequence: model_init, model_train, model_predict.
+    for pair in (("model_init", :gpr_model_init),
+                 ("model_train", :gpr_model_train),
+                 ("model_train", :gpr_model_train_checked),
+                 ("model_predict", :gpr_model_predict),
+                 ("model_predict", :gpr_model_predict_checked))
+        @test pair in seen
+        @test !(pair in gaps)
+    end
+    # ("model_init", :gpr_model_init) roots the atoms slot, not only model.
+    @test init_atoms_slot !== nothing
+    @test init_atoms_slot in init_atoms_roots
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6
