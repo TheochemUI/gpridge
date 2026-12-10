@@ -1174,6 +1174,67 @@ TEST(GPNEBTest, GpBandClimbStopsOnTheClimbingBeadNotTheEnergyMaximum)
     expectClimbStopWaitsForTheClimbingBead(gpr::neb::NEBMode::GP_LOCAL);
 }
 
+// climbing_image_converged_only false requires the maximum NEB force over
+// the whole band. A higher bead already under the tolerance does not end
+// the search while another interior bead is still above it. The climbing
+// image has not been activated: the loud bead holds the band force above
+// the activation tolerance, so the single-bead exception does not apply.
+TEST(GPNEBTest, WholeBandStopWaitsForEveryInteriorImage)
+{
+    constexpr double tolerance = 0.05;
+    const gpr::neb::NEBOracle oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const int bead = static_cast<int>(std::lround(x(0)));
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (bead == 1) {
+            gradient(1) = 0.01;
+            return {5.0, gradient};
+        }
+        gradient(1) = 1.0;
+        return {1.0, gradient};
+    };
+    gpr::EigenMatrix band(4, 3);
+    band.row(0) << 0.0, 0.0, 0.0;
+    band.row(1) << 1.0, 0.0, 0.0;
+    band.row(2) << 2.0, 0.0, 0.0;
+    band.row(3) << 3.0, 0.0, 0.0;
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.has_initial_path = true;
+    config.initial_path = band;
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = false;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = tolerance;
+    config.ci_activation_tol = 0.5;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.lbfgs_finite_difference = 0.0;
+    config.lbfgs_auto_scale = false;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 0.05;
+    config.band_stall = false;
+    config.verbose = false;
+    config.n_atoms = 1;
+    config.remove_molecular_rigid_motion = false;
+    config.max_outer_iter = 1;
+    const auto result =
+        gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                        band.row(3).transpose(), band.rows(), config);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_GE(result.path->numImages(), 4);
+    const double quiet = result.path->nebForceMagnitude(1);
+    const double loud = result.path->nebForceMagnitude(2);
+    EXPECT_GE(loud, tolerance) << "quiet " << quiet << " loud " << loud;
+    EXPECT_FALSE(result.converged)
+        << "quiet NEB force " << quiet << " loud NEB force " << loud
+        << " saddle " << result.path->saddleForce(1);
+}
+
 // After the step the climbing bead is under the tolerance and a different
 // bead is the energy maximum, still above it. The stop is the climbing
 // bead's force. It does not wait for that maximum, and it does not
@@ -1475,7 +1536,7 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
     const auto local =
         mullerBrownBand(gpr::neb::NEBMode::GP_LOCAL, false, false);
     EXPECT_TRUE(local.converged);
-    EXPECT_EQ(local.oracle_calls, 61);
+    EXPECT_EQ(local.oracle_calls, 78);
     EXPECT_NEAR(local.returned_true_force, 0.127771, 1e-5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
 }
@@ -1483,9 +1544,10 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
 // The default window-16 band does not repeat a geometry inside the shared
 // duplicate distance. `add` drops the oldest quarter of a new row that
 // overflows, and the history drops one, so the live rows are the newest
-// history rows. Forcing the two lengths together moves this band off 61
-// calls, force 0.127771 and barrier 106.03468974014862. The base library's
-// record does not report the sets, so this fails before the fix.
+// history rows. Forcing the two lengths together moves this band off 78
+// calls, force 0.127771 and barrier 106.03468974014862. The 78 calls are
+// the whole-band stop with climbing-image convergence off; the saddle
+// force and the barrier stay the recorded values.
 TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
 {
     int probes = 0;
@@ -1502,7 +1564,7 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_GT(probes, 0);
     EXPECT_TRUE(mismatch.empty()) << mismatch;
     EXPECT_TRUE(local.converged);
-    EXPECT_EQ(local.oracle_calls, 61);
+    EXPECT_EQ(local.oracle_calls, 78);
     EXPECT_NEAR(local.returned_true_force, 0.127771, 1e-5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
 }

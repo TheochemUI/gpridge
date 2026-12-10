@@ -19614,9 +19614,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             return ci_active ? path.highestEnergyImageIndex()
                              : detail::bestEvaluatedSaddleCandidate(path);
         };
-        // The band returns once its candidate is measured under the final
-        // tolerance. A returned band carries an oracle result at every
-        // interior image, so the images that moved since their
+        // With climbing-image convergence, the band returns once its
+        // candidate is measured under the final tolerance. The flag off
+        // keeps the maximum NEB force over every interior image: a quiet
+        // bead is not the band. A returned band carries an oracle result
+        // at every interior image, so the images that moved since their
         // measurement are measured where they stand first; the candidate
         // is already measured and does not move. The measured neighbours
         // can change the tangent at the candidate, so its force is read
@@ -19676,7 +19678,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                    detail::evaluatedTrueForceBelowFinalTolerance(
                        path, saddle_candidate(), config.conv_tol, !ci_active);
         };
-        if (returns_on_candidate()) {
+        if (config.climbing_image_converged_only && returns_on_candidate()) {
             const int measured_candidate = saddle_candidate();
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
@@ -19870,7 +19872,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                       << " far_H=" << (far_hessian_ready ? 1 : 0)
                       << " noracle=" << result.oracle_calls << "\n";
         }
-        if (returns_on_candidate()) {
+        if (config.climbing_image_converged_only && returns_on_candidate()) {
             result.converged = true;
             result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
             result.outer_iterations = outer + 1;
@@ -19926,7 +19928,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         << " window=" << stall_window << "\n";
                 if (action == BandStallAction::Stop) {
                     result.outer_iterations = outer + 1;
-                    if (detail::evaluatedTrueForceBelowFinalTolerance(
+                    if (config.climbing_image_converged_only &&
+                        detail::evaluatedTrueForceBelowFinalTolerance(
                             path, band_stall.image, config.conv_tol,
                             !ci_active)) {
                         result.converged = true;
@@ -20756,7 +20759,11 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ? climbing_image
                     : (ci_active ? path.highestEnergyImageIndex()
                                  : detail::bestEvaluatedSaddleCandidate(path));
-            if (detail::evaluatedTrueForceBelowFinalTolerance(
+            // The single-bead return is the climbing-image rule. With that
+            // flag off, the maximum NEB force over the band is the stop,
+            // including before the climbing image is active.
+            if (config.climbing_image_converged_only &&
+                detail::evaluatedTrueForceBelowFinalTolerance(
                     path, measured_candidate, config.conv_tol, !ci_active)) {
                 // The climbing bead's true force is already the final
                 // tolerance. Do not spend another outer on the rest of the
@@ -21137,7 +21144,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                             << " F=" << restored_max
                             << " window=" << stall_window << "\n";
                     if (action == BandStallAction::Stop) {
-                        if (detail::evaluatedTrueForceBelowFinalTolerance(
+                        if (config.climbing_image_converged_only &&
+                            detail::evaluatedTrueForceBelowFinalTolerance(
                                 path, band_stall.image, config.conv_tol,
                                 !ci_active)) {
                             result.converged = true;
