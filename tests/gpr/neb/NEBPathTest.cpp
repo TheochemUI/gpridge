@@ -1868,4 +1868,111 @@ TEST(NEBPathTest, SpringCoordinatesRejectRepeatedAndForeignIndices)
     EXPECT_TRUE(path.springCoordinates().empty());
 }
 
+// Three images. Coordinate 0 moves only on the last segment; coordinate 1
+// jumps on the first. The full chord is 10 then 2, so equal arc length
+// parks the interior at (0, 6). The spring on coordinate 0 measures 0 then
+// 2 and parks it at (1, 10), where that spring is balanced.
+gpr::neb::NEBPath spectatorArcBand()
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 2.0, 10.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+    path.setSpringBounds(1.0, 1.0);
+    path.setEnergyWeightedSprings(false);
+    path.image(1).positions << 0.0, 10.0;
+    return path;
+}
+
+void stampRisingProfile(gpr::neb::NEBPath& path)
+{
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient =
+            Eigen::VectorXd::Zero(path.image(0).positions.size());
+        path.image(i).evaluated = false;
+    }
+}
+
+TEST(NEBPathTest, ArcLengthReparametrizationUsesSpringCoordinates)
+{
+    {
+        auto open = spectatorArcBand();
+        EXPECT_GT(open.reparametrizeByArcLength(), 0.0);
+        EXPECT_NEAR(open.image(1).positions(0), 0.0, 1e-12);
+        EXPECT_NEAR(open.image(1).positions(1), 6.0, 1e-12);
+        EXPECT_NEAR(open.image(0).positions(0), 0.0, 0.0);
+        EXPECT_NEAR(open.image(2).positions(0), 2.0, 0.0);
+        EXPECT_NEAR(open.image(2).positions(1), 10.0, 0.0);
+    }
+
+    auto path = spectatorArcBand();
+    path.setSpringCoordinates({0});
+    EXPECT_GT(path.maxSpacingDeviation(), 0.5);
+    EXPECT_GT(path.reparametrizeByArcLength(), 0.0);
+    EXPECT_NEAR(path.image(0).positions(0), 0.0, 0.0);
+    EXPECT_NEAR(path.image(0).positions(1), 0.0, 0.0);
+    EXPECT_NEAR(path.image(1).positions(0), 1.0, 1e-12);
+    EXPECT_NEAR(path.image(1).positions(1), 10.0, 1e-12);
+    EXPECT_NEAR(path.image(2).positions(0), 2.0, 0.0);
+    EXPECT_NEAR(path.image(2).positions(1), 10.0, 0.0);
+    EXPECT_NEAR(path.maxSpacingDeviation(), 0.0, 1e-12);
+    stampRisingProfile(path);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1).norm(), 0.0, 1e-12);
+
+    // A zero weight on the spectator is the same spring.
+    auto weighted = spectatorArcBand();
+    weighted.setSpringCoordinates({0, 1}, {1.0, 0.0});
+    weighted.reparametrizeByArcLength();
+    EXPECT_NEAR(weighted.image(1).positions(0), 1.0, 1e-12);
+    EXPECT_NEAR(weighted.image(1).positions(1), 10.0, 1e-12);
+
+    // Rest lengths are lengths in that same measure: fraction 1/4 of the
+    // spring arc (length 2) sits a quarter of the way along the last chord.
+    auto rested = spectatorArcBand();
+    rested.setSpringCoordinates({0});
+    rested.setSpringRestLengths({1.0, 3.0});
+    rested.reparametrizeByArcLength();
+    EXPECT_NEAR(rested.image(1).positions(0), 0.5, 1e-12);
+    EXPECT_NEAR(rested.image(1).positions(1), 10.0, 1e-12);
+
+    // The anchor stays put. The free interior is spaced on the spring arc
+    // of its own side, not on the spectator jump.
+    Eigen::VectorXd chain_initial(2), chain_final(2);
+    chain_initial << 0.0, 0.0;
+    chain_final << 4.0, 20.0;
+    gpr::neb::NEBPath chain(chain_initial, chain_final, 2, 1.0);
+    chain.image(1).positions << 0.0, 10.0;
+    chain.image(2).positions << 0.0, 20.0;
+    chain.setSpringCoordinates({0});
+    chain.reparametrizeByArcLengthKeepingImage(1);
+    EXPECT_NEAR(chain.image(1).positions(0), 0.0, 0.0);
+    EXPECT_NEAR(chain.image(1).positions(1), 10.0, 0.0);
+    EXPECT_NEAR(chain.image(2).positions(0), 2.0, 1e-12);
+    EXPECT_NEAR(chain.image(2).positions(1), 20.0, 1e-12);
+    EXPECT_NEAR(chain.image(0).positions(0), 0.0, 0.0);
+    EXPECT_NEAR(chain.image(3).positions(0), 4.0, 0.0);
+
+    // A free periodic crystal drops a net slide before the spring length,
+    // the same removal the spring force uses. The pure translation of the
+    // first segment has spring length 0; half of the remaining spring arc
+    // lands the moving atom at x = 3.
+    gpr::EigenMatrix crystal(3, 6);
+    crystal.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    crystal.row(1) << 2.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    crystal.row(2) << 4.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath periodic(crystal, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 20.0;
+    periodic.setPeriodicCell(cell);
+    periodic.setEnergyWeightedSprings(false);
+    periodic.setSpringCoordinates({0});
+    periodic.reparametrizeByArcLength();
+    EXPECT_NEAR(periodic.image(1).positions(0), 3.0, 1e-12);
+    EXPECT_NEAR(periodic.image(1).positions(3), 2.0, 1e-12);
+    EXPECT_NEAR(periodic.image(0).positions(0), 0.0, 0.0);
+    EXPECT_NEAR(periodic.image(2).positions(0), 4.0, 0.0);
+}
+
 }  // namespace

@@ -354,6 +354,22 @@ double cumulativeTargetArc(const std::vector<double>& s,
     return arc;
 }
 
+// Empty coordinates keep the full chord. A set is the weighted spring
+// length; the caller removes a free crystal's net translation first.
+double springArcLength(const Eigen::VectorXd& delta,
+                       const std::vector<Eigen::Index>& coordinates,
+                       const std::vector<double>& weights)
+{
+    if (coordinates.empty()) return delta.norm();
+    double sum = 0.0;
+    for (std::size_t n = 0; n < coordinates.size(); ++n) {
+        const double component = delta(coordinates[n]);
+        const double weight = weights.empty() ? 1.0 : weights[n];
+        sum += weight * component * component;
+    }
+    return std::sqrt(sum);
+}
+
 }  // namespace
 
 NEBPath::NEBPath(const Eigen::VectorXd& initial,
@@ -1286,9 +1302,10 @@ double NEBPath::maxSpacingDeviation() const
     double total = 0.0;
     std::vector<double> seg(N - 1, 0.0);
     for (int i = 0; i < N - 1; ++i) {
-        seg[i] =
-            segmentDisplacement(images_[i].positions, images_[i + 1].positions)
-                .norm();
+        Eigen::VectorXd delta =
+            segmentDisplacement(images_[i].positions, images_[i + 1].positions);
+        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        seg[i] = springArcLength(delta, spring_coordinates_, spring_weights_);
         total += seg[i];
     }
     if (total < 1e-30) return 0.0;
@@ -1343,9 +1360,11 @@ double NEBPath::reparametrizeByArcLength()
     // Cumulative arc length along the current chain.
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] + segmentDisplacement(images_[i - 1].positions,
-                                              images_[i].positions)
-                              .norm();
+        Eigen::VectorXd delta =
+            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        s[i] = s[i - 1] +
+               springArcLength(delta, spring_coordinates_, spring_weights_);
     }
     return reparametrizeFromCumulativeArc(s);
 }
@@ -1357,9 +1376,11 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
 
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] + segmentDisplacement(images_[i - 1].positions,
-                                              images_[i].positions)
-                              .norm();
+        Eigen::VectorXd delta =
+            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        s[i] = s[i - 1] +
+               springArcLength(delta, spring_coordinates_, spring_weights_);
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
