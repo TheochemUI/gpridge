@@ -15365,22 +15365,25 @@ GPNEBResult runGpOieNeb(
             }
             return true;
         };
-        const int measured_candidate =
-            (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1)
-                ? ci_idx
-                : detail::bestEvaluatedSaddleCandidate(path);
-        if (acceptMeasuredCandidate(
-                measured_candidate,
-                !(ci_active && measured_candidate == ci_idx)))
-            break;
-        if (have_best_climb_positions && std::isfinite(best_climb_ci_energy) &&
-            best_climb_ci_gradient.size() > 0 &&
-            path.forceMagnitude(best_climb_ci_gradient) < config.conv_tol &&
-            detail::restoreOieMeasuredClimb(
-                path, best_climb_positions, best_climb_ci_idx,
-                best_climb_ci_energy, best_climb_ci_gradient) &&
-            acceptMeasuredCandidate(best_climb_ci_idx, false)) {
-            break;
+        if (config.climbing_image_converged_only) {
+            const int measured_candidate =
+                (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1)
+                    ? ci_idx
+                    : detail::bestEvaluatedSaddleCandidate(path);
+            if (acceptMeasuredCandidate(
+                    measured_candidate,
+                    !(ci_active && measured_candidate == ci_idx)))
+                break;
+            if (have_best_climb_positions &&
+                std::isfinite(best_climb_ci_energy) &&
+                best_climb_ci_gradient.size() > 0 &&
+                path.forceMagnitude(best_climb_ci_gradient) < config.conv_tol &&
+                detail::restoreOieMeasuredClimb(
+                    path, best_climb_positions, best_climb_ci_idx,
+                    best_climb_ci_energy, best_climb_ci_gradient) &&
+                acceptMeasuredCandidate(best_climb_ci_idx, false)) {
+                break;
+            }
         }
 
         // Phase 2 secondary oracle: canonical OIE uses the same
@@ -16690,8 +16693,8 @@ GPNEBResult runGpOieNeb(
         }
         // The measured climbing step can be the evaluation that crosses
         // the final tolerance. Return that geometry before the handoff
-        // buys another force.
-        if (!result.converged) {
+        // buys another force when climbing-image-only convergence is on.
+        if (!result.converged && config.climbing_image_converged_only) {
             double stepped_returned = std::numeric_limits<double>::infinity();
             if (detail::measuredForceBelowFinalTolerance(
                     path, conv_ci_idx, config.conv_tol, false, training_obs,
@@ -16870,9 +16873,10 @@ GPNEBResult runGpOieNeb(
                 hook_stencil_committed = true;
             };
             double hook_returned = std::numeric_limits<double>::infinity();
-            if (hook_converged && detail::measuredForceBelowFinalTolerance(
-                                      path, hook_ci_idx, config.conv_tol, false,
-                                      training_obs, &hook_returned)) {
+            if (config.climbing_image_converged_only && hook_converged &&
+                detail::measuredForceBelowFinalTolerance(
+                    path, hook_ci_idx, config.conv_tol, false, training_obs,
+                    &hook_returned)) {
                 result.returned_true_force = hook_returned;
                 // The burst already measured a climbing image under the
                 // final tolerance. Neighbour forces already on the path stay
@@ -17743,11 +17747,9 @@ GPNEBResult runGpOieNeb(
                     detail::hasTruePesSaddleEnergyCertificate(path, fp_ci,
                                                               config.conv_tol);
                 const bool fp_ci_ok =
-                    ci_active && fp_energy_ok && std::isfinite(fp_ci_force) &&
-                    fp_ci_force < fp_noise_tol &&
-                    (config.climbing_image_converged_only ||
-                     detail::ciAdjacentPerpendicularForceConverged(
-                         path, fp_ci, fp_noise_tol));
+                    config.climbing_image_converged_only && ci_active &&
+                    fp_energy_ok && std::isfinite(fp_ci_force) &&
+                    fp_ci_force < fp_noise_tol;
                 if (fp_ci_ok) {
                     result.converged = true;
                     result.convergence_status =
@@ -18351,6 +18353,19 @@ GPNEBResult runGpOieNeb(
 }  // namespace
 
 namespace {
+
+bool wholeBandHookConverged(const GPNEBConfig& config, NEBPath& path,
+                            bool ci_active)
+{
+    path.computeNEBForces();
+    double max_force = 0.0;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!path.image(i).evaluated) return false;
+        max_force = std::max(max_force, path.nebForceMagnitude(i));
+    }
+    return detail::outerConvergenceCertifiedByTolerance(config, path, ci_active,
+                                                        max_force);
+}
 
 /**
  * @brief GP_LOCAL driver: one oracle call per outer iteration.
@@ -19945,7 +19960,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                             config.outer_iter_hook(path, handoff_ci, outer,
                                                    *session, handoff_converged,
                                                    /*trap_detected=*/false);
-                            if (handoff_converged) {
+                            if (handoff_converged &&
+                                (config.climbing_image_converged_only ||
+                                 wholeBandHookConverged(config, path,
+                                                        ci_active))) {
                                 result.converged = true;
                                 result.convergence_status = detail::
                                     convergenceStatusForCurrentTolerance(
@@ -20997,7 +21015,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                             config.outer_iter_hook(path, hook_ci_idx, outer,
                                                    *session, hook_converged,
                                                    /*trap_detected=*/false);
-                            if (hook_converged) {
+                            if (hook_converged &&
+                                (config.climbing_image_converged_only ||
+                                 wholeBandHookConverged(config, path,
+                                                        ci_active))) {
                                 result.converged = true;
                                 result.convergence_status = detail::
                                     convergenceStatusForCurrentTolerance(
@@ -21163,7 +21184,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                        *session,
                                                        handoff_converged,
                                                        /*trap_detected=*/false);
-                                if (handoff_converged) {
+                                if (handoff_converged &&
+                                    (config.climbing_image_converged_only ||
+                                     wholeBandHookConverged(config, path,
+                                                            ci_active))) {
                                     result.converged = true;
                                     result.convergence_status = detail::
                                         convergenceStatusForCurrentTolerance(

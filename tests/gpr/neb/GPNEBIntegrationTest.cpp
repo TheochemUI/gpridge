@@ -1235,6 +1235,141 @@ TEST(GPNEBTest, WholeBandStopWaitsForEveryInteriorImage)
         << " saddle " << result.path->saddleForce(1);
 }
 
+TEST(GPNEBTest, GpOieWholeBandStopWaitsForEveryInteriorImage)
+{
+    constexpr double tolerance = 0.05;
+    const auto base = makeTwoAtomGPConfig();
+    const Eigen::VectorXd anchor = base.positions.row(0).transpose();
+    gpr::EigenMatrix band(4, 6);
+    for (int i = 0; i < 4; ++i) {
+        Eigen::VectorXd p = anchor;
+        p(5) += 0.3 * static_cast<double>(i);
+        band.row(i) = p.transpose();
+    }
+    const double z0 = anchor(5);
+    const gpr::neb::NEBOracle oracle =
+        [z0](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const int bead = static_cast<int>(std::lround((x(5) - z0) / 0.3));
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (bead == 1) {
+            gradient(4) = 0.01;
+            return {5.0, gradient};
+        }
+        gradient(4) = 1.0;
+        return {1.0, gradient};
+    };
+
+    for (const auto mode:
+         {gpr::neb::NEBMode::GP_OIE, gpr::neb::NEBMode::GP_AIE}) {
+        gpr::neb::GPNEBConfig config;
+        config.mode = mode;
+        config.has_initial_path = true;
+        config.initial_path = band;
+        config.n_atoms = 2;
+        config.moving_atoms = {1, 1};
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.seed_full_chain = true;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = false;
+        config.convergence_force_norm = std::nullopt;
+        config.conv_tol = tolerance;
+        config.ci_activation_tol = 0.5;
+        config.ci_activation_factor = 0.0;
+        config.spring_constant = 1e-8;
+        config.spring_constant_min = 1e-8;
+        config.band_stall = false;
+        config.verbose = false;
+        config.remove_molecular_rigid_motion = false;
+        config.force_stop_certificate = false;
+        config.band_refinement_max = 0;
+        config.max_outer_iter = 1;
+        config.max_inner_iter_gp = 1;
+        config.gp_setup = [](gpr::InputParameters& params,
+                             gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            params.max_iter.value = 1;
+            atoms = makeTwoAtomGPConfig();
+        };
+        gpr::neb::ActiveLearningSession session;
+        const auto result = gpr::neb::gpNEB(
+            oracle, band.row(0).transpose(), band.row(3).transpose(),
+            band.rows(), config, &session);
+        ASSERT_NE(result.path, nullptr);
+        ASSERT_GE(result.path->numImages(), 4);
+        const double quiet = result.path->nebForceMagnitude(1);
+        const double loud = result.path->nebForceMagnitude(2);
+        EXPECT_GE(loud, tolerance)
+            << "mode=" << static_cast<int>(mode) << " quiet " << quiet
+            << " loud " << loud;
+        EXPECT_FALSE(result.converged)
+            << "mode=" << static_cast<int>(mode) << " quiet NEB force " << quiet
+            << " loud NEB force " << loud << " saddle "
+            << result.path->saddleForce(1);
+    }
+}
+
+TEST(GPNEBTest, WholeBandHookConvergedDoesNotAcceptUnconvergedBand)
+{
+    constexpr double tolerance = 0.05;
+    const gpr::neb::NEBOracle oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const int bead = static_cast<int>(std::lround(x(0)));
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (bead <= 0 || bead >= 3) return {0.0, gradient};
+        if (bead == 1) {
+            gradient(1) = 0.01;
+            return {5.0, gradient};
+        }
+        gradient(1) = 0.4;
+        return {1.0, gradient};
+    };
+    gpr::EigenMatrix band(4, 3);
+    band.row(0) << 0.0, 0.0, 0.0;
+    band.row(1) << 1.0, 0.0, 0.0;
+    band.row(2) << 2.0, 0.0, 0.0;
+    band.row(3) << 3.0, 0.0, 0.0;
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.has_initial_path = true;
+    config.initial_path = band;
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = false;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = tolerance;
+    config.ci_activation_tol = 1.0;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.lbfgs_finite_difference = 0.0;
+    config.lbfgs_auto_scale = false;
+    config.lbfgs_inverse_curvature = 0.01;
+    config.lbfgs_max_move = 0.05;
+    config.band_stall = false;
+    config.verbose = false;
+    config.n_atoms = 1;
+    config.remove_molecular_rigid_motion = false;
+    config.max_outer_iter = 1;
+    int hook_calls = 0;
+    config.outer_iter_hook =
+        [&](gpr::neb::NEBPath&, int, int, gpr::neb::ActiveLearningSession&,
+            bool& converged, bool) {
+            ++hook_calls;
+            converged = true;
+        };
+    gpr::neb::ActiveLearningSession session;
+    const auto result = gpr::neb::gpNEB(
+        oracle, band.row(0).transpose(), band.row(3).transpose(), band.rows(),
+        config, &session);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(hook_calls, 1);
+    EXPECT_GE(result.path->nebForceMagnitude(2), tolerance);
+    EXPECT_FALSE(result.converged);
+}
+
 // After the step the climbing bead is under the tolerance and a different
 // bead is the energy maximum, still above it. The stop is the climbing
 // bead's force. It does not wait for that maximum, and it does not
