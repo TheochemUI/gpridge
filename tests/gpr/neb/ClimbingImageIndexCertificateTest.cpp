@@ -220,6 +220,79 @@ gpr::AtomsConfiguration makeConfig(const Eigen::VectorXd& x0)
     return cfg;
 }
 
+// H = diag(2, 4, -1), g = (2, 2, 1). An unset session configuration leaves
+// every coordinate free, so 1/2 g^T H^{-1} g = 1/2 (4/2 + 4/4 + 1/(-1)) = 1.
+// A zero kernel makes that Hessian the surrogate mean. The trial force does
+// not fall, and the report keeps this correction at the query.
+TEST(SaddlePolishTest, QuadraticCorrectionMatchesHalfInverseForm)
+{
+    const Eigen::VectorXd positions = Eigen::VectorXd::Zero(3);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(3, 3);
+    hessian.diagonal() << 2.0, 4.0, -1.0;
+    Eigen::VectorXd gradient(3);
+    gradient << 2.0, 2.0, 1.0;
+    const auto energy_of = [&](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd displacement = x - positions;
+        return gradient.dot(displacement) +
+               0.5 * displacement.dot(hessian * displacement);
+    };
+    const auto gradient_of = [&](const Eigen::VectorXd& x) {
+        return Eigen::VectorXd(gradient + hessian * (x - positions));
+    };
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [&](gpr::InputParameters& params,
+                           gpr::AtomsConfiguration& cfg) {
+        params = makeParams();
+        params.max_iter.value = 0;
+        params.report_level.value = 0;
+        params.jitter_sigma2.value = 1e-8;
+        cfg = makeConfig(positions);
+    };
+    session.initialise();
+    session.atoms_config = gpr::AtomsConfiguration{};
+    auto& gp = session.gp;
+    gp.setDisableOutputNormalization(true);
+    gp.setHssvdBackend(false);
+    gp.getSexpAtCovarianceFunction().setMagnSigma2(0.0);
+    gp.getSexpAtCovarianceFunction().setLengthScale(1.0);
+    gp.getConstantCovarianceFunction().setConstSigma2(0.0);
+    gp.setJitterSigma2(1e-8);
+    gp.setScgMaxIterationsForTesting(0);
+    gp.setSecantQuadraticPrior(positions, gradient, hessian, 0.0);
+
+    gpr::Observation training;
+    training.R.resize(2, 3);
+    training.E.resize(2, 1);
+    training.G.resize(2, 3);
+    training.R.row(0) = positions.transpose();
+    training.R.row(1) << 0.2, -0.1, 0.05;
+    for (Eigen::Index row = 0; row < training.R.rows(); ++row) {
+        const Eigen::VectorXd x = training.R.row(row).transpose();
+        training.E(row, 0) = energy_of(x);
+        training.G.row(row) = gradient_of(x).transpose();
+    }
+    gp.updateModelWithFullData(training);
+
+    const Eigen::MatrixXd basis =
+        gpr::neb::detail::saddlePolishBasis(positions, session.atoms_config);
+    EXPECT_TRUE(basis.isApprox(Eigen::MatrixXd::Identity(3, 3)));
+    Eigen::MatrixXd mean_hessian;
+    ASSERT_TRUE(gp.calculateMeanHessian(positions.transpose(), mean_hessian));
+    EXPECT_NEAR((mean_hessian - hessian).norm(), 0.0, 1e-12);
+
+    const gpr::neb::NEBOracle oracle = [](const Eigen::VectorXd& point) {
+        Eigen::VectorXd force = Eigen::VectorXd::Zero(point.size());
+        force(0) = 10.0;
+        return std::make_pair(0.0, force);
+    };
+    const auto result = gpr::neb::polishSaddleOnSurrogate(
+        oracle, session, positions, 0.0, gradient, 0.05, 1, 0.0, 1e-3);
+    EXPECT_EQ(result.steps, 0);
+    EXPECT_LT((result.positions - positions).norm(), 1e-12);
+    EXPECT_NEAR(result.quadratic_correction, 1.0, 1e-12);
+}
+
 // E = 1/2 sum_i k_i (q_i - q0_i)^2 on (r01, r12, theta); G = J^T k (q - q0).
 struct InternalOracle {
     std::shared_ptr<gpr::geometry::InternalCoordinateSet> set;

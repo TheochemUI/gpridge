@@ -85,7 +85,7 @@ Eigen::VectorXd newtonSaddleStep(const Eigen::MatrixXd& H,
         if (std::abs(lambda(i)) <= cutoff) continue;
         const double c = V.col(i).dot(gq);
         step_q -= (c / lambda(i)) * V.col(i);
-        correction -= 0.5 * c * c / lambda(i);
+        correction += 0.5 * c * c / lambda(i);
     }
     if (quadratic_correction) *quadratic_correction = correction;
     return Q * step_q;
