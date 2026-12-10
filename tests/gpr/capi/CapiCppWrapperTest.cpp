@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <type_traits>
 #include <vector>
@@ -585,4 +586,49 @@ TEST(CapiCppWrapper, DerivativesAndPrefactorsOnLjDimer)
     EXPECT_EQ(exact_half.info.source, GPR_HTST_SOURCE_CONDITIONED);
     EXPECT_EQ(exact_half.info.oracle_calls, 0);
     EXPECT_NEAR(exact_half.info.ln_sum, analytic, 1e-12);
+}
+
+// gpr_model_n_lengthscales is 0 before model_init. gpr_model_get_lengthscales
+// returns GPR_ERR_INVALID_ARG for that model, and GPR_ERR_NULL_HANDLE for a
+// null handle.
+TEST(CapiCppWrapper, UninitialisedModelLengthscalesAreInvalid)
+{
+    for (const capi::ModelType type:
+         {capi::ModelType::Gp, capi::ModelType::Tp}) {
+        auto model = capi::Model::create(type);
+        EXPECT_EQ(model.n_lengthscales(), 0);
+        try {
+            const std::vector<double> scales = model.lengthscales();
+            ADD_FAILURE() << "uninitialised model returned " << scales.size()
+                          << " length scales";
+        } catch (const capi::Error& err) {
+            EXPECT_EQ(err.status(), GPR_ERR_INVALID_ARG);
+            EXPECT_STREQ(err.status_name(), "GPR_ERR_INVALID_ARG");
+            EXPECT_NE(std::strstr(err.what(), "gpr_model_get_lengthscales"),
+                      nullptr)
+                << err.what();
+            EXPECT_STREQ(err.what(), gpr_last_error_message());
+        }
+    }
+
+    capi::Model missing;
+    EXPECT_EQ(missing.n_lengthscales(), 0);
+    try {
+        (void)missing.lengthscales();
+        ADD_FAILURE() << "a null model returned length scales";
+    } catch (const capi::Error& err) {
+        EXPECT_EQ(err.status(), GPR_ERR_NULL_HANDLE);
+        EXPECT_NE(std::strstr(err.what(), "gpr_model_get_lengthscales"),
+                  nullptr)
+            << err.what();
+    }
+
+    auto atoms = capi::Atoms::simple(2);
+    auto ready = capi::Model::create(capi::ModelType::Gp);
+    ready.init(capi::model_config_defaults(), atoms);
+    const std::vector<double> scales = ready.lengthscales();
+    EXPECT_EQ(static_cast<int>(scales.size()), ready.n_lengthscales());
+    EXPECT_GT(ready.n_lengthscales(), 0);
+    for (const double value: scales)
+        EXPECT_TRUE(std::isfinite(value));
 }

@@ -1926,7 +1926,11 @@ public:
         const int n = n_lengthscales();
         if (n < 0) throw Error(gpr_last_status(), gpr_last_error_message());
         std::vector<double> out(static_cast<std::size_t>(n));
-        if (n > 0) check(gpr_model_get_lengthscales(handle_, out.data()));
+        // An empty vector has no buffer. A non-null dummy lets
+        // gpr_model_get_lengthscales reject an uninitialised model.
+        double unused = 0.0;
+        check(
+            gpr_model_get_lengthscales(handle_, n == 0 ? &unused : out.data()));
         return out;
     }
 
