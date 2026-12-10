@@ -1568,8 +1568,10 @@ class GaussianProcessRegression:
         ...
     def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
         """Symmetric posterior-mean Hessian (n_coords x n_coords) at positions. A
-        prepared HS-SVD block that does not apply raises UnsupportedError and
-        returns no matrix.
+        length other than the trained coordinate count raises
+        InvalidArgumentError before any Hessian product. A prepared HS-SVD
+        block that does not apply raises UnsupportedError and returns no
+        matrix.
         """
         ...
     def predict_hessian_action(
@@ -1577,7 +1579,9 @@ class GaussianProcessRegression:
         positions: NDArray[np.float64],
         direction: NDArray[np.float64],
     ) -> NDArray[np.float64]:
-        """One action of the posterior-mean Hessian: H(positions) @ direction."""
+        """One action of the posterior-mean Hessian: H(positions) @ direction.
+        positions must have the trained coordinate count.
+        """
         ...
     def predict_energy_variance_interval(
         self, positions: NDArray[np.float64]

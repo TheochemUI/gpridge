@@ -408,6 +408,19 @@ struct OracleFailure : std::runtime_error {
   throw nb::python_error();
 }
 
+// The C API refuses a Hessian query whose length is not the trained width
+// before any product. The mean-Hessian operator is built at that width, so
+// a shorter or longer vector reaches an Eigen product of incompatible
+// shapes (an assertion abort when they are checked, an out-of-bounds read
+// when they are not).
+static void
+require_trained_coordinate_count(const gpr::GaussianProcessRegression &model,
+                                 Eigen::Index n_coords) {
+  const Eigen::Index trained = model.fittedObservations().R.cols();
+  if (trained > 0 && n_coords != trained)
+    raise_gpridge("InvalidArgumentError", "n_coords mismatch with training");
+}
+
 static void raise_for_c_status(int status,
                                const std::string &override_msg = {}) {
   if (status == GPR_SUCCESS)
@@ -3699,6 +3712,7 @@ NB_MODULE(_core, m) {
               raise_gpridge("InvalidArgumentError",
                             "positions must be non-empty");
             }
+            require_trained_coordinate_count(gp, n_coords);
             gpr::FieldMatrixd query_R = positions.transpose();
             Eigen::MatrixXd hessian;
             if (!gp.calculateMeanHessian(query_R, hessian) ||
@@ -3710,7 +3724,9 @@ NB_MODULE(_core, m) {
           },
           "positions"_a,
           "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
-          "positions. A prepared HS-SVD block that does not apply raises "
+          "positions. A length other than the trained coordinate count "
+          "raises InvalidArgumentError before any Hessian product. A "
+          "prepared HS-SVD block that does not apply raises "
           "UnsupportedError and returns no matrix.")
       .def(
           "predict_hessian_action",
@@ -3727,6 +3743,7 @@ NB_MODULE(_core, m) {
                   "InvalidArgumentError",
                   "positions and direction must have matching non-zero length");
             }
+            require_trained_coordinate_count(gp, n_coords);
             gpr::FieldMatrixd query_R = positions.transpose();
             auto action = gp.prepareMeanHessian(query_R);
             if (!action) {
@@ -3741,7 +3758,8 @@ NB_MODULE(_core, m) {
             return product;
           },
           "positions"_a, "direction"_a,
-          "One action of the posterior-mean Hessian: H(positions) @ direction.")
+          "One action of the posterior-mean Hessian: H(positions) @ direction. "
+          "positions must have the trained coordinate count.")
       .def(
           "predict_energy_variance_interval",
           [](gpr::GaussianProcessRegression &gp,

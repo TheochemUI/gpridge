@@ -267,6 +267,18 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     H = gp_core.predict_hessian(q0)
     Hv = gp_core.predict_hessian_action(q0, v)
     np.testing.assert_allclose(H @ v, Hv, atol=1e-8)
+    # A length that matches the direction but not the trained width used to
+    # reach an Eigen product of incompatible shapes and abort.
+    for width in (3, 9):
+        bad = np.zeros(width)
+        with pytest.raises(
+            InvalidArgumentError, match="n_coords mismatch with training"
+        ):
+            gp_core.predict_hessian(bad)
+        with pytest.raises(
+            InvalidArgumentError, match="n_coords mismatch with training"
+        ):
+            gp_core.predict_hessian_action(bad, np.ones(width))
 
     pf_e, pf_scale, pf_mean, kstar, weights = gp_core.prediction_factors(q0)
     assert np.isfinite(pf_e) and np.isfinite(pf_scale) and np.isfinite(pf_mean)

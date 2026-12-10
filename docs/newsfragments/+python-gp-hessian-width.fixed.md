@@ -1,0 +1,1 @@
+`GaussianProcessRegression.predict_hessian` and `predict_hessian_action` reject a coordinate length other than the trained width with `InvalidArgumentError` before the mean-Hessian product. A shorter or longer vector used to abort inside an Eigen dimension check, or read past the trained operator when that check is compiled out.

@@ -80,6 +80,7 @@ The core stores gradients, the negative of the forces:
 - The potential callback of =PotentialWrapper=, as built by =ase_potential=, fills its =forces= argument with ASE forces and returns the energy; the core converts them.
 
 A flat coordinate vector lists the atoms in order, =x1, y1, z1, x2, ...=, so =Observation.R= has shape =(n_obs, 3N)=, =E= has shape =(n_obs, 1)= and =G= has shape =(n_obs, 3N)=.
+=GaussianProcessRegression.predict_hessian= and =predict_hessian_action= refuse a vector whose length is not that trained width, with =InvalidArgumentError= and the message =n_coords mismatch with training=, the same refusal as =gpr_model_predict_hessian=.
 =GPDimer= works on the moving atoms only, so its observations have three columns per moving atom.
 
 A dimer search measures energies from the energy of its first oracle call, which is the start geometry.
