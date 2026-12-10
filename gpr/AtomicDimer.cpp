@@ -3309,32 +3309,24 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         Eigen::MatrixXd cartesian_modes = weighted_modes;
         for (Eigen::Index k = 0; k < dof; ++k)
             cartesian_modes.row(k) /= root(k);
-        auto proposal = gpr::optim::restrictedPartitionedRfoStep(
-            curvature, projected, cartesian_modes, radius);
-        if (!proposal.valid) break;
-        // Length of a step along the proposal at which its most displaced
-        // atom moves by the translation limit.
-        const auto atomic_cap = [&](const Eigen::VectorXd& step) {
-            double largest = 0.0;
-            for (Eigen::Index atom = 0; atom < dof / 3; ++atom)
-                largest = std::max(largest, step.segment(3 * atom, 3).norm());
-            const double length = step.norm();
-            return largest > 0.0 && std::isfinite(largest)
-                       ? cap_scale * limit * length / largest
-                       : cap_scale * limit;
-        };
+        gpr::optim::RestrictedPartitionedRfoStep proposal;
         double radius_cap = limit;
         if (complete_stencil) {
-            radius_cap = atomic_cap(proposal.cartesian_step);
-            if (proposal.cartesian_step.norm() > radius_cap) {
-                // The direction changed and an atom would pass the limit.
-                radius = radius_cap;
-                proposal = gpr::optim::restrictedPartitionedRfoStep(
-                    curvature, projected, cartesian_modes, radius);
-                if (!proposal.valid) break;
-                radius_cap =
-                    std::min(radius_cap, atomic_cap(proposal.cartesian_step));
-            }
+            // One re-solve at the length where this direction's most
+            // displaced atom meets the translation limit can concentrate
+            // the step onto fewer atoms and move one of them past the
+            // limit. The cap solves again until that atom stays inside it.
+            const auto capped = gpr::optim::capCompleteStencilPartitionedRfo(
+                curvature, projected, cartesian_modes, radius,
+                cap_scale * limit);
+            if (!capped.proposal.valid) break;
+            proposal = capped.proposal;
+            radius = capped.radius;
+            radius_cap = capped.radius_cap;
+        } else {
+            proposal = gpr::optim::restrictedPartitionedRfoStep(
+                curvature, projected, cartesian_modes, radius);
+            if (!proposal.valid) break;
         }
         const bool clamped = proposal.boundary;
         const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;

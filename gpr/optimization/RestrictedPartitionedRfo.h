@@ -310,4 +310,102 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     return out;
 }
 
+struct CappedPartitionedRfo {
+    RestrictedPartitionedRfoStep proposal;
+    /// Radius of the solve that produced the applied step.
+    double radius = 0.0;
+    /// Length at which this direction's most displaced atom meets the limit.
+    double radius_cap = 0.0;
+};
+
+static inline double largestAtomicDisplacement(const Eigen::VectorXd& step)
+{
+    if (step.size() < 3 || step.size() % 3 != 0) return step.norm();
+    double largest = 0.0;
+    for (Eigen::Index atom = 0; atom < step.size() / 3; ++atom)
+        largest = std::max(largest, step.segment(3 * atom, 3).norm());
+    return largest;
+}
+
+/// Partitioned RFO step whose largest atomic displacement is at most
+/// `atomic_limit`. The Cartesian trust radius may be longer than that limit.
+/// The first re-solve uses the length at which the current direction's most
+/// displaced atom meets the limit. That shorter step can concentrate onto
+/// fewer atoms, so the same bound is applied again. When a tighter radius
+/// does not change the direction, the last feasible direction is scaled so
+/// the most displaced atom meets the limit. A step that already meets the
+/// limit is returned unchanged, including its boundary flag and the radius
+/// the caller passed.
+static inline CappedPartitionedRfo capCompleteStencilPartitionedRfo(
+    const Eigen::VectorXd& curvatures, const Eigen::VectorXd& gradient,
+    const Eigen::MatrixXd& cartesian_modes, double radius, double atomic_limit)
+{
+    CappedPartitionedRfo out;
+    out.radius = radius;
+    out.proposal = restrictedPartitionedRfoStep(curvatures, gradient,
+                                                cartesian_modes, radius);
+    if (!out.proposal.valid || !(atomic_limit > 0.0) ||
+        !std::isfinite(atomic_limit)) {
+        out.radius_cap = atomic_limit;
+        return out;
+    }
+    const auto atomic_cap_of = [&](const Eigen::VectorXd& step) {
+        const double largest = largestAtomicDisplacement(step);
+        const double length = step.norm();
+        return largest > 0.0 && std::isfinite(largest)
+                   ? atomic_limit * length / largest
+                   : atomic_limit;
+    };
+    const auto scale_to_limit = [&](double largest) {
+        const double scale = atomic_limit / largest;
+        out.proposal.cartesian_step *= scale;
+        out.proposal.eigen_step *= scale;
+        out.proposal.boundary = false;
+        out.radius_cap = std::min(out.radius_cap,
+                                  atomic_cap_of(out.proposal.cartesian_step));
+    };
+    out.radius_cap = atomic_cap_of(out.proposal.cartesian_step);
+    if (out.proposal.cartesian_step.norm() > out.radius_cap) {
+        out.radius = out.radius_cap;
+        out.proposal = restrictedPartitionedRfoStep(
+            curvatures, gradient, cartesian_modes, out.radius);
+        if (!out.proposal.valid) return out;
+        out.radius_cap = std::min(out.radius_cap,
+                                  atomic_cap_of(out.proposal.cartesian_step));
+    }
+    // A step already within a rounding of the limit keeps the radius and
+    // the boundary flag of the solve above. Only a clear overshoot is
+    // tightened further.
+    constexpr double relative = 1.0e-8;
+    for (int pass = 0; pass < 8; ++pass) {
+        const double largest =
+            largestAtomicDisplacement(out.proposal.cartesian_step);
+        if (!(largest > atomic_limit * (1.0 + relative)) ||
+            !std::isfinite(largest))
+            break;
+        const double tighter = atomic_cap_of(out.proposal.cartesian_step);
+        const bool can_retarget = tighter > 0.0 && std::isfinite(tighter) &&
+                                  tighter < out.radius * (1.0 - 1.0e-15);
+        if (!can_retarget) {
+            scale_to_limit(largest);
+            break;
+        }
+        out.radius = tighter;
+        auto next = restrictedPartitionedRfoStep(curvatures, gradient,
+                                                 cartesian_modes, out.radius);
+        if (!next.valid) {
+            scale_to_limit(largest);
+            break;
+        }
+        out.proposal = std::move(next);
+        out.radius_cap = std::min(out.radius_cap,
+                                  atomic_cap_of(out.proposal.cartesian_step));
+    }
+    const double largest =
+        largestAtomicDisplacement(out.proposal.cartesian_step);
+    if (largest > atomic_limit * (1.0 + relative) && std::isfinite(largest))
+        scale_to_limit(largest);
+    return out;
+}
+
 }  // namespace gpr::optim

@@ -13950,6 +13950,67 @@ TEST(RestrictedPartitionedRfoTest,
     EXPECT_LT(down_residual.norm(), 1e-12);
 }
 
+TEST(RestrictedPartitionedRfoTest, CompleteStencilCapKeepsTheAtomicDisplacement)
+{
+    // Three atoms. The first mode moves every atom equally. The second
+    // moves only the first atom, and much farther per eigen-coefficient.
+    // At a Cartesian radius of 0.3 the spread step's atomic cap is about
+    // 0.071. Re-solving once at that cap concentrates the step, and the
+    // first atom moves about 0.068, past the 0.05 translation limit. The
+    // capped step keeps that atom on the limit.
+    Eigen::MatrixXd modes = Eigen::MatrixXd::Zero(9, 2);
+    modes(0, 0) = 1.0;
+    modes(3, 0) = 1.0;
+    modes(6, 0) = 1.0;
+    modes(0, 1) = 8.0;
+    const Eigen::Vector2d curvature(-1.0, 2.0);
+    const Eigen::Vector2d gradient(1.0, 0.05);
+    constexpr double radius = 0.3;
+    constexpr double limit = 0.05;
+    const auto spread = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, modes, radius);
+    ASSERT_TRUE(spread.valid);
+    double largest = 0.0;
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        largest = std::max(largest,
+                           spread.cartesian_step.segment(3 * atom, 3).norm());
+    const double one_pass_radius =
+        limit * spread.cartesian_step.norm() / largest;
+    const auto once = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, modes, one_pass_radius);
+    ASSERT_TRUE(once.valid);
+    double once_largest = 0.0;
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        once_largest = std::max(
+            once_largest, once.cartesian_step.segment(3 * atom, 3).norm());
+    EXPECT_GT(once_largest, 0.06);
+
+    const auto capped = gpr::optim::capCompleteStencilPartitionedRfo(
+        curvature, gradient, modes, radius, limit);
+    ASSERT_TRUE(capped.proposal.valid);
+    double capped_largest = 0.0;
+    for (Eigen::Index atom = 0; atom < 3; ++atom)
+        capped_largest = std::max(
+            capped_largest,
+            capped.proposal.cartesian_step.segment(3 * atom, 3).norm());
+    EXPECT_LE(capped_largest, limit * (1.0 + 1.0e-8));
+    EXPECT_LE(capped.proposal.cartesian_step.norm(), radius * (1.0 + 1.0e-12));
+    const Eigen::VectorXd reconstructed = modes * capped.proposal.eigen_step;
+    EXPECT_LT((reconstructed - capped.proposal.cartesian_step).norm(), 1.0e-12);
+
+    // A radius already inside the atomic limit is the solve at that radius.
+    const auto inside = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, modes, limit);
+    const auto kept = gpr::optim::capCompleteStencilPartitionedRfo(
+        curvature, gradient, modes, limit, limit);
+    ASSERT_TRUE(inside.valid);
+    ASSERT_TRUE(kept.proposal.valid);
+    EXPECT_LT((inside.cartesian_step - kept.proposal.cartesian_step).norm(),
+              1.0e-15);
+    EXPECT_EQ(kept.proposal.boundary, inside.boundary);
+    EXPECT_DOUBLE_EQ(kept.radius, limit);
+}
+
 class MeasuredRefinementTerminalTest : public AtomicDimerTest {
 protected:
     void prepare(double mass = 1.0, double energy_zero = 0.0,

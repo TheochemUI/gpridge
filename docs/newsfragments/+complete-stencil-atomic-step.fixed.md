@@ -1,0 +1,1 @@
+A complete-stencil saddle refinement re-solved its partitioned rational-function step once when one atom would pass the translation limit. The shorter step can concentrate onto fewer atoms, so that atom still moved past the limit. The step is solved again until the most displaced atom stays within the limit.
