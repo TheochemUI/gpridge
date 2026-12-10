@@ -340,19 +340,61 @@ end
 
 # handle(model) is a raw pointer, so the model must stay reachable until each
 # C call in model_lengthscales returns, or its finalizer may free the handle
-# first. A collection between handle(model) and the call cannot be provoked
-# on demand.
+# first. Inspect the lowered IR so the test checks the compiler's GC preserve
+# regions directly rather than matching source text.
 @testset "model_lengthscales keeps the model handle alive" begin
-    source = read(joinpath(dirname(pathof(GPRidge)), "capi.jl"), String)
-    lines = split(source, '\n')
-    start = findfirst(line -> startswith(line, "function model_lengthscales("), lines)
-    stop = findnext(line -> line == "end", lines, start + 1)
-    calls = [i for i in start:stop if occursin("ccall((:gpr_model_", lines[i])]
-    @test length(calls) == 2
-    unprotected = [i for i in calls
-                   if !any(occursin(r"GC\.@preserve[^\n]*\bmodel\b", lines[j])
-                           for j in max(1, i - 2):i)]
-    @test isempty(unprotected)
+    ci = only(code_lowered(model_lengthscales, (Model,)))
+    slot_for(name::Symbol) = Core.SlotNumber(findfirst(==(name), ci.slotnames))
+    model_slot = slot_for(:model)
+    out_slot = slot_for(:out)
+    dummy_slot = slot_for(:dummy)
+
+    active = Dict{Int, Set{Any}}()
+    preserved = Dict{Symbol, Set{Any}}()
+    for (idx, stmt) in enumerate(ci.code)
+        if stmt isa Expr && stmt.head === :gc_preserve_begin
+            active[idx] = Set{Any}(stmt.args)
+        elseif stmt isa Expr && stmt.head === :gc_preserve_end
+            for tok in stmt.args
+                tok isa Core.SSAValue && delete!(active, tok.id)
+            end
+        else
+            fcall = if stmt isa Expr && stmt.head === :foreigncall
+                stmt
+            elseif stmt isa Expr && stmt.head === :(=) && length(stmt.args) == 2 &&
+                   stmt.args[2] isa Expr && stmt.args[2].head === :foreigncall
+                stmt.args[2]
+            else
+                nothing
+            end
+            if fcall !== nothing
+                target = fcall.args[1]
+                sym = if target isa Expr && target.head === :call && length(target.args) >= 2 &&
+                         target.args[2] isa QuoteNode && target.args[2].value isa Symbol
+                    target.args[2].value
+                elseif target isa Tuple && !isempty(target) && target[1] isa Symbol
+                    target[1]
+                else
+                    nothing
+                end
+                if sym !== nothing
+                    roots = Set{Any}()
+                    for s in values(active)
+                        union!(roots, s)
+                    end
+                    preserved[sym] = roots
+                end
+            end
+        end
+    end
+
+    @test haskey(preserved, :gpr_model_n_lengthscales)
+    @test model_slot in preserved[:gpr_model_n_lengthscales]
+    @test haskey(preserved, :gpr_model_get_lengthscales)
+    @test model_slot in preserved[:gpr_model_get_lengthscales]
+    @test out_slot in preserved[:gpr_model_get_lengthscales]
+    @test dummy_slot in preserved[:gpr_model_get_lengthscales]
+    @test isempty(active)
 end
 
 @testset "model" begin
