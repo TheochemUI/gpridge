@@ -10,6 +10,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../gpr/dimer/Dimer.h"
@@ -957,6 +958,67 @@ TEST(GprdCliTest, RejectsInvalidCartesianValidationDisplacements)
                         std::exit(0);
                     }()),
                     ::testing::ExitedWithCode(42), "finite and positive");
+    }
+}
+
+TEST(GprdCliTest, NumericOptionsRequireACompleteNumber)
+{
+    auto parsed = [](const char* flag, const char* value) {
+        std::array<char*, 5> argv = {
+            const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+            const_cast<char*>("pos.con"), const_cast<char*>(flag),
+            const_cast<char*>(value),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+
+    EXPECT_DOUBLE_EQ(parsed("--gp-pair-cutoff", "5.0").gp_pair_cutoff, 5.0);
+    EXPECT_DOUBLE_EQ(parsed("--gp-pair-cutoff", "0").gp_pair_cutoff, 0.0);
+    EXPECT_DOUBLE_EQ(parsed("--converged-force", "0.05").converged_force, 0.05);
+    EXPECT_DOUBLE_EQ(parsed("--gp-robust-nu", "0").robust_nu, 0.0);
+    EXPECT_DOUBLE_EQ(parsed("--gp-robust-nu", "4").robust_nu, 4.0);
+    EXPECT_DOUBLE_EQ(
+        parsed("--oracle-stencil-step", "0.0125").oracle_stencil_step, 0.0125);
+    EXPECT_DOUBLE_EQ(parsed("--dimer-index-frequency-resolution", "0")
+                         .dimer_index_frequency_resolution,
+                     0.0);
+    EXPECT_DOUBLE_EQ(
+        parsed("--mlflow-timeout-seconds", "1e-3").mlflow_timeout_seconds,
+        1e-3);
+    EXPECT_EQ(parsed("--rff-features", "16").rff_features, 16);
+    EXPECT_EQ(parsed("--rff-features", "auto").rff_features, -1);
+    try {
+        (void)parsed("--rff-features", "-1");
+        FAIL() << "a negative feature count was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("non-negative"),
+                  std::string::npos);
+    }
+    try {
+        (void)parsed("--dimer-index-frequency-resolution", "-1");
+        FAIL() << "a negative wavenumber was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("nonnegative"),
+                  std::string::npos);
+    }
+
+    const std::pair<const char*, const char*> rejected[] = {
+        {"--gp-pair-cutoff", "5.0angstrom"},
+        {"--converged-force", "0.05eV/A"},
+        {"--oracle-stencil-step", "0.0125A"},
+        {"--gp-robust-nu", "4nu"},
+        {"--dimer-index-frequency-resolution", "10cm-1"},
+        {"--mlflow-timeout-seconds", "30s"},
+        {"--rff-features", "16features"},
+    };
+    for (const auto& [flag, bad]: rejected) {
+        SCOPED_TRACE(std::string(flag) + " " + bad);
+        try {
+            (void)parsed(flag, bad);
+            FAIL() << "trailing text was accepted";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find(bad), std::string::npos);
+        }
     }
 }
 

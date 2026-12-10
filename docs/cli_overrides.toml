@@ -50,6 +50,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 - Groups appear in the order in which `gprn --help` prints them. Argument placeholders are shown in angle brackets here; `--help` prints some of them without brackets.
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
+- An `int` or `float` value is the whole token. Scientific notation (`1e-4`), a leading sign and surrounding whitespace are part of the number. Any other trailing text, including a unit suffix, is an error. `nan` and `inf` are non-finite values and fail a flag that requires a finite number. A placeholder such as `<eV/A>` is the unit of that bare number.
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
 - Flags that take no value: @@NO_VALUE_FLAGS@@. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
@@ -199,6 +200,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 
 - Options are grouped by topic; `gprd --help` lists them in registration order. Argument placeholders are shown in angle brackets here; `--help` prints them without brackets.
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
+- An `int` or `float` value is the whole token. Scientific notation (`1e-4`), a leading sign and surrounding whitespace are part of the number. Any other trailing text, including a unit suffix, is an error. `nan` and `inf` are non-finite values and fail a flag that requires a finite number. A placeholder such as `<eV/A>` is the unit of that bare number.
 - Default: the initialiser of the `CliArgs` member that the option sets, or `unset` when the member has no initial value. A default that the help text states is checked against the initialiser.
 - `BOOL` requires a value. `[BOOL]` marks an optional value: the bare option means true. Every boolean option accepts `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`; any other value is an error.
 - An unrecognised option prints the usage line and exits with status 1.

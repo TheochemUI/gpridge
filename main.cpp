@@ -83,6 +83,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
 
+#include "gpr/cli/CliNumber.h"
 #include "gpr/cli/PotentialOptions.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
@@ -128,12 +129,12 @@ bool shouldReportProcessStatus()
 
 double parseCliDouble(std::string_view value)
 {
-    return std::atof(std::string(value).c_str());
+    return gpr::cli::requireCliDouble(nullptr, value);
 }
 
 int parseCliInt(std::string_view value)
 {
-    return std::atoi(std::string(value).c_str());
+    return gpr::cli::requireCliInt(nullptr, value);
 }
 
 bool parseCliBool(std::string_view flag, std::string_view value)
@@ -949,8 +950,7 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("SECONDS")
                    .help("timeout per MLflow REST request")
                    .handler([&](std::string_view value) {
-                       args.mlflow_timeout_seconds =
-                           std::atof(std::string(value).c_str());
+                       args.mlflow_timeout_seconds = parseCliDouble(value);
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
@@ -1027,7 +1027,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("wavenumber below which the in-search index test "
                   "treats a mode as flat; default 0, the stencil error alone")
             .handler([&](std::string_view value) {
-                const double parsed = std::stod(std::string(value));
+                const double parsed = parseCliDouble(value);
                 if (!std::isfinite(parsed) || parsed < 0.0)
                     throw std::invalid_argument(
                         "--dimer-index-frequency-resolution expects a "
@@ -1823,7 +1823,7 @@ CliArgs parseCli(int argc, char** argv)
                          "model (one EM sweep per full-data rebuild); 0 "
                          "keeps the Gaussian likelihood")
                    .handler([&](std::string_view value) {
-                       args.robust_nu = std::atof(std::string(value).c_str());
+                       args.robust_nu = parseCliDouble(value);
                    }));
     parser.add(Option("--ls-prior")
                    .argName("[BOOL]")

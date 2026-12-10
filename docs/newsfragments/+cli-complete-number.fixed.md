@@ -1,0 +1,1 @@
+Numeric `gprn` and `gprd` options require the whole token to be the number, so a unit suffix such as `0.05eV/A` is an error instead of a silently truncated value. Scientific notation, signs, explicit zeros and the non-finite tokens a later range check rejects are unchanged.

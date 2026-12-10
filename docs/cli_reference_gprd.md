@@ -28,6 +28,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 
 - Options are grouped by topic; `gprd --help` lists them in registration order. Argument placeholders are shown in angle brackets here; `--help` prints them without brackets.
 - Type: `bool`, `int` (a C++ `int` or `long`), `float` (a C++ `double`), `string`, `path`, `choice` (one of the listed words) or `flag` (takes no value).
+- An `int` or `float` value is the whole token. Scientific notation (`1e-4`), a leading sign and surrounding whitespace are part of the number. Any other trailing text, including a unit suffix, is an error. `nan` and `inf` are non-finite values and fail a flag that requires a finite number. A placeholder such as `<eV/A>` is the unit of that bare number.
 - Default: the initialiser of the `CliArgs` member that the option sets, or `unset` when the member has no initial value. A default that the help text states is checked against the initialiser.
 - `BOOL` requires a value. `[BOOL]` marks an optional value: the bare option means true. Every boolean option accepts `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`; any other value is an error.
 - An unrecognised option prints the usage line and exits with status 1.

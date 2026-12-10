@@ -101,6 +101,7 @@
 #include <mpi.h>
 #endif
 
+#include "gpr/cli/CliNumber.h"
 #include "gpr/cli/PotentialOptions.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
@@ -2102,32 +2103,32 @@ CliArgs parseCli(int argc, char** argv)
     };
     auto intOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("N").handler(
-            [&field, toStr](std::string_view v) {
-                field = std::atoi(toStr(v).c_str());
+            [&field, name](std::string_view v) {
+                field = gpr::cli::requireCliInt(name, v);
             }));
     };
     auto longOpt = [&](const char* name, long& field) {
         parser.add(Option(name).argName("N").handler(
-            [&field, toStr](std::string_view v) {
-                field = std::atol(toStr(v).c_str());
+            [&field, name](std::string_view v) {
+                field = gpr::cli::requireCliLong(name, v);
             }));
     };
     auto u64Opt = [&](const char* name, uint64_t& field) {
         parser.add(Option(name).argName("N").handler(
-            [&field, toStr](std::string_view v) {
-                field = static_cast<uint64_t>(std::atoll(toStr(v).c_str()));
+            [&field, name](std::string_view v) {
+                field = gpr::cli::requireCliUint64(name, v);
             }));
     };
     auto uintOpt = [&](const char* name, unsigned int& field) {
         parser.add(Option(name).argName("N").handler(
-            [&field, toStr](std::string_view v) {
-                field = static_cast<unsigned int>(std::atoi(toStr(v).c_str()));
+            [&field, name](std::string_view v) {
+                field = gpr::cli::requireCliUnsigned(name, v);
             }));
     };
     auto doubleOpt = [&](const char* name, double& field) {
         parser.add(Option(name).argName("VALUE").handler(
-            [&field, toStr](std::string_view v) {
-                field = std::atof(toStr(v).c_str());
+            [&field, name](std::string_view v) {
+                field = gpr::cli::requireCliDouble(name, v);
             }));
     };
     auto strOpt = [&](const char* name, std::string& field) {
@@ -2486,7 +2487,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--gp-opt-tol")
                    .argName("VALUE")
                    .handler([&](std::string_view value) {
-                       a.gp_opt_tol = std::atof(toStr(value).c_str());
+                       a.gp_opt_tol =
+                           gpr::cli::requireCliDouble("--gp-opt-tol", value);
 #ifdef USE_CAPNP
                        a.gp_initialization.tolerance_func = a.gp_opt_tol;
                        a.gp_initialization.tolerance_sol = a.gp_opt_tol;
@@ -2580,9 +2582,9 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(
         Option("--metatomic-lebedev")
             .argName("N")
-            .handler([&a, toStr](std::string_view v) {
+            .handler([&a](std::string_view v) {
                 a.metatomic_lebedev =
-                    static_cast<int>(std::atol(toStr(v).c_str()));
+                    gpr::cli::requireCliInt("--metatomic-lebedev", v);
                 if (a.metatomic_lebedev != 0 && a.metatomic_lebedev != 6 &&
                     a.metatomic_lebedev != 14 && a.metatomic_lebedev != 26) {
                     std::cerr << "invalid --metatomic-lebedev: " << v

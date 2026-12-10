@@ -6,6 +6,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define main gprn_main_for_test
@@ -368,6 +369,48 @@ TEST(GprnCliTest, BooleanOptionsRejectUnknownValues)
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find("--gp-nonperiodic"),
                   std::string::npos);
+    }
+}
+
+TEST(GprnCliTest, NumericOptionsRequireACompleteNumber)
+{
+    auto parsed = [](const char* flag, const char* value) {
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"), const_cast<char*>("--product"),
+            const_cast<char*>("p.con"), const_cast<char*>(flag),
+            const_cast<char*>(value),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+
+    EXPECT_DOUBLE_EQ(parsed("--converged-force", "1e-2").converged_force, 0.01);
+    EXPECT_DOUBLE_EQ(parsed("--converged-force", " 0.05 ").converged_force,
+                     0.05);
+    EXPECT_DOUBLE_EQ(parsed("--spring-constant-min", "-1").spring_constant_min,
+                     -1.0);
+    EXPECT_EQ(parsed("--max-iterations", "0").max_iterations, 0);
+    EXPECT_DOUBLE_EQ(parsed("--gp-opt-tol", "1e-4").gp_opt_tol, 1e-4);
+    EXPECT_EQ(parsed("--nimages", "+8").n_images, 8);
+    EXPECT_EQ(parsed("--seed", "-1").seed, static_cast<unsigned int>(-1));
+    EXPECT_EQ(parsed("--nwchem-charge", "-1").nwchem_charge, -1);
+
+    const std::pair<const char*, const char*> rejected[] = {
+        {"--converged-force", "0.05eV/A"}, {"--converged-force", "0.05 eV/A"},
+        {"--converged-force", "eV/A"},     {"--gp-opt-tol", "1e-3eV"},
+        {"--nimages", "8images"},          {"--max-iterations", "10steps"},
+        {"--spring-constant", "5.0eV/A"},
+    };
+    for (const auto& [flag, bad]: rejected) {
+        SCOPED_TRACE(std::string(flag) + " " + bad);
+        try {
+            (void)parsed(flag, bad);
+            FAIL() << "trailing text was accepted";
+        } catch (const std::invalid_argument& error) {
+            const std::string message = error.what();
+            EXPECT_NE(message.find(flag), std::string::npos);
+            EXPECT_NE(message.find(bad), std::string::npos);
+        }
     }
 }
 
