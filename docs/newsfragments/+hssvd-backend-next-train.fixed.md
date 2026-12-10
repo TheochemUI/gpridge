@@ -1,0 +1,1 @@
+`gpr_model_set_hssvd_backend` stores the posterior solver until the next successful `gpr_model_train`, `gpr_model_update` or `gpr_model_train_marginal_likelihood_checked`. A refused call leaves the conditioned solver unchanged.

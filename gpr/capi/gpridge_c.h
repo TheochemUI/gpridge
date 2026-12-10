@@ -3470,7 +3470,11 @@ int gpr_model_get_jitter(gpr_model_t model, double* out);
  * The value is a gpr_hssvd_backend_t, the same encoding as
  * gpr_model_config_t::use_hssvd_backend. DEFAULT (0) keeps the library
  * HS-SVD selection. HSSVD (1) selects it. CHOLESKY (2) selects Cholesky.
- * Any other value is rejected and leaves the model unchanged.
+ * Any other value is rejected and leaves the model unchanged. A trained
+ * posterior keeps the solver it was conditioned with until a successful
+ * gpr_model_train, gpr_model_update or
+ * gpr_model_train_marginal_likelihood_checked. A call that returns an
+ * error leaves that solver in place and keeps the selection pending.
  */
 int gpr_model_set_hssvd_backend(gpr_model_t model, int selection);
 

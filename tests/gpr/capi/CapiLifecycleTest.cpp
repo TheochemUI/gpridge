@@ -2049,3 +2049,169 @@ TEST(CapiLifecycle, RffReplacementAlphaUsesDocumentedLength)
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 }
+
+// The selection is the solver of the next train. A trained prediction keeps
+// the solver it was conditioned with until that train.
+TEST(CapiLifecycle, HssvdBackendSelectionWaitsForTheNextTrain)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    constexpr int n_obs = 2;
+    constexpr int n_coords = 6;
+    const std::vector<double> positions = {0, 0, 0, 1,   0,   0,
+                                           0, 0, 0, 1.7, 0.2, 0};
+    const std::vector<double> energies = {-0.4, 1.25};
+    const std::vector<double> gradients = {-0.2, 0,    0, 0.2, 0,   0,
+                                           -0.3, -0.1, 0, 0.3, 0.1, 0};
+    ASSERT_EQ(gpr_model_train(model, positions.data(), energies.data(),
+                              gradients.data(), n_obs, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    const double* query = positions.data();
+    double energy = 0.0;
+    double gradient[n_coords];
+    double var_energy = 0.0;
+    double var_gradient[n_coords];
+    ASSERT_EQ(gpr_model_predict(model, query, &energy, gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_predict_variance(model, query, &var_energy,
+                                         var_gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_TRUE(std::isfinite(var_energy));
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS);
+    int selected = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &selected), GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HSSVD_BACKEND_CHOLESKY);
+
+    double after_energy = 0.0;
+    double after_gradient[n_coords];
+    double after_var_energy = 0.0;
+    double after_var_gradient[n_coords];
+    ASSERT_EQ(gpr_model_predict(model, query, &after_energy, after_gradient,
+                                n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_predict_variance(model, query, &after_var_energy,
+                                         after_var_gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_TRUE(std::isfinite(after_energy));
+    EXPECT_DOUBLE_EQ(after_energy, energy);
+    EXPECT_TRUE(std::isfinite(after_var_energy));
+    EXPECT_DOUBLE_EQ(after_var_energy, var_energy);
+    for (int i = 0; i < n_coords; ++i) {
+        EXPECT_DOUBLE_EQ(after_gradient[i], gradient[i]) << i;
+        EXPECT_DOUBLE_EQ(after_var_gradient[i], var_gradient[i]) << i;
+    }
+
+    gpr::GaussianProcessRegression* native =
+        gpr::capi::testing::nativeModel(model);
+    ASSERT_NE(native, nullptr);
+    EXPECT_TRUE(native->getHssvdBackend());
+
+    ASSERT_EQ(gpr_model_train(model, positions.data(), energies.data(),
+                              gradients.data(), n_obs, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_FALSE(native->getHssvdBackend());
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+// A refused update must not apply the pending solver. The next successful
+// train does.
+TEST(CapiLifecycle, HssvdBackendSelectionStaysPendingWhenUpdateIsRefused)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    constexpr int n_obs = 2;
+    constexpr int n_coords = 6;
+    const std::vector<double> positions = {0, 0, 0, 1,   0,   0,
+                                           0, 0, 0, 1.7, 0.2, 0};
+    const std::vector<double> energies = {-0.4, 1.25};
+    const std::vector<double> gradients = {-0.2, 0,    0, 0.2, 0,   0,
+                                           -0.3, -0.1, 0, 0.3, 0.1, 0};
+    ASSERT_EQ(gpr_model_train(model, positions.data(), energies.data(),
+                              gradients.data(), n_obs, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS);
+
+    const double* query = positions.data();
+    double energy = 0.0;
+    double gradient[n_coords];
+    double var_energy = 0.0;
+    double var_gradient[n_coords];
+    ASSERT_EQ(gpr_model_predict(model, query, &energy, gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_predict_variance(model, query, &var_energy,
+                                         var_gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    gpr::GaussianProcessRegression* native =
+        gpr::capi::testing::nativeModel(model);
+    ASSERT_NE(native, nullptr);
+    const bool solver_before = native->getHssvdBackend();
+
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<double> bad_row = {0, 0, 0, 1.2, 0.1, 0};
+    const std::vector<double> bad_energy = {nan};
+    const std::vector<double> bad_gradient(n_coords, 0.0);
+    EXPECT_EQ(gpr_model_update(model, bad_row.data(), bad_energy.data(),
+                               bad_gradient.data(), 1, n_coords),
+              GPR_ERR_INVALID_ARG);
+
+    double after_energy = 0.0;
+    double after_gradient[n_coords];
+    double after_var_energy = 0.0;
+    double after_var_gradient[n_coords];
+    ASSERT_EQ(gpr_model_predict(model, query, &after_energy, after_gradient,
+                                n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_predict_variance(model, query, &after_var_energy,
+                                         after_var_gradient, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(std::memcmp(&after_energy, &energy, sizeof(energy)), 0);
+    EXPECT_EQ(std::memcmp(after_gradient, gradient, sizeof(gradient)), 0);
+    EXPECT_EQ(std::memcmp(&after_var_energy, &var_energy, sizeof(var_energy)),
+              0);
+    EXPECT_EQ(
+        std::memcmp(after_var_gradient, var_gradient, sizeof(var_gradient)), 0);
+    EXPECT_EQ(native->getHssvdBackend(), solver_before);
+    int selected = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &selected), GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HSSVD_BACKEND_CHOLESKY);
+
+    ASSERT_EQ(gpr_model_train(model, positions.data(), energies.data(),
+                              gradients.data(), n_obs, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_FALSE(native->getHssvdBackend());
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}

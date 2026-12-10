@@ -300,6 +300,69 @@ struct gpr_model_s {
     std::mutex derivative_mutex;
 };
 
+// The stored selection is the solver of the next training call. Applying it
+// on a trained model would change a posterior conditioned with the previous
+// solver.
+static void apply_selected_hssvd_backend(gpr_model_s* model)
+{
+    model->model->setHssvdBackend(model->hssvd_backend !=
+                                  GPR_HSSVD_BACKEND_CHOLESKY);
+}
+
+namespace {
+
+// Restores the live solver when a training call returns without committing.
+struct SelectedSolver {
+    gpr::GaussianProcessRegression* gp = nullptr;
+    bool previous = false;
+    bool pending = false;
+
+    SelectedSolver() = default;
+    SelectedSolver(const SelectedSolver&) = delete;
+    SelectedSolver& operator=(const SelectedSolver&) = delete;
+
+    void apply(gpr_model_s* model)
+    {
+        gp = model->model.get();
+        previous = gp->getHssvdBackend();
+        apply_selected_hssvd_backend(model);
+        pending = true;
+    }
+
+    void keep() noexcept
+    {
+        pending = false;
+    }
+
+    ~SelectedSolver()
+    {
+        if (pending && gp != nullptr) gp->setHssvdBackend(previous);
+    }
+};
+
+bool finite_training_rows(const double* R, const double* E, const double* G,
+                          int n_rows, int n_coords)
+{
+    if (n_rows <= 0 || n_coords <= 0) return true;
+    if (static_cast<long long>(n_rows) >
+        static_cast<long long>(std::numeric_limits<long>::max()) / n_coords)
+        return true;
+    const long count = static_cast<long>(n_rows) * n_coords;
+    return all_finite(R, count) && all_finite(E, n_rows) &&
+           all_finite(G, count);
+}
+
+int refuse_nonfinite_training(const double* R, const double* E, const double* G,
+                              int n_rows, int n_coords)
+{
+    if (finite_training_rows(R, E, G, n_rows, n_coords)) return GPR_SUCCESS;
+    return fail(GPR_ERR_INVALID_ARG,
+                "GaussianProcessRegression::setHyperparameters requires finite "
+                "joint observations");
+}
+
+}  // namespace
+
 struct gpr_bq_s {
     std::unique_ptr<gpr::bo::BayesianQuadratureModel> model;
 };
@@ -1487,11 +1550,16 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
     gpr_train_phase_reset();
+    if (const int finite = refuse_nonfinite_training(R, E, G, n_obs, n_coords))
+        return finite;
+    SelectedSolver selected;
+    selected.apply(model);
     model->model->setHyperparameters(obs, model->atoms_config);
     model->model->optimize(obs);
     model->training_data = std::move(obs);
     model->n_coords = n_coords;
     model->trained = true;
+    selected.keep();
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1592,10 +1660,16 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
     combined.append(new_obs);
 
     // Retrain on the staged copy so a refused update leaves training_data
-    // unchanged.
+    // unchanged. A non-finite row is refused before the stored solver changes.
+    if (const int finite =
+            refuse_nonfinite_training(R_new, E_new, G_new, n_new, n_coords))
+        return finite;
+    SelectedSolver selected;
+    selected.apply(model);
     model->model->setHyperparameters(combined, model->atoms_config);
     model->model->optimize(combined);
     model->training_data = std::move(combined);
+    selected.keep();
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -2018,6 +2092,10 @@ int gpr_model_train_marginal_likelihood_checked(
     observation.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
     gpr_train_phase_reset();
+    if (const int finite = refuse_nonfinite_training(R, E, G, n_obs, n_coords))
+        return finite;
+    SelectedSolver selected;
+    selected.apply(model);
     gpr::GaussianProcessRegression::MarginalLikelihoodReport fitted;
     try {
         model->model->setHyperparameters(observation, model->atoms_config);
@@ -2042,6 +2120,7 @@ int gpr_model_train_marginal_likelihood_checked(
     model->training_data = std::move(observation);
     model->n_coords = n_coords;
     model->trained = true;
+    selected.keep();
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -4813,7 +4892,8 @@ int gpr_model_set_hssvd_backend(gpr_model_t model, int selection)
                     "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
     }
     model->hssvd_backend = selection;
-    model->model->setHssvdBackend(selection != GPR_HSSVD_BACKEND_CHOLESKY);
+    // A trained posterior keeps its solver until the next training call.
+    if (!model->trained) apply_selected_hssvd_backend(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }
