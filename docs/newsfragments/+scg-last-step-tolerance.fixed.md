@@ -1,0 +1,1 @@
+An SCG hyperparameter fit that met its step and objective tolerances on the last allowed iteration was reported as an exhausted iteration budget and retried with L-BFGS. That iteration is convergence.

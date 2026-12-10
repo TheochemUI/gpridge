@@ -954,6 +954,86 @@ TEST_F(SCGTest, RgminScgNoIterationLimitConverges)
     EXPECT_LT((data.w - data.w_ref).norm(), 1e-4);
 }
 
+namespace {
+
+// f(w) = w^2/2. With lambda 10 the first accepted SCG step is
+// w <- w * 10/11, and ||alpha d||_inf = |w|/11.
+struct UnitQuadratic {
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = 0.5 * w(0) * w(0);
+        eg.gradient = Eigen::VectorXd::Constant(1, w(0));
+    }
+
+    // The SCG waist instantiates the exact-curvature callback for every
+    // objective. H = 1, so the directional curvature is ||d||^2. The
+    // finite-difference mode below does not call it.
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
+void fitUnitQuadratic(funcmin::RgminScg& optimizer, Eigen::VectorXd& theta,
+                      double tolerance_sol, double tolerance_func, int max_iter)
+{
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = max_iter;
+    settings.common.report_level = 0;
+    settings.common.tolerance_sol = tolerance_sol;
+    settings.common.tolerance_func = tolerance_func;
+    settings.lambda = 10.0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    UnitQuadratic objective;
+    optimizer.optimize(x, empty, empty, theta,
+                       &UnitQuadratic::evaluateEnergyAndGradient, objective,
+                       0.0, empty, &cfg);
+}
+
+}  // namespace
+
+TEST_F(SCGTest, RgminScgStepToleranceOnTheLastIterationIsConvergence)
+{
+    // tol_sol and tol_func are the SCG stops. gtol is left at 0 so it
+    // never fires. Meeting both on the last allowed iteration reports
+    // steps == max_iter with the step-tolerance stop. That stop held:
+    // the fit converged, and the iteration budget was not exhausted.
+    funcmin::RgminScg optimizer;
+    Eigen::VectorXd theta(1);
+    theta << 1.0;
+    fitUnitQuadratic(optimizer, theta, 0.2, 0.2, 1);
+    ASSERT_EQ(optimizer.completedIterations, 1);
+    ASSERT_NEAR(theta(0), 10.0 / 11.0, 1e-8);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+}
+
+TEST_F(SCGTest, RgminScgSpentIterationBudgetStaysExhausted)
+{
+    // The same first step misses 1e-8. The loop then leaves on the
+    // iteration budget, which is still a failed fit.
+    funcmin::RgminScg optimizer;
+    Eigen::VectorXd theta(1);
+    theta << 1.0;
+    fitUnitQuadratic(optimizer, theta, 1e-8, 1e-8, 1);
+    EXPECT_EQ(optimizer.completedIterations, 1);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_TRUE(optimizer.exhaustedIterationBudget);
+}
+
 TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
 {
     // A stop request raised once the minimizer has returned takes the early

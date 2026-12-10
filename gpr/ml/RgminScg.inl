@@ -122,7 +122,17 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter) {
+    // tol_sol and tol_func can hold on the last iteration the budget
+    // allows. rgmin reports that step (steps == maxiter) with a stop that
+    // held: step tolerance while ||g|| is still at or above gtol, gradient
+    // tolerance, the noise floor, or the energy tolerance. A spent budget
+    // is a different stop. Treating every steps >= maxiter report as a
+    // budget also sends a converged fit to the L-BFGS fallback.
+    const bool stop_held = report.stop == RGMIN_STOP_TOLERANCE ||
+                           report.stop == RGMIN_STOP_NOISE_FLOOR ||
+                           report.stop == RGMIN_STOP_STEP_TOLERANCE ||
+                           report.stop == RGMIN_STOP_ENERGY_TOLERANCE;
+    if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter && !stop_held) {
         failedOptim = true;
         exhaustedIterationBudget = true;
     }
