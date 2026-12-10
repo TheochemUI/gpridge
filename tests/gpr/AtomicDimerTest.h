@@ -145,6 +145,8 @@ public:
         dimer.seedOrientationFromSecant(orient);
     }
     void verifyInitialRotationResidualFit();
+    void verifyNanOrientationDoesNotPublishAnImage();
+    void verifyInfiniteOrientationStoresTheBaseImage();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
     void verifyMeasuredTrustBoundaryRequestsOracle();

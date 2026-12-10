@@ -4266,6 +4266,15 @@ bool sameDimerCoordinates(const gpr::Coord& left, const gpr::Coord& right)
            (left.size() == 0 || (left.array() == right.array()).all());
 }
 
+// NaN only. +Inf compares equal and stays on sameDimerCoordinates.
+bool axisComponentIsNaN(const gpr::Coord& orient)
+{
+    const double* values = orient.data();
+    for (Eigen::Index i = 0; i < orient.size(); ++i)
+        if (std::isnan(values[i])) return true;
+    return false;
+}
+
 // A positive tolerance contains the zero angle of an unchanged axis. The
 // angle test reports that as convergence only for a completed step, so a
 // step that stays outside the tolerance without moving the axis was refused.
@@ -4274,6 +4283,10 @@ bool finiteDifferenceRotationWasRefused(const double stop_criteria,
                                         const gpr::Coord& orient,
                                         const gpr::Coord& orient_before)
 {
+    // NaN compares unequal, so an unwritten NaN axis is a refusal.
+    // +Inf stays on the elementwise comparison.
+    if (!terminated && stop_criteria > 0.0 && axisComponentIsNaN(orient))
+        return true;
     return !terminated && stop_criteria > 0.0 &&
            sameDimerCoordinates(orient, orient_before);
 }
@@ -4380,6 +4393,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     const bool rotation_refused =
         !used_analytic_hessian && observed.R.size() == 0;
     if (rotation_refused) observed = middle_point;
+
+    // A NaN axis is not a direction. The caller's image stays as it was.
+    // +Inf stays on the store below.
+    if (axisComponentIsNaN(orient)) return false;
 
     if (observed.R.size() != 0) {
         // NOTE: inline updateLocation for image 1

@@ -2248,6 +2248,213 @@ TEST_F(AtomicDimerTest, FailedRotationIsNotRotationalConvergence)
     EXPECT_TRUE((orient.array() == orient_before.array()).all());
 }
 
+namespace {
+
+std::uint64_t doubleBits(double value)
+{
+    return std::bit_cast<std::uint64_t>(value);
+}
+
+bool observationBitsMatch(const gpr::Observation& left,
+                          const gpr::Observation& right)
+{
+    if (left.R.rows() != right.R.rows() || left.R.cols() != right.R.cols() ||
+        left.G.rows() != right.G.rows() || left.G.cols() != right.G.cols() ||
+        left.E.rows() != right.E.rows() || left.E.cols() != right.E.cols())
+        return false;
+    for (Eigen::Index i = 0; i < left.R.size(); ++i)
+        if (doubleBits(left.R.data()[i]) != doubleBits(right.R.data()[i]))
+            return false;
+    for (Eigen::Index i = 0; i < left.G.size(); ++i)
+        if (doubleBits(left.G.data()[i]) != doubleBits(right.G.data()[i]))
+            return false;
+    for (Eigen::Index i = 0; i < left.E.size(); ++i)
+        if (doubleBits(left.E.data()[i]) != doubleBits(right.E.data()[i]))
+            return false;
+    return true;
+}
+
+void fitHarmonicBondDimer(atmd::AtomicDimer& dimer,
+                          gpr::Observation& middle_point,
+                          gpr::Observation& approx_obs, double separation,
+                          AtomicDimerTest& test)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    dimer.getGPRModel()->setHssvdBackend(false);
+    test.setObservedDataAndFitGPR(observed_data);
+
+    appendHarmonicBondObservation(middle_point, 3.5);
+    approx_obs.R.resize(2, 6);
+    approx_obs.R.row(0) = middle_point.R.row(0);
+    approx_obs.R.row(1) = middle_point.R.row(0);
+    approx_obs.R(1, 0) += separation;
+    approx_obs.G.resize(2, 6);
+    approx_obs.G.row(0) = middle_point.G.row(0);
+    approx_obs.G.row(1) = middle_point.G.row(0);
+    approx_obs.E.resize(1, 2);
+    approx_obs.E(0, 0) = middle_point.E(0, 0);
+    approx_obs.E(0, 1) = middle_point.E(0, 0);
+}
+
+gpr::LBFGSInfo rotationInfo(const gpr::Observation& middle_point)
+{
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = middle_point.R.cols();
+    rot_info.num_lbfgs_iter = middle_point.R.cols();
+    return rot_info;
+}
+
+}  // namespace
+
+// NaN compares unequal to itself, so a failed step whose axis was not
+// rewritten kept the caller's image and then published
+// R + separation * axis. That axis is not a completed step.
+void AtomicDimerTest::verifyNanOrientationDoesNotPublishAnImage()
+{
+    gpr::Observation middle_point;
+    gpr::Observation approx_obs;
+    fitHarmonicBondDimer(dimer, middle_point, approx_obs, dimer.dimer_sep,
+                         *this);
+    const gpr::Observation image_before = approx_obs;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    orient(0, 5) = std::numeric_limits<double>::quiet_NaN();
+
+    dimer::Dimer rotation(dimer.dimer_sep, false);
+    gpr::Observation image = middle_point;
+    gpr::Coord rotated = orient;
+    double curvature = 0.0;
+    gpr::LBFGSInfo rot_info = rotationInfo(middle_point);
+    rotation.rotate(middle_point.R, orient, approx_obs.G, POTENTIAL_GP, 0.01,
+                    false, dimer.all_obs, dimer.gpr_model, rot_info, rotated,
+                    curvature, image);
+    EXPECT_EQ(image.R.size(), 0);
+    EXPECT_EQ(image.E.size(), 0);
+    EXPECT_EQ(image.G.size(), 0);
+    ASSERT_EQ(rotated.size(), orient.size());
+    for (Eigen::Index i = 0; i < rotated.size(); ++i) {
+        if (std::isnan(orient.data()[i]))
+            EXPECT_TRUE(std::isnan(rotated.data()[i])) << i;
+        else
+            EXPECT_EQ(doubleBits(rotated.data()[i]),
+                      doubleBits(orient.data()[i]))
+                << i;
+    }
+
+    rot_info = rotationInfo(middle_point);
+    const bool converged =
+        dimer.rotateDimer(0.01, orient, rot_info, middle_point, approx_obs);
+    EXPECT_FALSE(converged);
+    EXPECT_TRUE(observationBitsMatch(approx_obs, image_before));
+
+    int oracle_calls = 0;
+    pot::PotentialWrapper potential([&](long, const double*, const int*,
+                                        double* F, double* E, double*,
+                                        const double*) {
+        ++oracle_calls;
+        E[0] = 0.0;
+        std::fill(F, F + 6, 0.0);
+    });
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.use_gpr_initial_rotations_ = true;
+    dimer.max_iter_init_rot.outer = 1;
+    dimer.max_iter_init_rot.inner = 1;
+    dimer.orient_init = orient;
+    gpr::Coord search_orient = orient;
+    dimer.performInitialRotations(middle_point, search_orient, potential);
+    EXPECT_EQ(oracle_calls, 0);
+}
+
+TEST_F(AtomicDimerTest, NanOrientationDoesNotPublishAnImage)
+{
+    verifyNanOrientationDoesNotPublishAnImage();
+}
+
+// +Inf compares equal, so this axis already clears inside Dimer::rotate.
+// rotateDimer still stores midpoint + separation * axis: +inf in the image
+// row and -nan in the gradient and energy. That store is the unfixed one.
+void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
+{
+    gpr::Observation middle_point;
+    gpr::Observation approx_obs;
+    fitHarmonicBondDimer(dimer, middle_point, approx_obs, dimer.dimer_sep,
+                         *this);
+    const gpr::Observation image_before = approx_obs;
+
+    gpr::Coord infinite(1, 6);
+    infinite.setConstant(std::numeric_limits<double>::infinity());
+
+    dimer::Dimer rotation(dimer.dimer_sep, false);
+    gpr::Observation image = middle_point;
+    gpr::Coord rotated = infinite;
+    double curvature = 0.0;
+    gpr::LBFGSInfo rot_info = rotationInfo(middle_point);
+    rotation.rotate(middle_point.R, infinite, approx_obs.G, POTENTIAL_GP, 0.01,
+                    false, dimer.all_obs, dimer.gpr_model, rot_info, rotated,
+                    curvature, image);
+    EXPECT_EQ(image.R.size(), 0);
+    EXPECT_EQ(image.E.size(), 0);
+    EXPECT_EQ(image.G.size(), 0);
+    ASSERT_EQ(rotated.size(), 6);
+    for (Eigen::Index i = 0; i < rotated.size(); ++i)
+        EXPECT_EQ(doubleBits(rotated.data()[i]), 0x7ff0000000000000ULL) << i;
+
+    approx_obs = image_before;
+    rot_info = rotationInfo(middle_point);
+    const bool converged =
+        dimer.rotateDimer(0.01, infinite, rot_info, middle_point, approx_obs);
+    EXPECT_FALSE(converged);
+    ASSERT_EQ(approx_obs.R.rows(), 2);
+    ASSERT_EQ(approx_obs.R.cols(), 6);
+    ASSERT_EQ(approx_obs.G.rows(), 2);
+    ASSERT_EQ(approx_obs.G.cols(), 6);
+    ASSERT_EQ(approx_obs.E.rows(), 1);
+    ASSERT_EQ(approx_obs.E.cols(), 2);
+    for (int col = 0; col < 6; ++col) {
+        EXPECT_EQ(doubleBits(approx_obs.R(0, col)),
+                  doubleBits(image_before.R(0, col)))
+            << col;
+        EXPECT_EQ(doubleBits(approx_obs.G(0, col)),
+                  doubleBits(image_before.G(0, col)))
+            << col;
+        EXPECT_EQ(doubleBits(approx_obs.R(1, col)), 0x7ff0000000000000ULL)
+            << col;
+        EXPECT_EQ(doubleBits(approx_obs.G(1, col)), 0xfff8000000000000ULL)
+            << col;
+        EXPECT_EQ(doubleBits(infinite(0, col)), 0x7ff0000000000000ULL) << col;
+    }
+    EXPECT_EQ(doubleBits(approx_obs.E(0, 0)), doubleBits(image_before.E(0, 0)));
+    EXPECT_EQ(doubleBits(approx_obs.E(0, 1)), 0xfff8000000000000ULL);
+
+    int oracle_calls = 0;
+    pot::PotentialWrapper potential([&](long, const double*, const int*,
+                                        double* F, double* E, double*,
+                                        const double*) {
+        ++oracle_calls;
+        E[0] = 0.0;
+        std::fill(F, F + 6, 0.0);
+    });
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.use_gpr_initial_rotations_ = true;
+    dimer.max_iter_init_rot.outer = 1;
+    dimer.max_iter_init_rot.inner = 1;
+    dimer.orient_init = infinite;
+    gpr::Coord search_orient = infinite;
+    dimer.performInitialRotations(middle_point, search_orient, potential);
+    EXPECT_EQ(oracle_calls, 0);
+}
+
+TEST_F(AtomicDimerTest, InfiniteOrientationStoresTheBaseImage)
+{
+    verifyInfiniteOrientationStoresTheBaseImage();
+}
+
 // A finite stencil whose image can be evaluated still stops on the angle.
 // The orientation, image, curvature and prediction count are the completed
 // step; a later refusal must not move them.

@@ -230,12 +230,26 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     // tolerance of a completed step. A step that wrote an axis keeps the
     // image it wrote.
     if (step != RotationStepResult::EvaluationFailed) return;
-    const bool axis_unchanged =
-        orient_new.rows() == axis_before.rows() &&
-        orient_new.cols() == axis_before.cols() &&
-        (orient_new.size() == 0 ||
-         (orient_new.array() == axis_before.array()).all());
-    if (axis_unchanged) image1.clear();
+    const bool same_shape = orient_new.rows() == axis_before.rows() &&
+                            orient_new.cols() == axis_before.cols();
+    if (!same_shape) return;
+    const bool empty = orient_new.size() == 0;
+    const bool unchanged =
+        empty || (orient_new.array() == axis_before.array()).all();
+    // NaN compares unequal to itself, so an unwritten NaN axis is not a
+    // completed step. +Inf compares equal and stays on that test.
+    bool nan_axis = false;
+    if (!empty) {
+        const double* written = orient_new.data();
+        const double* prior = axis_before.data();
+        for (Eigen::Index i = 0; i < orient_new.size(); ++i) {
+            if (std::isnan(written[i]) || std::isnan(prior[i])) {
+                nan_axis = true;
+                break;
+            }
+        }
+    }
+    if (unchanged || nan_axis) image1.clear();
 }
 
 Dimer::RotationStepResult Dimer::rotateWithHessian(
