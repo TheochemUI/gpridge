@@ -8,7 +8,10 @@
 
 #include "ProblemSetUpTest.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
@@ -700,6 +703,143 @@ TEST_F(ProblemSetUpTest, RemoveDuplicatesUnsortedOrder)
     EXPECT_EQ(active_atoms.positions.cols(), 3);  // 1 atom left * 3 coords
     EXPECT_NEAR(active_atoms.positions(0, 0), 2.0,
                 1e-6);  // Only middle atom remains
+}
+
+namespace {
+
+gpr::AtomsConfiguration frozenBesideOneMoving(
+    const std::array<double, 9>& cell,
+    const std::vector<Eigen::Vector3d>& frozen)
+{
+    gpr::AtomsConfiguration atoms;
+    std::copy(cell.begin(), cell.end(), atoms.cell);
+    atoms.positions.resize(1, 9);
+    atoms.atoms_mov.resize(1);
+    gpr::coord::set(atoms.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    atoms.atoms_mov.type.setConstant(0);
+    atoms.atoms_froz_active.resize(0);
+    atoms.atoms_froz_inactive.resize(static_cast<gpr::Index_t>(frozen.size()));
+    atoms.atoms_froz_inactive.type.setConstant(1);
+    for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(frozen.size()); ++i)
+        gpr::coord::set(atoms.atoms_froz_inactive.positions, 0, i,
+                        frozen[static_cast<std::size_t>(i)]);
+    atoms.pairtype.resize(2, 2);
+    atoms.pairtype.setConstant(EMPTY);
+    atoms.pairtype(0, 0) = 0;
+    atoms.pairtype(0, 1) = 0;
+    atoms.pairtype(1, 0) = 0;
+    atoms.pairtype(1, 1) = 0;
+    atoms.n_pt = 1;
+    atoms.nn_frozen = 0;
+    return atoms;
+}
+
+gpr::AtomsConfiguration twoFrozenBesideOneMoving(
+    const std::array<double, 9>& cell, const Eigen::Vector3d& first,
+    const Eigen::Vector3d& second)
+{
+    return frozenBesideOneMoving(cell, {first, second});
+}
+
+}  // namespace
+
+// A nonpositive activation distance activates every inactive atom that is
+// not a clone. Coincidence on a periodic cell is the minimum-image distance
+// within rounding of the wrap, and an open cell stays Cartesian. A lattice
+// translate of a moving atom is that atom, and an open axis has no image.
+TEST_F(ProblemSetUpTest, PeriodicImageCloneIsRemovedBeforeActivation)
+{
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+
+    {
+        const std::array<double, 9> open{};
+        gpr::AtomsConfiguration atoms =
+            twoFrozenBesideOneMoving(open, {10.0, 0.0, 0.0}, {3.0, 0.0, 0.0});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        EXPECT_EQ(atoms.atoms_froz_active.type.size(), 2);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        std::array<double, 9> bulk{};
+        bulk[0] = bulk[4] = bulk[8] = 10.0;
+        gpr::AtomsConfiguration atoms =
+            twoFrozenBesideOneMoving(bulk, {10.0, 0.0, 0.0}, {3.0, 0.0, 0.0});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 0), 3.0, 1e-12);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        const std::array<double, 9> slab = {10.0, 0.0, 0.0, 0.0, 8.0,
+                                            0.0,  0.0, 0.0, 0.0};
+        gpr::AtomsConfiguration atoms =
+            twoFrozenBesideOneMoving(slab, {10.0, 0.0, 0.0}, {0.0, 0.0, 10.0});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 2), 10.0, 1e-12);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        std::array<double, 9> bulk{};
+        bulk[0] = bulk[4] = bulk[8] = 10.0;
+        gpr::AtomsConfiguration atoms =
+            twoFrozenBesideOneMoving(bulk, {-10.0, 0.0, 0.0}, {3.0, 0.0, 0.0});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 0), 3.0, 1e-12);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+}
+
+// The wrap of an exact lattice vector on a skewed cell leaves a residual
+// above DBL_EPSILON. That residual is within rounding of the cell. A
+// neighbour about 1.36 A away is not that site.
+TEST_F(ProblemSetUpTest, PeriodicWrapResidualIsRemovedBeforeActivation)
+{
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+
+    {
+        const std::array<double, 9> cell = {2.5, 0.3, 0.0, 0.1, 3.3,
+                                            0.2, 0.0, 0.4, 4.1};
+        const Eigen::Vector3d a(2.5, 0.3, 0.0);
+        const Eigen::Vector3d b(0.1, 3.3, 0.2);
+        const Eigen::Vector3d c(0.0, 0.4, 4.1);
+        const Eigen::Vector3d neighbour(1.2, 0.4, 0.5);
+        gpr::AtomsConfiguration atoms =
+            frozenBesideOneMoving(cell, {a, b, c, a + b, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 0), 1.2, 1e-12);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 1), 0.4, 1e-12);
+        EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 2), 0.5, 1e-12);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+}
+
+// A 20 A sheared cell leaves the same kind of wrap residual, above
+// DBL_EPSILON and within rounding of the longest row.
+TEST_F(ProblemSetUpTest, ShearedCellImageIsRemovedBeforeActivation)
+{
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+
+    const std::array<double, 9> cell = {20.0, 0.3, 0.1, 0.2, 18.0,
+                                        0.4,  0.1, 0.2, 22.0};
+    const Eigen::Vector3d image(20.0, 0.3, 0.1);
+    const Eigen::Vector3d neighbour(1.2, 0.4, 0.5);
+    gpr::AtomsConfiguration atoms =
+        frozenBesideOneMoving(cell, {image, neighbour});
+    EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+    ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+    EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 0), 1.2, 1e-12);
+    EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 1), 0.4, 1e-12);
+    EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 2), 0.5, 1e-12);
+    EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
 }
 
 } /* namespace tests */

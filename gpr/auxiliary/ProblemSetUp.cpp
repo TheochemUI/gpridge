@@ -133,6 +133,76 @@ gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
     return count;
 }
 
+// Frozen atoms on a moving atom. An open cell keeps the Cartesian norm
+// at DBL_EPSILON. A periodic cell uses the minimum-image norm against
+// 8 * DBL_EPSILON times the longest configured row, computed once.
+// Out of line so this file exports no new dynamic symbol.
+struct MinimumImageClones {
+    std::vector<gpr::Index_t> active;
+    std::vector<gpr::Index_t> inactive;
+};
+
+[[gnu::noinline]] MinimumImageClones minimumImageClones(
+    const gpr::geometry::PairBox& box, const double cell[9],
+    const gpr::AtomsPositionAndType& moving_atoms,
+    const gpr::AtomsPositionAndType& active_atoms,
+    const gpr::AtomsPositionAndType& inactive_atoms)
+{
+    MinimumImageClones clones;
+    const Eigen::Index num_moving_atoms = moving_atoms.type.size();
+    if (num_moving_atoms == 0) return clones;
+
+    const bool periodic = box.periodic();
+    double bound = DBL_EPSILON;
+    if (periodic) {
+        double longest = 0.0;
+        for (int row = 0; row < 3; ++row) {
+            const double len =
+                std::hypot(cell[3 * row], cell[3 * row + 1], cell[3 * row + 2]);
+            if (len > longest) longest = len;
+        }
+        bound = 8.0 * DBL_EPSILON * longest;
+    }
+
+    const Eigen::Index num_active_atoms = active_atoms.type.size();
+    const Eigen::Index num_inactive_atoms = inactive_atoms.type.size();
+    for (Eigen::Index m = 0; m < num_moving_atoms; ++m) {
+        const Eigen::Vector3d mov_at_pos =
+            gpr::coord::at(moving_atoms.positions, m);
+        for (Eigen::Index n = 0; n < num_active_atoms; ++n) {
+            const Eigen::Vector3d act_at_pos =
+                gpr::coord::at(active_atoms.positions, n);
+            if (!periodic) {
+                if ((mov_at_pos - act_at_pos).norm() <= DBL_EPSILON)
+                    clones.active.push_back(n);
+            } else if (box.displacement(mov_at_pos, act_at_pos).norm() <=
+                       bound) {
+                clones.active.push_back(n);
+            }
+        }
+        for (Eigen::Index n = 0; n < num_inactive_atoms; ++n) {
+            const Eigen::Vector3d inact_at_pos =
+                gpr::coord::at(inactive_atoms.positions, n);
+            if (!periodic) {
+                if ((mov_at_pos - inact_at_pos).norm() <= DBL_EPSILON)
+                    clones.inactive.push_back(n);
+            } else if (box.displacement(mov_at_pos, inact_at_pos).norm() <=
+                       bound) {
+                clones.inactive.push_back(n);
+            }
+        }
+    }
+
+    std::sort(clones.active.begin(), clones.active.end());
+    clones.active.erase(std::unique(clones.active.begin(), clones.active.end()),
+                        clones.active.end());
+    std::sort(clones.inactive.begin(), clones.inactive.end());
+    clones.inactive.erase(
+        std::unique(clones.inactive.begin(), clones.inactive.end()),
+        clones.inactive.end());
+    return clones;
+}
+
 }  // namespace
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
@@ -167,6 +237,13 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
     // them.
     const gpr::Index_t n_active_before_cleanup =
         static_cast<gpr::Index_t>(active_atoms->type.size());
+    {
+        const MinimumImageClones clones =
+            minimumImageClones(box, atoms_config.cell, *moving_atoms,
+                               *active_atoms, *inactive_atoms);
+        eraseClones(clones.active, *active_atoms);
+        eraseClones(clones.inactive, *inactive_atoms);
+    }
     removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
     active_set_changed = active_atoms->type.size() != n_active_before_cleanup;
 

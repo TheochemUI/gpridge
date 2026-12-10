@@ -45,6 +45,11 @@ public:
      * activates all inactive atoms. When \c evict_frozen is enabled, active
      * atoms outside a positive activation radius return to the inactive set.
      * Radius and nearest-neighbour distances use the configured periodic cell.
+     *
+     * Coincidence is the minimum-image distance within rounding of the
+     * periodic wrap, measured with that same configured cell, so open cells
+     * keep the Cartesian check.
+     *
      * Pair-type indices are added when the active set introduces a new pair.
      *
      * Frozen atoms that coincide with moving atoms are removed from the
