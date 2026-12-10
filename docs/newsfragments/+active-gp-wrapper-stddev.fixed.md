@@ -1,0 +1,1 @@
+PotentialWrapper::from_rgpot publishes the posterior energy standard deviation ActiveGPPotential already returns. A positive value on that channel is squared back to a variance before the wrapper takes its one square root; other surfaces still take one root of a variance.

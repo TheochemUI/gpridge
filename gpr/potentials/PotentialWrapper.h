@@ -32,6 +32,8 @@ class PotentialBase;
 
 namespace pot {
 
+class ActiveGPPotential;
+
 /// Negative energy variances at least this large, relative to 1 eV^2, are
 /// cancellation between the prior diagonal and the solved quadratic form.
 /// They are clamped to zero. A more negative value is an error.
@@ -366,12 +368,35 @@ public:
     template <typename RgPot>
     static PotentialWrapper from_rgpot(RgPot& pot)
     {
-        return from_rgpot_caller(
-            [&pot](const rgpot::types::AtomMatrix& positions,
-                   const std::vector<int>& atmtypes,
-                   const std::array<std::array<double, 3>, 3>& cell) {
-                return pot(positions, atmtypes, cell);
-            });
+        // ActiveGPPotential publishes a standard deviation. dynamic_cast
+        // to that type needs a complete type, and ActiveGPPotential.h
+        // includes rgmin.h, which an installed prefix does not ship.
+        // The out-of-line shared_ptr overload already squares a positive
+        // active-GP slot where the type is complete. A no-op deleter
+        // keeps the caller's lifetime. That overload also installs the
+        // erased batch.
+        if constexpr (std::is_same_v<std::remove_cv_t<RgPot>,
+                                     rgpot::PotentialBase>) {
+            std::shared_ptr<rgpot::PotentialBase> alias(
+                &pot, [](rgpot::PotentialBase*) {});
+            return from_rgpot(std::move(alias));
+        } else {
+            return from_rgpot_caller(
+                [&pot](const rgpot::types::AtomMatrix& positions,
+                       const std::vector<int>& atmtypes,
+                       const std::array<std::array<double, 3>, 3>& cell) {
+                    // ActiveGPPotential::operator() returns the posterior
+                    // energy standard deviation. Square a positive value so
+                    // the one root below restores it.
+                    auto result = pot(positions, atmtypes, cell);
+                    if constexpr (std::is_same_v<std::remove_cv_t<RgPot>,
+                                                 ActiveGPPotential>) {
+                        auto& slot = std::get<2>(result);
+                        if (slot > 0.0) slot *= slot;
+                    }
+                    return result;
+                });
+        }
     }
 
     /**
@@ -391,7 +416,13 @@ public:
             [pot](const rgpot::types::AtomMatrix& positions,
                   const std::vector<int>& atmtypes,
                   const std::array<std::array<double, 3>, 3>& cell) {
-                return (*pot)(positions, atmtypes, cell);
+                auto result = (*pot)(positions, atmtypes, cell);
+                if constexpr (std::is_same_v<std::remove_cv_t<RgPot>,
+                                             ActiveGPPotential>) {
+                    auto& slot = std::get<2>(result);
+                    if (slot > 0.0) slot *= slot;
+                }
+                return result;
             });
         // Batch surface. An rgpot CRTP potential carries forceBatch (a
         // per-system fallback in the base, a one-call kernel where the
@@ -442,10 +473,15 @@ public:
                     if (energy_noise != nullptr) {
                         energy_rms.resize(B);
                         for (std::size_t b = 0; b < B; ++b) {
-                            if constexpr (arity >= 3)
-                                energy_rms[b] =
-                                    energyVarianceToRms(out[b].variance);
-                            else
+                            if constexpr (arity >= 3) {
+                                double slot = out[b].variance;
+                                if constexpr (std::is_same_v<
+                                                  std::remove_cv_t<RgPot>,
+                                                  ActiveGPPotential>) {
+                                    if (slot > 0.0) slot *= slot;
+                                }
+                                energy_rms[b] = energyVarianceToRms(slot);
+                            } else
                                 energy_rms[b] = 0.0;
                         }
                     }

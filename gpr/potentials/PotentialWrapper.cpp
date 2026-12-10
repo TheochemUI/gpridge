@@ -8,6 +8,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "ActiveGPPotential.h"
 #include "rgpot/Potential.hpp"
 
 namespace pot {
@@ -67,6 +68,18 @@ std::shared_ptr<std::mutex> instanceMutex(const rgpot::PotentialBase* potential)
     return mutex;
 }
 
+/// ActiveGPPotential publishes a standard deviation. Square a positive
+/// value so the wrapper's one root restores it. Other surfaces keep the
+/// variance rgpot documents.
+double varianceFromActiveGpSlot(const rgpot::PotentialBase* surface,
+                                double slot)
+{
+    if (slot > 0.0 && surface != nullptr &&
+        dynamic_cast<const ActiveGPPotential*>(surface) != nullptr)
+        return slot * slot;
+    return slot;
+}
+
 struct OwnedRgpot {
     std::shared_ptr<rgpot::PotentialBase> potential;
     std::shared_ptr<std::mutex> mutex;
@@ -87,7 +100,10 @@ struct OwnedRgpot {
     {
         std::unique_lock<std::mutex> lock;
         if (mutex) lock = std::unique_lock<std::mutex>(*mutex);
-        return (*potential)(positions, types, cell);
+        auto result = (*potential)(positions, types, cell);
+        std::get<2>(result) =
+            varianceFromActiveGpSlot(potential.get(), std::get<2>(result));
+        return result;
     }
 
     void forceBatch(const rgpot::ForceBatch& batch)
@@ -96,31 +112,41 @@ struct OwnedRgpot {
         if (mutex) lock = std::unique_lock<std::mutex>(*mutex);
         if (potential->caps().batched) {
             potential->forceBatch(batch);
-            return;
-        }
-        // PotentialBase permits scalar-only implementations. Preserve their
-        // uncertainty channel without assuming a forceBatch override exists.
-        for (std::size_t b = 0; b < batch.nSystems; ++b) {
-            const auto& in = batch.in[b];
-            rgpot::types::AtomMatrix positions(in.nAtoms, 3);
-            for (std::size_t a = 0; a < in.nAtoms; ++a)
-                for (std::size_t d = 0; d < 3; ++d)
-                    positions(a, d) = in.pos[3 * a + d];
-            std::vector<int> types(in.atmnrs, in.atmnrs + in.nAtoms);
-            std::array<std::array<double, 3>, 3> cell{};
-            if (in.box)
-                for (std::size_t r = 0; r < 3; ++r)
-                    for (std::size_t c = 0; c < 3; ++c)
-                        cell[r][c] = in.box[3 * r + c];
-            auto [energy, forces, variance] =
-                (*potential)(positions, types, cell);
-            auto& out = batch.out[b];
-            out.energy = energy;
-            out.variance = variance;
-            if (out.F)
+        } else {
+            // PotentialBase permits scalar-only implementations. Preserve their
+            // uncertainty channel without assuming a forceBatch override
+            // exists.
+            for (std::size_t b = 0; b < batch.nSystems; ++b) {
+                const auto& in = batch.in[b];
+                rgpot::types::AtomMatrix positions(in.nAtoms, 3);
                 for (std::size_t a = 0; a < in.nAtoms; ++a)
                     for (std::size_t d = 0; d < 3; ++d)
-                        out.F[3 * a + d] = forces(a, d);
+                        positions(a, d) = in.pos[3 * a + d];
+                std::vector<int> types(in.atmnrs, in.atmnrs + in.nAtoms);
+                std::array<std::array<double, 3>, 3> cell{};
+                if (in.box)
+                    for (std::size_t r = 0; r < 3; ++r)
+                        for (std::size_t c = 0; c < 3; ++c)
+                            cell[r][c] = in.box[3 * r + c];
+                auto [energy, forces, variance] =
+                    (*potential)(positions, types, cell);
+                auto& out = batch.out[b];
+                out.energy = energy;
+                out.variance = variance;
+                if (out.F)
+                    for (std::size_t a = 0; a < in.nAtoms; ++a)
+                        for (std::size_t d = 0; d < 3; ++d)
+                            out.F[3 * a + d] = forces(a, d);
+            }
+        }
+        // The header takes one root of ForceOut::variance. An active GP
+        // stored a standard deviation in that slot.
+        if (dynamic_cast<const ActiveGPPotential*>(potential.get()) !=
+            nullptr) {
+            for (std::size_t b = 0; b < batch.nSystems; ++b) {
+                if (batch.out[b].variance > 0.0)
+                    batch.out[b].variance *= batch.out[b].variance;
+            }
         }
     }
 };

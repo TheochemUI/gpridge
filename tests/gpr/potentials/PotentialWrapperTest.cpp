@@ -8,10 +8,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <tuple>
 
+#include "../../../gpr/potentials/ActiveGPPotential.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "../EONPotential/Morse.h"
+#include "rgpot/Potential.hpp"
 
 namespace gpr {
 namespace tests {
@@ -51,6 +54,20 @@ struct ScatterVarianceRgPot {
         const std::array<std::array<double, 3>, 3>&) const
     {
         return {1.0, constantForces(positions.rows(), 0.25), 0.005 * 0.005};
+    }
+};
+
+// Unmarked PotentialBase: the third element is a variance, per the rgpot
+// contract. One square root is the RMS. A second root is not.
+class VarianceChannelPot final : public rgpot::PotentialBase {
+public:
+    VarianceChannelPot() : rgpot::PotentialBase(rgpot::PotType::UNKNOWN) { }
+
+    std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) override
+    {
+        return {1.5, constantForces(positions.rows(), -1.0), 0.04};
     }
 };
 
@@ -910,6 +927,58 @@ TEST(PotentialWrapperTest, RouteEnergyUncertaintyToForceChannel)
     EXPECT_DOUBLE_EQ(force_noise, 0.14);
     for (double value: forces)
         EXPECT_DOUBLE_EQ(value, 5.0);
+}
+
+// An unmarked surface keeps the variance contract: exactly one square
+// root. The fourth root of 0.04 is a different number.
+TEST(PotentialWrapperTest, UnmarkedSurfaceVarianceTakesOneRoot)
+{
+    const double positions[3] = {1.0, 2.0, 3.0};
+    const int types[1] = {8};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    const double once = std::sqrt(0.04);
+    const double twice = std::sqrt(once);
+    ASSERT_GT(std::abs(once - twice), 1e-3);
+
+    auto rms_of = [&](pot::PotentialWrapper& wrapper) {
+        double forces[3] = {};
+        double energy = 0.0;
+        double energy_noise = -1.0;
+        wrapper.force(1, positions, types, forces, &energy, &energy_noise, box);
+        EXPECT_DOUBLE_EQ(energy, 1.5);
+        EXPECT_DOUBLE_EQ(forces[0], -1.0);
+        return energy_noise;
+    };
+
+    VarianceChannelPot variance;
+    auto direct = pot::PotentialWrapper::from_rgpot(variance);
+    EXPECT_DOUBLE_EQ(rms_of(direct), once);
+    EXPECT_GT(std::abs(rms_of(direct) - twice), 1e-3);
+
+    auto held = std::make_shared<VarianceChannelPot>();
+    auto owning = pot::PotentialWrapper::from_rgpot(held);
+    EXPECT_DOUBLE_EQ(rms_of(owning), once);
+
+    auto erased = pot::PotentialWrapper::from_rgpot(
+        std::static_pointer_cast<rgpot::PotentialBase>(held));
+    EXPECT_DOUBLE_EQ(rms_of(erased), once);
+    ASSERT_TRUE(erased.hasForceBatchWithUncertainty());
+    double batch_forces[3] = {};
+    double batch_energy = 0.0;
+    double batch_rms = -1.0;
+    double batch_force_noise = -1.0;
+    erased.forceBatchWithUncertainty(1, 1, positions, types, batch_forces,
+                                     &batch_energy, &batch_rms,
+                                     &batch_force_noise, box);
+    EXPECT_DOUBLE_EQ(batch_energy, 1.5);
+    EXPECT_DOUBLE_EQ(batch_rms, once);
+    EXPECT_GT(std::abs(batch_rms - twice), 1e-3);
+    EXPECT_DOUBLE_EQ(batch_force_noise, 0.0);
+
+    rgpot::PotentialBase& as_base = variance;
+    auto via_base = pot::PotentialWrapper::from_rgpot(as_base);
+    EXPECT_DOUBLE_EQ(rms_of(via_base), once);
+    EXPECT_GT(std::abs(rms_of(via_base) - twice), 1e-3);
 }
 
 } /* namespace tests */

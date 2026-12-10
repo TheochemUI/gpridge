@@ -10,6 +10,7 @@
 
 #include "../../../gpr/neb/Session.h"
 #include "../../../gpr/potentials/ActiveGPPotential.h"
+#include "../../../gpr/potentials/PotentialWrapper.h"
 
 namespace {
 
@@ -181,4 +182,167 @@ TEST(ActiveGPPotentialTest, RejectsAMissingOracle)
 {
     EXPECT_THROW(pot::ActiveGPPotential(makeSession(), nullptr),
                  std::invalid_argument);
+}
+
+// operator() publishes the posterior energy standard deviation in eV.
+// from_rgpot consumes a variance and takes one square root, so the
+// wrapper RMS must be that standard deviation, not a fourth root.
+TEST(ActiveGPPotentialTest, WrapperPublishesPosteriorStandardDeviation)
+{
+    auto session = makeSession();
+    auto oracle = std::make_shared<MorsePotential>();
+    pot::ActiveGPPotential::Config config;
+    config.sigma_lo_factor = 1e6;
+    auto surface =
+        std::make_shared<pot::ActiveGPPotential>(session, oracle, config);
+    rgpot::PotentialBase& as_potential = *surface;
+
+    for (double r: {0.70, 0.74, 0.78, 0.82})
+        as_potential(geometry(r), kZ, kBox);
+    surface->incorporate();
+    const long after_training = oracle->calls;
+    ASSERT_GT(after_training, 0);
+
+    const auto [energy, forces, published] =
+        as_potential(geometry(0.74), kZ, kBox);
+    ASSERT_EQ(oracle->calls, after_training);
+    (void)forces;
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R << 0.0, 0.0, 0.0, 0.74, 0.0, 0.0;
+    ASSERT_TRUE(session->gp.activateMaterializedPosterior());
+    Eigen::RowVectorXd gate;
+    double variance = 0.0;
+    if (session->gp.tryGateEnergyVariance(query, gate) && gate.size() > 0) {
+        variance = gate(0);
+    } else {
+        session->gp.calculateVariance(query);
+        ASSERT_GT(query.E.size(), 0);
+        variance = query.E(0, 0);
+    }
+    ASSERT_GT(variance, 0.0);
+    const double stddev = std::sqrt(variance);
+    ASSERT_GT(std::abs(stddev - variance), 1e-6 * variance)
+        << "fixture variance " << variance
+        << " is too close to its square root to tell the scales apart";
+
+    // The surface contract is unchanged: the tuple's third element is
+    // the standard deviation, not the variance.
+    EXPECT_NEAR(published, stddev, 1e-9 * std::max(1.0, stddev))
+        << "published " << published << " variance " << variance << " stddev "
+        << stddev;
+
+    const double positions[6] = {0.0, 0.0, 0.0, 0.74, 0.0, 0.0};
+    const int atomic_numbers[2] = {1, 1};
+    const double box[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+    const double tol = 1e-9 * std::max(1.0, stddev);
+
+    auto expect_rms = [&](pot::PotentialWrapper& wrapper, const char* path) {
+        double forces_out[6] = {};
+        double energy_out = 0.0;
+        double energy_noise_rms = -1.0;
+        wrapper.force(2, positions, atomic_numbers, forces_out, &energy_out,
+                      &energy_noise_rms, box);
+        EXPECT_EQ(oracle->calls, after_training) << path;
+        EXPECT_NEAR(energy_noise_rms, stddev, tol)
+            << path << " rms " << energy_noise_rms << " stddev " << stddev
+            << " published " << published << " variance " << variance;
+        EXPECT_NEAR(energy_out, energy, 1e-12) << path;
+    };
+
+    auto direct = pot::PotentialWrapper::from_rgpot(*surface);
+    expect_rms(direct, "reference");
+
+    auto owning = pot::PotentialWrapper::from_rgpot(surface);
+    expect_rms(owning, "owning");
+
+    auto erased = pot::PotentialWrapper::from_rgpot(
+        std::static_pointer_cast<rgpot::PotentialBase>(surface));
+    expect_rms(erased, "erased");
+
+    ASSERT_TRUE(erased.hasForceBatchWithUncertainty());
+    double batch_forces[6] = {};
+    double batch_energy = 0.0;
+    double batch_rms = -1.0;
+    double batch_force_noise = -1.0;
+    erased.forceBatchWithUncertainty(2, 1, positions, atomic_numbers,
+                                     batch_forces, &batch_energy, &batch_rms,
+                                     &batch_force_noise, box);
+    EXPECT_EQ(oracle->calls, after_training);
+    EXPECT_NEAR(batch_rms, stddev, tol)
+        << "batch rms " << batch_rms << " stddev " << stddev;
+    EXPECT_DOUBLE_EQ(batch_force_noise, 0.0);
+}
+
+// from_rgpot(PotentialBase&) deduces the base, so the typed square does
+// not run. A trained active GP through that overload still publishes the
+// standard deviation. An oracle answer stays zero.
+TEST(ActiveGPPotentialTest, BaseReferencePublishesPosteriorStandardDeviation)
+{
+    auto session = makeSession();
+    auto oracle = std::make_shared<MorsePotential>();
+    pot::ActiveGPPotential::Config config;
+    config.sigma_lo_factor = 1e6;
+    auto surface =
+        std::make_shared<pot::ActiveGPPotential>(session, oracle, config);
+    rgpot::PotentialBase& as_potential = *surface;
+
+    for (double r: {0.70, 0.74, 0.78, 0.82})
+        as_potential(geometry(r), kZ, kBox);
+    surface->incorporate();
+    const long after_training = oracle->calls;
+    ASSERT_GT(after_training, 0);
+
+    const auto [energy, forces, published] =
+        as_potential(geometry(0.74), kZ, kBox);
+    ASSERT_EQ(oracle->calls, after_training);
+    (void)forces;
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R << 0.0, 0.0, 0.0, 0.74, 0.0, 0.0;
+    ASSERT_TRUE(session->gp.activateMaterializedPosterior());
+    Eigen::RowVectorXd gate;
+    double variance = 0.0;
+    if (session->gp.tryGateEnergyVariance(query, gate) && gate.size() > 0) {
+        variance = gate(0);
+    } else {
+        session->gp.calculateVariance(query);
+        ASSERT_GT(query.E.size(), 0);
+        variance = query.E(0, 0);
+    }
+    ASSERT_GT(variance, 0.0);
+    const double stddev = std::sqrt(variance);
+    const double tol = 1e-9 * std::max(1.0, stddev);
+
+    const double positions[6] = {0.0, 0.0, 0.0, 0.74, 0.0, 0.0};
+    const int atomic_numbers[2] = {1, 1};
+    const double box[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+
+    rgpot::PotentialBase& as_base = *surface;
+    auto base_ref = pot::PotentialWrapper::from_rgpot(as_base);
+    double forces_out[6] = {};
+    double energy_out = 0.0;
+    double energy_noise_rms = -1.0;
+    base_ref.force(2, positions, atomic_numbers, forces_out, &energy_out,
+                   &energy_noise_rms, box);
+    EXPECT_EQ(oracle->calls, after_training);
+    EXPECT_NEAR(energy_noise_rms, stddev, tol)
+        << "base-ref rms " << energy_noise_rms << " stddev " << stddev
+        << " published " << published << " variance " << variance;
+    EXPECT_NEAR(energy_out, energy, 1e-12);
+
+    auto cold_oracle = std::make_shared<MorsePotential>();
+    pot::ActiveGPPotential cold(makeSession(), cold_oracle, config);
+    rgpot::PotentialBase& cold_base = cold;
+    auto cold_wrap = pot::PotentialWrapper::from_rgpot(cold_base);
+    double cold_forces[6] = {};
+    double cold_energy = 0.0;
+    double cold_rms = -1.0;
+    const double cold_pos[6] = {0.0, 0.0, 0.0, 0.80, 0.0, 0.0};
+    cold_wrap.force(2, cold_pos, atomic_numbers, cold_forces, &cold_energy,
+                    &cold_rms, box);
+    EXPECT_DOUBLE_EQ(cold_rms, 0.0);
+    EXPECT_EQ(cold_oracle->calls, 1);
 }
