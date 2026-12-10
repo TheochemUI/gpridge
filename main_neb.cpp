@@ -13,7 +13,9 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -29,8 +31,10 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -90,6 +94,7 @@
 #include "gpr/AbiReport.h"
 #include "gpr/StartupReport.h"
 #include "gpr/potentials/RgpotAbi.h"
+#include "managers/io/ConLatticeVectors.inl"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
@@ -3087,6 +3092,71 @@ struct LoadedFrame {
     bool forces_follow_positions = true;
 };
 
+// Points conf_info at one frame's metadata JSON for a single load.
+struct FrameMetadata {
+    gpr::InputParameters& parameters;
+    std::string* saved;
+    std::string text;
+
+    FrameMetadata(gpr::InputParameters& params, readcon::RKRConFrame* frame)
+        : parameters(params), saved(params.conf_info.value)
+    {
+        char* raw = frame == nullptr ? nullptr
+                                     : readcon::rkr_frame_metadata_json(frame);
+        if (raw != nullptr) {
+            text.assign(raw);
+            readcon::rkr_free_string(raw);
+        }
+        if (!text.empty()) parameters.conf_info.value = &text;
+    }
+
+    ~FrameMetadata()
+    {
+        parameters.conf_info.value = saved;
+    }
+
+    FrameMetadata(const FrameMetadata&) = delete;
+    FrameMetadata& operator=(const FrameMetadata&) = delete;
+
+    [[nodiscard]] const char* get() const
+    {
+        return text.empty() ? nullptr : text.c_str();
+    }
+};
+
+std::string formatLatticeNumber(double value)
+{
+    char buf[64];
+    const auto written = std::to_chars(buf, buf + sizeof buf, value,
+                                       std::chars_format::general, 17);
+    if (written.ec != std::errc{})
+        throw std::invalid_argument(
+            "lattice_vectors value is not a finite decimal");
+    return std::string(buf, written.ptr);
+}
+
+// Leading comma and a lattice_vectors member, or empty when the key is
+// absent. Band and trace writers splice this into metadata they already
+// emit, and only when the reactant template carries the key.
+std::string latticeVectorsJsonMember(const char* metadata_json)
+{
+    std::array<double, 9> lattice{};
+    if (!gpr::io::readConLatticeVectors(metadata_json, lattice)) return {};
+    std::string out = ", \"lattice_vectors\": [";
+    for (int row = 0; row < 3; ++row) {
+        if (row > 0) out += ',';
+        out += '[';
+        for (int col = 0; col < 3; ++col) {
+            if (col > 0) out += ',';
+            out += formatLatticeNumber(
+                lattice[static_cast<std::size_t>(3 * row + col)]);
+        }
+        out += ']';
+    }
+    out += ']';
+    return out;
+}
+
 LoadedFrame loadCon(const char* path)
 {
     ::gpr::readcon_abi::requireCompatibleLibrary();
@@ -3107,6 +3177,7 @@ LoadedFrame loadCon(const char* path)
     gpr::InputParameters
         params;  // defaulted; only the geometry path
                  // touches it via loadAtomsConfigurationFromFrame.
+    const FrameMetadata metadata(params, frame);
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init, params);
 
     LoadedFrame out;
@@ -3141,18 +3212,21 @@ LoadedFrame loadCon(const char* path)
         }
     }
 
-    // CFrame.cell carries the .con lengths in Angstrom and CFrame.angles
-    // the alpha/beta/gamma in degrees. Exactly-90-degree cells keep the
-    // bit-exact diagonal box; anything else expands to the full
-    // triclinic 3x3 (row-major lattice vectors) so the oracle sees the
-    // declared cell instead of a silently orthogonalized one. Fall back
-    // to the 25 A^3 box (Hermes ZBL eOn gh-188 workaround) when the .con
-    // omits the cell.
+    // A finite lattice_vectors basis in the metadata is the cell the
+    // oracle was given (readcon CON-cell.1). Lengths and angles are the
+    // fallback: exactly-90-degree cells keep the bit-exact diagonal box,
+    // and anything else expands to the lower-triangular triclinic 3x3.
+    // Fall back to the 25 A^3 box (Hermes ZBL eOn gh-188 workaround)
+    // when the .con omits the cell.
     bool got_cell =
         (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
     const bool orthogonal = (cf->angles[0] == 90.0) &&
                             (cf->angles[1] == 90.0) && (cf->angles[2] == 90.0);
-    if (got_cell && !orthogonal) {
+    std::array<double, 9> lattice{};
+    if (gpr::io::readConLatticeVectors(metadata.get(), lattice)) {
+        out.box = lattice;
+        got_cell = gpr::geometry::cellIsMicLattice(out.box);
+    } else if (got_cell && !orthogonal) {
         out.box = gpr::io::cellMatrixFromLengthsAndAngles(
             {cf->cell[0], cf->cell[1], cf->cell[2]},
             {cf->angles[0], cf->angles[1], cf->angles[2]});
@@ -3162,7 +3236,8 @@ LoadedFrame loadCon(const char* path)
         }
     }
     // 25 A cubic vacuum (Baker endpoints, omitted-cell fallback) is
-    // the oracle box, not a MIC lattice.
+    // the oracle box, not a MIC lattice. A stored basis uses the same
+    // rule on the matrix itself.
     out.has_cell = got_cell && gpr::geometry::cellIsMicLattice(out.box);
 
     readcon::free_c_frame(cf);
@@ -3331,6 +3406,7 @@ makeGpSetup(
         params.nn_frozen.value = nn_frozen;
         params.nn_auto.value = nn_auto;
         params.evict_frozen.value = evict_frozen;
+        const FrameMetadata metadata(params, frame);
         gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
                                                  product_cf, &reactive_atoms);
         if (product_cf) {
@@ -3889,6 +3965,12 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
     const double cell[3] = {tmpl->cell[0], tmpl->cell[1], tmpl->cell[2]};
     const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
                               tmpl->angles[2]};
+    char* raw_meta = readcon::rkr_frame_metadata_json(tmpl_frame);
+    const std::string tmpl_meta =
+        raw_meta == nullptr ? std::string() : std::string(raw_meta);
+    readcon::rkr_free_string(raw_meta);
+    const std::string lattice_member = latticeVectorsJsonMember(
+        tmpl_meta.empty() ? nullptr : tmpl_meta.c_str());
     const int n_images = result.path->numImages();
     const auto n_atoms = tmpl->num_atoms;
     std::vector<double> reactant_xyz(3 * n_atoms);
@@ -3940,7 +4022,7 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             (i == 0 && !summary_json.empty()
                  ? ", \"neb_summary\": " + summary_json
                  : std::string()) +
-            "}";
+            lattice_member + "}";
         const char* meta = meta_text.c_str();
         readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
             cell, angles, "Generated by gprn", meta, "", "");
@@ -4044,6 +4126,12 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
     const double cell[3] = {tmpl->cell[0], tmpl->cell[1], tmpl->cell[2]};
     const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
                               tmpl->angles[2]};
+    char* raw_meta = readcon::rkr_frame_metadata_json(tmpl_frame);
+    const std::string tmpl_meta =
+        raw_meta == nullptr ? std::string() : std::string(raw_meta);
+    readcon::rkr_free_string(raw_meta);
+    const std::string lattice_member = latticeVectorsJsonMember(
+        tmpl_meta.empty() ? nullptr : tmpl_meta.c_str());
     const auto n_atoms = tmpl->num_atoms;
     std::vector<double> reactant_xyz(3 * n_atoms);
     for (std::size_t a = 0; a < n_atoms; ++a) {
@@ -4089,21 +4177,24 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
             const double fmax =
                 have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
                             : std::numeric_limits<double>::quiet_NaN();
-            char meta[320];
-            std::snprintf(meta, sizeof meta,
+            char head[320];
+            std::snprintf(head, sizeof head,
                           "{\"energy\": %.17g, "
                           "\"neb_band\": %d, \"neb_bead\": %d, "
                           "\"role\": \"trace\", "
                           "\"posterior_energy_variance\": %.17g, "
-                          "\"neb_force_norm\": %.17g}",
+                          "\"neb_force_norm\": %.17g",
                           energy, rec.outer, i, var, fnorm);
+            const std::string meta = std::string(head) + lattice_member + "}";
             readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
-                cell, angles, "Generated by gprn (band trace)", meta, "", "");
+                cell, angles, "Generated by gprn (band trace)", meta.c_str(),
+                "", "");
             if (!builder) {
                 ok = false;
                 break;
             }
-            (void)readcon::rkr_frame_builder_set_metadata_json(builder, meta);
+            (void)readcon::rkr_frame_builder_set_metadata_json(builder,
+                                                               meta.c_str());
             (void)readcon::rkr_frame_builder_set_energy(builder, energy);
             (void)readcon::rkr_frame_builder_set_neb_band(
                 builder, static_cast<std::uint64_t>(rec.outer));

@@ -66,7 +66,10 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
 
 /// Fill the configuration from a readcon frame: positions, frozen flags,
 /// ids, atomic numbers, one atom type per element, the cell, then the
-/// moving/frozen split and pair types. With a @p product frame of the same
+/// moving/frozen split and pair types. When @p parameters.conf_info points
+/// at the frame metadata JSON, a finite `lattice_vectors` basis in that
+/// object is the cell and the length and angle lines are the fallback.
+/// With a @p product frame of the same
 /// atoms, every atom whose covalent bond set differs between the two frames
 /// is moved to its element's reactive type
 /// (gpr::geometry::assignReactiveAtomTypes) before the pair types are built, so

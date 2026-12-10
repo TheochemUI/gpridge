@@ -190,6 +190,33 @@ void sliceFullAtomSeedToMovingColumns(gpr::Observation& observations,
     observations.G = std::move(gradients);
 }
 
+// Points conf_info at one frame's metadata JSON for a single load.
+struct FrameMetadata {
+    gpr::InputParameters& parameters;
+    std::string* saved;
+    std::string text;
+
+    FrameMetadata(gpr::InputParameters& params, readcon::RKRConFrame* frame)
+        : parameters(params), saved(params.conf_info.value)
+    {
+        char* raw = frame == nullptr ? nullptr
+                                     : readcon::rkr_frame_metadata_json(frame);
+        if (raw != nullptr) {
+            text.assign(raw);
+            readcon::rkr_free_string(raw);
+        }
+        if (!text.empty()) parameters.conf_info.value = &text;
+    }
+
+    ~FrameMetadata()
+    {
+        parameters.conf_info.value = saved;
+    }
+
+    FrameMetadata(const FrameMetadata&) = delete;
+    FrameMetadata& operator=(const FrameMetadata&) = delete;
+};
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -346,6 +373,7 @@ void setUpProblemFromCon(
     gpr::Coord R_init;
     // loadAtomsConfigurationFromFrame already populates
     // atoms_froz_inactive; keep the helper-based path.
+    const FrameMetadata metadata(parameters, frame);
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
     const auto con_measurement = gpr::io::frameEnergyForces(frame, *cf);

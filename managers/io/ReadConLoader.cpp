@@ -21,6 +21,7 @@
 #include "../../gpr/auxiliary/MinImage.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/auxiliary/ReactiveAtomTypes.h"
+#include "ConLatticeVectors.inl"
 
 namespace gpr::io {
 
@@ -348,9 +349,20 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                      "velocity data is not used\n";
 
     R_init = atoms_config.positions;
-    setCellDimensionsFromLengthsAndAngles(
-        {frame.cell[0], frame.cell[1], frame.cell[2]},
-        {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+    // CON-cell.1. Callers point conf_info at the frame metadata JSON for
+    // this call. A finite lattice_vectors basis there is the cell.
+    std::array<double, 9> lattice{};
+    const char* metadata_json = parameters.conf_info.value == nullptr
+                                    ? nullptr
+                                    : parameters.conf_info.value->c_str();
+    if (readConLatticeVectors(metadata_json, lattice)) {
+        std::copy(lattice.begin(), lattice.end(),
+                  std::begin(parameters.cell_dimensions.value));
+    } else {
+        setCellDimensionsFromLengthsAndAngles(
+            {frame.cell[0], frame.cell[1], frame.cell[2]},
+            {frame.angles[0], frame.angles[1], frame.angles[2]}, parameters);
+    }
 
     if (reactive_atoms) reactive_atoms->clear();
     if (product) {

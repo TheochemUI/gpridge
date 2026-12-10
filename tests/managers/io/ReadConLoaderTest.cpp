@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <limits>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -281,6 +282,129 @@ TEST(ReadConLoaderTest, TriclinicLengthsMatchMinimageAndTheOldExpansion)
     const auto historical = historicalConBox(cell, angles);
     for (int i = 0; i < 9; ++i)
         EXPECT_NEAR(parameters.cell_dimensions.value[i], historical[i], 1e-14);
+}
+
+TEST(ReadConLoaderTest, LatticeVectorsReplaceTheLengthAndAngleCell)
+{
+    ::gpr::readcon_abi::requireCompatibleLibrary();
+    const std::array<double, 9> basis = {5.0, 1.0, 0.0, 0.0, 6.0,
+                                         1.0, 1.0, 0.0, 7.0};
+    const std::array<double, 3> lengths = {4.0, 5.0, 6.0};
+    const std::array<double, 3> angles = {90.0, 100.0, 110.0};
+    const auto conventional =
+        gpr::io::cellMatrixFromLengthsAndAngles(lengths, angles);
+    EXPECT_NE(basis[0], conventional[0]);
+
+    const char* stored =
+        "{\"energy\": -1.5, \"lattice_vectors\": "
+        "[[5.0, 1.0, 0.0], [0.0, 6.0, 1.0], [1.0, 0.0, 7.0]]}";
+    const char* turned =
+        "{\"lattice_vectors\": [[0.0, 10.0, 0.0], [0.0, 0.0, 10.0], "
+        "[10.0, 0.0, 0.0]]}";
+    const double cell[3] = {lengths[0], lengths[1], lengths[2]};
+    const double ang[3] = {angles[0], angles[1], angles[2]};
+    const double cube[3] = {10.0, 10.0, 10.0};
+    const double right[3] = {90.0, 90.0, 90.0};
+
+    const auto dir =
+        std::filesystem::temp_directory_path() / "gpr-readcon-lattice-vectors";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+
+    auto write_frame = [](const std::filesystem::path& path, const double* box,
+                          const double* box_angles, const char* metadata) {
+        readcon::RKRConFrameBuilder* builder =
+            readcon::rkr_frame_new(box, box_angles, "lattice", nullptr, "", "");
+        if (builder == nullptr) return false;
+        if (metadata != nullptr && readcon::rkr_frame_builder_set_metadata_json(
+                                       builder, metadata) != 0) {
+            readcon::free_rkr_frame_builder(builder);
+            return false;
+        }
+        if (gpr::io::addAtomWithOptionalForce(builder, "H", 0.1, 0.2, 0.3,
+                                              false, 1, 1.008, nullptr) != 0) {
+            readcon::free_rkr_frame_builder(builder);
+            return false;
+        }
+        readcon::RKRConFrame* written =
+            readcon::rkr_frame_builder_build(builder);
+        if (written == nullptr) return false;
+        readcon::RKRConFrameWriter* writer =
+            readcon::create_writer_from_path_c(path.string().c_str());
+        if (writer == nullptr) {
+            readcon::free_rkr_frame(written);
+            return false;
+        }
+        const readcon::RKRConFrame* batch[] = {written};
+        const bool ok = readcon::rkr_writer_extend(writer, batch, 1) == 0;
+        readcon::free_rkr_writer(writer);
+        readcon::free_rkr_frame(written);
+        return ok;
+    };
+
+    auto loaded_cell = [](const std::filesystem::path& path,
+                          const char* override_meta) {
+        struct Guard {
+            readcon::RKRConFrame* frame = nullptr;
+            readcon::CFrame* cf = nullptr;
+            ~Guard()
+            {
+                if (cf != nullptr) readcon::free_c_frame(cf);
+                if (frame != nullptr) readcon::free_rkr_frame(frame);
+            }
+        } guard;
+        std::array<double, 9> out{};
+        guard.frame = readcon::rkr_read_first_frame(path.string().c_str());
+        if (guard.frame == nullptr) return out;
+        guard.cf = readcon::rkr_frame_to_c_frame(guard.frame);
+        if (guard.cf == nullptr) return out;
+        gpr::AtomsConfiguration config;
+        gpr::Coord position;
+        gpr::InputParameters parameters;
+        char* raw = readcon::rkr_frame_metadata_json(guard.frame);
+        std::string meta =
+            override_meta != nullptr
+                ? std::string(override_meta)
+                : (raw == nullptr ? std::string() : std::string(raw));
+        readcon::rkr_free_string(raw);
+        if (!meta.empty()) parameters.conf_info.value = &meta;
+        gpr::io::loadAtomsConfigurationFromFrame(*guard.cf, config, position,
+                                                 parameters);
+        for (int i = 0; i < 9; ++i)
+            out[static_cast<std::size_t>(i)] =
+                parameters.cell_dimensions.value[i];
+        return out;
+    };
+
+    const auto plain = dir / "lengths.con";
+    const auto oriented = dir / "oriented.con";
+    const auto right_angles = dir / "right.con";
+    ASSERT_TRUE(write_frame(plain, cell, ang, nullptr));
+    ASSERT_TRUE(write_frame(oriented, cell, ang, stored));
+    ASSERT_TRUE(write_frame(right_angles, cube, right, turned));
+
+    EXPECT_THROW(loaded_cell(plain, "{\"lattice_vectors\": [1, 2, 3]}"),
+                 std::invalid_argument);
+    const auto decoy = loaded_cell(plain, "{\"note\": \"lattice_vectors\"}");
+    const auto from_lengths = loaded_cell(plain, nullptr);
+    const auto from_basis = loaded_cell(oriented, nullptr);
+    const auto from_turned = loaded_cell(right_angles, nullptr);
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(decoy[static_cast<std::size_t>(i)],
+                  conventional[static_cast<std::size_t>(i)])
+            << i;
+        EXPECT_EQ(from_lengths[static_cast<std::size_t>(i)],
+                  conventional[static_cast<std::size_t>(i)])
+            << i;
+        EXPECT_EQ(from_basis[static_cast<std::size_t>(i)],
+                  basis[static_cast<std::size_t>(i)])
+            << i;
+    }
+    EXPECT_EQ(from_turned[0], 0.0);
+    EXPECT_EQ(from_turned[1], 10.0);
+    EXPECT_EQ(from_turned[5], 10.0);
+    EXPECT_EQ(from_turned[6], 10.0);
+    EXPECT_NE(from_turned[0], 10.0);
 }
 
 TEST(ReadConLoaderTest, DegenerateConAngleIsRefused)

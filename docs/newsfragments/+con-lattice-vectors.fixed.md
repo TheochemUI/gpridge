@@ -1,0 +1,1 @@
+A CON `lattice_vectors` basis is the cell the GP and the NEB oracle use. The band and trace writers keep that basis on the frames they emit. Lengths and angles still build the cell when the basis is absent, including a right-angle diagonal.
