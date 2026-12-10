@@ -9855,6 +9855,114 @@ TEST(GPNEBTest, PeriodicChordLeakAndResampleUseTheMinimumImage)
     EXPECT_NEAR(mid(1, 3), 3.9, 1e-12);
 }
 
+namespace {
+
+// Two atoms, one fixed. The moving atom is stored on the far side of a
+// length-4 cell (3.6, then 0.2, then 0.8), so the Cartesian chord of the
+// first segment is the long way around.
+gpr::EigenMatrix wrappedTwoAtomImages()
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 3.6, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 0.2, 0.0, 0.0;
+    images.row(2) << 0.0, 0.0, 0.0, 0.8, 0.0, 0.0;
+    return images;
+}
+
+std::pair<double, Eigen::VectorXd> twoAtomBondOracle(const Eigen::VectorXd& x)
+{
+    const Eigen::Vector3d delta = x.tail<3>() - x.head<3>();
+    const double distance = delta.norm();
+    const double displacement = distance - 2.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+    gradient.tail<3>() = displacement * delta / distance;
+    gradient.head<3>() = -gradient.tail<3>();
+    return {0.5 * displacement * displacement, gradient};
+}
+
+gpr::neb::OCINEBResult refineHeldSpacing(bool periodic)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.n_atoms = 2;
+    config.spring_constant = 5.0;
+    config.conv_tol = 0.05;
+    config.use_idpp = false;
+    config.has_initial_path = true;
+    config.initial_path = wrappedTwoAtomImages();
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.band_refinement_max = 1;
+    config.band_midpoint_certificate = false;
+    config.band_leak_bound = false;
+    config.hold_refined_spacing = true;
+    config.remove_molecular_rigid_motion = false;
+    config.gp_setup = session.gp_setup;
+    if (periodic) config.cell[0] = 4.0;
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = false;
+    return gpr::neb::runOCINEBRefined(twoAtomBondOracle,
+                                      config.initial_path.row(0).transpose(),
+                                      config.initial_path.row(2).transpose(),
+                                      /*n_images=*/1, config, oci, session);
+}
+
+}  // namespace
+
+TEST(GPNEBTest, PeriodicRefinedSpacingHoldsTheMinimumImage)
+{
+    // Refinement resamples the band on the minimum image and holds that
+    // spacing for the next attempt. A chord that crosses the cell boundary
+    // keeps the short length.
+    const auto result = refineHeldSpacing(/*periodic=*/true);
+    ASSERT_EQ(result.refinements, 1);
+    ASSERT_NE(result.neb_result.path, nullptr);
+    const gpr::neb::NEBPath& path = *result.neb_result.path;
+    ASSERT_TRUE(path.usesPeriodicCell());
+    const auto& rest = path.springRestLengths();
+    ASSERT_EQ(static_cast<int>(rest.size()), path.numImages() - 1);
+    bool crossed = false;
+    for (int k = 0; k + 1 < path.numImages(); ++k) {
+        const Eigen::VectorXd& from = path.image(k).positions;
+        const Eigen::VectorXd& to = path.image(k + 1).positions;
+        const double cartesian = (to - from).norm();
+        const double minimum_image =
+            gpr::geometry::flatMinimumImageDisplacement(path.minimumImageBox(),
+                                                        from, to)
+                .norm();
+        EXPECT_EQ(rest[static_cast<std::size_t>(k)], minimum_image) << k;
+        if (std::abs(cartesian - minimum_image) > 1.0) crossed = true;
+    }
+    EXPECT_TRUE(crossed);
+}
+
+TEST(GPNEBTest, OpenRefinedSpacingHoldsTheCartesianChord)
+{
+    // The same band with a zero cell. The held spacing is the Cartesian
+    // chord of the resampled path.
+    const auto result = refineHeldSpacing(/*periodic=*/false);
+    ASSERT_EQ(result.refinements, 1);
+    ASSERT_NE(result.neb_result.path, nullptr);
+    const gpr::neb::NEBPath& path = *result.neb_result.path;
+    ASSERT_FALSE(path.usesPeriodicCell());
+    const auto& rest = path.springRestLengths();
+    ASSERT_EQ(static_cast<int>(rest.size()), path.numImages() - 1);
+    for (int k = 0; k + 1 < path.numImages(); ++k) {
+        const double cartesian =
+            (path.image(k + 1).positions - path.image(k).positions).norm();
+        EXPECT_EQ(rest[static_cast<std::size_t>(k)], cartesian) << k;
+    }
+}
+
 TEST(GPNEBTest, RigidMotionRemovedBandKeepsCartesianChordLeakAndRestLengths)
 {
     // No periodic cell is installed, so molecular rigid motion can be

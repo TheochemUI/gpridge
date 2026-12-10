@@ -868,8 +868,11 @@ struct GPNEBConfig {
     /// equidistribution (images where the path turns under force) with the
     /// count set by the O(h^2) law, and the refined attempt holds that
     /// spacing through spring rest lengths (initial_rest_lengths) so the
-    /// uniform springs cannot spread it out again. Off: the resampled band
-    /// relaxes under the plain springs.
+    /// uniform springs cannot spread it out again. A lattice other than
+    /// the 25 A vacuum box makes those rest lengths the minimum-image
+    /// chords of the resampled path. A vacuum box or a zero cell keeps
+    /// the Cartesian chords. Off: the resampled band relaxes under the
+    /// plain springs.
     bool hold_refined_spacing = true;
     /// Require the chord leak at the climbing-image neighbours to be within
     /// the force tolerance as well (stricter than the eight-image reference
