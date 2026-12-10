@@ -6007,6 +6007,14 @@ gpr_neb_t gpr_neb_search_local_potential(
                    "n_coords must equal 3 * n_atoms_total of the atoms handle");
         return nullptr;
     }
+    if (atoms && atoms->n_moving <= 0) {
+        (void)fail(GPR_ERR_INVALID_ARG, "the atoms handle has no moving atom");
+        return nullptr;
+    }
+    if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords)) {
+        (void)fail(GPR_ERR_INVALID_ARG, "R_initial and R_final must be finite");
+        return nullptr;
+    }
     gpr_neb_config_t neb_store;
     gpr_local_band_config_t local_store;
     const gpr_neb_config_t* neb = nullptr;

@@ -1,0 +1,1 @@
+`gpr_neb_search_local_potential` rejects a non-finite endpoint and an atoms handle with no moving atom as `GPR_ERR_INVALID_ARG`, matching `gpr_neb_search_local`. A non-finite endpoint was evaluated and reported as an oracle failure, and a fully frozen atoms handle returned a band.

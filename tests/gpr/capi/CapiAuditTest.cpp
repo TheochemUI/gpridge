@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 
 #include "gpr/ParameterDefaults.h"
@@ -216,4 +217,115 @@ TEST(CapiAudit, NebImageReadersRequireTheFullImage)
     ASSERT_EQ(gpr_neb_result_image_energy(path, 1, &interior), GPR_SUCCESS);
     EXPECT_DOUBLE_EQ(energies[1], interior);
     gpr_neb_result_destroy(path);
+}
+
+// gpr_neb_search_local_potential is documented to fail as
+// gpr_neb_search_local: non-finite endpoints and an atoms handle with no
+// moving atom are GPR_ERR_INVALID_ARG before the potential is evaluated.
+void counting_bowl_force(long n_atoms, const double* positions,
+                         const int* /*atomic_nrs*/, double* forces,
+                         double* energy, double* energy_noise_rms,
+                         const double* /*box*/, void* user_data)
+{
+    auto* calls = static_cast<int*>(user_data);
+    if (calls) ++(*calls);
+    const long n_coords = 3 * n_atoms;
+    *energy = 0.0;
+    for (long i = 0; i < n_coords; ++i) {
+        *energy += 0.5 * positions[i] * positions[i];
+        forces[i] = -positions[i];
+    }
+    if (energy_noise_rms) *energy_noise_rms = 0.0;
+}
+
+gpr_neb_config_t quiet_local_config()
+{
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.verbose = 0;
+    config.max_outer_iter = 0;
+    config.conv_tol = 1.0;
+    return config;
+}
+
+gpr_local_band_config_t short_local_band()
+{
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    local.initial_sweep = 0;
+    local.inner_max = 1;
+    local.refit_iters = 0;
+    local.window = 4;
+    return local;
+}
+
+TEST(CapiAudit, LocalPotentialRejectsNonFiniteEndpoints)
+{
+    int calls = 0;
+    gpr_potential_t pot = gpr_potential_from_force(counting_bowl_force, &calls);
+    ASSERT_NE(pot, nullptr);
+    const int atomic_nrs[1] = {1};
+    double initial[3] = {0.4, 0.0, 0.0};
+    const double final_state[3] = {-0.1, 0.0, 0.0};
+    gpr_neb_config_t config = quiet_local_config();
+    const gpr_local_band_config_t local = short_local_band();
+
+    initial[0] = std::numeric_limits<double>::quiet_NaN();
+    gpr_neb_t nan_path = gpr_neb_search_local_potential(
+        pot, atomic_nrs, nullptr, nullptr, initial, final_state, 3, 1, &config,
+        &local);
+    EXPECT_EQ(nan_path, nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("finite"), std::string::npos)
+        << gpr_last_error();
+    EXPECT_EQ(calls, 0);
+    gpr_neb_result_destroy(nan_path);
+
+    initial[0] = std::numeric_limits<double>::infinity();
+    gpr_neb_t inf_path = gpr_neb_search_local_potential(
+        pot, atomic_nrs, nullptr, nullptr, initial, final_state, 3, 1, &config,
+        &local);
+    EXPECT_EQ(inf_path, nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("finite"), std::string::npos)
+        << gpr_last_error();
+    EXPECT_EQ(calls, 0);
+
+    initial[0] = 0.4;
+    gpr_neb_t path = gpr_neb_search_local_potential(
+        pot, atomic_nrs, nullptr, nullptr, initial, final_state, 3, 1, &config,
+        &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    EXPECT_GT(calls, 0);
+    gpr_neb_result_destroy(path);
+    gpr_potential_destroy(pot);
+}
+
+TEST(CapiAudit, LocalPotentialRejectsAtomsWithNoMovingAtom)
+{
+    int calls = 0;
+    gpr_potential_t pot = gpr_potential_from_force(counting_bowl_force, &calls);
+    ASSERT_NE(pot, nullptr);
+    const int frozen[1] = {1};
+    gpr_atoms_config_t atoms_config = gpr_atoms_config_defaults();
+    atoms_config.n_atoms_total = 1;
+    atoms_config.is_frozen = frozen;
+    gpr_atoms_t atoms = gpr_atoms_create(&atoms_config);
+    ASSERT_NE(atoms, nullptr);
+    EXPECT_EQ(gpr_atoms_n_moving(atoms), 0);
+
+    const double initial[3] = {0.4, 0.0, 0.0};
+    const double final_state[3] = {-0.1, 0.0, 0.0};
+    gpr_neb_config_t config = quiet_local_config();
+    const gpr_local_band_config_t local = short_local_band();
+    gpr_neb_t path =
+        gpr_neb_search_local_potential(pot, nullptr, nullptr, atoms, initial,
+                                       final_state, 3, 1, &config, &local);
+    EXPECT_EQ(path, nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("no moving atom"),
+              std::string::npos)
+        << gpr_last_error();
+    EXPECT_EQ(calls, 0);
+
+    gpr_atoms_destroy(atoms);
+    gpr_potential_destroy(pot);
 }
