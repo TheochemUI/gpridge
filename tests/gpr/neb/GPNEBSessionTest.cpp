@@ -2910,6 +2910,44 @@ TEST(GPNEBTest, StopUsesTheOracleForceAtTheReturnedGeometry)
     EXPECT_DOUBLE_EQ(path.saddleForce(1), stepped_force);
 }
 
+// The band stops when the oracle force is below --converged-force. A force
+// equal to the tolerance is not below it. One atom's component of 0.5 has
+// max-atom norm 0.5; half of that is under the tolerance.
+TEST(GPNEBTest, MeasuredForceEqualToTheToleranceIsNotBelowIt)
+{
+    constexpr double tolerance = 0.5;
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(6);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(6);
+    product(3) = 1.0;
+    gpr::neb::NEBPath path(reactant, product, 1, 0.0);
+    Eigen::VectorXd returned = reactant;
+    returned(3) = 0.4;
+    path.image(1).positions = returned;
+    path.image(1).energy = 1.0;
+    path.image(1).evaluated = true;
+    path.image(1).gradient = Eigen::VectorXd::Zero(6);
+    path.image(0).energy = 0.0;
+    path.image(2).energy = 0.0;
+
+    gpr::Observation measured;
+    Eigen::VectorXd oracle = Eigen::VectorXd::Zero(6);
+    oracle(0) = tolerance;
+    gpr::neb::detail::appendObservationRow(measured, returned, 1.0, oracle);
+
+    double reported = 0.0;
+    EXPECT_FALSE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, tolerance, false, measured, &reported))
+        << "reported " << reported;
+    EXPECT_DOUBLE_EQ(reported, tolerance);
+
+    measured.G.row(0).setZero();
+    measured.G(0, 0) = 0.25;
+    path.image(1).gradient.setZero();
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, tolerance, false, measured, &reported));
+    EXPECT_DOUBLE_EQ(reported, 0.25);
+}
+
 TEST(GPNEBTest, ImageRefitsKeepPairParametersSeparateFromChartAndNoise)
 {
     gpr::neb::ActiveLearningSession session;

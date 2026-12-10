@@ -2967,9 +2967,10 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 bool adoptMeasuredOracleRow(NEBPath& path, int index,
                             const gpr::Observation& measured, double* force);
 
-/// True when the oracle row at the image's current positions is at or below
-/// `tolerance` in the path's stopping norm. No row at those positions is not
-/// a pass: the stored gradient may belong to a step that was not returned.
+/// True when the oracle row at the image's current positions is below
+/// `tolerance` in the path's stopping norm. A force equal to the tolerance
+/// is not below it. No row at those positions is not a pass: the stored
+/// gradient may belong to a step that was not returned.
 bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
                                       double tolerance,
                                       bool require_energy_bracket,

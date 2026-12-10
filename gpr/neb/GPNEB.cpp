@@ -8868,7 +8868,7 @@ bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
             return false;
         }
     }
-    return std::isfinite(magnitude) && magnitude <= tolerance;
+    return std::isfinite(magnitude) && magnitude < tolerance;
 }
 
 /// Highest-energy interior image that already carries a true gradient.
