@@ -1051,6 +1051,64 @@ TEST(RigidNullDeflationTest,
     }
 }
 
+TEST(RigidNullDeflationTest,
+     DispatchedVarianceDropsTheSolveDiscardedByTheSetter)
+{
+    auto cfg = freeFourAtomConfig();
+    const auto obs = makeThreeGeometryTrainingSet();
+    TestGP gp;
+    configureFixedModel(gp, obs, cfg, /*hssvd=*/false,
+                        /*enable_deflation=*/false);
+    ASSERT_TRUE(gp.isDecomposedSuccessfully());
+    ASSERT_FALSE(gp.getHssvdBackend());
+    ASSERT_EQ(gp.outputScale(), 1.0);
+
+    gpr::Observation query;
+    query.R = obs.R.topRows(1);
+    gp.calculateVarianceDispatched(query);
+    ASSERT_EQ(query.E.cols(), 1);
+    ASSERT_TRUE(std::isfinite(query.E(0, 0)));
+    const double conditioned = query.E(0, 0);
+    const auto hits = gp.varianceSolveCacheHitsForTesting();
+
+    gp.setRigidNullDeflation(true);
+    ASSERT_FALSE(gp.isDecomposedSuccessfully());
+    ASSERT_EQ(gp.getL().rows(), 0);
+
+    gpr::Observation mean;
+    mean.R = query.R;
+    gp.calculatePotentialDispatched(mean);
+    ASSERT_EQ(mean.E.cols(), 1);
+    EXPECT_FALSE(std::isfinite(mean.E(0, 0)));
+
+    gpr::Observation raw;
+    raw.R = query.R;
+    gp.calculateVariance(raw);
+    gpr::Observation again;
+    again.R = query.R;
+    gp.calculateVarianceDispatched(again);
+    EXPECT_EQ(gp.varianceSolveCacheHitsForTesting(), hits);
+    ASSERT_EQ(again.E.cols(), 1);
+    ASSERT_EQ(raw.E.cols(), 1);
+    EXPECT_DOUBLE_EQ(again.E(0, 0), raw.E(0, 0));
+    EXPECT_GT(std::abs(again.E(0, 0) - conditioned), 1e-3);
+
+    ASSERT_TRUE(
+        gp.decomposeCovarianceMatrix(gp.getRMatrix(), gp.getRIndices()));
+    EXPECT_EQ(gp.getL().rows(), 21);
+    gpr::Observation refactored;
+    refactored.R = query.R;
+    gp.calculateVariance(refactored);
+    gpr::Observation dispatched;
+    dispatched.R = query.R;
+    gp.calculateVarianceDispatched(dispatched);
+    EXPECT_EQ(gp.varianceSolveCacheHitsForTesting(), hits);
+    ASSERT_EQ(dispatched.E.cols(), 1);
+    ASSERT_EQ(refactored.E.cols(), 1);
+    EXPECT_DOUBLE_EQ(dispatched.E(0, 0), refactored.E(0, 0));
+    EXPECT_GT(std::abs(dispatched.E(0, 0) - again.E(0, 0)), 1e-3);
+}
+
 TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
 {
     const gpr::AtomsConfiguration cfg = freeFourAtomConfig();

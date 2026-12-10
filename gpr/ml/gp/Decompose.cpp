@@ -260,6 +260,11 @@ void GaussianProcessRegression::invalidateTrainingFactorCache()
     a.resize(0);
     b.resize(0);
     serial_factor_signature_.valid = false;
+    // The dispatched variance cache is keyed by the fitted generation, which
+    // this call does not advance. A solve stored for the factor just dropped
+    // would be served after the mean has gone to NaN and the uncached
+    // variance has fallen back to the prior.
+    variance_solve_cache_.clear();
 #ifdef GPR_LINALG_SCALAPACK
     auto& distributed_state = backend().distributed();
     if (distributed_state.cached_L_owned_by(this)) {

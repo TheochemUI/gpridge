@@ -2086,6 +2086,13 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         if (image1.E.size() > 0) image1.E.array() *= s2;
         if (image1.G.size() > 0) image1.G.array() *= s2;
     }
+    // No factor means this solve is the prior stand-in. decompose rebuilds
+    // the posterior without advancing factor_epoch_, so storing that
+    // stand-in would be replayed as the rebuilt posterior.
+    if (uncertainty_mode_ == UncertaintyMode::MAP && !active_posterior_ &&
+        !rff_replaces_exact_ && !canUseHssvdVariance() &&
+        !hasTrainingCholeskyFactor(R_matrix.rows()))
+        return;
     storeCachedVarianceSolve(image1);
 }
 
