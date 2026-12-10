@@ -1,0 +1,1 @@
+`GpModel::lengthscales` calls `gpr_model_get_lengthscales` when the model reports no length scales. An uninitialised model returns `GPR_ERR_INVALID_ARG`. The Julia `model_lengthscales` wrapper roots the model across that call.

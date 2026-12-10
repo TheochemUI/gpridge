@@ -1720,13 +1720,14 @@ end
 
 """Kernel length scales of the model, as a vector."""
 function model_lengthscales(model::Model)
-    n = ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model))
+    n = GC.@preserve model ccall((:gpr_model_n_lengthscales, lib[]), Cint,
+                                 (Ptr{Cvoid},), handle(model))
     n < 0 && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
     out = Vector{Float64}(undef, Int(n))
     # pointer(out) can be null when n == 0. A dummy keeps
     # gpr_model_get_lengthscales able to reject an uninitialised model.
     dummy = Ref{Cdouble}(0.0)
-    GC.@preserve out dummy begin
+    GC.@preserve model out dummy begin
         ptr = n == 0 ? Base.unsafe_convert(Ptr{Cdouble}, dummy) : pointer(out)
         status = ccall((:gpr_model_get_lengthscales, lib[]), Cint,
                        (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), ptr)

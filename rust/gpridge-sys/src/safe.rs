@@ -2052,9 +2052,15 @@ impl Model {
             return Err(last_error_err());
         }
         let mut out = vec![0.0f64; n as usize];
-        if n > 0 {
-            check(unsafe { raw::gpr_model_get_lengthscales(self.ptr, out.as_mut_ptr()) })?;
-        }
+        // A zero-length Vec has no buffer. A dummy keeps
+        // gpr_model_get_lengthscales able to reject an uninitialised model.
+        let mut dummy = 0.0f64;
+        let ptr = if n == 0 {
+            ptr::addr_of_mut!(dummy)
+        } else {
+            out.as_mut_ptr()
+        };
+        check(unsafe { raw::gpr_model_get_lengthscales(self.ptr, ptr) })?;
         Ok(out)
     }
 

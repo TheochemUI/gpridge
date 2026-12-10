@@ -338,6 +338,23 @@ end
     @test err.status_name == status_name(err.status)
 end
 
+# handle(model) is a raw pointer, so the model must stay reachable until each
+# C call in model_lengthscales returns, or its finalizer may free the handle
+# first. A collection between handle(model) and the call cannot be provoked
+# on demand.
+@testset "model_lengthscales keeps the model handle alive" begin
+    source = read(joinpath(dirname(pathof(GPRidge)), "capi.jl"), String)
+    lines = split(source, '\n')
+    start = findfirst(line -> startswith(line, "function model_lengthscales("), lines)
+    stop = findnext(line -> line == "end", lines, start + 1)
+    calls = [i for i in start:stop if occursin("ccall((:gpr_model_", lines[i])]
+    @test length(calls) == 2
+    unprotected = [i for i in calls
+                   if !any(occursin(r"GC\.@preserve[^\n]*\bmodel\b", lines[j])
+                           for j in max(1, i - 2):i)]
+    @test isempty(unprotected)
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6
