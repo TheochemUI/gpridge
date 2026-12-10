@@ -250,6 +250,7 @@ public:
     void verifySuccessfulSurrogateEscapeConditionsEndpoint(bool use_index1);
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool external = false, bool unequal_masses = false);
+    void verifyTraceFrameKeepsTheCrystallographicCell();
 
     atmd::AtomicDimer dimer;
 

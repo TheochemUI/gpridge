@@ -21,6 +21,7 @@ class Corpus { };
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
 
 #include "linalg/CanonicalEigen.h"
@@ -465,6 +466,66 @@ std::vector<Eigen::Index> dimerTraceMovingAtoms(
     return moving;
 }
 
+// .con stores edge lengths and crystallographic angles (alpha, beta,
+// gamma, degrees), not the entries of the lattice matrix. An
+// axis-aligned box is already that record: the diagonal entries are
+// the lengths, and a non-positive edge is the 25 Å stand-in. Any
+// other box is the cell passed to the oracle, so the lengths are the
+// lattice-vector norms and the angles are the angles between them.
+void dimerTraceConCell(const gpr::vector3_reg (&lattice)[3], double cell[3],
+                       double angles[3])
+{
+    const double box[9] = {lattice[0](0), lattice[0](1), lattice[0](2),
+                           lattice[1](0), lattice[1](1), lattice[1](2),
+                           lattice[2](0), lattice[2](1), lattice[2](2)};
+    const bool axis_aligned = box[1] == 0.0 && box[2] == 0.0 && box[3] == 0.0 &&
+                              box[5] == 0.0 && box[6] == 0.0 && box[7] == 0.0;
+    if (axis_aligned) {
+        cell[0] = box[0];
+        cell[1] = box[4];
+        cell[2] = box[8];
+        if (!(cell[0] > 0.0)) cell[0] = 25.0;
+        if (!(cell[1] > 0.0)) cell[1] = 25.0;
+        if (!(cell[2] > 0.0)) cell[2] = 25.0;
+        angles[0] = 90.0;
+        angles[1] = 90.0;
+        angles[2] = 90.0;
+        return;
+    }
+
+    const auto edge = [](double x, double y, double z) {
+        return std::sqrt(x * x + y * y + z * z);
+    };
+    const double a = edge(box[0], box[1], box[2]);
+    const double b = edge(box[3], box[4], box[5]);
+    const double c = edge(box[6], box[7], box[8]);
+    cell[0] = a > 0.0 ? a : 25.0;
+    cell[1] = b > 0.0 ? b : 25.0;
+    cell[2] = c > 0.0 ? c : 25.0;
+    if (!(a > 0.0) || !(b > 0.0) || !(c > 0.0)) {
+        angles[0] = 90.0;
+        angles[1] = 90.0;
+        angles[2] = 90.0;
+        return;
+    }
+    const auto degrees = [](double dot, double left, double right) {
+        if (dot == 0.0) return 90.0;
+        double cosine = dot / (left * right);
+        if (cosine > 1.0) cosine = 1.0;
+        if (cosine < -1.0) cosine = -1.0;
+        if (cosine == 0.0) return 90.0;
+        return std::acos(cosine) * (180.0 / std::numbers::pi);
+    };
+    const double ab = box[0] * box[3] + box[1] * box[4] + box[2] * box[5];
+    const double ac = box[0] * box[6] + box[1] * box[7] + box[2] * box[8];
+    const double bc = box[3] * box[6] + box[4] * box[7] + box[5] * box[8];
+    // alpha is the angle between b and c, beta between a and c, gamma
+    // between a and b. That is the .con order.
+    angles[0] = degrees(bc, b, c);
+    angles[1] = degrees(ac, a, c);
+    angles[2] = degrees(ab, a, b);
+}
+
 // Returns an owned RKRConFrame*; the caller frees it with
 // free_rkr_frame. Previously this serialised the frame to a temporary
 // file and read it back as text, which cost a filesystem round trip per
@@ -478,12 +539,9 @@ readcon::RKRConFrame* buildDimerTraceFrame(
     const Eigen::Index natoms = obs.R.cols() / 3;
     if (natoms <= 0) return nullptr;
 
-    double cell[3] = {cell_dimensions[0](0), cell_dimensions[1](1),
-                      cell_dimensions[2](2)};
-    if (!(cell[0] > 0.0)) cell[0] = 25.0;
-    if (!(cell[1] > 0.0)) cell[1] = 25.0;
-    if (!(cell[2] > 0.0)) cell[2] = 25.0;
-    const double angles[3] = {90.0, 90.0, 90.0};
+    double cell[3];
+    double angles[3];
+    dimerTraceConCell(cell_dimensions, cell, angles);
     const double energy =
         (obs.E.rows() > 0 && obs.E.cols() > 0) ? obs.E(0, 0) : 0.0;
     char meta[256];

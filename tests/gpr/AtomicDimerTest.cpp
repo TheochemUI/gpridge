@@ -57,6 +57,7 @@
 #include "../../gpr/linalg/DistributedState.h"
 #endif
 #include "../../managers/io/FileManager.h"
+#include "../../managers/io/ReadConLoader.h"
 #include "EONPotential/Morse.h"
 #include "data_types/EigenHelpers.h"
 
@@ -7988,6 +7989,106 @@ TEST_F(AtomicDimerTest, WriteTraceFrameSelectMetaSeesEnergyFlag)
     EXPECT_NEAR(readcon::rkr_frame_energy(parsed), -6.5, 1.0e-12);
     EXPECT_EQ(readcon::rkr_frame_frame_index(parsed), 7u);
     readcon::free_rkr_frame(parsed);
+}
+
+// The oracle is called with the full 3x3 lattice. The trace CON is that
+// cell in .con form: the three edge lengths and the crystallographic
+// angles. The diagonal of a triclinic box, with every angle written as
+// 90 degrees, is a different lattice.
+void AtomicDimerTest::verifyTraceFrameKeepsTheCrystallographicCell()
+{
+    auto read_cell = [](const std::string& path, readcon::CFrame** out) {
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(path.c_str());
+        EXPECT_NE(frame, nullptr) << path;
+        if (!frame) return frame;
+        *out = readcon::rkr_frame_to_c_frame(frame);
+        EXPECT_NE(*out, nullptr) << path;
+        return frame;
+    };
+
+    initializeDimerForTraceTest(dimer);
+    gpr::InputParameters triclinic;
+    const std::array<double, 3> lengths = {4.0, 5.0, 6.0};
+    const std::array<double, 3> angles = {90.0, 100.0, 110.0};
+    gpr::io::setCellDimensionsFromLengthsAndAngles(lengths, angles, triclinic);
+    for (int index = 0; index < 9; ++index) {
+        dimer.cell_dimensions[index / 3](index % 3) =
+            triclinic.cell_dimensions.value[index];
+    }
+    const std::string triclinic_dir = uniqueTraceDir("triclinic-cell");
+    dimer.setTraceCorpus(triclinic_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop", 0);
+
+    readcon::CFrame* triclinic_frame = nullptr;
+    readcon::RKRConFrame* triclinic_owned =
+        read_cell(triclinic_dir + "/trace.con", &triclinic_frame);
+    ASSERT_NE(triclinic_frame, nullptr);
+    EXPECT_NEAR(triclinic_frame->cell[0], lengths[0], 1.0e-9);
+    EXPECT_NEAR(triclinic_frame->cell[1], lengths[1], 1.0e-9);
+    EXPECT_NEAR(triclinic_frame->cell[2], lengths[2], 1.0e-9);
+    EXPECT_NEAR(triclinic_frame->angles[0], angles[0], 1.0e-8);
+    EXPECT_NEAR(triclinic_frame->angles[1], angles[1], 1.0e-8);
+    EXPECT_NEAR(triclinic_frame->angles[2], angles[2], 1.0e-8);
+    gpr::InputParameters reloaded;
+    gpr::io::setCellDimensionsFromLengthsAndAngles(
+        {triclinic_frame->cell[0], triclinic_frame->cell[1],
+         triclinic_frame->cell[2]},
+        {triclinic_frame->angles[0], triclinic_frame->angles[1],
+         triclinic_frame->angles[2]},
+        reloaded);
+    for (int index = 0; index < 9; ++index) {
+        EXPECT_NEAR(reloaded.cell_dimensions.value[index],
+                    triclinic.cell_dimensions.value[index], 1.0e-8)
+            << index;
+    }
+    readcon::free_c_frame(triclinic_frame);
+    readcon::free_rkr_frame(triclinic_owned);
+
+    // An axis-aligned cell is already its own lengths and right angles.
+    // A missing edge stays the 25 Å stand-in.
+    initializeDimerForTraceTest(dimer);
+    const double ortho[9] = {10.0, 0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 14.0};
+    for (int index = 0; index < 9; ++index)
+        dimer.cell_dimensions[index / 3](index % 3) = ortho[index];
+    const std::string ortho_dir = uniqueTraceDir("ortho-cell");
+    dimer.setTraceCorpus(ortho_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop", 0);
+    readcon::CFrame* ortho_frame = nullptr;
+    readcon::RKRConFrame* ortho_owned =
+        read_cell(ortho_dir + "/trace.con", &ortho_frame);
+    ASSERT_NE(ortho_frame, nullptr);
+    EXPECT_DOUBLE_EQ(ortho_frame->cell[0], 10.0);
+    EXPECT_DOUBLE_EQ(ortho_frame->cell[1], 12.0);
+    EXPECT_DOUBLE_EQ(ortho_frame->cell[2], 14.0);
+    EXPECT_DOUBLE_EQ(ortho_frame->angles[0], 90.0);
+    EXPECT_DOUBLE_EQ(ortho_frame->angles[1], 90.0);
+    EXPECT_DOUBLE_EQ(ortho_frame->angles[2], 90.0);
+    readcon::free_c_frame(ortho_frame);
+    readcon::free_rkr_frame(ortho_owned);
+
+    for (int index = 0; index < 9; ++index)
+        dimer.cell_dimensions[index / 3](index % 3) = 0.0;
+    const std::string vacuum_dir = uniqueTraceDir("vacuum-cell");
+    dimer.setTraceCorpus(vacuum_dir);
+    dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop", 0);
+    readcon::CFrame* vacuum_frame = nullptr;
+    readcon::RKRConFrame* vacuum_owned =
+        read_cell(vacuum_dir + "/trace.con", &vacuum_frame);
+    ASSERT_NE(vacuum_frame, nullptr);
+    EXPECT_DOUBLE_EQ(vacuum_frame->cell[0], 25.0);
+    EXPECT_DOUBLE_EQ(vacuum_frame->cell[1], 25.0);
+    EXPECT_DOUBLE_EQ(vacuum_frame->cell[2], 25.0);
+    EXPECT_DOUBLE_EQ(vacuum_frame->angles[0], 90.0);
+    EXPECT_DOUBLE_EQ(vacuum_frame->angles[1], 90.0);
+    EXPECT_DOUBLE_EQ(vacuum_frame->angles[2], 90.0);
+    readcon::free_c_frame(vacuum_frame);
+    readcon::free_rkr_frame(vacuum_owned);
+}
+
+TEST_F(AtomicDimerTest, WriteTraceFrameKeepsTheCrystallographicCell)
+{
+    verifyTraceFrameKeepsTheCrystallographicCell();
 }
 
 #endif /* USE_READCON_DB */

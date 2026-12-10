@@ -1,0 +1,1 @@
+gprd's dimer trace now writes the crystallographic cell of the lattice the oracle was called with. A triclinic box was stored as its diagonal components and three right angles, so reloading the CON rebuilt a different cell. An axis-aligned box is unchanged, and a missing edge is still the 25 Å stand-in.
