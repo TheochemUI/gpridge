@@ -1641,6 +1641,133 @@ TEST(GPNEBTest, ActiveSetBudgetKeepsTheRowThePosteriorCannotReproduce)
                 std::sqrt(session.gp.getSigma2()));
 }
 
+struct ActiveSetCeilingCase {
+    Eigen::Index rows = 0;
+    int dropped = 0;
+    std::vector<char> kept;
+    bool older_far = false;
+    bool newest_far = false;
+};
+
+// Each band image is its own training row. Two rows sit far from the band
+// so a reactant-first walk can spend the ceiling before the product.
+ActiveSetCeilingCase runActiveSetCeiling(int n_images, Eigen::Index max_rows,
+                                         bool reverse_rows)
+{
+    ActiveSetCeilingCase out;
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    std::vector<Eigen::VectorXd> images(static_cast<std::size_t>(n_images));
+    for (int image = 0; image < n_images; ++image) {
+        Eigen::VectorXd position = base;
+        position(3) += static_cast<double>(image + 1);
+        images[static_cast<std::size_t>(image)] = position;
+    }
+    const auto append_image = [&](int image) {
+        const Eigen::VectorXd& position =
+            images[static_cast<std::size_t>(image)];
+        session.appendObservation(position, 10.0 + image, position);
+    };
+    if (reverse_rows) {
+        for (int image = n_images - 1; image >= 0; --image)
+            append_image(image);
+    } else {
+        for (int image = 0; image < n_images; ++image)
+            append_image(image);
+    }
+    Eigen::VectorXd older_far = base;
+    older_far(3) += 100.0;
+    Eigen::VectorXd newest_far = base;
+    newest_far(3) += 200.0;
+    if (reverse_rows) {
+        session.appendObservation(newest_far, 90.0, newest_far);
+        session.appendObservation(older_far, 80.0, older_far);
+    } else {
+        session.appendObservation(older_far, 80.0, older_far);
+        session.appendObservation(newest_far, 90.0, newest_far);
+    }
+    gpr::Coord band(n_images, base.size());
+    for (int image = 0; image < n_images; ++image)
+        band.row(image) = images[static_cast<std::size_t>(image)].transpose();
+    out.dropped = session.boundActiveSetToBand(band, max_rows);
+    out.rows = session.training_obs.R.rows();
+    out.kept.assign(static_cast<std::size_t>(n_images), 0);
+    for (int image = 0; image < n_images; ++image) {
+        const int row = gpr::neb::detail::findPositionRow(
+            session.training_obs, images[static_cast<std::size_t>(image)]);
+        out.kept[static_cast<std::size_t>(image)] = row >= 0 ? 1 : 0;
+    }
+    out.older_far =
+        gpr::neb::detail::hasPosition(session.training_obs, older_far);
+    out.newest_far =
+        gpr::neb::detail::hasPosition(session.training_obs, newest_far);
+    return out;
+}
+
+TEST(GPNEBTest, ActiveSetCeilingKeepsEndpointsUnderTheCap)
+{
+    // Ceiling 3 on a 4-image band keeps both endpoints and one interior
+    // row. The unfixed walk stops after images 0 and 1, so the product
+    // is deleted and the newest far row stays.
+    constexpr int n_images = 4;
+    constexpr Eigen::Index max_rows = 3;
+    const ActiveSetCeilingCase forward =
+        runActiveSetCeiling(n_images, max_rows, false);
+    EXPECT_EQ(forward.rows, max_rows);
+    EXPECT_LE(forward.rows, max_rows);
+    EXPECT_TRUE(forward.kept[0]) << "reactant";
+    EXPECT_TRUE(forward.kept[1]) << "interior";
+    EXPECT_FALSE(forward.kept[2]);
+    EXPECT_TRUE(forward.kept[3]) << "product";
+    EXPECT_FALSE(forward.older_far);
+    EXPECT_FALSE(forward.newest_far);
+
+    // The same band order, with training rows appended backwards.
+    const ActiveSetCeilingCase reversed =
+        runActiveSetCeiling(n_images, max_rows, true);
+    EXPECT_EQ(reversed.rows, max_rows);
+    EXPECT_EQ(reversed.kept, forward.kept);
+    EXPECT_FALSE(reversed.older_far);
+    EXPECT_FALSE(reversed.newest_far);
+
+    // Zero leaves the set unbounded. One row cannot hold both endpoints,
+    // so the product image is the row that remains.
+    const ActiveSetCeilingCase unbounded = runActiveSetCeiling(4, 0, false);
+    EXPECT_EQ(unbounded.dropped, 0);
+    EXPECT_EQ(unbounded.rows, 6);
+    const ActiveSetCeilingCase one_row = runActiveSetCeiling(4, 1, false);
+    EXPECT_EQ(one_row.rows, 1);
+    EXPECT_LE(one_row.rows, 1);
+    EXPECT_FALSE(one_row.kept[0]);
+    EXPECT_TRUE(one_row.kept[3]) << "product";
+    EXPECT_FALSE(one_row.newest_far);
+
+    const std::pair<int, Eigen::Index> pairs[] = {
+        {4, 2}, {4, 4}, {4, 5}, {5, 3}, {6, 4}, {3, 6}, {8, 5}, {2, 2}};
+    for (const auto& spec: pairs) {
+        const int images = spec.first;
+        const Eigen::Index cap = spec.second;
+        const ActiveSetCeilingCase outcome =
+            runActiveSetCeiling(images, cap, false);
+        if (cap > 0) {
+            EXPECT_LE(outcome.rows, cap) << images << " cap " << cap;
+        }
+        if (images + 2 > cap && cap > 0) {
+            EXPECT_EQ(outcome.rows, cap) << images << " cap " << cap;
+        }
+        if (cap >= 2 && images >= 2) {
+            EXPECT_TRUE(outcome.kept.front()) << images << " reactant";
+            EXPECT_TRUE(outcome.kept.back()) << images << " product";
+        }
+    }
+}
+
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;

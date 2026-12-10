@@ -1457,11 +1457,13 @@ struct ActiveLearningSession {
     }
 
     /// Retain band support and acquired corrections within a row budget.
-    /// A sweep of recent acquisitions protects rejected trial and dimer
-    /// observations outside the retained band. Each band image then reserves
-    /// its nearest row in the prediction kernel's metric. Among the other
-    /// rows the one whose removal changes the posterior mean least in the
-    /// kernel norm is dropped first; the observation archive is intact.
+    /// The reactant and the product reserve their nearest rows first, then
+    /// the remaining slots stride evenly across the interior images. Recent
+    /// acquisitions take only slots still under the ceiling. A ceiling of
+    /// one row keeps the product image; zero leaves the set unbounded.
+    /// Among the other rows the one whose removal changes the posterior
+    /// mean least in the kernel norm is dropped first; the observation
+    /// archive is intact.
     int boundActiveSetToBand(const gpr::Coord& band_positions,
                              Eigen::Index max_rows)
     {
@@ -1489,19 +1491,51 @@ struct ActiveLearningSession {
             return 0;
 
         std::vector<char> protected_row(static_cast<std::size_t>(rows), 0);
-        const Eigen::Index recent = std::min(
-            band_positions.rows(), std::max<Eigen::Index>(1, max_rows / 2));
-        for (Eigen::Index row = rows - recent; row < rows; ++row)
-            protected_row[static_cast<std::size_t>(row)] = 1;
-        Eigen::Index protected_count = recent;
+        Eigen::Index protected_count = 0;
+        const Eigen::Index n_images = distances.rows();
+        const Eigen::Index image_slots = max_rows < 2
+                                             ? static_cast<Eigen::Index>(1)
+                                             : std::min(max_rows, n_images);
         for (Eigen::Index image = 0;
-             image < distances.rows() && protected_count < max_rows; ++image) {
-            Eigen::Index nearest;
+             image < n_images && protected_count < max_rows; ++image) {
+            bool select = false;
+            if (max_rows < 2) {
+                select = image + 1 == n_images;
+            } else if (image == 0 || image + 1 == n_images) {
+                select = true;
+            } else if (image_slots >= 3 && n_images >= 3) {
+                const Eigen::Index divisor = image_slots - 1;
+                for (Eigen::Index slot = 1; slot + 1 < image_slots; ++slot) {
+                    if ((slot * (n_images - 1)) / divisor == image) {
+                        select = true;
+                        break;
+                    }
+                }
+            }
+            if (!select) continue;
+            Eigen::Index nearest = 0;
             const double distance = distances.row(image).minCoeff(&nearest);
-            if (std::isfinite(distance) &&
-                !protected_row[static_cast<std::size_t>(nearest)]) {
-                protected_row[static_cast<std::size_t>(nearest)] = 1;
+            if (!std::isfinite(distance) ||
+                protected_row[static_cast<std::size_t>(nearest)])
+                continue;
+            protected_row[static_cast<std::size_t>(nearest)] = 1;
+            ++protected_count;
+        }
+        if (max_rows >= 2 && protected_count < max_rows) {
+            const Eigen::Index recent_cap =
+                std::max<Eigen::Index>(1, max_rows / 2);
+            const Eigen::Index recent =
+                std::min(rows, std::min(n_images, recent_cap));
+            Eigen::Index marked = 0;
+            const Eigen::Index take =
+                std::min(max_rows - protected_count, recent);
+            const Eigen::Index window_begin = rows - recent;
+            for (Eigen::Index row = rows - 1;
+                 row >= window_begin && marked < take; --row) {
+                if (protected_row[static_cast<std::size_t>(row)]) continue;
+                protected_row[static_cast<std::size_t>(row)] = 1;
                 ++protected_count;
+                ++marked;
             }
         }
 
