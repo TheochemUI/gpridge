@@ -1,0 +1,1 @@
+A GP-OIE search that has already recorded a force-tolerance stop, and then reaches the wall-clock limit, reports convergence status not converged. The status no longer stays at the force tolerance after that stop.

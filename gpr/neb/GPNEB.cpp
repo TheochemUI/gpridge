@@ -10531,6 +10531,7 @@ GPNEBResult runGpOieNeb(
             return false;
         wall_clock_stopped = true;
         result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
         result.stop_reason = GPNEBStopReason::WallClockLimit;
         return true;
     };

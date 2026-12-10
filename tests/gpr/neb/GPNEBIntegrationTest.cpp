@@ -575,6 +575,72 @@ TEST(GPNEBTest, WallClockStopsWithinOneOracleCallAndReturnsMeasuredBand)
     EXPECT_TRUE(result.path->image(result.path->numImages() - 1).evaluated);
 }
 
+// The accepting oracle call is checked before the callback, so the
+// deadline can pass while that call is in progress. The measured force
+// is then under tolerance and the post-loop wall-clock check ends the
+// run. Callers read convergence_status as whether the band met the
+// force tolerance; a wall-clock stop has to clear it, as the GP-local
+// and ungated drivers already do.
+TEST(GPNEBTest, WallClockAfterMeasuredForceDoesNotReportForceTolerance)
+{
+    using namespace gpr::neb;
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    bool expired = false;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        1.0, [&] { return expired ? epoch + std::chrono::seconds(2) : epoch; });
+    // The first outer measures every intermediate image in one batch.
+    // The deadline is armed on the last of those calls, after its
+    // pre-call check, so the batch finishes and the force stop is
+    // recorded before the post-loop wall-clock check.
+    constexpr int n_intermediates = 3;
+    int calls = 0;
+    int interiors = 0;
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        const bool endpoint =
+            (positions.size() == initial.size() && positions == initial) ||
+            (positions.size() == final_state.size() &&
+             positions == final_state);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        if (endpoint) return {0.0, gradient};
+        if (gradient.size() >= 6) {
+            gradient(5) = 1e-4;
+            gradient(2) = -1e-4;
+        }
+        if (++interiors == n_intermediates) expired = true;
+        return {1.0, gradient};
+    };
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_OIE;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.max_outer_iter = 4;
+    config.max_inner_iter_gp = 1;
+    config.climbing_image = false;
+    config.conv_tol = 0.05;
+    config.verbose = false;
+    config.wall_clock_limit = limit;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    ActiveLearningSession session;
+    const auto result =
+        gpNEB(oracle, initial, final_state, n_intermediates, config, &session);
+
+    EXPECT_EQ(calls, 2 + n_intermediates);
+    EXPECT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.convergence_status, GPNEBConvergenceStatus::NotConverged);
+}
+
 TEST(GPNEBTest, RefusedSecantConsistencyProbeIsAnOracleFailureNotAnError)
 {
     using namespace gpr::neb;
