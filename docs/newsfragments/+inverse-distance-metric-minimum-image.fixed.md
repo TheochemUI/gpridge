@@ -1,0 +1,1 @@
+The inverse-distance segment metric evaluates 1/r at the minimum-image midpoint of a periodic band. An atom stored across a cell edge, or a pair that straddles the boundary, no longer takes the long Cartesian separation. An open axis stays unwrapped.

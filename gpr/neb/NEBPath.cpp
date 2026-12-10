@@ -1466,8 +1466,17 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
     std::vector<Eigen::MatrixXd> factors(static_cast<std::size_t>(N - 1));
 
     for (int seg = 0; seg < N - 1; ++seg) {
+        // Geodesic IDPP measures q_ab = 1/r_ab on the minimum image. When
+        // periodic_ is set, the midpoint is images_[seg].positions +
+        // 0.5 * segmentDisplacement, so an atom stored across a cell edge
+        // is not averaged through the box centre, and the pair vector is
+        // periodic_box_.displacement. molecularRigidMotion() is false on a
+        // lattice. A non-periodic segment keeps the base branch: the rigid
+        // chord when molecularRigidMotion() is set, and the Cartesian
+        // average when it is not. Both stay bit for bit with the unfixed
+        // body.
         Eigen::VectorXd midpoint;
-        if (molecularRigidMotion()) {
+        if (periodic_ || molecularRigidMotion()) {
             midpoint = images_[seg].positions +
                        0.5 * segmentDisplacement(images_[seg].positions,
                                                  images_[seg + 1].positions);
@@ -1487,7 +1496,8 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
             const int b = pair.second;
             const Eigen::Vector3d Ra = midpoint.segment<3>(3 * a);
             const Eigen::Vector3d Rb = midpoint.segment<3>(3 * b);
-            const Eigen::Vector3d d = Rb - Ra;
+            const Eigen::Vector3d d =
+                periodic_ ? periodic_box_.displacement(Ra, Rb) : (Rb - Ra);
             const double r2 = d.squaredNorm();
             if (r2 <= std::numeric_limits<double>::min()) {
                 throw std::invalid_argument(

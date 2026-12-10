@@ -10,6 +10,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
@@ -603,6 +604,101 @@ TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
     const Eigen::VectorXd delta =
         path.image(1).positions - path.image(0).positions;
     EXPECT_NEAR((factors[0] * delta).norm(), 1.0 / (1.5 * 1.5), 1.0e-14);
+}
+
+// Jacobian of q = 1/r at the minimum-image midpoint, the same r the
+// geodesic IDPP coordinate uses once setPeriodicCell has installed a lattice.
+Eigen::VectorXd minimumImageInverseDistanceRow(
+    const gpr::geometry::PairBox& box, const Eigen::VectorXd& left,
+    const Eigen::VectorXd& right)
+{
+    const Eigen::VectorXd mid =
+        left +
+        0.5 * gpr::geometry::flatMinimumImageDisplacement(&box, left, right);
+    Eigen::VectorXd row = Eigen::VectorXd::Zero(left.size());
+    const Eigen::Vector3d d =
+        box.displacement(mid.segment<3>(0), mid.segment<3>(3));
+    const double r2 = d.squaredNorm();
+    const Eigen::Vector3d grad = d / (r2 * std::sqrt(r2));
+    row.segment<3>(0) = grad;
+    row.segment<3>(3) = -grad;
+    return row;
+}
+
+TEST(NEBPathTest, PeriodicInverseDistanceMetricUsesMinimumImage)
+{
+    auto expect_row = [](const gpr::neb::NEBPath& path,
+                         const gpr::geometry::PairBox& box) {
+        const auto factors = path.inverseDistanceSegmentMetricFactors(2);
+        ASSERT_EQ(factors.size(), 1u);
+        ASSERT_EQ(factors[0].rows(), 1);
+        ASSERT_EQ(factors[0].cols(), path.image(0).positions.size());
+        const Eigen::VectorXd expected = minimumImageInverseDistanceRow(
+            box, path.image(0).positions, path.image(1).positions);
+        const Eigen::Vector3d cartesian_mid_b =
+            0.5 * (path.image(0).positions.segment<3>(3) +
+                   path.image(1).positions.segment<3>(3));
+        const Eigen::Vector3d cartesian_mid_a =
+            0.5 * (path.image(0).positions.segment<3>(0) +
+                   path.image(1).positions.segment<3>(0));
+        const Eigen::Vector3d cartesian = cartesian_mid_b - cartesian_mid_a;
+        const double cart_r2 = cartesian.squaredNorm();
+        const Eigen::Vector3d cart_grad =
+            cartesian / (cart_r2 * std::sqrt(cart_r2));
+        EXPECT_GT((expected.segment<3>(0) - cart_grad).norm(), 1.0e-2);
+        EXPECT_NEAR(factors[0](0, 0), expected(0), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 1), expected(1), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 2), expected(2), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 3), expected(3), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 4), expected(4), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 5), expected(5), 1.0e-10);
+    };
+
+    // Atom B is stored across the cell edge. The Cartesian average sits
+    // near the box centre; the chord midpoint is the short image.
+    {
+        std::array<double, 9> cell{};
+        cell[0] = cell[4] = cell[8] = 10.0;
+        gpr::EigenMatrix images(2, 6);
+        images.row(0) << 0.0, 0.0, 0.0, 0.4, 0.0, 0.0;
+        images.row(1) << 0.0, 0.0, 0.0, 9.8, 0.0, 0.0;
+        gpr::neb::NEBPath path(images, 1.0);
+        path.setPeriodicCell(cell);
+        expect_row(path, gpr::geometry::PairBox(cell));
+    }
+
+    // The Cartesian midpoint matches the minimum-image midpoint, and the
+    // pair still straddles the boundary, so only the pair vector differs.
+    {
+        std::array<double, 9> cell{};
+        cell[0] = cell[4] = cell[8] = 10.0;
+        gpr::EigenMatrix images(2, 6);
+        images.row(0) << 0.2, 0.0, 0.0, 9.9, 0.0, 0.0;
+        images.row(1) << 0.3, 0.0, 0.0, 9.7, 0.0, 0.0;
+        gpr::neb::NEBPath path(images, 1.0);
+        path.setPeriodicCell(cell);
+        expect_row(path, gpr::geometry::PairBox(cell));
+    }
+
+    // Open z stays Cartesian. The periodic x leg still takes the short image.
+    {
+        std::array<double, 9> cell{};
+        cell[0] = cell[4] = 10.0;
+        gpr::EigenMatrix images(2, 6);
+        images.row(0) << 0.0, 0.0, 0.0, 0.4, 0.0, 1.0;
+        images.row(1) << 0.0, 0.0, 0.0, 9.8, 0.0, 5.0;
+        gpr::neb::NEBPath path(images, 1.0);
+        path.setPeriodicCell(cell);
+        expect_row(path, gpr::geometry::PairBox(cell));
+        const auto factors = path.inverseDistanceSegmentMetricFactors(2);
+        const Eigen::VectorXd expected = minimumImageInverseDistanceRow(
+            gpr::geometry::PairBox(cell), path.image(0).positions,
+            path.image(1).positions);
+        EXPECT_NEAR(factors[0](0, 2), expected(2), 1.0e-10);
+        EXPECT_NEAR(factors[0](0, 5), expected(5), 1.0e-10);
+        EXPECT_NEAR(expected(5), -expected(2), 1.0e-12);
+        EXPECT_GT(std::abs(expected(2)), 1.0e-3);
+    }
 }
 
 TEST(NEBPathTest, InverseDistanceMetricFactorsExcludeFrozenFrozenPairs)

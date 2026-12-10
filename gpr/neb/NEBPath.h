@@ -170,8 +170,14 @@ public:
 
     /// ASE row-major cell. A lattice other than the 25 A vacuum box makes
     /// inter-image chords, tangents, springs and arc-length resampling use
-    /// the minimum image on the periodic axes. A zero cell keeps the
-    /// Cartesian difference.
+    /// the minimum-image segment displacement on the periodic axes. On that
+    /// lattice, reparametrizeByMetricArcLength multiplies its factor by
+    /// that displacement, geodesic q_ab at each stored image uses
+    /// pairVector (PairBox::displacement from Ra to Rb), the Newton start
+    /// is orig[k] + alpha * segmentDisplacement with alpha the q-arc
+    /// fraction, and the inverse-distance segment metric uses that same
+    /// pairVector displacement. An open axis stays unwrapped. A zero cell
+    /// keeps the Cartesian difference.
     void setPeriodicCell(const std::array<double, 9>& cell);
 
     /// Rebuild interior images on the chord between the current endpoints.
@@ -505,17 +511,23 @@ public:
     /**
      * @brief Redistribute interior images uniformly in a pullback metric.
      *
-     * segment_metric_factors[i] maps the Cartesian displacement
-     * images[i+1].positions - images[i].positions into the coordinate
-     * space used to measure that segment. For internal-coordinate
-     * spacing this factor is an internal-coordinate Jacobian (or a
-     * midpoint/trapezoid representative of neighbouring Jacobians);
-     * for IRC mass weighting it is diag(sqrt(m)).
+     * segment_metric_factors[i] maps segmentDisplacement(images[i].positions,
+     * images[i + 1].positions) into the coordinate space used to measure
+     * that segment. Once setPeriodicCell has installed a lattice, that
+     * displacement is the minimum-image chord on the periodic axes. An
+     * open axis stays unwrapped. With no lattice it is the Cartesian
+     * difference, or the rigid chord when molecularRigidMotion() is set.
+     * For internal-coordinate spacing the factor is an internal-coordinate
+     * Jacobian supplied by the caller; for IRC mass weighting it is
+     * diag(sqrt(m)).
      *
-     * The segment length is ||B_i * (R_{i+1} - R_i)||. Endpoints are
-     * unchanged; interior energies, gradients, evaluated flags, posterior
-     * variances, force variances, and cached NEB forces are invalidated
-     * in the same way as reparametrizeByArcLength().
+     * The segment length is ||B_i * segmentDisplacement||. An interior
+     * image is the point at the target arc fraction along that
+     * displacement, passed through alignMolecularGeometry, which returns
+     * the point unchanged unless molecularRigidMotion() is set. Endpoints
+     * are unchanged; interior energies, gradients, evaluated flags,
+     * posterior variances, force variances, and cached NEB forces are
+     * invalidated in the same way as reparametrizeByArcLength().
      */
     double reparametrizeByMetricArcLength(
         const std::vector<Eigen::MatrixXd>& segment_metric_factors);
@@ -531,10 +543,15 @@ public:
      * @brief Build segment metric factors for inverse-distance coordinates.
      *
      * For each segment, evaluates the Jacobian of q_ab = 1 / r_ab at
-     * the segment midpoint for every atom pair a < b. Passing the
-     * returned factors into reparametrizeByMetricArcLength() spaces
-     * the band uniformly in the local inverse-distance coordinate
-     * metric used by geodesic IDPP.
+     * the segment midpoint for every atom pair a < b. When
+     * setPeriodicCell has installed a lattice, the midpoint is
+     * images_[seg].positions + 0.5 * segmentDisplacement, the middle of
+     * the minimum-image chord, and the pair vector is
+     * periodic_box_.displacement(Ra, Rb), which is what pairVector
+     * returns. An open axis stays unwrapped. Vacuum and no-cell
+     * behaviour is unchanged. Passing the returned factors into
+     * reparametrizeByMetricArcLength() spaces the band uniformly in the
+     * local inverse-distance coordinate metric used by geodesic IDPP.
      */
     std::vector<Eigen::MatrixXd> inverseDistanceSegmentMetricFactors(
         int n_atoms) const;
@@ -554,8 +571,19 @@ public:
      * @brief Redistribute the band by solving inverse-distance targets.
      *
      * Builds q_ab(R) = 1 / ||R_a - R_b|| for every active atom pair and
-     * spaces the chain along that q-space arc. Spring rest lengths, when
-     * set, fix the cumulative fractions; otherwise the spacing is uniform.
+     * spaces the chain along that q-space arc. q_ab is evaluated at each
+     * stored image. Once setPeriodicCell has installed a lattice,
+     * pairVector returns PairBox::displacement(Ra, Rb), so r_ab is that
+     * minimum-image length. An open axis stays unwrapped. With no
+     * lattice, pairVector keeps the Cartesian difference Rb - Ra. The
+     * Newton solve starts at orig[k] +
+     * alpha * segmentDisplacement. alpha is (s_target - s[k]) /
+     * (s[k + 1] - s[k]) when that denominator is above
+     * std::numeric_limits<double>::min(), and zero otherwise. It is the
+     * q-arc fraction, not 1/2.
+     * When a lattice is installed, segmentDisplacement is the
+     * minimum-image segment displacement. Spring rest lengths, when set,
+     * fix the cumulative fractions; otherwise the spacing is uniform.
      * Each target q is mapped back to Cartesian coordinates with an SVD
      * Gauss-Newton internal-coordinate step. Moved images are invalidated
      * like reparametrizeByArcLength(). This is the NEB reparameterization
@@ -577,8 +605,12 @@ public:
      *
      * The Cartesian step defines a linearized internal-coordinate target
      * q(R) + J(R) dR for q_ab = 1 / ||R_a - R_b|| over active atom pairs.
-     * The target is mapped back to Cartesian coordinates with the same SVD
-     * Gauss-Newton solve used by the band geodesic reparameterizer.
+     * When the cell is a lattice, R_a - R_b is the minimum-image
+     * displacement (the one pairVector already uses). An open axis
+     * stays unwrapped. With no cell the Cartesian difference is
+     * unchanged. The target is mapped back to Cartesian coordinates
+     * with the same SVD Gauss-Newton solve used by the band geodesic
+     * reparameterizer.
      */
     [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicStep(
         int n_atoms, const std::vector<char>& moving_atoms,
