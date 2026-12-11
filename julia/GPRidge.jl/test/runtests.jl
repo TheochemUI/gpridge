@@ -589,6 +589,123 @@ end
     @test stop_str_rooted
 end
 
+function _root_names(ci, roots)
+    out = Set{Symbol}()
+    for r in roots
+        if r isa Core.SlotNumber
+            push!(out, ci.slotnames[r.id])
+        elseif r isa Core.SSAValue
+            stmt = ci.code[r.id]
+            if stmt isa Expr && stmt.head === :call && length(stmt.args) >= 3 &&
+               stmt.args[1] == GlobalRef(Core, :getfield) && stmt.args[3] isa QuoteNode
+                push!(out, stmt.args[3].value)
+            end
+        end
+    end
+    return out
+end
+
+function _handle_var(ci, expr)
+    if expr isa Expr && expr.head === :(=) && length(expr.args) == 2
+        return _handle_var(ci, expr.args[2])
+    end
+    if expr isa Expr && expr.head === :call && length(expr.args) == 2 &&
+       expr.args[1] == GlobalRef(GPRidge, :handle)
+        arg = expr.args[2]
+        if arg isa Core.SlotNumber
+            return ci.slotnames[arg.id]
+        elseif arg isa Core.SSAValue
+            def = ci.code[arg.id]
+            if def isa Expr && def.head === :call && length(def.args) >= 3 &&
+               def.args[1] == GlobalRef(Core, :getfield) && def.args[3] isa QuoteNode
+                return def.args[3].value
+            elseif def isa Expr && def.head === :call && length(def.args) >= 2 &&
+                   def.args[1] == GlobalRef(Core, :typeassert) && def.args[2] isa Core.SlotNumber
+                return ci.slotnames[def.args[2].id]
+            end
+        end
+    end
+    return nothing
+end
+
+@testset "all handle-passing ccalls keep their handle owners alive" begin
+    # Helper ccalls inside wrappers that do not take the wrapper's handle.
+    non_handle_syms = Set((:gpr_last_status, :gpr_model_config_defaults,
+                           :gpr_dimer_config_defaults, :gpr_potential_from_force,
+                           :gpr_potential_destroy))
+    seen_methods = Set{Method}()
+    atoms_syms = Set{Symbol}()
+    gaps = Tuple{String, Symbol, Set{Symbol}}[]
+    for name in sort!(names(GPRidge; all=true))
+        isdefined(GPRidge, name) || continue
+        val = getproperty(GPRidge, name)
+        ms = if val isa Function
+            collect(methods(val))
+        elseif val isa Type && val <: Function
+            [mm.method for mm in Base._methods_by_ftype(Tuple{val, Vararg{Any}}, -1, Base.get_world_counter())]
+        else
+            Method[]
+        end
+        for m in ms
+            m.module == GPRidge || continue
+            m in seen_methods && continue
+            push!(seen_methods, m)
+            ci = Base.uncompressed_ast(m)
+            handled = Set{Symbol}()
+            for stmt in ci.code
+                v = _handle_var(ci, stmt)
+                v !== nothing && push!(handled, v)
+            end
+            isempty(handled) && continue
+            for (sym, roots) in _foreign_preserves(ci)
+                sym in non_handle_syms && continue
+                rnames = _root_names(ci, roots)
+                missing_h = setdiff(handled, rnames)
+                if :atoms in handled
+                    push!(atoms_syms, sym)
+                end
+                isempty(missing_h) || push!(gaps, (string(m.name), sym, missing_h))
+            end
+        end
+    end
+    @test isempty(gaps)
+    expected_atoms_syms = Set((
+        :gpr_atoms_n_moving,
+        :gpr_atoms_n_pairtypes,
+        :gpr_model_init,
+        :gpr_neb_search_periodic,
+        :gpr_dimer_search_report,
+        :gpr_neb_search_gp,
+        :gpr_neb_search_gp_potential,
+        :gpr_neb_search_local_potential,
+        :gpr_neb_search_periodic_potential,
+        :gpr_ocineb_search,
+        :gpr_minimize,
+        :gpr_dimer_search,
+        :gpr_dimer_search_potential,
+    ))
+    @test issubset(expected_atoms_syms, atoms_syms)
+
+    # Dynamic check: triggering GC inside an oracle callback must not finalize
+    # an Atoms handle while minimize is in flight.
+    atoms_finalized = Ref(false)
+    seen_finalized = Ref(false)
+    function _make_tmp_atoms(flag::Ref{Bool})
+        a = atoms_simple(2)
+        finalizer(_ -> (flag[] = true), a)
+        return a
+    end
+    lj_gc = function (x)
+        GC.gc(true)
+        atoms_finalized[] && (seen_finalized[] = true)
+        pot = lennard_jones(x; n_atoms=2)
+        return pot.energy, pot.gradient
+    end
+    minimize(lj_gc, [0.0, 0.0, 0.0, 1.2, 0.0, 0.0], _make_tmp_atoms(atoms_finalized);
+             conv_tol=1e-2, max_iter=2, verbose=0)
+    @test !seen_finalized[]
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6

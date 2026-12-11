@@ -664,11 +664,11 @@ end
 
 """Number of moving (non-frozen) atoms."""
 atoms_n_moving(atoms::Atoms) =
-    Int(ccall((:gpr_atoms_n_moving, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
+    GC.@preserve atoms Int(ccall((:gpr_atoms_n_moving, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
 
 """Number of pair types."""
 atoms_n_pairtypes(atoms::Atoms) =
-    Int(ccall((:gpr_atoms_n_pairtypes, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
+    GC.@preserve atoms Int(ccall((:gpr_atoms_n_pairtypes, lib[]), Cint, (Ptr{Cvoid},), handle(atoms)))
 
 """Create a GP or TP model. Failure raises `GPRidgeError`."""
 function model_create(type::Integer=GPR_MODEL_GP)
@@ -2244,7 +2244,7 @@ function neb_search_periodic(oracle, atoms::Atoms, box, reactant, product; n_ima
     convergence_norm === nothing || (band = with(band; convergence_norm=Cint(convergence_norm)))
     pref = Ref(band)
     path = _run_oracle(oracle) do user_data
-        GC.@preserve initial final cell pref begin
+        GC.@preserve atoms initial final cell pref begin
             ccall((:gpr_neb_search_periodic, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
                    Cint, Cint, Ptr{PeriodicBandConfig}, Ptr{LocalBandConfig}),
@@ -2283,7 +2283,7 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
     energy = Ref{Cdouble}()
     report = Ref(with(zero_struct(DimerReport); struct_size=sizeof(DimerReport)))
     callback = Callback(force)
-    status = GC.@preserve callback initial orient pref saddle orient_out report begin
+    status = GC.@preserve atoms callback initial orient pref saddle orient_out report begin
         pot = ccall((:gpr_potential_from_force, lib[]), Ptr{Cvoid},
                     (Ptr{Cvoid}, Ptr{Cvoid}),
                     force_c[], pointer_from_objref(callback))
@@ -2384,7 +2384,7 @@ function neb_search_gp(oracle, atoms::Atoms, reactant, product; n_images::Intege
     mref = model === nothing ? nothing : Ref(model)
     mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
     path = _run_oracle(oracle) do user_data
-        GC.@preserve initial final pref mref begin
+        GC.@preserve atoms initial final pref mref begin
             ccall((:gpr_neb_search_gp, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{ModelConfig},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}),
@@ -2410,7 +2410,7 @@ function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product
     mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
     bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
     _reset_cb!(pot.cb)
-    path = GC.@preserve pot cell initial final pref mref begin
+    path = GC.@preserve pot atoms cell initial final pref mref begin
         p = ccall((:gpr_neb_search_gp_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{ModelConfig},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}),
@@ -2437,11 +2437,11 @@ function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, pr
     inner_max === nothing || (local_cfg = with(local_cfg; inner_max=Cint(inner_max)))
     refit_iters === nothing || (local_cfg = with(local_cfg; refit_iters=Cint(refit_iters)))
     pref = Ref(cfg); lref = Ref(local_cfg)
-    zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
-    bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
-    aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
-    _reset_cb!(pot.cb)
-    path = GC.@preserve pot z cell initial final pref lref begin
+    path = GC.@preserve pot atoms z cell initial final pref lref begin
+        zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
+        bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+        aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+        _reset_cb!(pot.cb)
         p = ccall((:gpr_neb_search_local_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}, Ptr{LocalBandConfig}),
@@ -2467,11 +2467,11 @@ function neb_search_periodic_potential(pot::Potential, atomic_numbers, box, reac
     verbose === nothing || (band = with(band; verbose=Cint(verbose)))
     convergence_norm === nothing || (band = with(band; convergence_norm=Cint(convergence_norm)))
     pref = Ref(band)
-    zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
-    bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
-    aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
-    _reset_cb!(pot.cb)
-    path = GC.@preserve pot z cell initial final pref begin
+    path = GC.@preserve pot atoms z cell initial final pref begin
+        zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
+        bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+        aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+        _reset_cb!(pot.cb)
         p = ccall((:gpr_neb_search_periodic_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{PeriodicBandConfig}, Ptr{LocalBandConfig}),
@@ -2498,7 +2498,7 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
     mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
     optr = oref === nothing ? Ptr{OciNebConfig}(0) : Base.unsafe_convert(Ptr{OciNebConfig}, oref)
     path = _run_oracle(oracle) do user_data
-        GC.@preserve initial final pref mref oref begin
+        GC.@preserve atoms initial final pref mref oref begin
             ccall((:gpr_ocineb_search, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{ModelConfig},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}, Ptr{OciNebConfig}),
@@ -2542,13 +2542,13 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     conv = Ref{Cint}(0)
     ncalls = Ref{Cint}(0)
     cb = Callback(oracle)
-    atoms_handle = handle(atoms)
     n_c = Cint(n_coords)
-    # The request is spent by the next gpr_minimize call on this thread, so it
-    # is made only once nothing before that call can throw: a request left
-    # pending by a failed validation would reach an unrelated later search.
-    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
     status = GC.@preserve atoms cb r0 pref r_final g_final e_final conv ncalls begin
+        atoms_handle = handle(atoms)
+        # The request is spent by the next gpr_minimize call on this thread, so it
+        # is made only once nothing before that call can throw: a request left
+        # pending by a failed validation would reach an unrelated later search.
+        max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
         ccall((:gpr_minimize, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
@@ -2578,7 +2578,7 @@ function dimer_search_raw(force, atoms::Atoms, positions, orientation;
     nfc = Ref{Cint}(0)
     ngc = Ref{Cint}(0)
     cb = Callback(force)
-    status = GC.@preserve cb initial orient pref saddle orient_out energy curvature nfc ngc begin
+    status = GC.@preserve atoms cb initial orient pref saddle orient_out energy curvature nfc ngc begin
         ccall((:gpr_dimer_search, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
@@ -2610,7 +2610,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
     nfc = Ref{Cint}(0)
     ngc = Ref{Cint}(0)
     _reset_cb!(pot.cb)
-    status = GC.@preserve pot initial orient pref saddle orient_out energy curvature nfc ngc begin
+    status = GC.@preserve pot atoms initial orient pref saddle orient_out energy curvature nfc ngc begin
         ccall((:gpr_dimer_search_potential, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
