@@ -2152,4 +2152,36 @@ TEST(NEBPathTest, FixedAtomJumpIsLeftOutOfInverseDistanceMetricMidpoint)
     EXPECT_DOUBLE_EQ(path.image(2).positions(3), 2.0);
 }
 
+TEST(NEBPathTest, ExplicitMaskHoldsFixedAtomAtInverseDistanceMetricMidpoint)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 0.2, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+
+    const auto factors = path.inverseDistanceSegmentMetricFactors(2, {0, 1});
+    ASSERT_EQ(factors.size(), 2u);
+    EXPECT_NEAR(factors[1](0, 3), -4.0 / 9.0, 1.0e-12);
+}
+
+TEST(NEBPathTest, SetMovingAtomsHoldsFixedAtomInOneArgInverseDistanceArc)
+{
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    images.row(2) << 5.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 0.1);
+    path.setMovingAtoms({0, 1});
+
+    const double deviation =
+        path.reparametrizeByInverseDistanceGeodesicArcLength(2);
+
+    EXPECT_GT(deviation, 0.0);
+    EXPECT_NEAR(path.image(1).positions(3), 1.6, 1.0e-8);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-12);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(0), 5.0);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(3), 4.0);
+}
+
 }  // namespace

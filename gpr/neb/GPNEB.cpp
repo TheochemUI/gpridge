@@ -20086,6 +20086,50 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     path.setConvergenceForceNorm(config.convergence_force_norm);
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
+    // Held rests are the chord the resample stepped along, measured after
+    // fixed atoms are pinned. When the initial path carries a fixed-atom jump,
+    // replace supplied rests with the free chord (or clear them if any free
+    // chord is not positive). When fixed atoms are already identical across
+    // all images, preserve caller-supplied rest lengths untouched. Run before
+    // measuredBandForceProfile so the initial anchor uses the active rests.
+    if (config.has_initial_path && config.hold_refined_spacing &&
+        static_cast<int>(path.springRestLengths().size()) ==
+            path.numImages() - 1 &&
+        !config.moving_atoms.empty()) {
+        bool fixed_atom_jumps = false;
+        const int n_atoms = static_cast<int>(config.moving_atoms.size());
+        for (int k = 1; k < config.initial_path.rows() && !fixed_atom_jumps;
+             ++k) {
+            for (int atom = 0; atom < n_atoms; ++atom) {
+                if (config.moving_atoms[static_cast<std::size_t>(atom)])
+                    continue;
+                if ((config.initial_path.row(k).segment<3>(3 * atom).array() !=
+                     config.initial_path.row(0).segment<3>(3 * atom).array())
+                        .any()) {
+                    fixed_atom_jumps = true;
+                    break;
+                }
+            }
+        }
+        if (fixed_atom_jumps) {
+            std::vector<double> chord(
+                static_cast<std::size_t>(path.numImages() - 1));
+            bool lengths_ok = true;
+            for (int k = 0; k + 1 < path.numImages(); ++k) {
+                const double length =
+                    bandChordDisplacement(path, path.image(k).positions,
+                                          path.image(k + 1).positions)
+                        .norm();
+                if (!(length > 0.0) || !std::isfinite(length))
+                    lengths_ok = false;
+                chord[static_cast<std::size_t>(k)] = length;
+            }
+            if (lengths_ok)
+                path.setSpringRestLengths(std::move(chord));
+            else
+                path.setSpringRestLengths({});
+        }
+    }
     path.setExternalFixedAtoms(config.frozen_positions.size() > 0);
     path.setMolecularRigidMotion(config.remove_molecular_rigid_motion &&
                                  config.n_atoms >= 2 &&
@@ -20296,34 +20340,6 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             anchor_true_force_profile.empty()
                 ? std::numeric_limits<double>::infinity()
                 : anchor_true_force_profile.front();
-
-        // Held rests are the chord the resample stepped along, measured
-        // after fixed atoms are pinned. A supplied length that still
-        // carries a fixed jump is replaced.
-        if (config.hold_refined_spacing &&
-            static_cast<int>(path.springRestLengths().size()) ==
-                path.numImages() - 1 &&
-            std::any_of(config.moving_atoms.begin(), config.moving_atoms.end(),
-                        [](char bit) { return bit == 0; })) {
-            std::vector<double> chord(
-                static_cast<std::size_t>(path.numImages() - 1));
-            bool lengths_ok = true;
-            for (int k = 0; k + 1 < path.numImages(); ++k) {
-                const double length =
-                    bandChordDisplacement(path, path.image(k).positions,
-                                          path.image(k + 1).positions)
-                        .norm();
-                if (!(length > 0.0) || !std::isfinite(length))
-                    lengths_ok = false;
-                chord[static_cast<std::size_t>(k)] = length;
-            }
-            // A free chord that is not positive cannot be installed.
-            // Drop the supplied rests and use the plain spring.
-            if (lengths_ok)
-                path.setSpringRestLengths(std::move(chord));
-            else
-                path.setSpringRestLengths({});
-        }
 
         // Compute initial NEB forces
         path.computeNEBForces();

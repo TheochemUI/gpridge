@@ -10203,6 +10203,74 @@ TEST(GPNEBTest, OpenClimbingMidpointRestLeavesOutFixedJump)
     EXPECT_GT(std::abs((fine.row(3) - fine.row(2)).norm() - rest[2]), 0.5);
 }
 
+TEST(GPNEBTest, FixedAtomBandWithoutJumpPreservesExplicitRestLengths)
+{
+    // Fixed atoms are identical across all images, so explicit uneven
+    // rest lengths do not carry a fixed jump and must stay installed.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    const auto result = runFixedAtomHeldRest(images, {0.5, 1.5}, false);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.path->springRestLengths().size(), 2u);
+    EXPECT_DOUBLE_EQ(result.path->springRestLengths()[0], 0.5);
+    EXPECT_DOUBLE_EQ(result.path->springRestLengths()[1], 1.5);
+    EXPECT_NEAR(result.path->nebForce(1).norm(), 1.0, 1.0e-12);
+}
+
+TEST(GPNEBTest, FixedAtomHeldRestAnchorUsesCorrectedRests)
+{
+    // With a fixed jump on the product and supplied Cartesian rests
+    // {1, sqrt(10)}, the initial anchor merit must be computed after the
+    // rests are replaced by the masked chords {1, 1}, not before.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 2.0, 0.5, 0.0;
+    images.row(2) << -3.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.n_atoms = 2;
+    config.spring_constant = 1.0;
+    config.conv_tol = 1.0e-6;
+    config.use_idpp = false;
+    config.has_initial_path = true;
+    config.initial_path = images;
+    config.seed_full_chain = true;
+    config.max_outer_iter = 2;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.remove_molecular_rigid_motion = false;
+    config.moving_atoms = {0, 1};
+    config.gp_setup = session.gp_setup;
+    config.initial_rest_lengths = {std::sqrt(1.25), std::sqrt(10.25)};
+
+    auto oracle = [](const Eigen::VectorXd& x) {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(x.size());
+        const bool initial_mid =
+            std::abs(x(3) - 2.0) < 1.0e-6 && std::abs(x(4) - 0.5) < 1.0e-6;
+        g(4) = initial_mid ? 0.2 : 0.5;
+        return std::pair<double, Eigen::VectorXd>{g(4) * x(4), g};
+    };
+
+    const auto result = gpr::neb::gpNEB(oracle, images.row(0).transpose(),
+                                        images.row(2).transpose(),
+                                        /*n_images=*/1, config, &session);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_NEAR(result.path->image(1).positions(4), 0.5, 1.0e-12);
+    EXPECT_NEAR(result.path->nebForce(1).norm(), 0.2, 1.0e-12);
+}
+
 TEST(GPNEBTest, RigidMotionRemovedBandKeepsCartesianChordLeakAndRestLengths)
 {
     // No periodic cell is installed, so molecular rigid motion can be

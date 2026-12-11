@@ -1534,7 +1534,9 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
         }
         // Fixed atoms stay at the segment start, the midpoint of the
         // masked chord. An empty mask leaves the stored midpoint.
-        holdFixedAtoms(midpoint, moving_atoms_, images_[seg].positions);
+        const std::vector<char>& midpoint_mask =
+            moving_atoms.empty() ? moving_atoms_ : moving_atoms;
+        holdFixedAtoms(midpoint, midpoint_mask, images_[seg].positions);
         if (midpoint.size() != dof || !midpoint.allFinite()) {
             throw std::invalid_argument(
                 "NEBPath inverse-distance metric received invalid coordinates");
@@ -1599,8 +1601,10 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
     const int N = numImages();
     if (N < 3) return 0.0;
     const Eigen::Index dof = images_[0].positions.size();
+    const std::vector<char>& active_mask =
+        moving_atoms.empty() ? moving_atoms_ : moving_atoms;
     const auto system = makeInverseDistanceSystem(
-        n_atoms, dof, moving_atoms, periodic_ ? &periodic_box_ : nullptr);
+        n_atoms, dof, active_mask, periodic_ ? &periodic_box_ : nullptr);
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
 
     std::vector<Eigen::VectorXd> orig(static_cast<std::size_t>(N));
@@ -1614,7 +1618,7 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
                 "coordinates");
         }
         Eigen::VectorXd frame = orig[static_cast<std::size_t>(i)];
-        holdFixedAtoms(frame, moving_atoms, orig[0]);
+        holdFixedAtoms(frame, active_mask, orig[0]);
         q[static_cast<std::size_t>(i)] = system.values(frame);
     }
 
@@ -1662,11 +1666,11 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
             orig[static_cast<std::size_t>(k)] +
             alpha * segmentDisplacement(orig[static_cast<std::size_t>(k)],
                                         orig[static_cast<std::size_t>(k + 1)]);
-        holdFixedAtoms(start, moving_atoms, orig[0]);
+        holdFixedAtoms(start, active_mask, orig[0]);
         Eigen::VectorXd placed = alignMolecularGeometry(
             orig[static_cast<std::size_t>(j)],
             solveInverseDistanceTarget(system, start, q_target));
-        holdFixedAtoms(placed, moving_atoms, orig[0]);
+        holdFixedAtoms(placed, active_mask, orig[0]);
         images_[j].positions = placed;
         pinFixedAtoms(images_[j].positions);
         invalidateResampledImage(j);
