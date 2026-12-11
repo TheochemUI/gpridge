@@ -1016,10 +1016,49 @@ void GaussianProcessRegression::addPhysicalPriorToObservation(
     }
 }
 
+namespace {
+
+// Same guards as the header subtraction. A non-finite evaluation is
+// refused before that write, as the secant mean is.
+template <typename Prior>
+void refuseNonFinitePriorTargets(const Prior& prior, const Coord& positions,
+                                 Eigen::Index energy_count,
+                                 const Eigen::VectorXd& targets,
+                                 const char* name)
+{
+    if (!prior.active() || positions.rows() != energy_count) return;
+    const Eigen::Index required =
+        energy_count + positions.rows() * positions.cols();
+    if (targets.size() < required) return;
+    for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+        const Eigen::VectorXd geometry = positions.row(row).transpose();
+        const auto evaluation = prior.evaluate(geometry.transpose());
+        if (!std::isfinite(evaluation.energy))
+            throw std::runtime_error(std::string(name) +
+                                     " prior mean produced a non-finite "
+                                     "target");
+        for (Eigen::Index component = 0; component < evaluation.gradient.size();
+             ++component) {
+            if (std::isfinite(evaluation.gradient(component))) continue;
+            throw std::runtime_error(std::string(name) +
+                                     " prior mean produced a non-finite "
+                                     "target");
+        }
+    }
+}
+
+}  // namespace
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
+    if (ffPriorMeanActive())
+        refuseNonFinitePriorTargets(*ff_prior_mean_, positions, energy_count,
+                                    targets, "Morse");
+    else if (zblPriorMeanActive())
+        refuseNonFinitePriorTargets(*zbl_prior_mean_, positions, energy_count,
+                                    targets, "ZBL");
     if (secant_quadratic_prior_active_)
         applySecantQuadraticPrior(positions, energy_count, targets);
     if (ffPriorMeanActive()) {
@@ -1137,15 +1176,42 @@ void GaussianProcessRegression::residualEnergyStatistics(
     // A 1e5 eV offset on a millielectronvolt sample cancels that difference
     // down to zero, and the output scale collapses with it. The second
     // moment about the mean never forms those products.
+    // A non-finite residual stores 0, the RFF fallback. An all-finite
+    // sum that overflows is recentered as scale * (scaled_sum / n).
     Eigen::VectorXd residual(n);
     double sum = 0.0;
+    bool any_non_finite = false;
     maximum = -std::numeric_limits<double>::infinity();
     for (Eigen::Index i = 0; i < n; ++i) {
         residual(i) = residual_energy(i);
+        if (!std::isfinite(residual(i))) any_non_finite = true;
         sum += residual(i);
         maximum = std::max(maximum, residual(i));
     }
+    if (any_non_finite) {
+        mean = 0.0;
+        variance = 0.0;
+        maximum = 0.0;
+        return;
+    }
     mean = sum / static_cast<double>(n);
+    if (!std::isfinite(mean)) {
+        double scale = 0.0;
+        for (Eigen::Index i = 0; i < n; ++i)
+            scale = std::max(scale, std::abs(residual(i)));
+        if (std::isfinite(scale) && scale > 0.0) {
+            double scaled_sum = 0.0;
+            for (Eigen::Index i = 0; i < n; ++i)
+                scaled_sum += residual(i) / scale;
+            mean = scale * (scaled_sum / static_cast<double>(n));
+        }
+        if (!std::isfinite(mean)) {
+            mean = 0.0;
+            variance = 0.0;
+            maximum = 0.0;
+            return;
+        }
+    }
     if (n > 1) {
         double centered_sumsq = 0.0;
         for (Eigen::Index i = 0; i < n; ++i) {

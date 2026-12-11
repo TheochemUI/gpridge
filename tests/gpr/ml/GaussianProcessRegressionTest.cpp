@@ -1764,6 +1764,207 @@ TEST_F(GaussianProcessRegressionTest,
                                  expected.gradient.norm() * 1.0e-12));
 }
 
+// Finite residuals use the same sum the statistic has always used. A
+// coincident pair makes one ZBL or Morse residual infinite. That sample
+// stores 0, the RFF fallback, and training refuses the non-finite target.
+TEST_F(GaussianProcessRegressionTest,
+       FiniteZblResidualsKeepTheArithmeticOutputMean)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    const double z0 = prior.energy(h2ZblPositions(0.30));
+    const double z1 = prior.energy(h2ZblPositions(0.36));
+    ASSERT_TRUE(std::isfinite(z0));
+    ASSERT_TRUE(std::isfinite(z1));
+
+    gpr::Observation obs;
+    obs.R.resize(2, 6);
+    obs.E.resize(2, 1);
+    obs.G.resize(2, 6);
+    obs.G.setZero();
+    obs.R.row(0) = h2ZblPositions(0.30);
+    obs.R.row(1) = h2ZblPositions(0.36);
+    obs.E(0, 0) = 1.0;
+    obs.E(1, 0) = 4.0;
+    const double expected = ((obs.E(0, 0) - z0) + (obs.E(1, 0) - z1)) / 2.0;
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+    this->setHyperparameters(obs, cfg);
+    EXPECT_DOUBLE_EQ(this->outputMean(), expected);
+    EXPECT_TRUE(std::isfinite(this->outputScale()));
+    EXPECT_GT(this->outputScale(), 0.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CoincidentZblResidualDoesNotStoreNonFiniteOutputMean)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    const double separated = prior.energy(h2ZblPositions(0.36));
+    ASSERT_TRUE(std::isfinite(separated));
+    ASSERT_GT(separated, 0.0);
+    ASSERT_FALSE(std::isfinite(prior.energy(h2ZblPositions(0.0))));
+
+    gpr::Observation obs;
+    obs.R.resize(2, 6);
+    obs.E.resize(2, 1);
+    obs.G.resize(2, 6);
+    obs.G.setZero();
+    obs.E.setZero();
+    obs.R.row(0) = h2ZblPositions(0.36);
+    obs.R.row(1) = h2ZblPositions(0.0);
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    EXPECT_DOUBLE_EQ(this->outputMean(), 0.0);
+    EXPECT_TRUE(this->outputMeanFrozen());
+    EXPECT_NE(this->outputMean(), -separated);
+    EXPECT_TRUE(std::isfinite(this->outputScale()));
+    EXPECT_GT(this->outputScale(), 0.0);
+
+    gpr::Observation later;
+    later.R.resize(2, 6);
+    later.E.resize(2, 1);
+    later.G.resize(2, 6);
+    later.G.setZero();
+    later.R.row(0) = h2ZblPositions(0.30);
+    later.R.row(1) = h2ZblPositions(0.36);
+    later.E(0, 0) = 1.0;
+    later.E(1, 0) = 4.0;
+    this->setHyperparameters(later, cfg);
+    EXPECT_TRUE(std::isfinite(this->outputMean()));
+    EXPECT_DOUBLE_EQ(this->outputMean(), 0.0);
+    EXPECT_TRUE(this->outputMeanFrozen());
+    EXPECT_NE(this->outputMean(), -separated);
+
+    try {
+        this->updateModelWithFullData(obs);
+        FAIL() << "coincident ZBL residual was accepted as a training target";
+    } catch (const std::runtime_error& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("ZBL prior mean produced a non-finite target"),
+                  std::string::npos)
+            << message;
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CoincidentMorseResidualDoesNotStoreNonFiniteOutputMean)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::MorsePriorMean prior(cfg);
+    const double separated = prior.energy(h2ZblPositions(0.80));
+    ASSERT_TRUE(prior.active());
+    ASSERT_TRUE(std::isfinite(separated));
+    ASSERT_FALSE(std::isfinite(prior.energy(h2ZblPositions(0.0))));
+
+    gpr::Observation obs;
+    obs.R.resize(2, 6);
+    obs.E.resize(2, 1);
+    obs.G.resize(2, 6);
+    obs.G.setZero();
+    obs.E.setZero();
+    obs.R.row(0) = h2ZblPositions(0.80);
+    obs.R.row(1) = h2ZblPositions(0.0);
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    EXPECT_DOUBLE_EQ(this->outputMean(), 0.0);
+    EXPECT_TRUE(this->outputMeanFrozen());
+    EXPECT_NE(this->outputMean(), -separated);
+    EXPECT_TRUE(std::isfinite(this->outputScale()));
+    EXPECT_GT(this->outputScale(), 0.0);
+
+    gpr::Observation later;
+    later.R.resize(2, 6);
+    later.E.resize(2, 1);
+    later.G.resize(2, 6);
+    later.G.setZero();
+    later.R.row(0) = h2ZblPositions(0.74);
+    later.R.row(1) = h2ZblPositions(0.86);
+    later.E(0, 0) = 1.0;
+    later.E(1, 0) = 4.0;
+    this->setHyperparameters(later, cfg);
+    EXPECT_TRUE(std::isfinite(this->outputMean()));
+    EXPECT_DOUBLE_EQ(this->outputMean(), 0.0);
+    EXPECT_TRUE(this->outputMeanFrozen());
+    EXPECT_NE(this->outputMean(), -separated);
+
+    try {
+        this->updateModelWithFullData(obs);
+        FAIL() << "coincident Morse residual was accepted as a training "
+                  "target";
+    } catch (const std::runtime_error& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("Morse prior mean produced a non-finite target"),
+                  std::string::npos)
+            << message;
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       OverflowingEnergySumKeepsAFiniteOutputMean)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::Observation obs;
+    obs.R.resize(2, 6);
+    obs.E.resize(2, 1);
+    obs.G.resize(2, 6);
+    obs.G.setZero();
+    obs.R.row(0) = h2ZblPositions(0.74);
+    obs.R.row(1) = h2ZblPositions(1.10);
+    obs.E(0, 0) = 1.0e308;
+    obs.E(1, 0) = 1.0e308;
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(false);
+    this->setHyperparameters(obs, cfg);
+    EXPECT_DOUBLE_EQ(this->outputMean(), 1.0e308);
+    EXPECT_TRUE(std::isfinite(this->outputScale()));
+    EXPECT_GT(this->outputScale(), 0.0);
+}
+
+// 1e308 + 1e308 + (-1e308) is the finite value 1e308/3.
+TEST_F(GaussianProcessRegressionTest,
+       OverflowingMixedEnergySumKeepsTheScaledOutputMean)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::Observation obs;
+    obs.R.resize(3, 6);
+    obs.E.resize(3, 1);
+    obs.G.resize(3, 6);
+    obs.G.setZero();
+    obs.R.row(0) = h2ZblPositions(0.74);
+    obs.R.row(1) = h2ZblPositions(0.90);
+    obs.R.row(2) = h2ZblPositions(1.10);
+    obs.E(0, 0) = 1.0e308;
+    obs.E(1, 0) = 1.0e308;
+    obs.E(2, 0) = -1.0e308;
+    const double expected = 1.0e308 * (1.0 / 3.0);
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(false);
+    this->setHyperparameters(obs, cfg);
+    EXPECT_TRUE(std::isfinite(this->outputMean()));
+    EXPECT_DOUBLE_EQ(this->outputMean(), expected);
+    EXPECT_NE(this->outputMean(), 0.0);
+    EXPECT_TRUE(std::isfinite(this->outputScale()));
+    EXPECT_GT(this->outputScale(), 0.0);
+}
+
 // Two geometries in one call and each geometry alone. With no features
 // requested the dispatcher does not build an RFF model. D_rff = 8 on three
 // geometries is 21 design rows against a cutoff of 16, so that call goes

@@ -1,0 +1,1 @@
+A non-finite residual energy stores an output mean of zero, and a sum of finite energies that overflows is recentered so the stored mean stays the arithmetic mean. Subtracting a non-finite ZBL or Morse prior from training targets is refused.
