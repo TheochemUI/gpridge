@@ -1,1 +1,1 @@
-Julia `model_*` wrappers root the model across each `ccall` that passes its handle, and `model_init` also roots the atoms handle that `gpr_model_init` reads, so a finalizer cannot free either object during the call.
+Julia wrappers that pass a model handle into `ccall` (all `model_*` functions and `htst_half`) root the model across the call, `model_fit_stop_reason` keeps it rooted through `unsafe_string`, and `model_init` also roots the atoms handle that `gpr_model_init` reads, so a finalizer cannot free either object during the call.

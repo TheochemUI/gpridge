@@ -546,6 +546,47 @@ end
     # ("model_init", :gpr_model_init) roots the atoms slot, not only model.
     @test init_atoms_slot !== nothing
     @test init_atoms_slot in init_atoms_roots
+
+    # htst_half accepts a Model via keyword argument and passes handle(model)
+    # into gpr_htst_half[_checked]; model must stay rooted across both calls.
+    htst_seen = Set{Symbol}()
+    htst_gaps = Symbol[]
+    for m in methods(htst_half)
+        m.module == GPRidge || continue
+        for bm in _body_methods(m)
+            ci = _lowered_method(bm)
+            slot = findfirst(==(:model), ci.slotnames)
+            @test slot !== nothing
+            model_slot = Core.SlotNumber(slot)
+            for (sym, roots) in _foreign_preserves(ci)
+                sym in (:gpr_htst_half, :gpr_htst_half_checked) || continue
+                push!(htst_seen, sym)
+                (model_slot in roots) || push!(htst_gaps, sym)
+            end
+        end
+    end
+    @test :gpr_htst_half in htst_seen
+    @test :gpr_htst_half_checked in htst_seen
+    @test isempty(htst_gaps)
+
+    # model_fit_stop_reason keeps :model rooted across unsafe_string as well.
+    stop_ci = only(code_lowered(model_fit_stop_reason, (Model,)))
+    stop_model_slot = Core.SlotNumber(findfirst(==(:model), stop_ci.slotnames))
+    stop_active = Dict{Int, Set{Any}}()
+    stop_str_rooted = false
+    for (idx, stmt) in enumerate(stop_ci.code)
+        if stmt isa Expr && stmt.head === :gc_preserve_begin
+            stop_active[idx] = Set{Any}(stmt.args)
+        elseif stmt isa Expr && stmt.head === :gc_preserve_end
+            for tok in stmt.args
+                tok isa Core.SSAValue && delete!(stop_active, tok.id)
+            end
+        elseif stmt isa Expr && stmt.head === :call && !isempty(stmt.args) &&
+               stmt.args[1] == GlobalRef(GPRidge, :unsafe_string)
+            stop_str_rooted = any(s -> stop_model_slot in s, values(stop_active))
+        end
+    end
+    @test stop_str_rooted
 end
 
 @testset "model" begin

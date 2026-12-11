@@ -1599,7 +1599,7 @@ a failed fit keeps a non-finite input marginal likelihood, "unset" before any
 train has run, "missing" for a NULL handle.
 """
 model_fit_stop_reason(model::Model) =
-    unsafe_string(GC.@preserve model ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
+    GC.@preserve model unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
 
 """Set the random-feature count or turn held-out selection on (ABI 1.9)."""
 function model_set_rff_features(model::Model, n_features::Integer, force_tol_fraction::Real=0.0)
@@ -3012,10 +3012,10 @@ function htst_half(x::AbstractVector{<:Real}, kind::Integer; model=nothing, orac
     meas = Vector{Cint}(undef, n)
     opts = Ref(_sized(options))
     half = _htst_half()
-    mh = model === nothing ? C_NULL : handle(model::Model)
     cb = Callback(oracle)
     fn = oracle === nothing ? C_NULL : oracle_c[]
-    status = GC.@preserve xc m freq meas opts half cb begin
+    status = GC.@preserve model xc m freq meas opts half cb begin
+        mh = model === nothing ? C_NULL : handle(model::Model)
         ud = oracle === nothing ? C_NULL : pointer_from_objref(cb)
         if checked
             ccall((:gpr_htst_half_checked, lib[]), Cint,
