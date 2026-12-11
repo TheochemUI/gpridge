@@ -871,8 +871,9 @@ struct GPNEBConfig {
     /// uniform springs cannot spread it out again. A lattice other than
     /// the 25 A vacuum box makes those rest lengths the minimum-image
     /// chords of the resampled path. A vacuum box or a zero cell keeps
-    /// the Cartesian chords. Off: the resampled band relaxes under the
-    /// plain springs.
+    /// the Cartesian chords. A fixed atom is left out of that chord.
+    /// A free chord that is not positive drops those rests.
+    /// Off: the resampled band relaxes under the plain springs.
     bool hold_refined_spacing = true;
     /// Require the chord leak at the climbing-image neighbours to be within
     /// the force tolerance as well (stricter than the eight-image reference
@@ -1899,7 +1900,8 @@ struct BandDiscretizationCertificate {
 /// of the new polyline so springs with those rest lengths hold the refined
 /// spacing. A lattice other than the 25 A vacuum box makes these chords
 /// use the minimum image on the periodic axes. A zero cell keeps the
-/// Cartesian difference. The leak at the climbing-image neighbours is
+/// Cartesian difference. A fixed atom is left out of that chord.
+/// The leak at the climbing-image neighbours is
 /// O(h^2) next to the saddle, so one insertion quarters it. Returns an
 /// empty matrix when the band has no interior climbing image.
 [[nodiscard]] EigenMatrix insertMidpointsAroundClimbingImage(

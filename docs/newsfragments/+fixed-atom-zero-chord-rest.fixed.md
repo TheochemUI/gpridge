@@ -1,0 +1,1 @@
+A held NEB spring rest is dropped when a fixed-atom-masked chord is not positive, so the plain spring is used, and a refined OCINEB restart stores that empty rest vector. The climbing-image midpoint rest uses the same free chord.

@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "../auxiliary/MlflowFileStore.h"
+#include "BandChordDisplacement.h"
 #include "SaddlePolish.h"
 #include "VibrationalIndexGate.h"
 
@@ -5286,29 +5287,22 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 neb_config.has_initial_path = true;
                 std::vector<double> chord(
                     static_cast<std::size_t>(n_new_interior + 1));
+                bool lengths_ok = true;
                 for (int k = 0; k + 1 < refined.rows(); ++k) {
-                    // The resampled images lie on minimum-image chords.
-                    // A stored endpoint can sit a lattice vector away from
-                    // that unwrapped chord, and the Cartesian difference is
-                    // then the long way around the cell. Springs measure
-                    // the minimum image, so the held rest length is that
-                    // same displacement. A vacuum box or a zero cell keeps
-                    // the Cartesian difference.
-                    if (coarse.usesPeriodicCell()) {
-                        chord[static_cast<std::size_t>(k)] =
-                            gpr::geometry::flatMinimumImageDisplacement(
-                                coarse.minimumImageBox(),
-                                refined.row(k).transpose(),
-                                refined.row(k + 1).transpose())
-                                .norm();
-                    } else {
-                        chord[static_cast<std::size_t>(k)] =
-                            (refined.row(k + 1) - refined.row(k)).norm();
-                    }
+                    // Same chord resamplePathByRestLengths steps along.
+                    const double length =
+                        bandChordDisplacement(coarse,
+                                              refined.row(k).transpose(),
+                                              refined.row(k + 1).transpose())
+                            .norm();
+                    if (!(length > 0.0) || !std::isfinite(length))
+                        lengths_ok = false;
+                    chord[static_cast<std::size_t>(k)] = length;
                 }
                 neb_config.initial_rest_lengths =
-                    neb_config.hold_refined_spacing ? chord
-                                                    : std::vector<double>{};
+                    (neb_config.hold_refined_spacing && lengths_ok)
+                        ? std::move(chord)
+                        : std::vector<double>{};
                 active_n_images = n_new_interior;
                 local_refined = true;
             }

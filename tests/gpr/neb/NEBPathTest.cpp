@@ -2057,4 +2057,99 @@ TEST(NEBPathTest, SpringArcLengthHandlesZeroWeightsAndNonFinitePositions)
     }
 }
 
+TEST(NEBPathTest, FixedAtomJumpIsLeftOutOfChordLengthTangentAndSpring)
+{
+    // The moving atom is already spaced by 1 A. The fixed atom jumps, so a
+    // chord that still contains it is longer than the free path.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    path.setMovingAtoms({0, 1});
+    path.setEnergyWeightedSprings(false);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+
+    EXPECT_NEAR(path.maxSpacingDeviation(), 0.0, 1.0e-12);
+    const double moving = path.image(1).positions(3);
+    EXPECT_NEAR(path.reparametrizeByArcLength(), 0.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(3), moving, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-15);
+
+    path.image(1).positions(3) = moving;
+    path.image(1).positions(0) = 0.0;
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    const Eigen::VectorXd tau = path.tangentAt(1);
+    EXPECT_NEAR(tau(3), 1.0, 1.0e-12);
+    EXPECT_NEAR(tau(0), 0.0, 1.0e-12);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1).norm(), 0.0, 1.0e-12);
+
+    // The product's fixed atom sits across the cell. Its minimum-image
+    // chord is not a degree of freedom. The moving atom is already uniform.
+    gpr::EigenMatrix wrapped(3, 6);
+    wrapped.row(0) << 0.0, 0.0, 0.0, 0.2, 0.0, 0.0;
+    wrapped.row(1) << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    wrapped.row(2) << 9.9, 0.0, 0.0, 2.2, 0.0, 0.0;
+    gpr::neb::NEBPath periodic(wrapped, 1.0);
+    std::array<double, 9> cell{};
+    cell[0] = cell[4] = cell[8] = 10.0;
+    periodic.setPeriodicCell(cell);
+    periodic.setMovingAtoms({0, 1});
+    EXPECT_NEAR(periodic.maxSpacingDeviation(), 0.0, 1.0e-12);
+}
+
+TEST(NEBPathTest, FixedAtomJumpIsLeftOutOfInverseDistanceArc)
+{
+    // Stored pair distances 1, 2, 1 look equally spaced in 1/r. Holding the
+    // fixed atom at the reactant makes the product distance 4, so the
+    // interior bond is the midpoint 1.6 A, not the stored 2 A.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    images.row(2) << 5.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 0.1);
+    const std::vector<char> moving = {0, 1};
+    path.setMovingAtoms(moving);
+
+    const double deviation =
+        path.reparametrizeByInverseDistanceGeodesicArcLength(2, moving);
+
+    EXPECT_GT(deviation, 0.0);
+    EXPECT_NEAR(path.image(1).positions(3), 1.6, 1.0e-8);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-12);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(0), 5.0);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(3), 4.0);
+}
+
+TEST(NEBPathTest, FixedAtomJumpIsLeftOutOfInverseDistanceMetricMidpoint)
+{
+    // Free coordinates 0, 1, 2. A 0.2 A fixed jump moves the Jacobian
+    // midpoint, and the metric resample then places the free atom at
+    // 0.56377551020408168 instead of the free-chord value 5/9.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 0.2, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    path.setMovingAtoms({0, 1});
+
+    const auto factors = path.inverseDistanceSegmentMetricFactors(2);
+    const double before = path.reparametrizeByMetricArcLength(factors);
+
+    EXPECT_NEAR(before, 0.8, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(3), 5.0 / 9.0, 1.0e-12);
+    EXPECT_NEAR(path.image(1).positions(0), 0.0, 1.0e-15);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(0), 0.2);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(3), 2.0);
+}
+
 }  // namespace

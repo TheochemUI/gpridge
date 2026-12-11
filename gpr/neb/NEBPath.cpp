@@ -370,6 +370,33 @@ double springArcLength(const Eigen::VectorXd& delta,
     return std::sqrt(sum);
 }
 
+// A zero mask entry is not a degree of freedom. An empty mask writes
+// nothing, and a coordinate that already matches the reference stays.
+void holdFixedAtoms(Eigen::Ref<Eigen::VectorXd> positions,
+                    const std::vector<char>& moving_atoms,
+                    const Eigen::VectorXd& reference)
+{
+    if (moving_atoms.empty() || positions.size() != reference.size() ||
+        positions.size() != static_cast<Eigen::Index>(moving_atoms.size() * 3))
+        return;
+    for (int atom = 0; atom < static_cast<int>(moving_atoms.size()); ++atom) {
+        if (moving_atoms[static_cast<std::size_t>(atom)]) continue;
+        positions.segment<3>(3 * atom) = reference.segment<3>(3 * atom);
+    }
+}
+
+void clearFixedComponents(Eigen::Ref<Eigen::VectorXd> delta,
+                          const std::vector<char>& moving_atoms)
+{
+    if (moving_atoms.empty() ||
+        delta.size() != static_cast<Eigen::Index>(moving_atoms.size() * 3))
+        return;
+    for (int atom = 0; atom < static_cast<int>(moving_atoms.size()); ++atom) {
+        if (moving_atoms[static_cast<std::size_t>(atom)]) continue;
+        delta.segment<3>(3 * atom).setZero();
+    }
+}
+
 }  // namespace
 
 NEBPath::NEBPath(const Eigen::VectorXd& initial,
@@ -567,24 +594,13 @@ void NEBPath::alignMolecularFrames()
 
 void NEBPath::pinFixedAtoms(Eigen::Ref<Eigen::VectorXd> positions) const
 {
-    if (moving_atoms_.empty() || images_.empty()) return;
-    const Eigen::VectorXd& reference = images_[0].positions;
-    if (positions.size() != reference.size()) return;
-    for (int atom = 0; atom < static_cast<int>(moving_atoms_.size()); ++atom) {
-        if (moving_atoms_[static_cast<std::size_t>(atom)]) continue;
-        positions.segment<3>(3 * atom) = reference.segment<3>(3 * atom);
-    }
+    if (images_.empty()) return;
+    holdFixedAtoms(positions, moving_atoms_, images_[0].positions);
 }
 
 void NEBPath::maskFixedForce(Eigen::Ref<Eigen::VectorXd> force) const
 {
-    if (moving_atoms_.empty()) return;
-    if (force.size() != static_cast<Eigen::Index>(moving_atoms_.size() * 3))
-        return;
-    for (int atom = 0; atom < static_cast<int>(moving_atoms_.size()); ++atom) {
-        if (moving_atoms_[static_cast<std::size_t>(atom)]) continue;
-        force.segment<3>(3 * atom).setZero();
-    }
+    clearFixedComponents(force, moving_atoms_);
 }
 
 Eigen::VectorXd NEBPath::segmentDisplacement(const Eigen::VectorXd& from,
@@ -796,6 +812,7 @@ bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
     // Improved tangent estimate (Henkelman & Jonsson, JCP 113, 2000)
     tau_plus =
         segmentDisplacement(images_[i].positions, images_[i + 1].positions);
+    clearFixedComponents(tau_plus, moving_atoms_);
     Eigen::VectorXd tau_minus;
     if (molecularRigidMotion()) {
         tau_minus = -segmentDisplacement(images_[i].positions,
@@ -804,6 +821,7 @@ bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
         tau_minus =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
     }
+    clearFixedComponents(tau_minus, moving_atoms_);
     removeNetTranslation(tau_plus);
     removeNetTranslation(tau_minus);
     projectPhysicalVector(images_[i].positions, tau_plus);
@@ -1069,10 +1087,12 @@ void NEBPath::computeNEBForces()
                 images_[i].positions, images_[i + 1].positions);
             Eigen::VectorXd delta_minus = segmentDisplacement(
                 images_[i - 1].positions, images_[i].positions);
+            clearFixedComponents(delta_plus, moving_atoms_);
+            clearFixedComponents(delta_minus, moving_atoms_);
             removeNetTranslation(delta_plus);
             removeNetTranslation(delta_minus);
-            // The springs measure the whole chord, or the displacement of
-            // the spring coordinates alone when a set is given.
+            // The springs measure the free chord, or the spring
+            // coordinates alone when a set is given.
             const bool restricted_springs = !spring_coordinates_.empty();
             // A missing weight vector is weight 1, the unweighted length.
             const auto spring_weight = [&](std::size_t n) {
@@ -1304,6 +1324,7 @@ double NEBPath::maxSpacingDeviation() const
     for (int i = 0; i < N - 1; ++i) {
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i].positions, images_[i + 1].positions);
+        clearFixedComponents(delta, moving_atoms_);
         if (!spring_coordinates_.empty()) removeNetTranslation(delta);
         seg[i] = springArcLength(delta, spring_coordinates_, spring_weights_);
         total += seg[i];
@@ -1339,8 +1360,9 @@ double NEBPath::maxMetricSpacingDeviation(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta =
+        Eigen::VectorXd delta =
             segmentDisplacement(images_[i].positions, images_[i + 1].positions);
+        clearFixedComponents(delta, moving_atoms_);
         seg[static_cast<std::size_t>(i)] = (B * delta).norm();
         total += seg[static_cast<std::size_t>(i)];
     }
@@ -1363,6 +1385,7 @@ double NEBPath::reparametrizeByArcLength()
     for (int i = 1; i < N; ++i) {
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        clearFixedComponents(delta, moving_atoms_);
         if (!spring_coordinates_.empty()) removeNetTranslation(delta);
         s[i] = s[i - 1] +
                springArcLength(delta, spring_coordinates_, spring_weights_);
@@ -1379,6 +1402,7 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
     for (int i = 1; i < N; ++i) {
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        clearFixedComponents(delta, moving_atoms_);
         if (!spring_coordinates_.empty()) removeNetTranslation(delta);
         s[i] = s[i - 1] +
                springArcLength(delta, spring_coordinates_, spring_weights_);
@@ -1407,8 +1431,9 @@ double NEBPath::reparametrizeByMetricArcLength(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta =
+        Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        clearFixedComponents(delta, moving_atoms_);
         s[i] = s[i - 1] + (B * delta).norm();
     }
     return reparametrizeFromCumulativeArc(s);
@@ -1436,8 +1461,9 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
                 "NEBPath metric factor has incompatible shape or non-finite "
                 "entries");
         }
-        const Eigen::VectorXd delta =
+        Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
+        clearFixedComponents(delta, moving_atoms_);
         s[i] = s[i - 1] + (B * delta).norm();
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
@@ -1506,6 +1532,9 @@ std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
             midpoint =
                 0.5 * (images_[seg].positions + images_[seg + 1].positions);
         }
+        // Fixed atoms stay at the segment start, the midpoint of the
+        // masked chord. An empty mask leaves the stored midpoint.
+        holdFixedAtoms(midpoint, moving_atoms_, images_[seg].positions);
         if (midpoint.size() != dof || !midpoint.allFinite()) {
             throw std::invalid_argument(
                 "NEBPath inverse-distance metric received invalid coordinates");
@@ -1584,8 +1613,9 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
                 "NEBPath inverse-distance geodesic received invalid "
                 "coordinates");
         }
-        q[static_cast<std::size_t>(i)] =
-            system.values(orig[static_cast<std::size_t>(i)]);
+        Eigen::VectorXd frame = orig[static_cast<std::size_t>(i)];
+        holdFixedAtoms(frame, moving_atoms, orig[0]);
+        q[static_cast<std::size_t>(i)] = system.values(frame);
     }
 
     std::vector<double> s(static_cast<std::size_t>(N), 0.0);
@@ -1628,13 +1658,16 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
             q[static_cast<std::size_t>(k)] +
             alpha * (q[static_cast<std::size_t>(k + 1)] -
                      q[static_cast<std::size_t>(k)]);
-        const Eigen::VectorXd start =
+        Eigen::VectorXd start =
             orig[static_cast<std::size_t>(k)] +
             alpha * segmentDisplacement(orig[static_cast<std::size_t>(k)],
                                         orig[static_cast<std::size_t>(k + 1)]);
-        images_[j].positions = alignMolecularGeometry(
+        holdFixedAtoms(start, moving_atoms, orig[0]);
+        Eigen::VectorXd placed = alignMolecularGeometry(
             orig[static_cast<std::size_t>(j)],
             solveInverseDistanceTarget(system, start, q_target));
+        holdFixedAtoms(placed, moving_atoms, orig[0]);
+        images_[j].positions = placed;
         pinFixedAtoms(images_[j].positions);
         invalidateResampledImage(j);
     }

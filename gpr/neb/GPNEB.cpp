@@ -8,6 +8,7 @@
 #include "../auxiliary/PairDistanceDomain.h"
 #include "../ml/PhaseTimers.h"
 #include "../numerics/DecisionBand.h"
+#include "BandChordDisplacement.h"
 #include "BandStall.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
@@ -2274,25 +2275,6 @@ bool bandPathCertificateHolds(const NEBPath& path, double band_force_scale)
     return worst <= band_force_scale;
 }
 
-namespace {
-
-// Inter-image chord in the measure setPeriodicCell already names. A lattice
-// other than the 25 A vacuum box takes the minimum image on the periodic
-// axes. A vacuum box or a zero cell keeps the Cartesian difference, including
-// when molecular rigid motion is removed.
-Eigen::VectorXd bandChordDisplacement(const NEBPath& path,
-                                      const Eigen::VectorXd& from,
-                                      const Eigen::VectorXd& to)
-{
-    if (path.usesPeriodicCell()) {
-        return gpr::geometry::flatMinimumImageDisplacement(
-            path.minimumImageBox(), from, to);
-    }
-    return to - from;
-}
-
-}  // namespace
-
 double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
                                      double tangential_force)
 {
@@ -2584,17 +2566,11 @@ EigenMatrix insertMidpointsAroundClimbingImage(
     }
     if (rest_lengths) {
         rest_lengths->assign(static_cast<std::size_t>(n + added - 1), 0.0);
-        if (!path.usesPeriodicCell()) {
-            for (int i = 0; i + 1 < n + added; ++i)
-                (*rest_lengths)[static_cast<std::size_t>(i)] =
-                    (out.row(i + 1) - out.row(i)).norm();
-        } else {
-            for (int i = 0; i + 1 < n + added; ++i)
-                (*rest_lengths)[static_cast<std::size_t>(i)] =
-                    bandChordDisplacement(path, out.row(i).transpose(),
-                                          out.row(i + 1).transpose())
-                        .norm();
-        }
+        for (int i = 0; i + 1 < n + added; ++i)
+            (*rest_lengths)[static_cast<std::size_t>(i)] =
+                bandChordDisplacement(path, out.row(i).transpose(),
+                                      out.row(i + 1).transpose())
+                    .norm();
     }
     return out;
 }
@@ -20320,6 +20296,34 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             anchor_true_force_profile.empty()
                 ? std::numeric_limits<double>::infinity()
                 : anchor_true_force_profile.front();
+
+        // Held rests are the chord the resample stepped along, measured
+        // after fixed atoms are pinned. A supplied length that still
+        // carries a fixed jump is replaced.
+        if (config.hold_refined_spacing &&
+            static_cast<int>(path.springRestLengths().size()) ==
+                path.numImages() - 1 &&
+            std::any_of(config.moving_atoms.begin(), config.moving_atoms.end(),
+                        [](char bit) { return bit == 0; })) {
+            std::vector<double> chord(
+                static_cast<std::size_t>(path.numImages() - 1));
+            bool lengths_ok = true;
+            for (int k = 0; k + 1 < path.numImages(); ++k) {
+                const double length =
+                    bandChordDisplacement(path, path.image(k).positions,
+                                          path.image(k + 1).positions)
+                        .norm();
+                if (!(length > 0.0) || !std::isfinite(length))
+                    lengths_ok = false;
+                chord[static_cast<std::size_t>(k)] = length;
+            }
+            // A free chord that is not positive cannot be installed.
+            // Drop the supplied rests and use the plain spring.
+            if (lengths_ok)
+                path.setSpringRestLengths(std::move(chord));
+            else
+                path.setSpringRestLengths({});
+        }
 
         // Compute initial NEB forces
         path.computeNEBForces();

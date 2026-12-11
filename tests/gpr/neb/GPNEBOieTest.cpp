@@ -9916,6 +9916,90 @@ gpr::neb::OCINEBResult refineHeldSpacing(bool periodic)
                                       /*n_images=*/1, config, oci, session);
 }
 
+gpr::neb::GPNEBResult runFixedAtomHeldRest(const gpr::EigenMatrix& images,
+                                           const std::vector<double>& rests,
+                                           bool slope)
+{
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.n_atoms = static_cast<int>(images.cols() / 3);
+    config.spring_constant = 1.0;
+    config.use_idpp = false;
+    config.has_initial_path = true;
+    config.initial_path = images;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.remove_molecular_rigid_motion = false;
+    config.moving_atoms = {0, 1};
+    config.initial_rest_lengths = rests;
+    return gpr::neb::gpNEB(
+        [slope](const Eigen::VectorXd& x) {
+            return std::pair<double, Eigen::VectorXd>{
+                slope ? -x(3) : 0.0, Eigen::VectorXd::Zero(x.size())};
+        },
+        images.row(0).transpose(), images.row(images.rows() - 1).transpose(),
+        /*n_images=*/1, config, nullptr);
+}
+
+void expectDroppedRestsMatchPlainSpring(const gpr::EigenMatrix& images,
+                                        const std::vector<double>& rests,
+                                        bool slope)
+{
+    const auto held = runFixedAtomHeldRest(images, rests, slope);
+    const auto plain = runFixedAtomHeldRest(images, {}, slope);
+    ASSERT_NE(held.path, nullptr);
+    ASSERT_NE(plain.path, nullptr);
+    ASSERT_EQ(held.path->numImages(), static_cast<int>(images.rows()));
+    for (int i = 1; i + 1 < held.path->numImages(); ++i) {
+        EXPECT_NEAR(held.path->nebForce(i).norm(),
+                    plain.path->nebForce(i).norm(), 1.0e-12)
+            << i;
+    }
+    EXPECT_TRUE(held.path->springRestLengths().empty());
+    EXPECT_TRUE(plain.path->springRestLengths().empty());
+}
+
+gpr::neb::OCINEBResult refineZeroMaskedChord()
+{
+    // Free coordinates match. The only motion is a 4 A frozen jump.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    images.row(1) << 4.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    images.row(2) << 4.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms_config = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.n_atoms = 2;
+    config.spring_constant = 5.0;
+    config.conv_tol = 0.05;
+    config.use_idpp = false;
+    config.has_initial_path = true;
+    config.initial_path = images;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.band_refinement_max = 1;
+    config.band_midpoint_certificate = false;
+    config.band_leak_bound = false;
+    config.hold_refined_spacing = true;
+    config.remove_molecular_rigid_motion = false;
+    config.gp_setup = session.gp_setup;
+    config.moving_atoms = {0, 1};
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = false;
+    return gpr::neb::runOCINEBRefined(
+        twoAtomBondOracle, images.row(0).transpose(), images.row(2).transpose(),
+        /*n_images=*/1, config, oci, session);
+}
+
 }  // namespace
 
 TEST(GPNEBTest, PeriodicRefinedSpacingHoldsTheMinimumImage)
@@ -9961,6 +10045,162 @@ TEST(GPNEBTest, OpenRefinedSpacingHoldsTheCartesianChord)
             (path.image(k + 1).positions - path.image(k).positions).norm();
         EXPECT_EQ(rest[static_cast<std::size_t>(k)], cartesian) << k;
     }
+}
+
+TEST(GPNEBTest, FixedAtomJumpIsLeftOutOfOcinebResampleArc)
+{
+    // OCINEB refines through resamplePathByRestLengths, which measures
+    // bandChordDisplacement. The free atom is already spaced by 1 A. A
+    // fixed jump of 3 A must not move it off that spacing.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    path.setMovingAtoms({0, 1});
+
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::resamplePathByRestLengths(path, 3, {});
+    ASSERT_EQ(fine.rows(), 3);
+    EXPECT_NEAR(fine(1, 3), 1.0, 1.0e-12);
+    EXPECT_NEAR(fine(1, 0), 0.0, 1.0e-12);
+    EXPECT_DOUBLE_EQ(fine(2, 0), 3.0);
+    EXPECT_DOUBLE_EQ(fine(2, 3), 2.0);
+}
+
+TEST(GPNEBTest, FixedAtomJumpIsLeftOutOfOcinebHeldRest)
+{
+    // The resample leaves the free atom on a 1 A spacing. The restart is
+    // handed the unmasked Cartesian chords, which is what a held rest
+    // stored before it used that same chord. hold_refined_spacing stays
+    // at its default. The free-atom spring is then zero.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath coarse(images, 1.0);
+    coarse.setMovingAtoms({0, 1});
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::resamplePathByRestLengths(coarse, 3, {});
+    ASSERT_EQ(fine.rows(), 3);
+    EXPECT_NEAR(fine(1, 3), 1.0, 1.0e-12);
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.n_atoms = 2;
+    config.spring_constant = 1.0;
+    config.use_idpp = false;
+    config.has_initial_path = true;
+    config.initial_path = fine;
+    config.max_outer_iter = 0;
+    config.climbing_image = false;
+    config.verbose = false;
+    config.remove_molecular_rigid_motion = false;
+    config.moving_atoms = {0, 1};
+    ASSERT_TRUE(config.hold_refined_spacing);
+    config.initial_rest_lengths.resize(2);
+    for (int k = 0; k < 2; ++k) {
+        config.initial_rest_lengths[static_cast<std::size_t>(k)] =
+            (fine.row(k + 1) - fine.row(k)).norm();
+    }
+
+    const auto result = gpr::neb::gpNEB(
+        [](const Eigen::VectorXd& x) {
+            return std::pair<double, Eigen::VectorXd>{
+                0.0, Eigen::VectorXd::Zero(x.size())};
+        },
+        fine.row(0).transpose(), fine.row(2).transpose(),
+        /*n_images=*/1, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_NEAR(result.path->nebForce(1).norm(), 0.0, 1e-12);
+}
+
+TEST(GPNEBTest, FixedAtomZeroChordDropsRestLengths)
+{
+    // Free spacing 0, 1, 1 and a fixed jump on the product. Supplied
+    // Cartesian rests are {1, 3}. The masked last chord is 0, so the
+    // rests are dropped and the free spring matches the band with none.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    // Energy falls along the free coordinate, so the spring is the
+    // force the kept rest {1, 3} puts on that atom.
+    expectDroppedRestsMatchPlainSpring(images, {1.0, 3.0}, true);
+}
+
+TEST(GPNEBTest, FixedAtomPinnedJumpDropsRestLengths)
+{
+    // The middle image is a frozen jump and the free atom moves only on
+    // the last segment. Supplied rests {3, 1} stay off the free chord.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 3.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    expectDroppedRestsMatchPlainSpring(images, {3.0, 1.0}, false);
+}
+
+TEST(GPNEBTest, FixedAtomFrozenJumpDropsRestLengths)
+{
+    // A 4 A frozen jump, then a free step of 2 A. Supplied rests {4, 2}
+    // are the Cartesian chords. The masked first chord is 0, so they
+    // are not kept.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 4.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(2) << 4.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    expectDroppedRestsMatchPlainSpring(images, {4.0, 2.0}, false);
+}
+
+TEST(GPNEBTest, FixedAtomFourImageZeroSegmentMatchesPlainSpring)
+{
+    // One free segment has length 0. Supplied rests are the Cartesian
+    // chords 5, 1 and sqrt(10). Both interior springs match the band
+    // that was given no rest lengths.
+    gpr::EigenMatrix images(4, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 5.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(2) << 5.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(3) << 8.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    expectDroppedRestsMatchPlainSpring(images, {5.0, 1.0, std::sqrt(10.0)},
+                                       false);
+}
+
+TEST(GPNEBTest, FixedAtomZeroMaskedChordOcinebStoresEmptyRest)
+{
+    // Images differ only by a frozen jump. The masked chords are 0, so
+    // the refined restart stores an empty rest vector.
+    const auto result = refineZeroMaskedChord();
+    ASSERT_EQ(result.refinements, 1);
+    ASSERT_NE(result.neb_result.path, nullptr);
+    EXPECT_TRUE(result.neb_result.path->springRestLengths().empty());
+}
+
+TEST(GPNEBTest, OpenClimbingMidpointRestLeavesOutFixedJump)
+{
+    // The non-periodic climbing-image rest is the masked chord. The
+    // Cartesian blend still carries the fixed jump; the rest does not.
+    gpr::EigenMatrix images(3, 6);
+    images.row(0) << 0.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    images.row(1) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    images.row(2) << 3.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(images, 1.0);
+    path.setMovingAtoms({0, 1});
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = (i == 1) ? 1.0 : 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(6);
+        path.image(i).evaluated = true;
+    }
+    std::vector<double> rest;
+    const gpr::EigenMatrix fine =
+        gpr::neb::detail::insertMidpointsAroundClimbingImage(path, &rest);
+    ASSERT_EQ(fine.rows(), 5);
+    ASSERT_EQ(rest.size(), 4u);
+    EXPECT_NEAR(fine(3, 0), 1.5, 1.0e-12);
+    EXPECT_NEAR(fine(3, 3), 1.5, 1.0e-12);
+    EXPECT_NEAR(rest[2], 0.5, 1.0e-12);
+    EXPECT_NEAR(rest[3], 0.5, 1.0e-12);
+    EXPECT_GT(std::abs((fine.row(3) - fine.row(2)).norm() - rest[2]), 0.5);
 }
 
 TEST(GPNEBTest, RigidMotionRemovedBandKeepsCartesianChordLeakAndRestLengths)
