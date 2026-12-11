@@ -2405,7 +2405,13 @@ public:
     {
         const int n = n_images();
         std::vector<double> out(static_cast<std::size_t>(n));
-        if (n > 0) check(gpr_neb_result_all_energies(handle_, out.data(), n));
+        // An empty vector has no buffer. A non-null dummy lets
+        // gpr_neb_result_all_energies reject a null or empty result.
+        // The getter writes only while the image index is below n, so a
+        // zero count does not store through the dummy.
+        double unused = 0.0;
+        check(gpr_neb_result_all_energies(handle_,
+                                          n == 0 ? &unused : out.data(), n));
         return out;
     }
 

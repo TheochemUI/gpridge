@@ -632,3 +632,72 @@ TEST(CapiCppWrapper, UninitialisedModelLengthscalesAreInvalid)
     for (const double value: scales)
         EXPECT_TRUE(std::isfinite(value));
 }
+
+// gpr_neb_result_n_images is 0 for a null handle, a handle that is not
+// live, and a live result with no path. gpr_neb_result_all_energies
+// returns GPR_ERR_NULL_HANDLE for each of those, and does not write
+// through a non-null buffer when the count is zero.
+TEST(CapiCppWrapper, NullNebResultEnergiesAreNullHandle)
+{
+    capi::NebResult missing;
+    EXPECT_EQ(missing.n_images(), 0);
+    try {
+        const std::vector<double> energies = missing.all_energies();
+        ADD_FAILURE() << "a null NEB result returned " << energies.size()
+                      << " energies";
+    } catch (const capi::Error& err) {
+        EXPECT_EQ(err.status(), GPR_ERR_NULL_HANDLE);
+        EXPECT_STREQ(err.status_name(), "GPR_ERR_NULL_HANDLE");
+        EXPECT_NE(std::strstr(err.what(), "gpr_neb_result_all_energies"),
+                  nullptr)
+            << err.what();
+        EXPECT_STREQ(err.what(), gpr_last_error_message());
+    }
+
+    int token = 0;
+    capi::NebResult stale(reinterpret_cast<gpr_neb_t>(&token), capi::borrow);
+    EXPECT_EQ(stale.n_images(), 0);
+    try {
+        const std::vector<double> energies = stale.all_energies();
+        ADD_FAILURE() << "a NEB result that is not live returned "
+                      << energies.size() << " energies";
+    } catch (const capi::Error& err) {
+        EXPECT_EQ(err.status(), GPR_ERR_NULL_HANDLE);
+        EXPECT_NE(std::strstr(err.what(), "gpr_neb_result_all_energies"),
+                  nullptr)
+            << err.what();
+        EXPECT_STREQ(err.what(), gpr_last_error_message());
+    }
+
+    double sentinel = 17.0;
+    EXPECT_EQ(gpr_neb_result_all_energies(nullptr, &sentinel, 0),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_DOUBLE_EQ(sentinel, 17.0);
+    sentinel = 19.0;
+    EXPECT_EQ(gpr_neb_result_all_energies(reinterpret_cast<gpr_neb_t>(&token),
+                                          &sentinel, 0),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_DOUBLE_EQ(sentinel, 19.0);
+
+    capi::LjParams lj{2, 1.0, 1.0};
+    const std::vector<double> r0 = {0.0, 0.0, 0.0, 1.35, 0.0, 0.0};
+    const std::vector<double> r1 = {0.0, 0.0, 0.0, 1.05, 0.0, 0.0};
+    auto ncfg = capi::neb_config_defaults();
+    ncfg.verbose = 0;
+    ncfg.max_outer_iter = 1;
+    ncfg.conv_tol = 2.0;
+    auto lcfg = capi::local_band_config_defaults();
+    lcfg.initial_sweep = 0;
+    lcfg.inner_max = 1;
+    auto band =
+        capi::neb_search_local(lj_oracle, &lj, nullptr, nullptr, r0.data(),
+                               r1.data(), 6, 1, &ncfg, &lcfg);
+    const int n = band.n_images();
+    ASSERT_EQ(n, 3);
+    const std::vector<double> energies = band.all_energies();
+    ASSERT_EQ(static_cast<int>(energies.size()), n);
+    for (int image = 0; image < n; ++image) {
+        EXPECT_DOUBLE_EQ(energies[static_cast<std::size_t>(image)],
+                         band.image_energy(image));
+    }
+}
