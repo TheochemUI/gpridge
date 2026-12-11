@@ -1,0 +1,1 @@
+A fresh Student-t SCG evaluation factored the training kernel but left the end-of-run conditioning line at zero. That line now records cond(K) and max|alpha| from the factor the evaluation just computed.

@@ -36,6 +36,7 @@
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/PosteriorDerivatives.h"
+#include "../../../gpr/ml/StudentTProcessRegression.h"
 #include "../../../gpr/ml/gp/CalibrationBounds.h"
 #include "../../../gpr/ml/gp/Helpers.h"
 #include "../../../gpr/observation_models/LikGaussian.h"
@@ -1510,6 +1511,134 @@ TEST_F(GaussianProcessRegressionTest, ScgNlmlRecordsCholeskyConditioning)
     EXPECT_TRUE((second.gradient.array() == first.gradient.array()).all());
     EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, expected_cond);
     EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, expected_alpha);
+}
+
+enum class ScgEstimateKind { Ok, Empty, Bad };
+
+struct ScgNlmlEstimate {
+    ScgEstimateKind kind = ScgEstimateKind::Bad;
+    double cond = 0.0;
+    double alpha = 0.0;
+};
+
+// cond(K) ~ (max |L_ii| / min |L_ii|)^2 and max|alpha| of that factor.
+ScgNlmlEstimate scgNlmlEstimate(const gpr::GaussianProcessRegression& model,
+                                const Eigen::VectorXd& targets)
+{
+    ScgNlmlEstimate out;
+    const gpr::EigenMatrix factor = conditioningFactor(model, model.getL());
+    if (factor.rows() == 0) {
+        out.kind = ScgEstimateKind::Empty;
+        return out;
+    }
+    if (factor.rows() != factor.cols()) return out;
+    const Eigen::ArrayXd diag = factor.diagonal().array().abs();
+    const double lmin = diag.minCoeff();
+    const double lmax = diag.maxCoeff();
+    if (!(lmin > 0.0)) return out;
+    out.cond = (lmax / lmin) * (lmax / lmin);
+    if (!(out.cond >= 1.0)) return out;
+    Eigen::VectorXd y_factor = targets;
+    if (model.hasTrainingPermutation())
+        y_factor =
+            gpr::permuteVector(y_factor, model.trainingPermutationForTesting());
+    if (factor.rows() != y_factor.size()) return out;
+    const auto lower = factor.triangularView<Eigen::Lower>();
+    out.alpha =
+        lower.adjoint().solve(lower.solve(y_factor)).cwiseAbs().maxCoeff();
+    if (!(out.alpha > 0.0)) return out;
+    out.kind = ScgEstimateKind::Ok;
+    return out;
+}
+
+// A fresh Student-t process uses the shared SCG gradient. The conditioning
+// line is the running max of this Cholesky estimate across those
+// evaluations, including two different thetas.
+TEST_F(GaussianProcessRegressionTest, FreshStudentTRecordsScgNlmlConditioning)
+{
+    gpr::StudentTProcessRegression model;
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(model, conf_info);
+    model.setHssvdBackend(false);
+    gpr::g_max_cond_k = 0.0;
+    gpr::g_max_abs_alpha = 0.0;
+    ASSERT_EQ(inputs.w.size(), 3);
+
+    auto evaluate = [&](const Eigen::VectorXd& theta, double& energy,
+                        Eigen::VectorXd& gradient) {
+        energy = 0.0;
+        gpr::EnergyAndGradient result(energy, gradient);
+        model.evaluateEnergyAndGradient(theta, x1, x1_ind, inputs.y, result);
+    };
+
+    double energy_a = 0.0;
+    Eigen::VectorXd gradient_a;
+    evaluate(inputs.w, energy_a, gradient_a);
+    ASSERT_TRUE(std::isfinite(energy_a));
+    const ScgNlmlEstimate first = scgNlmlEstimate(model, inputs.y);
+    if (first.kind == ScgEstimateKind::Empty) {
+#ifdef GPR_LINALG_SCALAPACK
+        GTEST_SKIP() << "the ScaLAPACK factor is not a dense Cholesky";
+#else
+        FAIL() << "the dense Cholesky factor is empty";
+#endif
+    }
+    ASSERT_EQ(first.kind, ScgEstimateKind::Ok);
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, first.cond);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, first.alpha);
+    EXPECT_FALSE(model.isDecomposedSuccessfully());
+
+    double energy_repeat = 0.0;
+    Eigen::VectorXd gradient_repeat;
+    evaluate(inputs.w, energy_repeat, gradient_repeat);
+    EXPECT_DOUBLE_EQ(energy_repeat, energy_a);
+    ASSERT_EQ(gradient_repeat.size(), gradient_a.size());
+    EXPECT_TRUE((gradient_repeat.array() == gradient_a.array()).all());
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, first.cond);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, first.alpha);
+    EXPECT_FALSE(model.isDecomposedSuccessfully());
+
+    Eigen::VectorXd w_b = inputs.w;
+    w_b(1) += 4.0;
+    w_b(2) += 4.0;
+    double energy_b = 0.0;
+    Eigen::VectorXd gradient_b;
+    evaluate(w_b, energy_b, gradient_b);
+    ASSERT_TRUE(std::isfinite(energy_b));
+    const ScgNlmlEstimate second = scgNlmlEstimate(model, inputs.y);
+    if (second.kind == ScgEstimateKind::Empty) {
+#ifdef GPR_LINALG_SCALAPACK
+        GTEST_SKIP() << "the ScaLAPACK factor is not a dense Cholesky";
+#else
+        FAIL() << "the dense Cholesky factor is empty";
+#endif
+    }
+    ASSERT_EQ(second.kind, ScgEstimateKind::Ok);
+    ASSERT_NE(first.cond, second.cond);
+    const double cond_max = std::max(first.cond, second.cond);
+    const double alpha_max = std::max(first.alpha, second.alpha);
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, cond_max);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, alpha_max);
+
+    const Eigen::VectorXd& w_low = second.cond < first.cond ? w_b : inputs.w;
+    const double cond_low = std::min(first.cond, second.cond);
+    double energy_low = 0.0;
+    Eigen::VectorXd gradient_low;
+    evaluate(w_low, energy_low, gradient_low);
+    ASSERT_TRUE(std::isfinite(energy_low));
+    const ScgNlmlEstimate again = scgNlmlEstimate(model, inputs.y);
+    if (again.kind == ScgEstimateKind::Empty) {
+#ifdef GPR_LINALG_SCALAPACK
+        GTEST_SKIP() << "the ScaLAPACK factor is not a dense Cholesky";
+#else
+        FAIL() << "the dense Cholesky factor is empty";
+#endif
+    }
+    ASSERT_EQ(again.kind, ScgEstimateKind::Ok);
+    EXPECT_DOUBLE_EQ(again.cond, cond_low);
+    EXPECT_DOUBLE_EQ(gpr::g_max_cond_k, cond_max);
+    EXPECT_DOUBLE_EQ(gpr::g_max_abs_alpha, alpha_max);
+    EXPECT_FALSE(model.isDecomposedSuccessfully());
 }
 
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)

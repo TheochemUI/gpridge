@@ -2180,7 +2180,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // The end-of-run line is the running max of this estimate across SCG
     // NLML evaluations. Record the factor this solve used, before the
     // data-term scale (that scale is a gradient weight, not K^{-1} y).
-    if (!use_hssvd_gradient && is_decomposed_succesfully)
+    // Student-t leaves the decomposition flag unset; INLA treats that flag
+    // as permission to run RFO.
+    if (!use_hssvd_gradient &&
+        (is_decomposed_succesfully || !hyperparameterEnergyIsGaussian()))
         noteScgNlmlConditioning(L, alpha);
 
     if (const double data_term_scale = hyperparameterDataTermScale();

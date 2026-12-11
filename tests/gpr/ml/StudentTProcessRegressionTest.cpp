@@ -6,10 +6,14 @@
 
 #include <Eigen/Cholesky>
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/ml/StudentTProcessRegression.h"
@@ -714,6 +718,44 @@ TEST_F(StudentTProcessRegressionTest,
     EXPECT_FALSE(this->assembleExactHessian(chain_ind, chain_x, chain_y, 2, H));
     EXPECT_FALSE(this->assembleExactHessianLocalDense(chain_ind, chain_x,
                                                       chain_y, 2, H));
+}
+
+// Default Student-t optimize() is INLA. The decomposition flag stays unset,
+// so the mode search returns before RFO and the seed theta is unchanged.
+TEST_F(StudentTProcessRegressionTest, DefaultInlaOptimizeKeepsSeedTheta)
+{
+    const auto hexBits = [](double value) {
+        std::ostringstream out;
+        out << std::hex << std::setfill('0') << std::setw(16)
+            << std::bit_cast<std::uint64_t>(value);
+        return out.str();
+    };
+
+    const AtomsConfiguration cfg = makeTwoAtomPairConfig();
+    const Observation obs = makeLjDimersObservation();
+    InputParameters params = makeDefaultTpParams();
+    params.optimization_alg.value = "INLA_opt";
+
+    StudentTProcessRegression model;
+    model.setHyperpriorParameters(3.5, 2.5);
+    model.initialize(params, cfg);
+    model.setHyperparameters(obs, cfg);
+    ASSERT_STREQ(model.hyperparameterOptimizationModeName(), "inla");
+
+    const Eigen::VectorXd seed = model.packInlaHyperparameters();
+    ASSERT_EQ(seed.size(), 2);
+    const std::string seed_bits = hexBits(seed(0)) + " " + hexBits(seed(1));
+    EXPECT_EQ(seed_bits, "0000000000000000 c001386f33034aee");
+
+    model.optimize(obs);
+
+    EXPECT_TRUE(model.failedOptim());
+    EXPECT_EQ(model.lastInlaIterations(), std::size_t{0});
+    const Eigen::VectorXd theta = model.packInlaHyperparameters();
+    ASSERT_EQ(theta.size(), seed.size());
+    const std::string theta_bits = hexBits(theta(0)) + " " + hexBits(theta(1));
+    EXPECT_EQ(theta_bits, seed_bits);
+    EXPECT_EQ(theta_bits, "0000000000000000 c001386f33034aee");
 }
 
 TEST_F(StudentTProcessRegressionTest,
