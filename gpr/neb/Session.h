@@ -1540,6 +1540,10 @@ struct ActiveLearningSession {
         }
 
         const Eigen::Index removed = rows - max_rows;
+        std::vector<Eigen::Index> distance_column(
+            static_cast<std::size_t>(rows));
+        for (Eigen::Index row = 0; row < rows; ++row)
+            distance_column[static_cast<std::size_t>(row)] = row;
         const auto erase_row = [&](Eigen::Index row) {
             detail::eraseObservationRow(training_obs, row);
             if (static_cast<std::size_t>(row) < training_multiplicity.size())
@@ -1548,6 +1552,7 @@ struct ActiveLearningSession {
             for (auto& model: image_models)
                 model.compactAfterRowRemoval(static_cast<int>(row));
             protected_row.erase(protected_row.begin() + row);
+            distance_column.erase(distance_column.begin() + row);
         };
         // The row whose removal changes the posterior mean least in the
         // kernel norm goes first. That norm bounds the change at every
@@ -1576,13 +1581,19 @@ struct ActiveLearningSession {
             erase_row(least);
             --pending;
         }
-        if (pending > 0 && training_obs.R.rows() == rows) {
-            // Without a fitted model the kernel norm is undefined: the rows
-            // farthest from the band in the prediction metric are dropped.
+        if (pending > 0) {
+            // Without a fitted model, or if the fitted downdate cannot score
+            // every remaining row, the kernel norm is undefined: drop the rows
+            // farthest from the band in the prediction metric so the ceiling
+            // still holds.
             std::vector<std::pair<double, Eigen::Index>> candidates;
-            for (Eigen::Index row = 0; row < rows; ++row) {
+            const Eigen::Index current_rows = training_obs.R.rows();
+            for (Eigen::Index row = 0; row < current_rows; ++row) {
                 if (protected_row[static_cast<std::size_t>(row)]) continue;
-                double distance = distances.col(row).minCoeff();
+                double distance =
+                    distances
+                        .col(distance_column[static_cast<std::size_t>(row)])
+                        .minCoeff();
                 if (!std::isfinite(distance))
                     distance = std::numeric_limits<double>::infinity();
                 candidates.emplace_back(distance, row);

@@ -1768,6 +1768,266 @@ TEST(GPNEBTest, ActiveSetCeilingKeepsEndpointsUnderTheCap)
     }
 }
 
+TEST(GPNEBTest, ActiveSetCeilingHandlesDuplicateAbsentAndBoundaryCases)
+{
+    // Negative cap leaves the set unbounded.
+    const ActiveSetCeilingCase negative = runActiveSetCeiling(4, -1, false);
+    EXPECT_EQ(negative.dropped, 0);
+    EXPECT_EQ(negative.rows, 6);
+
+    // Single-image band under caps 1 and 2.
+    const ActiveSetCeilingCase single_cap1 = runActiveSetCeiling(1, 1, false);
+    EXPECT_EQ(single_cap1.rows, 1);
+    EXPECT_TRUE(single_cap1.kept[0]);
+    EXPECT_FALSE(single_cap1.newest_far);
+    const ActiveSetCeilingCase single_cap2 = runActiveSetCeiling(1, 2, false);
+    EXPECT_EQ(single_cap2.rows, 2);
+    EXPECT_TRUE(single_cap2.kept[0]);
+    EXPECT_TRUE(single_cap2.newest_far);
+
+    // Duplicate training rows at both endpoints: the cap is honoured and
+    // duplicate copies do not crowd out the other endpoint or interior.
+    {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+        auto shifted = [&](double dx) {
+            Eigen::VectorXd x = base;
+            x(3) += dx;
+            return x;
+        };
+        const std::vector<Eigen::VectorXd> band_vec = {
+            shifted(1.0), shifted(2.0), shifted(3.0), shifted(4.0)};
+        // Inject raw duplicate reactant and product rows directly.
+        const std::vector<Eigen::VectorXd> raw_rows = {
+            band_vec[0], band_vec[0], band_vec[1],    band_vec[2],
+            band_vec[3], band_vec[3], shifted(100.0), shifted(200.0)};
+        session.training_obs.R.resize(
+            static_cast<Eigen::Index>(raw_rows.size()), base.size());
+        session.training_obs.E.resize(
+            static_cast<Eigen::Index>(raw_rows.size()), 1);
+        session.training_obs.G.resize(
+            static_cast<Eigen::Index>(raw_rows.size()), base.size());
+        for (std::size_t i = 0; i < raw_rows.size(); ++i) {
+            session.training_obs.R.row(static_cast<Eigen::Index>(i)) =
+                raw_rows[i].transpose();
+            session.training_obs.E(static_cast<Eigen::Index>(i), 0) =
+                static_cast<double>(i);
+            session.training_obs.G.row(static_cast<Eigen::Index>(i)) =
+                raw_rows[i].transpose();
+        }
+        gpr::Coord band(4, base.size());
+        for (int i = 0; i < 4; ++i)
+            band.row(i) = band_vec[static_cast<std::size_t>(i)].transpose();
+
+        EXPECT_EQ(session.boundActiveSetToBand(band, 3), 5);
+        EXPECT_EQ(session.training_obs.R.rows(), 3);
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, band_vec[0]));
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, band_vec[1]));
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, band_vec[3]));
+    }
+
+    // Coincident endpoints (cyclic band): both endpoints resolve to the same
+    // training row without double-counting against the ceiling.
+    {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+        auto shifted = [&](double dx) {
+            Eigen::VectorXd x = base;
+            x(3) += dx;
+            return x;
+        };
+        const Eigen::VectorXd endpoint = shifted(1.0);
+        const Eigen::VectorXd mid1 = shifted(2.0);
+        const Eigen::VectorXd mid2 = shifted(3.0);
+        const Eigen::VectorXd far1 = shifted(100.0);
+        const Eigen::VectorXd far2 = shifted(200.0);
+        session.appendObservation(endpoint, 1.0, endpoint);
+        session.appendObservation(mid1, 2.0, mid1);
+        session.appendObservation(mid2, 3.0, mid2);
+        session.appendObservation(far1, 4.0, far1);
+        session.appendObservation(far2, 5.0, far2);
+
+        gpr::Coord cyclic_band(4, base.size());
+        cyclic_band.row(0) = endpoint.transpose();
+        cyclic_band.row(1) = mid1.transpose();
+        cyclic_band.row(2) = mid2.transpose();
+        cyclic_band.row(3) = endpoint.transpose();
+
+        EXPECT_EQ(session.boundActiveSetToBand(cyclic_band, 2), 3);
+        EXPECT_EQ(session.training_obs.R.rows(), 2);
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, endpoint));
+    }
+
+    // Endpoints already absent from training_obs: nearest surviving rows to
+    // reactant and product stay protected under a tight cap.
+    {
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = [](gpr::InputParameters& params,
+                              gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        session.initialise();
+        const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+        auto shifted = [&](double dx) {
+            Eigen::VectorXd x = base;
+            x(3) += dx;
+            return x;
+        };
+        const Eigen::VectorXd near_reactant = shifted(1.2);
+        const Eigen::VectorXd mid1 = shifted(2.0);
+        const Eigen::VectorXd mid2 = shifted(3.0);
+        const Eigen::VectorXd near_product = shifted(3.8);
+        const Eigen::VectorXd far1 = shifted(100.0);
+        const Eigen::VectorXd far2 = shifted(200.0);
+        session.appendObservation(near_reactant, 1.0, near_reactant);
+        session.appendObservation(mid1, 2.0, mid1);
+        session.appendObservation(mid2, 3.0, mid2);
+        session.appendObservation(near_product, 4.0, near_product);
+        session.appendObservation(far1, 5.0, far1);
+        session.appendObservation(far2, 6.0, far2);
+
+        gpr::Coord band(4, base.size());
+        band.row(0) = shifted(1.0).transpose();
+        band.row(1) = mid1.transpose();
+        band.row(2) = mid2.transpose();
+        band.row(3) = shifted(4.0).transpose();
+
+        EXPECT_EQ(session.boundActiveSetToBand(band, 3), 3);
+        EXPECT_EQ(session.training_obs.R.rows(), 3);
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, near_reactant));
+        EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs, mid1));
+        EXPECT_TRUE(
+            gpr::neb::detail::hasPosition(session.training_obs, near_product));
+        EXPECT_FALSE(gpr::neb::detail::hasPosition(session.training_obs, far1));
+        EXPECT_FALSE(gpr::neb::detail::hasPosition(session.training_obs, far2));
+    }
+}
+
+TEST(GPNEBTest, ActiveSetCeilingKeepsEndpointsWithFittedModel)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    auto displaced = [&](double dx) {
+        Eigen::VectorXd x = base;
+        x(5) += dx;
+        return x;
+    };
+    auto append_harmonic = [&](double dx) {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(2) = -dx;
+        g(5) = dx;
+        session.appendObservation(displaced(dx), 0.5 * dx * dx, g);
+    };
+    const double band_dx[4] = {-0.3, -0.1, 0.1, 0.3};
+    for (double dx: band_dx)
+        append_harmonic(dx);
+    append_harmonic(1.5);
+    append_harmonic(2.5);
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+    ASSERT_EQ(session.training_obs.R.rows(), 6);
+
+    gpr::Coord band(4, base.size());
+    for (int i = 0; i < 4; ++i)
+        band.row(i) = displaced(band_dx[i]).transpose();
+
+    EXPECT_EQ(session.boundActiveSetToBand(band, 3), 3);
+    EXPECT_EQ(session.training_obs.R.rows(), 3);
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs,
+                                              displaced(band_dx[0])));
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs,
+                                              displaced(band_dx[1])));
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs,
+                                              displaced(band_dx[3])));
+}
+
+TEST(GPNEBTest, ActiveSetCeilingEnforcesCapWhenFittedDowndateStopsEarly)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        params.jitter_sigma2.value = 0.0;
+        params.gp_sigma2.value = 1e-18;
+        params.sigma2.value = 1e-18;
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    auto displaced = [&](double dx) {
+        Eigen::VectorXd x = base;
+        x(5) += dx;
+        return x;
+    };
+    auto harmonic_grad = [](double dx) {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(2) = -dx;
+        g(5) = dx;
+        return g;
+    };
+    const double clean_dx[5] = {-0.3, -0.1, 0.1, 0.3, 1.0};
+    for (double dx: clean_dx)
+        session.appendObservation(displaced(dx), 0.5 * dx * dx,
+                                  harmonic_grad(dx));
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+
+    // Four band rows, one distinct far row, and two exact duplicate far rows
+    // with zero jitter and tiny noise. Even when the fitted downdate cannot
+    // score every unprotected row, the distance fallback finishes enforcing
+    // the hard ceiling while keeping both endpoints.
+    const double raw_dx[7] = {-0.3, -0.1, 0.1, 0.3, 1.0, 2.0, 2.0};
+    session.training_obs.R.resize(7, base.size());
+    session.training_obs.E.resize(7, 1);
+    session.training_obs.G.resize(7, base.size());
+    for (int i = 0; i < 7; ++i) {
+        session.training_obs.R.row(i) = displaced(raw_dx[i]).transpose();
+        session.training_obs.E(i, 0) = 0.5 * raw_dx[i] * raw_dx[i];
+        session.training_obs.G.row(i) = harmonic_grad(raw_dx[i]).transpose();
+    }
+    session.conditionGPOnTrainingData();
+    ASSERT_EQ(session.training_obs.R.rows(), 7);
+
+    gpr::Coord band(4, base.size());
+    for (int i = 0; i < 4; ++i)
+        band.row(i) = displaced(raw_dx[i]).transpose();
+
+    const int dropped = session.boundActiveSetToBand(band, 3);
+    EXPECT_EQ(dropped, 4);
+    EXPECT_LE(session.training_obs.R.rows(), 3);
+    EXPECT_EQ(session.training_obs.R.rows(), 3);
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs,
+                                              displaced(raw_dx[0])));
+    EXPECT_TRUE(gpr::neb::detail::hasPosition(session.training_obs,
+                                              displaced(raw_dx[3])));
+}
+
 TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
 {
     gpr::neb::ActiveLearningSession session;
