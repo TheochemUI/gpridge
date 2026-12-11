@@ -1579,6 +1579,75 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
 }
 
+// When oracle_force_noise_rms raises effectiveModelNoiseTolerance above
+// conv_tol with a climbing marker installed, returnedRowCertifiesConvergence
+// must still require a true-PES saddle energy bracket: a hook setting
+// converged on a valley below both endpoints is rejected, while a bracketed
+// saddle at the same force is accepted.
+TEST(GPNEBTest, ReturnedRowNoiseFloorRequiresTruePesSaddleEnergy)
+{
+    constexpr double conv_tol = 0.05;
+    const auto run = [](double interior_energy) {
+        const gpr::neb::NEBOracle oracle =
+            [interior_energy](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+            if (std::abs(x(0) - 10.0) >= 4.0) return {0.0, gradient};
+            gradient(1) = std::abs(x(1)) < 1e-9 ? 0.4 : 0.08;
+            return {interior_energy, gradient};
+        };
+        gpr::EigenMatrix band(3, 3);
+        band.row(0) << 0.0, 0.0, 0.0;
+        band.row(1) << 10.0, 0.0, 0.0;
+        band.row(2) << 20.0, 0.0, 0.0;
+        gpr::neb::GPNEBConfig config;
+        config.mode = gpr::neb::NEBMode::Standard;
+        config.has_initial_path = true;
+        config.initial_path = band;
+        config.use_idpp = false;
+        config.use_sidpp = false;
+        config.climbing_image = true;
+        config.climbing_image_converged_only = true;
+        config.convergence_force_norm = std::nullopt;
+        static constexpr double noise_rms = 0.10;
+        config.conv_tol = conv_tol;
+        config.oracle_force_noise_rms = &noise_rms;
+        config.ci_activation_tol = 1.0;
+        config.ci_activation_factor = 0.0;
+        config.spring_constant = 1e-8;
+        config.spring_constant_min = 1e-8;
+        config.lbfgs_finite_difference = 0.0;
+        config.lbfgs_auto_scale = false;
+        config.lbfgs_inverse_curvature = 0.01;
+        config.lbfgs_max_move = 0.05;
+        config.band_stall = false;
+        config.verbose = false;
+        config.n_atoms = 1;
+        config.remove_molecular_rigid_motion = false;
+        config.force_stop_certificate = false;
+        config.max_outer_iter = 10;
+        config.outer_iter_hook =
+            [](gpr::neb::NEBPath&, int, int, gpr::neb::ActiveLearningSession&,
+               bool& converged, bool) { converged = true; };
+        gpr::neb::ActiveLearningSession session;
+        return gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                               band.row(2).transpose(), band.rows(), config,
+                               &session);
+    };
+
+    const auto valley = run(-1.0);
+    ASSERT_NE(valley.path, nullptr);
+    EXPECT_GE(valley.returned_true_force, conv_tol);
+    EXPECT_FALSE(valley.converged);
+    EXPECT_NE(valley.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+
+    const auto saddle = run(5.0);
+    ASSERT_NE(saddle.path, nullptr);
+    EXPECT_GE(saddle.returned_true_force, conv_tol);
+    EXPECT_TRUE(saddle.converged);
+    EXPECT_EQ(saddle.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+}
+
 // After the step the climbing bead is under the tolerance and a different
 // bead is the energy maximum, still above it. The stop is the climbing
 // bead's force. It does not wait for that maximum, and it does not

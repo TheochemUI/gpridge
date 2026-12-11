@@ -21328,12 +21328,17 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
 
 namespace {
 
-/// The row the search returns, after restore and after any fallback. A
-/// surrogate row is not an oracle force. With climbing-image convergence
-/// that row's oracle force is the stop, including before a marker exists.
-/// A marker that is already installed does not fall back to the band. With
-/// the flag off, and before a marker exists, the stop is the maximum NEB
-/// force.
+/// Check convergence against the row the search actually returns, after
+/// restore and after any fallback. A surrogate row never certifies
+/// convergence. With climbing-image convergence on, a returned row whose
+/// oracle force is below the effective tolerance certifies convergence
+/// directly (requiring a true-PES saddle energy bracket when model noise
+/// raises the tolerance above conv_tol with a climbing marker installed);
+/// if a climbing marker is already installed and that row does not
+/// certify, reject without falling back to the band. With the flag off,
+/// or before a climbing marker exists when the returned row alone did
+/// not certify, fall through to the maximum NEB force across all
+/// evaluated interior images.
 bool returnedRowCertifiesConvergence(const GPNEBConfig& config,
                                      const GPNEBResult& result)
 {
@@ -21345,11 +21350,21 @@ bool returnedRowCertifiesConvergence(const GPNEBConfig& config,
         return false;
     const int climbing = detail::activeClimbingMarkerIndex(path);
     if (config.climbing_image_converged_only) {
-        const double tolerance = detail::effectiveModelNoiseTolerance(config);
         const double force = result.returned_true_force;
-        if (std::isfinite(force) && std::isfinite(tolerance) &&
-            force < tolerance)
-            return true;
+        if (std::isfinite(force)) {
+            if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
+                force < config.conv_tol)
+                return true;
+            const double tolerance =
+                detail::effectiveModelNoiseTolerance(config);
+            if (std::isfinite(tolerance) && force < tolerance) {
+                if (!(climbing > 0 &&
+                      detail::modelNoiseRaisesConvergenceTolerance(config)) ||
+                    detail::hasTruePesSaddleEnergyCertificate(path, image,
+                                                              config.conv_tol))
+                    return true;
+            }
+        }
         if (climbing > 0) return false;
     }
     double max_force = 0.0;
