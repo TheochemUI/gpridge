@@ -136,7 +136,9 @@ The pieces of that call:
 =dimer.atoms= holds the saddle geometry, without a calculator attached.
 Energies inside the dimer search are measured from the energy at the first oracle call, which is the start geometry.
 =dimer.energy_eV= is therefore the saddle energy minus the start energy, not the absolute energy.
-Add the start energy to get the absolute value.
+=dimer.absolute_energy_eV= is the oracle energy at the saddle.
+=dimer.final_orientation= is the unit unstable mode, with the same shape and atom order as =dimer.atoms.positions=, and =dimer.curvature= is the curvature along that mode in eV/Å^2.
+The block below still adds the start energy, which recovers the same absolute value.
 
 #+begin_src python
 saddle_energy = oracle.get_potential_energy(dimer.atoms)

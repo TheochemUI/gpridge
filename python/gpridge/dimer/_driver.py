@@ -26,6 +26,29 @@ from gpridge.baker_board import (
 _FORCE_NORMS = ("l2", "linf", "max_force_on_atom")
 
 
+def _final_orientation(dimer, n_atoms: int, moving: np.ndarray) -> np.ndarray:
+    """Unit mode laid out like the positions. A missing getter leaves NaN."""
+    blank = np.full((n_atoms, 3), np.nan)
+    orient_of = getattr(dimer, "get_final_orientation", None)
+    if not callable(orient_of):
+        return blank
+    raw = np.asarray(orient_of(), dtype=np.float64).reshape(-1)
+    n_moving = len(moving)
+    if raw.size == 0:
+        return blank
+    if raw.size != 3 * n_moving:
+        raise RuntimeError(
+            "AtomicDimer returned a final orientation with "
+            f"{raw.size} entries for {n_moving} moving atoms"
+        )
+    mode = np.zeros((n_atoms, 3), dtype=np.float64)
+    mode[moving] = raw.reshape(n_moving, 3)
+    norm = float(np.linalg.norm(mode))
+    if norm > 0.0 and np.isfinite(norm):
+        mode /= norm
+    return mode
+
+
 def _resolve_force_norm(norm: Any) -> Optional[int]:
     """The ``ConvergenceNorm`` integer for a name, enum member or integer.
 
@@ -132,6 +155,10 @@ class GPDimer(ObservableDriver):
     Energies inside the search are measured from the energy at the first
     oracle call, which is the start geometry. :attr:`energy_eV` is therefore
     relative to that level, not an absolute energy.
+    :attr:`absolute_energy_eV` is the oracle energy at the final midpoint.
+    :attr:`final_orientation` is the unit unstable mode, with the same shape
+    and atom order as the positions, and :attr:`curvature` is the curvature
+    along that mode.
 
     :meth:`~gpridge._observers.ObservableDriver.attach` registers
     observers that run every ``interval`` oracle calls. The dimer loop runs
@@ -204,6 +231,15 @@ class GPDimer(ObservableDriver):
         self.energy_eV = float("nan")
         """Energy of the final midpoint in eV, relative to the energy at the
         first oracle call. ``nan`` until :meth:`run` has finished."""
+        self.absolute_energy_eV = float("nan")
+        """Oracle energy of the final midpoint in eV. :attr:`energy_eV` stays
+        relative to the first oracle call. ``nan`` until :meth:`run`."""
+        self.curvature = float("nan")
+        """Curvature along :attr:`final_orientation`, in eV/Angstrom^2.
+        ``nan`` until :meth:`run` has finished."""
+        self.final_orientation = np.full((n_atoms, 3), np.nan)
+        """Unit unstable mode, shape ``(n_atoms, 3)``, same atom order as
+        the positions. Fixed atoms are zero. ``nan`` until :meth:`run`."""
         self.elapsed_s = float("nan")
         """Wall-clock time of the C++ search in seconds. ``nan`` until
         :meth:`run` has finished."""
@@ -405,6 +441,14 @@ class GPDimer(ObservableDriver):
             if callable(reason)
             else ("force_converged" if self.converged else "unspecified")
         )
+        zero_of = getattr(dimer, "get_energy_zero_level", None)
+        zero = float(zero_of()) if callable(zero_of) else 0.0
+        self.absolute_energy_eV = float(self.energy_eV) + zero
+        curvature_of = getattr(dimer, "get_final_curvature", None)
+        self.curvature = (
+            float(curvature_of()) if callable(curvature_of) else float("nan")
+        )
+        self.final_orientation = _final_orientation(dimer, n_atoms, moving)
 
         # Refit the shared GP on the post-Dimer observation set so
         # downstream NEB stages and free-energy analyses see a

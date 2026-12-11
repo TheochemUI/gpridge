@@ -2454,6 +2454,22 @@ NB_MODULE(_core, m) {
       "Test helper: hold a PythonTrainingPolicy in a C++ static slot so its "
       "ReleasePythonPolicy deleter runs after Py_FinalizeEx at process exit.");
 
+  // Moving-atom orientation in the same order as getFinalCoordOfMidPoint:
+  // one row, x1, y1, z1, ..., scaled to unit length. Empty when the
+  // search stored none.
+  auto normalized_final_orientation = [](const atmd::AtomicDimer &dimer) {
+    const gpr::Coord &orient = dimer.getFinalOrientation();
+    const Eigen::Index width =
+        orient.rows() > 0 ? orient.cols() : static_cast<Eigen::Index>(0);
+    Eigen::VectorXd mode(width);
+    for (Eigen::Index i = 0; i < width; ++i)
+      mode(i) = orient(0, i);
+    const double norm = mode.stableNorm();
+    if (std::isfinite(norm) && norm > 0.0)
+      mode /= norm;
+    return mode;
+  };
+
   // --- AtomicDimer ---
   nb::class_<atmd::AtomicDimer>(
       m, "AtomicDimer",
@@ -2555,6 +2571,10 @@ NB_MODULE(_core, m) {
           "Energy the dimer measures its energies from.")
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
+      .def("get_final_orientation", normalized_final_orientation,
+           "Final dimer orientation, the unstable mode, as a unit vector.\n"
+           "Same length and ordering as get_final_coord_of_mid_point():\n"
+           "moving atoms only, x1, y1, z1, ...")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
            "True when the true force criterion is met and the index "
            "stencil there measures one negative mode.")

@@ -2524,6 +2524,12 @@ class AtomicDimer:
     def get_final_curvature(self) -> float:
         """Curvature along the dimer axis at the end of the search, in eV/Angstrom^2."""
         ...
+    def get_final_orientation(self) -> NDArray[np.float64]:
+        """Final dimer orientation, the unstable mode, as a unit vector.
+
+        Same length and ordering as :meth:`get_final_coord_of_mid_point`:
+        moving atoms only, ``x1, y1, z1, ...``."""
+        ...
     def get_converged(self) -> bool:
         """True when the true force criterion is met and the index stencil at
         that point measures exactly one negative mode."""

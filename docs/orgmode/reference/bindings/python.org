@@ -85,6 +85,10 @@ A flat coordinate vector lists the atoms in order, =x1, y1, z1, x2, ...=, so =Ob
 
 A dimer search measures energies from the energy of its first oracle call, which is the start geometry.
 =GPDimer.energy_eV= and =AtomicDimer.get_final_energy()= are therefore relative to that zero level; =AtomicDimer.get_energy_zero_level()= returns the offset in eV.
+=GPDimer.absolute_energy_eV= is their sum, the oracle energy at the returned saddle.
+=GPDimer.final_orientation= is the unit unstable mode in the same atom order as the positions, and =GPDimer.curvature= is the curvature along it in eV/Å^2.
+=AtomicDimer.get_final_orientation()= is that mode for the moving atoms, flat, in the same order as =get_final_coord_of_mid_point()=.
+=AtomicDimer.get_final_curvature()= is the same curvature.
 The log and trajectory files that =GPDimer= writes hold absolute energies.
 
 ** Constraints
@@ -177,6 +181,9 @@ It sets the mode of its =GPNEBConfig= to =NEBMode.GP_LOCAL= and returns a =GPNEB
 | Converged           | =converged=                | =converged=                    | =converged=                          |
 | Why it stopped      | =termination_reason=       | =GPNEBSession.result.neb_result.convergence_status= | =GPNEBResult.convergence_status= |
 | Energy, eV          | =energy_eV= (relative)     | =barrier_eV=                   | =barrier=; =GPNEBResult.barrier_energy= |
+| Absolute energy, eV | =absolute_energy_eV=       | not applicable                 | not applicable                          |
+| Curvature, eV/Å^2   | =curvature=                | not applicable                 | not applicable                          |
+| Unstable mode       | =final_orientation=        | not applicable                 | not applicable                          |
 | Highest image       | not applicable             | =max_energy_image=             | =max_energy_image=                   |
 | Oracle calls        | =oracle_calls=             | =oracle_calls= and the parts below | =oracle_calls=; the parts through =GPNEBResult= |
 | Outer iterations    | =outer_iterations=         | =outer_iterations=             | =GPNEBResult.outer_iterations=       |
@@ -185,6 +192,8 @@ It sets the mode of its =GPNEBConfig= to =NEBMode.GP_LOCAL= and returns a =GPNEB
 =converged= is True when the force criterion =fmax= was met.
 It does not test the curvature: a stationary point with zero force that is not a saddle can report True, so read the final geometry and, for a dimer, =termination_reason=.
 The energy of =GPDimer= is relative to the first oracle call (see above).
+=absolute_energy_eV= is the oracle energy at that geometry.
+=final_orientation= is a unit vector with the same shape as the positions, and =curvature= is the curvature along it.
 The barrier of a band is the energy of the highest image minus the energy of the reactant.
 =max_energy_image= counts the reactant as 0.
 

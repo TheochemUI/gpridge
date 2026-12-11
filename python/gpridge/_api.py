@@ -458,10 +458,11 @@ def run_dimer(
         ``get_termination_reason()`` before you use the geometry. Retrieve
         results with:
 
-        - ``dimer.get_final_energy()``
+        - ``dimer.get_final_energy()`` (relative; add ``get_energy_zero_level()``)
         - ``dimer.get_final_coord_of_mid_point()``
         - ``dimer.get_final_gradient_at_mid_point()``
         - ``dimer.get_final_curvature()``
+        - ``dimer.get_final_orientation()`` (unit mode, same order as the coordinates)
         - ``dimer.get_total_force_calls()``
         - ``dimer.get_iterations()``
     """
