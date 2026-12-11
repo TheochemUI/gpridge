@@ -2813,6 +2813,9 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
         !anyEvaluatedInterior(path)) {
         return false;
     }
+    // The noise-floor certificate does not wait for the climbing image.
+    // Callers still pass ci_active with the force they already chose.
+    (void)ci_active;
     if (!std::isfinite(convergence_force)) return false;
     if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
         convergence_force < config.conv_tol) {
@@ -2825,10 +2828,14 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
         return false;
     }
 
-    if (config.climbing_image_converged_only && ci_active &&
-        modelNoiseRaisesConvergenceTolerance(config)) {
-        // A climbing marker names the bead whose force was inverted.
-        // Without one, the certificate stays on the highest-energy image.
+    // A force between the requested tolerance and the noise-raised
+    // tolerance is not a saddle on its own. The true-PES bracket is
+    // required even before the climbing image is active: the
+    // Standard/AIE check runs first, and a valley already inside the
+    // noise window would otherwise be reported converged. A climbing
+    // marker names the bead whose force was inverted. Without one, the
+    // certificate stays on the highest-energy image.
+    if (modelNoiseRaisesConvergenceTolerance(config)) {
         const int ci_idx = climbingStopImage(path);
         if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
         return hasTruePesSaddleEnergyCertificate(path, ci_idx, config.conv_tol);
@@ -21052,10 +21059,35 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 (config.climbing_image_converged_only ||
                                  wholeBandHookConverged(config, path,
                                                         ci_active))) {
-                                result.converged = true;
-                                result.convergence_status = detail::
-                                    convergenceStatusForCurrentTolerance(
-                                        config);
+                                // Climbing-image mode used to take the
+                                // hook's flag alone. Under a noise-raised
+                                // tolerance that accepts a valley, so the
+                                // same certificate as the force check has
+                                // to pass. wholeBandHookConverged already
+                                // calls that predicate.
+                                bool noise_certified = true;
+                                if (config.climbing_image_converged_only &&
+                                    detail::
+                                        modelNoiseRaisesConvergenceTolerance(
+                                            config)) {
+                                    const int saddle =
+                                        detail::climbingStopImage(path);
+                                    const double force =
+                                        (saddle > 0 &&
+                                         saddle < path.numImages() - 1)
+                                            ? path.saddleForce(saddle)
+                                            : std::numeric_limits<
+                                                  double>::infinity();
+                                    noise_certified = detail::
+                                        outerConvergenceCertifiedByTolerance(
+                                            config, path, ci_active, force);
+                                }
+                                if (noise_certified) {
+                                    result.converged = true;
+                                    result.convergence_status = detail::
+                                        convergenceStatusForCurrentTolerance(
+                                            config);
+                                }
                             }
                         }
                     }
@@ -21352,10 +21384,10 @@ namespace {
 /// restore and after any fallback. A surrogate row never certifies
 /// convergence. With climbing-image convergence on, a returned row whose
 /// oracle force is below the effective tolerance certifies convergence
-/// directly (requiring a true-PES saddle energy bracket when model noise
-/// raises the tolerance above conv_tol with a climbing marker installed);
-/// if a climbing marker is already installed and that row does not
-/// certify, reject without falling back to the band. With the flag off,
+/// directly (requiring a true-PES saddle energy bracket whenever model
+/// noise raises the tolerance above conv_tol, marker or not); if a
+/// climbing marker is already installed and that row does not certify,
+/// reject without falling back to the band. With the flag off,
 /// or before a climbing marker exists when the returned row alone did
 /// not certify, fall through to the maximum NEB force across all
 /// evaluated interior images.
@@ -21378,8 +21410,7 @@ bool returnedRowCertifiesConvergence(const GPNEBConfig& config,
             const double tolerance =
                 detail::effectiveModelNoiseTolerance(config);
             if (std::isfinite(tolerance) && force < tolerance) {
-                if (!(climbing > 0 &&
-                      detail::modelNoiseRaisesConvergenceTolerance(config)) ||
+                if (!detail::modelNoiseRaisesConvergenceTolerance(config) ||
                     detail::hasTruePesSaddleEnergyCertificate(path, image,
                                                               config.conv_tol))
                     return true;

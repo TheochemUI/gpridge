@@ -1,0 +1,1 @@
+A Standard or AIE band whose force lies between the requested tolerance and the oracle-noise floor is no longer reported converged when the true-PES energies are a valley. The noise-raised stop requires the same saddle-energy certificate before the climbing image is active and when an outer hook claims convergence.

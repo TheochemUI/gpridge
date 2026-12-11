@@ -5346,6 +5346,33 @@ TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
         config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
 }
 
+TEST(GPNEBTest, ModelNoiseOuterConvergenceRejectsValleyBeforeClimbingImage)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(0).evaluated = true;
+    path.image(1).energy = -1.0;
+    path.image(1).evaluated = true;
+    path.image(2).energy = 0.0;
+    path.image(2).evaluated = true;
+
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.climbing_image_converged_only = true;
+    double noise = 0.10;
+    config.oracle_force_noise_rms = &noise;
+
+    EXPECT_FALSE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.08));
+
+    path.image(1).energy = 1.0;
+    EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/false, /*convergence_force=*/0.08));
+}
+
 TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
 {
     Eigen::VectorXd init(1), final_state(1);
