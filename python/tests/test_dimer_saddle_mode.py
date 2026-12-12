@@ -190,3 +190,49 @@ def test_final_orientation_uses_the_position_layout_with_a_fixed_atom(monkeypatc
     assert dimer.curvature == pytest.approx(-2.0)
     assert dimer.absolute_energy_eV == pytest.approx(1.75)
     assert dimer.energy_eV == pytest.approx(0.25)
+
+
+def test_start_at_the_saddle_publishes_the_certified_mode():
+    """A start already under fmax still reports the certified eigenpair.
+
+    The initial axis is perpendicular to the bond, so the unrotated axis
+    cannot satisfy the cosine check. The stencil that certifies index 1
+    is the only extra oracle work: one call at the start and two per
+    Cartesian coordinate.
+    """
+    from gpridge import GaussianProcess
+    from gpridge.dimer import GPDimer
+
+    start = _h2(1.5)
+    orient = np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]], dtype=np.float64) / np.sqrt(
+        2.0
+    )
+    dimer = GPDimer(
+        start,
+        oracle=_DoubleWell.make(),
+        gp=GaussianProcess(uncertainty="map"),
+        orient=orient,
+        verbose=False,
+        seed=42,
+    )
+    assert dimer.run(fmax=0.05, steps=100) is True
+    assert dimer.termination_reason == "force_converged"
+    assert dimer.oracle_calls == 13
+    assert dimer.n_certificate_calls == 12
+
+    np.testing.assert_array_equal(dimer.atoms.positions, start.positions)
+    mode = np.asarray(dimer.final_orientation, dtype=np.float64)
+    assert mode.shape == dimer.atoms.positions.shape
+    assert np.linalg.norm(mode) == pytest.approx(1.0, abs=1e-12)
+    assert abs(float(np.dot(mode.reshape(-1), orient.reshape(-1)))) < 0.1
+
+    lowest, eigenvector = _lowest_mode(dimer.atoms.positions)
+    cosine = abs(float(np.dot(mode.reshape(-1), eigenvector)))
+    assert cosine > 0.99
+    assert dimer.curvature < 0.0
+    assert dimer.curvature == pytest.approx(lowest, rel=1e-3, abs=5e-3)
+
+    saddle_energy, _ = _oracle_at(dimer.atoms.positions)
+    assert dimer.absolute_energy_eV == pytest.approx(saddle_energy, abs=1e-10)
+    assert dimer.absolute_energy_eV == pytest.approx(0.25, abs=1e-10)
+    assert dimer.energy_eV == pytest.approx(0.0, abs=1e-10)

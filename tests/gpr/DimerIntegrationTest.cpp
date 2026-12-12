@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -355,6 +356,101 @@ TEST_F(DimerIntegrationTest, ForceConvergedStartAtSaddleIsCertifiedByCurvature)
     EXPECT_GT(dimer.getForceStopCertificateCalls(), 0);
     EXPECT_EQ(dimer.getTotalForceCalls(),
               1 + dimer.getForceStopCertificateCalls());
+}
+
+// The start is the same saddle, but the initial axis is perpendicular to
+// the bond. The certificate's stencil already holds the lowest mode; the
+// published orientation and curvature must be that eigenpair, and the
+// search must not spend a call beyond the force-stop stencil.
+TEST_F(DimerIntegrationTest, ForceConvergedStartPublishesTheCertifiedMode)
+{
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+    constexpr double r0 = 2.9;
+    constexpr double spring = -1.0;
+    auto gradient = [](const Eigen::VectorXd& positions) {
+        Eigen::Vector3d bond =
+            positions.segment<3>(3) - positions.segment<3>(0);
+        double distance = bond.norm();
+        if (distance < 1e-10) distance = 1e-10;
+        const double dr = distance - r0;
+        Eigen::VectorXd derivative(6);
+        derivative.segment<3>(0) = -(spring * dr / distance) * bond;
+        derivative.segment<3>(3) = (spring * dr / distance) * bond;
+        return derivative;
+    };
+    pot::PotentialWrapper inverted_pot(
+        []([[maybe_unused]] long N, const double* R, const int* /*atomicNrs*/,
+           double* F, double* U, double* /*variance*/, const double* /*box*/) {
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            const double dr = r - r0;
+            if (U) *U = 0.5 * spring * dr * dr;
+            const double f_mag = spring * dr / r;
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
+        });
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = r0;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    // Perpendicular to the bond, so the unrotated initial axis is not the mode.
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 1) = -1.0;
+    orient(0, 4) = 1.0;
+    orient /= orient.norm();
+
+    const Eigen::VectorXd origin = init_mid.R.row(0).transpose();
+    constexpr double step = 1.0e-4;
+    Eigen::MatrixXd hessian(6, 6);
+    for (int column = 0; column < 6; ++column) {
+        Eigen::VectorXd plus = origin;
+        Eigen::VectorXd minus = origin;
+        plus(column) += step;
+        minus(column) -= step;
+        hessian.col(column) = (gradient(plus) - gradient(minus)) / (2.0 * step);
+    }
+    hessian = 0.5 * (hessian + hessian.transpose());
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(hessian);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    const double true_curvature = spectrum.eigenvalues()(0);
+    const Eigen::VectorXd true_mode = spectrum.eigenvectors().col(0);
+    ASSERT_LT(true_curvature, 0.0);
+    EXPECT_LT(std::abs(orient.row(0).transpose().dot(true_mode)), 0.1);
+
+    atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.execute(inverted_pot);
+
+    EXPECT_TRUE(dimer.getConverged());
+    EXPECT_TRUE(dimer.getForceStopCertified());
+    EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+              atmd::DimerRelaxationTerminationReason::ForceConverged);
+    EXPECT_EQ(dimer.getForceStopCertificateCalls(), 12);
+    EXPECT_EQ(dimer.getTotalForceCalls(),
+              1 + dimer.getForceStopCertificateCalls());
+    const Eigen::VectorXd final_coord = dimer.getFinalCoordOfMidPoint();
+    ASSERT_EQ(final_coord.size(), origin.size());
+    for (Eigen::Index i = 0; i < origin.size(); ++i)
+        EXPECT_EQ(final_coord(i), origin(i));
+    const Eigen::VectorXd published =
+        dimer.getFinalOrientation().row(0).transpose();
+    EXPECT_NEAR(published.norm(), 1.0, 1e-12);
+    EXPECT_GT(std::abs(published.dot(true_mode)), 0.99);
+    EXPECT_LT(dimer.getFinalCurvature(), 0.0);
+    EXPECT_NEAR(dimer.getFinalCurvature(), true_curvature, 1e-6);
+    ASSERT_EQ(dimer.getEnergyZeroLevel().size(), 1);
+    EXPECT_NEAR(dimer.getFinalEnergy() + dimer.getEnergyZeroLevel()(0, 0), 0.0,
+                1e-12);
 }
 
 TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)

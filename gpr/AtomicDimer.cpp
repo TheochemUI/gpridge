@@ -6656,6 +6656,71 @@ void AtomicDimer::callGeneralPotentialFromEON(
     }
 }
 
+namespace {
+
+struct CertifiedNegativeMode {
+    Eigen::VectorXd direction;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+};
+
+// Lowest mode of the stencil columns already in hand. No oracle call.
+CertifiedNegativeMode certifiedNegativeMode(const Eigen::MatrixXd& columns,
+                                            const Eigen::VectorXd& positions,
+                                            const Eigen::VectorXd& masses,
+                                            bool anchored,
+                                            const Eigen::MatrixXd& directions)
+{
+    CertifiedNegativeMode out;
+    const Eigen::Index dof = positions.size();
+    if (dof == 0 || columns.rows() != dof || columns.cols() != dof ||
+        masses.size() * 3 != dof || !columns.allFinite() ||
+        !positions.allFinite() || !masses.allFinite())
+        return out;
+    Eigen::VectorXd direction(dof);
+    if (anchored) {
+        Eigen::VectorXd inv_root(dof);
+        for (Eigen::Index coord = 0; coord < dof; ++coord)
+            inv_root(coord) = 1.0 / std::sqrt(masses(coord / 3));
+        Eigen::MatrixXd symmetric(dof, dof);
+        for (Eigen::Index row = 0; row < dof; ++row) {
+            for (Eigen::Index col = 0; col < dof; ++col) {
+                symmetric(row, col) = 0.5 *
+                                      (columns(row, col) + columns(col, row)) *
+                                      inv_root(row) * inv_root(col);
+            }
+        }
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            symmetric);
+        if (spectrum.info() != Eigen::Success ||
+            spectrum.eigenvalues().size() == 0 ||
+            !(spectrum.eigenvalues()(0) < 0.0))
+            return out;
+        for (Eigen::Index coord = 0; coord < dof; ++coord)
+            direction(coord) =
+                spectrum.eigenvectors()(coord, 0) * inv_root(coord);
+    } else {
+        const gpr::optim::StencilIndex index = gpr::optim::analyzeStencilIndex(
+            columns, positions, masses, &directions);
+        if (!index.valid || index.curvatures.size() == 0 ||
+            index.modes.cols() == 0 || index.modes.rows() != dof ||
+            !(index.curvatures(0) < 0.0))
+            return out;
+        for (Eigen::Index coord = 0; coord < dof; ++coord)
+            direction(coord) =
+                index.modes(coord, 0) / std::sqrt(masses(coord / 3));
+    }
+    const double norm = direction.norm();
+    if (!(norm > 0.0) || !direction.allFinite()) return out;
+    direction /= norm;
+    const double curvature = direction.dot(columns * direction);
+    if (!std::isfinite(curvature) || !(curvature < 0.0)) return out;
+    out.direction = direction;
+    out.curvature = curvature;
+    return out;
+}
+
+}  // namespace
+
 bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                                       double step, int& calls)
 {
@@ -6679,9 +6744,12 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
     };
     const bool periodic = gpr::geometry::cellIsMicLattice(atoms_config.cell);
     gpr::neb::VibrationalIndexMeasurement latest;
-    double measured_curvature = curvature_final;
+    Eigen::VectorXd certified_axis;
+    double certified_curvature = std::numeric_limits<double>::quiet_NaN();
     const auto measure = [&]() {
         gpr::optim::ForceStopMeasurement measured;
+        certified_axis.resize(0);
+        certified_curvature = std::numeric_limits<double>::quiet_NaN();
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
         const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
             vibrational_stencil_, center, masses, periodic, anchored);
@@ -6732,13 +6800,13 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         latest = gpr::neb::indexFromCartesianColumns(columns, center, masses,
                                                      step, nullptr, nullptr,
                                                      anchored, &directions);
-        if (latest.pass && orient_final.rows() == 1 &&
-            orient_final.cols() == dof) {
-            const Eigen::VectorXd direction = orient_final.row(0).transpose();
-            const double norm_squared = direction.squaredNorm();
-            if (norm_squared > 0.0 && std::isfinite(norm_squared))
-                measured_curvature =
-                    direction.dot(columns * direction) / norm_squared;
+        if (latest.pass) {
+            const CertifiedNegativeMode mode = certifiedNegativeMode(
+                columns, center, masses, anchored, directions);
+            if (mode.direction.size() == dof) {
+                certified_axis = mode.direction;
+                certified_curvature = mode.curvature;
+            }
         }
         log_man << "Force-stop certificate: " << latest.negative
                 << " negative, " << latest.unresolved << " unresolved, "
@@ -6787,11 +6855,21 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                 direction = latest.step / latest.step.norm();
         }
     }
-    const bool certified =
-        outcome.certified &&
+    const bool under_tolerance =
         forceNormForConvergence(middle_point_final) < stop_citeria_dimer.force;
-    if (certified) curvature_final = measured_curvature;
-    return certified;
+    const bool mode_established = certified_axis.size() == dof &&
+                                  std::isfinite(certified_curvature) &&
+                                  certified_curvature < 0.0;
+    if (!(outcome.certified && under_tolerance)) return false;
+    if (!mode_established) {
+        log_man << "Force-stop certificate: no negative eigenvector; not "
+                   "converged.\n";
+        return false;
+    }
+    orient_final.resize(1, dof);
+    orient_final.row(0) = certified_axis.transpose();
+    curvature_final = certified_curvature;
+    return true;
 }
 
 bool AtomicDimer::requireOracleBudget(Eigen::Index rows)
