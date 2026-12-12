@@ -85,7 +85,7 @@ A flat coordinate vector lists the atoms in order, =x1, y1, z1, x2, ...=, so =Ob
 
 A dimer search measures energies from the energy of its first oracle call, which is the start geometry.
 =GPDimer.energy_eV= and =AtomicDimer.get_final_energy()= are therefore relative to that zero level; =AtomicDimer.get_energy_zero_level()= returns the offset in eV.
-=GPDimer.absolute_energy_eV= is their sum, the oracle energy at the returned saddle.
+=GPDimer.absolute_energy_eV= is =energy_eV= plus the stored energy zero level, the oracle energy at the returned saddle.
 =GPDimer.final_orientation= is the unit unstable mode in the same atom order as the positions, and =GPDimer.curvature= is the curvature along it in eV/Å^2.
 =AtomicDimer.get_final_orientation()= is that mode for the moving atoms, flat, in the same order as =get_final_coord_of_mid_point()=.
 =AtomicDimer.get_final_curvature()= is the same curvature.
@@ -502,6 +502,7 @@ It raises =InvalidArgumentError= when the atoms configuration has no moving-atom
 | =get_final_energy()=                    | Energy of the midpoint in eV, relative to the zero level |
 | =get_energy_zero_level()=               | The zero level in eV: the first measured energy      |
 | =get_final_curvature()=                 | Curvature along the dimer axis in eV/Å^2             |
+| =get_final_orientation()=               | Unit unstable mode over the moving atoms, flat, in the same order as =get_final_coord_of_mid_point()= |
 | =get_total_force_calls()=               | Evaluations of the true potential                    |
 | =get_total_gpr_force_calls()=           | Evaluations of the surrogate                         |
 | =get_iterations()=                      | Outer iterations (relaxation phases) completed       |
