@@ -6866,6 +6866,13 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                    "converged.\n";
         return false;
     }
+    // The stencil solver's sign is arbitrary. Keep the hemisphere of the
+    // orientation stored before this certificate. The Rayleigh quotient
+    // is unchanged.
+    if (orient_final.rows() == 1 && orient_final.cols() == dof &&
+        orient_final.allFinite() &&
+        orient_final.row(0).dot(certified_axis) < 0.0)
+        certified_axis = -certified_axis;
     orient_final.resize(1, dof);
     orient_final.row(0) = certified_axis.transpose();
     curvature_final = certified_curvature;

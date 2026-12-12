@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ios>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -1108,6 +1109,105 @@ TEST_F(DimerIntegrationTest, DiatomicDoubleWellConvergesToTheBarrierTop)
     EXPECT_LT(dimer.getLatestModeCurvature(), 0.0)
         << "the barrier top is a maximum along the bond";
     EXPECT_EQ(atmd::convergenceExitCode(dimer), EXIT_SUCCESS);
+}
+
+// Ordinary certified H2 search: the double well from separation 1.35, force
+// tolerance 0.05, at most 100 outer iterations, and the seed-42 orientation
+// the Python search draws. The run with the certificate handed back keeps
+// the orientation the search held before the stencil. The certified run's
+// published mode must lie in that same hemisphere.
+TEST_F(DimerIntegrationTest, OrdinaryCertifiedH2SearchPinsTheModeSign)
+{
+    gpr::InputParameters params;
+    gpr::CanonicalDimerDefaultOptions options;
+    options.report_level = 0;
+    gpr::applyGprdDimerDefaults(params, options);
+    // The Python search keeps the published SCG scale. The gprd block
+    // replaces it.
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.T_dimer.value = 0.05;
+    params.num_bigiter.value = 100;
+    params.report_level.value = 0;
+
+    auto atoms_config = makeConfig();
+    atoms_config.positions.setZero();
+    atoms_config.positions(0, 3) = 1.35;
+    for (gpr::Index_t atom = 0; atom < 2; ++atom)
+        gpr::coord::set(atoms_config.atoms_mov.positions, 0, atom,
+                        gpr::coord::at(atoms_config.positions, atom));
+    atoms_config.atomic_masses.resize(2);
+    atoms_config.atomic_masses(0) = 1.008;
+    atoms_config.atomic_masses(1) = 1.008;
+
+    gpr::Observation init_mid;
+    init_mid.R = atoms_config.positions;
+    gpr::Observation init_obs;
+    init_obs.clear();
+    // numpy Generator(42).standard_normal((2, 3)), then that vector over
+    // its norm, times 0.01. Atom 0, then atom 1, x y z.
+    gpr::Coord orient(1, 6);
+    orient(0, 0) = 0.0010690532203522188;
+    orient(0, 1) = -0.0036486250090986484;
+    orient(0, 2) = 0.0026328431220219435;
+    orient(0, 3) = 0.0032998273015022086;
+    orient(0, 4) = -0.0068449082444993802;
+    orient(0, 5) = -0.0045684974285317547;
+
+    pot::PotentialWrapper potential(doubleWellPair);
+
+    struct Stop {
+        Eigen::VectorXd orient;
+        Eigen::VectorXd coord;
+        double energy = 0.0;
+        bool converged = false;
+        bool certified = false;
+        long calls = 0;
+        int certificate_calls = 0;
+    };
+    const auto run = [&](bool certify) {
+        atmd::AtomicDimer dimer;
+        isolateTrace(dimer);
+        if (!certify) dimer.setForceStopCertificateStep(0.0);
+        dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+        dimer.execute(potential);
+        Stop stop;
+        const gpr::Coord& mode = dimer.getFinalOrientation();
+        if (mode.rows() == 1) stop.orient = mode.row(0).transpose();
+        stop.coord = dimer.getFinalCoordOfMidPoint();
+        stop.energy = dimer.getFinalEnergy();
+        stop.converged = dimer.getConverged();
+        stop.certified = dimer.getForceStopCertified();
+        stop.calls = static_cast<long>(dimer.getTotalForceCalls());
+        stop.certificate_calls = dimer.getForceStopCertificateCalls();
+        return stop;
+    };
+
+    const Stop previous = run(false);
+    const Stop published = run(true);
+
+    ASSERT_TRUE(previous.converged);
+    ASSERT_TRUE(published.converged);
+    EXPECT_TRUE(published.certified);
+    EXPECT_FALSE(previous.certified);
+    ASSERT_EQ(previous.coord.size(), published.coord.size());
+    for (Eigen::Index i = 0; i < previous.coord.size(); ++i)
+        EXPECT_EQ(previous.coord(i), published.coord(i));
+    EXPECT_EQ(previous.energy, published.energy);
+    EXPECT_EQ(published.calls - published.certificate_calls, previous.calls);
+
+    ASSERT_EQ(previous.orient.size(), published.orient.size());
+    ASSERT_GT(previous.orient.size(), 0);
+    const double previous_norm = previous.orient.norm();
+    const double published_norm = published.orient.norm();
+    ASSERT_GT(previous_norm, 0.0);
+    ASSERT_GT(published_norm, 0.0);
+    const double signed_cosine = published.orient.dot(previous.orient) /
+                                 (published_norm * previous_norm);
+    EXPECT_GT(std::abs(signed_cosine), 0.99);
+    EXPECT_GT(signed_cosine, 0.0) << std::hexfloat << signed_cosine;
 }
 
 // Coincident images make every curvature 0/0 and every probe a duplicate
