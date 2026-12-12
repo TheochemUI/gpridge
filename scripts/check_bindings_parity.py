@@ -1785,6 +1785,22 @@ def check_python(spec: dict) -> dict:
             "DerivativeReport",
             (),
         ),
+        "gpr_model_posterior_covariance_batch": (
+            "core_cls",
+            "_core",
+            "GaussianProcessRegression.posterior_covariance_batch",
+            ("points", "options"),
+            "DerivativeReport",
+            (),
+        ),
+        "gpr_model_posterior_covariance_batch_checked": (
+            "core_cls",
+            "_core",
+            "GaussianProcessRegression.posterior_covariance_batch",
+            ("points", "options"),
+            "DerivativeReport",
+            (),
+        ),
         "gpr_model_condition_fixed": (
             "core_cls",
             "_core",

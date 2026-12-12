@@ -718,6 +718,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%hessian_bilinear_covariance~ | ~gpmodel_hessian_bilinear_covariance~ |
 | ~%hessian_trace_variance~ | ~gpmodel_hessian_trace_variance~ |
 | ~%posterior_variance_batch~ | ~gpmodel_posterior_variance_batch~ |
+| ~%posterior_covariance_batch~ | ~gpmodel_posterior_covariance_batch~ |
 | ~%condition_fixed~ | ~gpmodel_condition_fixed~ |
 | ~%condition_fixed_hessian~ | ~gpmodel_condition_fixed_hessian~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
@@ -1107,6 +1108,21 @@ subroutine gpmodel_posterior_variance_batch(self, R, n_points, n_coords, var_E, 
   real(c_double), intent(in), contiguous :: R(:)
   integer, intent(in) :: n_points, n_coords
   real(c_double), contiguous :: var_E(:), var_G(:)
+  type(DerivativeOptions), intent(in), optional :: options
+  type(DerivativeReport), intent(inout), optional :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%posterior_covariance_batch~
+
+Joint latent posterior covariance of the energy and gradient channels over n_points points. cov_out holds the symmetric matrix of order n_points*(1+n_coords): every energy first, then each gradient column. It carries no observation noise and no calibration, so its diagonal is not posterior_variance_batch.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_posterior_covariance_batch(self, R, n_points, n_coords, cov_out, options, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:)
+  integer, intent(in) :: n_points, n_coords
+  real(c_double), contiguous :: cov_out(:)
   type(DerivativeOptions), intent(in), optional :: options
   type(DerivativeReport), intent(inout), optional :: report
   integer, intent(out), optional :: ierr
@@ -3094,7 +3110,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 26 |
+| ~GPR_C_ABI_MINOR~ | 27 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

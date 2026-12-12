@@ -3977,6 +3977,22 @@ NB_MODULE(_core, m) {
           "Returns (energy_variance (B,), gradient_variance (B, d), "
           "report).")
       .def(
+          "posterior_covariance_batch",
+          [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
+             const posterior::DerivativeOptions &options) {
+            Eigen::MatrixXd covariance;
+            const auto report = posterior::posteriorJointCovariance(
+                gp, points, options, covariance);
+            check_derivative(report);
+            return nb::make_tuple(covariance, report);
+          },
+          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "Joint latent posterior covariance of the energy and gradient "
+          "channels over the rows of points: every energy first, then each "
+          "gradient column. No observation noise and no calibration, so its "
+          "diagonal is not posterior_variance_batch. Returns (covariance "
+          "(B (1 + d), B (1 + d)), report).")
+      .def(
           "condition_fixed",
           [](gpr::GaussianProcessRegression &gp, gpr::Observation &training,
              const gpr::Observation &added, const Eigen::MatrixXd &queries,

@@ -50,6 +50,7 @@ program prefactor_test
   real(c_double) :: H(n_coords * n_coords), short(n_coords), Hv(n_coords)
   real(c_double) :: residuals(6), A(n_coords * n_coords)
   real(c_double) :: var_E(1), var_G(n_coords), trace(1), cov(1)
+  real(c_double) :: joint((n_coords + 1) * (n_coords + 1))
   real(c_double) :: frequencies(n_coords), r_final(n_coords), e_final
   real(c_double) :: E_new(1), G_new(n_coords), E_q(1), G_q(n_coords)
   real(c_double) :: H_exact(n_coords * n_coords), H_asym(n_coords * n_coords)
@@ -116,6 +117,19 @@ program prefactor_test
       ierr=ierr)
   if (ierr /= GPR_SUCCESS) error stop 'posterior_variance_batch failed'
   if (var_E(1) < 0.0d0 .or. any(var_G < 0.0d0)) error stop 'negative variance'
+
+  call model%posterior_covariance_batch(x0, 1, n_coords, joint, ierr=ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'posterior_covariance_batch failed'
+  do i = 1, n_coords + 1
+    do j = 1, i - 1
+      if (joint((i - 1) * (n_coords + 1) + j) /= &
+          joint((j - 1) * (n_coords + 1) + i)) &
+          error stop 'joint covariance is not symmetric'
+    end do
+  end do
+  call model%posterior_covariance_batch(x0, 1, n_coords, &
+      joint(1:size(joint) - 1), ierr=ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short cov_out status'
 
   A = 0.0d0
   A(3 * n_coords + 4) = 1.0d0

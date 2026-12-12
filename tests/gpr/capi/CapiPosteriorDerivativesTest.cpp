@@ -321,6 +321,24 @@ Eigen::MatrixXd block(const std::vector<double>& H, int b, int d)
         H.data() + static_cast<std::size_t>(b) * d * d, d, d);
 }
 
+/// Joint covariance of the rows of R through the C API, of order
+/// rows * (d + 1).
+Eigen::MatrixXd jointCovariance(gpr_model_t model, const std::vector<double>& R,
+                                int d,
+                                gpr_derivative_report_t* out_report = nullptr)
+{
+    const int n = static_cast<int>(R.size()) / d;
+    const int order = n * (d + 1);
+    std::vector<double> cov(static_cast<std::size_t>(order) * order, -1.0);
+    gpr_derivative_report_t report = freshReport();
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(model, nullptr, R.data(), n,
+                                                   d, cov.data(), &report),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    if (out_report) *out_report = report;
+    return Eigen::Map<const RowMatrix>(cov.data(), order, order);
+}
+
 std::vector<double> randomVectors(int count, unsigned seed)
 {
     std::vector<double> out(static_cast<std::size_t>(count));
@@ -707,6 +725,88 @@ TEST_P(CapiPosteriorDerivatives, OutOfSupportFailsClosedWithTheLargestStd)
               GPR_SUCCESS);
 }
 
+TEST_P(CapiPosteriorDerivatives, JointCovarianceIsSymmetricWithAPsdSpectrum)
+{
+    gpr_derivative_report_t report = freshReport();
+    const Eigen::MatrixXd K = jointCovariance(m.model, queries, d, &report);
+    const int order = n * (d + 1);
+    ASSERT_EQ(K.rows(), order);
+    ASSERT_EQ(K.cols(), order);
+    ASSERT_TRUE(K.allFinite());
+    EXPECT_EQ(K, K.transpose());
+    // Every energy comes first.
+    for (int b = 0; b < n; ++b)
+        EXPECT_GT(K(b, b), 0.0) << b;
+    EXPECT_GE(K.diagonal().minCoeff(), 0.0);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(K);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_GE(spectrum.eigenvalues().minCoeff(),
+              -1e-8 * spectrum.eigenvalues().maxCoeff());
+
+    // The report is the support check every call of the section shares.
+    std::vector<double> ve(static_cast<std::size_t>(n)),
+        vg(static_cast<std::size_t>(n) * d);
+    gpr_derivative_report_t shared = freshReport();
+    ASSERT_EQ(
+        gpr_model_posterior_variance_batch(m.model, nullptr, queries.data(), n,
+                                           d, ve.data(), vg.data(), &shared),
+        GPR_SUCCESS);
+    EXPECT_EQ(report.n_points, n);
+    EXPECT_EQ(report.max_energy_std, shared.max_energy_std);
+    EXPECT_EQ(report.max_energy_std_point, shared.max_energy_std_point);
+}
+
+// The curvature variance of gpr_model_hessian_bilinear_covariance is a
+// central difference of the gradient process along w. For w a coordinate
+// axis its two stencil points are x + h w and x - h w, so the same number
+// is a^T K a on the joint covariance of those two points with
+// a = +v / (2h) on the gradient channels of the first and -v / (2h) on
+// those of the second. A matrix in another channel order fails this.
+TEST_P(CapiPosteriorDerivatives, JointCovarianceContractsToTheCurvatureStencil)
+{
+    const double h = 1e-3;
+    const int axis = 3;
+    gpr_derivative_options_t options = gpr_derivative_options_defaults();
+    options.variance_step = h;
+    const auto V = randomVectors(n * d, 13U);
+    std::vector<double> W(static_cast<std::size_t>(n) * d, 0.0);
+    for (int b = 0; b < n; ++b)
+        W[static_cast<std::size_t>(b) * d + axis] = 1.0;
+    std::vector<double> reference(static_cast<std::size_t>(n));
+    gpr_derivative_report_t report = freshReport();
+    ASSERT_EQ(gpr_model_hessian_bilinear_covariance(
+                  m.model, &options, queries.data(), n, d, V.data(), 1,
+                  W.data(), 1, reference.data(), &report),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (int b = 0; b < n; ++b) {
+        std::vector<double> ends(queries.begin() + b * d,
+                                 queries.begin() + (b + 1) * d);
+        ends.insert(ends.end(), queries.begin() + b * d,
+                    queries.begin() + (b + 1) * d);
+        ends[static_cast<std::size_t>(axis)] += h;
+        ends[static_cast<std::size_t>(d + axis)] -= h;
+        const Eigen::MatrixXd K = jointCovariance(m.model, ends, d);
+        ASSERT_EQ(K.rows(), 2 * (d + 1));
+        // Gradient column c of stencil point p is channel 2 * (1 + c) + p.
+        Eigen::Matrix<long double, Eigen::Dynamic, 1> a =
+            Eigen::Matrix<long double, Eigen::Dynamic, 1>::Zero(2 * (d + 1));
+        for (int c = 0; c < d; ++c) {
+            const long double weight =
+                static_cast<long double>(
+                    V[static_cast<std::size_t>(b) * d + c]) /
+                (2.0L * h);
+            a(2 * (1 + c)) = weight;
+            a(2 * (1 + c) + 1) = -weight;
+        }
+        const double contracted =
+            static_cast<double>(a.dot(K.cast<long double>() * a));
+        const double expected = reference[static_cast<std::size_t>(b)];
+        EXPECT_GT(expected, 0.0);
+        EXPECT_NEAR(contracted, expected, 1e-8 * expected) << b;
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(Surfaces, CapiPosteriorDerivatives,
                          ::testing::Values(0, 1, 2), caseName);
 
@@ -1020,6 +1120,133 @@ TEST(CapiPosteriorDerivativesApi, CheckedVariantsMeasureEveryBuffer)
                   m.model, nullptr, R.data(), grid, n, d, ve.data(), ve.size(),
                   vg.data(), vg.size(), &report),
               GPR_SUCCESS);
+}
+
+TEST(CapiPosteriorDerivativesApi, JointCovarianceRefusalsAndExtents)
+{
+    Model m;
+    ASSERT_NO_FATAL_FAILURE(trainEckart(m));
+    const auto R = eckartQueries();
+    const int d = 9, n = 2, order = n * (d + 1);
+    const std::size_t grid = static_cast<std::size_t>(n) * d;
+    const std::size_t need = static_cast<std::size_t>(order) * order;
+    std::vector<double> cov(need, 6.5);
+    const auto untouched = [&cov] {
+        return std::all_of(cov.begin(), cov.end(),
+                           [](double value) { return value == 6.5; });
+    };
+    gpr_derivative_report_t report = freshReport();
+
+    // Arguments, as for the variance batch.
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, nullptr, R.data(),
+                                                   n, d, nullptr, &report),
+              GPR_ERR_INVALID_ARG);
+    std::vector<double> bad = R;
+    bad[1] = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, nullptr, bad.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, nullptr, R.data(),
+                                                   n, 6, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, nullptr, R.data(),
+                                                   0, d, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(nullptr, nullptr, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_NULL_HANDLE);
+    gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(untrained, nullptr, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_NOT_TRAINED);
+    gpr_model_destroy(untrained);
+
+    gpr_derivative_options_t options = gpr_derivative_options_defaults();
+    options.energy_unit = 9;
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, &options, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    options = gpr_derivative_options_defaults();
+    options.struct_size = 0;
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, &options, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    options = gpr_derivative_options_defaults();
+    options.max_energy_std = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, &options, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_ERR_INVALID_ARG);
+    gpr_derivative_report_t empty_report = freshReport();
+    empty_report.struct_size = 0;
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(
+                  m.model, nullptr, R.data(), n, d, cov.data(), &empty_report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_TRUE(untouched());
+
+    // A threshold below the posterior spread fails closed with the report.
+    options = gpr_derivative_options_defaults();
+    options.max_energy_std = 1e-300;
+    gpr_derivative_report_t refused = freshReport();
+    EXPECT_EQ(gpr_model_posterior_covariance_batch(m.model, &options, R.data(),
+                                                   n, d, cov.data(), &refused),
+              GPR_ERR_OUT_OF_SUPPORT);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_OUT_OF_SUPPORT);
+    EXPECT_NE(std::string(gpr_last_error()).find("max_energy_std"),
+              std::string::npos);
+    EXPECT_TRUE(untouched());
+    EXPECT_EQ(refused.n_points, n);
+    EXPECT_GT(refused.max_energy_std, 0.0);
+
+    // Above it the call succeeds, and the unit tags are echoed.
+    options.max_energy_std = 2.0 * refused.max_energy_std;
+    options.energy_unit = GPR_ENERGY_UNIT_HARTREE;
+    options.length_unit = GPR_LENGTH_UNIT_BOHR;
+    ASSERT_EQ(gpr_model_posterior_covariance_batch(m.model, &options, R.data(),
+                                                   n, d, cov.data(), &report),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(report.energy_unit, GPR_ENERGY_UNIT_HARTREE);
+    EXPECT_EQ(report.length_unit, GPR_LENGTH_UNIT_BOHR);
+    EXPECT_EQ(report.n_points, n);
+    EXPECT_EQ(report.max_energy_std, refused.max_energy_std);
+    const std::vector<double> plain = cov;
+    EXPECT_FALSE(untouched());
+
+    // The checked form measures both buffers before the library writes.
+    std::fill(cov.begin(), cov.end(), 6.5);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch_checked(
+                  m.model, nullptr, R.data(), grid - 1, n, d, cov.data(), need,
+                  &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("R holds"), std::string::npos);
+    EXPECT_EQ(gpr_model_posterior_covariance_batch_checked(
+                  m.model, nullptr, R.data(), grid, n, d, cov.data(), need - 1,
+                  &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("cov_out holds"),
+              std::string::npos);
+    // The order of one point per coordinate is not enough for the batch.
+    EXPECT_EQ(gpr_model_posterior_covariance_batch_checked(
+                  m.model, nullptr, R.data(), grid, n, d, cov.data(),
+                  static_cast<std::size_t>(d + 1) * (d + 1), &report),
+              GPR_ERR_INVALID_ARG);
+    const int huge = std::numeric_limits<int>::max();
+    EXPECT_EQ(gpr_model_posterior_covariance_batch_checked(
+                  m.model, nullptr, R.data(), grid, huge, huge, cov.data(),
+                  need, &report),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(std::string(gpr_last_error()).find("overflows"),
+              std::string::npos);
+    EXPECT_EQ(
+        gpr_model_posterior_covariance_batch_checked(
+            m.model, nullptr, R.data(), grid, n, 0, cov.data(), need, &report),
+        GPR_ERR_INVALID_ARG);
+    EXPECT_TRUE(untouched());
+    ASSERT_EQ(
+        gpr_model_posterior_covariance_batch_checked(
+            m.model, nullptr, R.data(), grid, n, d, cov.data(), need, &report),
+        GPR_SUCCESS);
+    EXPECT_EQ(cov, plain);
 }
 
 TEST(CapiPosteriorDerivativesApi, ConditionFixedAppendsWithoutRefitting)
@@ -1568,6 +1795,190 @@ TEST(PosteriorDerivativesCore, NegativeCurvatureVarianceIsRefusedNotZero)
     EXPECT_EQ(pairs.status, gpr::posterior::DerivativeStatus::Unsupported)
         << (covariance.empty() ? std::string("no covariance")
                                : std::to_string(covariance[0](0, 0)));
+}
+
+/// Background-kernel prior variance of every joint channel at the rows of
+/// `positions`, in physical units: the scale of the round-off of a
+/// posterior covariance entry.
+Eigen::VectorXd priorDiagonal(gpr::GaussianProcessRegression& gp,
+                              const Eigen::MatrixXd& positions)
+{
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index channels = positions.cols() + 1;
+    Eigen::VectorXd out(n * channels);
+    const double scale2 = gp.outputScale() * gp.outputScale();
+    aux::AuxiliaryFunctionality layout;
+    for (Eigen::Index p = 0; p < n; ++p) {
+        const gpr::Coord row = positions.row(p);
+        gpr::EigenMatrix rows, prior;
+        Eigen::VectorXd indices;
+        layout.assembleMatrixOfRepetitiveCoordinates(row, rows, indices);
+        gp.evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
+                                    /*serial_per_rank=*/true);
+        for (Eigen::Index c = 0; c < channels; ++c)
+            out(c * n + p) = prior(c, c) * scale2;
+    }
+    return out;
+}
+
+// Parameter: whether the HS-SVD backend is on. Three bead geometries, so
+// the joint covariance has 3 * 19 channels.
+class JointCovarianceBackends : public ::testing::TestWithParam<bool> {
+protected:
+    void SetUp() override
+    {
+        const auto rows = beadRows();
+        ASSERT_EQ(rows.size(), 160U) << "set GPR_TEST_SOURCE_ROOT";
+        std::vector<std::vector<double>> first;
+        for (std::size_t r = 0; r < rows.size(); r += 10)
+            first.push_back(rows[r]);
+        const auto geometry = movingAtoms(6);
+        initializeNative(gp, geometry, GetParam());
+        gpr::Observation training = observation(sample(lj6, first));
+        gp.setHyperparameters(training, geometry);
+        gp.optimize(training);
+        ASSERT_TRUE(gp.isDecomposedSuccessfully());
+        const auto queries_flat = beadQueries();
+        queries = Eigen::Map<const RowMatrix>(queries_flat.data(), 3, 18);
+    }
+    gpr::GaussianProcessRegression gp;
+    Eigen::MatrixXd queries;
+};
+
+TEST_P(JointCovarianceBackends, ContractsToTheFunctionalVariance)
+{
+    Eigen::MatrixXd K;
+    const auto report =
+        gpr::posterior::posteriorJointCovariance(gp, queries, {}, K);
+    ASSERT_TRUE(report.ok()) << report.message;
+    const Eigen::Index order = queries.rows() * (queries.cols() + 1);
+    ASSERT_EQ(K.rows(), order);
+    ASSERT_EQ(K.cols(), order);
+    EXPECT_EQ(report.n_points, 3);
+    gpr::EigenMatrix direct;
+    gp.calculateObservationPosteriorCovariance(queries, direct);
+    EXPECT_EQ(K, direct);
+    EXPECT_EQ(K, K.transpose());
+
+    // w^T K w against the model's own contraction, to the round-off of the
+    // prior the two subtract from.
+    const Eigen::VectorXd prior = priorDiagonal(gp, queries);
+    for (const unsigned seed: {3U, 17U, 29U, 41U}) {
+        const auto flat = randomVectors(static_cast<int>(order), seed);
+        const Eigen::VectorXd w =
+            Eigen::Map<const Eigen::VectorXd>(flat.data(), order);
+        const double contracted = static_cast<double>(w.cast<long double>().dot(
+            K.cast<long double>() * w.cast<long double>()));
+        const double root = w.cwiseAbs().dot(prior.cwiseSqrt());
+        EXPECT_NEAR(gp.calculateObservationFunctionalVariance(queries, w),
+                    contracted, 1e-9 * root * root)
+            << "seed " << seed;
+        EXPECT_GE(contracted, -1e-9 * root * root) << "seed " << seed;
+    }
+}
+
+// The diagonal is the latent variance before calibration. The reported
+// variance of posteriorVariances is that diagonal plus the likelihood
+// noise under the predictive convention, times the calibration factor.
+TEST_P(JointCovarianceBackends, DiagonalIsTheLatentUncalibratedVariance)
+{
+    using Convention = gpr::GaussianProcessRegression::VarianceConvention;
+    Eigen::MatrixXd K;
+    ASSERT_TRUE(
+        gpr::posterior::posteriorJointCovariance(gp, queries, {}, K).ok());
+    const Eigen::Index n = queries.rows();
+    const Eigen::Index d = queries.cols();
+    const Eigen::VectorXd prior = priorDiagonal(gp, queries);
+    const double calibration = gp.hssvdVarianceCalibrationFactorForTesting();
+    ASSERT_GT(calibration, 0.0);
+    ASSERT_EQ(gp.varianceConvention(), Convention::Predictive);
+
+    Eigen::VectorXd predictive_e, latent_e;
+    Eigen::MatrixXd predictive_g, latent_g;
+    ASSERT_TRUE(gpr::posterior::posteriorVariances(gp, queries, {},
+                                                   predictive_e, predictive_g)
+                    .ok());
+    gp.setVarianceConvention(Convention::Latent);
+    ASSERT_TRUE(
+        gpr::posterior::posteriorVariances(gp, queries, {}, latent_e, latent_g)
+            .ok());
+    const double noise =
+        gp.outputScale() * gp.outputScale() * gp.likelihoodNoiseVariance();
+    ASSERT_GT(noise, 0.0);
+    for (Eigen::Index b = 0; b < n; ++b) {
+        EXPECT_NEAR(latent_e(b) / calibration, K(b, b), 1e-9 * prior(b)) << b;
+        EXPECT_NEAR(predictive_e(b) / calibration, K(b, b) + noise,
+                    1e-9 * (prior(b) + noise))
+            << b;
+        for (Eigen::Index c = 0; c < d; ++c) {
+            const Eigen::Index i = (1 + c) * n + b;
+            EXPECT_NEAR(latent_g(b, c) / calibration, K(i, i), 1e-9 * prior(i))
+                << b << " " << c;
+            EXPECT_NEAR(predictive_g(b, c) / calibration, K(i, i) + noise,
+                        1e-9 * (prior(i) + noise))
+                << b << " " << c;
+        }
+    }
+
+    // A calibration factor rescales the reported variance and leaves the
+    // covariance alone.
+    gp.setHssvdVarianceCalibrationFactorForTesting(3.0 * calibration);
+    Eigen::MatrixXd recalibrated;
+    ASSERT_TRUE(
+        gpr::posterior::posteriorJointCovariance(gp, queries, {}, recalibrated)
+            .ok());
+    EXPECT_EQ(recalibrated, K);
+    Eigen::VectorXd scaled_e;
+    Eigen::MatrixXd scaled_g;
+    ASSERT_TRUE(
+        gpr::posterior::posteriorVariances(gp, queries, {}, scaled_e, scaled_g)
+            .ok());
+    for (Eigen::Index b = 0; b < n; ++b)
+        EXPECT_DOUBLE_EQ(scaled_e(b), 3.0 * latent_e(b));
+}
+
+INSTANTIATE_TEST_SUITE_P(PosteriorDerivativesCore, JointCovarianceBackends,
+                         ::testing::Values(false, true),
+                         [](const ::testing::TestParamInfo<bool>& info) {
+                             return std::string(info.param ? "Hssvd"
+                                                           : "Cholesky");
+                         });
+
+TEST(PosteriorDerivativesCore, JointCovarianceSharesTheAdmission)
+{
+    gpr::GaussianProcessRegression gp;
+    Eigen::MatrixXd queries;
+    trainCalibratedBeads(gp, queries);
+    const Eigen::MatrixXd sentinel = Eigen::MatrixXd::Constant(2, 2, 4.5);
+    Eigen::MatrixXd K = sentinel;
+
+    gpr::posterior::DerivativeOptions options;
+    options.max_energy_std = 1e-300;
+    const auto outside =
+        gpr::posterior::posteriorJointCovariance(gp, queries, options, K);
+    EXPECT_EQ(outside.status, gpr::posterior::DerivativeStatus::OutOfSupport);
+    EXPECT_EQ(outside.n_points, 3);
+    EXPECT_GT(outside.max_energy_std, 0.0);
+    EXPECT_EQ(K, sentinel);
+
+    const Eigen::MatrixXd narrow = queries.leftCols(17);
+    EXPECT_EQ(
+        gpr::posterior::posteriorJointCovariance(gp, narrow, {}, K).status,
+        gpr::posterior::DerivativeStatus::InvalidArgument);
+    Eigen::MatrixXd bad = queries;
+    bad(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr::posterior::posteriorJointCovariance(gp, bad, {}, K).status,
+              gpr::posterior::DerivativeStatus::InvalidArgument);
+    EXPECT_EQ(K, sentinel);
+
+    // A materially negative reported variance is refused by the admission
+    // before the covariance is formed.
+    gp.setHssvdVarianceCalibrationFactorForTesting(-1.0);
+    const auto refused =
+        gpr::posterior::posteriorJointCovariance(gp, queries, {}, K);
+    EXPECT_EQ(refused.status, gpr::posterior::DerivativeStatus::Unsupported)
+        << refused.message;
+    EXPECT_EQ(K, sentinel);
 }
 
 TEST(PosteriorDerivativesCore, RigidGeneratorsAreUnitAndSpanTheProjectorKernel)

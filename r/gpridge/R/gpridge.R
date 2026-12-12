@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.26. A failed library call
+#' library. The exported wrappers cover C ABI 1.27. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -1025,7 +1025,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 26L,
+    GPR_C_ABI_MINOR = 27L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -2075,6 +2075,23 @@ model_hessian_trace_variance <- function(model, points, matrices,
 model_posterior_variance_batch <- function(model, points, options = NULL,
                                            checked = TRUE) {
   .Call("gpridge_model_posterior_variance_batch", model, .points(points),
+        options, isTRUE(checked), PACKAGE = "gpridge")
+}
+#' Joint posterior covariance of energies and gradients (ABI 1.27).
+#'
+#' The symmetric matrix of order `nrow(points) * (1 + ncol(points))` over the
+#' energy of every point, then each gradient column. It is the covariance of
+#' the latent function, without observation noise or calibration, so its
+#' diagonal is not `model_posterior_variance_batch()`.
+#' @param model A `gpr_model` handle.
+#' @param points Numeric matrix with one point per row.
+#' @param options A list from `derivative_options_defaults()`, or `NULL`.
+#' @param checked Use the extent-checked C entry point.
+#' @return The matrix written by `gpr_model_posterior_covariance_batch`.
+#' @export
+model_posterior_covariance_batch <- function(model, points, options = NULL,
+                                             checked = TRUE) {
+  .Call("gpridge_model_posterior_covariance_batch", model, .points(points),
         options, isTRUE(checked), PACKAGE = "gpridge")
 }
 #' Condition on new rows at fixed hyperparameters and predict (ABI 1.20).

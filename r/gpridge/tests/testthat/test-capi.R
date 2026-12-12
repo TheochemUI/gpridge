@@ -1165,6 +1165,11 @@ test_that("posterior-mean derivatives agree with each other", {
   expect_equal(dim(var$gradient_variance), c(1L, 6L))
   expect_true(all(var$gradient_variance >= 0))
 
+  joint <- model_posterior_covariance_batch(fit$model, x0)
+  expect_equal(dim(joint), c(7L, 7L))
+  expect_true(all(is.finite(joint)))
+  expect_equal(joint, t(joint))
+
   strict <- derivative_options_defaults()
   strict$max_energy_std <- 1e-12
   err <- tryCatch(

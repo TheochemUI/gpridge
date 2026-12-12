@@ -479,6 +479,13 @@ TEST(CapiCppWrapper, DerivativesAndPrefactorsOnLjDimer)
     const auto [var_E, var_G] = model.posterior_variance_batch(x0, n_coords);
     ASSERT_EQ(var_E.size(), 1u);
     ASSERT_EQ(var_G.size(), 6u);
+    const std::vector<double> joint =
+        model.posterior_covariance_batch(x0, n_coords);
+    ASSERT_EQ(joint.size(), 49u);
+    for (int i = 0; i < 7; ++i)
+        for (int j = 0; j < i; ++j)
+            EXPECT_EQ(joint[static_cast<std::size_t>(7 * i + j)],
+                      joint[static_cast<std::size_t>(7 * j + i)]);
     std::vector<double> A(36, 0.0);
     A[21] = 1.0;
     const std::vector<double> e3 = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};

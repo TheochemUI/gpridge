@@ -678,6 +678,26 @@ DerivativeReport posteriorVariances(GaussianProcessRegression& gp,
     return report;
 }
 
+DerivativeReport posteriorJointCovariance(GaussianProcessRegression& gp,
+                                          const Eigen::MatrixXd& points,
+                                          const DerivativeOptions& options,
+                                          Eigen::MatrixXd& covariance)
+{
+    DerivativeReport report = admit(gp, points, options);
+    if (!report.ok()) return report;
+    const Eigen::Index order = points.rows() * (points.cols() + 1);
+    EigenMatrix joint;
+    gp.calculateObservationPosteriorCovariance(points, joint);
+    if (joint.rows() != order || joint.cols() != order)
+        return refuse(DerivativeStatus::Unsupported,
+                      "posterior covariance has the wrong shape");
+    if (!joint.allFinite())
+        return refuse(DerivativeStatus::Unsupported,
+                      "posterior covariance is not finite");
+    covariance = std::move(joint);
+    return report;
+}
+
 void setConditionedHessian(GaussianProcessRegression& gp,
                            const Eigen::VectorXd& point,
                            const Eigen::MatrixXd& hessian)

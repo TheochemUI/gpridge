@@ -1,6 +1,6 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 26
+const GPR_C_ABI_MINOR = 27
 @doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
 
 # Status codes
@@ -2837,6 +2837,39 @@ function model_posterior_variance_batch(model::Model, points;
     end
     check(status)
     return (energy_variance=var_e, gradient_variance=_rows_matrix(var_g, n_points, n_coords))
+end
+
+"""
+Joint posterior covariance of the energy and gradient channels over the rows
+of `points`: a symmetric matrix of order `n_points * (1 + n_coords)`, every
+energy first and then each gradient column. It is the covariance of the
+latent function, without observation noise or calibration, so its diagonal
+is not `model_posterior_variance_batch`.
+"""
+function model_posterior_covariance_batch(model::Model, points;
+                                          options::DerivativeOptions=derivative_options_defaults(),
+                                          checked::Bool=true)
+    r, n_points, n_coords = _point_rows(points)
+    order = n_points * (n_coords + 1)
+    cov = Vector{Float64}(undef, order * order)
+    opts = Ref(_sized(options))
+    report = _derivative_report()
+    status = GC.@preserve r cov opts report begin
+        if checked
+            GC.@preserve model ccall((:gpr_model_posterior_covariance_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                   Ptr{Cdouble}, Csize_t, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Csize_t(length(r)), Cint(n_points), Cint(n_coords),
+                  cov, Csize_t(length(cov)), report)
+        else
+            GC.@preserve model ccall((:gpr_model_posterior_covariance_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{DerivativeOptions}, Ptr{Cdouble}, Cint, Cint,
+                   Ptr{Cdouble}, Ptr{DerivativeReport}),
+                  handle(model), opts, r, Cint(n_points), Cint(n_coords), cov, report)
+        end
+    end
+    check(status)
+    return _rows_matrix(cov, order, order)
 end
 
 """

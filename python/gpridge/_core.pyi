@@ -1724,6 +1724,11 @@ class GaussianProcessRegression:
     ) -> tuple[NDArray[np.float64], NDArray[np.float64], DerivativeReport]:
         """Posterior energy and gradient variance at the rows of points."""
         ...
+    def posterior_covariance_batch(
+        self, points: NDArray[np.float64], options: DerivativeOptions = ...
+    ) -> tuple[NDArray[np.float64], DerivativeReport]:
+        """Joint latent posterior covariance of energies and gradients."""
+        ...
     def condition_fixed(
         self,
         training: Observation,

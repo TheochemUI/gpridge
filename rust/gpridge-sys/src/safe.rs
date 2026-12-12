@@ -3072,6 +3072,15 @@ fn point_rows(r: &[f64], n_coords: i32) -> Result<(usize, usize)> {
     Ok((r.len() / width, width))
 }
 
+/// Doubles in the joint energy-gradient covariance of `n_points` rows.
+fn joint_covariance_len(n_points: usize, width: usize) -> Result<usize> {
+    width
+        .checked_add(1)
+        .and_then(|channels| channels.checked_mul(n_points))
+        .and_then(|order| order.checked_mul(order))
+        .ok_or_else(|| invalid_arg("joint covariance extent overflows"))
+}
+
 fn block_count(v: &[f64], n_points: usize, width: usize, name: &str) -> Result<usize> {
     let per_point = n_points
         .checked_mul(width)
@@ -3415,6 +3424,59 @@ impl Model {
             )
         })?;
         Ok((var_e, var_g))
+    }
+
+    /// Joint latent posterior covariance of the energy and gradient channels
+    /// over the rows of `r`: row-major, order `n_points * (1 + n_coords)`,
+    /// every energy first and then each gradient column. It carries no
+    /// observation noise and no calibration, so its diagonal is not
+    /// `posterior_variance_batch`.
+    pub fn posterior_covariance_batch(
+        &self,
+        options: Option<&raw::gpr_derivative_options_t>,
+        r: &[f64],
+        n_coords: i32,
+        report: &mut raw::gpr_derivative_report_t,
+    ) -> Result<Vec<f64>> {
+        let (np, width) = point_rows(r, n_coords)?;
+        let mut cov = vec![0.0f64; joint_covariance_len(np, width)?];
+        check(unsafe {
+            raw::gpr_model_posterior_covariance_batch_checked(
+                self.ptr,
+                options_ptr(options),
+                r.as_ptr(),
+                r.len(),
+                len_to_i32(np, "n_points")?,
+                n_coords,
+                cov.as_mut_ptr(),
+                cov.len(),
+                report,
+            )
+        })?;
+        Ok(cov)
+    }
+
+    pub fn posterior_covariance_batch_unchecked(
+        &self,
+        options: Option<&raw::gpr_derivative_options_t>,
+        r: &[f64],
+        n_coords: i32,
+        report: &mut raw::gpr_derivative_report_t,
+    ) -> Result<Vec<f64>> {
+        let (np, width) = point_rows(r, n_coords)?;
+        let mut cov = vec![0.0f64; joint_covariance_len(np, width)?];
+        check(unsafe {
+            raw::gpr_model_posterior_covariance_batch(
+                self.ptr,
+                options_ptr(options),
+                r.as_ptr(),
+                len_to_i32(np, "n_points")?,
+                n_coords,
+                cov.as_mut_ptr(),
+                report,
+            )
+        })?;
+        Ok(cov)
     }
 
     /// Condition on oracle rows (`r_new`, `e_new`, `g_new` = dE/dR) at the

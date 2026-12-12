@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.26).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.27).
  */
 
 #ifndef GPRIDGE_HPP
@@ -2171,6 +2171,34 @@ public:
         check(gpr_model_posterior_variance_batch(handle_, options, R, n_points,
                                                  n_coords, var_E_out, var_G_out,
                                                  report));
+    }
+
+    /// Joint latent posterior covariance of the energy and gradient channels
+    /// over the rows of R: row-major, order rows * (1 + n_coords), every
+    /// energy first and then each gradient column. No observation noise and
+    /// no calibration, unlike posterior_variance_batch.
+    [[nodiscard]] std::vector<double> posterior_covariance_batch(
+        const std::vector<double>& R, int n_coords,
+        const DerivativeOptions* options = nullptr,
+        DerivativeReport* report = nullptr) const
+    {
+        const int n = rows_of(R, n_coords);
+        const std::size_t order = static_cast<std::size_t>(n) *
+                                  (static_cast<std::size_t>(n_coords) + 1U);
+        std::vector<double> cov(order * order);
+        check(gpr_model_posterior_covariance_batch_checked(
+            handle_, options, R.data(), R.size(), n, n_coords, cov.data(),
+            cov.size(), report));
+        return cov;
+    }
+
+    void posterior_covariance_batch_unchecked(const DerivativeOptions* options,
+                                              const double* R, int n_points,
+                                              int n_coords, double* cov_out,
+                                              DerivativeReport* report) const
+    {
+        check(gpr_model_posterior_covariance_batch(
+            handle_, options, R, n_points, n_coords, cov_out, report));
     }
 
     /// Condition on oracle rows (G_new = dE/dR) at the current
