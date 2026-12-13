@@ -45,8 +45,14 @@ tagged software. The revision =3ddd83b…= is also the source revision of
 the fit-scaling rows in =paper/jcim/records/fit-scaling/strong.csv=. It
 is not in a clone of this repository.
 
-The reported calculations use GPRidge 0.5.0. The current tree is later. A
-run from it matches the archived numbers only up to what
+The reported baseline tables and figures use GPRidge 0.5.0. A post-0.5.0
+verification campaign at =v1.1.1= on Snellius (144 periodic Pt(111) starts
+with medians of 25 and 18 evaluations, 192-rank ScaLAPACK strong scaling at
+3.3-fold speedup, A100/H100 =Kokkos= =DevicePosterior= and CUDA 13
+=CusolverEigh= benchmarks, and 36 EasyBuild/EESSI GPU UMA module runs) is
+tracked alongside the baseline record under the Zenodo concept DOI
+[[https://doi.org/10.5281/zenodo.22872983][10.5281/zenodo.22872983]]. A
+run from a newer tree matches the archived numbers only up to what
 [[file:determinism.org][the determinism how-to]] lists.
 
 * Fetch and check the figure records

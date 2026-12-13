@@ -19,7 +19,7 @@ The GP band algorithm follows :cite:t:`goswami2026gpridge`. The landscape uses t
 Set =GPRIDGE_ROOT= to the path of your source checkout.
 
 - A built =gprn=.
-  The documentation CI builds it with =bash scripts/install_cbindgen_pixi.sh=, then =meson setup builddir -Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled --buildtype=release= and =meson compile -C builddir gprn gprd= (=.github/workflows/docbuilder.yml=, job =examples=).
+  The documentation CI builds it with =bash scripts/install_cbindgen_pixi.sh=, then =meson setup builddir -Dwith_tests=true -Duse_readcon=true -Duse_anneal=enabled --buildtype=release= and =meson compile -C builddir gprn gprd rgpot_neighbour_libs= (=.github/workflows/docbuilder.yml=, job =examples=).
   The [[file:../getting-started/installation.org][Installation page]] lists the other routes.
   The commands below call the program as =gprn=; put =builddir= on your =PATH= or write =./builddir/gprn=.
 - A build with readcon-db (=-Duse_readcon_db=, default =auto=, on when the wrap resolves).

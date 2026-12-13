@@ -73,7 +73,7 @@ jobs:
                                -Duse_readcon=true \
                                -Duse_anneal=enabled \
                                --buildtype=release
-          pixi run -e python meson compile -C builddir gprn gprd
+          pixi run -e python meson compile -C builddir gprn gprd rgpot_neighbour_libs
 
       - name: Build the Python module
         run: pixi run -e python build
