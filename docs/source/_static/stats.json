@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "updated_utc": "2026-12-13T13:06:20Z",
+  "project": {
+    "name": "GPRidge",
+    "slug": "gpridge",
+    "docs_url": "https://gpridge.rgoswami.me",
+    "repo": "TheochemUI/gpridge"
+  },
+  "crates": {},
+  "pypi": {},
+  "conda_forge": {},
+  "npm": {},
+  "cran": {},
+  "github": {
+    "repo": "TheochemUI/gpridge",
+    "url": "https://github.com/TheochemUI/gpridge",
+    "stars": 2,
+    "forks": 0,
+    "watchers": 1,
+    "open_issues": 53,
+    "release_count": 1,
+    "latest_tag": "v0.5.2",
+    "release_downloads": 1,
+    "contributors": 3,
+    "status": "ok",
+    "fetched_at": "2026-12-13T13:06:20Z"
+  },
+  "scholarly": {
+    "works": [
+      {
+        "doi": "10.48550/arXiv.2611.20591",
+        "label": "GPRidge (2026)",
+        "kind": "paper",
+        "own": true,
+        "crossref_citations": 0,
+        "openalex_citations": 0,
+        "citations": 0,
+        "status": "ok",
+        "fetched_at": "2026-12-13T13:06:20Z"
+      },
+      {
+        "doi": "10.1021/acs.jctc.5c00866",
+        "label": "GPR-Dimer (2025)",
+        "kind": "paper",
+        "own": true,
+        "crossref_citations": 8,
+        "openalex_citations": 12,
+        "citations": 12,
+        "status": "ok",
+        "fetched_at": "2026-12-13T13:06:20Z"
+      },
+      {
+        "doi": "10.1002/cphc.202500730",
+        "label": "GPR Adaptive Pruning (2026)",
+        "kind": "paper",
+        "own": true,
+        "crossref_citations": 2,
+        "openalex_citations": 8,
+        "citations": 8,
+        "status": "ok",
+        "fetched_at": "2026-12-13T13:06:20Z"
+      }
+    ],
+    "zenodo": [
+      {
+        "record_id": "23776354",
+        "doi": "10.5281/zenodo.23776354",
+        "label": "Zenodo Reproducibility Dataset",
+        "note": "(2026.10.29)",
+        "unique_downloads": 269,
+        "unique_views": 89,
+        "status": "ok",
+        "fetched_at": "2026-12-13T13:06:20Z"
+      }
+    ],
+    "total_citations": 20,
+    "zenodo_downloads": 269,
+    "zenodo_views": 89,
+    "status": "ok",
+    "fetched_at": "2026-12-13T13:06:20Z"
+  },
+  "antics": {
+    "mode": "dashboard",
+    "period": "30d",
+    "embed": false,
+    "domain": "gpridge.rgoswami.me",
+    "dashboard_url": "https://antics.turtletech.us",
+    "visitor_days": 0,
+    "pageviews": 0,
+    "top_pages": [],
+    "top_sources": [],
+    "top_countries": [],
+    "status": "ok",
+    "fetched_at": "2026-12-13T13:06:20Z"
+  },
+  "ecosystems": [],
+  "totals": {
+    "all_downloads": 270,
+    "crates_downloads": 0,
+    "pypi_downloads": 0,
+    "conda_forge_downloads": 0,
+    "github_release_downloads": 1,
+    "zenodo_downloads": 269,
+    "citations": 20
+  },
+  "history": [
+    {
+      "date": "2026-12-13",
+      "all_downloads": 270,
+      "crates_downloads": 0,
+      "pypi_downloads": 0,
+      "conda_forge_downloads": 0,
+      "github_releases": 1,
+      "github_stars": 2,
+      "citations": 20,
+      "antics_visitor_days": 0,
+      "antics_pageviews": 0
+    }
+  ]
+}

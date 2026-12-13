@@ -287,6 +287,7 @@ A standalone doxyYoda HTML tree (inline source, treeview) is published beside th
    :caption: Project
 
    reference/citing
+   stats
    reference/changelog
 #+end_export
 

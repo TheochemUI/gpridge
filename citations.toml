@@ -1,0 +1,88 @@
+schema_version = 1
+
+[meta]
+software = "GPRidge"
+slug = "gpridge"
+env_disable = "GPRIDGE_NO_CITE"
+bibtex_filename = "gpridge_citations.bib"
+banner_header = "Please cite the following works for the methods used in this GPRidge run:"
+
+[[entries]]
+key = "gpridge_preprint"
+label = "GPRidge (2026)"
+own = true
+always = true
+doi = "10.48550/arXiv.2611.20591"
+citation = "Goswami et al., GPRidge: Gaussian-process Accelerated MEPs and Saddles (arXiv:2611.20591, 2026)"
+trigger = "Base GPRidge library and shared-observation GP-NEB/GP-dimer (always included)"
+bibtex = '''@misc{goswami2026gpridge,
+  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and Bligaard, Thomas and J{\'o}nsson, Hannes},
+  title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of Minimum Energy Paths and First-order Saddle Points},
+  year          = {2026},
+  month         = nov,
+  eprint        = {2611.20591},
+  archiveprefix = {arXiv},
+  primaryclass  = {physics.chem-ph},
+  doi           = {10.48550/arXiv.2611.20591},
+  url           = {https://arxiv.org/abs/2611.20591}
+}'''
+
+[[entries]]
+key = "gpr_dimer"
+label = "GPR-Dimer (2025)"
+own = true
+always = false
+doi = "10.1021/acs.jctc.5c00866"
+citation = "Goswami et al., J. Chem. Theory Comput. 21(16), 7935-7943 (2025)"
+trigger = "GP-accelerated dimer saddle search (gprd / GPDimer)"
+bibtex = '''@article{goswami2025efficient,
+  author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and Pe{\~n}a-Torres, Alejandro and J{\'o}nsson, Hannes},
+  title   = {Efficient Implementation of {Gaussian} Process Regression Accelerated Saddle Point Searches with Application to Molecular Reactions},
+  journal = {Journal of Chemical Theory and Computation},
+  year    = {2025},
+  month   = aug,
+  volume  = {21},
+  number  = {16},
+  pages   = {7935--7943},
+  doi     = {10.1021/acs.jctc.5c00866}
+}'''
+
+[[entries]]
+key = "gpr_pruning"
+label = "GPR Adaptive Pruning (2026)"
+own = true
+always = false
+doi = "10.1002/cphc.202500730"
+citation = "Goswami & Jonsson, ChemPhysChem 27(4), e202500730 (2026)"
+trigger = "Adaptive pruning / optimal-transport subsetting"
+bibtex = '''@article{goswami2026pruning,
+  author  = {Goswami, Rohit and J{\'o}nsson, Hannes},
+  title   = {Adaptive Pruning for Increased Robustness and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point Searches},
+  journal = {ChemPhysChem},
+  year    = {2026},
+  month   = feb,
+  volume  = {27},
+  number  = {4},
+  pages   = {e202500730},
+  doi     = {10.1002/cphc.202500730}
+}'''
+
+[[entries]]
+key = "ci_neb"
+label = "CI-NEB (2000)"
+own = false
+always = false
+doi = "10.1063/1.1329672"
+citation = "Henkelman, Uberuaga & Jonsson, J. Chem. Phys. 113(22), 9901-9904 (2000)"
+trigger = "GP-NEB path optimization (gprn / GPNEB)"
+bibtex = '''@article{henkelman2000cineb,
+  author  = {Henkelman, Graeme and Uberuaga, Blas P. and J{\'o}nsson, Hannes},
+  title   = {A Climbing Image Nudged Elastic Band Method for Finding Saddle Points and Minimum Energy Paths},
+  journal = {The Journal of Chemical Physics},
+  year    = {2000},
+  month   = nov,
+  volume  = {113},
+  number  = {22},
+  pages   = {9901--9904},
+  doi     = {10.1063/1.1329672}
+}'''
