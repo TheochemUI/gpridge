@@ -9,14 +9,14 @@
   </style>
   <rect class="bg" x="0" y="0" width="760" height="192" rx="12" />
   <text class="title" x="24" y="32">GPRidge Cumulative Downloads by Channel</text>
-  <text class="sub" x="24" y="50">Updated 2026-12-13 UTC | Total tracked downloads: 270</text>
+  <text class="sub" x="24" y="50">Updated 2026-12-14 UTC | Total tracked downloads: 273</text>
   <text class="lbl" x="24" y="86">Zenodo Archive</text>
   <rect class="track" x="215" y="71" width="435" height="20" rx="5" />
-  <rect x="215" y="71" width="435" height="20" rx="5" fill="#f59e0b" />
-  <text class="val" x="664" y="86">269</text>
+  <rect x="215" y="71" width="435.0" height="20" rx="5" fill="#f59e0b" />
+  <text class="val" x="736" text-anchor="end" y="86">272</text>
   <text class="lbl" x="24" y="130">GitHub Releases</text>
   <rect class="track" x="215" y="115" width="435" height="20" rx="5" />
-  <rect x="215" y="115" width="4" height="20" rx="5" fill="#10b981" />
-  <text class="val" x="664" y="130">1</text>
+  <rect x="215" y="115" width="1.599" height="20" rx="5" fill="#10b981" />
+  <text class="val" x="736" text-anchor="end" y="130">1</text>
   <text class="sub" x="24" y="178">Sources: GitHub Releases API, Zenodo API | Zero runtime telemetry.</text>
 </svg>

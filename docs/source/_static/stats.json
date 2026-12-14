@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-13T13:06:20Z",
+  "updated_utc": "2026-12-14T23:51:26Z",
   "project": {
     "name": "GPRidge",
     "slug": "gpridge",
@@ -18,13 +18,13 @@
     "stars": 2,
     "forks": 0,
     "watchers": 1,
-    "open_issues": 53,
-    "release_count": 1,
-    "latest_tag": "v0.5.2",
+    "open_issues": 54,
+    "release_count": 2,
+    "latest_tag": "arXiv_2505.12519v1",
     "release_downloads": 1,
     "contributors": 3,
     "status": "ok",
-    "fetched_at": "2026-12-13T13:06:20Z"
+    "fetched_at": "2026-12-14T23:51:26Z"
   },
   "scholarly": {
     "works": [
@@ -37,7 +37,7 @@
         "openalex_citations": 0,
         "citations": 0,
         "status": "ok",
-        "fetched_at": "2026-12-13T13:06:20Z"
+        "fetched_at": "2026-12-14T23:51:26Z"
       },
       {
         "doi": "10.1021/acs.jctc.5c00866",
@@ -48,7 +48,7 @@
         "openalex_citations": 12,
         "citations": 12,
         "status": "ok",
-        "fetched_at": "2026-12-13T13:06:20Z"
+        "fetched_at": "2026-12-14T23:51:26Z"
       },
       {
         "doi": "10.1002/cphc.202500730",
@@ -59,7 +59,7 @@
         "openalex_citations": 8,
         "citations": 8,
         "status": "ok",
-        "fetched_at": "2026-12-13T13:06:20Z"
+        "fetched_at": "2026-12-14T23:51:26Z"
       }
     ],
     "zenodo": [
@@ -68,17 +68,17 @@
         "doi": "10.5281/zenodo.23776354",
         "label": "Zenodo Reproducibility Dataset",
         "note": "(2026.10.29)",
-        "unique_downloads": 269,
+        "unique_downloads": 272,
         "unique_views": 89,
         "status": "ok",
-        "fetched_at": "2026-12-13T13:06:20Z"
+        "fetched_at": "2026-12-14T23:51:26Z"
       }
     ],
     "total_citations": 20,
-    "zenodo_downloads": 269,
+    "zenodo_downloads": 272,
     "zenodo_views": 89,
     "status": "ok",
-    "fetched_at": "2026-12-13T13:06:20Z"
+    "fetched_at": "2026-12-14T23:51:26Z"
   },
   "antics": {
     "mode": "dashboard",
@@ -92,22 +92,34 @@
     "top_sources": [],
     "top_countries": [],
     "status": "ok",
-    "fetched_at": "2026-12-13T13:06:20Z"
+    "fetched_at": "2026-12-14T23:51:26Z"
   },
   "ecosystems": [],
   "totals": {
-    "all_downloads": 270,
+    "all_downloads": 273,
     "crates_downloads": 0,
     "pypi_downloads": 0,
     "conda_forge_downloads": 0,
     "github_release_downloads": 1,
-    "zenodo_downloads": 269,
+    "zenodo_downloads": 272,
     "citations": 20
   },
   "history": [
     {
       "date": "2026-12-13",
       "all_downloads": 270,
+      "crates_downloads": 0,
+      "pypi_downloads": 0,
+      "conda_forge_downloads": 0,
+      "github_releases": 1,
+      "github_stars": 2,
+      "citations": 20,
+      "antics_visitor_days": 0,
+      "antics_pageviews": 0
+    },
+    {
+      "date": "2026-12-14",
+      "all_downloads": 273,
       "crates_downloads": 0,
       "pypi_downloads": 0,
       "conda_forge_downloads": 0,
