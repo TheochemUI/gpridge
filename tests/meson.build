@@ -2454,6 +2454,9 @@ if not is_disabler(cpmd_engine_lib)
 endif
 foreach test : test_array
     runtime_dependencies = []
+    # Built with the executable. A named meson compile of that target,
+    # followed by meson test --no-rebuild, still has the libraries.
+    exe_depends = []
     if test.get(0) in [
         'test_gpr_params_oracle',
         'test_gpr_engine_loader_contract',
@@ -2464,6 +2467,11 @@ foreach test : test_array
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
+    if test.get(0) == 'test_rgpot_factory' and host_machine.system() == 'linux'
+        # Morse loads liblinkcell from the directory of librgpot.
+        # Both outputs name one custom target, so either index builds it.
+        exe_depends += [_rgpot_neighbour_libs[0], _rgpot_neighbour_libs[1]]
+    endif
     test_executable = executable(
         test.get(0),
         sources: [test.get(1)],
@@ -2473,6 +2481,7 @@ foreach test : test_array
         cpp_args: test_args,
         link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
+        link_depends: exe_depends,
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
     # 30 s default when other tests share the machine.

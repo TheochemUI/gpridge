@@ -2145,59 +2145,59 @@ if get_option('do_install')
                 depends: _rgpot_soname_copy,
             )
         endif
-        # This pin loads liblinkcell and libminimage from the directory of
-        # the librgpot that was mapped. The build root is on the run path
-        # ahead of CppCore, and rgpot's own tests map the CppCore copy.
-        # Both directories get the shared libraries named by the pin.
-        # gpridge's linkcell subproject is another revision. The minimage
-        # subproject installs libminimage.so into libdir itself, so its
-        # library is reused when its headers equal rgpot's vendored copy,
-        # and this target does not install a second file under that name.
-        _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
-        _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
-        _neighbour_minimage_args = []
-        _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
-        if minimage_dep.type_name() == 'internal'
-            _neighbour_minimage = subproject('minimage').get_variable(
-                'minimage_cargo',
-            )[0]
-            _neighbour_inputs += _neighbour_minimage
-            _neighbour_minimage_args = [
-                '--minimage-source',
-                meson.project_source_root() / 'subprojects' / 'minimage',
-                '--minimage-built',
-                _neighbour_minimage.full_path(),
-            ]
-            _neighbour_install_dir = [get_option('libdir'), false]
-        endif
-        _rgpot_neighbour_libs = custom_target(
-            'rgpot_neighbour_libs',
-            # The pin files live in the rgpot subproject, which Meson will
-            # not let this project name with files(). The script reads them,
-            # and a new librgpot rebuilds this target.
-            input: _neighbour_inputs,
-            depends: rgpot_proj.get_variable('rgpot'),
-            output: ['liblinkcell.so', 'libminimage.so'],
-            command: [
-                _ship_neighbour,
-                '--rgpot',
-                meson.project_source_root() / 'subprojects' / 'rgpot',
-                '--work',
-                meson.project_build_root() / 'rgpot-neighbour',
-                '--beside',
-                meson.project_build_root() / 'subprojects' / 'rgpot' / 'CppCore',
-                '--cargo',
-                find_program('cargo').full_path(),
-                '--linkcell-out',
-                '@OUTPUT0@',
-                '--minimage-out',
-                '@OUTPUT1@',
-            ] + _neighbour_minimage_args,
-            build_by_default: true,
-            install: true,
-            install_dir: _neighbour_install_dir,
-        )
     endif
+endif
+# librgpot loads liblinkcell and libminimage from its own directory. The
+# sanitizer job sets do_install off, and the Morse factory test still needs
+# those libraries beside the build-tree librgpot. Install follows do_install.
+# gpridge's linkcell subproject is another revision. The minimage subproject
+# installs libminimage.so into libdir itself, so its library is reused when
+# its headers equal rgpot's vendored copy.
+if host_machine.system() == 'linux'
+    _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
+    _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
+    _neighbour_minimage_args = []
+    _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
+    if minimage_dep.type_name() == 'internal'
+        _neighbour_minimage = subproject('minimage').get_variable(
+            'minimage_cargo',
+        )[0]
+        _neighbour_inputs += _neighbour_minimage
+        _neighbour_minimage_args = [
+            '--minimage-source',
+            meson.project_source_root() / 'subprojects' / 'minimage',
+            '--minimage-built',
+            _neighbour_minimage.full_path(),
+        ]
+        _neighbour_install_dir = [get_option('libdir'), false]
+    endif
+    _rgpot_neighbour_libs = custom_target(
+        'rgpot_neighbour_libs',
+        # The pin files live in the rgpot subproject. Meson refuses files()
+        # on that tree, so the script reads them. A new librgpot rebuilds
+        # this target.
+        input: _neighbour_inputs,
+        depends: rgpot_proj.get_variable('rgpot'),
+        output: ['liblinkcell.so', 'libminimage.so'],
+        command: [
+            _ship_neighbour,
+            '--rgpot',
+            meson.project_source_root() / 'subprojects' / 'rgpot',
+            '--work',
+            meson.project_build_root() / 'rgpot-neighbour',
+            '--beside',
+            meson.project_build_root() / 'subprojects' / 'rgpot' / 'CppCore',
+            '--cargo',
+            find_program('cargo').full_path(),
+            '--linkcell-out',
+            '@OUTPUT0@',
+            '--minimage-out',
+            '@OUTPUT1@',
+        ] + _neighbour_minimage_args,
+        build_by_default: true,
+        install: get_option('do_install'),
+        install_dir: _neighbour_install_dir,
+    )
 endif
 # The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with

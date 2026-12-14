@@ -101,6 +101,58 @@ def copy_if_present(
         relocate(target, trees, origin)
 
 
+def capnp_rpc_dir(binary: str) -> str:
+    """Directory of libcapnp-rpc resolved for the build-tree ``binary``."""
+    proc = subprocess.run(["ldd", binary], check=False, capture_output=True, text=True)
+    for line in proc.stdout.splitlines():
+        if "libcapnp-rpc" not in line or "=>" not in line:
+            continue
+        rest = line.split("=>", 1)[1].strip()
+        if rest.startswith("not found"):
+            return ""
+        path = rest.split()[0]
+        if path.startswith("/"):
+            return os.path.dirname(os.path.realpath(path))
+    return ""
+
+
+def anchor_rgpot_capnp(libdir: str, build: str) -> None:
+    """Record the Cap'n Proto rpc directory on the installed librgpot.
+
+    Meson installs that subproject library with ``$ORIGIN`` alone. libcapnp-rpc
+    lives in the toolchain libdir, and an RPATH on librgpot is what the loader
+    searches for that dependency.
+    """
+    built = os.path.join(build, "subprojects", "rgpot", "CppCore", "librgpot.so")
+    patchelf = shutil.which("patchelf")
+    if patchelf is None or not os.path.isfile(built) or not os.path.isdir(libdir):
+        return
+    capnp_dir = capnp_rpc_dir(built)
+    if not capnp_dir:
+        return
+    seen: set[str] = set()
+    for name in os.listdir(libdir):
+        if not name.startswith("librgpot.so"):
+            continue
+        path = os.path.realpath(os.path.join(libdir, name))
+        if path in seen or not os.path.isfile(path):
+            continue
+        seen.add(path)
+        os.chmod(path, os.stat(path).st_mode | 0o200)
+        # The toolchain prefix can sit inside the source tree (.pixi). It
+        # outlives the build directory, so it stays on the installed RPATH.
+        subprocess.run(
+            [
+                patchelf,
+                "--force-rpath",
+                "--set-rpath",
+                "$ORIGIN:" + capnp_dir,
+                path,
+            ],
+            check=True,
+        )
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print("usage: install_built_engines.py LIBDIR BINDIR", file=sys.stderr)
@@ -118,6 +170,7 @@ def main() -> int:
         copy_if_present(os.path.join(build, name), libdir, trees)
     for relative in TORCH_ENGINES:
         copy_if_present(os.path.join(build, relative), libdir, trees)
+    anchor_rgpot_capnp(libdir, build)
     engines = os.path.join(build, "subprojects", "rgpot", "engines")
     if os.path.isdir(engines):
         # The program finds the libraries in the library directory.

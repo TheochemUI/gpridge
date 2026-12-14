@@ -344,6 +344,90 @@ Instance nativeParams(const RgpotRequest&, Parameters& parameters)
 }
 #endif
 
+#ifdef GPR_FACTORY_ORCA
+std::string trimmedOrca(const std::string& text)
+{
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+void appendOrcaWords(std::string& dest, const std::string& words)
+{
+    if (words.empty()) return;
+    dest += (dest.empty() ? "" : " ") + words;
+}
+
+// CRLF and a lone CR become '\n' so a later line split stores no 0x0d.
+std::string orcaLineEndings(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\r') {
+            out.push_back(text[i]);
+            continue;
+        }
+        out.push_back('\n');
+        if (i + 1 < text.size() && text[i + 1] == '\n') ++i;
+    }
+    return out;
+}
+
+// Same lowering as rgpot PotentialFactory.cc orcacFrom, after keyword
+// line endings are folded to '\n'. The first method token is the method
+// and the rest join keywords. A one-line keyword value drops one leading
+// '!'. A '%' line, or a value that spans lines, keeps each '!' line in
+// keywords and the other lines in blocks. An empty method is returned
+// empty; ORCACPot records ORCACConfig::method is required and skips
+// orcac_create.
+rgpot::ORCACConfig orcaSession(Parameters& p)
+{
+    if (p.get("keep_files", false))
+        throw std::invalid_argument(
+            "makePotential: ORCACPot does not take ORCAParams "
+            "keepFiles; liborcac ABI 1 always removes its "
+            "run directory");
+    rgpot::ORCACConfig c;
+    const std::string method = trimmedOrca(p.get("method", std::string{}));
+    const auto split = method.find_first_of(" \t");
+    c.method = method.substr(0, split);
+    if (split != std::string::npos)
+        appendOrcaWords(c.keywords, trimmedOrca(method.substr(split)));
+    c.basis = trimmedOrca(p.get("basis", std::string{}));
+    const std::string keywords =
+        trimmedOrca(orcaLineEndings(p.get("keywords", std::string{})));
+    if (keywords.find('\n') == std::string::npos &&
+        keywords.rfind('%', 0) != 0) {
+        appendOrcaWords(c.keywords, trimmedOrca(keywords.rfind('!', 0) == 0
+                                                    ? keywords.substr(1)
+                                                    : keywords));
+    } else {
+        std::size_t start = 0;
+        while (start <= keywords.size()) {
+            auto end = keywords.find('\n', start);
+            if (end == std::string::npos) end = keywords.size();
+            const std::string line = keywords.substr(start, end - start);
+            const std::string word = trimmedOrca(line);
+            if (word.rfind('!', 0) == 0)
+                appendOrcaWords(c.keywords, trimmedOrca(word.substr(1)));
+            else if (!word.empty())
+                c.blocks += line + "\n";
+            start = end + 1;
+        }
+    }
+    c.executable = p.get("executable", std::string{});
+    c.scratch_dir = p.get("scratch_dir", std::string{});
+    c.charge = p.get("charge", 0);
+    c.multiplicity = p.get("multiplicity", 1);
+    c.nprocs = p.get("nprocs", 1);
+    c.maxcore_mb = p.get("maxcore_mb", 1024);
+    c.timeout_s = p.get("timeout_s", 3600.0);
+    c.restart = p.get("restart", true);
+    return c;
+}
+#endif
+
 const std::vector<Entry>& entries()
 {
     static const std::vector<Entry> table = {
@@ -609,16 +693,15 @@ const std::vector<Entry>& entries()
         {"orca",
          {},
          [](const RgpotRequest&, Parameters& p) -> Instance {
-             // liborcac reads the whole PotentialConfig, so the orca arm
-             // goes over as written; it writes the ORCA input itself.
              if (!p.configured())
                  throw std::invalid_argument(
                      "orca requires PotentialConfig.orca (method, basis, ...)");
-             rgpot::ORCACConfig c;
-             c.message = serializeConfig(p.root());
-             c.potential_config = true;
-             auto result = std::make_unique<rgpot::ORCACPot>(std::move(c));
-             if (!result->available())
+             auto result = std::make_unique<rgpot::ORCACPot>(orcaSession(p));
+             // An empty method loads the library, sets load_error, and
+             // returns before orcac_create. Other load failures surface.
+             if (!result->available() &&
+                 result->loadError().find("ORCACConfig::method is required") ==
+                     std::string::npos)
                  throw std::runtime_error(
                      "ORCA unavailable: " + result->loadError() +
                      "; set ORCAC_LIBRARY to liborcac.so");
