@@ -110,6 +110,23 @@ To cite a release of the code itself, name the version:
 }
 #+end_src
 
+* Find a method
+
+The drivers print the citations for the selected methods on standard error.
+For a dimer run, start with the dimer paper. For a path, check whether you
+enabled the climbing image and adaptive pruning. The collection includes
+related work, so choose the entries that describe the calculation.
+
+#+begin_export rst
+.. raw:: html
+
+   <p><a href="https://ookcite.turtletech.us/shared/Hm4cCdvdCWTf">Open the GPRidge bibliography in OokCite</a> ·
+   <a href="https://ookcite-api.turtletech.us/api/v1/shared/Hm4cCdvdCWTf/export.bib" download>Download the collection as BibTeX</a></p>
+   <iframe title="Search the GPRidge bibliography" src="https://ookcite-api.turtletech.us/api/v1/shared/Hm4cCdvdCWTf/embed?theme=auto&amp;group=year&amp;search=true&amp;bibtex=true&amp;export=true"
+           width="100%" height="585" loading="lazy" referrerpolicy="no-referrer"
+           style="display:block;border:0;max-width:100%;margin-block:1rem" data-ookcite-embed="true"></iframe>
+#+end_export
+
 * References
 
 #+begin_export rst
