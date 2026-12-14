@@ -1,1 +1,1 @@
-A build with do_install off still places liblinkcell and libminimage beside librgpot. The sanitizer job uses that option, and the Morse factory test loads linkcell from that directory.
+A test build with do_install off still places liblinkcell and libminimage beside librgpot. The sanitizer job uses that option, and the Morse factory test loads linkcell from that directory. A build that neither installs nor tests, such as the Python wheel, does not fetch or build them.

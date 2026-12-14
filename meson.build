@@ -2150,10 +2150,14 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
+# The script fetches linkcell with git, so a build that neither installs nor
+# tests, such as the meson-python wheel, does not run it.
 # gpridge's linkcell subproject is another revision. The minimage subproject
 # installs libminimage.so into libdir itself, so its library is reused when
 # its headers equal rgpot's vendored copy.
-if host_machine.system() == 'linux'
+if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
+    'with_tests',
+))
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_minimage_args = []
