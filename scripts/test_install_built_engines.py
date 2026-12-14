@@ -70,7 +70,43 @@ def main() -> int:
             assert got == want, (name, got)
             dynamic = _run(["readelf", "-d", str(target)]).stdout
             assert "(RPATH)" in dynamic and "(RUNPATH)" not in dynamic, (name, dynamic)
+    _check_anchor_rgpot_capnp()
     print("test_install_built_engines: ok")
+
+
+def _check_anchor_rgpot_capnp() -> None:
+    import install_built_engines as engines
+
+    capnp = "/opt/capnp/lib"
+    engines.capnp_rpc_dir = lambda binary: capnp
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        built = root / "build/subprojects/rgpot/CppCore/librgpot.so"
+        built.parent.mkdir(parents=True)
+        built.touch()
+        libdir = root / "lib"
+        libdir.mkdir()
+        lone, extra = libdir / "librgpot.so.11", libdir / "librgpot.so.12"
+        _donor(lone, "$ORIGIN")
+        _donor(extra, "$ORIGIN:/opt/other/lib")
+
+        def rpaths() -> list[str]:
+            return [
+                _run(["patchelf", "--print-rpath", str(p)]).stdout.strip()
+                for p in (lone, extra)
+            ]
+
+        os.environ["MESON_INSTALL_DRY_RUN"] = "1"
+        try:
+            engines.anchor_rgpot_capnp(str(libdir), str(root / "build"))
+        finally:
+            del os.environ["MESON_INSTALL_DRY_RUN"]
+        assert rpaths() == ["$ORIGIN", "$ORIGIN:/opt/other/lib"], rpaths()
+        want = [f"$ORIGIN:{capnp}", f"$ORIGIN:/opt/other/lib:{capnp}"]
+        engines.anchor_rgpot_capnp(str(libdir), str(root / "build"))
+        assert rpaths() == want, rpaths()
+        engines.anchor_rgpot_capnp(str(libdir), str(root / "build"))
+        assert rpaths() == want, rpaths()
     return 0
 
 

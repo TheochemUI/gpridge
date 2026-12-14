@@ -103,7 +103,10 @@ def copy_if_present(
 
 def capnp_rpc_dir(binary: str) -> str:
     """Directory of libcapnp-rpc resolved for the build-tree ``binary``."""
-    proc = subprocess.run(["ldd", binary], check=False, capture_output=True, text=True)
+    ldd = shutil.which("ldd")
+    if ldd is None:
+        return ""
+    proc = subprocess.run([ldd, binary], check=False, capture_output=True, text=True)
     for line in proc.stdout.splitlines():
         if "libcapnp-rpc" not in line or "=>" not in line:
             continue
@@ -123,6 +126,8 @@ def anchor_rgpot_capnp(libdir: str, build: str) -> None:
     lives in the toolchain libdir, and an RPATH on librgpot is what the loader
     searches for that dependency.
     """
+    if os.environ.get("MESON_INSTALL_DRY_RUN"):
+        return
     built = os.path.join(build, "subprojects", "rgpot", "CppCore", "librgpot.so")
     patchelf = shutil.which("patchelf")
     if patchelf is None or not os.path.isfile(built) or not os.path.isdir(libdir):
@@ -138,17 +143,23 @@ def anchor_rgpot_capnp(libdir: str, build: str) -> None:
         if path in seen or not os.path.isfile(path):
             continue
         seen.add(path)
-        os.chmod(path, os.stat(path).st_mode | 0o200)
+        current = subprocess.run(
+            [patchelf, "--print-rpath", path],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        entries = [entry for entry in current.split(":") if entry]
+        if "$ORIGIN" not in entries:
+            entries.insert(0, "$ORIGIN")
+        if capnp_dir in entries:
+            continue
         # The toolchain prefix can sit inside the source tree (.pixi). It
         # outlives the build directory, so it stays on the installed RPATH.
+        entries.append(capnp_dir)
+        os.chmod(path, os.stat(path).st_mode | 0o200)
         subprocess.run(
-            [
-                patchelf,
-                "--force-rpath",
-                "--set-rpath",
-                "$ORIGIN:" + capnp_dir,
-                path,
-            ],
+            [patchelf, "--force-rpath", "--set-rpath", ":".join(entries), path],
             check=True,
         )
 
