@@ -6756,11 +6756,13 @@ static int runGprn(int argc, char** argv)
         gpr::track::setActiveRun(nullptr);
     }
     if (writer_rank == 0) {
-        gpr::cite::please_cite(gpr::cite::CiteKey::CiNeb);
-        if (cli.gp_adaptive_prune) {
+        if (!setup_only && config.climbing_image) {
+            gpr::cite::please_cite(gpr::cite::CiteKey::CiNeb);
+        }
+        if (!setup_only && config.use_adaptive_prune) {
             gpr::cite::please_cite(gpr::cite::CiteKey::GprPruning);
         }
-        gpr::cite::emit_summary(std::cerr);
+        gpr::cite::emit_citations(std::cerr);
     }
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
