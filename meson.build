@@ -2254,6 +2254,11 @@ cpmd_engine_lib = disabler()
 if get_option('use_capnp')
     # The plugins consume the generated schema and the Cap'n Proto headers.
     rgpot_rpc_headers = rgpot_proj.get_variable('ptlrpc_hdr_dep')
+    # RgpotFactory.cpp, EngineRegistry.cpp and GprEngineAbi.cpp test for
+    # Potentials.capnp.h with __has_include. The header is generated, and a
+    # compile that runs before it exists drops the schema arms without
+    # recording the header in its depfile, so ninja never rebuilds it.
+    gpridge_deps += rgpot_rpc_headers
     cpmd_engine_lib = shared_library(
         'cpmd_engine',
         [

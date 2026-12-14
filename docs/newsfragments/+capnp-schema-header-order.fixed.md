@@ -1,0 +1,1 @@
+A Cap'n Proto build compiles the rgpot factory, the engine registry and the engine ABI after Potentials.capnp.h is generated. A compile that ran first used to leave out the schema-backed potentials (ORCA, NWChem, CPMD, CP2K) with no error, and later builds kept that object. A build directory configured before this fix needs those objects rebuilt.
