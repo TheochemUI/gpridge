@@ -245,6 +245,57 @@ TEST(RFFFeatureSelection, RefusesNoiseWiderThanTheForceTolerance)
     EXPECT_EQ(model.getRFFFeatures(), 0);
 }
 
+// The exact posterior puts the likelihood on gradient rows as well, so a
+// likelihood above the gradient floor sets the selector's gradient noise
+// and the tolerances drawn from it, whatever the nugget.
+TEST(RFFFeatureSelection, GradientNoiseFollowsALikelihoodAboveTheFloor)
+{
+    constexpr double kLikelihood = 1.0e-3;
+    ASSERT_GT(kLikelihood, gpr::kRFFGradientNoiseFloor);
+    ASSERT_LT(std::sqrt(kLikelihood), gpr::kRFFForceConvergenceTolerance);
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    ASSERT_EQ(
+        model.setLikelihoodNoiseVariance(kLikelihood),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    model.setJitterSigma2(1.0e-8);
+    model.enableRFFFeatureSelection(0.0);
+    gpr::RFFFeatureSelection report;
+    try {
+        report = model.selectRFFFeatures(harmonicPair(64));
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        report = error.report();
+    }
+    EXPECT_DOUBLE_EQ(report.energy_noise, kLikelihood);
+    EXPECT_DOUBLE_EQ(report.gradient_noise, kLikelihood);
+    EXPECT_NEAR(report.force_tolerance, std::sqrt(kLikelihood), 1e-12);
+    EXPECT_NEAR(report.energy_tolerance, std::sqrt(kLikelihood), 1e-12);
+}
+
+TEST(RFFFeatureSelection, RefusesALikelihoodWiderThanTheForceTolerance)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    ASSERT_EQ(
+        model.setLikelihoodNoiseVariance(0.01),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    model.setJitterSigma2(1.0e-8);
+    model.enableRFFFeatureSelection(0.0);
+    try {
+        const gpr::RFFFeatureSelection discarded =
+            model.selectRFFFeatures(harmonicPair(4));
+        (void)discarded;
+        FAIL() << "a likelihood wider than the force tolerance must refuse";
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        EXPECT_DOUBLE_EQ(error.report().gradient_noise, 0.01);
+        EXPECT_NE(std::string(error.what()).find("gradient noise standard"),
+                  std::string::npos);
+    }
+    EXPECT_EQ(model.getRFFFeatures(), 0);
+}
+
 TEST(RFFFeatureSelection, FixedCountDoesNotRunTheSelector)
 {
     const gpr::AtomsConfiguration conf = pairConfig();
