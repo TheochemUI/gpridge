@@ -8305,9 +8305,8 @@ void AtomicDimerTest::verifyTraceFrameKeepsTheCrystallographicCell()
             dimer.cell_dimensions[index / 3](index % 3) =
                 skew.cell_dimensions.value[index];
         }
-        const std::string skew_dir =
-            uniqueTraceDir(near_gamma < 90.0 ? "near-zero-angle"
-                                             : "near-straight-angle");
+        const std::string skew_dir = uniqueTraceDir(
+            near_gamma < 90.0 ? "near-zero-angle" : "near-straight-angle");
         dimer.setTraceCorpus(skew_dir);
         dimer.writeTraceFrame(makeTraceObservation(2.2, -1.25), "outer_loop",
                               0);

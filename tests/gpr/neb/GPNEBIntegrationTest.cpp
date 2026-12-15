@@ -1293,16 +1293,15 @@ TEST(GPNEBTest, GpOieWholeBandStopWaitsForEveryInteriorImage)
             atoms = makeTwoAtomGPConfig();
         };
         gpr::neb::ActiveLearningSession session;
-        const auto result = gpr::neb::gpNEB(
-            oracle, band.row(0).transpose(), band.row(3).transpose(),
-            band.rows(), config, &session);
+        const auto result = gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                                            band.row(3).transpose(),
+                                            band.rows(), config, &session);
         ASSERT_NE(result.path, nullptr);
         ASSERT_GE(result.path->numImages(), 4);
         const double quiet = result.path->nebForceMagnitude(1);
         const double loud = result.path->nebForceMagnitude(2);
-        EXPECT_GE(loud, tolerance)
-            << "mode=" << static_cast<int>(mode) << " quiet " << quiet
-            << " loud " << loud;
+        EXPECT_GE(loud, tolerance) << "mode=" << static_cast<int>(mode)
+                                   << " quiet " << quiet << " loud " << loud;
         EXPECT_FALSE(result.converged)
             << "mode=" << static_cast<int>(mode) << " quiet NEB force " << quiet
             << " loud NEB force " << loud << " saddle "
@@ -1354,16 +1353,16 @@ TEST(GPNEBTest, WholeBandHookConvergedDoesNotAcceptUnconvergedBand)
     config.remove_molecular_rigid_motion = false;
     config.max_outer_iter = 1;
     int hook_calls = 0;
-    config.outer_iter_hook =
-        [&](gpr::neb::NEBPath&, int, int, gpr::neb::ActiveLearningSession&,
-            bool& converged, bool) {
-            ++hook_calls;
-            converged = true;
-        };
+    config.outer_iter_hook = [&](gpr::neb::NEBPath&, int, int,
+                                 gpr::neb::ActiveLearningSession&,
+                                 bool& converged, bool) {
+        ++hook_calls;
+        converged = true;
+    };
     gpr::neb::ActiveLearningSession session;
-    const auto result = gpr::neb::gpNEB(
-        oracle, band.row(0).transpose(), band.row(3).transpose(), band.rows(),
-        config, &session);
+    const auto result =
+        gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                        band.row(3).transpose(), band.rows(), config, &session);
     ASSERT_NE(result.path, nullptr);
     EXPECT_EQ(hook_calls, 1);
     EXPECT_GE(result.path->nebForceMagnitude(2), tolerance);

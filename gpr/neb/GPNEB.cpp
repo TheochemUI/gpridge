@@ -17729,10 +17729,10 @@ GPNEBResult runGpOieNeb(
                 const bool fp_energy_ok =
                     detail::hasTruePesSaddleEnergyCertificate(path, fp_ci,
                                                               config.conv_tol);
-                const bool fp_ci_ok =
-                    config.climbing_image_converged_only && ci_active &&
-                    fp_energy_ok && std::isfinite(fp_ci_force) &&
-                    fp_ci_force < fp_noise_tol;
+                const bool fp_ci_ok = config.climbing_image_converged_only &&
+                                      ci_active && fp_energy_ok &&
+                                      std::isfinite(fp_ci_force) &&
+                                      fp_ci_force < fp_noise_tol;
                 if (fp_ci_ok) {
                     result.converged = true;
                     result.convergence_status =

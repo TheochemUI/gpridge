@@ -398,10 +398,10 @@ TEST(ReadConLoaderTest, LatticeVectorsReplaceTheLengthAndAngleCell)
                     "{\"lattice_vectors\": [[1,0,0],[0,1,0],[0,0,1e999]]}"),
         std::invalid_argument);
     const auto decoy = loaded_cell(plain, "{\"note\": \"lattice_vectors\"}");
-    const auto nested_only = loaded_cell(
-        plain,
-        "{\"provenance\": {\"lattice_vectors\": "
-        "[[5.0, 1.0, 0.0], [0.0, 6.0, 1.0], [1.0, 0.0, 7.0]]}}");
+    const auto nested_only =
+        loaded_cell(plain,
+                    "{\"provenance\": {\"lattice_vectors\": "
+                    "[[5.0, 1.0, 0.0], [0.0, 6.0, 1.0], [1.0, 0.0, 7.0]]}}");
     const auto nested_before_top = loaded_cell(
         plain,
         "{\"audit\": {\"lattice_vectors\": [1, 2, 3]}, "

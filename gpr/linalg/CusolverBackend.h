@@ -108,8 +108,8 @@ private:
             {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so.11",
              "libcublasLt.so"},
         };
-        for (const auto& fam : dep_families) {
-            for (const char* name : fam) {
+        for (const auto& fam: dep_families) {
+            for (const char* name: fam) {
                 if (name && dlopen(name, RTLD_LAZY | RTLD_GLOBAL)) break;
             }
         }
@@ -271,8 +271,8 @@ struct DevInt {
     void ensure()
     {
         if (!ptr) {
-            check_cuda(cuda_runtime().cudaMalloc(
-                           reinterpret_cast<void**>(&ptr), sizeof(int)),
+            check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
+                                                 sizeof(int)),
                        "cudaMalloc(int)");
         }
     }

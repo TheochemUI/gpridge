@@ -44,8 +44,8 @@ struct RestrictedPartitionedRfoStep {
 /// Targets where long double has only binary64 range can decline extreme
 /// inputs.
 inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
-    const Eigen::VectorXd &curvatures, const Eigen::VectorXd &gradient,
-    const Eigen::MatrixXd &cartesian_modes, double radius)
+    const Eigen::VectorXd& curvatures, const Eigen::VectorXd& gradient,
+    const Eigen::MatrixXd& cartesian_modes, double radius)
 {
     RestrictedPartitionedRfoStep out;
     const Eigen::Index n = curvatures.size();
@@ -60,7 +60,7 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
     // Stable and direct Euclidean norms can round to adjacent values at
     // the radius. The feasible bracket must satisfy both evaluations;
     // the stable value also handles overflow in the direct sum of squares.
-    const auto cartesian_length = [](const Eigen::VectorXd &step) {
+    const auto cartesian_length = [](const Eigen::VectorXd& step) {
         const double stable = step.stableNorm();
         const double direct = step.norm();
         return std::isfinite(direct) ? std::max(stable, direct) : stable;

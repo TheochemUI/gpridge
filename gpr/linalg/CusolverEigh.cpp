@@ -50,9 +50,9 @@ using cusolverDnDsyevd_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                 int /*lda*/, double* /*W*/,
                                                 double* /*work*/, int /*lwork*/,
                                                 int* /*devInfo*/);
-using cusolverDnDpotrf_bufferSize_t = cusolverStatus_t (*)(
-    cusolverDnHandle_t, int /*uplo*/, int /*n*/, double* /*A*/, int /*lda*/,
-    int* /*lwork*/);
+using cusolverDnDpotrf_bufferSize_t =
+    cusolverStatus_t (*)(cusolverDnHandle_t, int /*uplo*/, int /*n*/,
+                         double* /*A*/, int /*lda*/, int* /*lwork*/);
 using cusolverDnDpotrf_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                 int /*uplo*/, int /*n*/,
                                                 double* /*A*/, int /*lda*/,
@@ -233,8 +233,8 @@ struct CusolverEighLib::Impl {
             {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so.11",
              "libcublasLt.so"},
         };
-        for (const auto& fam : dep_families) {
-            for (const char* name : fam) {
+        for (const auto& fam: dep_families) {
+            for (const char* name: fam) {
                 if (name != nullptr && dlopen(name, flags) != nullptr) break;
             }
         }
@@ -249,9 +249,9 @@ struct CusolverEighLib::Impl {
             if (cublas_handle_lib != nullptr) break;
         }
 
-        const char* cudart_libs[] = {"libcudart.so.13", "libcudart.so.12",
+        const char* cudart_libs[] = {"libcudart.so.13",   "libcudart.so.12",
                                      "libcudart.so.11.0", "libcudart.so.11",
-                                     "libcudart.so", nullptr};
+                                     "libcudart.so",      nullptr};
         for (int i = 0; cudart_libs[i] != nullptr; ++i) {
             cudart_handle = dlopen(cudart_libs[i], flags);
             if (cudart_handle != nullptr) break;
@@ -309,8 +309,8 @@ struct CusolverEighLib::Impl {
 
         symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
                          cudaDeviceSynchronize && cudaGetDeviceCount &&
-                         cusolverDnCreate &&
-                         cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
+                         cusolverDnCreate && cusolverDnDsyevd_bufferSize &&
+                         cusolverDnDsyevd;
         if (!symbols_loaded) {
             if (verbose)
                 std::fprintf(stderr,
@@ -432,10 +432,9 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
         int lwork = 0;
         if (!chk("syevd_bufferSize",
-                 d.cusolverDnDsyevd_bufferSize(d.cusolver_ctx,
-                                               kCusolverEigModeVector,
-                                               kCublasFillModeLower, n, d_a, n,
-                                               d_w, &lwork),
+                 d.cusolverDnDsyevd_bufferSize(
+                     d.cusolver_ctx, kCusolverEigModeVector,
+                     kCublasFillModeLower, n, d_a, n, d_w, &lwork),
                  kCusolverStatusSuccess))
             break;
         if (lwork < 0) {
@@ -571,11 +570,10 @@ bool CusolverEighLib::allEigenvalues(const Eigen::MatrixXd& sym,
             break;
         int lwork = 0;
         if (!chk("syevd_bufferSize",
-                 d.cusolverDnDsyevd_bufferSize(d.cusolver_ctx,
-                                               kCusolverEigModeNovector,
-                                               kCublasFillModeLower, n,
-                                               d.eig_a.ptr, n, d.eig_w.ptr,
-                                               &lwork),
+                 d.cusolverDnDsyevd_bufferSize(
+                     d.cusolver_ctx, kCusolverEigModeNovector,
+                     kCublasFillModeLower, n, d.eig_a.ptr, n, d.eig_w.ptr,
+                     &lwork),
                  kCusolverStatusSuccess))
             break;
         if (lwork < 0) {
