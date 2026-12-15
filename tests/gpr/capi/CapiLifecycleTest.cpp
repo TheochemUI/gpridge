@@ -1095,6 +1095,81 @@ TEST(CapiEvidenceCalibrationApi, MarginalLikelihoodRestartKeepsThePriorState)
     }
 }
 
+// With output standardization off the objective frame divides centered
+// targets by their RMS, and the installed noise is in those raw units. A
+// literal ceiling of 1 then treats the optimum of a noisy dimer (noise
+// about 1.3) as noise-dominated, reseeds it, and the short second budget
+// fails. The restart has to continue from that improved point.
+TEST(CapiEvidenceCalibrationApi, RawScaleRestartContinuesPastUnitNoise)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    gpr::Observation observation;
+    observation.R = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    observation.E.resize(n_train, 1);
+    observation.G = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    for (int row = 0; row < n_train; ++row) {
+        observation.R(row, 3) = 1.0 + 0.12 * row;
+        observation.R(row, 4) = 0.04 * row;
+        double energy = 0.0;
+        double gradient[n_coords] = {};
+        gpr_potential_lj(observation.R.row(row).data(), 2, 1.0, 1.0, &energy,
+                         gradient);
+        observation.E(row, 0) = energy + (row % 2 == 0 ? 3.0 : -3.0);
+        for (int k = 0; k < n_coords; ++k)
+            observation.G(row, k) = gradient[k];
+    }
+    const gpr_model_config_t config = gpr_model_config_defaults();
+    gpr::AtomsConfiguration atoms;
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setZero();
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setZero();
+    atoms.is_frozen.resize(1, 2);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.atomicNrs.resize(1, 2);
+    atoms.atomicNrs.setOnes();
+    atoms.id.resize(1, 2);
+    atoms.id << 0, 1;
+    const auto prepare = [&](gpr::GaussianProcessRegression& model,
+                             int max_iter) {
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 4.0;
+        params.sigma2.value = 4.0;
+        params.jitter_sigma2.value = config.jitter_sigma2;
+        params.magnSigma2.value = config.magn_sigma2;
+        params.constSigma2.value = config.const_sigma2;
+        params.prior_mu.value = config.prior_mu;
+        params.prior_nu.value = config.prior_nu;
+        params.prior_s2.value = config.prior_s2;
+        params.max_iter.value = max_iter;
+        params.tolerance_func.value = config.tol_func;
+        params.tolerance_sol.value = config.tol_sol;
+        params.report_level.value = 0;
+        params.optimization_alg.value = "SCG_opt";
+        model.initialize(params, atoms);
+        model.setDisableOutputNormalization(true);
+        model.setUseLsPrior(false);
+        model.setHyperparameters(observation, atoms);
+    };
+
+    gpr::GaussianProcessRegression stopped;
+    prepare(stopped, 4);
+    const auto short_fit = stopped.optimizeMarginalLikelihood(observation);
+    EXPECT_EQ(short_fit.optimizer_restarts, 1);
+    EXPECT_EQ(stopped.lastFitRestarts(), 1);
+    EXPECT_GT(short_fit.noise_variance, 1.0);
+
+    gpr::GaussianProcessRegression converged;
+    prepare(converged, 40);
+    const auto long_fit = converged.optimizeMarginalLikelihood(observation);
+    EXPECT_EQ(long_fit.optimizer_restarts, 0);
+    EXPECT_NEAR(short_fit.objective, long_fit.objective, 1e-2);
+    EXPECT_NEAR(short_fit.noise_variance, long_fit.noise_variance, 1e-2);
+    EXPECT_NEAR(short_fit.signal_variance, long_fit.signal_variance, 1e-2);
+}
+
 namespace {
 
 struct ReinitFit {

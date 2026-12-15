@@ -5382,6 +5382,10 @@ private:
     // as "no prior failure".
     bool failedOptimizer = false;
     bool last_failed_fit_improved_ = false;
+    // RMS of the centered targets in the objective frame of the last fit.
+    // Stays 1 when that frame does not rescale, which is every fit with
+    // output standardization on.
+    double last_objective_frame_scale_ = 1.0;
     // A scaled objective frame borrows C and L. That factor is not the
     // fitted posterior. Leaving the frame drops it, and the next full-data
     // rebuild publishes the posterior of the hyperparameters then installed.

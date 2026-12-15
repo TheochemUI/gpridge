@@ -1052,10 +1052,23 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         // spread; otherwise continue from the retained feasible iterate
         // keeping its 3D quasi-Newton curvature memory.
         const int first_pass_iterations = last_fit_iterations_;
+        // One frame variance. Output standardization leaves the frame at
+        // scale 1, so this is the training noise. With scale
+        // standardization off the frame divides centered targets by their
+        // RMS and the installed noise is in those raw units: a noise of a
+        // few energy units is still below one frame variance when the
+        // targets are wider than 1, and reseeding it throws away the
+        // improved point.
+        const double frame_scale = last_objective_frame_scale_;
+        const double noise = lik_gaussian->getSigma2();
+        const double noise_ceiling =
+            (std::isfinite(frame_scale) && frame_scale > 0.0)
+                ? frame_scale * frame_scale
+                : 1.0;
+        const bool signal_dominated =
+            noise > 0.0 && noise < noise_ceiling && std::isfinite(noise);
         if (!last_failed_fit_improved_ || !is_decomposed_succesfully ||
-            !(lik_gaussian->getSigma2() > 0.0 &&
-              lik_gaussian->getSigma2() < 1.0 &&
-              std::isfinite(lik_gaussian->getSigma2()))) {
+            !signal_dominated) {
             const double noise_seed =
                 (jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2))
                     ? std::max(1.0e-4, jitter_sigma2)
@@ -2221,6 +2234,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // refit replaces both, because that refit owns the accepted point.
     int scg_steps_before_fallback = 0;
     last_failed_fit_improved_ = false;
+    last_objective_frame_scale_ = 1.0;
     last_failed_fit_evaluable_ = true;
     last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
     last_fit_configurations_ = static_cast<std::size_t>(
@@ -2297,6 +2311,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     objective_guard.enter(opt_energy_and_gradient, opt_observation.E.size(),
                           &parameters_cf);
     const OptimizationObjectiveFrame& objective_frame = objective_guard.frame();
+    last_objective_frame_scale_ = objective_frame.target_scale;
     const Eigen::Index covariance_parameter_count = parameters_cf.size();
     // Learned likelihood noise: append log(sigma2) AFTER the frame entry
     // so the entry carries frame units (the frame already rescaled the
