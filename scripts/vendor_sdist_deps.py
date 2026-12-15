@@ -100,7 +100,7 @@ def download_wraps() -> None:
 def prepare_rgpot_for_wheels() -> None:
     rgpot = ROOT / "subprojects" / "rgpot"
     # The pinned rgpot parses plugin numbers with strtod_l on Apple
-    # libc++, so the fast_float overlay is not applied.
+    # libc++, so the wheel needs no floating-point parsing overlay.
 
     vesin = rgpot / "third_party" / "vesin"
     # On case-insensitive filesystems, vesin's VERSION shadows C++ <version>
