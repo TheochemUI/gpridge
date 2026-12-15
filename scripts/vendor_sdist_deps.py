@@ -27,7 +27,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from apply_wrap_overlays import apply_diff, diff_targets
+from apply_wrap_overlays import diff_targets
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "wheel-vendor"
@@ -99,14 +99,8 @@ def download_wraps() -> None:
 
 def prepare_rgpot_for_wheels() -> None:
     rgpot = ROOT / "subprojects" / "rgpot"
-    packagefiles = ROOT / "subprojects" / "packagefiles" / "rgpot"
-    # Apple libc++ does not provide floating-point std::from_chars on
-    # the wheel deployment target.
-    apply_diff(rgpot, packagefiles / "plugin-float-charconv.patch")
-    shutil.copyfile(
-        ROOT / "thirdparty" / "fast_float.h",
-        rgpot / "CppCore" / "rgpot" / "plugin" / "builtins" / "fast_float.h",
-    )
+    # The pinned rgpot parses plugin numbers with strtod_l on Apple
+    # libc++, so the fast_float overlay is not applied.
 
     vesin = rgpot / "third_party" / "vesin"
     # On case-insensitive filesystems, vesin's VERSION shadows C++ <version>
