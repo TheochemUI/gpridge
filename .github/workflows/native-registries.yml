@@ -125,8 +125,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # libgpridge links reference LAPACK. The prefix does not ship it.
       - name: libclang and pkg-config
-        run: sudo apt-get update && sudo apt-get install -y pkg-config clang libclang-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config clang libclang-dev liblapack3 libblas3 libgfortran5
 
       - uses: dtolnay/rust-toolchain@stable
 
