@@ -26,20 +26,19 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
     // predict-mean cost path is replaced. Caller is expected to call
     // this after optimize() so magnSigma2 / lengthScale are set, and
     // before the first calculatePotentialRFF.
-    // ChemGP-tuned BLR noise: noise_e = 1e-6, noise_g = 1e-4 (per
+    // ChemGP-tuned BLR floors: noise_e = 1e-6, noise_g = 1e-4 (per
     // crates/chemgp-core/src/predict.rs build_pred_model defaults).
-    // The C++ GPR's sigma2 / jitter_sigma2 are tuned for the exact-GP
-    // Cholesky (typically sigma2 ~ 1e-7, jitter ~ 1e-6) which is too
-    // tight for the RFF BLR -- the Bayesian posterior mean overfits
-    // the random features and produces noisy gradient predictions
-    // that the dimer's curvature finite-difference step turns into
-    // NaN. Floor the noise at the ChemGP-validated values; if the
-    // GP's own noise estimate is larger (rare), use that.
-    // Defensive: if SCG drifted sigma2 / jitter_sigma2 to non-finite or
-    // negative values, std::max(NaN, x) returns NaN under libstdc++ and
-    // bakes the NaN into the BLR posterior. Substitute the floor before
-    // taking max so the floor is the worst case. The floors live in
-    // rffObservationNoise so the automatic selector uses the same ones.
+    // The C++ GPR's default sigma2 / jitter_sigma2 (typically
+    // sigma2 ~ 1e-7, jitter ~ 1e-6) are too tight for the RFF BLR --
+    // the Bayesian posterior mean overfits the random features and
+    // produces noisy gradient predictions that the dimer's curvature
+    // finite-difference step turns into NaN. Floor each channel at
+    // those values. The exact posterior puts the likelihood on every
+    // energy and gradient row and adds the nugget on top, so a
+    // likelihood above the gradient floor has to reach the gradient
+    // channel; rffObservationNoise does that and keeps a non-finite
+    // input from becoming a NaN weight. The automatic selector uses
+    // the same helper.
     // The random-feature regression fits the residual about the prior
     // mean (ZBL, Morse, or the secant), exactly as the exact posterior
     // does. setHyperparameters stores the squared-exponential magnitude

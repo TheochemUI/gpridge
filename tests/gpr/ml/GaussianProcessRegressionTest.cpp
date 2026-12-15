@@ -52,6 +52,7 @@
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/PhaseTimers.h"
+#include "gpr/ml/RFFFeatureSelection.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -3312,6 +3313,112 @@ TEST_F(GaussianProcessRegressionTest, RFFReplacementHonoursTheZBLPriorMean)
         query.G.isApprox(expected.gradient, expected.gradient.norm() * 1.0e-6))
         << query.G << "\n vs \n"
         << expected.gradient;
+}
+
+// The exact posterior puts the likelihood on every gradient row. The
+// random-feature model keeps a per-channel floor, and the gradient floor
+// is what a tiny nugget selects. A likelihood above that floor has to
+// reach the gradient channel: otherwise the feature posterior still fits
+// forces at the floor.
+TEST_F(GaussianProcessRegressionTest, RFFGradientChannelUsesTheLikelihood)
+{
+    constexpr double kLikelihood = 0.25;
+    constexpr double kNugget = 1.0e-8;
+    ASSERT_GT(kLikelihood, gpr::kRFFGradientNoiseFloor);
+    ASSERT_LT(kNugget, gpr::kRFFEnergyNoiseFloor);
+
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.36);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+
+    const double rest = 0.36;
+    const double stiffness = 4.0;
+    const auto bond = [&](gpr::Observation& obs,
+                          const std::vector<double>& distances) {
+        const auto rows = static_cast<Eigen::Index>(distances.size());
+        obs.R.resize(rows, 6);
+        obs.E.resize(rows, 1);
+        obs.G.resize(rows, 6);
+        for (Eigen::Index row = 0; row < rows; ++row) {
+            const double distance = distances[static_cast<std::size_t>(row)];
+            const double delta = distance - rest;
+            obs.R.row(row) = h2ZblPositions(distance);
+            obs.E(row, 0) = 0.5 * stiffness * delta * delta;
+            obs.G.row(row).setZero();
+            obs.G(row, 0) = -stiffness * delta;
+            obs.G(row, 3) = stiffness * delta;
+        }
+    };
+    gpr::Observation training;
+    bond(training, {0.30, 0.36, 0.42});
+
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    this->initialize(params, cfg);
+    this->setDisableOutputNormalization(true);
+    this->setHssvdBackend(false);
+    this->setDescriptorPredictor(false);
+    this->getSexpAtCovarianceFunction().setConfInfo(cfg);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    this->getSexpAtCovarianceFunction().setLengthScale(2.0);
+    this->getConstantCovarianceFunction().setConstSigma2(0.0);
+    ASSERT_EQ(
+        this->setLikelihoodNoiseVariance(kLikelihood),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    this->setJitterSigma2(kNugget);
+    // 3 rows x (1 + 6) = 21 design rows, so 8 features replace the exact
+    // factor and the predict path is the feature posterior.
+    this->setRFFFeaturesRequested(8);
+    this->updateModelWithFullData(training);
+    ASSERT_EQ(this->getRFFFeatures(), 8);
+    ASSERT_TRUE(this->isRFFBuilt());
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.33);
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    this->calculatePotentialDispatched(query);
+
+    const double energy_noise =
+        std::max(kLikelihood, gpr::kRFFEnergyNoiseFloor);
+    gpr::RFFModel with_likelihood;
+    with_likelihood.build(this->getSexpAtCovarianceFunction(), cfg, training, 8,
+                          energy_noise, kLikelihood);
+    gpr::RFFModel at_the_floor;
+    at_the_floor.build(this->getSexpAtCovarianceFunction(), cfg, training, 8,
+                       energy_noise, gpr::kRFFGradientNoiseFloor);
+
+    gpr::Observation likelihood_mean = query;
+    gpr::Observation floor_mean = query;
+    with_likelihood.calculatePotential(likelihood_mean);
+    at_the_floor.calculatePotential(floor_mean);
+    // The two gradient noises have to move the posterior, or a match
+    // against either reference would not test the channel.
+    ASSERT_GT((likelihood_mean.G - floor_mean.G).norm(), 1.0e-3);
+
+    EXPECT_NEAR(query.E(0, 0), likelihood_mean.E(0, 0), 1.0e-9);
+    EXPECT_LT((query.G - likelihood_mean.G).norm(), 1.0e-9)
+        << query.G << "\n vs likelihood noise\n"
+        << likelihood_mean.G << "\n vs gradient floor\n"
+        << floor_mean.G;
+
+    gpr::Observation variance = query;
+    // Predictive variance adds the likelihood nugget on top of the feature
+    // posterior. Latent is that posterior, which is what the channel noise
+    // changes.
+    this->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    this->calculateVarianceDispatched(variance);
+    gpr::Observation likelihood_variance = query;
+    gpr::Observation floor_variance = query;
+    with_likelihood.calculateVariance(likelihood_variance);
+    at_the_floor.calculateVariance(floor_variance);
+    ASSERT_GT((likelihood_variance.G - floor_variance.G).norm(), 1.0e-6);
+    EXPECT_NEAR(variance.E(0, 0), likelihood_variance.E(0, 0), 1.0e-9);
+    EXPECT_LT((variance.G - likelihood_variance.G).norm(), 1.0e-9);
 }
 
 // setRFFFeaturesRequested(0) disables the feature model. A reused model

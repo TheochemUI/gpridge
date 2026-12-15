@@ -296,15 +296,22 @@ std::string sci(double value)
 void GaussianProcessRegression::rffObservationNoise(
     double& energy_noise, double& gradient_noise) const
 {
-    const double sigma2_safe = (std::isfinite(sigma2) && sigma2 >= 0.0)
-                                   ? sigma2
-                                   : kRFFEnergyNoiseFloor;
-    const double jitter_safe =
-        (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0)
-            ? jitter_sigma2
-            : kRFFGradientNoiseFloor;
-    energy_noise = std::max(sigma2_safe, kRFFEnergyNoiseFloor);
-    gradient_noise = std::max(jitter_safe, kRFFGradientNoiseFloor);
+    // Physical likelihood, and the nugget stored beside it. A non-finite
+    // or negative input contributes nothing: std::max(NaN, x) is NaN on
+    // libstdc++ and would bake that NaN into the feature posterior.
+    const double likelihood =
+        (std::isfinite(sigma2) && sigma2 >= 0.0) ? sigma2 : 0.0;
+    const double nugget = (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0)
+                              ? jitter_sigma2
+                              : 0.0;
+    // Energy rows already take the likelihood, then the energy floor.
+    energy_noise = std::max(likelihood, kRFFEnergyNoiseFloor);
+    // Gradient rows of the exact posterior carry that same likelihood,
+    // not only the nugget. Take the larger of the two, then the gradient
+    // floor. Reading only the nugget left a likelihood above that floor
+    // fitting forces at the floor.
+    gradient_noise =
+        std::max(likelihood, std::max(nugget, kRFFGradientNoiseFloor));
 }
 
 Observation GaussianProcessRegression::rffResidualObservation(
