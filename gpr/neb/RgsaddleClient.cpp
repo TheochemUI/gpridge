@@ -33,7 +33,7 @@ bool RgsaddleClient::load(const std::string&)
     major_ = ver.major;
     minor_ = ver.minor;
     if (ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
-        message_ = "rgsaddle requires ABI major 1 and minor 71 or later";
+        message_ = "rgsaddle requires ABI major 2 and minor 71 or later";
         return false;
     }
     message_.clear();

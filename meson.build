@@ -231,9 +231,9 @@ _rgsaddle_minor = cpp_compiler.get_define(
 )
 _rgsaddle_major = _rgsaddle_major.replace('u', '').replace('U', '').strip()
 _rgsaddle_minor = _rgsaddle_minor.replace('u', '').replace('U', '').strip()
-if _rgsaddle_major != '1' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() < 71
+if _rgsaddle_major != '2' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() < 71
     error(
-        'rgsaddle C ABI 1.71 or a newer minor of major 1 is required for the path seeds; the pin declares @0@.@1@'.format(
+        'rgsaddle C ABI 2.71 or a newer minor of major 2 is required for the path seeds; the pin declares @0@.@1@'.format(
             _rgsaddle_major,
             _rgsaddle_minor,
         ),

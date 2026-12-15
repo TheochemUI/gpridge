@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -239,4 +240,133 @@ TEST(IDPPTest, DirectGeodesicSidppIsSmootherThanOversampleDecimate)
     for (const auto& image: decimated)
         EXPECT_GT(minOffDiagonalDistance(image, 3), 0.8) << "decimated clash";
     EXPECT_LE(jump_direct, jump_decimated);
+}
+
+namespace {
+
+std::array<double, 9> cellRows(double ax, double ay, double az, double bx,
+                               double by, double bz, double cx, double cy,
+                               double cz)
+{
+    return {ax, ay, az, bx, by, bz, cx, cy, cz};
+}
+
+double micBond(const gpr::geometry::PairBox& box, const Eigen::VectorXd& x)
+{
+    return box.displacement(x.segment<3>(0), x.segment<3>(3)).norm();
+}
+
+void expectOpenAxisUnwrapped(const gpr::geometry::PairBox& box,
+                             const Eigen::VectorXd& image, int open)
+{
+    const Eigen::Vector3d mic =
+        box.displacement(image.segment<3>(0), image.segment<3>(3));
+    const Eigen::Vector3d cartesian = image.segment<3>(3) - image.segment<3>(0);
+    EXPECT_NEAR(mic(open), cartesian(open), 1e-9);
+}
+
+void expectWireBond(const gpr::geometry::PairBox& box,
+                    const Eigen::VectorXd& reactant,
+                    const Eigen::VectorXd& product,
+                    const Eigen::VectorXd& image)
+{
+    const Eigen::Vector3d step =
+        box.displacement(reactant.segment<3>(3), product.segment<3>(3));
+    const Eigen::Vector3d mid = reactant.segment<3>(3) + 0.5 * step;
+    const double mic = 0.5 * (micBond(box, reactant) + micBond(box, product));
+    const double cartesian =
+        0.5 * (pairDistance(reactant, 0, 1) + pairDistance(product, 0, 1));
+    const Eigen::Vector3d bond =
+        box.displacement(image.segment<3>(0), image.segment<3>(3));
+    EXPECT_NEAR(bond.norm(), mic, 0.6);
+    EXPECT_GT(cartesian - bond.norm(), 1.5);
+    EXPECT_LT(std::abs(bond(0)), 2.0);
+    expectOpenAxisUnwrapped(box, image, 1);
+    expectOpenAxisUnwrapped(box, image, 2);
+    const Eigen::Vector3d open = image.segment<3>(3) - image.segment<3>(0);
+    EXPECT_NEAR(open(1), mid(1), 1.0);
+    EXPECT_NEAR(open(2), mid(2), 1.0);
+}
+
+}  // namespace
+
+// A zero row is an open axis. The slab bond crosses the periodic boundary.
+TEST(IDPPTest, PeriodicSlabIdppUsesTheMinimumImage)
+{
+    Eigen::VectorXd reactant(6);
+    Eigen::VectorXd product(6);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    product << 0.0, 0.0, 0.0, 9.2, 0.0, 0.2;
+    const std::array<double, 9> cell = cellRows(10, 0, 0, 0, 10, 0, 0, 0, 0);
+    const gpr::geometry::PairBox box(cell);
+    const double mic = 0.5 * (micBond(box, reactant) + micBond(box, product));
+    const double cartesian =
+        0.5 * (pairDistance(reactant, 0, 1) + pairDistance(product, 0, 1));
+    ASSERT_GT(cartesian - mic, 3.0);
+
+    gpr::neb::NEBPath path(reactant, product, 1);
+    path.setPeriodicCell(cell);
+    path.initializeIDPP(2, false);
+    const Eigen::VectorXd& image = path.image(1).positions;
+    const Eigen::Vector3d bond =
+        box.displacement(image.segment<3>(0), image.segment<3>(3));
+    EXPECT_NEAR(bond.norm(), mic, 0.05);
+    EXPECT_GT(std::abs(bond.norm() - cartesian), 2.0);
+    EXPECT_LT(std::abs(bond(0)), 2.0);
+    EXPECT_LT(std::abs(bond(1)), 0.05);
+    expectOpenAxisUnwrapped(box, image, 2);
+    EXPECT_GT(bond(2), 0.0);
+    EXPECT_LT(bond(2), 1.2);
+}
+
+// Two open rows. The periodic component is the short image.
+TEST(IDPPTest, PeriodicWireIdppUsesTheMinimumImage)
+{
+    Eigen::VectorXd reactant(6);
+    Eigen::VectorXd product(6);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    product << 0.0, 0.0, 0.0, 9.2, 3.0, -4.0;
+    const std::array<double, 9> cell = cellRows(10, 0, 0, 0, 0, 0, 0, 0, 0);
+    const gpr::geometry::PairBox box(cell);
+    const Eigen::Vector3d step =
+        box.displacement(reactant.segment<3>(3), product.segment<3>(3));
+    ASSERT_GT(std::abs(0.5 * (reactant(3) + product(3)) -
+                       (reactant(3) + 0.5 * step(0))),
+              2.0);
+
+    gpr::neb::NEBPath path(reactant, product, 1);
+    path.setPeriodicCell(cell);
+    path.initializeIDPP(2, false);
+    expectWireBond(box, reactant, product, path.image(1).positions);
+}
+
+TEST(IDPPTest, PeriodicWireSidppUsesTheMinimumImage)
+{
+    Eigen::VectorXd reactant(6);
+    Eigen::VectorXd product(6);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    product << 0.0, 0.0, 0.0, 9.2, 3.0, -4.0;
+    const std::array<double, 9> cell = cellRows(10, 0, 0, 0, 0, 0, 0, 0, 0);
+    const gpr::geometry::PairBox box(cell);
+
+    gpr::neb::NEBPath path(reactant, product, 1);
+    path.setPeriodicCell(cell);
+    path.initializeSIDPP(2);
+    expectWireBond(box, reactant, product, path.image(1).positions);
+}
+
+TEST(IDPPTest, PeriodicBulkIdppUsesTheMinimumImage)
+{
+    Eigen::VectorXd reactant(6);
+    Eigen::VectorXd product(6);
+    reactant << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    product << 0.0, 0.0, 0.0, 9.2, 0.0, 0.2;
+    const std::array<double, 9> cell = cellRows(10, 0, 0, 0, 10, 0, 0, 0, 10);
+    const gpr::geometry::PairBox box(cell);
+    const double mic = 0.5 * (micBond(box, reactant) + micBond(box, product));
+
+    gpr::neb::NEBPath path(reactant, product, 1);
+    path.setPeriodicCell(cell);
+    path.initializeIDPP(2, false);
+    EXPECT_NEAR(pairDistance(path.image(1).positions, 0, 1), mic, 0.05);
 }

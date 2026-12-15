@@ -79,11 +79,11 @@ gpridge.check_abi()
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), dimer trace corpus | header and loaded stamps at start                                          |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
-| rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 1, minor 71 or later; the library is linked at build time             |
+| rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 2, minor 71 or later; the library is linked at build time             |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
-is linked (ABI major 1, minor 71 or later). =RgsaddleClient::load= checks
+is linked (ABI major 2, minor 71 or later). =RgsaddleClient::load= checks
 that stamp. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
 index-test selection. The linked library runs the test.
 
