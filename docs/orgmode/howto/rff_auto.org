@@ -39,7 +39,7 @@ The energy noise is the larger of the model =sigma2= and the floor 1e-6.
 The gradient noise floors =jitter_sigma2= at 1e-4, then takes the larger
 of that value and =sigma2=.
 Both defaults are 1e-4.
-At the default fraction, 0.194467, the allowed force error is 0.01 eV/A,
+At the default fraction, 0.194469, the allowed force error is 0.01 eV/A,
 which is one standard deviation of the gradient noise.
 The allowed energy error scales with the energy noise by the same rule
 and is 0.01 eV at the defaults.
