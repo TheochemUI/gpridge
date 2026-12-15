@@ -1172,6 +1172,241 @@ TEST(CapiEvidenceCalibrationApi, RawScaleRestartContinuesPastUnitNoise)
 
 namespace {
 
+// One cold L-BFGS step is capped by this Euclidean distance in log
+// hyperparameters. A pass with max_iter 1 takes at most one such step, so a
+// log-variance coordinate moves by at most this much.
+constexpr double kRestartLogMove = 0.2;
+// The reseed writes max(1e-4, jitter). The tests set jitter to this value.
+constexpr double kRestartNoiseSeed = 1.0e-4;
+
+struct RestartBranch {
+    double rms = 0.0;
+    double ceiling = 0.0;
+    double installed = 0.0;
+    double noise = 0.0;
+    double likelihood = 0.0;
+    double output_scale = 1.0;
+    int restarts = -1;
+    int iterations = -1;
+    bool threw = false;
+    std::string message;
+};
+
+// RMS of the centered joint targets, matching the objective frame: the energy
+// block is centered and the gradient block is left as stored. Output
+// standardization is off, so the frame does not divide by another scale.
+double centeredTargetRms(const gpr::Observation& observation)
+{
+    const Eigen::Index n_energy = observation.E.size();
+    double sum = 0.0;
+    for (Eigen::Index i = 0; i < n_energy; ++i)
+        sum += observation.E(i, 0);
+    const double mean =
+        n_energy > 0 ? sum / static_cast<double>(n_energy) : 0.0;
+    double sumsq = 0.0;
+    for (Eigen::Index i = 0; i < n_energy; ++i) {
+        const double delta = observation.E(i, 0) - mean;
+        sumsq += delta * delta;
+    }
+    sumsq += observation.G.squaredNorm();
+    const double slots =
+        static_cast<double>(observation.E.size() + observation.G.size());
+    return slots > 0.0 ? std::sqrt(sumsq / slots) : 0.0;
+}
+
+gpr::AtomsConfiguration onePairDimer()
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setZero();
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setZero();
+    atoms.is_frozen.resize(1, 2);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.atomicNrs.resize(1, 2);
+    atoms.atomicNrs.setOnes();
+    atoms.id.resize(1, 2);
+    atoms.id << 0, 1;
+    return atoms;
+}
+
+// A failed prior-free start whose noise is `unit_noise` at output scale 1.
+// Energies are scaled by `output_scale` and the noise by its square, which is
+// how a variance transforms. The noise coordinate is held on the first pass,
+// so that pass's noise is the installed value. The mask is dropped when the
+// pass returns, and the second pass may spend its one capped step. The noise
+// left behind is therefore the branch: the jitter seed after a reseed, or the
+// installed noise after a continue, up to that step.
+RestartBranch runCappedRestart(double target_rms, double unit_noise,
+                               double output_scale)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 4;
+    const double slots = static_cast<double>(n_train * (1 + n_coords));
+    const double amplitude =
+        target_rms * std::sqrt(slots / static_cast<double>(n_train));
+    gpr::Observation observation;
+    observation.R = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    observation.E = gpr::FieldMatrixd::Zero(n_train, 1);
+    observation.G = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    for (int row = 0; row < n_train; ++row) {
+        observation.R(row, 3) = 1.0 + 0.12 * row;
+        observation.R(row, 4) = 0.04 * row;
+        observation.E(row, 0) =
+            (row % 2 == 0 ? amplitude : -amplitude) * output_scale;
+    }
+
+    RestartBranch out;
+    out.rms = centeredTargetRms(observation);
+    out.ceiling = out.rms * out.rms;
+    out.installed = unit_noise * output_scale * output_scale;
+
+    const gpr::AtomsConfiguration atoms = onePairDimer();
+    gpr::InputParameters params;
+    params.gp_sigma2.value = out.installed;
+    params.sigma2.value = out.installed;
+    params.jitter_sigma2.value = kRestartNoiseSeed;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 1;
+    params.tolerance_func.value = 1.0e-18;
+    params.tolerance_sol.value = 1.0e-18;
+    params.report_level.value = 0;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, atoms);
+    model.setDisableOutputNormalization(true);
+    model.setUseLsPrior(false);
+    model.setHyperparameters(observation, atoms);
+    using NoiseUpdate =
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate;
+    const auto noise_update = model.setLikelihoodNoiseVariance(out.installed);
+    EXPECT_TRUE(noise_update == NoiseUpdate::Updated ||
+                noise_update == NoiseUpdate::Unchanged);
+    EXPECT_NEAR(model.getSigma2(), out.installed,
+                1.0e-12 * (1.0 + out.installed));
+    EXPECT_GT(model.fittedKernelParameters().size(), 0);
+    model.setRgminInitialLogMove(kRestartLogMove);
+    model.setRgminInitialLogMoveWholeSession(false);
+    model.setFitTolerancesForTesting(1.0e-18, 1.0e-18);
+    model.setScgMaxIterationsForTesting(1);
+    const auto kernel = model.fittedKernelParameters();
+    std::vector<bool> hold_noise(static_cast<std::size_t>(kernel.size()) + 1,
+                                 true);
+    if (!hold_noise.empty()) hold_noise.back() = false;
+    model.setHyperparameterActiveMaskForTesting(hold_noise);
+
+    try {
+        const auto fit = model.optimizeMarginalLikelihood(observation);
+        out.restarts = fit.optimizer_restarts;
+        out.noise = fit.noise_variance;
+        out.iterations = fit.iterations;
+    } catch (const std::runtime_error& error) {
+        out.threw = true;
+        out.message = error.what();
+        out.restarts = model.lastFitRestarts();
+        out.noise = model.getSigma2();
+        out.iterations = model.lastFitIterations();
+    }
+    out.likelihood =
+        model.totalPosteriorNoiseVarianceForTesting() - model.getJitterSigma2();
+    out.output_scale = model.outputScale();
+    return out;
+}
+
+std::string branchText(const RestartBranch& branch)
+{
+    return "rms=" + std::to_string(branch.rms) +
+           " ceiling=" + std::to_string(branch.ceiling) +
+           " installed=" + std::to_string(branch.installed) +
+           " noise=" + std::to_string(branch.noise) +
+           " likelihood=" + std::to_string(branch.likelihood) +
+           " scale=" + std::to_string(branch.output_scale) +
+           " restarts=" + std::to_string(branch.restarts) +
+           " iterations=" + std::to_string(branch.iterations) +
+           " threw=" + std::to_string(branch.threw) + " " + branch.message;
+}
+
+bool withinFactor(double value, double center, double factor)
+{
+    const double slack = 1.0e-9 * (1.0 + std::abs(center));
+    return value > center / factor - slack && value < center * factor + slack;
+}
+
+}  // namespace
+
+// Targets narrower than 1 put the frame ceiling, the squared RMS, below 1.
+// A failed start whose noise lies between that ceiling and 1 used to continue
+// and is now reseeded. One capped step cannot carry the jitter seed up to the
+// installed noise, so the noise after the restart is the branch itself.
+TEST(CapiEvidenceCalibrationApi, RawScaleRestartReseedsBetweenCeilingAndOne)
+{
+    const RestartBranch branch = runCappedRestart(0.2, 0.5, 1.0);
+    const double step = std::exp(kRestartLogMove);
+    const double reseed_factor = step * 1.02;
+    const double continue_factor = reseed_factor;
+    ASSERT_LT(branch.rms, 1.0) << branchText(branch);
+    ASSERT_GT(branch.installed, branch.ceiling) << branchText(branch);
+    ASSERT_LT(branch.installed, 1.0) << branchText(branch);
+    ASSERT_LT(kRestartNoiseSeed * reseed_factor,
+              branch.installed / continue_factor)
+        << branchText(branch);
+    ASSERT_NEAR(branch.output_scale, 1.0, 0.0) << branchText(branch);
+    ASSERT_NEAR(branch.noise, branch.likelihood, 1.0e-12 * (1.0 + branch.noise))
+        << branchText(branch);
+    EXPECT_EQ(branch.restarts, 1) << branchText(branch);
+    if (branch.threw) {
+        EXPECT_NE(branch.message.find("did not converge"), std::string::npos)
+            << branchText(branch);
+    }
+    EXPECT_TRUE(withinFactor(branch.noise, kRestartNoiseSeed, reseed_factor))
+        << branchText(branch);
+}
+
+// The ceiling and the raw noise both scale with the square of the outputs, so
+// the continue decision does too. The wide copy's noise sits above 1 and the
+// scaled copy's below 1, and both are below their ceilings, so both continue
+// and keep the installed noise. Matching the trajectories would require them
+// to converge, which a scaled copy of the recorded fit does not.
+TEST(CapiEvidenceCalibrationApi, RawScaleRestartDecisionFollowsOutputScale)
+{
+    const RestartBranch wide = runCappedRestart(2.0, 1.5, 1.0);
+    const RestartBranch narrow = runCappedRestart(2.0, 1.5, 0.4);
+    const double step = std::exp(kRestartLogMove);
+    const double continue_factor = step * 1.02;
+    ASSERT_NEAR(wide.rms, 2.0, 1.0e-12) << branchText(wide);
+    ASSERT_NEAR(narrow.rms, 0.8, 1.0e-12) << branchText(narrow);
+    ASSERT_GT(wide.installed, 1.0) << branchText(wide);
+    ASSERT_LT(wide.installed, wide.ceiling) << branchText(wide);
+    ASSERT_LT(narrow.rms, 1.0) << branchText(narrow);
+    ASSERT_LT(narrow.installed, narrow.ceiling) << branchText(narrow);
+    ASSERT_LT(narrow.installed, 1.0) << branchText(narrow);
+    for (const RestartBranch& branch: {wide, narrow}) {
+        ASSERT_NEAR(branch.output_scale, 1.0, 0.0) << branchText(branch);
+        ASSERT_NEAR(branch.noise, branch.likelihood,
+                    1.0e-12 * (1.0 + std::abs(branch.noise)))
+            << branchText(branch);
+        EXPECT_EQ(branch.restarts, 1) << branchText(branch);
+        if (branch.threw) {
+            EXPECT_NE(branch.message.find("did not converge"),
+                      std::string::npos)
+                << branchText(branch);
+        }
+        EXPECT_TRUE(
+            withinFactor(branch.noise, branch.installed, continue_factor))
+            << branchText(branch);
+        EXPECT_FALSE(withinFactor(branch.noise, kRestartNoiseSeed, step * 1.02))
+            << branchText(branch);
+    }
+}
+
+namespace {
+
 struct ReinitFit {
     gpr_marginal_likelihood_report_t report = {};
     double lengthscale = -1.0;
