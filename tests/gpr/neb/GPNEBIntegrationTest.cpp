@@ -2524,4 +2524,69 @@ TEST(GPNEBTest, GpOieConvergesWhenASaddleRowWasSeededNearby)
     }
 }
 
+// The GP bands measure the initial band too. The oracle force at the
+// midpoint is 0.09 and a prior row 5e-7 away holds a zero gradient. A
+// draw merged into that row reads 0.045, under conv_tol 0.05, but the
+// midpoint is not converged.
+TEST(GPNEBTest, GpBandDoesNotConvergeOnANeighbourRow)
+{
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const double z0 = initial(5);
+    const auto surface =
+        [z0](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        constexpr double b = 0.108;
+        const double s = (x(5) - z0) / 0.3;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(5) =
+            ((1.0 - 2.0 * s) * (1.0 + b * s) + b * s * (1.0 - s)) / 0.3;
+        return {s * (1.0 - s) * (1.0 + b * s), gradient};
+    };
+    const Eigen::VectorXd midpoint = 0.5 * (initial + final_state);
+    Eigen::VectorXd neighbour = midpoint;
+    neighbour(0) += 5e-7;
+    expectInsideCoincidenceWindow(neighbour, midpoint);
+    ASSERT_NEAR(surface(midpoint).second.norm(), 0.09, 1e-12);
+
+    for (const gpr::neb::NEBMode mode:
+         {gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+        const char* const name =
+            mode == gpr::neb::NEBMode::GP_AIE ? "GP_AIE" : "GP_OIE";
+        gpr::neb::GPNEBConfig config;
+        config.mode = mode;
+        config.n_atoms = 2;
+        config.moving_atoms = {1, 1};
+        config.use_idpp = false;
+        config.max_outer_iter = 10;
+        config.max_inner_iter_gp = 100;
+        config.climbing_image = false;
+        config.conv_tol = 0.05;
+        config.verbose = false;
+        config.seed_full_chain = true;
+        config.gp_setup = [](gpr::InputParameters& params,
+                             gpr::AtomsConfiguration& atoms) {
+            params = makeTwoAtomGPParams();
+            atoms = makeTwoAtomGPConfig();
+        };
+        gpr::neb::ActiveLearningSession session;
+        session.appendObservation(1, neighbour, surface(neighbour).first,
+                                  Eigen::VectorXd::Zero(6));
+        const auto result =
+            gpr::neb::gpNEB(surface, initial, final_state, 1, config, &session);
+        ASSERT_NE(result.path, nullptr) << name;
+        const int returned = result.max_energy_image;
+        ASSERT_GT(returned, 0) << name;
+        ASSERT_LT(returned, result.path->numImages() - 1) << name;
+        const auto fresh = surface(result.path->image(returned).positions);
+        if (result.converged) {
+            EXPECT_LT(result.path->forceMagnitude(fresh.second),
+                      config.conv_tol)
+                << name << " returned_true_force "
+                << result.returned_true_force;
+        }
+    }
+}
+
 }  // namespace
