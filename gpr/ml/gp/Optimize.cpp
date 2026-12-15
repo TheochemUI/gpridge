@@ -1053,12 +1053,11 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         // keeping its 3D quasi-Newton curvature memory.
         const int first_pass_iterations = last_fit_iterations_;
         // One frame variance. Output standardization leaves the frame at
-        // scale 1, so this is the training noise. With scale
+        // scale 1, so this is the training noise. With output
         // standardization off the frame divides centered targets by their
-        // RMS and the installed noise is in those raw units: a noise of a
-        // few energy units is still below one frame variance when the
-        // targets are wider than 1, and reseeding it throws away the
-        // improved point.
+        // RMS and the installed noise is in those raw units, so the
+        // ceiling is that RMS squared: above 1 when the targets are wider
+        // than 1, and below 1 when they are narrower.
         const double frame_scale = last_objective_frame_scale_;
         const double noise = lik_gaussian->getSigma2();
         const double noise_ceiling =
