@@ -2060,4 +2060,468 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
 }
 
+// The force check reads a row inside the training-set coincidence
+// window. A neighbour 5e-7 away is that row. A later row at the image's
+// own coordinates does not replace the earlier one. The initial band is
+// what refuses the neighbour.
+TEST(GPNEBTest, NeighbourTrainingRowIsNotTheImageMeasurement)
+{
+    gpr::neb::Image image;
+    image.positions = Eigen::VectorXd::Zero(3);
+    image.positions(0) = 0.5;
+    image.energy = -1.0;
+    image.gradient = Eigen::VectorXd::Constant(3, 7.0);
+    image.evaluated = true;
+
+    Eigen::VectorXd neighbour = image.positions;
+    neighbour(0) += 5e-7;
+    ASSERT_LE((neighbour - image.positions).squaredNorm(), 1e-12);
+    ASSERT_FALSE((neighbour.array() == image.positions.array()).all());
+
+    gpr::Observation rows;
+    gpr::neb::detail::appendObservationRow(rows, neighbour, 5.0,
+                                           Eigen::VectorXd::Zero(3));
+
+    gpr::neb::Image at_neighbour = image;
+    at_neighbour.positions = neighbour;
+    EXPECT_GE(
+        gpr::neb::detail::findRestorableObservationRow(rows, at_neighbour), 0);
+    EXPECT_GE(gpr::neb::detail::findRestorableObservationRow(rows, image), 0);
+
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(3);
+    product(0) = 1.0;
+    gpr::neb::NEBPath path(reactant, product, 1, 0.1);
+    path.image(1).positions = image.positions;
+    path.image(1).energy = image.energy;
+    path.image(1).gradient = image.gradient;
+    path.image(1).evaluated = true;
+    path.image(0).energy = 0.0;
+    path.image(0).evaluated = true;
+    path.image(2).energy = 0.0;
+    path.image(2).evaluated = true;
+    double reported = -1.0;
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, 0.05, true, rows, &reported));
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 5.0);
+    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.0);
+    EXPECT_DOUBLE_EQ(reported, 0.0);
+
+    gpr::neb::detail::appendObservationRow(rows, image.positions, 1.25,
+                                           Eigen::VectorXd::Constant(3, 0.01));
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, 0.05, true, rows, &reported));
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 5.0);
+    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.0);
+    EXPECT_DOUBLE_EQ(reported, 0.0);
+}
+
+// A prior row 5e-7 away has a zero force and an energy above both
+// endpoints. The band's image is a different point, where the oracle
+// force is 1. Reporting that prior row converges the search.
+TEST(GPNEBTest, StandardBandDoesNotConvergeOnANeighbourRow)
+{
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(3);
+    product(0) = 1.0;
+    const Eigen::VectorXd midpoint = 0.5 * reactant + 0.5 * product;
+    Eigen::VectorXd neighbour = midpoint;
+    neighbour(0) += 5e-7;
+    ASSERT_LE((neighbour - midpoint).squaredNorm(), 1e-12);
+
+    gpr::neb::ActiveLearningSession session;
+    session.appendObservation(1, neighbour, 5.0, Eigen::VectorXd::Zero(3));
+
+    int midpoint_calls = 0;
+    const auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if ((x - midpoint).squaredNorm() == 0.0) ++midpoint_calls;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(0) = 1.0;
+        return {x(0), gradient};
+    };
+
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.max_outer_iter = 1;
+    config.conv_tol = 0.05;
+    config.climbing_image = false;
+    config.n_atoms = 1;
+    config.verbose = false;
+    config.use_idpp = false;
+
+    const auto result =
+        gpr::neb::gpNEB(oracle, reactant, product, 1, config, &session);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.path->numImages(), 3);
+    const auto& image = result.path->image(1);
+    const auto fresh = oracle(image.positions);
+    EXPECT_TRUE(image.evaluated);
+    EXPECT_NEAR(image.energy, fresh.first, 1e-9);
+    EXPECT_TRUE(image.gradient.isApprox(fresh.second, 0.0));
+    EXPECT_GT(std::abs(image.energy - 5.0), 1.0);
+    if (result.converged) {
+        EXPECT_LT(result.path->forceMagnitude(fresh.second), config.conv_tol);
+    }
+    EXPECT_FALSE(result.converged);
+    (void)midpoint_calls;
+}
+
+gpr::neb::GPNEBConfig neighbourMeasurementConfig(gpr::neb::NEBMode mode,
+                                                 int budget, bool stall,
+                                                 int n_atoms)
+{
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.max_outer_iter = budget;
+    config.conv_tol = 0.05;
+    config.climbing_image = false;
+    config.band_stall = stall;
+    config.n_atoms = n_atoms;
+    config.verbose = false;
+    config.use_idpp = false;
+    return config;
+}
+
+// Reactant at 0, product at x = 1, and a training row 5e-7 off the
+// interpolated image. The row is inside the 1e-12 coincidence window
+// and is not the image.
+struct OffsetChord {
+    Eigen::VectorXd reactant;
+    Eigen::VectorXd product;
+    Eigen::VectorXd midpoint;
+    Eigen::VectorXd neighbour;
+};
+
+OffsetChord unitOffsetChord()
+{
+    OffsetChord chord;
+    chord.reactant = Eigen::VectorXd::Zero(3);
+    chord.product = Eigen::VectorXd::Zero(3);
+    chord.product(0) = 1.0;
+    chord.midpoint = 0.5 * (chord.reactant + chord.product);
+    chord.neighbour = chord.midpoint;
+    chord.neighbour(0) += 5e-7;
+    return chord;
+}
+
+void expectInsideCoincidenceWindow(const Eigen::VectorXd& neighbour,
+                                   const Eigen::VectorXd& image)
+{
+    ASSERT_LE((neighbour - image).squaredNorm(), 1e-12);
+    ASSERT_FALSE((neighbour.array() == image.array()).all());
+}
+
+// The oracle returns the same zeros the neighbour row holds. That
+// measurement is the image's force and is under tolerance.
+TEST(GPNEBTest, ConstantZeroMeasurementConvergesBesideANeighbourRow)
+{
+    const OffsetChord chord = unitOffsetChord();
+    expectInsideCoincidenceWindow(chord.neighbour, chord.midpoint);
+    const auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {0.0, Eigen::VectorXd::Zero(x.size())};
+    };
+    const gpr::neb::NEBMode modes[] = {gpr::neb::NEBMode::Standard,
+                                       gpr::neb::NEBMode::AIE};
+    const bool stalls[] = {true, false};
+    constexpr int budget = 8;
+    for (const gpr::neb::NEBMode mode: modes) {
+        for (const bool stall: stalls) {
+            const char* const name =
+                mode == gpr::neb::NEBMode::Standard ? "Standard" : "AIE";
+            gpr::neb::ActiveLearningSession session;
+            session.appendObservation(1, chord.neighbour, 0.0,
+                                      Eigen::VectorXd::Zero(3));
+            int midpoint_calls = 0;
+            const auto counting = [&](const Eigen::VectorXd& x)
+                -> std::pair<double, Eigen::VectorXd> {
+                if ((x - chord.midpoint).squaredNorm() == 0.0) ++midpoint_calls;
+                return oracle(x);
+            };
+            const auto result = gpr::neb::gpNEB(
+                counting, chord.reactant, chord.product, 1,
+                neighbourMeasurementConfig(mode, budget, stall, 1), &session);
+            EXPECT_TRUE(result.converged)
+                << name << " stall " << stall << " outers "
+                << result.outer_iterations << " calls " << result.oracle_calls
+                << " midpoint " << midpoint_calls;
+            EXPECT_LT(result.outer_iterations, budget) << name;
+            ASSERT_NE(result.path, nullptr) << name;
+            const auto& image = result.path->image(1);
+            EXPECT_EQ((image.positions - chord.midpoint).squaredNorm(), 0.0)
+                << name;
+            EXPECT_DOUBLE_EQ(image.energy, 0.0) << name;
+            EXPECT_DOUBLE_EQ(image.gradient(0), 0.0) << name;
+            EXPECT_LT(result.path->saddleForce(1), 0.05) << name;
+            EXPECT_EQ(midpoint_calls, 1) << name << " stall " << stall;
+        }
+    }
+}
+
+// Constant energy 5 and gradient 0.01, bitwise-equal to the neighbour.
+// The force is under conv_tol 0.05. Stall on uses budget 40; stall off
+// uses budget 8.
+TEST(GPNEBTest, ConstantForceMeasurementConvergesBesideANeighbourRow)
+{
+    const OffsetChord chord = unitOffsetChord();
+    expectInsideCoincidenceWindow(chord.neighbour, chord.midpoint);
+    const auto gradient_of = [](const Eigen::VectorXd& x) {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(0) = 0.01;
+        return gradient;
+    };
+    const auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        return {5.0, gradient_of(x)};
+    };
+    const int budgets[] = {40, 8};
+    const bool stalls[] = {true, false};
+    for (int k = 0; k < 2; ++k) {
+        gpr::neb::ActiveLearningSession session;
+        session.appendObservation(1, chord.neighbour, 5.0,
+                                  gradient_of(chord.neighbour));
+        int midpoint_calls = 0;
+        const auto counting = [&](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            if ((x - chord.midpoint).squaredNorm() == 0.0) ++midpoint_calls;
+            return oracle(x);
+        };
+        const auto result = gpr::neb::gpNEB(
+            counting, chord.reactant, chord.product, 1,
+            neighbourMeasurementConfig(gpr::neb::NEBMode::Standard, budgets[k],
+                                       stalls[k], 1),
+            &session);
+        EXPECT_TRUE(result.converged)
+            << "stall " << stalls[k] << " budget " << budgets[k] << " outers "
+            << result.outer_iterations << " calls " << result.oracle_calls
+            << " midpoint " << midpoint_calls;
+        EXPECT_LT(result.outer_iterations, budgets[k]);
+        ASSERT_NE(result.path, nullptr);
+        const auto& image = result.path->image(1);
+        EXPECT_EQ((image.positions - chord.midpoint).squaredNorm(), 0.0);
+        EXPECT_DOUBLE_EQ(image.energy, 5.0);
+        EXPECT_DOUBLE_EQ(image.gradient(0), 0.01);
+        EXPECT_DOUBLE_EQ(result.path->saddleForce(1), 0.01);
+        EXPECT_EQ(midpoint_calls, 1) << "stall " << stalls[k];
+    }
+}
+
+// Flat interior, energy 2 and gradient 0, above endpoints whose gradient
+// is not zero. With the stall check off the search used to spend the
+// whole outer budget at the midpoint.
+TEST(GPNEBTest, FlatBandConvergesOnItsOwnZeroForce)
+{
+    const OffsetChord chord = unitOffsetChord();
+    expectInsideCoincidenceWindow(chord.neighbour, chord.midpoint);
+    gpr::neb::ActiveLearningSession session;
+    session.appendObservation(1, chord.neighbour, 2.0,
+                              Eigen::VectorXd::Zero(3));
+    int midpoint_calls = 0;
+    const auto oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if ((x - chord.midpoint).squaredNorm() == 0.0) {
+            ++midpoint_calls;
+            return {2.0, Eigen::VectorXd::Zero(x.size())};
+        }
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(0) = 1.0;
+        return {0.0, gradient};
+    };
+    constexpr int budget = 200;
+    const auto result = gpr::neb::gpNEB(
+        oracle, chord.reactant, chord.product, 1,
+        neighbourMeasurementConfig(gpr::neb::NEBMode::Standard, budget,
+                                   /*stall=*/false, 1),
+        &session);
+    EXPECT_TRUE(result.converged)
+        << "outers " << result.outer_iterations << " calls "
+        << result.oracle_calls << " midpoint " << midpoint_calls;
+    EXPECT_LT(result.outer_iterations, budget);
+    ASSERT_NE(result.path, nullptr);
+    const auto& image = result.path->image(1);
+    EXPECT_EQ((image.positions - chord.midpoint).squaredNorm(), 0.0);
+    EXPECT_DOUBLE_EQ(image.energy, 2.0);
+    EXPECT_DOUBLE_EQ(image.gradient(0), 0.0);
+    EXPECT_DOUBLE_EQ(result.path->saddleForce(1), 0.0);
+    EXPECT_EQ(midpoint_calls, 1);
+}
+
+// Two atoms past a Lennard-Jones cutoff. The dissociated image and its
+// neighbour are both exactly zero, and the fresh sample is merged into
+// the neighbour row.
+TEST(GPNEBTest, DissociatedCutoffLennardJonesConvergesWhenMerged)
+{
+    constexpr double rc = 2.5;
+    const auto oracle =
+        [rc](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (x.size() < 6) return {0.0, gradient};
+        const double dx = x(3) - x(0);
+        const double dy = x(4) - x(1);
+        const double dz = x(5) - x(2);
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (!(r2 > 0.0 && r2 < rc * rc)) return {0.0, gradient};
+        constexpr double epsilon = 1.0;
+        constexpr double sigma = 1.0;
+        const double sr2 = (sigma * sigma) / r2;
+        const double sr6 = sr2 * sr2 * sr2;
+        const double sr12 = sr6 * sr6;
+        const double energy = 4.0 * epsilon * (sr12 - sr6);
+        const double f_over_r2 = (24.0 * epsilon / r2) * (2.0 * sr12 - sr6);
+        gradient(0) = f_over_r2 * dx;
+        gradient(1) = f_over_r2 * dy;
+        gradient(2) = f_over_r2 * dz;
+        gradient(3) = -gradient(0);
+        gradient(4) = -gradient(1);
+        gradient(5) = -gradient(2);
+        return {energy, gradient};
+    };
+
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(6);
+    reactant(5) = 4.0;
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(6);
+    product(5) = 5.0;
+    const Eigen::VectorXd midpoint = 0.5 * (reactant + product);
+    Eigen::VectorXd neighbour = midpoint;
+    neighbour(0) += 5e-7;
+    expectInsideCoincidenceWindow(neighbour, midpoint);
+    const auto at_image = oracle(midpoint);
+    const auto at_neighbour = oracle(neighbour);
+    ASSERT_DOUBLE_EQ(at_image.first, 0.0);
+    ASSERT_DOUBLE_EQ(at_image.second(0), 0.0);
+    ASSERT_DOUBLE_EQ(at_neighbour.first, 0.0);
+    ASSERT_DOUBLE_EQ(at_neighbour.second(0), 0.0);
+
+    gpr::neb::ActiveLearningSession session;
+    session.appendObservation(1, neighbour, 0.0, Eigen::VectorXd::Zero(6));
+    int midpoint_calls = 0;
+    const auto counting =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        if ((x - midpoint).squaredNorm() == 0.0) ++midpoint_calls;
+        return oracle(x);
+    };
+    constexpr int budget = 6;
+    const auto result = gpr::neb::gpNEB(
+        counting, reactant, product, 1,
+        neighbourMeasurementConfig(gpr::neb::NEBMode::Standard, budget,
+                                   /*stall=*/true, 2),
+        &session);
+    EXPECT_TRUE(result.converged)
+        << "outers " << result.outer_iterations << " calls "
+        << result.oracle_calls << " midpoint " << midpoint_calls;
+    EXPECT_LT(result.outer_iterations, budget);
+    EXPECT_EQ(midpoint_calls, 1);
+    ASSERT_NE(result.path, nullptr);
+    const auto& image = result.path->image(1);
+    EXPECT_EQ((image.positions - midpoint).squaredNorm(), 0.0);
+    EXPECT_DOUBLE_EQ(image.energy, 0.0);
+    EXPECT_DOUBLE_EQ(image.gradient(0), 0.0);
+    bool exact_row = false;
+    bool coincident_row = false;
+    const gpr::Observation& rows = session.training_obs;
+    for (Eigen::Index r = 0; r < rows.R.rows(); ++r) {
+        const double sq = (rows.R.row(r).transpose() - midpoint).squaredNorm();
+        if (sq == 0.0) exact_row = true;
+        if (sq <= 1e-12 && sq != 0.0) coincident_row = true;
+    }
+    EXPECT_FALSE(exact_row);
+    EXPECT_TRUE(coincident_row);
+}
+
+// Muller-Brown between minima 0 and 1. The true force at the image is
+// large. A neighbour with a zero gradient must not end the search.
+TEST(GPNEBTest, MullerBrownDoesNotConvergeOnANeighbourRow)
+{
+    const Eigen::VectorXd reactant = mullerBrownMinimum(0);
+    const Eigen::VectorXd product = mullerBrownMinimum(1);
+    const Eigen::VectorXd midpoint = 0.5 * (reactant + product);
+    Eigen::VectorXd neighbour = midpoint;
+    neighbour(0) += 5e-7;
+    expectInsideCoincidenceWindow(neighbour, midpoint);
+    const auto at_midpoint = mb_oracle(midpoint);
+    ASSERT_GT(at_midpoint.second.norm(), 0.05);
+
+    gpr::neb::ActiveLearningSession session;
+    session.appendObservation(1, neighbour, 5.0, Eigen::VectorXd::Zero(2));
+    const auto result = gpr::neb::gpNEB(
+        mb_oracle, reactant, product, 1,
+        neighbourMeasurementConfig(gpr::neb::NEBMode::Standard, 1,
+                                   /*stall=*/true, 0),
+        &session);
+    EXPECT_FALSE(result.converged) << "outers " << result.outer_iterations
+                                   << " calls " << result.oracle_calls;
+    ASSERT_NE(result.path, nullptr);
+    const auto& image = result.path->image(1);
+    const auto fresh = mb_oracle(image.positions);
+    EXPECT_TRUE(image.evaluated);
+    EXPECT_NEAR(image.energy, fresh.first, 1e-9);
+    EXPECT_TRUE(image.gradient.isApprox(fresh.second, 0.0));
+    EXPECT_GT(std::abs(image.energy - 5.0), 1.0);
+    EXPECT_GT(result.path->forceMagnitude(image.gradient), 0.05);
+}
+
+// The single image is the saddle, and a stored row 5e-7 away holds the
+// oracle value at that neighbour. A later draw at the image merges into
+// that row and keeps the old coordinates. The run still converges, with
+// the initial chain measured and without it.
+TEST(GPNEBTest, GpOieConvergesWhenASaddleRowWasSeededNearby)
+{
+    const Eigen::VectorXd initial =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const double z0 = initial(5);
+    const auto surface =
+        [z0](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        const double s = (x(5) - z0) / 0.3;
+        const double k = 2.0 * M_PI;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(5) = 0.1 * k / 0.3 * std::sin(k * s);
+        return {-0.1 * std::cos(k * s), gradient};
+    };
+
+    for (const bool seed: {false, true}) {
+        for (const bool full_chain: {false, true}) {
+            int calls = 0;
+            const auto oracle = [&](const Eigen::VectorXd& x)
+                -> std::pair<double, Eigen::VectorXd> {
+                ++calls;
+                return surface(x);
+            };
+            gpr::neb::GPNEBConfig config;
+            config.mode = gpr::neb::NEBMode::GP_OIE;
+            config.n_atoms = 2;
+            config.moving_atoms = {1, 1};
+            config.use_idpp = false;
+            config.max_outer_iter = 30;
+            config.max_inner_iter_gp = 100;
+            config.climbing_image = false;
+            config.conv_tol = 0.05;
+            config.verbose = false;
+            config.seed_full_chain = full_chain;
+            config.gp_setup = [](gpr::InputParameters& params,
+                                 gpr::AtomsConfiguration& atoms) {
+                params = makeTwoAtomGPParams();
+                atoms = makeTwoAtomGPConfig();
+            };
+            gpr::neb::ActiveLearningSession session;
+            if (seed) {
+                Eigen::VectorXd mid = 0.5 * (initial + final_state);
+                mid(0) += 5e-7;
+                const auto seeded = surface(mid);
+                session.appendObservation(1, mid, seeded.first, seeded.second);
+            }
+            const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1,
+                                                config, &session);
+            EXPECT_TRUE(result.converged)
+                << "seed " << seed << " full_chain " << full_chain << " calls "
+                << calls << " outers " << result.outer_iterations << " force "
+                << result.returned_true_force;
+            EXPECT_LT(result.returned_true_force, config.conv_tol)
+                << "seed " << seed << " full_chain " << full_chain;
+        }
+    }
+}
+
 }  // namespace

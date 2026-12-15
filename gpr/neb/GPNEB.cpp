@@ -4957,6 +4957,31 @@ int findRestorableObservationRow(const gpr::Observation& obs,
     return observed_row;
 }
 
+/// Row whose stored coordinates are the image's. A neighbour inside the
+/// training-set window is a different geometry.
+static int findRowAtImageCoordinates(const gpr::Observation& obs,
+                                     const Image& image)
+{
+    const Eigen::VectorXd& pos = image.positions;
+    if (pos.size() == 0 || obs.R.cols() != pos.size()) return -1;
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        bool identical = true;
+        for (Eigen::Index j = 0; j < pos.size(); ++j) {
+            if (!(obs.R(r, j) == pos(j))) {
+                identical = false;
+                break;
+            }
+        }
+        if (!identical) continue;
+        if (r >= obs.E.rows() || r >= obs.G.rows() || obs.E.cols() <= 0 ||
+            obs.G.cols() != pos.size()) {
+            return -1;
+        }
+        return static_cast<int>(r);
+    }
+    return -1;
+}
+
 bool refreshOieImage(Image& image, const gpr::Observation& observations,
                      bool preserve_evaluated,
                      const std::function<void(Image&)>& predict)
@@ -4976,6 +5001,19 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
     if (observed_row < 0) return false;
     image.energy = obs.E(observed_row, 0);
     image.gradient = obs.G.row(observed_row).transpose();
+    image.evaluated = true;
+    return true;
+}
+
+/// Copy the row stored at these coordinates onto the image. A neighbour
+/// inside the training-set window is not that row: the stop check reads
+/// the energy and gradient held on the image.
+static bool restoreExactObservedImage(const gpr::Observation& obs, Image& image)
+{
+    const int row = findRowAtImageCoordinates(obs, image);
+    if (row < 0) return false;
+    image.energy = obs.E(row, 0);
+    image.gradient = obs.G.row(row).transpose();
     image.evaluated = true;
     return true;
 }
@@ -20261,11 +20299,13 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             // session already holds at these exact positions are restored,
             // not re-purchased -- the deterministic band reset makes every
             // restart's initial design identical, and re-oracling it would
-            // pay the full design again on each attempt.
+            // pay the full design again on each attempt. A neighbour inside
+            // the coincidence window is a different geometry. Copying it
+            // would put its gradient on the image the stop check reads.
             std::vector<Eigen::VectorXd> intermediates;
             std::vector<int> pending_idx;
             for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (session && detail::restoreObservedImageIfPresent(
+                if (session && detail::restoreExactObservedImage(
                                    session->training_obs, path.image(i))) {
                     continue;
                 }
