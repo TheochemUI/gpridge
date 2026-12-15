@@ -24,7 +24,7 @@ class RgsaddleHeaders(Package):
     """C ABI library for rgsaddle band, path and index-1 sessions.
 
     This recipe builds OmniPotentRPC/rgsaddle
-    dc4de8fb2eea96232cf65a5be541297298587756 (crate 0.8.0). The gpridge wrap
+    150b4211379f6dd2563b84f3eaf36f73315213cd (crate 1.1.1). The gpridge wrap
     pins the same revision. That checkout's meson project installs
     include/rgsaddle.h and provides the rgsaddle-headers dependency.
     GPRidge builds the pin with
@@ -40,11 +40,11 @@ class RgsaddleHeaders(Package):
     license("MIT", checked_by="HaoZeke")
 
     version(
-        "0.8.0",
-        sha256="8df0815197814e02d99f8c25c315dcf53020a7eea8b1de0507e9d62f3a634a2a",
+        "1.1.1",
+        sha256="1a0d3b83a99dc2b3aafadcde268df8f97a16c1c27686b3bdcc926ee90c444486",
         url=(
             "https://github.com/OmniPotentRPC/rgsaddle/archive/"
-            "dc4de8fb2eea96232cf65a5be541297298587756.tar.gz"
+            "150b4211379f6dd2563b84f3eaf36f73315213cd.tar.gz"
         ),
     )
 

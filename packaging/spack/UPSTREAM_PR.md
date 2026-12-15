@@ -88,7 +88,7 @@ These projects are not in `spack-packages` yet. This commit adds companion recip
 - `readcon-db@0.2.5` (`d7a6d17b1f223afb6437cd812df17257b488f6fc`)
 - `rgmin@0.10.0` (`41ab9232e4dd7a78c60b914b9d49c2962bd00e16`; the archive sha256 is checked, `spack install` has not been re-run since the bump)
 - `rgpot@3.7.0` (recipe `eb3576308e9d31df8ebfc573c206ebe3da69805d` + 5 recipe patches; wrap `4a5a73212d650c73733c6b6751bc6d3d84675120`)
-- `rgsaddle-headers@0.8.0` (`dc4de8fb2eea96232cf65a5be541297298587756`; GPRidge builds the shared library with `--features capi`)
+- `rgsaddle-headers@1.1.1` (`150b4211379f6dd2563b84f3eaf36f73315213cd`; GPRidge builds the shared library with `--features capi`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.8.0)
 
 `gpridge` does not declare `depends_on()` on these companion recipes because `rgpot` and `readcon-core` are unconditional `subproject()` calls and several wraps apply local `diff_files` patches that a `pkg-config` match would bypass; `MesonPackage`'s `-Dwrap_mode=nodownload` is overridden with `-Dwrap_mode=default`. Splitting companion packages into separate follow-up PRs is straightforward.
 
