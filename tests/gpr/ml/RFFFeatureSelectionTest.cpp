@@ -251,7 +251,9 @@ TEST(RFFFeatureSelection, RefusesNoiseWiderThanTheForceTolerance)
 TEST(RFFFeatureSelection, GradientNoiseFollowsALikelihoodAboveTheFloor)
 {
     constexpr double kLikelihood = 1.0e-3;
+    constexpr double kNugget = 1.0e-8;
     ASSERT_GT(kLikelihood, gpr::kRFFGradientNoiseFloor);
+    ASSERT_LT(kNugget, gpr::kRFFGradientNoiseFloor);
     ASSERT_LT(std::sqrt(kLikelihood), gpr::kRFFForceConvergenceTolerance);
     const gpr::AtomsConfiguration conf = pairConfig();
     gpr::GaussianProcessRegression model;
@@ -259,7 +261,7 @@ TEST(RFFFeatureSelection, GradientNoiseFollowsALikelihoodAboveTheFloor)
     ASSERT_EQ(
         model.setLikelihoodNoiseVariance(kLikelihood),
         gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
-    model.setJitterSigma2(1.0e-8);
+    model.setJitterSigma2(kNugget);
     model.enableRFFFeatureSelection(0.0);
     gpr::RFFFeatureSelection report;
     try {

@@ -29,16 +29,20 @@ automatic selection on.
 * How the rule decides
 
 The rule doubles the count from 1: 1, 2, 4, and so on, up to the largest
-power of two that leaves the design twice overdetermined. For each count it
-builds an exact GP and an RFF model on the same fit geometries, and compares
-them on the held-out geometries. It accepts the first count whose largest
-energy and force differences are below the tolerances. The tolerances come
-from the observation noise. The energy noise is the larger of the model
-=sigma2= and the floor 1e-6. The gradient noise is the larger of
-=jitter_sigma2= and the floor 1e-4. Both defaults are 1e-4. At the default
-fraction, 0.194467, the allowed force error is 0.01 eV/A, which is one
-standard deviation of the gradient noise. The allowed energy error scales with
-the energy noise by the same rule and is 0.01 eV at the defaults.
+power of two that leaves the design twice overdetermined.
+For each count it builds an exact GP and an RFF model on the same fit
+geometries, and compares them on the held-out geometries.
+It accepts the first count whose largest energy and force differences
+are below the tolerances.
+The tolerances come from the observation noise.
+The energy noise is the larger of the model =sigma2= and the floor 1e-6.
+The gradient noise floors =jitter_sigma2= at 1e-4, then takes the larger
+of that value and =sigma2=.
+Both defaults are 1e-4.
+At the default fraction, 0.194467, the allowed force error is 0.01 eV/A,
+which is one standard deviation of the gradient noise.
+The allowed energy error scales with the energy noise by the same rule
+and is 0.01 eV at the defaults.
 
 If no count meets the tolerance, the rule refuses. It installs no count and
 the report keeps the errors that it measured. It never installs a smaller
