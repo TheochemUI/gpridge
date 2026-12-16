@@ -1363,10 +1363,9 @@ TEST(CapiEvidenceCalibrationApi, RawScaleRestartReseedsBetweenCeilingAndOne)
     ASSERT_NEAR(branch.noise, branch.likelihood, 1.0e-12 * (1.0 + branch.noise))
         << branchText(branch);
     EXPECT_EQ(branch.restarts, 1) << branchText(branch);
-    if (branch.threw) {
-        EXPECT_NE(branch.message.find("did not converge"), std::string::npos)
-            << branchText(branch);
-    }
+    EXPECT_TRUE(branch.threw) << branchText(branch);
+    EXPECT_NE(branch.message.find("did not converge"), std::string::npos)
+        << branchText(branch);
     EXPECT_TRUE(withinFactor(branch.noise, kRestartNoiseSeed, reseed_factor))
         << branchText(branch);
 }
@@ -1398,11 +1397,9 @@ TEST(CapiEvidenceCalibrationApi, RawScaleRestartDecisionFollowsOutputScale)
                     1.0e-12 * (1.0 + std::abs(branch.noise)))
             << branchText(branch);
         EXPECT_EQ(branch.restarts, 1) << branchText(branch);
-        if (branch.threw) {
-            EXPECT_NE(branch.message.find("did not converge"),
-                      std::string::npos)
-                << branchText(branch);
-        }
+        EXPECT_TRUE(branch.threw) << branchText(branch);
+        EXPECT_NE(branch.message.find("did not converge"), std::string::npos)
+            << branchText(branch);
         EXPECT_TRUE(
             withinFactor(branch.noise, branch.installed, continue_factor))
             << branchText(branch);
