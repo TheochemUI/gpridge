@@ -8,6 +8,14 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.1.1 - 2026-12-07
+
+### Fixed
+
+- Preserve external RPATHs on `librgpot`, Cap'n Proto, and installed shared libraries under EasyBuild `--rpath` builds; enable OpenMP compiler and link dependencies for host-only Kokkos OpenMP builds and static `libopenblas.a`; fix `ORCACPot` factory wiring and shared `libzstd` shims.
+- Preserve public layout under `GPR_LINALG_SCALAPACK`, restore the lazy factor contract, fix Bayesian quadrature Gram scaling and Kokkos deflation diagonal handling, cache Kokkos solver handles, and tighten `DevicePosterior` guards.
+
+
 ## 1.1.0 - 2026-12-06
 
 ### Added
