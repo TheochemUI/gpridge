@@ -760,6 +760,8 @@ class GaussianProcess(_CALC_BASE):
 
         A fitted model reports ``budget``, ``library``, ``restored scg point``,
         ``wall-clock limit``, ``non-finite marginal likelihood``, or ``unset``.
+        An INLA train reports ``budget`` when its Newton search uses the step
+        cap without meeting its gradient tolerance, and ``library`` otherwise.
         """
         if not self._is_fit:
             return "unset"

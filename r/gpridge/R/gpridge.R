@@ -1553,9 +1553,10 @@ model_fit_restarts <- function(model) .Call("gpridge_model_fit_restarts", model,
 #'   `"wall-clock limit"`, `"non-finite marginal likelihood"`, `"unset"`,
 #'   or `"missing"`. An INLA train uses `"budget"` when its Newton search
 #'   uses the step cap without meeting its gradient tolerance, and
-#'   `"library"` when that test stops it. A chemistry-factorized grid that
-#'   selects a scale reports `"library"`. An atomic-environment fit reports
-#'   `"budget"` or `"library"` for that optimizer.
+#'   `"library"` otherwise: the gradient test stopped it, or it failed
+#'   before the cap. A chemistry-factorized grid that selects a scale
+#'   reports `"library"`. An atomic-environment fit reports `"budget"` or
+#'   `"library"` for that optimizer.
 #' @export
 model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
 

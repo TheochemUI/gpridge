@@ -1597,10 +1597,10 @@ end
 Why the last train stopped, as a static string. "budget" when an rgmin fit
 exhausts its iteration budget, "library" when it does not. An INLA train uses
 those two words for its Newton search: "budget" when the search uses its step
-cap without meeting its gradient tolerance, and "library" when the gradient
-test stops it. A chemistry-factorized grid that selects a scale reports
-"library". An atomic-environment fit reports "budget" or "library" for that
-optimizer. "restored scg point" when a rejected L-BFGS fallback restores the
+cap without meeting its gradient tolerance, and "library" otherwise: the
+gradient test stopped it, or it failed before the cap. A chemistry-factorized
+grid that selects a scale reports "library". An atomic-environment fit reports
+"budget" or "library" for that optimizer. "restored scg point" when a rejected L-BFGS fallback restores the
 SCG point, "wall-clock limit" when the wall is already spent, "non-finite
 marginal likelihood" when a failed fit keeps a non-finite input marginal
 likelihood, "unset" before any train has run, "missing" for a NULL handle.

@@ -473,7 +473,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     // The public iteration count and stop reason describe this mode search.
     // A previous rgmin budget must not stay attached to the INLA point.
     // "budget" is the step cap without the gradient test; "library" is that
-    // test, or a search that stopped before taking a step.
+    // test, or a search that failed before the cap.
     const auto publishInlaStop = [&](bool failed) {
         failedOptimizer = failed;
         last_fit_iterations_ = static_cast<int>(last_inla_iterations_);

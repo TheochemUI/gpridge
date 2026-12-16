@@ -64,8 +64,8 @@ that optimizer's steps. An unfitted model reports =iterations=-1=,
 =budget=, =library=, =restored scg point=, =wall-clock limit=,
 =non-finite marginal likelihood=, or =unset=. An INLA train reports =budget=
 when its Newton search uses the step cap without the gradient test, and
-=library= when that test stops it. A chemistry-factorized grid that selects a
-scale reports =library=. An atomic-environment fit reports =budget= or
+=library= otherwise: that test stopped it, or it failed before the cap. A
+chemistry-factorized grid that selects a scale reports =library=. An atomic-environment fit reports =budget= or
 =library= for that optimizer.
 
 The core does not provide model serialization. There are no =save= or =load=

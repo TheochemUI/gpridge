@@ -1568,10 +1568,10 @@ class GaussianProcessRegression:
         """Why the last fit stopped: budget, library, restored scg point,
         wall-clock limit, non-finite marginal likelihood, or unset. An INLA
         train uses budget when its Newton search uses the step cap without
-        meeting its gradient tolerance, and library when that test stops it.
-        A chemistry-factorized grid that selects a scale reports library.
-        An atomic-environment fit reports budget or library for that
-        optimizer.
+        meeting its gradient tolerance, and library otherwise: that test
+        stopped it, or it failed before the cap. A chemistry-factorized grid
+        that selects a scale reports library. An atomic-environment fit
+        reports budget or library for that optimizer.
         """
         ...
     def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
