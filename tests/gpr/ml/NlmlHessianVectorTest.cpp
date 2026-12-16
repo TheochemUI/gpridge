@@ -16,6 +16,10 @@
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/linalg/DenseLLTInverse.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/ScalapackPDPotrfInverse.h"
+#endif
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/ml/gp/NlmlHessianVector.h"
@@ -1116,4 +1120,63 @@ TEST(NlmlHessianVector, LearnedLikelihoodNoiseIsNotALengthScale)
     EXPECT_LT(std::abs(noise_gradient), 0.05)
         << "log_noise " << log_fitted << " gradient " << noise_gradient
         << " marginal " << best_log_noise;
+}
+
+TEST(NlmlHessianVector,
+     DirectionalCurvatureWithKernelInverseMatchesTrainingFactor)
+{
+    FixedKernel<> fixed;
+    buildFixedEnergyForceKernel(fixed);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient evaluated(energy, gradient);
+    fixed.model.evaluateEnergyAndGradient(fixed.theta, fixed.x, fixed.x_ind,
+                                          fixed.y, evaluated);
+    ASSERT_TRUE(gradient.allFinite());
+    ASSERT_TRUE(fixed.model.hasTrainingCholeskyFactor(fixed.y.size()));
+
+    gpr::EigenMatrix C;
+    fixed.model.evaluateTrainingCovarianceMatrix(
+        fixed.x, fixed.x_ind, C, /*serial_per_rank=*/true,
+        /*include_constant=*/true, /*include_noise=*/true);
+    ASSERT_EQ(C.rows(), fixed.y.size());
+    ASSERT_EQ(C.cols(), fixed.y.size());
+
+    gpr::linalg::DenseLLTInverse dense_inv;
+    ASSERT_TRUE(dense_inv.factorise(C));
+
+    const std::vector<Eigen::Vector2d> directions = {
+        {1.0, 0.0},
+        {0.0, 1.0},
+        {0.2, -0.5},
+        {-0.7, 0.3},
+    };
+    for (const Eigen::Vector2d& dir : directions) {
+        const Eigen::VectorXd direction = dir;
+        double ref_curv = 0.0;
+        double dense_curv = 0.0;
+        ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+            fixed.x_ind, fixed.x, fixed.y, direction, ref_curv));
+        ASSERT_TRUE(fixed.model.evaluateDirectionalCurvatureWithInverse(
+            dense_inv, fixed.x_ind, fixed.x, fixed.y, direction, dense_curv));
+        const double scale = std::max(1.0, std::abs(ref_curv));
+        EXPECT_NEAR(dense_curv, ref_curv, 1.0e-9 * scale);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::ScalapackPDPotrfInverse scalapack_inv;
+    ASSERT_TRUE(scalapack_inv.factorise(C));
+    for (const Eigen::Vector2d& dir : directions) {
+        const Eigen::VectorXd direction = dir;
+        double ref_curv = 0.0;
+        double dist_curv = 0.0;
+        ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+            fixed.x_ind, fixed.x, fixed.y, direction, ref_curv));
+        ASSERT_TRUE(fixed.model.evaluateDirectionalCurvatureWithInverse(
+            scalapack_inv, fixed.x_ind, fixed.x, fixed.y, direction,
+            dist_curv));
+        const double scale = std::max(1.0, std::abs(ref_curv));
+        EXPECT_NEAR(dist_curv, ref_curv, 1.0e-9 * scale);
+    }
+#endif
 }

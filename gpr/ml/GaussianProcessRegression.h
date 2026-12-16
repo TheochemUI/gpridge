@@ -77,6 +77,7 @@ template <class Inner>
 struct TiedLengthScaleObjective;
 }
 namespace linalg {
+class KernelInverse;
 class KokkosFactor;
 class KokkosMolecularPosterior;
 }  // namespace linalg
@@ -4116,6 +4117,17 @@ public:
      * should fall back to the finite-difference probe.
      */
     bool evaluateDirectionalCurvature(
+        const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+        const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+        double& curvature,
+        const TrainingKernelGeometry* training_geom = nullptr);
+
+    /**
+     * @brief Evaluate the exact directional curvature p^T H p using an
+     *        explicit KernelInverse operator for K^{-1} solves and traces.
+     */
+    bool evaluateDirectionalCurvatureWithInverse(
+        const linalg::KernelInverse& kernel_inverse,
         const Eigen::VectorXd& x_ind, const EigenMatrix& x,
         const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
         double& curvature,
