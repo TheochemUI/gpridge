@@ -19,6 +19,7 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -133,9 +134,141 @@ gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
     return count;
 }
 
+// Integer combination of the nonzero cell rows. A zero row is omitted, so
+// an open axis stays out of the rebuild. The caller uses this only when
+// the minimum-image wrap exceeds eight times the rounding bound.
+// Column-pivoted Householder least squares, in this translation unit, so
+// the fit adds no exported symbol.
+struct PeriodicRowRebuild {
+    int rows = 0;
+    double column[3][3] = {};
+
+    explicit PeriodicRowRebuild(const double cell[9])
+    {
+        for (int row = 0; row < 3; ++row) {
+            const double x = cell[3 * row];
+            const double y = cell[3 * row + 1];
+            const double z = cell[3 * row + 2];
+            if (x == 0.0 && y == 0.0 && z == 0.0) continue;
+            column[rows][0] = x;
+            column[rows][1] = y;
+            column[rows][2] = z;
+            ++rows;
+        }
+    }
+
+    bool fractional(const double b_in[3], double coeff[3]) const
+    {
+        double a[3][3] = {};
+        for (int j = 0; j < rows; ++j)
+            for (int i = 0; i < 3; ++i)
+                a[i][j] = column[j][i];
+        double b[3] = {b_in[0], b_in[1], b_in[2]};
+        int pivot[3] = {0, 1, 2};
+        int rank = rows;
+        for (int k = 0; k < rank; ++k) {
+            int best = k;
+            double best_norm = -1.0;
+            for (int j = k; j < rank; ++j) {
+                double sum = 0.0;
+                for (int i = k; i < 3; ++i)
+                    sum += a[i][j] * a[i][j];
+                if (sum > best_norm) {
+                    best_norm = sum;
+                    best = j;
+                }
+            }
+            if (!(best_norm > 0.0)) {
+                rank = k;
+                break;
+            }
+            if (best != k) {
+                for (int i = 0; i < 3; ++i) {
+                    const double swap = a[i][k];
+                    a[i][k] = a[i][best];
+                    a[i][best] = swap;
+                }
+                const int swap = pivot[k];
+                pivot[k] = pivot[best];
+                pivot[best] = swap;
+            }
+            double norm = 0.0;
+            for (int i = k; i < 3; ++i)
+                norm += a[i][k] * a[i][k];
+            norm = std::sqrt(norm);
+            if (a[k][k] > 0.0) norm = -norm;
+            const double u0 = a[k][k] - norm;
+            if (u0 == 0.0) continue;
+            const double v1 = (k + 1 < 3) ? a[k + 1][k] / u0 : 0.0;
+            const double v2 = (k + 2 < 3) ? a[k + 2][k] / u0 : 0.0;
+            const double beta = 2.0 / (1.0 + v1 * v1 + v2 * v2);
+            const auto reflect = [&](double& r0, double& r1, double& r2) {
+                const double scale = beta * (r0 + v1 * r1 + v2 * r2);
+                r0 -= scale;
+                r1 -= scale * v1;
+                r2 -= scale * v2;
+            };
+            for (int j = k; j < rank; ++j) {
+                double r0 = a[k][j];
+                double r1 = (k + 1 < 3) ? a[k + 1][j] : 0.0;
+                double r2 = (k + 2 < 3) ? a[k + 2][j] : 0.0;
+                reflect(r0, r1, r2);
+                a[k][j] = r0;
+                if (k + 1 < 3) a[k + 1][j] = r1;
+                if (k + 2 < 3) a[k + 2][j] = r2;
+            }
+            {
+                double r0 = b[k];
+                double r1 = (k + 1 < 3) ? b[k + 1] : 0.0;
+                double r2 = (k + 2 < 3) ? b[k + 2] : 0.0;
+                reflect(r0, r1, r2);
+                b[k] = r0;
+                if (k + 1 < 3) b[k + 1] = r1;
+                if (k + 2 < 3) b[k + 2] = r2;
+            }
+            a[k][k] = norm;
+            if (k + 1 < 3) a[k + 1][k] = 0.0;
+            if (k + 2 < 3) a[k + 2][k] = 0.0;
+        }
+        double solved[3] = {};
+        for (int i = rank - 1; i >= 0; --i) {
+            double sum = b[i];
+            for (int j = i + 1; j < rank; ++j)
+                sum -= a[i][j] * solved[j];
+            if (!(std::fabs(a[i][i]) > 0.0) || !std::isfinite(a[i][i]))
+                return false;
+            solved[i] = sum / a[i][i];
+            if (!std::isfinite(solved[i])) return false;
+        }
+        coeff[0] = coeff[1] = coeff[2] = 0.0;
+        for (int i = 0; i < rank; ++i)
+            coeff[pivot[i]] = solved[i];
+        return true;
+    }
+
+    bool withinBound(const Eigen::Vector3d& delta, double bound) const
+    {
+        if (rows <= 0) return false;
+        const double rhs[3] = {delta.x(), delta.y(), delta.z()};
+        double coeff[3] = {};
+        if (!fractional(rhs, coeff)) return false;
+        double residual[3] = {rhs[0], rhs[1], rhs[2]};
+        for (int j = 0; j < rows; ++j) {
+            const double whole = std::round(coeff[j]);
+            residual[0] -= whole * column[j][0];
+            residual[1] -= whole * column[j][1];
+            residual[2] -= whole * column[j][2];
+        }
+        return std::hypot(residual[0], residual[1], residual[2]) <= bound;
+    }
+};
+
 // Frozen atoms on a moving atom. An open cell keeps the Cartesian norm
 // at DBL_EPSILON. A periodic cell uses the minimum-image norm against
-// 8 * DBL_EPSILON times the longest configured row, computed once.
+// 8 * DBL_EPSILON times the longest configured row. When that norm
+// exceeds eight times the bound, the periodic rows rebuild the
+// separation and the site is accepted when the rebuild lies within the
+// bound.
 struct MinimumImageClones {
     std::vector<gpr::Index_t> active;
     std::vector<gpr::Index_t> inactive;
@@ -163,6 +296,17 @@ MinimumImageClones minimumImageClones(
         bound = 8.0 * DBL_EPSILON * longest;
     }
 
+    std::optional<PeriodicRowRebuild> rebuild;
+    const auto coincides = [&](const Eigen::Vector3d& moving,
+                               const Eigen::Vector3d& frozen) {
+        if (!periodic) return (moving - frozen).norm() <= DBL_EPSILON;
+        const double wrap = box.displacement(moving, frozen).norm();
+        if (wrap <= bound) return true;
+        if (!(wrap > 8.0 * bound)) return false;
+        if (!rebuild) rebuild.emplace(cell);
+        return rebuild->withinBound(frozen - moving, bound);
+    };
+
     const Eigen::Index num_active_atoms = active_atoms.type.size();
     const Eigen::Index num_inactive_atoms = inactive_atoms.type.size();
     for (Eigen::Index m = 0; m < num_moving_atoms; ++m) {
@@ -171,24 +315,13 @@ MinimumImageClones minimumImageClones(
         for (Eigen::Index n = 0; n < num_active_atoms; ++n) {
             const Eigen::Vector3d act_at_pos =
                 gpr::coord::at(active_atoms.positions, n);
-            if (!periodic) {
-                if ((mov_at_pos - act_at_pos).norm() <= DBL_EPSILON)
-                    clones.active.push_back(n);
-            } else if (box.displacement(mov_at_pos, act_at_pos).norm() <=
-                       bound) {
-                clones.active.push_back(n);
-            }
+            if (coincides(mov_at_pos, act_at_pos)) clones.active.push_back(n);
         }
         for (Eigen::Index n = 0; n < num_inactive_atoms; ++n) {
             const Eigen::Vector3d inact_at_pos =
                 gpr::coord::at(inactive_atoms.positions, n);
-            if (!periodic) {
-                if ((mov_at_pos - inact_at_pos).norm() <= DBL_EPSILON)
-                    clones.inactive.push_back(n);
-            } else if (box.displacement(mov_at_pos, inact_at_pos).norm() <=
-                       bound) {
+            if (coincides(mov_at_pos, inact_at_pos))
                 clones.inactive.push_back(n);
-            }
         }
     }
 

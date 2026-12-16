@@ -8,11 +8,14 @@
 
 #include "ProblemSetUpTest.h"
 
+#include <Eigen/SVD>
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <vector>
 
+#include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
 // Same dual-generation gate as CuH2PotTest.h: legacy rgpot ships
@@ -741,12 +744,74 @@ gpr::AtomsConfiguration twoFrozenBesideOneMoving(
     return frozenBesideOneMoving(cell, {first, second});
 }
 
+// A flat triclinic cell turned about z and about x. theta is small enough
+// that the 2-norm condition is above 1000, and the turns take the cell out
+// of the restricted frame the minimum-image wrap special-cases.
+std::array<double, 9> illConditionedTriclinicCell(double& condition)
+{
+    const double theta = 0.00135;
+    const double length = 10.0;
+    Eigen::Matrix3d rows;
+    rows.row(0) << length, 0.0, 0.0;
+    rows.row(1) << length * std::cos(theta), length * std::sin(theta), 0.0;
+    rows.row(2) << 0.4, 0.7, 8.0;
+    const double yaw = 0.4;
+    const double pitch = 0.25;
+    Eigen::Matrix3d about_z;
+    about_z << std::cos(yaw), -std::sin(yaw), 0.0, std::sin(yaw), std::cos(yaw),
+        0.0, 0.0, 0.0, 1.0;
+    Eigen::Matrix3d about_x;
+    about_x << 1.0, 0.0, 0.0, 0.0, std::cos(pitch), -std::sin(pitch), 0.0,
+        std::sin(pitch), std::cos(pitch);
+    rows *= (about_x * about_z).transpose();
+    const Eigen::JacobiSVD<Eigen::Matrix3d> svd(rows);
+    const auto values = svd.singularValues();
+    condition = values(0) / values(2);
+    std::array<double, 9> cell{};
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            cell[static_cast<std::size_t>(3 * row + col)] = rows(row, col);
+    return cell;
+}
+
+double longestRow(const std::array<double, 9>& cell)
+{
+    double longest = 0.0;
+    for (int row = 0; row < 3; ++row) {
+        const double len =
+            std::hypot(cell[static_cast<std::size_t>(3 * row)],
+                       cell[static_cast<std::size_t>(3 * row + 1)],
+                       cell[static_cast<std::size_t>(3 * row + 2)]);
+        if (len > longest) longest = len;
+    }
+    return longest;
+}
+
+Eigen::Vector3d cellRow(const std::array<double, 9>& cell, int row)
+{
+    return {cell[static_cast<std::size_t>(3 * row)],
+            cell[static_cast<std::size_t>(3 * row + 1)],
+            cell[static_cast<std::size_t>(3 * row + 2)]};
+}
+
+void expectActiveAtom(const gpr::AtomsPositionAndType& atoms,
+                      Eigen::Index index, const Eigen::Vector3d& position)
+{
+    const Eigen::Vector3d got = gpr::coord::at(atoms.positions, index);
+    EXPECT_NEAR(got.x(), position.x(), 1e-12);
+    EXPECT_NEAR(got.y(), position.y(), 1e-12);
+    EXPECT_NEAR(got.z(), position.z(), 1e-12);
+}
+
 }  // namespace
 
 // A nonpositive activation distance activates every inactive atom that is
 // not a clone. Coincidence on a periodic cell is the minimum-image distance
-// within rounding of the wrap, and an open cell stays Cartesian. A lattice
-// translate of a moving atom is that atom, and an open axis has no image.
+// within rounding of the wrap. When that distance exceeds eight times the
+// rounding bound, the periodic rows rebuild the separation and a rebuild
+// within the bound is the same site. An open cell stays Cartesian. A
+// lattice translate of a moving atom is that atom, and an open axis has no
+// image.
 TEST_F(ProblemSetUpTest, PeriodicImageCloneIsRemovedBeforeActivation)
 {
     gpr::Coord R(1, 3);
@@ -840,6 +905,76 @@ TEST_F(ProblemSetUpTest, ShearedCellImageIsRemovedBeforeActivation)
     EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 1), 0.4, 1e-12);
     EXPECT_NEAR(atoms.atoms_froz_active.positions(0, 2), 0.5, 1e-12);
     EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+}
+
+// On this cell the minimum-image wrap of an exact lattice vector exceeds
+// eight times the rounding bound, 8 * DBL_EPSILON times the longest row,
+// so the minimum-image test leaves the image in place. The periodic rows
+// rebuild the vector and the image is removed before activation. A slab
+// and a wire keep a separation on an open axis.
+TEST_F(ProblemSetUpTest, IllConditionedLatticeImageIsRemovedBeforeActivation)
+{
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+
+    {
+        double condition = 0.0;
+        const std::array<double, 9> cell =
+            illConditionedTriclinicCell(condition);
+        EXPECT_GE(condition, 1000.0);
+        EXPECT_EQ(gpr::geometry::cellPeriodicAxes(cell.data()),
+                  (std::array<bool, 3>{true, true, true}));
+        const Eigen::Vector3d image = cellRow(cell, 0) + cellRow(cell, 1);
+        const Eigen::Vector3d neighbour(1.2, 0.4, 0.5);
+        const gpr::geometry::PairBox box(cell);
+        const double wrap =
+            box.displacement(Eigen::Vector3d::Zero(), image).norm();
+        const double bound = 8.0 * DBL_EPSILON * longestRow(cell);
+        EXPECT_GT(wrap, 8.0 * bound);
+
+        gpr::AtomsConfiguration atoms =
+            frozenBesideOneMoving(cell, {image, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        expectActiveAtom(atoms.atoms_froz_active, 0, neighbour);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        const std::array<double, 9> slab = {10.0, 0.4, 0.0, 0.25, 8.0,
+                                            0.0,  0.0, 0.0, 0.0};
+        EXPECT_EQ(gpr::geometry::cellPeriodicAxes(slab.data()),
+                  (std::array<bool, 3>{true, true, false}));
+        const Eigen::Vector3d image = cellRow(slab, 0) + cellRow(slab, 1);
+        const Eigen::Vector3d open_only(0.0, 0.0, 6.0);
+        const Eigen::Vector3d image_and_open = image + open_only;
+        const Eigen::Vector3d neighbour(1.3, 0.5, 0.2);
+        gpr::AtomsConfiguration atoms = frozenBesideOneMoving(
+            slab, {image, open_only, image_and_open, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 3);
+        expectActiveAtom(atoms.atoms_froz_active, 0, open_only);
+        expectActiveAtom(atoms.atoms_froz_active, 1, image_and_open);
+        expectActiveAtom(atoms.atoms_froz_active, 2, neighbour);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        const std::array<double, 9> wire = {0.0, 0.0, 0.0,  0.0, 0.0,
+                                            0.0, 0.3, -0.2, 11.0};
+        EXPECT_EQ(gpr::geometry::cellPeriodicAxes(wire.data()),
+                  (std::array<bool, 3>{false, false, true}));
+        const Eigen::Vector3d image = cellRow(wire, 2);
+        const Eigen::Vector3d beside = image + Eigen::Vector3d(0.7, 0.1, 0.0);
+        const Eigen::Vector3d open(1.0, 0.0, 0.0);
+        gpr::AtomsConfiguration atoms =
+            frozenBesideOneMoving(wire, {image, beside, open});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 2);
+        expectActiveAtom(atoms.atoms_froz_active, 0, beside);
+        expectActiveAtom(atoms.atoms_froz_active, 1, open);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
 }
 
 } /* namespace tests */
