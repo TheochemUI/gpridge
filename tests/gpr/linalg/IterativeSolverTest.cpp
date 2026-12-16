@@ -233,4 +233,18 @@ TEST(IterativeSolverTest, IterationLimitReportsTheExplicitResidual)
                      (rhs - matrix * result.x).stableNorm());
 }
 
+TEST(IterativeSolverTest, PcgDotIsLocalDeterministicAndAccumulatesInLongDouble)
+{
+    Eigen::VectorXd a(3), b(3);
+    a << 1.0e8, 1.0, -1.0e8;
+    b << 1.0e8, 1.0, 1.0e8;
+    // Exact inner product is 1.0; naive double accumulation loses it to
+    // 1e16 - 1e16 cancellation, while long-double local accumulation preserves
+    // the exact sum identically regardless of MPI rank count.
+    const double d1 = gpr::linalg::pcg_dot(a, b);
+    const double d2 = gpr::linalg::pcg_dot(a, b);
+    EXPECT_DOUBLE_EQ(d1, d2);
+    EXPECT_DOUBLE_EQ(d1, 1.0);
+}
+
 }  // namespace

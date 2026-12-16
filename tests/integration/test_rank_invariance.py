@@ -23,7 +23,9 @@ import pytest
 from test_gprn_smoke import GPRN, _gprn_env
 
 MPIRUN = shutil.which("mpirun") or shutil.which("mpiexec")
-RANKS = (1, 2, 4)
+# Include non-power-of-two rank count (3) to catch MPI collective/reduction
+# rounding drift that vanishes on power-of-two communicator trees.
+RANKS = (1, 2, 3, 4)
 
 # Each launched process writes its own standard output. A serial build run
 # under the launcher is several independent programs sharing one pipe, and
