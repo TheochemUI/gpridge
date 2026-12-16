@@ -28,7 +28,14 @@ HWY_ATTR void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
                                       double broadcast_val, double scale,
                                       int64_t count);
 
-// In-place inverse square root over a contiguous batch: r2[i] <- 1/sqrt(r2[i]).
+// Minimum squared pair distance floor shared with aux::Distance so SIMD and
+// scalar inverse-distance paths agree bit-for-bit on coincident / MIC-self pairs.
+inline constexpr double kMinPairDistance = 1.0e-9;
+inline constexpr double kMinPairDistanceSq =
+    kMinPairDistance * kMinPairDistance;
+
+// In-place inverse square root over a contiguous batch:
+//   r2[i] <- 1/sqrt(r2[i] < kMinPairDistanceSq ? kMinPairDistanceSq : r2[i]).
 // dist_at computes one of these per (atom pair, configuration) and did it
 // scalar, which is the expensive part of the distance assembly. Bit-identical
 // to 1.0/std::sqrt: IEEE-754 requires both sqrt and divide to be correctly
