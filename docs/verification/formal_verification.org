@@ -783,7 +783,7 @@ requires measure theory beyond standard Coq =Reals=.
 |---------+---------+-------+-----+----------|
 | GP log marginal likelihood | Log Marginal Likelihood | Yes | -- | test_gpr |
 | NLML gradient | Log Marginal Likelihood | Yes | -- | test_scg |
-| Inverse-distance metric | Log Marginal Likelihood | Yes | Yes | test_distance |
+| Inverse-distance metric | Log Marginal Likelihood | Yes | Axiom | test_distance |
 | SE kernel | Log Marginal Likelihood | Yes | Axiom | test_sexpatcf |
 | TP log marginal likelihood | T-Process Regression | Yes | -- | test_tp |
 | TP prefactor | T-Process Regression | Yes | -- | test_tp |
@@ -804,5 +804,5 @@ requires measure theory beyond standard Coq =Reals=.
 | Posterior variance at train | Kernel Properties (Coq) | -- | Yes | -- |
 | Cholesky uniqueness | Kernel Properties (Coq) | -- | Yes | -- |
 | Kernel PSD | Kernel Properties (Coq) | -- | Axiom | -- |
-| Metric symmetry | Kernel Properties (Coq) | Yes | Yes | test_distance |
-| Metric non-negativity | Kernel Properties (Coq) | Yes | Yes | test_distance |
+| Metric symmetry | Kernel Properties (Coq) | Yes | Axiom | test_distance |
+| Metric non-negativity | Kernel Properties (Coq) | Yes | Axiom | test_distance |
