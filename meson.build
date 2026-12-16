@@ -94,11 +94,40 @@ meson.add_dist_script('scripts/dist_sbom.py')
 # again. This puts the overlays back before the tarball is packed.
 meson.add_dist_script('scripts/apply_wrap_overlays.py')
 
-# libzstd.pc, probed before any zstd-sys crate is built. Found: every OS
-# points zstd-sys at that system library and the link below adds it once.
-# Missing: zstd-sys keeps its own objects. Two such archives cannot be
-# linked; configure errors in that case. One archive does not.
+# libzstd.pc, probed before any zstd-sys crate is built. Found and
+# linkable into a shared library: every OS points zstd-sys at that system
+# library and the link below adds it once. Missing, or paired with a
+# non-PIC libzstd.a that zstd-sys 2.1.x (.statik(true)) cannot link into
+# a cdylib: zstd-sys keeps its own PIC objects. Two such archives cannot
+# be linked; configure errors in that case. One archive does not.
 zstd_pc = dependency('libzstd', required: false)
+zstd_use_pkg_config = false
+zstd_static_non_pic = false
+if zstd_pc.found()
+    _zstd_libdir = zstd_pc.get_variable(pkgconfig: 'libdir', default_value: '')
+    _zstd_static_a = _zstd_libdir != '' ? _zstd_libdir / 'libzstd.a' : ''
+    if _zstd_static_a == '' or not fs.exists(_zstd_static_a)
+        zstd_use_pkg_config = true
+    else
+        _zstd_probe_args = host_machine.system() == 'darwin' ? [
+            '-shared',
+            '-fPIC',
+            '-Wl,-force_load,' + _zstd_static_a,
+        ] : [
+            '-shared',
+            '-fPIC',
+            '-Wl,--whole-archive',
+            _zstd_static_a,
+            '-Wl,--no-whole-archive',
+        ]
+        zstd_use_pkg_config = cpp_compiler.links(
+            'extern "C" unsigned ZSTD_versionNumber(void); unsigned gpridge_zstd_pic_probe(void) { return ZSTD_versionNumber(); }',
+            args: _zstd_probe_args,
+            name: 'static libzstd.a is linkable into a shared library',
+        )
+        zstd_static_non_pic = not zstd_use_pkg_config
+    endif
+endif
 
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
 # The same wrapper points a wheel sdist at subprojects/cargo-home. Meson
@@ -141,7 +170,7 @@ if add_languages('rust', native: false, required: false)
         input: 'scripts/cargo_zstd.sh.in',
         output: 'cargo_zstd.sh',
         configuration: {
-            'ZSTD_ENVIRONMENT': zstd_pc.found() ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+            'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
         },
     )
     meson.override_find_program(
@@ -1870,20 +1899,36 @@ if anneal_built_here
     zstd_archives += ['anneal']
 endif
 if zstd_archives.length() > 0
-    if zstd_pc.found()
+    if zstd_use_pkg_config
         gpridge_deps += zstd_pc
     elif zstd_archives.length() > 1
-        error(
-            'libzstd.pc was not found. @0@ each link zstd-sys. Install the libzstd development files (pkg-config name libzstd) so both archives use one system library. Without that, each archive embeds its own ZSTD objects and the shared library link fails with duplicate symbols.'.format(
-                ' and '.join(zstd_archives),
-            ),
-        )
+        if zstd_static_non_pic
+            error(
+                'libzstd.pc provides a non-PIC static libzstd.a which zstd-sys 2.1.x (.statik(true)) cannot link into a cdylib, and @0@ each link zstd-sys. Provide a PIC or shared-only libzstd (without a non-PIC libzstd.a alongside libzstd.pc) or disable one of the two archives (e.g. -Duse_readcon_db=disabled).'.format(
+                    ' and '.join(zstd_archives),
+                ),
+            )
+        else
+            error(
+                'libzstd.pc was not found. @0@ each link zstd-sys. Install the libzstd development files (pkg-config name libzstd) so both archives use one system library. Without that, each archive embeds its own ZSTD objects and the shared library link fails with duplicate symbols.'.format(
+                    ' and '.join(zstd_archives),
+                ),
+            )
+        endif
     else
-        message(
-            'libzstd.pc was not found; @0@ keeps the zstd-sys objects inside its archive.'.format(
-                zstd_archives[0],
-            ),
-        )
+        if zstd_static_non_pic
+            message(
+                'libzstd.pc provides a non-PIC static libzstd.a; skipping ZSTD_SYS_USE_PKG_CONFIG so @0@ vendors PIC zstd-sys objects inside its archive.'.format(
+                    zstd_archives[0],
+                ),
+            )
+        else
+            message(
+                'libzstd.pc was not found; @0@ keeps the zstd-sys objects inside its archive.'.format(
+                    zstd_archives[0],
+                ),
+            )
+        endif
     endif
 endif
 _rgpot_opts = [
