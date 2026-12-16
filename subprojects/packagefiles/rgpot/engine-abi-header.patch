@@ -1,7 +1,7 @@
 diff --git a/meson.build b/meson.build
 --- a/meson.build
 +++ b/meson.build
-@@ -1397,6 +1397,7 @@ endif
+@@ -1249,6 +1249,7 @@ endif
  # --------------------- Projects
  _incdirs += [include_directories('CppCore'), include_directories('include')]
 +engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')

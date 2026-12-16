@@ -6,7 +6,7 @@ url = https://github.com/HaoZeke/anneal.git
 # tracked file fails the crate's clean-checkout check. The parent build
 # seals the static archive in its own build tree, and redirects the pin's
 # in-tree C header to the build root.
-revision = 15ab3c27342e08fb532b8fc379277f26a25ed643
+revision = 8a62af2835ed712b77c9e7701cc6ee0a67a0ab21
 
 [provide]
 dependency_names = anneal-core

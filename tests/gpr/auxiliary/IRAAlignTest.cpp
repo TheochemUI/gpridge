@@ -195,7 +195,8 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
                           static_cast<uint64_t>(s), masses[s]),
                       0);
         }
-        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        readcon::RKRConFrame* frame =
+            readcon::rkr_frame_builder_build(&builder);
         ASSERT_NE(frame, nullptr);
         const readcon::RKRConFrame* frames[] = {frame};
         ASSERT_EQ(readcon::rkr_writer_extend(writer, frames, 1), 0);
@@ -299,7 +300,8 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
                           assigned_ids[i], masses[assigned_ids[i]]),
                       0);
         }
-        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        readcon::RKRConFrame* frame =
+            readcon::rkr_frame_builder_build(&builder);
         ASSERT_NE(frame, nullptr);
         const readcon::RKRConFrame* frames[] = {frame};
         ASSERT_EQ(readcon::rkr_writer_extend(writer, frames, 1), 0);

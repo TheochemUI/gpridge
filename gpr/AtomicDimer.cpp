@@ -637,7 +637,7 @@ readcon::RKRConFrame* buildDimerTraceFrame(
         readcon::free_rkr_frame_builder(builder);
         return nullptr;
     }
-    readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+    readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(&builder);
     if (!frame) return nullptr;
 
     return frame;

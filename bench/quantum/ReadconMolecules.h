@@ -281,8 +281,7 @@ inline void writeIsolatedMoleculeCon(const char* library,
                 nullptr) != readcon::RKR_STATUS_SUCCESS)
             throw std::runtime_error("Cannot add native molecular CON atom");
     }
-    auto* frame = build(builder);
-    builder = nullptr;
+    auto* frame = build(&builder);
     if (!frame)
         throw std::runtime_error("Cannot build native molecular CON frame");
     struct Frame {

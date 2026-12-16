@@ -4074,7 +4074,8 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             readcon::free_rkr_frame_builder(builder);
             break;
         }
-        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        readcon::RKRConFrame* frame =
+            readcon::rkr_frame_builder_build(&builder);
         if (!frame) {
             ok = false;
             break;
@@ -4230,7 +4231,7 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
                 break;
             }
             readcon::RKRConFrame* frame =
-                readcon::rkr_frame_builder_build(builder);
+                readcon::rkr_frame_builder_build(&builder);
             if (!frame) {
                 ok = false;
                 break;

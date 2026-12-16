@@ -246,7 +246,7 @@ bool FileManager::writeXYZFile(const std::string file_name,
             return EXIT_FAILURE;
         }
     }
-    readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+    readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(&builder);
     if (!frame) return EXIT_FAILURE;
     const bool append = (mode & std::ios::app) != 0;
     readcon::RKRConFrameWriter* writer =

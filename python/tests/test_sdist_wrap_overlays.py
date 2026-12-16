@@ -29,9 +29,6 @@ REQUIRED = (
     "subprojects/packagefiles/highway/meson.build",
     "subprojects/packagefiles/minimage/install-as-subproject.patch",
     "subprojects/packagefiles/nlohmann_json/meson.build",
-    "subprojects/packagefiles/readcon-core/frame-energy.patch",
-    "subprojects/packagefiles/readcon-core/local-dynamic-staticlib.patch",
-    "subprojects/packagefiles/readcon-core/macos-set-len.patch",
     "subprojects/packagefiles/rgpot/engine-abi-header.patch",
     "subprojects/packagefiles/rgpot/detail-exp-tab.patch",
 )

@@ -1,7 +1,7 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 69cc22c3af10c6e605d3c1cc107e60f4e5f54ce1
-# develop at 69cc22c3 (tree ec10bb76). Potentials.capnp is rgconf's
+revision = a96be08d1a9e14813951bf5b35786ca885129401
+# develop at a96be08d. Potentials.capnp is rgconf's
 # potential.capnp, which carries the orca arm and ORCAParams, and this
 # revision includes ORCACPot. eba7181d is an ancestor: ipi_driver_ase is
 # registered only when the python3 that runs it can import pytest, numpy

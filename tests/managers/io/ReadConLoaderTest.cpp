@@ -327,7 +327,7 @@ TEST(ReadConLoaderTest, LatticeVectorsReplaceTheLengthAndAngleCell)
             return false;
         }
         readcon::RKRConFrame* written =
-            readcon::rkr_frame_builder_build(builder);
+            readcon::rkr_frame_builder_build(&builder);
         if (written == nullptr) return false;
         readcon::RKRConFrameWriter* writer =
             readcon::create_writer_from_path_c(path.string().c_str());
@@ -835,7 +835,7 @@ TEST(ReadConLoaderTest, ForcesRoundTripAndTheBandIsRereadByTrajectory)
     ASSERT_EQ(gpr::io::addAtomWithOptionalForce(builder, "H", 0.0, 0.0, 0.0,
                                                 false, 0, 1.008, force),
               0);
-    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(builder);
+    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(&builder);
     ASSERT_NE(written, nullptr);
     readcon::RKRConFrameWriter* writer =
         readcon::create_writer_from_path_c(path.string().c_str());
@@ -930,7 +930,7 @@ Eigen::VectorXd readConForces(const std::filesystem::path& path, double energy,
         ADD_FAILURE() << "frame atoms";
         return {};
     }
-    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(builder);
+    readcon::RKRConFrame* written = readcon::rkr_frame_builder_build(&builder);
     if (written == nullptr) {
         ADD_FAILURE() << "frame build";
         return {};
@@ -1136,7 +1136,8 @@ TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
         ASSERT_EQ(gpr::io::addAtomWithOptionalForce(builder, symbol, 0.0, 0.0,
                                                     0.0, false, 0, mass, force),
                   0);
-        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        readcon::RKRConFrame* frame =
+            readcon::rkr_frame_builder_build(&builder);
         ASSERT_NE(frame, nullptr);
         readcon::RKRConFrameWriter* writer =
             readcon::create_writer_from_path_c(path.string().c_str());

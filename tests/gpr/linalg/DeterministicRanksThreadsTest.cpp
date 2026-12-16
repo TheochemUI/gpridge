@@ -259,6 +259,7 @@ std::string serializeBandCon(const CellEndpoints& cell,
     for (std::size_t img = 0; img < images.size(); ++img) {
         auto* builder = readcon::rkr_frame_new(lengths, angles, nullptr,
                                                nullptr, nullptr, nullptr);
+        ASSERT_NE(builder, nullptr);
         readcon::rkr_frame_builder_set_energy(builder, energies[img]);
         for (int i = 0; i < cell.n_atoms; ++i) {
             const std::string sym =
@@ -271,7 +272,7 @@ std::string serializeBandCon(const CellEndpoints& cell,
                 images[img](3 * i + 1), images[img](3 * i + 2), false, false,
                 false, static_cast<std::uint64_t>(i), 12.0, nullptr, force);
         }
-        frames.push_back(readcon::rkr_frame_builder_build(builder));
+        frames.push_back(readcon::rkr_frame_builder_build(&builder));
     }
     char* text = nullptr;
     std::uintptr_t text_len = 0;

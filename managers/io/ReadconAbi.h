@@ -17,7 +17,7 @@
 #include <string>
 
 /// Major of the readcon-core C ABI gpridge is written against.
-#define GPR_READCON_ABI_MAJOR 1
+#define GPR_READCON_ABI_MAJOR 2
 /// Lowest minor: the stamp (RKR_ABI_VERSION_*, rkr_abi_version_*) first
 /// appears with the frame view and builder calls at minor 0.
 #define GPR_READCON_ABI_MIN_MINOR 0

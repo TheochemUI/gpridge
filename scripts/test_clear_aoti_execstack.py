@@ -122,6 +122,9 @@ def main() -> int:
         # develop with halfshell contraction off and soversion 11, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "69cc22c3af10c6e605d3c1cc107e60f4e5f54ce1",
+        # develop with FeHe virial stress, linkcell Apple thread fix, and
+        # fp-contract-once, retains CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "a96be08d1a9e14813951bf5b35786ca885129401",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
