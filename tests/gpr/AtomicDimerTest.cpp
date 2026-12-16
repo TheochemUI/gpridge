@@ -14481,6 +14481,33 @@ TEST(RestrictedPartitionedRfoTest, RejectsInvalidDimensionsAndNonfiniteInputs)
                      .valid);
 }
 
+TEST(RestrictedPartitionedRfoTest, FollowsAModeAboveTheLowest)
+{
+    // The followed mode (curvature -0.1) is maximized although a lower
+    // mode (-0.5) exists; the complement, in ascending order, is minimized.
+    const Eigen::Vector3d curvature(-0.1, -0.5, 1.0);
+    const Eigen::Vector3d gradient(0.01, 0.02, -0.03);
+    const auto result = gpr::optim::restrictedPartitionedRfoStep(
+        curvature, gradient, Eigen::Matrix3d::Identity(), 1e6);
+    ASSERT_TRUE(result.valid);
+    EXPECT_DOUBLE_EQ(result.scaling, 1.0);
+    ASSERT_EQ(result.eigen_step.size(), 3);
+    // Uphill along the followed mode, downhill along the others.
+    EXPECT_GT(result.eigen_step(0) * gradient(0), 0.0);
+    EXPECT_LT(result.eigen_step(1) * gradient(1), 0.0);
+    EXPECT_LT(result.eigen_step(2) * gradient(2), 0.0);
+    // The maximized partition is the 2 x 2 RFO of mode zero alone.
+    const double b = curvature(0);
+    const double g = gradient(0);
+    const double mu = -0.5 * b + std::hypot(0.5 * b, g);
+    EXPECT_NEAR(result.eigen_step(0), g / mu, 1e-12);
+
+    const Eigen::Vector3d unsorted(-0.1, 1.0, -0.5);
+    EXPECT_FALSE(gpr::optim::restrictedPartitionedRfoStep(
+                     unsorted, gradient, Eigen::Matrix3d::Identity(), 10.0)
+                     .valid);
+}
+
 TEST(RestrictedPartitionedRfoTest, FlatZeroGradientComplementKeepsTheUphillRoot)
 {
     const Eigen::Vector2d curvature(-1.0, 0.0);

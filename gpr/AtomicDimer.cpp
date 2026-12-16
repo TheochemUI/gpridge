@@ -1239,6 +1239,14 @@ bool AtomicDimer::policyRetainObservations()
         policy_retained_all_obs_revision_ = all_obs_revision_;
         return false;
     }
+    retainObservationRows(accepted);
+    policy_retained_owner_ = training_policy_;
+    policy_retained_all_obs_revision_ = all_obs_revision_;
+    return true;
+}
+
+void AtomicDimer::retainObservationRows(const std::vector<int>& accepted)
+{
     gpr::Observation next;
     const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
     const Eigen::Index dof = all_obs.R.cols();
@@ -1270,8 +1278,30 @@ bool AtomicDimer::policyRetainObservations()
     N_obs_init = contiguous ? new_init : 0;
     all_obs = std::move(next);
     markObservedDataChanged();
-    policy_retained_owner_ = training_policy_;
-    policy_retained_all_obs_revision_ = all_obs_revision_;
+}
+
+bool AtomicDimer::boundObservationsToTrajectory()
+{
+    const Eigen::Index rows = all_obs.R.rows();
+    const Eigen::Index bound = static_cast<Eigen::Index>(max_observations_);
+    if (bound <= 0 || rows <= bound || gpr_model == nullptr) return false;
+    // FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2026),
+    // doi:10.1002/cphc.202500730): the latest configurations, then the one
+    // farthest in EMD from those kept, until seven eighths of the bound,
+    // so the following rows append to the factor until the bound is
+    // reached again. One EMD per configuration and pick; no posterior.
+    const Eigen::Index target = std::max<Eigen::Index>(
+        1, bound - std::max<Eigen::Index>(1, bound / 8));
+    const std::vector<int> accepted = gpr::policy::canonicalizeRetainedIndices(
+        gpr_model->farthestPointObservationRows(all_obs,
+                                                static_cast<int>(target)),
+        static_cast<int>(rows));
+    if (gpr::policy::indexListIsIdentity(accepted, static_cast<int>(rows)))
+        return false;
+    retainObservationRows(accepted);
+    log_man << "Training set bound: kept " << accepted.size() << " of " << rows
+            << " configurations (bound " << bound
+            << ", latest then farthest in EMD).\n";
     return true;
 }
 
@@ -1281,8 +1311,10 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 bool measured_trial_rejected)
 {
     syncSecantQuadraticPrior();
-    const bool pruned =
+    const bool policy_pruned =
         training_policy_ != nullptr && policyRetainObservations();
+    const bool bounded = boundObservationsToTrajectory();
+    const bool pruned = policy_pruned || bounded;
     // A prune drops rows the current factor still describes. Rebuild at
     // the current theta before any early return, and keep the pending
     // measurement batch: it is not an index into all_obs.
@@ -3190,6 +3222,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index refreshes = 0;
     Eigen::Index pair_checks = 0;
     bool pair_refused = false;
+    // The mass-weighted mode maximized at the last accepted step.
+    Eigen::VectorXd followed;
     // A rejected step proved the model wrong at the current point; the
     // steering modes are measured there before the next proposal.
     bool refresh_due = false;
@@ -3200,9 +3234,121 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         (void)gpr::optim::SecantHessian::update(
             model, gpr::optim::SecantHessianMethod::Bofill, s, y);
     };
-    // Each trial is one oracle call, as each outer iteration of the dimer
-    // is; the walk takes the dimer's outer-iteration limit and its oracle
-    // budget.
+    // The walk is accelerated by the dimer's GP. A trial whose predicted
+    // force the posterior resolves to the convergence tolerance takes the
+    // posterior mean instead of the oracle; every other trial is measured,
+    // and a measured trial joins the training set and conditions the
+    // posterior at fixed hyperparameters, so the next trials near it are
+    // resolved. A point the walk ends at, refreshes its modes at or
+    // certifies is always measured first.
+    bool current_from_surrogate = false;
+    Eigen::Index surrogate_trials = 0;
+    double walk_condition_seconds = 0.0;
+    double walk_mean_seconds = 0.0;
+    double walk_variance_seconds = 0.0;
+    double walk_oracle_seconds = 0.0;
+    const auto seconds_since = [](std::chrono::steady_clock::time_point t) {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                             t)
+            .count();
+    };
+    // Each measured trial conditions the posterior. Through an active
+    // correction that is a refit of an active set growing with every row
+    // (2.5 s a row on oxirane); folded into the background once, it is an
+    // append to the factor.
+    if (gpr_model != nullptr)
+        log_man << "Soft-mode walk conditioning path: "
+                << gpr_model->conditioningPathSummary(all_obs.R.rows() + 1)
+                << "\n";
+    // The principled nugget follows the row count, so a factor that carries
+    // it cannot be extended by a row and every walk row would refactor the
+    // whole posterior. The walk conditions once at the fitted
+    // hyperparameters, holds the nugget at that factor's value and appends
+    // each measured row; the nugget follows the row count again at the
+    // driver's next full fit.
+    struct NuggetRelease {
+        gpr::GaussianProcessRegression* model;
+        ~NuggetRelease()
+        {
+            if (model != nullptr) model->releasePrincipledNugget();
+        }
+    } nugget_release{gpr_model};
+    if (gpr_model != nullptr) {
+        const auto start = std::chrono::steady_clock::now();
+        synchronizeObservedData();
+        if (gpr_model->hasActivePosterior())
+            gpr_model->foldActivePosterior(all_obs);
+        else
+            gpr_model->updateModelWithFullData(all_obs);
+        gpr_model->freezePrincipledNugget();
+        walk_condition_seconds += seconds_since(start);
+        log_man << "Soft-mode walk conditioning path after folding: "
+                << gpr_model->conditioningPathSummary(all_obs.R.rows() + 1)
+                << "\n";
+    }
+    const auto condition_on = [&](const gpr::Observation& measured) {
+        if (gpr_model == nullptr) return;
+        const auto start = std::chrono::steady_clock::now();
+        retainStructuralObservation(measured);
+        synchronizeObservedData();
+        // A row past the training-set bound drops configurations, which
+        // changes the whole factor: it is rebuilt once at the fitted
+        // hyperparameters with the nugget held at the new row count, and
+        // the following rows append to it.
+        if (boundObservationsToTrajectory()) {
+            synchronizeObservedData();
+            gpr_model->releasePrincipledNugget();
+            gpr_model->invalidateTrainingFactorCache();
+            gpr_model->updateModelWithFullData(all_obs);
+            gpr_model->freezePrincipledNugget();
+        } else {
+            refreshGPRModelFixedTheta();
+        }
+        walk_condition_seconds += seconds_since(start);
+    };
+    const auto measure_current = [&]() {
+        if (!current_from_surrogate) return true;
+        gpr::Observation measured;
+        gpr::Observation measured_raw;
+        if (!probe(current.R.row(0).transpose(), measured,
+                   raw_candidate != nullptr ? &measured_raw : nullptr))
+            return false;
+        condition_on(measured);
+        current = measured;
+        if (raw_candidate != nullptr) current_raw = std::move(measured_raw);
+        force = forceNormForConvergence(current.R.row(0), current.G.row(0));
+        current_from_surrogate = false;
+        return true;
+    };
+    const auto surrogate_trial = [&](const Eigen::VectorXd& position,
+                                     gpr::Observation& out) {
+        if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
+        gpr::Observation guess;
+        guess.R.resize(1, dof);
+        guess.R.row(0) = position.transpose();
+        auto start = std::chrono::steady_clock::now();
+        calculateApproximatePotential(guess);
+        walk_mean_seconds += seconds_since(start);
+        if (guess.E.size() != 1 || !guess.E.allFinite() ||
+            guess.G.rows() != 1 || guess.G.cols() != dof ||
+            !guess.G.allFinite())
+            return false;
+        variance_probe_scratch_.R = guess.R;
+        start = std::chrono::steady_clock::now();
+        calculateApproximateVariance(variance_probe_scratch_);
+        walk_variance_seconds += seconds_since(start);
+        if (variance_probe_scratch_.G.size() == 0) return false;
+        const double force_variance = maxPredictiveForceVariance(
+            variance_probe_scratch_.G, convergence_force_norm);
+        if (!std::isfinite(force_variance) ||
+            !(force_variance <= tolerance * tolerance))
+            return false;
+        out = std::move(guess);
+        return true;
+    };
+    // Each trial is at most one oracle call, as each outer iteration of the
+    // dimer is; the walk takes the dimer's outer-iteration limit and its
+    // oracle budget.
     for (Eigen::Index trials = 0;
          gpr::iterationAllowedByLimit(trials, max_iter_new_pairs.outer) &&
          !oracleBudgetSpent();
@@ -3298,6 +3444,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // The two lowest curvatures of a secant model carried over a long
         // descent are measured, not inferred, after a rejected step and
         // before the complete stencil is spent on an index-one point.
+        if ((refresh_due || index_one_candidate()) && current_from_surrogate) {
+            if (!measure_current()) break;
+        }
         if ((refresh_due || index_one_candidate()) && !measured_here) {
             if (!refresh()) break;
         }
@@ -3397,7 +3546,38 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             basis.transpose() *
             current.G.row(0).transpose().cwiseQuotient(root);
         const Eigen::VectorXd projected = modes.transpose() * gradient;
-        const Eigen::MatrixXd weighted_modes = basis * modes;
+        const Eigen::MatrixXd spectrum_modes = basis * modes;
+        // Mode following (Baker): the maximized mode is the one closest to
+        // the mode maximized at the last accepted step, not the lowest. Two
+        // negative modes of a secant model trade places as their curvatures
+        // cross; maximizing whichever is lowest climbed one direction and
+        // then the other, and on Grignard the walk zigzagged across 5 to
+        // 6 A for 200 steps. The other modes keep their ascending order.
+        Eigen::Index followed_index = 0;
+        double followed_overlap = 1.0;
+        if (followed.size() == dof) {
+            followed_overlap = -1.0;
+            for (Eigen::Index k = 0; k < n; ++k) {
+                const double overlap =
+                    std::abs(followed.dot(spectrum_modes.col(k)));
+                if (overlap > followed_overlap) {
+                    followed_overlap = overlap;
+                    followed_index = k;
+                }
+            }
+        }
+        Eigen::VectorXd step_curvature(n);
+        Eigen::VectorXd step_gradient(n);
+        Eigen::MatrixXd weighted_modes(dof, n);
+        std::vector<Eigen::Index> order{followed_index};
+        for (Eigen::Index k = 0; k < n; ++k)
+            if (k != followed_index) order.push_back(k);
+        for (Eigen::Index k = 0; k < n; ++k) {
+            const Eigen::Index source = order[static_cast<std::size_t>(k)];
+            step_curvature(k) = curvature(source);
+            step_gradient(k) = projected(source);
+            weighted_modes.col(k) = spectrum_modes.col(source);
+        }
         Eigen::MatrixXd cartesian_modes = weighted_modes;
         for (Eigen::Index k = 0; k < dof; ++k)
             cartesian_modes.row(k) /= root(k);
@@ -3409,7 +3589,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // the step onto fewer atoms and move one of them past the
             // limit. The cap solves again until that atom stays inside it.
             const auto capped = gpr::optim::capCompleteStencilPartitionedRfo(
-                curvature, projected, cartesian_modes, radius,
+                step_curvature, step_gradient, cartesian_modes, radius,
                 cap_scale * limit);
             if (!capped.proposal.valid) break;
             proposal = capped.proposal;
@@ -3417,7 +3597,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             radius_cap = capped.radius_cap;
         } else {
             proposal = gpr::optim::restrictedPartitionedRfoStep(
-                curvature, projected, cartesian_modes, radius);
+                step_curvature, step_gradient, cartesian_modes, radius);
             if (!proposal.valid) break;
         }
         const bool clamped = proposal.boundary;
@@ -3439,9 +3619,35 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double energy_floor = tolerance * displacement.norm();
         gpr::Observation trial;
         gpr::Observation trial_raw;
-        if (!probe(x + displacement, trial,
-                   raw_candidate != nullptr ? &trial_raw : nullptr))
-            break;
+        bool trial_from_surrogate = surrogate_trial(x + displacement, trial);
+        // A trial from the posterior that the walk's quadratic does not
+        // reproduce is measured, not rejected: a refusal there contracts the
+        // radius on the disagreement of two surrogates, and repeated, it
+        // collapses the walk (Grignard: 43 refusals, then a third stencil).
+        if (trial_from_surrogate) {
+            const double surrogate_change = trial.E(0, 0) - current.E(0, 0);
+            const double surrogate_defect = std::max(
+                0.0, std::abs(surrogate_change - predicted_energy_change) -
+                         energy_floor);
+            const double surrogate_ratio =
+                surrogate_defect == 0.0 ? 1.0
+                : std::abs(predicted_energy_change) > 0.0
+                    ? 1.0 - surrogate_defect /
+                                std::abs(predicted_energy_change)
+                    : 0.0;
+            if (!(surrogate_ratio >= trust_config.rho_shrink))
+                trial_from_surrogate = false;
+        }
+        if (trial_from_surrogate) {
+            ++surrogate_trials;
+        } else {
+            const auto oracle_start = std::chrono::steady_clock::now();
+            if (!probe(x + displacement, trial,
+                       raw_candidate != nullptr ? &trial_raw : nullptr))
+                break;
+            walk_oracle_seconds += seconds_since(oracle_start);
+            condition_on(trial);
+        }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -3483,6 +3689,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << measured_energy_change << ", model "
                 << predicted_energy_change << "), force " << next
                 << ", curvatures " << curvature(0) << " " << curvature(1)
+                << ", followed mode " << followed_index << " (overlap "
+                << followed_overlap << ")"
                 << ", mode gradients " << projected(0) << " "
                 << (n > 1 ? projected(1) : 0.0) << ", step "
                 << displacement.norm() << " of radius " << radius
@@ -3538,19 +3746,26 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 ++cap_expansions;
             }
         }
+        followed = weighted_modes.col(0).normalized();
         bofill(weighted, change);
         current = trial;
-        if (raw_candidate != nullptr) current_raw = std::move(trial_raw);
+        if (raw_candidate != nullptr && !trial_from_surrogate)
+            current_raw = std::move(trial_raw);
+        current_from_surrogate = trial_from_surrogate;
         force = next;
         measured_here = false;
         ++steps;
     }
     // A walk that left the saddle region, or made no step, leaves the
     // refused midpoint to the order-one restart. Every other end hands
-    // its end point to the next search.
+    // its end point, measured, to the next search.
     if (steps == 0 || abandoned) return false;
+    if (current_from_surrogate && !measure_current()) return false;
     last_refinement_reached_index_one_ = converged;
-    retainStructuralObservation(current);
+    // With a model every measured trial, and the end point measured above,
+    // already joined the training set through condition_on; retaining it
+    // again would add a duplicate row.
+    if (gpr_model == nullptr) retainStructuralObservation(current);
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = current;
@@ -3565,7 +3780,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     }
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
-            << steps << " steps (" << rejected << " rejected, " << expansions
+            << steps << " steps (" << surrogate_trials
+            << " trials from the posterior; trial oracle "
+            << walk_oracle_seconds << " s, conditioning "
+            << walk_condition_seconds << " s, posterior mean "
+            << walk_mean_seconds << " s, variance " << walk_variance_seconds
+            << " s; " << rejected << " rejected, " << expansions
             << " radius expansions, " << cap_expansions
             << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks

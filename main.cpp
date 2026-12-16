@@ -818,6 +818,7 @@ struct CliArgs {
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
+    int gp_max_observations = 128;  // --gp-max-observations (0 = unbounded)
     int report_level =
         gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>
     bool report_level_provided = false;
@@ -1556,6 +1557,15 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_variance_subset =
                            value == "auto" ? -1 : parseCliInt(value);
+                   }));
+    parser.add(Option("--gp-max-observations")
+                   .argName("N")
+                   .help("dimer: condition the GP on at most N "
+                         "configurations, chosen by FPS-EMD (the latest, then "
+                         "the farthest in EMD); 0 = every configuration")
+                   .handler([&](std::string_view value) {
+                       args.gp_max_observations =
+                           std::max(0, parseCliInt(value));
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
@@ -2456,6 +2466,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     dimer.setSecantHessianConfig(secantConfigFromCli(cli));
     dimer.setMaxWallSeconds(cli.max_wall_seconds);
+    dimer.setMaxObservations(cli.gp_max_observations);
     if (cli.converged_force > 0.0)
         dimer.setConvergenceForce(cli.converged_force);
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);

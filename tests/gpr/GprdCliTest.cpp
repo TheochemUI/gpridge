@@ -1475,6 +1475,28 @@ TEST(GprdCliTest, CompleteStencilOwnsTerminalIndexRecovery)
     EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
 }
 
+TEST(GprdCliTest, BoundsTheDimerTrainingSetByDefault)
+{
+    atmd::AtomicDimer dimer;
+    // A library or embedded dimer is unbounded; gprd bounds its own.
+    EXPECT_EQ(dimer.maxObservations(), 0);
+    CliArgs cli;
+    applyDimerCliOptions(cli, dimer);
+    EXPECT_EQ(dimer.maxObservations(), 128);
+
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-max-observations"),
+        const_cast<char*>("0"),
+    };
+    const CliArgs unbounded =
+        parseCli(static_cast<int>(argv.size()), argv.data());
+    applyDimerCliOptions(unbounded, dimer);
+    EXPECT_EQ(dimer.maxObservations(), 0);
+}
+
 TEST(GprdCliTest, ExplicitlyDisablesOptionalIndexMeasurements)
 {
     std::array<char*, 5> argv = {

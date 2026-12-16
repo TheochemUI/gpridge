@@ -23,15 +23,17 @@ struct RestrictedPartitionedRfoStep {
     Eigen::VectorXd cartesian_step;
 };
 
-/// Restricted partitioned RFO on an ascending Hessian spectrum.
+/// Restricted partitioned RFO on a Hessian spectrum.
 /// `rgsaddle_prfo_step` mass-weights a Cartesian Hessian and brackets
 /// alpha by doubling and bisection. `rgsaddle_trust_update` is Sella's
 /// rho schedule. Neither is this secular problem on a supplied basis
 /// whose columns need not be orthonormal, so this walk does not call
 /// them and there is no second copy kept for a build without rgsaddle.
-/// Mode zero is maximized and its complement is minimized. The full-column-
-/// rank map cartesian_modes converts eigenbasis coefficients to Cartesian
-/// displacement; its columns need not be orthonormal. Both partitions share
+/// Mode zero is maximized and its complement, in ascending order, is
+/// minimized; mode zero need not be the lowest, so a caller can follow a
+/// mode. The full-column-rank map cartesian_modes converts eigenbasis
+/// coefficients to Cartesian displacement; its columns need not be
+/// orthonormal. Both partitions share
 /// alpha = c^2, with c >= 1, and the Cartesian norm supplies the restriction.
 ///
 /// Regular steps satisfy (D - mu I) s = -g and mu = c^2 g.s in each
@@ -54,7 +56,7 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
         !gradient.allFinite() || !cartesian_modes.allFinite() ||
         !(radius > 0.0) || !std::isfinite(radius))
         return out;
-    for (Eigen::Index k = 1; k < n; ++k)
+    for (Eigen::Index k = 2; k < n; ++k)
         if (curvatures(k) < curvatures(k - 1)) return out;
 
     // Stable and direct Euclidean norms can round to adjacent values at

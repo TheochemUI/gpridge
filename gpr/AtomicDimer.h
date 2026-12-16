@@ -747,6 +747,22 @@ public:
         if (gpr_model != nullptr)
             gpr_model->setWallClockLimit(wall_clock_limit_);
     }
+    /// Bound on the configurations the GP is conditioned on (0 for none).
+    /// Above it FPS-EMD keeps the latest configurations and then the
+    /// farthest in EMD, down to seven eighths of the bound: the dense joint
+    /// covariance grows with the square of the rows, and a 37-atom dimer
+    /// reached 227 configurations (25000 rows, 5 GB per matrix) on its
+    /// soft-mode walk. Unbounded unless the driver sets it: a dimer
+    /// embedded in OCI-NEB starts from a copy of the session rows and hands
+    /// new rows back by position, which an interior removal would misalign.
+    void setMaxObservations(gpr::Index_t max_observations) noexcept
+    {
+        max_observations_ = max_observations > 0 ? max_observations : 0;
+    }
+    [[nodiscard]] gpr::Index_t maxObservations() const noexcept
+    {
+        return max_observations_;
+    }
     /// Not owned. The pointer must outlive execute(). Null is the engine.
     void setTrainingPolicy(const gpr::policy::TrainingPolicy* policy);
     /// Keeps a Python adapter alive for execute(), which releases the GIL.
@@ -955,10 +971,11 @@ public:
     /// coordinate resolution,
     /// or at the saddle energy floor; the floor and a walk without a step
     /// return false and leave the midpoint to the order-one restart, every
-    /// other end hands the end point to the next search. One oracle call per
-    /// step; the probes stay out of the training set, the end point becomes its
-    /// only new row, and the next execute starts from it along the model's
-    /// lowest mode.
+    /// other end hands the end point to the next search. A trial whose force
+    /// the GP posterior resolves to the tolerance takes the posterior mean;
+    /// every other trial is one oracle call and joins the training set. The
+    /// mode probes stay out of it, and the next execute starts from the end
+    /// point along the model's lowest mode.
     bool refineSaddleFromMeasuredHessian(
         const Eigen::MatrixXd& cartesian_hessian,
         pot::PotentialWrapper& potential, double resolution = 0.0);
@@ -1690,6 +1707,7 @@ private:
      */
     gpr::Observation image1;
 
+    gpr::Index_t max_observations_ = 0;
     /**
      * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
@@ -2730,6 +2748,12 @@ private:
     bool policySuppressesAccurateCall(const gpr::Observation& obs,
                                       DimerOracleProbeRole role);
     bool policyRetainObservations();
+    // Keep the rows of all_obs at accepted (ascending, distinct, not every
+    // row); the initial-observation prefix follows the rows.
+    void retainObservationRows(const std::vector<int>& accepted);
+    // Above max_observations_ rows, FPS-EMD down to seven eighths of the
+    // bound (the latest rows, then the farthest in EMD).
+    bool boundObservationsToTrajectory();
     bool coalesceObservationIntoNearestEmdRepresentative(
         const gpr::Observation& obs);
     // Append an accurate midpoint witness only when its true force is
