@@ -1342,16 +1342,19 @@ bool withinFactor(double value, double center, double factor)
 
 // Targets narrower than 1 put the frame ceiling, the squared RMS, below 1.
 // A failed start whose noise lies between that ceiling and 1 used to continue
-// and is now reseeded. One capped step cannot carry the jitter seed up to the
-// installed noise, so the noise after the restart is the branch itself.
+// and is now reseeded. The noise also lies below the RMS itself, so a ceiling
+// that compared the variance with the unsquared scale would continue too. One
+// capped step cannot carry the jitter seed up to the installed noise, so the
+// noise after the restart is the branch itself.
 TEST(CapiEvidenceCalibrationApi, RawScaleRestartReseedsBetweenCeilingAndOne)
 {
-    const RestartBranch branch = runCappedRestart(0.2, 0.5, 1.0);
+    const RestartBranch branch = runCappedRestart(0.2, 0.1, 1.0);
     const double step = std::exp(kRestartLogMove);
     const double reseed_factor = step * 1.02;
     const double continue_factor = reseed_factor;
     ASSERT_LT(branch.rms, 1.0) << branchText(branch);
     ASSERT_GT(branch.installed, branch.ceiling) << branchText(branch);
+    ASSERT_LT(branch.installed, branch.rms) << branchText(branch);
     ASSERT_LT(branch.installed, 1.0) << branchText(branch);
     ASSERT_LT(kRestartNoiseSeed * reseed_factor,
               branch.installed / continue_factor)
@@ -1371,17 +1374,20 @@ TEST(CapiEvidenceCalibrationApi, RawScaleRestartReseedsBetweenCeilingAndOne)
 // The ceiling and the raw noise both scale with the square of the outputs, so
 // the continue decision does too. The wide copy's noise sits above 1 and the
 // scaled copy's below 1, and both are below their ceilings, so both continue
-// and keep the installed noise. Matching the trajectories would require them
-// to converge, which a scaled copy of the recorded fit does not.
+// and keep the installed noise. The wide noise also exceeds the RMS itself,
+// so a ceiling that compared the variance with the unsquared scale would
+// reseed it. Matching the trajectories would require them to converge, which
+// a scaled copy of the recorded fit does not.
 TEST(CapiEvidenceCalibrationApi, RawScaleRestartDecisionFollowsOutputScale)
 {
-    const RestartBranch wide = runCappedRestart(2.0, 1.5, 1.0);
-    const RestartBranch narrow = runCappedRestart(2.0, 1.5, 0.4);
+    const RestartBranch wide = runCappedRestart(2.0, 3.0, 1.0);
+    const RestartBranch narrow = runCappedRestart(2.0, 3.0, 0.4);
     const double step = std::exp(kRestartLogMove);
     const double continue_factor = step * 1.02;
     ASSERT_NEAR(wide.rms, 2.0, 1.0e-12) << branchText(wide);
     ASSERT_NEAR(narrow.rms, 0.8, 1.0e-12) << branchText(narrow);
     ASSERT_GT(wide.installed, 1.0) << branchText(wide);
+    ASSERT_GT(wide.installed, wide.rms) << branchText(wide);
     ASSERT_LT(wide.installed, wide.ceiling) << branchText(wide);
     ASSERT_LT(narrow.rms, 1.0) << branchText(narrow);
     ASSERT_LT(narrow.installed, narrow.ceiling) << branchText(narrow);
