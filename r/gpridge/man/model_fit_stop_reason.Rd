@@ -12,7 +12,12 @@ model_fit_stop_reason(model)
 \value{
 `"budget"`, `"library"`, `"restored scg point"`,
   `"wall-clock limit"`, `"non-finite marginal likelihood"`, `"unset"`,
-  or `"missing"`.
+  or `"missing"`. An INLA train uses `"budget"` when its Newton search
+  uses the step cap without meeting its gradient tolerance, and
+  `"library"` otherwise: the gradient test stopped it, or it failed
+  before the cap. A chemistry-factorized grid that selects a scale
+  reports `"library"`. An atomic-environment fit reports `"budget"` or
+  `"library"` for that optimizer.
 }
 \description{
 Why the last fit stopped

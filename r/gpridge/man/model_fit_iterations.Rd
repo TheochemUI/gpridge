@@ -10,9 +10,12 @@ model_fit_iterations(model)
 \item{model}{A `gpr_model` handle.}
 }
 \value{
-rgmin's SCG steps plus the L-BFGS fallback steps that finish a stalled
-  rgmin SCG fit. After a restarted
-  marginal-likelihood fit the count covers both passes.
+rgmin's SCG steps plus the L-BFGS fallback steps that finish a
+  stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
+  count covers both passes. An INLA train counts the Newton steps of that
+  mode search instead. A chemistry-factorized grid that selects a scale
+  reports zero rgmin steps. An atomic-environment fit reports that
+  optimizer's steps.
 }
 \description{
 Iterations of the last fit
