@@ -13004,6 +13004,102 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       ExternalLikelihoodNoiseFloorSeparatesFittedNoiseAcrossRaiseLowerAndClear)
+{
+    const gpr::Observation observation =
+        makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, observation, conf_info, false,
+                                       0.1, 0.05);
+    this->setHssvdBackend(false);
+    const double scale_sq = this->outputScale() * this->outputScale();
+    ASSERT_NEAR(scale_sq, 2.0, 1e-12);
+    this->updateModelWithFullData(observation);
+    const Eigen::Index training_rows =
+        observation.R.rows() * (observation.R.cols() + 1);
+    ASSERT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    const Eigen::VectorXd alpha_at_fitted = this->getAlpha();
+    ASSERT_EQ(alpha_at_fitted.size(), training_rows);
+    this->resetFullDataRebuildCountersForTesting();
+
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_TRUE(std::isnan(this->externalLikelihoodNoiseVarianceFloor()));
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.1);
+
+    // Raising the external floor keeps fitted noise separate and rebuilds.
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Rebuilt);
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.4);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4 / scale_sq);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    const Eigen::VectorXd alpha_at_04 = this->getAlpha();
+    EXPECT_GT((alpha_at_04 - alpha_at_fitted).norm(), 1e-3);
+
+    // Raising further updates effective noise and rebuilds again.
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.8, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Rebuilt);
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.8);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.8);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.8);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.8 / scale_sq);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_GT((this->getAlpha() - alpha_at_04).norm(), 1e-3);
+
+    // Lowering the floor back to 0.4 restores the exact 0.4 posterior.
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Rebuilt);
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.4);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.4);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.4 / scale_sq);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_NEAR((this->getAlpha() - alpha_at_04).norm(), 0.0, 1e-11);
+
+    // Lowering the floor below fitted noise clamps effective at fitted (0.1).
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.05, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Rebuilt);
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.05);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.1);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.1 / scale_sq);
+    EXPECT_TRUE(this->hasTrainingCholeskyFactor(training_rows));
+    EXPECT_NEAR((this->getAlpha() - alpha_at_fitted).norm(), 0.0, 1e-11);
+
+    // Clearing the floor leaves fitted noise intact and requires no rebuild
+    // because effective noise was already clamped to fitted.
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.0, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Unchanged);
+    EXPECT_TRUE(std::isnan(this->externalLikelihoodNoiseVarianceFloor()));
+    EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.1);
+
+    // Setting a trailing likelihood parameter while an external floor is active
+    // updates fitted noise while keeping effective = max(fitted, floor).
+    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.6, observation),
+              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                  Rebuilt);
+    Eigen::VectorXd parameters(4);
+    parameters << 0.0, 0.0, 0.0, std::log(0.15);
+    this->setParameters(parameters);
+    EXPECT_NEAR(this->fittedLikelihoodNoiseVariance(), 0.15 * scale_sq, 1e-12);
+    EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.6);
+    EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.6);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 0.6);
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 0.6 / scale_sq);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        chooseFarthestPointDeterministicBreaksTiesByLowestIndex)
 {
     const std::vector<std::pair<int, double>> candidate_distances = {

@@ -2591,19 +2591,36 @@ struct ActiveLearningSession {
         // Pack this model's parameter domain: the global pair metric can
         // have several lengths while a local chart has exactly one.
         Eigen::VectorXd local_parameters = local_covariance.combineParameters();
+        const double global_fitted_physical =
+            gp.fittedLikelihoodNoiseVariance();
         if (theta_global.size() >
             global_covariance.getLengthScaleRef().size() + 1) {
             const Eigen::Index count = local_parameters.size();
             local_parameters.conservativeResize(count + 1);
-            local_parameters(count) = std::log(gp.likelihoodNoiseVariance());
+            const double scale = gp.outputScale();
+            const double scale_sq =
+                (std::isfinite(scale) && scale > 0.0) ? (scale * scale) : 1.0;
+            const double fitted_training =
+                (std::isfinite(global_fitted_physical) &&
+                 global_fitted_physical > 0.0)
+                    ? (global_fitted_physical / scale_sq)
+                    : gp.likelihoodNoiseVariance();
+            local_parameters(count) = std::log(fitted_training);
         }
         local_gp->setParameters(local_parameters);
         // Fixed likelihood noise belongs to the shared model even when its
-        // variance is absent from the optimized parameter vector.
-        (void)local_gp->setLikelihoodNoiseVariance(
-            gp.outputScale() * gp.outputScale() * gp.likelihoodNoiseVariance());
+        // variance is absent from the optimized parameter vector. Keep the
+        // inherited fitted likelihood separate from the external floor.
+        if (std::isfinite(global_fitted_physical) &&
+            global_fitted_physical > 0.0) {
+            (void)local_gp->setLikelihoodNoiseVariance(global_fitted_physical);
+        } else {
+            (void)local_gp->setLikelihoodNoiseVariance(
+                gp.outputScale() * gp.outputScale() *
+                gp.likelihoodNoiseVariance());
+        }
         if (model.hasGeodesicReferencePath()) {
-            (void)local_gp->applyLikelihoodNoiseVarianceFloor(
+            (void)local_gp->setExternalLikelihoodNoiseVarianceFloor(
                 noise_floor_sigma2, local_obs);
             (void)local_gp->fitGeodesicHeatPrior(model.geodesicReferencePath(),
                                                  local_obs);
@@ -2639,8 +2656,8 @@ struct ActiveLearningSession {
         }
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
         if (activeModelIs(-1)) {
-            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                       training_obs);
+            (void)gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                             training_obs);
             if (!gp.activateMaterializedPosterior()) {
                 materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
             }
@@ -2648,8 +2665,11 @@ struct ActiveLearningSession {
             return;
         }
         parkActiveModelBeforeSwitch(-1);
-        if (!gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                  training_obs) &&
+        const auto floor_update = gp.setExternalLikelihoodNoiseVarianceFloor(
+            noise_floor_sigma2, training_obs);
+        if (floor_update !=
+                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                    Rebuilt &&
             gp.activateMaterializedPosterior()) {
             markActiveModel(-1);
             return;
@@ -2710,13 +2730,13 @@ struct ActiveLearningSession {
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
             ImageModel& model = image_models[owner];
             if (model.gp() && model.observations().R.rows() > 0) {
-                (void)model.gp()->applyLikelihoodNoiseVarianceFloor(
+                (void)model.gp()->setExternalLikelihoodNoiseVarianceFloor(
                     noise_floor_sigma2, model.observations());
             }
             model.recordMaterialized(theta, noise_floor_sigma2, shared_state);
         } else if (owner < 0 && training_obs.R.rows() > 0) {
-            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                       training_obs);
+            (void)gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                             training_obs);
             conditioned_training_revision_ = training_revision_;
         }
         markActiveModel(owner);
@@ -2789,8 +2809,15 @@ struct ActiveLearningSession {
                       lease.gp().retainSecantQuadraticPrior())
             {
                 if (theta_.size() > 0) {
-                    physical_noise_ = output_scale_ * output_scale_ *
-                                      lease.gp().likelihoodNoiseVariance();
+                    const double fitted_noise =
+                        lease.gp().fittedLikelihoodNoiseVariance();
+                    physical_noise_ =
+                        (std::isfinite(fitted_noise) && fitted_noise > 0.0)
+                            ? fitted_noise
+                            : (output_scale_ * output_scale_ *
+                               lease.gp().likelihoodNoiseVariance());
+                    external_floor_ =
+                        lease.gp().externalLikelihoodNoiseVarianceFloor();
                     constant_variance_ = lease.gp()
                                              .getConstantCovarianceFunction()
                                              .getConstSigma2();
@@ -2830,6 +2857,8 @@ struct ActiveLearningSession {
                                                   output_mean_frozen_);
                         gp.setParameters(theta_);
                         (void)gp.setLikelihoodNoiseVariance(physical_noise_);
+                        (void)gp.setExternalLikelihoodNoiseVarianceFloor(
+                            external_floor_);
                         gp.getConstantCovarianceFunction().setConstSigma2(
                             constant_variance_);
                         gp.getSexpAtCovarianceFunction().setGeodesicHeatKernel(
@@ -2875,6 +2904,7 @@ struct ActiveLearningSession {
             double output_scale_;
             bool output_mean_frozen_;
             double physical_noise_ = 0.0;
+            double external_floor_ = std::numeric_limits<double>::quiet_NaN();
             double constant_variance_ = 0.0;
             std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel>
                 heat_kernel_;
@@ -3289,16 +3319,24 @@ struct ActiveLearningSession {
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
-        (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                   training_obs);
+        // Install the explicit external floor before optimizing theta so that
+        // hyperparameter optimization and posterior materialization both act
+        // against the same effective likelihood max(fitted, floor).
+        const auto floor_update =
+            gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2);
+        const bool floor_changed =
+            floor_update ==
+                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                    Updated ||
+            floor_update ==
+                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                    Rebuilt;
         if (!gp.atomicEnvironmentModelEnabled() &&
             global_internal_coordinate_chart_) {
             // The charted likelihood uses its analytic parameter gradient.
             // The pair-distance stationarity shortcut does not represent
             // this covariance and cannot certify its parameter fit.
             gp.optimize(training_obs);
-            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                       training_obs);
             materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
         } else {
             // The objective's stationarity test runs first: a stationary
@@ -3307,11 +3345,10 @@ struct ActiveLearningSession {
             // Per-append SCG at 30 evaluations was the wall of every slow
             // cell (Birkholz 11_grignard: 394 s of a 448 s outer).
             const bool held_or_stepped =
-                !reinit_seeds &&
+                !reinit_seeds && !floor_changed &&
                 gp.refreshFullDataPosteriorIfObjectiveStationary(training_obs);
             if (!held_or_stepped) gp.optimize(training_obs);
-            (void)gp.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                       training_obs);
+            materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
         }
         if (!gp.atomicEnvironmentModelEnabled() &&
             global_internal_coordinate_chart_) {
@@ -3890,8 +3927,12 @@ private:
                                           const gpr::Observation& observations,
                                           double noise_floor_sigma2)
     {
-        if (!model.applyLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                     observations) &&
+        const auto floor_update =
+            model.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
+                                                          observations);
+        if (floor_update !=
+                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
+                    Rebuilt &&
             !model.refreshActivePosterior(observations)) {
             model.updateModelWithFullData(observations);
         }
@@ -3901,7 +3942,7 @@ private:
         const gpr::GaussianProcessRegression* model, double floor_sigma2)
     {
         const double fitted_sigma2 =
-            model != nullptr ? model->getSigma2()
+            model != nullptr ? model->fittedLikelihoodNoiseVariance()
                              : std::numeric_limits<double>::quiet_NaN();
         const bool fitted_valid =
             std::isfinite(fitted_sigma2) && fitted_sigma2 > 0.0;

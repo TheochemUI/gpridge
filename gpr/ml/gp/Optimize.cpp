@@ -1241,9 +1241,17 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
             auto prior_state = sexpat_cov_func->priorState();
             setHyperparameters(observation, atoms_config, true, true, true);
             sexpat_cov_func->restorePriorState(std::move(prior_state));
-            lik_gaussian->setSigma2(noise_seed);
-            sigma2 = trainingToPhysicalNoiseVariance(noise_seed);
-            invalidateLikelihoodNoiseDependentState();
+            const double fitted_seed =
+                trainingToPhysicalNoiseVariance(noise_seed);
+            if (synchronizeEffectiveLikelihoodNoise(fitted_seed, nullptr) ==
+                LikelihoodNoiseVarianceUpdate::Invalid) {
+                lik_gaussian->setSigma2(noise_seed);
+                sigma2 = fitted_seed;
+                last_effective_training_sigma2_ = noise_seed;
+                invalidateLikelihoodNoiseDependentState();
+            } else {
+                invalidateLikelihoodNoiseDependentState();
+            }
             scg_stalled_ = false;
             scg_stall_scope_ = {};
             forgetRgminSessions();
@@ -4830,8 +4838,13 @@ void GaussianProcessRegression::optimizeFactorized(
     failedOptimizer = false;
 
     sexpat_cov_func->setMagnSigma2(scale.signal);
-    lik_gaussian->setSigma2(scale.noise);
-    sigma2 = trainingToPhysicalNoiseVariance(scale.noise);
+    const double fitted_physical = trainingToPhysicalNoiseVariance(scale.noise);
+    if (synchronizeEffectiveLikelihoodNoise(fitted_physical, nullptr) ==
+        LikelihoodNoiseVarianceUpdate::Invalid) {
+        lik_gaussian->setSigma2(scale.noise);
+        sigma2 = fitted_physical;
+        last_effective_training_sigma2_ = scale.noise;
+    }
 
     if (this->report_level >= 2) {
         log_man << "Factorized optimization: noise=" << scale.noise
@@ -5414,8 +5427,14 @@ void GaussianProcessRegression::optimizeChemistryFactorized(
 
     fillLengthscales(selected->s);
     sexpat_cov_func->setMagnSigma2(selected->prefactor);
-    lik_gaussian->setSigma2(selected->noise);
-    sigma2 = trainingToPhysicalNoiseVariance(selected->noise);
+    const double fitted_physical =
+        trainingToPhysicalNoiseVariance(selected->noise);
+    if (synchronizeEffectiveLikelihoodNoise(fitted_physical, nullptr) ==
+        LikelihoodNoiseVarianceUpdate::Invalid) {
+        lik_gaussian->setSigma2(selected->noise);
+        sigma2 = fitted_physical;
+        last_effective_training_sigma2_ = selected->noise;
+    }
     if (this->report_level >= 2) {
         log_man << "Chem-factorized optimization: s=" << selected->s
                 << " noise=" << selected->noise
