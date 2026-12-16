@@ -96,7 +96,9 @@ inline BandStallAction observeMaxBandForce(BandForceStall& stall,
     return BandStallAction::Restore;
 }
 
-/// Put the certified climb back and make it the climbing image.
+/// Restore the certified band and recompute its forces. enableClimbingImage
+/// then marks the highest interior image only when that energy is finite
+/// and strictly above both endpoints. A monotonic band keeps every spring.
 inline void restoreCertifiedClimb(NEBPath& path, const BandForceStall& stall)
 {
     if (!stall.have) return;

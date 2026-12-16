@@ -28,20 +28,24 @@ static inline bool interiorAboveHigherEndpoint(const NEBPath& path, int index)
     return energy > std::max(left, right);
 }
 
-/// The band has no interior barrier: both endpoints and the highest finite
-/// interior energy are finite, and that energy is not strictly above both
-/// endpoints. A non-finite endpoint, or a band with no finite interior
-/// energy, is not known to be barrier-free, so a climbing-only stop that
-/// finds no climber must keep searching then.
+/// The band has no interior barrier when every image energy is finite and
+/// the highest interior energy is not strictly above both endpoints. A
+/// non-finite energy, including one NaN or infinite interior beside an
+/// otherwise monotonic band, means the barrier is unknown. A climbing-only
+/// stop that finds no climber must keep searching then.
 static inline bool bandHasNoInteriorBarrier(const NEBPath& path)
 {
     const int n = path.numImages();
+    if (n < 3) return false;
+    if (!std::isfinite(path.image(0).energy) ||
+        !std::isfinite(path.image(n - 1).energy))
+        return false;
+    for (int i = 1; i < n - 1; ++i) {
+        if (!std::isfinite(path.image(i).energy)) return false;
+    }
     const int hi = path.highestEnergyImageIndex();
     if (hi <= 0 || hi >= n - 1) return false;
-    if (!std::isfinite(path.image(0).energy) ||
-        !std::isfinite(path.image(n - 1).energy) ||
-        !std::isfinite(path.image(hi).energy))
-        return false;
+    if (!std::isfinite(path.image(hi).energy)) return false;
     return !interiorAboveHigherEndpoint(path, hi);
 }
 
