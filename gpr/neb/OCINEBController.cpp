@@ -4678,6 +4678,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        const OCINEBConfig& oci_config_in,
                        ActiveLearningSession& session)
 {
+    detail::ScopedOracleNoiseSync oracle_noise_sync_scope(
+        neb_config.oracle_noise_sync);
     OCINEBResult result;
 
     if (!detail::shouldInstallOciMmfHook(neb_config, oci_config_in)) {
@@ -5124,6 +5126,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                               const OCINEBConfig& oci_config,
                               ActiveLearningSession& session)
 {
+    detail::ScopedOracleNoiseSync oracle_noise_sync_scope(
+        neb_config.oracle_noise_sync);
     const int max_refinements = std::max(0, neb_config.band_refinement_max);
 
     // Give the first (coarsest) attempt a wall budget so a band that grinds

@@ -8135,6 +8135,7 @@ std::vector<EvalResult> parallelEvaluate(
         pot::allreduceOwnedOracleMask(accepted_local, layout);
     pot::allreduceOwnedOracleValues(energies, gradients, layout,
                                     &gpr::PhaseTimers::communication_seconds);
+    detail::invokeActiveOracleNoiseSync();
     if (accepted != nullptr) {
         *accepted = std::move(accepted_local);
         if (refusal_out != nullptr) *refusal_out = outcome.message;
@@ -14448,13 +14449,19 @@ GPNEBResult runGpOieNeb(
             local_oracle_uses_psbax_action;
         const auto oracle_consensus = detail::broadcastOieOracleConsensus(
             local_worst_idx, local_oracle_uses_off_path_proposal,
-            local_oracle_positions);
+            local_oracle_positions, /*root_rank=*/0,
+            static_cast<int>(local_oracle_decision.arm),
+            local_oracle_decision.requires_force_quality);
         const int worst_idx = oracle_consensus.image_index;
         const bool oracle_uses_off_path_proposal =
             oracle_consensus.from_rejected;
+        const auto consensus_arm = static_cast<detail::OieOracleSelectionArm>(
+            oracle_consensus.selection_arm);
+        const bool consensus_requires_force_quality =
+            oracle_consensus.requires_force_quality;
         const bool oracle_uses_rejected_proposal =
             oracle_uses_off_path_proposal &&
-            local_oracle_decision.selectedByRejectedProposal();
+            consensus_arm == detail::OieOracleSelectionArm::RejectedProposal;
         const bool oracle_uses_pending_band_action =
             oracle_uses_off_path_proposal &&
             local_oracle_uses_pending_band_action &&
@@ -14701,16 +14708,15 @@ GPNEBResult runGpOieNeb(
             appendOracleTarget(
                 worst_idx, oracle_consensus.positions,
                 oracle_uses_off_path_proposal,
-                local_oracle_decision.requires_force_quality,
-                detail::oieSelectionArmUsesPosteriorAcquisition(
-                    local_oracle_decision.arm),
-                local_oracle_decision.arm ==
+                consensus_requires_force_quality,
+                detail::oieSelectionArmUsesPosteriorAcquisition(consensus_arm),
+                consensus_arm ==
                         detail::OieOracleSelectionArm::CurrentChainPriority ||
-                    local_oracle_decision.arm ==
+                    consensus_arm ==
                         detail::OieOracleSelectionArm::AcceptedDrift ||
-                    local_oracle_decision.arm ==
+                    consensus_arm ==
                         detail::OieOracleSelectionArm::CurrentClimbingImage ||
-                    local_oracle_decision.arm ==
+                    consensus_arm ==
                         detail::OieOracleSelectionArm::FrozenSweep,
                 /*force_stencil=*/false);
             // Triplet lever: the chosen image's on-path neighbours are
@@ -21527,6 +21533,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    detail::ScopedOracleNoiseSync oracle_noise_sync_scope(
+        cfg.oracle_noise_sync);
     // A band the force-stop certificate resumes continues the search that
     // measured it. Without a session each pass builds an empty model: the
     // resumed band re-measures its endpoints and fits three rows, the tied

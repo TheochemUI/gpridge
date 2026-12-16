@@ -19,15 +19,18 @@
 #include "GPNEB.h"
 #include "gpr/potentials/PotentialWrapper.h"
 
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
+
 namespace gpr {
 namespace neb {
 namespace detail {
 
-inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
-                                    double* median_out)
+inline void computeSampleMedian(const std::vector<double>& samples,
+                                double* median_out)
 {
-    if (!median_out || !std::isfinite(sample) || sample <= 0.0) return;
-    samples.push_back(sample);
+    if (!median_out || samples.empty()) return;
     std::vector<double> sorted(samples);
     std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2,
                      sorted.end());
@@ -38,6 +41,68 @@ inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
         median = 0.5 * (lo + median);
     }
     *median_out = median;
+}
+
+inline void updateMedianNoiseSample(std::vector<double>& samples, double sample,
+                                    double* median_out)
+{
+    if (!median_out || !std::isfinite(sample) || sample <= 0.0) return;
+    samples.push_back(sample);
+    computeSampleMedian(samples, median_out);
+}
+
+/// Collectively gather newly appended rank-local noise samples across
+/// MPI_COMM_WORLD so every rank holds the exact global sample multiset and
+/// computes the identical median floor at np > 1.
+inline void synchronizeMedianNoiseSamples(std::vector<double>& samples,
+                                          std::size_t& synced_count,
+                                          double* median_out)
+{
+    if (!median_out) return;
+    if (synced_count > samples.size()) synced_count = samples.size();
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int mpi_down = 0;
+        MPI_Finalized(&mpi_down);
+        if (!mpi_down) {
+            int nprocs = 1;
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+            if (nprocs > 1) {
+                const int local_new =
+                    static_cast<int>(samples.size() - synced_count);
+                std::vector<int> counts(static_cast<std::size_t>(nprocs), 0);
+                MPI_Allgather(&local_new, 1, MPI_INT, counts.data(), 1, MPI_INT,
+                              MPI_COMM_WORLD);
+                std::vector<int> displs(static_cast<std::size_t>(nprocs), 0);
+                int total_new = 0;
+                for (int r = 0; r < nprocs; ++r) {
+                    displs[static_cast<std::size_t>(r)] = total_new;
+                    total_new += counts[static_cast<std::size_t>(r)];
+                }
+                if (total_new > 0) {
+                    std::vector<double> gathered(
+                        static_cast<std::size_t>(total_new), 0.0);
+                    const double* sendbuf =
+                        local_new > 0 ? (samples.data() + synced_count)
+                                      : nullptr;
+                    MPI_Allgatherv(sendbuf, local_new, MPI_DOUBLE,
+                                   gathered.data(), counts.data(),
+                                   displs.data(), MPI_DOUBLE, MPI_COMM_WORLD);
+                    samples.resize(synced_count);
+                    samples.insert(samples.end(), gathered.begin(),
+                                   gathered.end());
+                    synced_count = samples.size();
+                    computeSampleMedian(samples, median_out);
+                }
+                return;
+            }
+        }
+    }
+#endif
+    synced_count = samples.size();
+    computeSampleMedian(samples, median_out);
 }
 
 /// The potential behind a run's oracle, built on first use, and the
@@ -83,6 +148,20 @@ struct LazyPotentialOracleState {
     std::shared_ptr<const gpr::WallClockLimit> wall_clock_limit;
     std::vector<double> energy_noise_samples;
     std::vector<double> force_noise_samples;
+    std::size_t synced_energy_noise_count = 0;
+    std::size_t synced_force_noise_count = 0;
+
+    /// Collectively synchronize noise samples across all MPI ranks so every
+    /// rank sees the identical global median energy and force noise floors.
+    void synchronizeNoiseMedians()
+    {
+        synchronizeMedianNoiseSamples(energy_noise_samples,
+                                      synced_energy_noise_count,
+                                      oracle_energy_noise_rms);
+        synchronizeMedianNoiseSamples(force_noise_samples,
+                                      synced_force_noise_count,
+                                      oracle_force_noise_rms);
+    }
 
     pot::PotentialWrapper& wrapped()
     {
@@ -246,6 +325,14 @@ inline NEBBatchOracle makeLazyPotentialBatchOracle(
             -> std::vector<std::pair<double, Eigen::VectorXd>> {
             return state->evaluate(points);
         };
+}
+
+/// Collective MPI noise-floor sync callback for ~GPNEBConfig::oracle_noise_sync~.
+inline std::function<void()> makeLazyPotentialNoiseSync(
+    std::shared_ptr<detail::LazyPotentialOracleState> state)
+{
+    if (!state) return {};
+    return [state = std::move(state)]() { state->synchronizeNoiseMedians(); };
 }
 
 }  // namespace neb
