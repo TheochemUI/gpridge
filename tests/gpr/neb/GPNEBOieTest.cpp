@@ -1059,7 +1059,13 @@ TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
     final_state << 1.0, 0.0;
     auto oracle =
         [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
-        return {-4.0, Eigen::VectorXd::Constant(x.size(), 1.5)};
+        // The measured interior has to sit strictly above both endpoints
+        // before it can climb. Unevaluated images still hold energy 0, and
+        // that placeholder must not become the climber.
+        const bool endpoint =
+            (x.array() == 0.0).all() || (x(0) == 1.0 && x(1) == 0.0);
+        if (endpoint) return {0.0, Eigen::VectorXd::Constant(x.size(), 0.1)};
+        return {4.0, Eigen::VectorXd::Constant(x.size(), 1.5)};
     };
 
     gpr::neb::GPNEBConfig cfg;
@@ -1082,7 +1088,7 @@ TEST(GPNEBTest, ModelFreeSwitchMarksOracleImageAndKeepsZeroEnergyOffClimb)
         const auto& image = result.path->image(i);
         if (image.evaluated) {
             ++evaluated;
-            EXPECT_DOUBLE_EQ(image.energy, -4.0);
+            EXPECT_DOUBLE_EQ(image.energy, 4.0);
         } else {
             EXPECT_DOUBLE_EQ(image.energy, 0.0);
             EXPECT_FALSE(image.is_climbing);

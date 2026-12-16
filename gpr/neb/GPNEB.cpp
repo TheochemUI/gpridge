@@ -10,6 +10,7 @@
 #include "../numerics/DecisionBand.h"
 #include "BandChordDisplacement.h"
 #include "BandStall.h"
+#include "ClimbingBarrier.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
 #include "RgFireEngine.h"
@@ -2125,7 +2126,9 @@ void assignClimbingImageFromEvaluatedEnergies(NEBPath& path)
         path.image(i).is_climbing = false;
     }
     const int climb = highestEvaluatedInteriorImageIndex(path);
-    if (climb > 0 && climb < path.numImages() - 1) {
+    // Same barrier rule as NEBPath::enableClimbingImage: a measured image
+    // that is not strictly above the higher endpoint keeps its spring.
+    if (interiorAboveHigherEndpoint(path, climb)) {
         path.image(climb).is_climbing = true;
     }
 }
@@ -2961,7 +2964,9 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).is_climbing = false;
     }
-    if (ci_idx > 0 && ci_idx < path.numImages() - 1) {
+    // The GP-OIE search refreshes the marker here. The same barrier rule
+    // as enableClimbingImage keeps the spring on a monotonic band.
+    if (interiorAboveHigherEndpoint(path, ci_idx)) {
         path.image(ci_idx).is_climbing = true;
     }
 }
@@ -3032,7 +3037,7 @@ void refreshOieClimbingImageMarkerFromPosteriorCandidate(
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).is_climbing = false;
     }
-    if (selected > 0 && selected < path.numImages() - 1) {
+    if (interiorAboveHigherEndpoint(path, selected)) {
         path.image(selected).is_climbing = true;
     }
     path.computeNEBForces();
@@ -20894,7 +20899,21 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     climbing_image < path.numImages() - 1) {
                     convergence_force = path.saddleForce(climbing_image);
                 } else {
-                    convergence_force = std::numeric_limits<double>::infinity();
+                    // No climber: a monotonic band (or one that only ties the
+                    // higher endpoint) is tested on the whole-band NEB force.
+                    // A missing marker while a barrier is still present is not
+                    // that case, and must not stop the search.
+                    const double left = path.image(0).energy;
+                    const double right =
+                        path.image(path.numImages() - 1).energy;
+                    const int hi = path.highestEnergyImageIndex();
+                    const bool no_barrier =
+                        std::isfinite(left) && std::isfinite(right) && hi > 0 &&
+                        std::isfinite(path.image(hi).energy) &&
+                        !detail::interiorAboveHigherEndpoint(path, hi);
+                    convergence_force =
+                        no_barrier ? max_force
+                                   : std::numeric_limits<double>::infinity();
                 }
             }
             result.max_force_history.push_back(convergence_force);
@@ -21355,12 +21374,25 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 rec.certificates.ci_force_ok =
                     (!ci_active ||
                      (trace_ci > 0 && path.saddleForce(trace_ci) < model_tol));
-                const double trace_stop_force =
-                    (config.climbing_image_converged_only && ci_active)
-                        ? (trace_ci > 0
-                               ? path.saddleForce(trace_ci)
-                               : std::numeric_limits<double>::infinity())
-                        : post_max_force;
+                double trace_stop_force = post_max_force;
+                if (config.climbing_image_converged_only && ci_active) {
+                    if (trace_ci > 0) {
+                        trace_stop_force = path.saddleForce(trace_ci);
+                    } else {
+                        const double left = path.image(0).energy;
+                        const double right =
+                            path.image(path.numImages() - 1).energy;
+                        const int hi = path.highestEnergyImageIndex();
+                        const bool no_barrier =
+                            std::isfinite(left) && std::isfinite(right) &&
+                            hi > 0 && std::isfinite(path.image(hi).energy) &&
+                            !detail::interiorAboveHigherEndpoint(path, hi);
+                        trace_stop_force =
+                            no_barrier
+                                ? post_max_force
+                                : std::numeric_limits<double>::infinity();
+                    }
+                }
                 rec.certificates.force_tolerance =
                     detail::outerConvergenceCertifiedByTolerance(
                         config, path, ci_active, trace_stop_force);

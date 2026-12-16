@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include "ClimbingBarrier.h"
 #include "RgsaddleClient.h"
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/auxiliary/IRAAlign.h"
@@ -1186,8 +1187,8 @@ void NEBPath::enableClimbingImage()
         img.is_climbing = false;
     }
     int hi = highestEnergyImageIndex();
-    if (hi > 0 && hi < numImages() - 1) {
-        images_[hi].is_climbing = true;
+    if (detail::interiorAboveHigherEndpoint(*this, hi)) {
+        images_[static_cast<std::size_t>(hi)].is_climbing = true;
     }
 }
 

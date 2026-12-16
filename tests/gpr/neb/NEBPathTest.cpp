@@ -11,6 +11,7 @@
 #include <stdexcept>
 
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
@@ -230,6 +231,113 @@ TEST(NEBPathTest, ClimbingImage)
     path.computeNEBForces();
     // Climbing image force should be finite
     EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
+}
+
+TEST(NEBPathTest, MonotonicBandKeepsTheSpringWhenClimbingIsEnabled)
+{
+    // Positions 0, 1, 3, 6 and energies 0, 0.5, 1, 2. The highest interior
+    // image sits below the product, so it is not a barrier. Climbing would
+    // drop its spring; with a zero gradient the force would be 0 instead of
+    // k*(d+ - d-) = 2*(3 - 2).
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+    path.setEnergyWeightedSprings(false);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = true;
+    }
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 0.5;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 2.0;
+
+    path.enableClimbingImage();
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    // Tying the higher endpoint is not strictly above it.
+    path.image(2).energy = 2.0;
+    path.enableClimbingImage();
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    // A barrier strictly above both endpoints still drops that image's spring.
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 5.0;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 0.0;
+    path.enableClimbingImage();
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, MonotonicBandKeepsTheSpringWhenOieRefreshMarksTheClimb)
+{
+    // GP-OIE, the default mode, refreshes the marker in
+    // refreshOieClimbingImageMarker before the ungated loop. The same
+    // band as above: the highest interior image is not a barrier, so the
+    // refresh must not drop its spring. With a zero gradient that force
+    // is k*(d+ - d-) = 2*(3 - 2).
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+    path.setEnergyWeightedSprings(false);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = true;
+    }
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 0.5;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 2.0;
+
+    gpr::neb::detail::refreshOieClimbingImageMarker(/*ci_active=*/true, path);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    // The variance overload is the activation refresh. It must not mark
+    // this band either.
+    const std::vector<double> variances(
+        static_cast<std::size_t>(path.numImages()), 0.0);
+    gpr::neb::detail::refreshOieClimbingImageMarker(
+        /*ci_active=*/true, path, variances, /*confidence_width=*/0.0,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity());
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    // Tying the higher endpoint is not strictly above it.
+    path.image(2).energy = 2.0;
+    gpr::neb::detail::refreshOieClimbingImageMarker(/*ci_active=*/true, path);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+
+    // A barrier strictly above both endpoints still drops that image's spring.
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 5.0;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 0.0;
+    gpr::neb::detail::refreshOieClimbingImageMarker(/*ci_active=*/true, path);
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    path.computeNEBForces();
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-15);
+    EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
 }
 
 TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)
@@ -1030,7 +1138,12 @@ TEST(NEBPathTest, ClearingForceVarianceRestoresTheClassicalForce)
 TEST(NEBPathTest, AnisotropicProjectionAppliesToTheClimbingImage)
 {
     gpr::neb::NEBPath path = makeBandWithGradients();
+    // The fixture energy rises along the band, so the interior image is not
+    // a barrier. Climbing requires an energy strictly above the higher
+    // endpoint.
+    path.image(1).energy = 1.0;
     path.enableClimbingImage();
+    ASSERT_TRUE(path.image(1).is_climbing);
     path.computeNEBForces();
     const Eigen::VectorXd classical = path.nebForce(1);
 
