@@ -613,6 +613,23 @@ if torch_in_process
         endif
     endif
 endif
+# liblapacke is shared. It loads libblas.so.3, and that soname brings
+# libopenblas.so and cblas_sgemm_batch back in front of Torch. The load
+# is present on a FlexiBLAS link and on the static libopenblas.a link.
+# Refuse eigen_use_blas whenever Torch is in the process, and name the
+# option that turned Torch on.
+if get_option('eigen_use_blas') and torch_in_process
+    _torch_opts = []
+    if get_option('use_rgpot_uma')
+        _torch_opts += ['use_rgpot_uma']
+    endif
+    if get_option('use_rgpot_metatomic')
+        _torch_opts += ['use_rgpot_metatomic']
+    endif
+    error(
+        'eigen_use_blas=true with ' + ' and '.join(_torch_opts) + ' links liblapacke. liblapacke loads libopenblas.so through libblas.so.3 and brings the shared cblas_sgemm_batch load back. Leave eigen_use_blas false on that build.',
+    )
+endif
 # Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/dgemm_ as
 # well, and those Fortran LAPACK symbols are referenced by
 # libgpridge.so. Hide only the CBLAS entries torch AOTI binds.
@@ -656,6 +673,28 @@ endif
 
 if get_option('use_openblas')
     gpridge_args += ['-DGPR_HAVE_OPENBLAS']
+endif
+
+# Opt-in. The default build leaves Eigen on its own kernels and is the
+# reference trajectory. Routing the hyperparameter product and the
+# rank-local inverse trace through a BLAS can move an optimiser
+# trajectory at rounding level. The default build remains the reference
+# for call counts.
+# eigen_use_blas defines the two macros and links LAPACKE. With
+# use_openblas=false the BLAS and LAPACK symbols come from FlexiBLAS when
+# that library was found above.
+if get_option('eigen_use_blas')
+    gpridge_args += ['-DEIGEN_USE_BLAS', '-DEIGEN_USE_LAPACKE']
+    _eigen_blas_dirs = []
+    if get_option('eigen_blas_libdir') != ''
+        _eigen_blas_dirs = [get_option('eigen_blas_libdir')]
+    endif
+    _eigen_lapacke = cpp_compiler.find_library(
+        'lapacke',
+        dirs: _eigen_blas_dirs,
+        required: true,
+    )
+    gpridge_deps += _eigen_lapacke
 endif
 
 linalg_backend = get_option('linalg_backend')
@@ -971,9 +1010,17 @@ else
     # dsyevr_ and dsbevd_ are ordinary link references, not a dlopen of
     # whatever liblapack.so the loader finds. A loaded FlexiBLAS provider
     # supplies LAPACK without linking its implementation libraries directly.
+    _flexiblas_dirs = []
+    if get_option('eigen_blas_libdir') != ''
+        _flexiblas_dirs = [get_option('eigen_blas_libdir')]
+    endif
     _flexiblas = dependency('flexiblas', required: false)
     if not _flexiblas.found()
-        _flexiblas = cpp_compiler.find_library('flexiblas', required: false)
+        _flexiblas = cpp_compiler.find_library(
+            'flexiblas',
+            dirs: _flexiblas_dirs,
+            required: false,
+        )
     endif
     if _flexiblas.found()
         gpridge_deps += _flexiblas
@@ -3825,17 +3872,26 @@ if get_option('with_tests')
     # The searches hand gprn .con endpoints, which it reads through readcon.
     gprn_lj_env = test_env
     gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+    gprn_lj_test = executable(
+        'test_gprn_lennard_jones',
+        files('tests/gpr/GprnLennardJonesTest.cpp'),
+        cpp_args: gpridge_args,
+        dependencies: [test_deps],
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+    )
+    gprn_lj_cmd = gprn_lj_test
     gprn_lj_args = []
+    if (
+        get_option('eigen_use_blas')
+        and eigen_blas_rounding_pins.contains('test_gprn_lennard_jones')
+    )
+        gprn_lj_cmd = find_program('python3')
+        gprn_lj_args = eigen_blas_pin_skip_args
+    endif
     test(
         'test_gprn_lennard_jones',
-        executable(
-            'test_gprn_lennard_jones',
-            files('tests/gpr/GprnLennardJonesTest.cpp'),
-            cpp_args: gpridge_args,
-            dependencies: [test_deps],
-            override_options: ['cpp_std=c++20'],
-            link_language: 'cpp',
-        ),
+        gprn_lj_cmd,
         args: gprn_lj_args,
         workdir: meson.project_source_root(),
         env: gprn_lj_env,
@@ -3941,17 +3997,29 @@ if get_option('with_tests')
             check: true,
         ).stdout().strip().split('\n')
         foreach page : doc_pages
+            _docs_args = [
+                doc_runner,
+                meson.project_source_root() / page,
+                '--no-python',
+                '--strict',
+                '--build-dir',
+                meson.project_build_root(),
+            ]
+            # gp_settings pins the reference build's 41-call trajectory.
+            # The OCI-NEB page pins a burst status of -1.
+            if (
+                get_option('eigen_use_blas')
+                and (
+                    page.endswith('howto/gp_settings.org')
+                    or page.endswith('tutorials/ocineb.org')
+                )
+            )
+                _docs_args = eigen_blas_pin_skip_args
+            endif
             test(
                 'docs_example_' + page.underscorify(),
                 find_program('python3'),
-                args: [
-                    doc_runner,
-                    meson.project_source_root() / page,
-                    '--no-python',
-                    '--strict',
-                    '--build-dir',
-                    meson.project_build_root(),
-                ],
+                args: _docs_args,
                 env: doc_env,
                 depends: [gprn, gprd, libgpridge],
                 suite: 'docs',

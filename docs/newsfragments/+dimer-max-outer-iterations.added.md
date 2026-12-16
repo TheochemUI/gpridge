@@ -1,0 +1,1 @@
+`gprd --max-outer-iterations N` sets a positive cap on the dimer outer loop on the legacy path and on the `--pos` path. A cap of 1 stops after the opening outer iteration. The wall time from iteration 0 to iteration 1 needs a cap of at least 2. An omitted flag leaves the configured cap, whose canonical default is 300.
