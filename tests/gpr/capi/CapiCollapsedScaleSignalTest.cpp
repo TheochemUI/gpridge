@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "gpr/capi/gpridge_c.h"
+#include "gpr/capi/gpridge_testing.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
 
@@ -32,11 +34,12 @@ struct Fit {
     gpr_atoms_t atoms = nullptr;
     gpr_model_t model = nullptr;
 
-    Fit()
+    explicit Fit(int max_iter = 0)
     {
         atoms = gpr_atoms_create_simple(kAtoms);
         model = gpr_model_create(GPR_MODEL_GP);
         gpr_model_config_t cfg = gpr_model_config_defaults();
+        if (max_iter > 0) cfg.max_iter = max_iter;
         const int init = gpr_model_init(model, &cfg, atoms);
         if (atoms == nullptr || model == nullptr || init != GPR_SUCCESS)
             throw std::runtime_error("model setup failed");
@@ -192,6 +195,49 @@ TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
                     0x3fe6a09e667f3bcdull);
     expect_identity(0.0, 1e8, 41, 0x4197d783ffffffe9ull, 0x4116680fdc57bbf0ull,
                     0x3ff0000000000000ull);
+}
+
+TEST(CapiCollapsedScaleSignal, DiscardedRetryRestoresTheVirtualPin)
+{
+    // Five iterations stop the floored retry before it converges, so the
+    // collapsed fit is restored. A derivative pin on a training row must
+    // come back in that fit's output units, or the restored posterior is
+    // conditioned on a pin (scale / floor)^2 too tight.
+    std::vector<double> R, G, E;
+    bond(1e-12, 1e4, R, G, E);
+    Fit fit(5);
+    gpr::GaussianProcessRegression* gp =
+        gpr::capi::testing::nativeModel(fit.model);
+    ASSERT_NE(gp, nullptr);
+    gpr::Coord pinned(1, kCoords);
+    for (int c = 0; c < kCoords; ++c)
+        pinned(0, c) = R[c];
+    constexpr double kPin = 0.25;
+    gp->getLikGaussian().setVirtualGeometryNoise(pinned, kPin);
+    ASSERT_EQ(
+        gpr_model_train(fit.model, R.data(), E.data(), G.data(), kObs, kCoords),
+        GPR_SUCCESS);
+    EXPECT_TRUE(gp->failedOptim());
+    EXPECT_STREQ(gpr_model_fit_stop_reason(fit.model), "library");
+    EXPECT_EQ(gpr_model_fit_iterations(fit.model), 2);
+    const double scale = gp->outputScale();
+    expect_bits("scale", scale, 0x3d68e10d3a69204bull);
+
+    gpr::Coord derivative_row(1, kCoords + 1);
+    derivative_row.leftCols(kCoords) = pinned;
+    derivative_row(0, kCoords) = 1.0;
+    const Eigen::VectorXd variance =
+        gp->getLikGaussian().evaluateTrainingVariance(derivative_row);
+    ASSERT_EQ(variance.size(), 1);
+    EXPECT_DOUBLE_EQ(variance(0) - gp->getLikGaussian().getSigma2(),
+                     kPin / (scale * scale));
+
+    double energy = 0.0;
+    double gradient[kCoords] = {};
+    ASSERT_EQ(
+        gpr_model_predict(fit.model, R.data(), &energy, gradient, kCoords),
+        GPR_SUCCESS);
+    expect_bits("G0", gradient[0], 0x3c42707a7150b22full);
 }
 
 TEST(CapiCollapsedScaleSignal, UnrepresentableForceKeepsItsStop)

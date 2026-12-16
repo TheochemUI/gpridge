@@ -1054,6 +1054,9 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
         ScgStallScope stall_scope;
         std::vector<bool> active;
         std::deque<Eigen::VectorXd> history;
+        SexpatCF::PriorState priors;
+        double seed_length_scale;
+        std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic;
     } saved{y_scale_,
             y_mean_,
             y_mean_frozen_,
@@ -1070,7 +1073,10 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
             scg_stalled_,
             scg_stall_scope_,
             scg_opt_settings.active_parameters,
-            hyperparameter_history_};
+            hyperparameter_history_,
+            sexpat_cov_func->priorState(),
+            seed_length_scale_,
+            sexpat_cov_func->geodesicHeatKernel()};
 
     collapsed_scale_recovery_active_ = true;
     struct Guard {
@@ -1084,9 +1090,14 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
 
     const auto restore = [&]() {
         output_scale_floor_once_ = false;
-        y_scale_ = saved.y_scale;
-        y_mean_ = saved.y_mean;
-        y_mean_frozen_ = saved.y_mean_frozen;
+        // The retry's setHyperparameters rescaled the virtual derivative
+        // pin and the geodesic heat weight with its output scale, and
+        // reseeded the priors from the data.
+        restoreOutputTransform(saved.y_mean, saved.y_scale,
+                               saved.y_mean_frozen);
+        sexpat_cov_func->setGeodesicHeatKernel(saved.geodesic);
+        sexpat_cov_func->restorePriorState(saved.priors);
+        seed_length_scale_ = saved.seed_length_scale;
         sigma2 = saved.physical_sigma2;
         setParameters(saved.theta);
         if (lik_gaussian != nullptr)
