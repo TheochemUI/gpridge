@@ -1,8 +1,7 @@
 [wrap-file]
-directory = readcon-core-9ac594473bf47d3dc3332b06092d2ba8c0146d3c
-# main at 9ac59447 (v0.26.1+, CON spec v4, C ABI 2.0). Upstream includes
-# packed frame energy metadata, mimalloc local-dynamic TLS on the static
-# archive, and macOS set_len fallback, so no diff_files patches are needed.
-source_url = https://github.com/lode-org/readcon-core/archive/9ac594473bf47d3dc3332b06092d2ba8c0146d3c.tar.gz
-source_filename = readcon-core-9ac594473bf47d3dc3332b06092d2ba8c0146d3c.tar.gz
-source_hash = 0aef3ecc6836c4150543d7293f68ede7d655b75753a7789203dc213947904231
+directory = readcon-core-23ddb4957874a1d736cfba35359fd330b7289d1f
+# v0.27.0 at 23ddb495 (CON spec v4, C ABI 2.0, layout revision 0).
+# No diff_files patches.
+source_url = https://github.com/lode-org/readcon-core/archive/23ddb4957874a1d736cfba35359fd330b7289d1f.tar.gz
+source_filename = readcon-core-23ddb4957874a1d736cfba35359fd330b7289d1f.tar.gz
+source_hash = ee154f2bdf7c83c1ee5d729ce723f8d225eaadd7b139cec301ef8a7c325d3990
