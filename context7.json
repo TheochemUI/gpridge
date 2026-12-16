@@ -1,0 +1,24 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "GPRidge",
+  "description": "Gaussian-process accelerated nudged elastic band (GP-NEB), dimer saddle-point search, and instanton library in C++ with Python, Rust, Fortran, Julia, and R bindings.",
+  "excludeFolders": [
+    "bench",
+    "bench_data",
+    "benchmarks",
+    "paper",
+    "subprojects",
+    "tests",
+    "thirdparty",
+    ".github"
+  ],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES",
+    "meson_options.txt",
+    "pixi.lock"
+  ],
+  "rules": []
+}
