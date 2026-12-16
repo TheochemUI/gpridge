@@ -2237,10 +2237,17 @@ public:
         return rff_features_requested_;
     }
 
-    /// Opt-in choice of the feature count. `force_tol_fraction` of 0
-    /// derives the fraction from the deployed gradient noise; any other
-    /// value must lie in [0, 1). The default stays off, so a model that
-    /// never calls this keeps the fixed-count path bit-identical.
+    /// Opt-in choice of the feature count. A `force_tol_fraction` of 0
+    /// derives the fraction from the gradient noise in the fit-split
+    /// frame. Any other value must lie in [0, 1). The derived force
+    /// tolerance is that noise's standard deviation. With the driver
+    /// defaults (likelihood and standardized nugget at the 1e-4 gradient
+    /// floor) it stays 0.01 eV/A while the fit-split energy scale is at
+    /// most 1 eV, then grows with that scale. Selection refuses when the
+    /// standard deviation is not strictly inside the 0.0514221 eV/A band
+    /// tolerance, once the fit-split energy scale reaches 5.14221 eV. The
+    /// default stays off, so a model that never calls this keeps the
+    /// fixed-count path bit-identical.
     void enableRFFFeatureSelection(double force_tol_fraction = 0.0)
     {
         if (!std::isfinite(force_tol_fraction) || force_tol_fraction < 0.0 ||

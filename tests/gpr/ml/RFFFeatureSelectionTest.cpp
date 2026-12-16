@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -92,6 +94,71 @@ void printResidentMemory()
     while (std::getline(status, line)) {
         if (line.rfind("VmHWM:", 0) == 0 || line.rfind("VmRSS:", 0) == 0)
             std::cout << line << "\n";
+    }
+}
+
+// Three fit energies at -scale, 0, +scale. Their sample standard deviation
+// is `scale`. The held-out energy stays out of that split.
+gpr::Observation observationWithFitSplitScale(double scale)
+{
+    gpr::Observation observation = harmonicPair(4);
+    const std::vector<int> order = gpr::rffFarthestPointOrder(observation.R);
+    if (order.size() != 4) return observation;
+    observation.E(order[0], 0) = -scale;
+    observation.E(order[1], 0) = 0.0;
+    observation.E(order[2], 0) = scale;
+    observation.E(order[3], 0) = 40.0;
+    return observation;
+}
+
+double fitSplitEnergyScale(const gpr::Observation& observation)
+{
+    const std::vector<int> order = gpr::rffFarthestPointOrder(observation.R);
+    if (order.size() < 3) return std::numeric_limits<double>::quiet_NaN();
+    double sum = 0.0;
+    for (int i = 0; i < 3; ++i)
+        sum += observation.E(order[static_cast<std::size_t>(i)], 0);
+    const double mean = sum / 3.0;
+    double sumsq = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double delta =
+            observation.E(order[static_cast<std::size_t>(i)], 0) - mean;
+        sumsq += delta * delta;
+    }
+    return std::sqrt(sumsq / 2.0);
+}
+
+void prepareFitSplitSelection(gpr::GaussianProcessRegression& model,
+                              double deployed_scale)
+{
+    gpr::InputParameters parameters;
+    parameters.report_level.value = 0;
+    model.initialize(parameters, pairConfig());
+    model.setDisableOutputNormalization(false);
+    model.setOutputScaleFloor(false);
+    model.setHssvdBackend(false);
+    model.setDescriptorPredictor(false);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    model.getSexpAtCovarianceFunction().setLengthScale(2.0);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    ASSERT_EQ(
+        model.setLikelihoodNoiseVariance(gpr::kRFFGradientNoiseFloor),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Updated);
+    model.setJitterSigma2(gpr::kRFFGradientNoiseFloor);
+    model.restoreOutputTransform(0.0, deployed_scale, true);
+    model.enableRFFFeatureSelection(0.0);
+}
+
+gpr::RFFFeatureSelection selectOrCatch(gpr::GaussianProcessRegression& model,
+                                       const gpr::Observation& observation,
+                                       bool& threw)
+{
+    try {
+        threw = false;
+        return model.selectRFFFeatures(observation);
+    } catch (const gpr::RFFFeatureSelectionError& error) {
+        threw = true;
+        return error.report();
     }
 }
 
@@ -1050,4 +1117,98 @@ TEST(RFFFeatureSelection, PredictiveVarianceAddsTheLikelihoodNugget)
         EXPECT_GE(predictive.G(0, c), 0.0);
     }
     EXPECT_GE(predictive.E(0, 0), 0.0);
+}
+
+// A zero fraction reads the fit-split frame. The stored output scale is a
+// deployed frame whose gradient noise would sit outside the band tolerance.
+// The report follows the fit split: the floor at a scale of 1 eV, and a
+// tolerance that grows with the scale above that.
+TEST(RFFFeatureSelection, SelectionNoiseFollowsTheFitSplitScale)
+{
+    constexpr double kDeployed = 10.0;
+    const double deployed_gradient =
+        gpr::kRFFGradientNoiseFloor * kDeployed * kDeployed;
+    ASSERT_GT(std::sqrt(deployed_gradient), gpr::kRFFForceConvergenceTolerance);
+    const gpr::RFFValidationPlan plan = gpr::planRFFFeatureValidation(4, 6);
+    ASSERT_EQ(plan.fit_geometries, 3);
+    ASSERT_EQ(plan.holdout_geometries, 1);
+
+    const auto check = [&](double scale, double expected_tolerance) {
+        gpr::GaussianProcessRegression model;
+        prepareFitSplitSelection(model, kDeployed);
+        ASSERT_DOUBLE_EQ(model.outputScale(), kDeployed);
+        const gpr::Observation observation =
+            observationWithFitSplitScale(scale);
+        ASSERT_DOUBLE_EQ(fitSplitEnergyScale(observation), scale);
+
+        bool threw = false;
+        const gpr::RFFFeatureSelection report =
+            selectOrCatch(model, observation, threw);
+        const double gradient = gpr::kRFFGradientNoiseFloor * scale * scale;
+        EXPECT_DOUBLE_EQ(report.energy_noise, gpr::kRFFGradientNoiseFloor);
+        EXPECT_DOUBLE_EQ(report.gradient_noise, gradient);
+        EXPECT_LT(report.gradient_noise, deployed_gradient);
+        EXPECT_DOUBLE_EQ(report.force_tolerance, expected_tolerance);
+        EXPECT_DOUBLE_EQ(report.force_tolerance, std::sqrt(gradient));
+        EXPECT_DOUBLE_EQ(
+            report.force_tol_fraction,
+            expected_tolerance / gpr::kRFFForceConvergenceTolerance);
+        EXPECT_NEAR(report.energy_tolerance, 0.01, 1e-12);
+        EXPECT_TRUE(!threw || report.force_tolerance == expected_tolerance);
+        EXPECT_EQ(report.detail.find("not strictly inside"), std::string::npos);
+    };
+
+    check(1.0, 0.01);
+    check(2.0, 0.02);
+}
+
+// The strict gate refuses when the fit-split gradient noise reaches the
+// band tolerance. With the driver defaults that scale is 5.14221 eV. The
+// next smaller double still carries a derived tolerance.
+TEST(RFFFeatureSelection, FitSplitScaleRefusesAtTheBandTolerance)
+{
+    const double refusal = gpr::kRFFForceConvergenceTolerance /
+                           std::sqrt(gpr::kRFFGradientNoiseFloor);
+    EXPECT_NEAR(refusal, 5.14221, 1e-12);
+
+    {
+        const double scale = std::nextafter(refusal, 0.0);
+        gpr::GaussianProcessRegression model;
+        prepareFitSplitSelection(model, 10.0);
+        const gpr::Observation observation =
+            observationWithFitSplitScale(scale);
+        ASSERT_DOUBLE_EQ(fitSplitEnergyScale(observation), scale);
+        bool threw = false;
+        const gpr::RFFFeatureSelection report =
+            selectOrCatch(model, observation, threw);
+        EXPECT_DOUBLE_EQ(report.gradient_noise,
+                         gpr::kRFFGradientNoiseFloor * scale * scale);
+        EXPECT_LT(std::sqrt(report.gradient_noise),
+                  gpr::kRFFForceConvergenceTolerance);
+        EXPECT_DOUBLE_EQ(report.force_tolerance,
+                         std::sqrt(report.gradient_noise));
+        EXPECT_GT(report.force_tolerance, 0.05);
+        EXPECT_LT(report.force_tolerance, gpr::kRFFForceConvergenceTolerance);
+        EXPECT_TRUE(!threw || report.force_tolerance > 0.05);
+        EXPECT_EQ(report.detail.find("not strictly inside"), std::string::npos);
+    }
+    {
+        gpr::GaussianProcessRegression model;
+        prepareFitSplitSelection(model, 10.0);
+        const gpr::Observation observation =
+            observationWithFitSplitScale(refusal);
+        ASSERT_DOUBLE_EQ(fitSplitEnergyScale(observation), refusal);
+        bool threw = false;
+        const gpr::RFFFeatureSelection report =
+            selectOrCatch(model, observation, threw);
+        EXPECT_TRUE(threw);
+        EXPECT_EQ(report.features, 0);
+        EXPECT_EQ(model.getRFFFeatures(), 0);
+        EXPECT_DOUBLE_EQ(report.force_tolerance, 0.0);
+        EXPECT_DOUBLE_EQ(std::sqrt(report.gradient_noise),
+                         gpr::kRFFForceConvergenceTolerance);
+        EXPECT_DOUBLE_EQ(report.gradient_noise,
+                         gpr::kRFFGradientNoiseFloor * refusal * refusal);
+        EXPECT_NE(report.detail.find("not strictly inside"), std::string::npos);
+    }
 }
