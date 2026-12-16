@@ -19767,9 +19767,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         double stop_force = max_force;
         if (ci_active && config.climbing_image_converged_only) {
             const int climbing = saddle_candidate();
-            stop_force = (climbing > 0 && climbing < n_images - 1)
-                             ? path.saddleForce(climbing)
-                             : std::numeric_limits<double>::infinity();
+            // enableClimbingImage marks no image on a band without a
+            // barrier; that band stops on the whole-band force.
+            if (climbing > 0 && climbing < n_images - 1)
+                stop_force = path.saddleForce(climbing);
+            else if (!detail::bandHasNoInteriorBarrier(path))
+                stop_force = std::numeric_limits<double>::infinity();
         }
         if (all_measured && detail::outerConvergenceCertifiedByTolerance(
                                 config, path, ci_active, stop_force)) {
