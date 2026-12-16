@@ -1,1 +1,1 @@
-A throwing prediction while checking a collapsed output scale no longer escapes a train that had already returned, and a kept retry still reports only its own fit iterations.
+A prediction that throws while a train checks whether a collapsed output scale hides the observed force no longer fails that train; the train keeps its first fit. A kept retry still reports only its own fit iterations.

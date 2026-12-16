@@ -1103,8 +1103,10 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
     };
 
     try {
-        // LAPLACE, SVGD and BMA predictions can throw after the base fit
-        // has already returned. Keep that throw in this handler.
+        // A prediction can throw after the base fit has returned: a
+        // kernel_float product with no device library throws in every
+        // mode, and LAPLACE, SVGD and BMA have throws of their own. Keep
+        // that throw in this handler.
         if (!posteriorMissesObservedForces(observation)) return;
 
         Saved snap{
