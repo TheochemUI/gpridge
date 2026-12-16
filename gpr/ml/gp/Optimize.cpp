@@ -382,6 +382,30 @@ struct CanonicalDistributedMapObjective {
         MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
     }
+
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+    {
+        return gp.exactNlmlHessianVectorAvailable();
+    }
+
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+    {
+        const auto process_group = gp.mpiContext();
+        bool ok = gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
+                                               &geometry);
+        int ok_int = ok ? 1 : 0;
+        if (!ok || product.size() != direction.size()) {
+            product = Eigen::VectorXd::Zero(direction.size());
+        }
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
+        MPI_Bcast(product.data(), static_cast<int>(product.size()), MPI_DOUBLE,
+                  0, process_group.comm);
+        return ok_int != 0 && product.allFinite();
+    }
 };
 #endif
 

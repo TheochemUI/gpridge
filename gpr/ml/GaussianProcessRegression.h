@@ -2488,16 +2488,12 @@ public:
     /// (Student-t).
     [[nodiscard]] virtual bool exactNlmlHessianVectorAvailable() const noexcept
     {
-#ifdef GPR_LINALG_SCALAPACK
-        return false;
-#else
         return hyperparameter_objective_mode_ ==
                    HyperparameterObjectiveMode::NLML &&
                !use_correction_ &&
                !(use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
                  hssvdObjectiveStampMatches() &&
                  !hssvd_objective_trace_via_cholesky_);
-#endif
     }
     /// True when curvature_mode is nlml_hessian_vector. SCG curvature, the
     /// length-scale tie screen and the stationarity check then take their

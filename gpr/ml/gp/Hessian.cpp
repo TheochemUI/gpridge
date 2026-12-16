@@ -551,7 +551,9 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     } else
 #endif
         alpha = trainingSolver().unwhiten(b);
+#ifndef GPR_LINALG_SCALAPACK
     const EigenMatrix inverse = trainingSolver().inverse();
+#endif
     // As in evaluateDirectionalCurvature: contract the projected derivatives
     // against the deflated factor and add the noise-only rigid block in
     // closed form.
@@ -561,11 +563,17 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         rigid_deflation_.updateTargetStats(
             hasTrainingPermutation() ? permuteTrainingVector(y) : y);
     }
+#ifdef GPR_LINALG_SCALAPACK
+    if (alpha.size() != order || !alpha.allFinite()) {
+        return false;
+    }
+#else
     if (alpha.size() != order || !alpha.allFinite() ||
         inverse.rows() != order || inverse.cols() != order ||
         !inverse.allFinite()) {
         return false;
     }
+#endif
 
     const Eigen::Index p = direction.size();
     const bool permute = hasTrainingPermutation();
@@ -576,10 +584,11 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         if (deflated) matrix = rigid_deflation_.projectSymmetric(matrix);
     };
 
-    // beta = K^{-1} (D alpha) is the one triangular pair. The inverse above
-    // is the factor's cached inverse (the analytic gradient already formed
-    // it); forming it on a cold cache is that same inverse, not a solve
-    // per column.
+    // beta = K^{-1} (D alpha) is the one triangular pair. Under serial builds
+    // the factor's cached inverse gives metric = K^{-1} D K^{-1}; under
+    // ScaLAPACK distributed builds we mirror evaluateDirectionalCurvature and
+    // contract via solveColumns + trace_inverse_times_symmetric so every rank
+    // count follows the same rank-invariant trace path.
     Eigen::VectorXd data(p);
     auto contract = [&](auto&& assemble) -> bool {
         EigenMatrix directional;
@@ -589,7 +598,12 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         const Eigen::VectorXd beta =
             trainingSolver().solve(directional * alpha);
         if (beta.size() != alpha.size() || !beta.allFinite()) return false;
+#ifdef GPR_LINALG_SCALAPACK
+        const EigenMatrix solve_directional =
+            trainingSolver().solveColumns(directional);
+#else
         const EigenMatrix metric = (inverse * directional) * inverse;
+#endif
         const auto [noise_first, noise_second] =
             rigidNoiseDerivatives(direction);
         for (Eigen::Index i = 0; i < p; ++i) {
@@ -606,8 +620,21 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                 0.5 * (second_sum - second_direction - second_i);
             factor_frame(kernel_i);
             factor_frame(mixed);
+#ifdef GPR_LINALG_SCALAPACK
+            const EigenMatrix solve_kernel_i =
+                trainingSolver().solveColumns(kernel_i);
+            const double trace_kernel = backend().trace_product(
+                solve_directional, solve_kernel_i.transpose());
+            const double trace_second =
+                backend().trace_inverse_times_symmetric(L, mixed);
+            const double quadratic = (kernel_i * alpha).dot(beta);
+            const double second_quadratic = alpha.dot(mixed * alpha);
+            data(i) = -0.5 * trace_kernel + 0.5 * trace_second + quadratic -
+                      0.5 * second_quadratic;
+#else
             data(i) = detail::nlmlHessianVectorComponent(
                 inverse, alpha, beta, metric, kernel_i, mixed);
+#endif
             if (deflated) {
                 const auto [axis_first, axis_second] =
                     rigidNoiseDerivatives(axis);
