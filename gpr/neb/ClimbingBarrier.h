@@ -44,8 +44,6 @@ static inline bool bandHasNoInteriorBarrier(const NEBPath& path)
         if (!std::isfinite(path.image(i).energy)) return false;
     }
     const int hi = path.highestEnergyImageIndex();
-    if (hi <= 0 || hi >= n - 1) return false;
-    if (!std::isfinite(path.image(hi).energy)) return false;
     return !interiorAboveHigherEndpoint(path, hi);
 }
 
