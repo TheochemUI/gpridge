@@ -4571,7 +4571,9 @@ NB_MODULE(_core, m) {
       .def(
           "enable_climbing_image",
           [](gpr::neb::NEBPath &self) { self.enableClimbingImage(); },
-          "Step: mark the highest-energy intermediate as climbing image.")
+          "Step: mark the highest-energy intermediate as climbing image when "
+          "its energy is strictly above both endpoints; otherwise no image "
+          "climbs.")
       .def("highest_energy_image_index",
            &gpr::neb::NEBPath::highestEnergyImageIndex,
            "Highest finite interior energy, or -1 when none exists.")

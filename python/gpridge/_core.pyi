@@ -729,7 +729,7 @@ class NEBPath:
         """
         ...
     def enable_climbing_image(self) -> None:
-        """Step: mark the highest-energy intermediate as climbing image."""
+        """Step: mark the highest-energy intermediate as climbing image when its energy is strictly above both endpoints; otherwise no image climbs."""
         ...
     def highest_energy_image_index(self) -> int:
         """Highest finite interior energy, or -1 when none exists."""
