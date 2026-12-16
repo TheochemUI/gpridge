@@ -10982,14 +10982,29 @@ TEST_F(GaussianProcessRegressionTest,
         << "public iterations " << model.lastFitIterations() << " stop "
         << model.lastFitStopReason() << " inla steps "
         << model.lastInlaIterations() << " shift " << shift;
-    // The mode search stops on its gradient test before the step cap, or
-    // on the cap. The cap is the ten Newton steps in computeInlaPosteriorMode.
-    if (model.lastInlaIterations() < 10) {
-        EXPECT_STREQ(model.lastFitStopReason(), "library");
-    } else {
-        EXPECT_TRUE(std::strcmp(model.lastFitStopReason(), "library") == 0 ||
-                    std::strcmp(model.lastFitStopReason(), "budget") == 0);
-    }
+    // The gradient test stops this search before the ten-step cap.
+    ASSERT_LT(model.lastInlaIterations(), 10u);
+    EXPECT_STREQ(model.lastFitStopReason(), "library");
+}
+
+TEST_F(GaussianProcessRegressionTest, InlaFitThatUsesItsStepCapReportsBudget)
+{
+    // At this noise the Newton search takes all ten steps of
+    // computeInlaPosteriorMode without meeting its gradient tolerance.
+    // The best walked point is still adopted.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+    model.getLikGaussian().setSigma2(1.0e-3);
+    model.setUseZBLPriorMean(false);
+    model.setSubsetFailureEscalation(false);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
+    model.optimize(pairLocalObservation(cfg, 4, 6));
+    ASSERT_EQ(model.lastInlaIterations(), 10u);
+    EXPECT_EQ(model.lastFitIterations(), 10);
+    EXPECT_STREQ(model.lastFitStopReason(), "budget");
+    EXPECT_FALSE(model.failedOptim());
 }
 
 TEST_F(GaussianProcessRegressionTest, StalledSubsetFitEscalatesByDefault)
