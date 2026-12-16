@@ -11,6 +11,7 @@
 #include <stdexcept>
 
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/neb/ClimbingBarrier.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -338,6 +339,52 @@ TEST(NEBPathTest, MonotonicBandKeepsTheSpringWhenOieRefreshMarksTheClimb)
     path.computeNEBForces();
     EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1.0e-15);
     EXPECT_NEAR(path.nebForce(2)(0), 2.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, NoInteriorBarrierNeedsFiniteEndpointsAndAFiniteMaximum)
+{
+    // A climbing-only stop with no climber reads the whole-band force only
+    // when the band is known to have no barrier.
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 2.0, 3.0;
+    gpr::neb::NEBPath path(image_positions, 1.0);
+    const auto set = [&](double e0, double e1, double e2, double e3) {
+        path.image(0).energy = e0;
+        path.image(1).energy = e1;
+        path.image(2).energy = e2;
+        path.image(3).energy = e3;
+    };
+    using gpr::neb::detail::bandHasNoInteriorBarrier;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    set(0.0, 0.5, 1.0, 2.0);
+    EXPECT_TRUE(bandHasNoInteriorBarrier(path));
+    set(2.0, 1.0, 0.5, 0.0);
+    EXPECT_TRUE(bandHasNoInteriorBarrier(path));
+    set(0.0, 2.0, 1.0, 2.0);
+    EXPECT_TRUE(bandHasNoInteriorBarrier(path)) << "a tie is not a barrier";
+    set(1.0, 0.5, 0.7, 1.0);
+    EXPECT_TRUE(bandHasNoInteriorBarrier(path));
+
+    set(0.0, 5.0, 1.0, 0.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(1.0, 1.5, 0.7, 1.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+
+    set(nan, 0.5, 1.0, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(0.0, 0.5, 1.0, inf);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(0.0, nan, nan, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+
+    gpr::EigenMatrix two_positions(2, 1);
+    two_positions << 0.0, 1.0;
+    gpr::neb::NEBPath two(two_positions, 1.0);
+    two.image(0).energy = 0.0;
+    two.image(1).energy = 1.0;
+    EXPECT_FALSE(bandHasNoInteriorBarrier(two));
 }
 
 TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)

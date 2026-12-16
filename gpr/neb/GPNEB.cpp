@@ -20903,17 +20903,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // higher endpoint) is tested on the whole-band NEB force.
                     // A missing marker while a barrier is still present is not
                     // that case, and must not stop the search.
-                    const double left = path.image(0).energy;
-                    const double right =
-                        path.image(path.numImages() - 1).energy;
-                    const int hi = path.highestEnergyImageIndex();
-                    const bool no_barrier =
-                        std::isfinite(left) && std::isfinite(right) && hi > 0 &&
-                        std::isfinite(path.image(hi).energy) &&
-                        !detail::interiorAboveHigherEndpoint(path, hi);
                     convergence_force =
-                        no_barrier ? max_force
-                                   : std::numeric_limits<double>::infinity();
+                        detail::bandHasNoInteriorBarrier(path)
+                            ? max_force
+                            : std::numeric_limits<double>::infinity();
                 }
             }
             result.max_force_history.push_back(convergence_force);
@@ -21379,16 +21372,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (trace_ci > 0) {
                         trace_stop_force = path.saddleForce(trace_ci);
                     } else {
-                        const double left = path.image(0).energy;
-                        const double right =
-                            path.image(path.numImages() - 1).energy;
-                        const int hi = path.highestEnergyImageIndex();
-                        const bool no_barrier =
-                            std::isfinite(left) && std::isfinite(right) &&
-                            hi > 0 && std::isfinite(path.image(hi).energy) &&
-                            !detail::interiorAboveHigherEndpoint(path, hi);
                         trace_stop_force =
-                            no_barrier
+                            detail::bandHasNoInteriorBarrier(path)
                                 ? post_max_force
                                 : std::numeric_limits<double>::infinity();
                     }
