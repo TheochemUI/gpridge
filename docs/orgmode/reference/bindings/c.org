@@ -370,9 +370,14 @@ error during a train; it does not affect the result.
 =gpr_model_fit_iterations= returns the optimizer iterations of the last
 train. The count is rgmin's SCG steps plus the L-BFGS fallback steps that
 finish a stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
-count covers both passes. An INLA train counts the Newton steps of that mode
-search instead. A chemistry-factorized grid that selects a scale reports zero
-rgmin steps. An atomic-environment fit reports that optimizer's steps.
+count covers both passes. =gpr_model_train= may run one retry when a
+collapsed output scale hides the observed force. The retry is kept only
+when the optimizer reports success and the posterior represents the force.
+A kept retry reports that pass's iterations alone, not the sum of the
+failed pass and the retry. An INLA train counts the Newton steps of that
+mode search instead. A chemistry-factorized grid that selects a scale
+reports zero rgmin steps. An atomic-environment fit reports that
+optimizer's steps.
 =gpr_model_fit_stop_reason= names why the fit
 stopped: "budget" when an rgmin fit exhausts its iteration budget,
 "library" when it does not. An INLA train uses those two words for its Newton

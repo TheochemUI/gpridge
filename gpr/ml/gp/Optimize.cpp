@@ -1034,7 +1034,6 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
     if (!(floor > 0.0) || !std::isfinite(y_scale_) || !(y_scale_ > 0.0) ||
         !(floor > 1.0e3 * y_scale_))
         return;
-    if (!posteriorMissesObservedForces(observation)) return;
 
     struct Saved {
         double y_scale;
@@ -1057,7 +1056,59 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
         SexpatCF::PriorState priors;
         double seed_length_scale;
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic;
-    } saved{y_scale_,
+    };
+
+    // Armed only once the retry has taken the snapshot, so a represented
+    // force or a throw from the pre-check leaves the flags unset.
+    struct Guard {
+        GaussianProcessRegression* self = nullptr;
+        ~Guard()
+        {
+            if (self == nullptr) return;
+            self->collapsed_scale_recovery_active_ = false;
+            self->output_scale_floor_once_ = false;
+        }
+    } guard;
+
+    bool keep = false;
+    bool started = false;
+    std::optional<Saved> saved;
+    const auto restore = [&]() {
+        Saved& snap = *saved;
+        output_scale_floor_once_ = false;
+        // The retry's setHyperparameters rescaled the virtual derivative
+        // pin and the geodesic heat weight with its output scale, and
+        // reseeded the priors from the data.
+        restoreOutputTransform(snap.y_mean, snap.y_scale, snap.y_mean_frozen);
+        sexpat_cov_func->setGeodesicHeatKernel(snap.geodesic);
+        sexpat_cov_func->restorePriorState(snap.priors);
+        seed_length_scale_ = snap.seed_length_scale;
+        sigma2 = snap.physical_sigma2;
+        setParameters(snap.theta);
+        if (lik_gaussian != nullptr)
+            lik_gaussian->setSigma2(snap.likelihood_sigma2);
+        if (const_cov_fun != nullptr)
+            const_cov_fun->setConstSigma2(snap.constant_sigma2);
+        failedOptimizer = snap.failed;
+        last_failed_fit_improved_ = snap.improved;
+        last_fit_stop_reason_ = snap.stop;
+        last_fit_iterations_ = snap.iterations;
+        last_fit_restarts_ = snap.restarts;
+        has_been_optimized_ = snap.optimized;
+        scg_stalled_ = snap.stalled;
+        scg_stall_scope_ = snap.stall_scope;
+        scg_opt_settings.active_parameters = snap.active;
+        hyperparameter_history_.swap(snap.history);
+        updateModelWithFullData(observation);
+    };
+
+    try {
+        // LAPLACE, SVGD and BMA predictions can throw after the base fit
+        // has already returned. Keep that throw in this handler.
+        if (!posteriorMissesObservedForces(observation)) return;
+
+        Saved snap{
+            y_scale_,
             y_mean_,
             y_mean_frozen_,
             sigma2,
@@ -1073,58 +1124,23 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
             scg_stalled_,
             scg_stall_scope_,
             scg_opt_settings.active_parameters,
-            hyperparameter_history_,
+            {},
             sexpat_cov_func->priorState(),
             seed_length_scale_,
             sexpat_cov_func->geodesicHeatKernel()};
-
-    collapsed_scale_recovery_active_ = true;
-    struct Guard {
-        GaussianProcessRegression& self;
-        ~Guard()
-        {
-            self.collapsed_scale_recovery_active_ = false;
-            self.output_scale_floor_once_ = false;
+        saved = std::move(snap);
+        // Swap, do not copy. Copying the deque instantiates its element
+        // operations, and the member is left empty for the retry.
+        saved->history.swap(hyperparameter_history_);
+        collapsed_scale_recovery_active_ = true;
+        guard.self = this;
+        started = true;
+        if (report_level >= 1) {
+            log_man << "Collapsed output scale hid the observed forces; "
+                       "retrying once with the gradient-implied output-scale "
+                       "floor.\n";
         }
-    } guard{*this};
 
-    const auto restore = [&]() {
-        output_scale_floor_once_ = false;
-        // The retry's setHyperparameters rescaled the virtual derivative
-        // pin and the geodesic heat weight with its output scale, and
-        // reseeded the priors from the data.
-        restoreOutputTransform(saved.y_mean, saved.y_scale,
-                               saved.y_mean_frozen);
-        sexpat_cov_func->setGeodesicHeatKernel(saved.geodesic);
-        sexpat_cov_func->restorePriorState(saved.priors);
-        seed_length_scale_ = saved.seed_length_scale;
-        sigma2 = saved.physical_sigma2;
-        setParameters(saved.theta);
-        if (lik_gaussian != nullptr)
-            lik_gaussian->setSigma2(saved.likelihood_sigma2);
-        if (const_cov_fun != nullptr)
-            const_cov_fun->setConstSigma2(saved.constant_sigma2);
-        failedOptimizer = saved.failed;
-        last_failed_fit_improved_ = saved.improved;
-        last_fit_stop_reason_ = saved.stop;
-        last_fit_iterations_ = saved.iterations;
-        last_fit_restarts_ = saved.restarts;
-        has_been_optimized_ = saved.optimized;
-        scg_stalled_ = saved.stalled;
-        scg_stall_scope_ = saved.stall_scope;
-        scg_opt_settings.active_parameters = saved.active;
-        hyperparameter_history_ = saved.history;
-        updateModelWithFullData(observation);
-    };
-
-    if (report_level >= 1) {
-        log_man << "Collapsed output scale hid the observed forces; "
-                   "retrying once with the gradient-implied output-scale "
-                   "floor.\n";
-    }
-
-    bool keep = false;
-    try {
         output_scale_floor_once_ = true;
         forgetRgminSessions();
         scg_opt_settings.active_parameters.clear();
@@ -1137,9 +1153,10 @@ void GaussianProcessRegression::recoverCollapsedOutputScale(
         optimize(observation);
         keep = !failedOptimizer && !posteriorMissesObservedForces(observation);
     } catch (const std::exception&) {
+        // Absorbing std::bad_alloc is deliberate: restore the base fit.
         keep = false;
     }
-    if (!keep) restore();
+    if (started && !keep) restore();
 }
 
 GaussianProcessRegression::MarginalLikelihoodReport

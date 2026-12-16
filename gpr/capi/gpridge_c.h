@@ -1249,6 +1249,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 /**
  * @brief Train the model on observations.
  *
+ * When a collapsed output scale hides the observed force, the train may
+ * retry once with the gradient-implied output-scale floor. The retry is
+ * kept only when the optimizer reports success and the posterior
+ * represents the force. gpr_model_fit_iterations then reports the
+ * retry's iterations, not the sum of both passes.
+ *
  * @param model    Initialized model handle
  * @param R       Positions, row-major (n_obs x n_coords)
  * @param E       Energies (n_obs)
@@ -1287,10 +1293,11 @@ void gpr_train_phase_reset(void);
  *
  * The count is rgmin's SCG steps plus the L-BFGS fallback steps that
  * finish a stalled rgmin SCG fit. After a restarted marginal-likelihood
- * fit this sums both passes. An INLA train counts the Newton steps of
- * that mode search instead. A chemistry-factorized grid that selects a
- * scale reports zero rgmin steps. An atomic-environment fit reports that
- * optimizer's steps.
+ * fit this sums both passes. A kept collapsed-scale retry reports the
+ * retry's iterations alone, not the sum of the failed pass and the
+ * retry. An INLA train counts the Newton steps of that mode search
+ * instead. A chemistry-factorized grid that selects a scale reports zero
+ * rgmin steps. An atomic-environment fit reports that optimizer's steps.
  */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**
