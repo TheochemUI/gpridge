@@ -2559,6 +2559,13 @@ NB_MODULE(_core, m) {
           "policy"_a.none(),
           "Training policy for execute(). None restores the engine's "
           "decisions. The dimer keeps the policy alive until the next call.")
+      .def("set_max_observations", &atmd::AtomicDimer::setMaxObservations,
+           "max_observations"_a,
+           "Bound the configurations the GP is conditioned on by FPS-EMD "
+           "(the latest, then the farthest in EMD); 0 keeps every "
+           "configuration (the default).")
+      .def("max_observations", &atmd::AtomicDimer::maxObservations,
+           "Configurations the GP is bounded to, 0 for none.")
       .def("get_final_gradient_at_mid_point",
            &atmd::AtomicDimer::getFinalGradientAtMidPoint,
            "Final gradient dE/dR at the converged mid-point, in eV/Angstrom.\n"

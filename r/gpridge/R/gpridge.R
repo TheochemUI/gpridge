@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.27. A failed library call
+#' library. The exported wrappers cover C ABI 1.28. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -483,6 +483,45 @@ dimer_search <- function(force, atoms, positions, orientation,
     .safe_force(force), atoms,
     as.numeric(positions), as.numeric(orientation),
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+
+#' Training-set defaults for a dimer search (ABI 1.28)
+#'
+#' The C struct `gpr_training_config_t` from `gpr_training_config_defaults`:
+#' no FPS-EMD bound and no row callback.
+#'
+#' @return A list with `struct_size`, `max_observations`, `retain_rows`, and
+#'   `retain_user_data`. The callback fields are `FALSE` when unset.
+#' @export
+training_config_defaults <- function() {
+  .Call("gpridge_training_config_defaults", PACKAGE = "gpridge")
+}
+
+#' Dimer search with an FPS-EMD training-set bound (ABI 1.28)
+#'
+#' Like [dimer_search()], and passes `max_observations` through
+#' `gpr_dimer_search_training`. `0` keeps every configuration. The R wrapper
+#' does not install a row callback; a C caller sets `retain_rows`.
+#'
+#' @param force R force function.
+#' @param atoms A `gpr_atoms` handle.
+#' @param positions,orientation Numeric vectors of equal length.
+#' @param force_tol Force convergence threshold (`T_dimer`). `NULL` keeps
+#'   the library default.
+#' @param report_level `0` silent through `2` verbose, or `NULL`.
+#' @param max_observations Configurations kept by FPS-EMD. `0` keeps every
+#'   configuration.
+#' @return The same list as [dimer_search()].
+#' @export
+dimer_search_training <- function(force, atoms, positions, orientation,
+                                  max_observations = 0, force_tol = NULL,
+                                  report_level = NULL) {
+  .Call(
+    "gpridge_dimer_search_training",
+    .safe_force(force), atoms,
+    as.numeric(positions), as.numeric(orientation),
+    .opt_num(force_tol), .opt_int(report_level),
+    as.integer(max_observations), PACKAGE = "gpridge")
 }
 
 #' Bayesian quadrature model (ABI 1.17)
@@ -1042,7 +1081,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 27L,
+    GPR_C_ABI_MINOR = 28L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,

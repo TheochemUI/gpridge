@@ -163,6 +163,99 @@ TEST_F(CapiDimerSearch, AShortReportStructIsRefused)
     EXPECT_EQ(state.calls, 0);
 }
 
+// A user row selection through the C ABI (gpr_dimer_search_training).
+struct RetainState {
+    int calls = 0;
+    int last_rows = 0;
+    int last_coords = 0;
+    int keep_newest = 0;  // 0 keeps every row
+};
+
+int retain_rows(int n_rows, int n_coords, const double* positions, int* keep,
+                int* n_keep, void* user_data)
+{
+    auto* state = static_cast<RetainState*>(user_data);
+    ++state->calls;
+    state->last_rows = n_rows;
+    state->last_coords = n_coords;
+    for (int i = 0; i < n_rows * n_coords; ++i)
+        if (!std::isfinite(positions[i])) return 1;
+    const int first = state->keep_newest > 0 && n_rows > state->keep_newest
+                          ? n_rows - state->keep_newest
+                          : 0;
+    *n_keep = 0;
+    for (int i = first; i < n_rows; ++i)
+        keep[(*n_keep)++] = i;
+    return 0;
+}
+
+class CapiDimerTraining : public CapiDimerSearch {
+protected:
+    int runTraining(BondState& state, const gpr_training_config_t* training)
+    {
+        gpr_potential_t pot =
+            gpr_potential_from_force_with_uncertainty(bond_force, &state);
+        EXPECT_NE(pot, nullptr) << gpr_last_error();
+        const double R[6] = {0.0, 0.0, 0.0, 0.0, 0.0, kBarrierLength + 0.3};
+        const double orient[6] = {0.0, 0.0, -std::sqrt(0.5),
+                                  0.0, 0.0, std::sqrt(0.5)};
+        const int status = gpr_dimer_search_training(
+            pot, atoms, R, orient, &config, training, nullptr, nullptr,
+            nullptr, 0, saddle, &energy, orientation, &report);
+        gpr_potential_destroy(pot);
+        return status;
+    }
+};
+
+TEST_F(CapiDimerTraining, TheUserSelectionSeesEveryRowAndTheSearchConverges)
+{
+    BondState state;
+    RetainState retain;
+    gpr_training_config_t training = gpr_training_config_defaults();
+    EXPECT_EQ(training.struct_size, sizeof(training));
+    EXPECT_EQ(training.max_observations, 0);
+    training.retain_rows = retain_rows;
+    training.retain_user_data = &retain;
+    ASSERT_EQ(runTraining(state, &training), GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(report.converged, 1);
+    EXPECT_NEAR(bondLength(), kBarrierLength, 0.02);
+    EXPECT_GT(retain.calls, 0);
+    EXPECT_EQ(retain.last_coords, 6);
+    EXPECT_GT(retain.last_rows, 0);
+}
+
+TEST_F(CapiDimerTraining, KeepingOnlyTheNewestRowsStillConverges)
+{
+    BondState state;
+    RetainState retain;
+    retain.keep_newest = 3;
+    gpr_training_config_t training = gpr_training_config_defaults();
+    training.retain_rows = retain_rows;
+    training.retain_user_data = &retain;
+    ASSERT_EQ(runTraining(state, &training), GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(report.converged, 1);
+    EXPECT_NEAR(bondLength(), kBarrierLength, 0.02);
+}
+
+TEST_F(CapiDimerTraining, NullTrainingIsTheReportSearch)
+{
+    BondState state;
+    ASSERT_EQ(runTraining(state, nullptr), GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(report.converged, 1);
+}
+
+TEST_F(CapiDimerTraining, ANegativeBoundOrAShortStructIsRefused)
+{
+    BondState state;
+    gpr_training_config_t training = gpr_training_config_defaults();
+    training.max_observations = -1;
+    EXPECT_EQ(runTraining(state, &training), GPR_ERR_INVALID_ARG);
+    training = gpr_training_config_defaults();
+    training.struct_size = sizeof(size_t);
+    EXPECT_EQ(runTraining(state, &training), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(state.calls, 0);
+}
+
 // The direct evaluation reports a non-finite energy as an oracle error.
 TEST(CapiPotentialFailure, NonFiniteEnergyIsAnOracleError)
 {

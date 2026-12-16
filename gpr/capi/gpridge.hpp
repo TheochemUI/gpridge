@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.27).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.28).
  */
 
 #ifndef GPRIDGE_HPP
@@ -253,6 +253,7 @@ using FesConfig = gpr_fes_config_t;
 using FesRateConfig = gpr_fes_rate_config_t;
 using FesRateReport = gpr_fes_rate_report_t;
 using DimerReport = gpr_dimer_report_t;
+using TrainingConfig = gpr_training_config_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
 using LjParams = gpr_lj_params_t;
@@ -2539,6 +2540,31 @@ inline void dimer_search_report(const Potential& pot, const Atoms& atoms,
     check(gpr_dimer_search_report(
         pot.handle(), atoms.handle(), R_init, orient_init, &config, R_obs,
         E_obs, G_obs, n_init_obs, R_saddle, E_saddle, orient_out, &report));
+}
+
+/// Defaults of gpr_training_config_t: no bound, no row selection.
+inline TrainingConfig training_config_defaults()
+{
+    return gpr_training_config_defaults();
+}
+
+/// dimer_search_report with a training-set bound and a user row selection
+/// (ABI 1.28); training may be null.
+inline void dimer_search_training(const Potential& pot, const Atoms& atoms,
+                                  const double* R_init,
+                                  const double* orient_init,
+                                  const DimerConfig& config,
+                                  const TrainingConfig* training,
+                                  const double* R_obs, const double* E_obs,
+                                  const double* G_obs, int n_init_obs,
+                                  double* R_saddle, double* E_saddle,
+                                  double* orient_out, DimerReport& report)
+{
+    if (report.struct_size == 0) report.struct_size = sizeof(DimerReport);
+    check(gpr_dimer_search_training(
+        pot.handle(), atoms.handle(), R_init, orient_init, &config, training,
+        R_obs, E_obs, G_obs, n_init_obs, R_saddle, E_saddle, orient_out,
+        &report));
 }
 
 inline void neb_request_index_certificate(bool enable, double step = 0.0)

@@ -191,6 +191,14 @@ struct DimerReport
     certified::Cint
 end
 
+"""Training-set bound and user row selection (ABI 1.28)."""
+struct TrainingConfig
+    struct_size::Csize_t
+    max_observations::Cint
+    retain_rows::Ptr{Cvoid}
+    retain_user_data::Ptr{Cvoid}
+end
+
 struct MarginalLikelihoodReport
     objective::Cdouble
     log_determinant::Cdouble
@@ -645,6 +653,9 @@ const _LAYOUT = (
         (:n_negative, 32), (:oracle_calls, 36), (:n_measured, 40),
         (:converged, 44), (:ln_sum, 48), (:ln_sum_std, 56),
         (:imaginary_frequency, 64), (:omega_scale, 72))),
+    (TrainingConfig, 32, (
+        (:struct_size, 0), (:max_observations, 8),
+        (:retain_rows, 16), (:retain_user_data, 24))),
 )
 
 function check_layout()

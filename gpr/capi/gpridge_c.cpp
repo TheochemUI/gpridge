@@ -5163,14 +5163,53 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
     return GPR_DIMER_STOP_UNSPECIFIED;
 }
 
-static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
-                                 gpr_atoms_t atoms, const double* R_init,
-                                 const double* orient_init,
-                                 const gpr_dimer_config_t* config,
-                                 const double* R_obs, const double* E_obs,
-                                 const double* G_obs, int n_init_obs,
-                                 double* R_saddle, double* E_saddle,
-                                 double* orient_out, gpr_dimer_report_t& report)
+namespace {
+/// A gpr_retain_rows_fn as the TrainingPolicy row selection.
+class CallbackRetainPolicy : public gpr::policy::TrainingPolicy {
+public:
+    CallbackRetainPolicy(gpr_retain_rows_fn fn, void* user_data)
+        : fn_(fn), user_data_(user_data)
+    {
+    }
+    std::vector<int> retain_training_rows(
+        const std::vector<Eigen::VectorXd>& rows) const override
+    {
+        const int n = static_cast<int>(rows.size());
+        std::vector<int> all(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            all[static_cast<std::size_t>(i)] = i;
+        if (n == 0 || fn_ == nullptr) return all;
+        const int d = static_cast<int>(rows.front().size());
+        std::vector<double> positions(static_cast<std::size_t>(n) *
+                                      static_cast<std::size_t>(d));
+        for (int i = 0; i < n; ++i)
+            for (int k = 0; k < d; ++k)
+                positions[static_cast<std::size_t>(i) *
+                              static_cast<std::size_t>(d) +
+                          static_cast<std::size_t>(k)] =
+                    rows[static_cast<std::size_t>(i)](k);
+        std::vector<int> keep(static_cast<std::size_t>(n), 0);
+        int n_keep = 0;
+        if (fn_(n, d, positions.data(), keep.data(), &n_keep, user_data_) !=
+                0 ||
+            n_keep < 0 || n_keep > n)
+            return all;
+        keep.resize(static_cast<std::size_t>(n_keep));
+        return keep;
+    }
+
+private:
+    gpr_retain_rows_fn fn_;
+    void* user_data_;
+};
+}  // namespace
+
+static int gpr_dimer_search_impl(
+    pot::PotentialWrapper wrapper, gpr_atoms_t atoms, const double* R_init,
+    const double* orient_init, const gpr_dimer_config_t* config,
+    const double* R_obs, const double* E_obs, const double* G_obs,
+    int n_init_obs, double* R_saddle, double* E_saddle, double* orient_out,
+    gpr_dimer_report_t& report, const gpr_training_config_t* training = nullptr)
 {
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
@@ -5253,6 +5292,13 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     // Create and run dimer
     atmd::AtomicDimer dimer;
     dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms_config);
+    if (training != nullptr) {
+        dimer.setMaxObservations(
+            static_cast<gpr::Index_t>(training->max_observations));
+        if (training->retain_rows != nullptr)
+            dimer.setTrainingPolicy(std::make_shared<CallbackRetainPolicy>(
+                training->retain_rows, training->retain_user_data));
+    }
 
     // Apply uncertainty-quantification mode + variance-gate config
     // from the C-API caller. All default to MAP / no-gate which is
@@ -5458,6 +5504,70 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
         return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
                                      config, R_obs, E_obs, G_obs, n_init_obs,
                                      R_saddle, E_saddle, orient_out, local);
+    });
+    local.struct_size = report->struct_size;
+    std::memcpy(report, &local, shared);
+    return status;
+    GPR_CATCH
+}
+
+gpr_training_config_t gpr_training_config_defaults(void)
+{
+    gpr_training_config_t config{};
+    config.struct_size = sizeof(config);
+    config.max_observations = 0;
+    config.retain_rows = nullptr;
+    config.retain_user_data = nullptr;
+    return config;
+}
+
+int gpr_dimer_search_training(gpr_potential_t pot, gpr_atoms_t atoms,
+                              const double* R_init, const double* orient_init,
+                              const gpr_dimer_config_t* config,
+                              const gpr_training_config_t* training,
+                              const double* R_obs, const double* E_obs,
+                              const double* G_obs, int n_init_obs,
+                              double* R_saddle, double* E_saddle,
+                              double* orient_out, gpr_dimer_report_t* report)
+{
+    GPR_TRY
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
+    if (const int dead = reject_dead_potential(__func__, pot)) return dead;
+    if (!pot || !atoms || !R_init || !orient_init || !config || !R_saddle ||
+        !E_saddle)
+        return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
+    if (!report || report->struct_size < offsetof(gpr_dimer_report_t, stop) +
+                                             sizeof(gpr_dimer_stop_t))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "report must be set with struct_size = "
+                    "sizeof(gpr_dimer_report_t)");
+    // The fields of the caller's training struct that fit; the rest keep
+    // their defaults.
+    gpr_training_config_t bound = gpr_training_config_defaults();
+    if (training != nullptr) {
+        if (training->struct_size < offsetof(gpr_training_config_t,
+                                             max_observations) +
+                                        sizeof(int))
+            return fail(GPR_ERR_INVALID_ARG,
+                        "training must be set with struct_size = "
+                        "sizeof(gpr_training_config_t)");
+        const std::size_t shared =
+            std::min(training->struct_size, sizeof(bound));
+        std::memcpy(&bound, training, shared);
+        bound.struct_size = sizeof(bound);
+        if (bound.max_observations < 0)
+            return fail(GPR_ERR_INVALID_ARG,
+                        "training max_observations must be non-negative");
+    }
+    gpr_dimer_report_t local{};
+    const std::size_t shared = std::min(report->struct_size, sizeof(local));
+    std::memcpy(&local, report, shared);
+    local.struct_size = sizeof(local);
+    const int status = run_search(pot->failed, [&] {
+        return gpr_dimer_search_impl(
+            pot->wrapper, atoms, R_init, orient_init, config, R_obs, E_obs,
+            G_obs, n_init_obs, R_saddle, E_saddle, orient_out, local,
+            training == nullptr ? nullptr : &bound);
     });
     local.struct_size = report->struct_size;
     std::memcpy(report, &local, shared);

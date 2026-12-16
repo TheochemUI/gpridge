@@ -2509,6 +2509,12 @@ class AtomicDimer:
     def set_training_policy(self, policy: object | None) -> None:
         """Install a training policy for ``execute``. None restores the engine."""
         ...
+    def set_max_observations(self, max_observations: int) -> None:
+        """Bound the GP to that many configurations by FPS-EMD; 0 for none."""
+        ...
+    def max_observations(self) -> int:
+        """Configurations the GP is bounded to, 0 for none."""
+        ...
     def get_final_gradient_at_mid_point(self) -> NDArray[np.float64]:
         """Flat gradient dE/dR at the final mid-point, in eV/Angstrom.
 

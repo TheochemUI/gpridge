@@ -30,7 +30,7 @@ module gpridge
 
   !> C ABI version this module was written against (gpridge_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 27
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 28
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1353,6 +1353,17 @@ module gpridge
     integer(c_int) :: certified = 0
   end type
 
+  !> How a search bounds its training set (gpr_training_config_t, ABI
+  !> 1.28). retain_rows, when associated, is c_funloc of a procedure with
+  !> the gpr_retain_rows_interface; it runs first, then FPS-EMD to
+  !> max_observations configurations (0 keeps every configuration).
+  type, public, bind(C) :: TrainingConfig
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: max_observations = 0
+    type(c_funptr) :: retain_rows = c_null_funptr
+    type(c_ptr) :: retain_user_data = c_null_ptr
+  end type
+
   !> Outcome of a NEB run (gpr_neb_report_t), from NEBResult%report.
   type, public, bind(C) :: NEBReport
     integer(c_size_t) :: struct_size = 0
@@ -1664,10 +1675,25 @@ module gpridge
       real(c_double), intent(out) :: hv_out(n_coords)
       type(c_ptr), value :: user_data
     end subroutine
+
+    !> gpr_retain_rows_fn: indices (0-based) of the training rows to keep.
+    !> positions is n_rows by n_coords, row-major (in Fortran, positions(k, i)
+    !> is coordinate k of row i). Return 0 to apply keep(1:n_keep).
+    function gpr_retain_rows_interface(n_rows, n_coords, positions, keep, &
+        n_keep, user_data) result(status) bind(C)
+      import :: c_int, c_double, c_ptr
+      integer(c_int), value :: n_rows, n_coords
+      real(c_double), intent(in) :: positions(n_coords, n_rows)
+      integer(c_int), intent(out) :: keep(n_rows)
+      integer(c_int), intent(out) :: n_keep
+      type(c_ptr), value :: user_data
+      integer(c_int) :: status
+    end function
   end interface
 
   public :: gpr_oracle_interface, gpr_force_interface
   public :: gpr_force_with_uncertainty_interface, gpr_hvp_interface
+  public :: gpr_retain_rows_interface
 
   ! =====================================================================
   ! C API bindings added in ABI 1.1 (private)
@@ -1760,6 +1786,28 @@ module gpridge
       type(c_ptr), value :: pot, atoms
       real(c_double), intent(in) :: R_init(*), orient_init(*)
       type(DimerConfig), intent(in) :: config
+      type(c_ptr), value :: R_obs, E_obs, G_obs
+      integer(c_int), value :: n_init_obs
+      real(c_double) :: R_saddle(*), E_saddle
+      type(c_ptr), value :: orient_out
+      type(DimerReport) :: report
+    end function
+
+    type(TrainingConfig) function c_gpr_training_config_defaults() &
+        bind(C, name='gpr_training_config_defaults')
+      import :: TrainingConfig
+    end function
+
+    integer(c_int) function c_gpr_dimer_search_training(pot, atoms, R_init, &
+        orient_init, config, training, R_obs, E_obs, G_obs, n_init_obs, &
+        R_saddle, E_saddle, orient_out, report) &
+        bind(C, name='gpr_dimer_search_training')
+      import :: c_ptr, c_int, c_double, DimerConfig, DimerReport, &
+          TrainingConfig
+      type(c_ptr), value :: pot, atoms
+      real(c_double), intent(in) :: R_init(*), orient_init(*)
+      type(DimerConfig), intent(in) :: config
+      type(TrainingConfig), intent(in) :: training
       type(c_ptr), value :: R_obs, E_obs, G_obs
       integer(c_int), value :: n_init_obs
       real(c_double) :: R_saddle(*), E_saddle
@@ -2940,6 +2988,7 @@ module gpridge
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
+  public :: gpr_training_config_defaults
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
@@ -4201,6 +4250,13 @@ contains
     config = c_gpr_dimer_config_defaults()
   end function
 
+  !> gpr_training_config_defaults() of the loaded library: no bound and
+  !> no row callback (ABI 1.28).
+  function gpr_training_config_defaults() result(config)
+    type(TrainingConfig) :: config
+    config = c_gpr_training_config_defaults()
+  end function
+
   !> gpr_model_config_defaults() of the loaded library.
   function gpr_model_config_defaults() result(config)
     type(ModelConfig) :: config
@@ -4911,7 +4967,8 @@ contains
   !> report is filled. A search that stops unconverged succeeds with
   !> report%converged == 0.
   subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, &
-      R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)
+      R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data, &
+      training)
     procedure(gpr_force_interface) :: force
     type(AtomsConfig), intent(in) :: atoms
     real(c_double), intent(in) :: R_init(:), orient_init(:)
@@ -4924,6 +4981,9 @@ contains
     real(c_double), intent(inout), optional, target, contiguous :: &
         orient_out(:)
     type(c_ptr), intent(in), optional :: user_data
+    !> Training-set bound and user row selection (ABI 1.28).
+    type(TrainingConfig), intent(in), optional :: training
+    type(TrainingConfig) :: bound
     type(c_ptr) :: ud, pot, orient
     integer(c_int) :: rc
 
@@ -4951,9 +5011,17 @@ contains
       return
     end if
     report%struct_size = c_sizeof(report)
-    rc = c_gpr_dimer_search_report(pot, atoms%get_handle(), R_init, &
-        orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, 0_c_int, &
-        R_saddle, E_saddle, orient, report)
+    if (present(training)) then
+      bound = training
+      bound%struct_size = c_sizeof(bound)
+      rc = c_gpr_dimer_search_training(pot, atoms%get_handle(), R_init, &
+          orient_init, config, bound, c_null_ptr, c_null_ptr, c_null_ptr, &
+          0_c_int, R_saddle, E_saddle, orient, report)
+    else
+      rc = c_gpr_dimer_search_report(pot, atoms%get_handle(), R_init, &
+          orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, 0_c_int, &
+          R_saddle, E_saddle, orient, report)
+    end if
     call c_gpr_potential_destroy(pot)
     call report_status(rc, stat, errmsg)
   end subroutine

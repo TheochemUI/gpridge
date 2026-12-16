@@ -14,8 +14,28 @@ module search_test_callbacks
   real(c_double), parameter :: barrier_length = 3.0d0
   integer :: oracle_calls = 0
   integer :: fail_from = -1
+  integer :: retain_calls = 0
 
 contains
+
+  ! gpr_retain_rows_fn: keep the newest three rows (0-based indices).
+  integer(c_int) function keep_newest(n_rows, n_coords, positions, keep, &
+      n_keep, user_data) bind(C)
+    integer(c_int), value :: n_rows, n_coords
+    real(c_double), intent(in) :: positions(n_coords, n_rows)
+    integer(c_int), intent(out) :: keep(n_rows)
+    integer(c_int), intent(out) :: n_keep
+    type(c_ptr), value :: user_data
+    integer(c_int) :: first, i
+
+    retain_calls = retain_calls + 1
+    first = max(0_c_int, n_rows - 3_c_int)
+    n_keep = n_rows - first
+    do i = 1, n_keep
+      keep(i) = first + i - 1
+    end do
+    keep_newest = 0
+  end function
 
   subroutine mb_oracle(n_coords, positions, energy, gradient, user_data) &
       bind(C)
@@ -68,6 +88,7 @@ program search_test
   type(DimerConfig) :: dimer_config, library_defaults
   type(DimerReport) :: report
   type(MinimizeConfig) :: min_config
+  type(TrainingConfig) :: training
   type(AtomsConfig) :: atoms
   real(c_double), allocatable :: energies(:)
   real(c_double) :: R(6), orient(6), saddle(6), e_saddle
@@ -162,6 +183,15 @@ program search_test
   if (report%certified /= 1) error stop 'dimer not certified'
   if (report%n_force_calls + report%n_certificate_calls /= oracle_calls) &
       error stop 'force call count'
+
+  ! The same search with a user row selection that keeps the newest rows.
+  retain_calls = 0
+  training%retain_rows = c_funloc(keep_newest)
+  call gpr_dimer_search(bond_force, atoms, R, orient, dimer_config, saddle, &
+      e_saddle, report, stat, message, training=training)
+  if (stat /= GPR_SUCCESS) error stop 'dimer search with training failed'
+  if (report%converged /= 1) error stop 'dimer with training not converged'
+  if (retain_calls == 0) error stop 'retain_rows never called'
 
   ! A size mismatch is refused before the library is called.
   call gpr_dimer_search(bond_force, atoms, R(1:3), orient, dimer_config, &

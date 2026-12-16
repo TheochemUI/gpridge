@@ -1,6 +1,6 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 27
+const GPR_C_ABI_MINOR = 28
 @doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
 
 # Status codes
@@ -2302,6 +2302,81 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
                   pot, handle(atoms), initial, orient,
                   Base.unsafe_convert(Ptr{DimerConfig}, pref),
+                  Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
+                  saddle, energy, orient_out,
+                  Base.unsafe_convert(Ptr{DimerReport}, report))
+        finally
+            ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
+        end
+    end
+    callback.failed && _throw_callback_error(callback)
+    check(status)
+    filled = report[]
+    return (
+        converged=filled.converged != 0,
+        stop=Int(filled.stop),
+        stop_name=dimer_stop_name(filled.stop),
+        curvature=filled.curvature,
+        final_force_norm=filled.final_force_norm,
+        n_force_calls=Int(filled.n_force_calls),
+        n_gp_calls=Int(filled.n_gp_calls),
+        n_iterations=Int(filled.n_iterations),
+        max_oracle_calls=Int(filled.max_oracle_calls),
+        energy=energy[],
+        energy_zero_level=filled.energy_zero_level,
+        certificate_step=filled.certificate_step,
+        n_certificate_calls=Int(filled.n_certificate_calls),
+        certified=filled.certified != 0,
+        positions=saddle,
+        orientation=orient_out,
+    )
+end
+
+"""Defaults of `gpr_training_config_t`: no bound and no row callback (ABI 1.28)."""
+function training_config_defaults()
+    ccall((:gpr_training_config_defaults, lib[]), TrainingConfig, ())
+end
+
+"""
+Dimer search through `gpr_dimer_search_training` (ABI 1.28).
+
+`training` is a [`TrainingConfig`](@ref) or `nothing`, which is
+[`dimer_search`](@ref). `retain_rows` is a C function pointer.
+"""
+function dimer_search_training(force, atoms::Atoms, positions, orientation,
+                               training::Union{Nothing,TrainingConfig}=nothing;
+                               force_tol=nothing, report_level=nothing)
+    initial = Vector{Float64}(positions)
+    orient = Vector{Float64}(orientation)
+    length(initial) == length(orient) && !isempty(initial) ||
+        throw(ArgumentError("positions and orientation must be non-empty and the same length"))
+    cfg = ccall((:gpr_dimer_config_defaults, lib[]), DimerConfig, ())
+    force_tol === nothing || (cfg = with(cfg; T_dimer=Cdouble(force_tol)))
+    report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    bound = something(training, training_config_defaults())
+    bound.struct_size == 0 && (bound = with(bound; struct_size=sizeof(TrainingConfig)))
+    pref = Ref(cfg)
+    tref = Ref(bound)
+    saddle = Vector{Float64}(undef, length(initial))
+    orient_out = Vector{Float64}(undef, length(initial))
+    energy = Ref{Cdouble}()
+    report = Ref(with(zero_struct(DimerReport); struct_size=sizeof(DimerReport)))
+    callback = Callback(force)
+    status = GC.@preserve atoms callback initial orient pref tref saddle orient_out report begin
+        pot = ccall((:gpr_potential_from_force, lib[]), Ptr{Cvoid},
+                    (Ptr{Cvoid}, Ptr{Cvoid}),
+                    force_c[], pointer_from_objref(callback))
+        pot == C_NULL && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
+        try
+            ccall((:gpr_dimer_search_training, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
+                   Ptr{TrainingConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
+                  pot, handle(atoms), initial, orient,
+                  Base.unsafe_convert(Ptr{DimerConfig}, pref),
+                  training === nothing ? Ptr{TrainingConfig}(C_NULL) :
+                      Base.unsafe_convert(Ptr{TrainingConfig}, tref),
                   Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
                   saddle, energy, orient_out,
                   Base.unsafe_convert(Ptr{DimerReport}, report))

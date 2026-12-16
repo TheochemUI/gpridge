@@ -229,6 +229,7 @@ def check_fortran(spec: dict) -> dict:
         "gpr_rff_selection_t": "RFFSelection",
         "gpr_noise_floor_report_t": "NoiseFloorReport",
         "gpr_dimer_report_t": "DimerReport",
+        "gpr_training_config_t": "TrainingConfig",
         "gpr_neb_report_t": "NEBReport",
         "gpr_ocineb_config_t": "OCINEBConfig",
         "gpr_lj_params_t": "LJParams",
@@ -439,6 +440,7 @@ def check_julia(spec: dict) -> dict:
         "gpr_rff_selection_t": "RffSelection",
         "gpr_noise_floor_report_t": "NoiseFloorReport",
         "gpr_dimer_report_t": "DimerReport",
+        "gpr_training_config_t": "TrainingConfig",
         "gpr_neb_report_t": "NebReport",
         "gpr_ocineb_config_t": "OciNebConfig",
         "gpr_lj_params_t": "LjParams",
@@ -1334,6 +1336,22 @@ def check_python(spec: dict) -> dict:
             "AtomicDimer.get_termination_reason",
             (),
             "str",
+            (),
+        ),
+        "gpr_dimer_search_training": (
+            "core_cls",
+            "_core",
+            "AtomicDimer.set_max_observations",
+            ("max_observations",),
+            "None",
+            (),
+        ),
+        "gpr_training_config_defaults": (
+            "core_cls",
+            "_core",
+            "AtomicDimer.max_observations",
+            (),
+            "int",
             (),
         ),
         "gpr_neb_config_defaults": (
@@ -3057,6 +3075,12 @@ def check_python(spec: dict) -> dict:
             "n_lengthscales": "fit_hyperparameters",
             "optimizer_iterations": "fit_hyperparameters",
             "failed_trials": "fit_hyperparameters",
+        },
+        "gpr_training_config_t": {
+            "struct_size": "AtomicDimer",
+            "max_observations": "max_observations",
+            "retain_rows": "set_training_policy",
+            "retain_user_data": "set_training_policy",
         },
     }
     py_all_symbols = (

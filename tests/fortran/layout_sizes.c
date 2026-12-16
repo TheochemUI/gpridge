@@ -38,7 +38,8 @@ enum {
     LAYOUT_HTST_HALF = 19,
     LAYOUT_FES_CONFIG = 20,
     LAYOUT_FES_RATE_CONFIG = 21,
-    LAYOUT_FES_RATE_REPORT = 22
+    LAYOUT_FES_RATE_REPORT = 22,
+    LAYOUT_TRAINING_CONFIG = 23
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -93,6 +94,8 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_fes_rate_config_t);
         case LAYOUT_FES_RATE_REPORT:
             return sizeof(gpr_fes_rate_report_t);
+        case LAYOUT_TRAINING_CONFIG:
+            return sizeof(gpr_training_config_t);
         default:
             return 0;
     }
@@ -149,6 +152,8 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_fes_rate_config_t, saddle_tolerance);
         case LAYOUT_FES_RATE_REPORT:
             return offsetof(gpr_fes_rate_report_t, saddle_gradient_norm);
+        case LAYOUT_TRAINING_CONFIG:
+            return offsetof(gpr_training_config_t, retain_user_data);
         default:
             return 0;
     }

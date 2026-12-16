@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 27
+#define GPR_C_ABI_MINOR 28
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -3750,6 +3750,52 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
                             const double* G_obs, int n_init_obs,
                             double* R_saddle, double* E_saddle,
                             double* orient_out, gpr_dimer_report_t* report);
+
+/**
+ * @brief Rows of a training set to keep (ABI 1.28).
+ *
+ * Called with the n_rows configurations the GP is about to be conditioned
+ * on, row-major in positions (n_rows by n_coords, moving coordinates). Write
+ * the indices of the rows to keep into keep (room for n_rows entries) and
+ * their count into n_keep. Indices outside [0, n_rows) and repeats are
+ * ignored. Return 0 to apply the list, nonzero to keep every row.
+ */
+typedef int (*gpr_retain_rows_fn)(int n_rows, int n_coords,
+                                  const double* positions, int* keep,
+                                  int* n_keep, void* user_data);
+
+/**
+ * @brief How a search bounds its training set (ABI 1.28).
+ *
+ * The caller sets struct_size = sizeof(gpr_training_config_t); the library
+ * reads only the fields that fit. retain_rows runs first, then, when
+ * max_observations > 0, the FPS-EMD cap (doi:10.1002/cphc.202500730): the
+ * latest configurations, then the farthest in EMD.
+ */
+typedef struct gpr_training_config_t {
+    size_t struct_size;
+    int max_observations; /**< Configurations kept by FPS-EMD;
+                               0 keeps every configuration. Default: 0 */
+    gpr_retain_rows_fn retain_rows; /**< User row selection, NULL for none */
+    void* retain_user_data;         /**< Passed to retain_rows */
+} gpr_training_config_t;
+
+/** @brief Defaults: no bound, no callback, struct_size set (ABI 1.28). */
+gpr_training_config_t gpr_training_config_defaults(void);
+
+/**
+ * @brief gpr_dimer_search_report with a training-set bound and a user row
+ * selection (ABI 1.28). training may be NULL, which is
+ * gpr_dimer_search_report.
+ */
+int gpr_dimer_search_training(gpr_potential_t pot, gpr_atoms_t atoms,
+                              const double* R_init, const double* orient_init,
+                              const gpr_dimer_config_t* config,
+                              const gpr_training_config_t* training,
+                              const double* R_obs, const double* E_obs,
+                              const double* G_obs, int n_init_obs,
+                              double* R_saddle, double* E_saddle,
+                              double* orient_out, gpr_dimer_report_t* report);
 
 /** @} */
 

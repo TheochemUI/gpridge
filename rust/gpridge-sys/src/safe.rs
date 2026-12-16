@@ -2504,6 +2504,53 @@ pub fn dimer_search_report(
     Ok((r_saddle, e_saddle, orient_out))
 }
 
+/// Defaults of `gpr_training_config_t`: no bound and no row callback (ABI 1.28).
+pub fn training_config_defaults() -> raw::gpr_training_config_t {
+    unsafe { raw::gpr_training_config_defaults() }
+}
+
+/// `dimer_search_report` with a training-set bound and a user row selection
+/// (ABI 1.28). `training` may be `None`, which is the report search.
+pub fn dimer_search_training(
+    pot: &Potential,
+    atoms: &Atoms,
+    r_init: &[f64],
+    orient_init: &[f64],
+    config: &raw::gpr_dimer_config_t,
+    training: Option<&raw::gpr_training_config_t>,
+    report: &mut raw::gpr_dimer_report_t,
+) -> Result<(Vec<f64>, f64, Vec<f64>)> {
+    if report.struct_size == 0 {
+        report.struct_size = std::mem::size_of::<raw::gpr_dimer_report_t>();
+    }
+    let mut r_saddle = vec![0.0f64; r_init.len()];
+    let mut orient_out = vec![0.0f64; r_init.len()];
+    let mut e_saddle = 0.0f64;
+    let training_ptr = match training {
+        Some(bound) => bound as *const raw::gpr_training_config_t,
+        None => ptr::null(),
+    };
+    check(unsafe {
+        raw::gpr_dimer_search_training(
+            pot.as_ptr(),
+            atoms.as_ptr(),
+            r_init.as_ptr(),
+            orient_init.as_ptr(),
+            config,
+            training_ptr,
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            r_saddle.as_mut_ptr(),
+            &mut e_saddle,
+            orient_out.as_mut_ptr(),
+            report,
+        )
+    })?;
+    Ok((r_saddle, e_saddle, orient_out))
+}
+
 pub fn dimer_search_potential(
     pot: &Potential,
     atoms: &Atoms,

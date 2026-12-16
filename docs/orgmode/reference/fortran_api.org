@@ -370,6 +370,19 @@ integer(c_long) :: n_certificate_calls = 0
 integer(c_int) :: certified = 0
 #+end_src
 
+** ~TrainingConfig~
+
+How a search bounds its training set (gpr_training_config_t, ABI 1.28). retain_rows, when associated, is c_funloc of a procedure with the gpr_retain_rows_interface; it runs first, then FPS-EMD to max_observations configurations (0 keeps every configuration).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: struct_size = 0
+integer(c_int) :: max_observations = 0
+type(c_funptr) :: retain_rows = c_null_funptr
+type(c_ptr) :: retain_user_data = c_null_ptr
+#+end_src
+
 ** ~NEBReport~
 
 Outcome of a NEB run (gpr_neb_report_t), from NEBResult%report.
@@ -1714,6 +1727,20 @@ subroutine gpr_hvp_interface(n_coords, positions, vector, hv_out, &
 end subroutine
 #+end_src
 
+** ~gpr_retain_rows_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_retain_rows_interface(n_rows, n_coords, positions, keep, &
+    n_keep, user_data) result(status) bind(C)
+  integer(c_int), value :: n_rows, n_coords
+  real(c_double), intent(in) :: positions(n_coords, n_rows)
+  integer(c_int), intent(out) :: keep(n_rows)
+  integer(c_int), intent(out) :: n_keep
+  type(c_ptr), value :: user_data
+  integer(c_int) :: status
+end function
+#+end_src
+
 * Module procedures
 
 ** ~c_gpr_bq_config_defaults~
@@ -2621,7 +2648,7 @@ subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, 
 GP-accelerated dimer search from R_init along orient_init (both 3*n_atoms). report%max_oracle_calls is read as a budget; the rest of report is filled. A search that stops unconverged succeeds with report%converged == 0.
 
 #+begin_src fortran :eval no :why declaration-listing
-subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data)
+subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out, user_data, training)
   procedure(gpr_force_interface) :: force
   type(AtomsConfig), intent(in) :: atoms
   real(c_double), intent(in) :: R_init(:), orient_init(:)
@@ -2633,6 +2660,7 @@ subroutine gpr_dimer_search(force, atoms, R_init, orient_init, config, R_saddle,
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional, target, contiguous :: orient_out(:)
   type(c_ptr), intent(in), optional :: user_data
+  type(TrainingConfig), intent(in), optional :: training
 #+end_src
 
 ** ~gpr_minimize~
@@ -2927,6 +2955,15 @@ function gpr_model_config_defaults() result(config)
   type(ModelConfig) :: config
 #+end_src
 
+** ~gpr_training_config_defaults~
+
+gpr_training_config_defaults() of the loaded library: no bound and no row callback (ABI 1.28).
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_training_config_defaults() result(config)
+  type(TrainingConfig) :: config
+#+end_src
+
 ** ~gpr_neb_config_defaults~
 
 gpr_neb_config_defaults() of the loaded library.
@@ -3120,7 +3157,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 27 |
+| ~GPR_C_ABI_MINOR~ | 28 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

@@ -99,6 +99,7 @@ program layout_test
   type(FESConfig), target :: fes_config
   type(FESRateConfig), target :: fes_rate_config
   type(FESRateReport), target :: fes_rate_report
+  type(TrainingConfig), target :: training
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -152,6 +153,8 @@ program layout_test
   call compare('gpr_fes_rate_report_t', 22_c_int, c_sizeof(fes_rate_report), &
       offset_of(c_loc(fes_rate_report), &
       c_loc(fes_rate_report%saddle_gradient_norm)))
+  call compare('gpr_training_config_t', 23_c_int, c_sizeof(training), &
+      offset_of(c_loc(training), c_loc(training%retain_user_data)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

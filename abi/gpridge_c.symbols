@@ -1,7 +1,7 @@
 # Functions of the gpridge C API (gpr/capi/gpridge_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.27
+abi 1.28
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -51,6 +51,7 @@ gpr_dimer_config_defaults
 gpr_dimer_search
 gpr_dimer_search_potential
 gpr_dimer_search_report
+gpr_dimer_search_training
 gpr_fes_config_init
 gpr_fes_create
 gpr_fes_destroy
@@ -196,6 +197,7 @@ gpr_status_name
 gpr_train_phase_read
 gpr_train_phase_read_leaves
 gpr_train_phase_reset
+gpr_training_config_defaults
 gpr_training_product_configured
 gpr_version
 gpr_version_components

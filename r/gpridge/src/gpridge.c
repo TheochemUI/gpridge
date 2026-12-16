@@ -3454,6 +3454,113 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
     return out;
 }
 
+static SEXP gpridge_training_config_defaults(void)
+{
+    gpr_training_config_t cfg = gpr_training_config_defaults();
+    const char* names[] = {"struct_size", "max_observations", "retain_rows",
+                           "retain_user_data"};
+    SEXP elts[4], out;
+    PROTECT(elts[0] = scalar_real((double)cfg.struct_size));
+    PROTECT(elts[1] = scalar_int(cfg.max_observations));
+    PROTECT(elts[2] = Rf_ScalarLogical(cfg.retain_rows != NULL));
+    PROTECT(elts[3] = Rf_ScalarLogical(cfg.retain_user_data != NULL));
+    PROTECT(out = named_list(names, elts, 4));
+    UNPROTECT(5);
+    return out;
+}
+
+static SEXP gpridge_dimer_search_training(SEXP fn, SEXP atoms, SEXP positions,
+                                          SEXP orientation, SEXP t_dimer,
+                                          SEXP report_level,
+                                          SEXP max_observations)
+{
+    int n_coords, status;
+    callback_context_t cb;
+    gpr_dimer_config_t cfg;
+    gpr_training_config_t training;
+    gpr_dimer_report_t report;
+    gpr_potential_t pot = NULL;
+    double energy = 0.0;
+    double *r0, *orient, *saddle, *orient_out;
+    SEXP elts[16], out;
+    const char* names[16];
+
+    if (TYPEOF(positions) != REALSXP || TYPEOF(orientation) != REALSXP)
+        Rf_error("positions and orientation must be numeric vectors");
+    if (Rf_length(positions) <= 0 ||
+        Rf_length(positions) != Rf_length(orientation))
+        Rf_error(
+            "positions and orientation must be non-empty and the same length");
+    if (Rf_length(positions) > INT_MAX)
+        Rf_error("coordinate vector is too long");
+    n_coords = (int)Rf_length(positions);
+    cfg = gpr_dimer_config_defaults();
+    if (t_dimer != R_NilValue) cfg.T_dimer = require_double(t_dimer);
+    if (report_level != R_NilValue)
+        cfg.report_level = require_int(report_level);
+    training = gpr_training_config_defaults();
+    if (max_observations != R_NilValue)
+        training.max_observations = require_int(max_observations);
+    training.retain_rows = NULL;
+    training.retain_user_data = NULL;
+    r0 = copy_real(positions, n_coords);
+    orient = copy_real(orientation, n_coords);
+    saddle = (double*)R_alloc((size_t)n_coords, sizeof(double));
+    orient_out = (double*)R_alloc((size_t)n_coords, sizeof(double));
+    memset(&report, 0, sizeof report);
+    report.struct_size = sizeof report;
+    cb_reset(&cb, fn);
+    pot = gpr_potential_from_force(force_cb, &cb);
+    if (!pot) {
+        if (cb.failed) cb_r_error(&cb);
+        gpr_r_error(gpr_last_status());
+    }
+    status = gpr_dimer_search_training(pot, as_atoms(atoms), r0, orient, &cfg,
+                                       &training, NULL, NULL, NULL, 0, saddle,
+                                       &energy, orient_out, &report);
+    gpr_potential_destroy(pot);
+    if (cb.failed) cb_r_error(&cb);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+
+    names[0] = "converged";
+    names[1] = "stop";
+    names[2] = "stop_name";
+    names[3] = "curvature";
+    names[4] = "final_force_norm";
+    names[5] = "n_force_calls";
+    names[6] = "n_gp_calls";
+    names[7] = "n_iterations";
+    names[8] = "max_oracle_calls";
+    names[9] = "energy";
+    names[10] = "energy_zero_level";
+    names[11] = "certificate_step";
+    names[12] = "n_certificate_calls";
+    names[13] = "certified";
+    names[14] = "positions";
+    names[15] = "orientation";
+    PROTECT(elts[0] = scalar_lgl(report.converged));
+    PROTECT(elts[1] = scalar_int((int)report.stop));
+    PROTECT(elts[2] = scalar_str(dimer_stop_name((int)report.stop)));
+    PROTECT(elts[3] = scalar_real(report.curvature));
+    PROTECT(elts[4] = scalar_real(report.final_force_norm));
+    PROTECT(elts[5] = scalar_real((double)report.n_force_calls));
+    PROTECT(elts[6] = scalar_real((double)report.n_gp_calls));
+    PROTECT(elts[7] = scalar_real((double)report.n_iterations));
+    PROTECT(elts[8] = scalar_int(report.max_oracle_calls));
+    PROTECT(elts[9] = scalar_real(energy));
+    PROTECT(elts[10] = scalar_real(report.energy_zero_level));
+    PROTECT(elts[11] = scalar_real(report.certificate_step));
+    PROTECT(elts[12] = scalar_real((double)report.n_certificate_calls));
+    PROTECT(elts[13] = scalar_lgl(report.certified));
+    PROTECT(elts[14] = Rf_allocVector(REALSXP, n_coords));
+    memcpy(REAL(elts[14]), saddle, (size_t)n_coords * sizeof(double));
+    PROTECT(elts[15] = Rf_allocVector(REALSXP, n_coords));
+    memcpy(REAL(elts[15]), orient_out, (size_t)n_coords * sizeof(double));
+    PROTECT(out = named_list(names, elts, 16));
+    UNPROTECT(17);
+    return out;
+}
+
 static SEXP gpridge_dimer_search_raw(SEXP fn, SEXP atoms, SEXP positions,
                                      SEXP orientation, SEXP t_dimer,
                                      SEXP report_level)
@@ -5114,6 +5221,10 @@ static const R_CallMethodDef CallEntries[] = {
      11},
     {"gpridge_ocineb_search", (DL_FUNC)&gpridge_ocineb_search, 10},
     {"gpridge_dimer_search", (DL_FUNC)&gpridge_dimer_search, 6},
+    {"gpridge_training_config_defaults",
+     (DL_FUNC)&gpridge_training_config_defaults, 0},
+    {"gpridge_dimer_search_training", (DL_FUNC)&gpridge_dimer_search_training,
+     7},
     {"gpridge_dimer_search_raw", (DL_FUNC)&gpridge_dimer_search_raw, 6},
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
