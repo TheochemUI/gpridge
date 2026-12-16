@@ -1498,6 +1498,31 @@ TEST_F(DistanceTest, CacheIsBypassedWhenFrozenGeometryChanges)
     // The cache still describes the geometry it was built from.
     expectCachedAgrees(distance, x, original, lengthscale, "original geometry",
                        1e-12);
+
+    // Moving-atom types select the pair index. A frozen-type check does not
+    // cover that half of the key.
+    aux::Distance moving_types;
+    moving_types.cacheInverseDistances(x, x, original);
+    ::gpr::AtomsConfiguration moving_retyped = original;
+    moving_retyped.atoms_mov.type(0, 0) = 1;
+    ::gpr::FieldMatrixd moving_direct;
+    reference.dist_at(x, x, moving_retyped, lengthscale, moving_direct);
+    ASSERT_GT((original_direct - moving_direct).cwiseAbs().maxCoeff(), 1e-6)
+        << "changing the moving atom type did not change the reference "
+           "distance";
+    expectCachedAgrees(moving_types, x, moving_retyped, lengthscale,
+                       "moving atom type changed", 0.0);
+
+    // The cache is filled against n_pt, while an ARD lengthscale wider than
+    // that count still admits the higher pair index on the direct path.
+    // Raising the count must miss a cache that never stored that pair.
+    aux::Distance pair_count;
+    ::gpr::AtomsConfiguration narrowed = original;
+    narrowed.n_pt = 1;
+    pair_count.cacheInverseDistances(x, x, narrowed);
+    ASSERT_TRUE(pair_count.hasCachedDistances());
+    expectCachedAgrees(pair_count, x, original, lengthscale,
+                       "active pair-type count raised", 0.0);
 }
 
 TEST_F(DistanceTest, EmdCubicCellWrapsHalfPlusEpsToImage)
