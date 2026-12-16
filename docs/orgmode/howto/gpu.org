@@ -59,6 +59,17 @@ at \(n=2048\), while dense Cholesky (=choleskyLower=) reaches 42.1x at
 \(n=2048\), and =choleskyLower= reaches 27.3x at \(n=4096\) (512.3 MiB
 pooled scratch, maximum Cholesky discrepancy \(2.2 \times 10^{-15}\)).
 
+In =v1.1.1=, the device-resident =Kokkos= =DevicePosterior= with indexed
+pair-local covariance assembly reaches a 157.9-fold speedup over direct device
+loops on an NVIDIA A100 at \(n = 24{,}640\) and a 1,232.5-fold speedup over
+16-thread AMD EPYC Genoa host conditioning on an NVIDIA H100 at
+\(n = 24{,}704\), with zero host fallbacks across 15,132 CUDA fits. Across 36
+complete EasyBuild/EESSI module searches on UMA-S-1.1 (Zen 4 CPU, A100 and
+H100; three reactions and four backend pairings), all 36 runs pass independent
+first-order Hessian verification, and pairing GPU UMA evaluation with GPU GP
+conditioning shortens complete searches up to 5.4-fold on Grignard, 3.4-fold
+on oxirane and 2.2-fold on Diels-Alder relative to CPU execution.
+
 Use these records to distinguish fixed-data fit performance from complete
 search performance. Compare the workload, matrix order, source and thread
 budget with the intended calculation before selecting a backend.
@@ -73,6 +84,7 @@ wheels and CI builds use the Eigen path
 | Component                | Switch                                              | What runs on the GPU                                            |
 |--------------------------+-----------------------------------------------------+-----------------------------------------------------------------|
 | Oracle (torch models)    | =--device cuda=, TOML =device= of the potential     | Model evaluation of metatomic (=.pt=) and UMA/OMol (=.pt2=)     |
+| Kokkos backend           | =-Dlinalg_backend=kokkos= (CUDA or HIP Kokkos)      | Device-resident covariance assembly, Cholesky, solves and NLML  |
 | cuSOLVER backend         | =-Dlinalg_backend=cusolver=                         | Dense Cholesky, inverse and triangular solves of the GP         |
 | CUTLASS GEMM             | =-Duse_cutlass=true=                                | The dense products of the random-feature normal equations       |
 | Environment kernel       | =-Duse_stdpar_gpu=enabled=, =--environment-gpu-library= | Environment GP fitting and prediction (nvc++ library)       |

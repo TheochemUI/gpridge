@@ -27,16 +27,22 @@ triangular solves on the device and downloads the final solution. A
 variance-diagonal query downloads only the column norms. Independent
 models own separate workspaces.
 
-Covariance assembly, query assembly and the compensated prediction-mean
-contraction remain host operations. Query operands and returned results
-still cross the device boundary. The general =BackendContext= operations
+On CUDA and HIP builds, =DevicePosterior= keeps the physical covariance
+matrix, equilibrated Cholesky factor, fitted weight vector, prediction
+intermediates and log-marginal-likelihood gradient tables resident on the
+device across hyperparameter optimization and surrogate queries. Indexed
+pair-local covariance assembly (=v1.1.1= and later) evaluates only active
+distance blocks on the GPU, reaching a 157.9-fold kernel speedup over direct
+device loops on an A100 at matrix order \(n = 24{,}640\), a 1,232.5-fold
+conditioning speedup over 16-thread AMD EPYC Genoa host execution on an H100
+at \(n = 24{,}704\), and zero host fallbacks across 15,132 recorded CUDA fits.
+The general =BackendContext= operations outside =DevicePosterior= still
 accept mutable Eigen factors and check an exact host witness before reuse;
-replacing or modifying that supplied factor uploads it again. The stateless
-dense functions copy their supplied factor for each call. Small training
-sets can therefore run
-faster on the CPU. The measurements in
-[[file:gpu.org][Run GPRidge on a GPU]] compare complete fits and complete searches for the
-separate cuSOLVER backend.
+replacing or modifying a supplied host factor uploads it again, and the
+stateless dense functions copy their supplied factor on each call. Small
+training sets can therefore still run faster on the CPU. The measurements in
+[[file:gpu.org][Run GPRidge on a GPU]] compare complete fits and complete searches across the
+Kokkos and cuSOLVER GPU routes.
 The oracle has its own device selection.
 
 * Choose compatible dependencies

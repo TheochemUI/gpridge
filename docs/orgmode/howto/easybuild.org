@@ -199,7 +199,10 @@ The =v0.7.0-rc.13= cuSOLVER recipe builds and installs on a GPU cluster with
 Slurm job =29398530= requests one A100, eight host CPUs and 64 GiB.
 All 384 native test programs pass, including factorization and solve
 timing checks. The job exits with status zero and records zero files
-remaining in its node-local workspace.
+remaining in its node-local workspace. In =v1.1.1=, the generated =eigen=,
+=scalapack=, =cusolver= and =kokkos= (=--cuda 13.3.0=, =AMPERE80= and
+=HOPPER90=) recipes were also verified end to end on Snellius EESSI 2026.06
+across 36 complete UMA saddle searches on Zen 4, A100 and H100 nodes.
 
 The linked record identifies the exact source tag, archive, recipe,
 device and batch script, with individual test statuses and durations.

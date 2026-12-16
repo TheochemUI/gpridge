@@ -23,6 +23,7 @@
 #include "data_types/EigenHelpers.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/AtomicDimerExitStatus.h"
+#include "gpr/CitationsRegistry.hpp"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
@@ -303,6 +304,9 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer,
         parameters.num_bigiter.value = max_outer_iterations;
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient_init, atoms_config);
+    if (parameters.use_prune.value) {
+        gpr::cite::please_cite(gpr::cite::CiteKey::GprPruning);
+    }
 }
 #endif
 
@@ -620,6 +624,9 @@ void setUpProblemFromCon(
         parameters.num_bigiter.value = max_outer_iterations;
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient, atoms_config);
+    if (parameters.use_prune.value) {
+        gpr::cite::please_cite(gpr::cite::CiteKey::GprPruning);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4297,6 +4304,8 @@ static int runGprd(int argc, char** argv)
 #undef GPR_DEVICE_STRINGIFY
 #undef GPR_DEVICE_STRINGIFY_
 #endif
+        gpr::cite::please_cite(gpr::cite::CiteKey::GprDimer);
+        gpr::cite::emit_citations(std::cerr);
     }
     mpi_lifetime.finalize();
     if (gp_state_write_failed && exit_code == EXIT_SUCCESS) return EXIT_FAILURE;

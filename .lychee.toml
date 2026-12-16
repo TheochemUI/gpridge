@@ -34,10 +34,11 @@ exclude = [
   "example.com",
   # Pages of the site itself resolve only after the first Pages deploy.
   "gpridge.rgoswami.me",
-  # Publisher landing pages refuse automated HEAD requests.
+  # Publisher landing pages and large binary archive endpoints refuse or 502 on HEAD checks.
   "doi.org",
   "pubs.acs.org",
   "onlinelibrary.wiley.com",
+  "zenodo.org/api/records/",
 ]
 
 include_mail = false

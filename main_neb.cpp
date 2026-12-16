@@ -51,6 +51,7 @@
 #include "rgpot/rpc/Potentials.capnp.h"
 #endif
 
+#include "gpr/CitationsRegistry.hpp"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
@@ -6910,6 +6911,15 @@ static int runGprn(int argc, char** argv)
         if (cli.output) tracking_run->logArtifact(cli.output);
         tracking_run->finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
+    }
+    if (writer_rank == 0) {
+        if (!setup_only && config.climbing_image) {
+            gpr::cite::please_cite(gpr::cite::CiteKey::CiNeb);
+        }
+        if (!setup_only && config.use_adaptive_prune) {
+            gpr::cite::please_cite(gpr::cite::CiteKey::GprPruning);
+        }
+        gpr::cite::emit_citations(std::cerr);
     }
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases

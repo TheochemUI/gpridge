@@ -35,6 +35,11 @@ version = ".".join(release.split(".")[:2])
 
 _CITATION = yaml.safe_load((_REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8"))
 _SITE_DESCRIPTION = " ".join(str(_CITATION["abstract"]).split())
+_META_DESCRIPTION = (
+    "C++ and Python library for Gaussian-process-accelerated minimum-energy "
+    "paths (GP-NEB) and first-order saddle searches (GP-dimer) on atomistic "
+    "surfaces."
+)
 
 
 def _cff_person(entry: dict) -> dict:
@@ -177,7 +182,7 @@ ogp_site_name = project
 ogp_type = "website"
 ogp_image = _OG_IMAGE_URL
 ogp_image_alt = _OG_IMAGE_ALT
-ogp_description_length = 220
+ogp_description_length = 155
 ogp_enable_meta_description = True
 ogp_custom_meta_tags = (
     '<meta property="og:image:width" content="1200" />',
@@ -414,9 +419,9 @@ def _augment_social_meta(app, pagename, templatename, context, doctree):
     metatags = context.get("metatags", "")
     found = dict(_OG_TAG_RE.findall(metatags))
     extra: list[str] = []
-    escaped_default = html.escape(_SITE_DESCRIPTION, quote=True)
-    # On the root index page, use the canonical CITATION.cff abstract rather
-    # than Sphinx's field-list author line.
+    escaped_default = html.escape(_META_DESCRIPTION, quote=True)
+    # On the root index page, use the concise meta description rather
+    # than Sphinx's field-list author line or the full CITATION.cff abstract.
     if pagename == app.config.master_doc:
         found["description"] = escaped_default
         metatags = re.sub(
