@@ -567,10 +567,41 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
                 active_set_changed = true;
             }
         } else {
-            // Activate all inactive frozen atoms
-            active_set_changed = true;
-            atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
-            inactive_atoms->clear();
+            // Activate every inactive atom and keep atoms already active.
+            // Assigning the inactive set over the active set drops them.
+            // An empty active set is that assignment, which matches it.
+            const gpr::Index_t existing_active =
+                static_cast<gpr::Index_t>(active_atoms->type.size());
+            if (existing_active == 0) {
+                active_set_changed = true;
+                atoms_config.atoms_froz_active =
+                    atoms_config.atoms_froz_inactive;
+                inactive_atoms->clear();
+            } else {
+                const gpr::Index_t n_inactive = static_cast<gpr::Index_t>(
+                    gpr::coord::numPoints(inactive_atoms->positions));
+                const gpr::Coord existing_positions = active_atoms->positions;
+                const gpr::FieldMatrixIdx existing_type = active_atoms->type;
+                const gpr::Coord inactive_positions = inactive_atoms->positions;
+                const gpr::FieldMatrixIdx inactive_type = inactive_atoms->type;
+
+                active_atoms->resize(existing_active + n_inactive);
+                for (gpr::Index_t k = 0; k < existing_active; ++k) {
+                    gpr::coord::set(active_atoms->positions, 0, k,
+                                    gpr::coord::at(existing_positions, k));
+                    *(active_atoms->type.data() + k) =
+                        *(existing_type.data() + k);
+                }
+                for (gpr::Index_t n = 0; n < n_inactive; ++n) {
+                    const gpr::Index_t dst = existing_active + n;
+                    gpr::coord::set(active_atoms->positions, 0, dst,
+                                    gpr::coord::at(inactive_positions, n));
+                    *(active_atoms->type.data() + dst) =
+                        *(inactive_type.data() + n);
+                }
+                inactive_atoms->clear();
+                active_set_changed = true;
+            }
         }
 
         // Activate new pairtypes if necessary
