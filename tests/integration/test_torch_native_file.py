@@ -106,8 +106,17 @@ def test_native_file_rpaths_env_prefix_before_torch_libs(tmp_path: Path) -> None
     native = native_file.read_text()
     env_rpath = f"-Wl,-rpath,{prefix / 'lib'}"
     torch_rpath = f"-Wl,-rpath,{site_packages / 'torch' / 'lib'}"
+    env_rpath_link = f"-Wl,-rpath-link,{prefix / 'lib'}"
+    torch_rpath_link = f"-Wl,-rpath-link,{site_packages / 'torch' / 'lib'}"
+    metatomic_rpath_link = (
+        f"-Wl,-rpath-link,{site_packages / 'metatomic' / 'torch' / 'torch-2.7' / 'lib'}"
+    )
     assert env_rpath in native
     assert native.index(env_rpath) < native.index(torch_rpath)
+    assert env_rpath_link in native
+    assert torch_rpath_link in native
+    assert metatomic_rpath_link in native
+    assert native.index(env_rpath_link) < native.index(torch_rpath_link)
 
 
 def test_native_file_fails_fast_when_required_paths_are_missing(
