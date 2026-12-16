@@ -1681,7 +1681,13 @@ test_array = [  #
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
     ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
-    ['test_scheme_ii', files('gpr/linalg/SchemeIITest.cpp')],
+    [
+        'test_scheme_ii',
+        files(
+            'gpr/linalg/SchemeIITest.cpp',
+            '../gpr/linalg/schemeii/TrainingProductAbi.cpp',
+        ),
+    ],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_lp64_limits', files('gpr/linalg/Lp64LimitsTest.cpp')],

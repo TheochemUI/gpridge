@@ -7,9 +7,11 @@
 //      training set rather than falling back silently to MAP.
 //   2) calculateVarianceBMA writes finite, non-negative variance on the
 //      same fixture. Under the predictive convention each grid model's
-//      query prior includes that model's noise once. Under latent the
-//      prior is the kernel diagonal and the observation noise is left
-//      out. MAP reports the same split.
+//      query prior includes that model's grid noise once, plus the extra
+//      noise of a query row that matches a robust or virtual geometry.
+//      Under latent the prior is the kernel diagonal and both noises are
+//      left out. MAP adds that same extra noise through the likelihood
+//      diagonal, on top of its own likelihood variance.
 //   3) BMA mean agrees with the LAPLACE mixture mean to within 5% of
 //      the LAPLACE variance, in the well-conditioned regime where the
 //      grid integration and the CCD mixture are both accurate. This is
@@ -20,6 +22,8 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <tuple>
 #include <vector>
 #ifdef USE_OPENMP
@@ -389,14 +393,16 @@ TEST_F(BMADispatchTest, VarianceConventionAgreesWithMap)
 }
 
 // The predictive-minus-latent BMA gap is the posterior mean of the grid
-// noises. The mixture is rebuilt from the model's public kernel and the
-// fixture targets: the same grid, the training kernel without the
+// noises, plus the extra noise of a query row that matches a robust or
+// virtual geometry. The mixture is rebuilt from the model's public kernel
+// and the fixture targets: the same grid, the training kernel without the
 // uniform likelihood variance plus the per-row excess, and each grid
 // noise added once by BayesianModelAveraging. A second copy of a grid
 // noise or of the per-row excess on the training diagonal moves the
 // mean away from the rebuilt one, and a second copy of a grid noise in
 // the query prior doubles the gap. The convention changes only the
-// variance, never the mean.
+// variance, never the mean. A row that matches neither geometry keeps
+// the grid-noise gap alone.
 TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
 {
     using Convention = GaussianProcessRegression::VarianceConvention;
@@ -444,6 +450,9 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
         Eigen::VectorXd query_ind;
         aux::AuxiliaryFunctionality().assembleMatrixOfRepetitiveCoordinates(
             mean.R, query, query_ind);
+        Eigen::VectorXd query_excess =
+            model.getLikGaussian().evaluateTrainingVariance(query);
+        query_excess.array() -= model.getLikGaussian().getSigma2();
 
         const double log_sn_min = std::log10(sn2_star) - 2.0;
         const double log_sn_max = std::log10(sn2_star);
@@ -486,7 +495,8 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
                 << label << " BMA mean energy " << i;
             EXPECT_DOUBLE_EQ(latent_mean.E(0, i), mean.E(0, i))
                 << label << " BMA mean energy moved with the convention " << i;
-            EXPECT_NEAR(predictive.E(0, i) - latent.E(0, i), mean_noise,
+            const double energy_gap = mean_noise + query_excess(i);
+            EXPECT_NEAR(predictive.E(0, i) - latent.E(0, i), energy_gap,
                         1e-6 * mean_noise)
                 << label << " BMA energy gap " << i;
         }
@@ -499,7 +509,9 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
                 EXPECT_DOUBLE_EQ(latent_mean.G(i, c), mean.G(i, c))
                     << label << " BMA mean gradient moved with the convention ("
                     << i << "," << c << ")";
-                EXPECT_NEAR(predictive.G(i, c) - latent.G(i, c), mean_noise,
+                const double gradient_gap =
+                    mean_noise + query_excess(n + c * n + i);
+                EXPECT_NEAR(predictive.G(i, c) - latent.G(i, c), gradient_gap,
                             1e-6 * mean_noise)
                     << label << " BMA gradient gap (" << i << "," << c << ")";
             }
@@ -507,6 +519,150 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
     };
     check(false, "uniform noise");
     check(true, "extra noise on one geometry");
+}
+
+// A query that bitwise-matches a robust or virtual geometry carries that
+// geometry's extra noise in the predictive-minus-latent gap. MAP adds the
+// likelihood diagonal. BMA must add the part of that diagonal above the
+// uniform likelihood variance, on top of the grid noise, once. A row that
+// matches neither geometry does not. Latent variance leaves the extra
+// noise out. A virtual geometry that is not a training row leaves every
+// other query row bit-identical to a model that never registered it.
+TEST_F(BMADispatchTest, QueryOnMarkedGeometryKeepsExcessInPredictiveGap)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const auto bits = [](double value) {
+        std::uint64_t out = 0;
+        std::memcpy(&out, &value, sizeof(out));
+        return out;
+    };
+    const auto read = [](const Observation& obs, Eigen::Index geom,
+                         Eigen::Index block) {
+        return block == 0 ? obs.E(0, geom) : obs.G(geom, block - 1);
+    };
+    const auto prepare = [](BmaFixture& data, bool as_virtual, bool mark,
+                            Coord& query) {
+        setupBmaFixture(data);
+        if (as_virtual) {
+            Coord pinned = data.x.topRows(1);
+            pinned(0, 0) += 0.5;
+            if (mark) {
+                data.model.getLikGaussian().setVirtualGeometryNoise(pinned,
+                                                                    0.25);
+            }
+            query.resize(2, data.x.cols());
+            query.row(0) = pinned.row(0);
+            query.row(1) = data.x.row(1);
+            return;
+        }
+        if (mark) {
+            data.model.getLikGaussian().setGeometryExtraNoise(
+                data.x.topRows(1), Eigen::VectorXd::Constant(1, 0.25));
+        }
+        query = data.x.topRows(2);
+    };
+    const auto check = [&](bool as_virtual, const char* label) {
+        if (as_virtual) {
+            BmaFixture probe;
+            setupBmaFixture(probe);
+            const Coord origin = probe.x.topRows(1);
+            Coord pinned = origin;
+            pinned(0, 0) += 0.5;
+            ASSERT_FALSE((pinned.row(0).array() == origin.row(0).array()).all())
+                << label;
+            ASSERT_FALSE(
+                (pinned.row(0).array() == probe.x.row(1).array()).all())
+                << label;
+        }
+        BmaFixture marked;
+        Coord query;
+        prepare(marked, as_virtual, true, query);
+        EigenMatrix assembled;
+        Eigen::VectorXd assembled_ind;
+        aux::AuxiliaryFunctionality().assembleMatrixOfRepetitiveCoordinates(
+            query, assembled, assembled_ind);
+        const double sigma2 = marked.model.getLikGaussian().getSigma2();
+        const Eigen::VectorXd likelihood =
+            marked.model.getLikGaussian().evaluateTrainingVariance(assembled);
+        const auto run = [&](bool mark, Convention convention, bool bma) {
+            BmaFixture data;
+            Coord rows;
+            prepare(data, as_virtual, mark, rows);
+            data.model.setVarianceConvention(convention);
+            Observation out;
+            out.R = rows;
+            if (bma) {
+                data.model.setUncertaintyMode(UncertaintyMode::BMA);
+                data.model.calculateVarianceBMA(out);
+            } else {
+                data.model.calculateVariance(out);
+            }
+            return out;
+        };
+        const Observation bma_pred = run(true, Convention::Predictive, true);
+        const Observation bma_lat = run(true, Convention::Latent, true);
+        const Observation map_pred = run(true, Convention::Predictive, false);
+        const Observation map_lat = run(true, Convention::Latent, false);
+        ASSERT_TRUE(bma_pred.E.allFinite() && bma_pred.G.allFinite()) << label;
+        ASSERT_TRUE(bma_lat.E.allFinite() && bma_lat.G.allFinite()) << label;
+        ASSERT_TRUE(map_pred.E.allFinite() && map_pred.G.allFinite()) << label;
+        ASSERT_TRUE(map_lat.E.allFinite() && map_lat.G.allFinite()) << label;
+        const Eigen::Index n = bma_pred.E.cols();
+        const Eigen::Index d = bma_pred.G.cols();
+        ASSERT_EQ(n, 2) << label;
+        ASSERT_EQ(likelihood.size(), n * (d + 1)) << label;
+        const double grid_noise = bma_pred.E(0, 1) - bma_lat.E(0, 1);
+        ASSERT_GE(grid_noise, 9.0e-9) << label;
+        ASSERT_LE(grid_noise, 1.0e-6) << label;
+        for (Eigen::Index block = 0; block <= d; ++block) {
+            for (Eigen::Index geom = 0; geom < n; ++geom) {
+                const Eigen::Index idx = block * n + geom;
+                const double excess = likelihood(idx) - sigma2;
+                const double known =
+                    (geom == 0)
+                        ? (as_virtual ? (block == 0 ? 1.0e6 : 0.25) : 0.25)
+                        : 0.0;
+                EXPECT_DOUBLE_EQ(likelihood(idx), sigma2 + known)
+                    << label << " likelihood (" << geom << "," << block << ")";
+                const double bma_gap =
+                    read(bma_pred, geom, block) - read(bma_lat, geom, block);
+                const double map_gap =
+                    read(map_pred, geom, block) - read(map_lat, geom, block);
+                const double bma_expected = grid_noise + excess;
+                const double bma_tol = 1e-6 * std::max(std::abs(grid_noise),
+                                                       std::abs(bma_expected));
+                const double map_expected = sigma2 + excess;
+                const double map_tol =
+                    std::max(1e-12, 1e-9 * std::abs(map_expected));
+                EXPECT_NEAR(bma_gap, bma_expected, bma_tol)
+                    << label << " BMA gap (" << geom << "," << block << ")";
+                EXPECT_NEAR(map_gap, map_expected, map_tol)
+                    << label << " MAP gap (" << geom << "," << block << ")";
+            }
+        }
+        if (as_virtual) {
+            const Observation twin_pred =
+                run(false, Convention::Predictive, true);
+            const Observation twin_lat = run(false, Convention::Latent, true);
+            for (Eigen::Index block = 0; block <= d; ++block) {
+                EXPECT_EQ(bits(read(bma_lat, 0, block)),
+                          bits(read(twin_lat, 0, block)))
+                    << label << " latent on-geometry changed (" << block << ")";
+                EXPECT_EQ(bits(read(bma_lat, 1, block)),
+                          bits(read(twin_lat, 1, block)))
+                    << label << " latent off-geometry changed (" << block
+                    << ")";
+                EXPECT_EQ(bits(read(bma_pred, 1, block)),
+                          bits(read(twin_pred, 1, block)))
+                    << label << " predictive off-geometry changed (" << block
+                    << ")";
+            }
+            EXPECT_NE(bits(read(bma_pred, 0, 0)), bits(read(twin_pred, 0, 0)))
+                << label << " predictive variance ignored the virtual energy";
+        }
+    };
+    check(false, "robust geometry");
+    check(true, "virtual geometry");
 }
 
 TEST_F(BMADispatchTest, BMAMeanAgreesWithLaplaceWithinCalibratedBand)

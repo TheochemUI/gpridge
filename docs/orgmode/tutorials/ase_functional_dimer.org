@@ -62,7 +62,7 @@ start_energy = atoms.get_potential_energy()
 #+end_src
 
 =ase_potential= wraps =atoms= in a callback of the form =fn(positions, atomic_numbers, forces, box) -> energy=.
-On each call it overwrites the positions and cell of =atoms=, runs the calculator, writes the ASE forces into the =forces= array unchanged (eV/Å, pointing downhill) and returns the energy (eV).
+On each call it overwrites the positions of =atoms=, and the cell and =pbc= when the box has a nonzero row: a zero row is an open axis, the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=). It then runs the calculator, writes the ASE forces into the =forces= array unchanged (eV/Å, pointing downhill) and returns the energy (eV).
 The C++ core converts the forces to gradients itself.
 After the search =atoms= holds the last geometry the callback evaluated, which is not necessarily the saddle.
 

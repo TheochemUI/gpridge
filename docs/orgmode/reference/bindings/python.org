@@ -50,6 +50,7 @@ Install the package as described in [[file:../../getting-started/installation.or
 Names that start with an underscore (=_core=, =_api=, =_adapters=, =_calculator=, =_observers=) are implementation modules, but the package re-exports their public contents, so =from gpridge import run_dimer= works.
 =GPRCalculator= in =_calculator= is a learn-on-the-fly calculator written in Python against an absolute variance threshold.
 =ActiveGPCalculator= runs that loop in =libgpr_engine=, the library that eOn uses, with a gate in multiples of the model's likelihood noise.
+A zero row of the cell it passes is an open axis. The cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=).
 
 The compiled extension is optional for the engine and the ASE calculator.
 When =_core= fails to import, =import gpridge= still works, and the first use of a name that needs the extension raises =AttributeError= chained to the original =ImportError=.
@@ -332,7 +333,7 @@ runs them in order.
 | =default_parameters()=                | A new dictionary of every input parameter with the settings =gprd= runs with. |
 | =preset_parameters(name)=             | =default_parameters()= with the values of the preset ="default"=, ="fast"= or ="accurate"=. Any other name raises =ValueError=. |
 | =default_gpr_parameters()=            | The GP-relevant parameters with their defaults.  |
-| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). It updates =atoms= in place on every call. |
+| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). Positions are written in place, and so are the cell and =pbc= when the box has a nonzero row; a zero row is an open axis. |
 | =from_rgpot(pot)=                     | Wrap an rgpot-style surface as a =PotentialWrapper=. |
 | =atoms_config_from_ase(atoms, frozen_indices=None)= | An =AtomsConfiguration=; every atom moves unless listed. |
 | =make_atoms_configuration(atoms, *, gp_params=None, frozen_indices=None)= | The same, fully initialised for =gp_neb= and the dimer. |

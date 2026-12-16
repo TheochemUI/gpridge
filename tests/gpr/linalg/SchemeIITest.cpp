@@ -5,6 +5,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "../../../gpr/linalg/TrainingProductApi.h"
 #include "../../../gpr/linalg/schemeii/SchemeII.h"
 
 namespace s2 = gpr::linalg::schemeii;
@@ -534,6 +536,7 @@ TEST(SchemeIIInterface, RejectsAnOutputSpanThatOverflows)
 {
     const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
     // A zero inner dimension still scales C. Beta zero does not read it.
+    // One row uses the same path.
     Eigen::MatrixXd c(2, 3);
     c.setConstant(4.0);
     context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr, 3, 0.5,
@@ -543,43 +546,17 @@ TEST(SchemeIIInterface, RejectsAnOutputSpanThatOverflows)
     context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr, 3, 0.0,
                  c.data(), 2);
     EXPECT_TRUE((c.array() == 0.0).all());
+    double row[3] = {8.0, 4.0, 7.0};
+    context.gemm(false, false, 1, 2, 0, 1.0, nullptr, 1, nullptr, 2, 0.5, row,
+                 1);
+    EXPECT_EQ(row[0], 4.0);
+    EXPECT_EQ(row[1], 2.0);
+    EXPECT_EQ(row[2], 7.0);
 
-    // One column of 2^62 doubles is 2^65 bytes. The length wraps, and the
-    // optimized store is a no op that leaves C stale.
-    double out = 7.0;
-    const std::int64_t rows = std::int64_t{1} << 62;
-    EXPECT_THROW(context.gemm(false, false, rows, 1, 0, 1.0, nullptr, 1,
-                              nullptr, 1, 0.0, &out, rows),
-                 std::invalid_argument);
-    EXPECT_EQ(out, 7.0);
-
-    // Leading dimension 2^62: the byte stride wraps to zero, so later
-    // columns are written over the first.
-    double pair[2] = {7.0, 7.0};
-    EXPECT_THROW(context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr,
-                              3, 0.0, pair, rows),
-                 std::invalid_argument);
-    EXPECT_EQ(pair[0], 7.0);
-    EXPECT_EQ(pair[1], 7.0);
-
-    // Leading dimension 2^61. The column-major element index fits in int64,
-    // but the byte stride ldc * sizeof(double) is 2^64 and wraps, so the
-    // zero-fill lands on column 0.
-    double narrow[2] = {7.0, 7.0};
-    const std::int64_t byte_wrap = std::int64_t{1} << 61;
-    EXPECT_THROW(context.gemm(false, false, 2, 3, 0, 1.0, nullptr, 2, nullptr,
-                              3, 0.0, narrow, byte_wrap),
-                 std::invalid_argument);
-    EXPECT_EQ(narrow[0], 7.0);
-    EXPECT_EQ(narrow[1], 7.0);
-
-    // In-range boundary. m = 2, n = 3, ldc = 4 fills the buffer exactly:
-    // ((n - 1) * ldc + m) is 10 doubles, the last stored element is the last
-    // slot, and that byte length fits in ptrdiff_t and size_t. Padding
-    // between the columns stays 7. The k > 0 path writes the same slots.
-    constexpr int bm = 2;
-    constexpr int bn = 3;
-    constexpr int bldc = 4;
+    // In-range stride. m = 2, n = 3, ldc = 4 fills ten doubles. Padding
+    // between the columns stays 7. The k > 0 path writes the same slots
+    // as a packed product.
+    constexpr int bm = 2, bn = 3, bldc = 4;
     constexpr int bcount = (bn - 1) * bldc + bm;
     double boundary[bcount];
     for (double& value: boundary)
@@ -588,88 +565,226 @@ TEST(SchemeIIInterface, RejectsAnOutputSpanThatOverflows)
                  boundary, bldc);
     for (int j = 0; j < bn; ++j)
         for (int i = 0; i < bm; ++i)
-            EXPECT_EQ(boundary[i + j * bldc], 0.0);
+            EXPECT_EQ(boundary[i + static_cast<std::size_t>(j) * bldc], 0.0);
     for (int j = 0; j < bn - 1; ++j)
         for (int i = bm; i < bldc; ++i)
-            EXPECT_EQ(boundary[i + j * bldc], 7.0);
-
-    for (double& value: boundary)
-        value = 7.0;
+            EXPECT_EQ(boundary[i + static_cast<std::size_t>(j) * bldc], 7.0);
     const Eigen::MatrixXd left = Eigen::MatrixXd::Ones(bm, 1);
     const Eigen::MatrixXd right = Eigen::MatrixXd::Ones(1, bn);
     const Eigen::MatrixXd packed = product(context, left, right);
+    for (double& value: boundary)
+        value = 7.0;
     context.gemm(false, false, bm, bn, 1, 1.0, left.data(), left.rows(),
                  right.data(), right.rows(), 0.0, boundary, bldc);
     for (int j = 0; j < bn; ++j)
         for (int i = 0; i < bm; ++i)
-            EXPECT_EQ(boundary[i + j * bldc], packed(i, j));
+            EXPECT_EQ(boundary[i + static_cast<std::size_t>(j) * bldc],
+                      packed(i, j));
     for (int j = 0; j < bn - 1; ++j)
         for (int i = bm; i < bldc; ++i)
             EXPECT_EQ(boundary[i + j * bldc], 7.0);
-}
 
-TEST(SchemeIIInterface, RejectsAnInputSpanThatOverflows)
-{
-    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
-    // A is nominally 2x2 (m = 2, k = 2) but lda is 2^61: column 1 is read
-    // at element index (0 + 1*lda) and (1 + 1*lda). The byte stride
-    // lda * sizeof(double) is 2^64 and wraps, so that read lands back on
-    // column 0 instead of failing, and the product silently uses column 0
-    // twice. a only needs 2 live elements: the wrapped read never reaches
-    // anywhere else.
+    // One row, k = 1, leading dimension 2. Column 1 is 2 * 5.
+    const double a_row = 2.0;
+    const double b_row[2] = {3.0, 5.0};
+    double wide[3] = {7.0, 7.0, 7.0};
+    context.gemm(false, false, 1, 2, 1, 1.0, &a_row, 1, b_row, 1, 0.0, wide, 2);
+    // Column 1 starts at ldc, so the padding entry between them stays 7.
+    EXPECT_EQ(wide[0], 6.0);
+    EXPECT_EQ(wide[1], 7.0);
+    EXPECT_EQ(wide[2], 10.0);
+
+    char created[160] = {};
+    void* workspace = gpr_training_product_create_v1(created, sizeof created);
+    ASSERT_NE(workspace, nullptr) << created;
+    double abi_c[6];
+    std::fill(abi_c, abi_c + 6, 4.0);
+    char abi_error[160] = {};
+    EXPECT_EQ(gpr_training_product_gemm_v1(workspace, 0, 0, 2, 3, 0, 1.0,
+                                           nullptr, 2, nullptr, 3, 0.5, abi_c,
+                                           2, abi_error, sizeof abi_error),
+              0);
+    EXPECT_EQ(abi_error[0], '\0');
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(abi_c[i], 2.0);
+
+    const auto expect_rejected =
+        [&](const char* name, std::int64_t m, std::int64_t n, std::int64_t k,
+            std::int64_t ldc, double beta, double fill, int slots,
+            const double* a, std::int64_t lda, const double* b,
+            std::int64_t ldb) {
+            SCOPED_TRACE(name);
+            std::vector<double> host(static_cast<std::size_t>(slots), fill);
+            const std::vector<double> saved = host;
+            EXPECT_THROW(context.gemm(false, false, m, n, k, 1.0, a, lda, b,
+                                      ldb, beta, host.data(), ldc),
+                         std::invalid_argument);
+            EXPECT_EQ(host, saved);
+            char error[160] = {};
+            const int status = gpr_training_product_gemm_v1(
+                workspace, 0, 0, m, n, k, 1.0, a, lda, b, ldb, beta,
+                host.data(), ldc, error, sizeof error);
+            EXPECT_EQ(status, 1) << error;
+            EXPECT_NE(std::string(error).find("invalid Scheme II"),
+                      std::string::npos);
+            EXPECT_EQ(host, saved);
+        };
+
+    const std::int64_t p60 = std::int64_t{1} << 60;
+    const std::int64_t p61 = std::int64_t{1} << 61;
+    const std::int64_t p62 = std::int64_t{1} << 62;
+    const double ones_a[2] = {1.0, 1.0};
+    const double ones_b[3] = {1.0, 1.0, 1.0};
+    const double pair_b[2] = {3.0, 5.0};
+
+    // One column of 2^62 doubles is 2^65 bytes. The length wraps.
+    expect_rejected("rows-2^62", p62, 1, 0, p62, 0.0, 7.0, 1, nullptr, 1,
+                    nullptr, 1);
+    // Leading dimension 2^62, three columns. The element index does not
+    // fit in int64, and the byte stride wraps.
+    expect_rejected("n3-ldc-2^62", 2, 3, 0, p62, 0.0, 7.0, 2, nullptr, 2,
+                    nullptr, 3);
+    // n = 2. The element index fits in int64. The byte stride is 2^64
+    // or 2^65 and wraps onto the two entries the caller owns.
+    expect_rejected("n2-ldc-2^61", 2, 2, 0, p61, 0.0, 7.0, 2, nullptr, 2,
+                    nullptr, 2);
+    expect_rejected("n2-ldc-2^62", 2, 2, 0, p62, 0.0, 7.0, 2, nullptr, 2,
+                    nullptr, 2);
+    // Three scalings of {8, 8} by 0.5 would leave {1, 1}. Two would
+    // leave {2, 2}.
+    expect_rejected("n3-ldc-2^61-scale", 2, 3, 0, p61, 0.5, 8.0, 2, nullptr, 2,
+                    nullptr, 3);
+    expect_rejected("n2-ldc-2^62-scale", 2, 2, 0, p62, 0.5, 8.0, 2, nullptr, 2,
+                    nullptr, 2);
+    // One row. Column 1 of a k = 0 zero-fill, and of a k = 1 product
+    // with B = {3, 5}, would land on column 0.
+    expect_rejected("m1-n2-ldc-2^61-k0", 1, 2, 0, p61, 0.0, 7.0, 1, nullptr, 1,
+                    nullptr, 2);
+    expect_rejected("m1-n2-ldc-2^62-k0", 1, 2, 0, p62, 0.0, 7.0, 1, nullptr, 1,
+                    nullptr, 2);
+    expect_rejected("m1-n2-ldc-2^61-k1", 1, 2, 1, p61, 0.0, 7.0, 1, ones_a, 1,
+                    pair_b, 1);
+    expect_rejected("m1-n2-ldc-2^62-k1", 1, 2, 1, p62, 0.0, 7.0, 1, ones_a, 1,
+                    pair_b, 1);
+    // k > 0, two rows. The reconstruction stores c + j * ldc.
+    expect_rejected("n3-ldc-2^61-k1", 2, 3, 1, p61, 0.5, 0.0, 2, ones_a, 2,
+                    ones_b, 1);
+    // alpha = 0 takes the same scaling store as k = 0.
     {
-        double a[2] = {1.0, 2.0};
-        const std::int64_t lda = std::int64_t{1} << 61;
-        double b[2] = {1.0, 1.0};
-        double c[2] = {9.0, 9.0};
-        EXPECT_THROW(
-            context.gemm(false, false, 2, 1, 2, 1.0, a, lda, b, 2, 0.0, c, 2),
-            std::invalid_argument);
-        EXPECT_EQ(c[0], 9.0);
-        EXPECT_EQ(c[1], 9.0);
+        SCOPED_TRACE("alpha0-ldc-2^61");
+        double host[2] = {8.0, 8.0};
+        EXPECT_THROW(context.gemm(false, false, 2, 2, 1, 0.0, ones_a, 2, ones_b,
+                                  1, 0.5, host, p61),
+                     std::invalid_argument);
+        EXPECT_EQ(host[0], 8.0);
+        EXPECT_EQ(host[1], 8.0);
+        char error[160] = {};
+        const int status = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 2, 2, 1, 0.0, ones_a, 2, ones_b, 1, 0.5, host, p61,
+            error, sizeof error);
+        EXPECT_EQ(status, 1) << error;
+        EXPECT_EQ(host[0], 8.0);
+        EXPECT_EQ(host[1], 8.0);
+    }
+    // n = 3, ldc = 2^60. The byte stride is 2^63, which is not a
+    // ptrdiff_t offset. The unfixed store walks off the buffer.
+    expect_rejected("n3-ldc-2^60", 2, 3, 0, p60, 0.0, 7.0, 2, nullptr, 2,
+                    nullptr, 3);
+
+    // Operand leading dimensions. The output fits; lda or ldb does not.
+    // A second column would be read from the first entry of a one-entry
+    // buffer.
+    {
+        SCOPED_TRACE("lda-2^61");
+        const double a_one = 1.0;
+        const double b_col[2] = {3.0, 4.0};
+        double host = 8.0;
+        EXPECT_THROW(context.gemm(false, false, 1, 1, 2, 1.0, &a_one, p61,
+                                  b_col, 2, 0.0, &host, 1),
+                     std::invalid_argument);
+        EXPECT_EQ(host, 8.0);
+        char error[160] = {};
+        const int status = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 1, 1, 2, 1.0, &a_one, p61, b_col, 2, 0.0, &host, 1,
+            error, sizeof error);
+        EXPECT_EQ(status, 1) << error;
+        EXPECT_EQ(host, 8.0);
+    }
+    {
+        SCOPED_TRACE("lda-2^61-transposed");
+        const double a_one = 1.0;
+        const double b_one = 4.0;
+        double host[2] = {7.0, 7.0};
+        EXPECT_THROW(context.gemm(true, false, 2, 1, 1, 1.0, &a_one, p61,
+                                  &b_one, 1, 0.0, host, 2),
+                     std::invalid_argument);
+        EXPECT_EQ(host[0], 7.0);
+        EXPECT_EQ(host[1], 7.0);
+    }
+    {
+        SCOPED_TRACE("ldb-2^61");
+        const double a_one = 1.0;
+        const double b_one = 3.0;
+        double host[2] = {7.0, 7.0};
+        EXPECT_THROW(context.gemm(false, false, 1, 2, 1, 1.0, &a_one, 1, &b_one,
+                                  p61, 0.0, host, 1),
+                     std::invalid_argument);
+        EXPECT_EQ(host[0], 7.0);
+        EXPECT_EQ(host[1], 7.0);
+        char error[160] = {};
+        const int status = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 1, 2, 1, 1.0, &a_one, 1, &b_one, p61, 0.0, host, 1,
+            error, sizeof error);
+        EXPECT_EQ(status, 1) << error;
+        EXPECT_EQ(host[0], 7.0);
+        EXPECT_EQ(host[1], 7.0);
     }
 
-    // Same wrap on a transposed operand: A is stored k-by-m (k = 1, m = 2),
-    // so the overflow-prone stride now multiplies the m extent instead of
-    // the k depth.
+    // m == 0 copies no entries. The span check accepts ldc = 2^59 with
+    // three columns, and c + 2 * ldc is not a ptrdiff_t offset. gemm
+    // returns without a store. The C ABI must do the same and leave the
+    // caller's byte unchanged. A nonzero beta takes the other copy.
     {
-        double a[2] = {1.0, 2.0};
-        const std::int64_t lda = std::int64_t{1} << 61;
-        double b[1] = {1.0};
-        double c[2] = {9.0, 9.0};
-        EXPECT_THROW(
-            context.gemm(true, false, 2, 1, 1, 1.0, a, lda, b, 1, 0.0, c, 2),
-            std::invalid_argument);
-        EXPECT_EQ(c[0], 9.0);
-        EXPECT_EQ(c[1], 9.0);
+        SCOPED_TRACE("m0-n3-ldc-2^59");
+        double host = 7.0;
+        const std::int64_t p59 = std::int64_t{1} << 59;
+        context.gemm(false, false, 0, 3, 0, 1.0, nullptr, 1, nullptr, 1, 0.0,
+                     &host, p59);
+        EXPECT_EQ(host, 7.0);
+        char error[160] = {};
+        const int status = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 0, 3, 0, 1.0, nullptr, 1, nullptr, 1, 0.0, &host,
+            p59, error, sizeof error);
+        EXPECT_EQ(status, 0) << error;
+        EXPECT_EQ(error[0], '\0');
+        EXPECT_EQ(host, 7.0);
+        error[0] = '\0';
+        const int scaled = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 0, 3, 0, 1.0, nullptr, 1, nullptr, 1, 0.5, &host,
+            p59, error, sizeof error);
+        EXPECT_EQ(scaled, 0) << error;
+        EXPECT_EQ(error[0], '\0');
+        EXPECT_EQ(host, 7.0);
+    }
+    // n == 0 is the other empty span. No column pointer is formed.
+    {
+        SCOPED_TRACE("n0-m2");
+        double row[2] = {7.0, 7.0};
+        context.gemm(false, false, 2, 0, 0, 1.0, nullptr, 2, nullptr, 1, 0.0,
+                     row, 2);
+        EXPECT_EQ(row[0], 7.0);
+        EXPECT_EQ(row[1], 7.0);
+        char error[160] = {};
+        const int status = gpr_training_product_gemm_v1(
+            workspace, 0, 0, 2, 0, 0, 1.0, nullptr, 2, nullptr, 1, 0.0, row, 2,
+            error, sizeof error);
+        EXPECT_EQ(status, 0) << error;
+        EXPECT_EQ(error[0], '\0');
+        EXPECT_EQ(row[0], 7.0);
+        EXPECT_EQ(row[1], 7.0);
     }
 
-    // The same wrap on ldb: B is nominally 2x2 (k = 2, n = 2) but ldb is
-    // 2^61, so column 1 of B also wraps back onto column 0.
-    {
-        double a[2] = {2.0, 5.0};
-        double b[2] = {1.0, 2.0};
-        const std::int64_t ldb = std::int64_t{1} << 61;
-        double c[2] = {9.0, 9.0};
-        EXPECT_THROW(
-            context.gemm(false, false, 1, 2, 2, 1.0, a, 1, b, ldb, 0.0, c, 1),
-            std::invalid_argument);
-        EXPECT_EQ(c[0], 9.0);
-        EXPECT_EQ(c[1], 9.0);
-    }
-
-    // In-range boundary: lda = m and ldb = k are the tightest legal
-    // strides, and the call must still succeed.
-    {
-        const Eigen::MatrixXd left = Eigen::MatrixXd::Ones(2, 3);
-        const Eigen::MatrixXd right = Eigen::MatrixXd::Ones(3, 2);
-        const Eigen::MatrixXd expected = product(context, left, right);
-        Eigen::MatrixXd actual(2, 2);
-        context.gemm(false, false, 2, 2, 3, 1.0, left.data(), left.rows(),
-                     right.data(), right.rows(), 0.0, actual.data(),
-                     actual.rows());
-        EXPECT_TRUE(actual.isApprox(expected));
-    }
+    gpr_training_product_destroy_v1(workspace);
 }
 
 TEST(SchemeIIProviders, LoadingAProviderLeavesGlobalSymbolsAlone)

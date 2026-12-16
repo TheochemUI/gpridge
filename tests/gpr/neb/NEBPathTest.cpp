@@ -378,6 +378,15 @@ TEST(NEBPathTest, NoInteriorBarrierNeedsFiniteEndpointsAndAFiniteMaximum)
     EXPECT_FALSE(bandHasNoInteriorBarrier(path));
     set(0.0, nan, nan, 2.0);
     EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(0.0, nan, 1.0, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path))
+        << "one non-finite interior leaves the barrier unknown";
+    set(0.0, 0.5, inf, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(0.0, 0.5, -inf, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    set(0.0, 5.0, nan, 0.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
 
     gpr::EigenMatrix two_positions(2, 1);
     two_positions << 0.0, 1.0;

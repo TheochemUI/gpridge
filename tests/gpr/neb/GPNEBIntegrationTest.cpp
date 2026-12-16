@@ -2645,4 +2645,148 @@ TEST(GPNEBTest, GpBandDoesNotConvergeOnANeighbourRow)
     }
 }
 
+// A monotonic band activates climbing-image convergence and then marks no
+// image. The post-step record can already sit under the force tolerance.
+// That record's climbing-image certificate has to agree with the
+// whole-band stop.
+TEST(GPNEBTest, MonotonicBandForceCertificateMatchesTheStop)
+{
+    const auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(1) = x(1);
+        return {x(0) + 0.5 * x(1) * x(1), gradient};
+    };
+    gpr::EigenMatrix band(4, 3);
+    band.row(0) << 0.0, 0.8, 0.0;
+    band.row(1) << 1.0, 0.8, 0.0;
+    band.row(2) << 2.0, 0.8, 0.0;
+    band.row(3) << 3.0, 0.8, 0.0;
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::Standard;
+    config.has_initial_path = true;
+    config.initial_path = band;
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = true;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = 0.05;
+    config.ci_activation_tol = 1.0;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.lbfgs_finite_difference = 0.0;
+    config.lbfgs_auto_scale = false;
+    config.lbfgs_inverse_curvature = 1.0;
+    config.lbfgs_max_move = 2.0;
+    config.band_stall = false;
+    config.verbose = false;
+    config.n_atoms = 1;
+    config.remove_molecular_rigid_motion = false;
+    config.force_stop_certificate = false;
+    config.max_outer_iter = 4;
+    config.record_composition_trace = true;
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, band.row(0).transpose(),
+                        band.row(3).transpose(), band.rows(), config, &session);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_LT(result.outer_iterations, config.max_outer_iter);
+    int climbing = 0;
+    for (int i = 1; i < result.path->numImages() - 1; ++i)
+        if (result.path->image(i).is_climbing) ++climbing;
+    EXPECT_EQ(climbing, 0);
+    ASSERT_FALSE(result.composition_trace.empty());
+    int under_tolerance = 0;
+    for (const auto& rec: result.composition_trace) {
+        if (!rec.certificates.force_tolerance) continue;
+        ++under_tolerance;
+        EXPECT_TRUE(rec.certificates.ci_force_ok) << "outer " << rec.outer_idx;
+    }
+    EXPECT_GT(under_tolerance, 0);
+}
+
+// The surface is a barrier on the initial bonds and monotonic once the
+// bond is past 6. The first dimer call moves the band onto that monotonic
+// stretch. Later calls must still name a climbing image: a candidate index
+// whose spring is still on is not the dimer target.
+TEST(GPNEBTest, GpOieDimerHookStaysOnTheClimbingImage)
+{
+    gpr::EigenMatrix chain(4, 6);
+    const Eigen::VectorXd anchor =
+        makeTwoAtomGPConfig().positions.row(0).transpose();
+    for (int i = 0; i < 4; ++i) {
+        Eigen::VectorXd point = anchor;
+        point(5) = 2.5 + 0.5 * static_cast<double>(i);
+        chain.row(i) = point.transpose();
+    }
+    const auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        gradient(0) = 0.4;
+        const double bond = x(5);
+        if (bond > 6.0) return {bond, gradient};
+        const double d = bond - 3.25;
+        return {8.0 - d * d, gradient};
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_OIE;
+    config.has_initial_path = true;
+    config.initial_path = chain;
+    config.n_atoms = 2;
+    config.atomic_numbers = {1, 1};
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.seed_full_chain = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = true;
+    config.convergence_force_norm = std::nullopt;
+    config.conv_tol = 0.05;
+    config.ci_activation_tol = 1.0;
+    config.ci_activation_factor = 0.0;
+    config.spring_constant = 1e-8;
+    config.spring_constant_min = 1e-8;
+    config.band_stall = false;
+    config.verbose = false;
+    config.remove_molecular_rigid_motion = false;
+    config.force_stop_certificate = false;
+    config.band_refinement_max = 0;
+    config.max_outer_iter = 6;
+    config.max_inner_iter_gp = 1;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    int hooks = 0;
+    int climbing_hooks = 0;
+    config.outer_iter_hook = [&](gpr::neb::NEBPath& path, int image, int,
+                                 gpr::neb::ActiveLearningSession&,
+                                 bool& converged, bool) {
+        const bool climbs = image > 0 && image < path.numImages() - 1 &&
+                            path.image(image).is_climbing;
+        EXPECT_TRUE(climbs) << "image " << image;
+        ++hooks;
+        if (climbs) ++climbing_hooks;
+        if (hooks == 1 && climbs) {
+            for (int i = 0; i < path.numImages(); ++i) {
+                path.image(i).positions(5) += 10.0;
+                path.image(i).evaluated = false;
+            }
+        }
+        converged = false;
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result = gpr::neb::gpNEB(oracle, chain.row(0).transpose(),
+                                        chain.row(3).transpose(), chain.rows(),
+                                        config, &session);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_GE(climbing_hooks, 1);
+    EXPECT_GE(hooks, 1);
+}
+
 }  // namespace

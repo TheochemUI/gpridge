@@ -16800,12 +16800,15 @@ GPNEBResult runGpOieNeb(
                 break;
             }
         }
-        // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
-        // burst target is the current climbing image, which the
-        // reassignment above keeps on the highest-energy image.
-        // The controller owns the relative adaptive trigger; the
-        // GP-NEB layer only provides the climbing-image callback.
+        // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The burst
+        // target is the climbing image. Without that marker the candidate
+        // index can still name an interior bead that keeps its spring, and
+        // the dimer must not run there. The controller owns the relative
+        // adaptive trigger; the GP-NEB layer only provides the callback.
         const int hook_ci_idx = conv_ci_idx;
+        const bool hook_ci_is_climbing = hook_ci_idx > 0 &&
+                                         hook_ci_idx < path.numImages() - 1 &&
+                                         path.image(hook_ci_idx).is_climbing;
         const bool hook_ci_evaluated = hook_ci_idx > 0 &&
                                        hook_ci_idx < path.numImages() - 1 &&
                                        path.image(hook_ci_idx).evaluated;
@@ -16826,7 +16829,7 @@ GPNEBResult runGpOieNeb(
             }
         }
         if (config.outer_iter_hook && session &&
-            !pending_band_action.active() &&
+            !pending_band_action.active() && hook_ci_is_climbing &&
             detail::shouldRunOciMmfHookOnCurrentTrueCi(
                 ci_active, hook_ci_idx, worst_idx, oracle_updates_current_path,
                 path.numImages(), hook_ci_evaluated, max_oracle_force_idx,
@@ -21410,23 +21413,32 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::effectiveModelNoiseTolerance(config);
                 rec.certificates.n_uneval_zero = true;
                 rec.certificates.mep_force_ok = (post_max_force < model_tol);
-                rec.certificates.ci_force_ok =
-                    (!ci_active ||
-                     (trace_ci > 0 && path.saddleForce(trace_ci) < model_tol));
+                const bool barrier_free =
+                    detail::bandHasNoInteriorBarrier(path);
                 double trace_stop_force = post_max_force;
                 if (config.climbing_image_converged_only && ci_active) {
                     if (trace_ci > 0) {
                         trace_stop_force = path.saddleForce(trace_ci);
-                    } else {
+                    } else if (!barrier_free) {
                         trace_stop_force =
-                            detail::bandHasNoInteriorBarrier(path)
-                                ? post_max_force
-                                : std::numeric_limits<double>::infinity();
+                            std::numeric_limits<double>::infinity();
                     }
                 }
                 rec.certificates.force_tolerance =
                     detail::outerConvergenceCertifiedByTolerance(
                         config, path, ci_active, trace_stop_force);
+                // A monotonic band has no climbing image. The stop then
+                // uses the whole-band force, and this certificate records
+                // that same decision.
+                if (!ci_active || trace_ci > 0) {
+                    rec.certificates.ci_force_ok =
+                        !ci_active || (path.saddleForce(trace_ci) < model_tol);
+                } else if (barrier_free) {
+                    rec.certificates.ci_force_ok =
+                        rec.certificates.force_tolerance;
+                } else {
+                    rec.certificates.ci_force_ok = false;
+                }
                 result.composition_trace.push_back(std::move(rec));
             }
         }

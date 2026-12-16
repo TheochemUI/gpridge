@@ -415,7 +415,9 @@ typedef struct gpr_potential_s* gpr_potential_t;
  *                         NULL). The same channel as the energy_noise_rms
  *                         slot of gpr_force_with_uncertainty_fn; there is no
  *                         force-noise slot in this signature.
- * @param box        Cell vectors, 3x3 row-major (9 doubles, may be NULL)
+ * @param box        Cell vectors, 3x3 row-major (9 doubles, may be NULL).
+ *                   The gpr_dimer_config_t.cell convention
+ *                   (cellPeriodicAxes in MinImage.h).
  * @param user_data  Opaque pointer passed through from caller
  */
 typedef void (*gpr_force_fn)(long n_atoms, const double* R,
@@ -440,7 +442,9 @@ typedef void (*gpr_force_fn)(long n_atoms, const double* R,
  * @param energy            Output energy scalar (caller-allocated)
  * @param energy_noise_rms  Output energy-noise RMS (may be NULL)
  * @param force_noise_rms   Output force-noise RMS (may be NULL)
- * @param box               Cell vectors, 3x3 row-major (9 doubles, may be NULL)
+ * @param box               Cell vectors, 3x3 row-major (9 doubles,
+ *                          may be NULL). The gpr_dimer_config_t.cell
+ *                          convention (cellPeriodicAxes in MinImage.h).
  * @param user_data         Opaque pointer passed through from caller
  */
 typedef void (*gpr_force_with_uncertainty_fn)(

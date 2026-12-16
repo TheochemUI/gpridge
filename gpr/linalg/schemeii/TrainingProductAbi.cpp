@@ -21,35 +21,12 @@
 
 #include "../TrainingProductApi.h"
 #include "SchemeII.h"
+#include "SchemeIISpan.h"
 
 namespace {
 void diagnostic(char* error, size_t capacity, const char* text)
 {
     if (error && capacity) std::snprintf(error, capacity, "%s", text);
-}
-
-// Same byte span as schemeii::Context::gemm. Column j starts at
-// j * ldc * sizeof(double), and the last column holds m doubles, so the
-// span is ((n - 1) * ldc + m) * sizeof(double). It has to fit in ptrdiff_t
-// and in size_t before this ABI allocates or copies C. Divide the limits
-// by sizeof(double) before forming a product.
-bool outputSpanFits(int64_t m, int64_t n, int64_t ldc)
-{
-    if (m <= 0 || n <= 0) return true;
-    const uint64_t elem = sizeof(double);
-    const uint64_t ptr_elems =
-        static_cast<uint64_t>(std::numeric_limits<std::ptrdiff_t>::max()) /
-        elem;
-    const uint64_t size_elems = std::numeric_limits<size_t>::max() / elem;
-    const uint64_t limit = ptr_elems < size_elems ? ptr_elems : size_elems;
-    const uint64_t rows = static_cast<uint64_t>(m);
-    if (rows > limit) return false;
-    if (n == 1) return true;
-    // (n - 1) * ldc <= limit - m, without forming the product.
-    const uint64_t room = limit - rows;
-    const uint64_t cols = static_cast<uint64_t>(n - 1);
-    const uint64_t stride = static_cast<uint64_t>(ldc);
-    return stride <= room / cols;
 }
 }  // namespace
 
@@ -93,10 +70,23 @@ gpr_training_product_gemm_v1(void* workspace, int transpose_a, int transpose_b,
         if (!workspace || (transpose_a != 0 && transpose_a != 1) ||
             (transpose_b != 0 && transpose_b != 1))
             throw std::invalid_argument("invalid Scheme II training product");
-        if (m < 0 || n < 0 || !c || ldc < m || !outputSpanFits(m, n, ldc))
+        if (m < 0 || n < 0 || !c || ldc < m ||
+            !gpr::linalg::schemeii::columnMajorSpanFits(m, n, ldc))
             throw std::invalid_argument("invalid Scheme II training output");
+        // An empty span stores nothing. The copies below still evaluate
+        // c + j * ldc, and a zero row count with several columns can
+        // overflow that pointer when the span check accepts the leading
+        // dimension. gemm returns before any store. Calling it here keeps
+        // its argument checks, then neither copy runs.
+        if (m == 0 || n == 0) {
+            static_cast<const gpr::linalg::schemeii::Context*>(workspace)->gemm(
+                transpose_a, transpose_b, m, n, k, alpha, a, lda, b, ldb, beta,
+                c, std::max<int64_t>(1, m));
+            return 0;
+        }
         // A failed call leaves C untouched: compute into a copy. The span
-        // check above is what makes this product defined.
+        // check above is what makes this product, and the copies below,
+        // defined. Those copies address C as c + j * ldc.
         std::vector<double> result(static_cast<std::size_t>(m) *
                                    static_cast<std::size_t>(n));
         if (beta != 0.0)
