@@ -79,12 +79,18 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // likelihood still run concurrently.
     std::mutex kernel_state;
     // Uniform likelihood variance is replaced by the grid value. The
-    // excess over it is the virtual-row and robust-row noise, which stays
-    // on the training kernel.
+    // excess over it is the virtual-row and robust-row noise. It stays
+    // on the training kernel, and the predictive query prior adds the
+    // same excess once.
     Eigen::VectorXd row_noise_excess = likelihoodDiagonal(R_matrix);
-    if (lik_gaussian) row_noise_excess.array() -= lik_gaussian->getSigma2();
-    auto builder = [this, &R_mod, &R_mod_ind, &kernel_state, &row_noise_excess](
-                       double ls, double noise_var)
+    Eigen::VectorXd query_noise_excess = likelihoodDiagonal(R_mod);
+    if (lik_gaussian) {
+        const double uniform = lik_gaussian->getSigma2();
+        row_noise_excess.array() -= uniform;
+        query_noise_excess.array() -= uniform;
+    }
+    auto builder = [this, &R_mod, &R_mod_ind, &kernel_state, &row_noise_excess,
+                    &query_noise_excess](double ls, double noise_var)
         -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
         const std::lock_guard<std::mutex> lock(kernel_state);
         sexpat_cov_func->setLengthScale(ls);
@@ -119,12 +125,16 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
         Eigen::VectorXd k_diag = K_query_query.diagonal();
         // include_noise is false, so this diagonal is the kernel prior
         // times (1 + eta). Dividing eta out leaves the kernel diagonal.
-        // Predictive variance then adds this component's grid noise once.
-        // Latent variance leaves that noise out. MAP uses the same split.
+        // Predictive variance then adds this component's grid noise once,
+        // then the extra noise of a query row that matches a robust or
+        // virtual geometry. MAP adds that same extra through
+        // likelihoodDiagonal, on top of its own likelihood variance.
+        // Latent variance leaves both out.
         const double eta = kernelNuggetCoefficient(R_mod.rows());
         k_diag.array() /= 1.0 + eta;
         if (variance_convention_ == VarianceConvention::Predictive) {
             k_diag.array() += noise_var;
+            k_diag += query_noise_excess;
         }
 
         return {K_train, K_cross, k_diag};
