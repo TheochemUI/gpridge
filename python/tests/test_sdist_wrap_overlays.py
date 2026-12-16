@@ -31,7 +31,6 @@ REQUIRED = (
     "subprojects/packagefiles/nlohmann_json/meson.build",
     "subprojects/packagefiles/rgpot/engine-abi-header.patch",
     "subprojects/packagefiles/rgpot/detail-exp-tab.patch",
-    "subprojects/packagefiles/rgsaddle/cargo-lock-rgsafemath-v020.patch",
 )
 
 
