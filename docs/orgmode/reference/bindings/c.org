@@ -503,7 +503,7 @@ The suite builds and runs this program as =example_capi_periodic_band=.
   /gradient/. A force callback (=gpr_force_fn=, =gpr_force_with_uncertainty_fn=)
   writes the /force/ and also receives the atomic numbers and the cell.
   That cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes=
-  in =MinImage.h=).
+  in =MinImage.h=): all zeros is non-periodic and a zero row is an open axis.
 - Handles are opaque pointers: =gpr_model_t=, =gpr_atoms_t=, =gpr_neb_t= and
   =gpr_potential_t=. In Fortran they are =type(c_ptr)=.
 

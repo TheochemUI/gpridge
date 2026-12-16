@@ -333,7 +333,7 @@ runs them in order.
 | =default_parameters()=                | A new dictionary of every input parameter with the settings =gprd= runs with. |
 | =preset_parameters(name)=             | =default_parameters()= with the values of the preset ="default"=, ="fast"= or ="accurate"=. Any other name raises =ValueError=. |
 | =default_gpr_parameters()=            | The GP-relevant parameters with their defaults.  |
-| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). Positions are written in place. The cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=). |
+| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). Positions are written in place, and so are the cell and =pbc= when the box has a nonzero row; a zero row is an open axis. |
 | =from_rgpot(pot)=                     | Wrap an rgpot-style surface as a =PotentialWrapper=. |
 | =atoms_config_from_ase(atoms, frozen_indices=None)= | An =AtomsConfiguration=; every atom moves unless listed. |
 | =make_atoms_configuration(atoms, *, gp_params=None, frozen_indices=None)= | The same, fully initialised for =gp_neb= and the dimer. |

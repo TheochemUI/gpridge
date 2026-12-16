@@ -14,9 +14,12 @@ def ase_potential(atoms):
         fn(positions, atomic_numbers, forces, box) -> energy
 
     Positions are written in place on every call, so the same object
-    can be inspected after the search completes. The cell is the
-    ``gpr_dimer_config_t.cell`` convention (``cellPeriodicAxes`` in
-    ``MinImage.h``).
+    can be inspected after the search completes. When *box* has a
+    nonzero row, the cell and ``pbc`` of *atoms* are overwritten too:
+    each nonzero row is periodic and each zero row is an open axis,
+    the ``gpr_dimer_config_t.cell`` convention (``cellPeriodicAxes`` in
+    ``MinImage.h``). An all-zero *box* leaves the cell and ``pbc`` of
+    *atoms* as they are.
 
     Parameters
     ----------
