@@ -20,12 +20,15 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <vector>
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
 
 #include "../../../backend/Macros.h"
 #include "../../../data_types/EigenHelpers.h"
+#include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/ml/BayesianModelAveraging.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/FileManager.h"
@@ -383,6 +386,127 @@ TEST_F(BMADispatchTest, VarianceConventionAgreesWithMap)
         EXPECT_NEAR(map_gap(i), map_predictive.likelihood, 1.0e-15)
             << "MAP gap " << i;
     }
+}
+
+// The predictive-minus-latent BMA gap is the posterior mean of the grid
+// noises. The mixture is rebuilt from the model's public kernel and the
+// fixture targets: the same grid, the training kernel without the
+// uniform likelihood variance plus the per-row excess, and each grid
+// noise added once by BayesianModelAveraging. A second copy of a grid
+// noise or of the per-row excess on the training diagonal moves the
+// mean away from the rebuilt one, and a second copy of a grid noise in
+// the query prior doubles the gap. The convention changes only the
+// variance, never the mean.
+TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const auto check = [](bool extra_noise, const char* label) {
+        const auto setup = [extra_noise](BmaFixture& data) {
+            setupBmaFixture(data);
+            if (extra_noise) {
+                data.model.getLikGaussian().setGeometryExtraNoise(
+                    data.x.middleRows(1, 1), Eigen::VectorXd::Constant(1, 1.0));
+            }
+        };
+        const auto run = [&setup](Convention convention, Observation& mean,
+                                  Observation& variance) {
+            BmaFixture data;
+            setup(data);
+            data.model.setVarianceConvention(convention);
+            data.model.setUncertaintyMode(UncertaintyMode::BMA);
+            mean.R = data.x.topRows(2);
+            variance.R = mean.R;
+            data.model.calculatePotentialBMA(mean);
+            data.model.calculateVarianceBMA(variance);
+        };
+        Observation mean, predictive, latent_mean, latent;
+        run(Convention::Predictive, mean, predictive);
+        run(Convention::Latent, latent_mean, latent);
+        ASSERT_TRUE(mean.E.allFinite()) << label;
+        ASSERT_TRUE(predictive.E.allFinite()) << label;
+        ASSERT_TRUE(latent.E.allFinite()) << label;
+
+        BmaFixture data;
+        setup(data);
+        GaussianProcessRegression& model = data.model;
+        const EigenMatrix rows = model.getRMatrix();
+        const Eigen::VectorXd row_ind = model.getRIndices();
+        ASSERT_EQ(rows.rows(), data.y.size()) << label;
+        auto& kernel = model.getSexpAtCovarianceFunction();
+        const double ls_star = kernel.getLengthScaleRef()(0, 0);
+        const double sn2_star =
+            model.getSigma2() > 0.0 ? model.getSigma2() : 1e-6;
+        Eigen::VectorXd excess =
+            model.getLikGaussian().evaluateTrainingVariance(rows);
+        excess.array() -= model.getLikGaussian().getSigma2();
+        ASSERT_EQ(excess.maxCoeff() > 0.5, extra_noise) << label;
+        EigenMatrix query;
+        Eigen::VectorXd query_ind;
+        aux::AuxiliaryFunctionality().assembleMatrixOfRepetitiveCoordinates(
+            mean.R, query, query_ind);
+
+        const double log_sn_min = std::log10(sn2_star) - 2.0;
+        const double log_sn_max = std::log10(sn2_star);
+        BayesianModelAveraging bma;
+        bma.setGrid(std::log10(ls_star) - 1.0, std::log10(ls_star) + 1.0, 5,
+                    log_sn_min, log_sn_max, 5);
+        const auto builder = [&](double ls, double /*noise_var*/) {
+            kernel.setLengthScale(ls);
+            EigenMatrix train;
+            model.evaluateTrainingCovarianceMatrix(rows, row_ind, train,
+                                                   /*serial_per_rank=*/false,
+                                                   /*include_constant=*/true,
+                                                   /*include_noise=*/false);
+            train.diagonal() += excess;
+            EigenMatrix cross;
+            model.evaluateCovarianceMatrix(rows, query, row_ind, query_ind,
+                                           cross);
+            return std::make_tuple(
+                train, EigenMatrix(cross.transpose()),
+                Eigen::VectorXd(query.rows()).setZero().eval());
+        };
+        bma.fit(data.y, builder);
+        const BMAPrediction reference = bma.predict(data.y, builder);
+        const std::vector<double>& weights = bma.getWeights();
+        ASSERT_EQ(weights.size(), 25u) << label;
+        double mean_noise = 0.0;
+        for (std::size_t idx = 0; idx < weights.size(); ++idx) {
+            const int j = static_cast<int>(idx % 5);
+            mean_noise +=
+                weights[idx] *
+                std::pow(10.0, log_sn_min + (log_sn_max - log_sn_min) * j / 4);
+        }
+
+        const Eigen::Index n = mean.E.cols();
+        const Eigen::Index d = mean.G.cols();
+        ASSERT_EQ(reference.mean.size(), n * (d + 1)) << label;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            EXPECT_NEAR(mean.E(0, i), reference.mean(i),
+                        1e-9 * std::max(1.0, std::abs(reference.mean(i))))
+                << label << " BMA mean energy " << i;
+            EXPECT_DOUBLE_EQ(latent_mean.E(0, i), mean.E(0, i))
+                << label << " BMA mean energy moved with the convention " << i;
+            EXPECT_NEAR(predictive.E(0, i) - latent.E(0, i), mean_noise,
+                        1e-6 * mean_noise)
+                << label << " BMA energy gap " << i;
+        }
+        for (Eigen::Index c = 0; c < d; ++c) {
+            for (Eigen::Index i = 0; i < n; ++i) {
+                const double ref = reference.mean(n + c * n + i);
+                EXPECT_NEAR(mean.G(i, c), ref,
+                            1e-9 * std::max(1.0, std::abs(ref)))
+                    << label << " BMA mean gradient (" << i << "," << c << ")";
+                EXPECT_DOUBLE_EQ(latent_mean.G(i, c), mean.G(i, c))
+                    << label << " BMA mean gradient moved with the convention ("
+                    << i << "," << c << ")";
+                EXPECT_NEAR(predictive.G(i, c) - latent.G(i, c), mean_noise,
+                            1e-6 * mean_noise)
+                    << label << " BMA gradient gap (" << i << "," << c << ")";
+            }
+        }
+    };
+    check(false, "uniform noise");
+    check(true, "extra noise on one geometry");
 }
 
 TEST_F(BMADispatchTest, BMAMeanAgreesWithLaplaceWithinCalibratedBand)
