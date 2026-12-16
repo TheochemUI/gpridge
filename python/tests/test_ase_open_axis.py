@@ -22,6 +22,8 @@ import gpridge.ase_active_gp as ase_active_gp  # noqa: E402
 from gpridge._adapters import ase_potential  # noqa: E402
 from gpridge.ase_active_gp import ActiveGPCalculator  # noqa: E402
 
+# EMT values move in the last digits between ASE and NumPy releases, so
+# these only bound the in-run reference that every adapter must match.
 _BULK_CU2_ENERGY = 617.016106058893
 _NONZERO_VACUUM_ENERGY = 5.522364097212724
 
@@ -76,9 +78,9 @@ def test_nonzero_vacuum_row_stays_and_both_adapters_agree(monkeypatch):
     )
     periodic_energy, periodic_forces = _emt(positions, cell, True)
 
-    assert periodic_energy == _NONZERO_VACUUM_ENERGY
-    assert energy == _NONZERO_VACUUM_ENERGY
-    assert wrapped == _NONZERO_VACUUM_ENERGY
+    assert periodic_energy == pytest.approx(_NONZERO_VACUUM_ENERGY, rel=1e-9)
+    assert energy == periodic_energy
+    assert wrapped == periodic_energy
     np.testing.assert_array_equal(forces, periodic_forces)
     np.testing.assert_array_equal(wrapped_forces, periodic_forces)
     np.testing.assert_array_equal(box, cell)
@@ -105,8 +107,8 @@ def test_bulk_cu2_energy_stays_bit_identical(monkeypatch):
     energy, forces, box = _through_calculator(monkeypatch, atoms)
     reference_energy, reference_forces = _emt(positions, cell, True)
 
-    assert reference_energy == _BULK_CU2_ENERGY
-    assert energy == _BULK_CU2_ENERGY
+    assert reference_energy == pytest.approx(_BULK_CU2_ENERGY, rel=1e-9)
+    assert energy == reference_energy
     np.testing.assert_array_equal(forces, reference_forces)
     np.testing.assert_array_equal(box, cell)
 
@@ -114,7 +116,7 @@ def test_bulk_cu2_energy_stays_bit_identical(monkeypatch):
     direct.calc = EMT()
     forces_out = np.zeros((2, 3))
     wrapped = ase_potential(direct)(positions, np.array([29, 29]), forces_out, cell)
-    assert wrapped == _BULK_CU2_ENERGY
+    assert wrapped == reference_energy
     assert direct.pbc.tolist() == [True, True, True]
     np.testing.assert_array_equal(forces_out, reference_forces)
 
@@ -148,8 +150,9 @@ def test_ase_potential_leaves_a_zero_row_open(monkeypatch):
     reference_energy, reference_forces = _emt(positions, cell, [True, True, False])
 
     assert atoms.pbc.tolist() == [True, True, False]
-    assert energy == reference_energy == 7.02
-    assert calc_energy == 7.02
+    assert reference_energy == pytest.approx(7.02, rel=1e-9)
+    assert energy == reference_energy
+    assert calc_energy == reference_energy
     np.testing.assert_array_equal(forces, reference_forces)
     np.testing.assert_array_equal(calc_forces, reference_forces)
     assert np.isfinite(forces).all()
