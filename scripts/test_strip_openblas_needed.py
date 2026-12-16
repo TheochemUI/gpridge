@@ -72,8 +72,53 @@ def _exercise(donor: Path, root: Path) -> None:
     )
 
 
+def _exercise_blas_alias_and_rsp(donor: Path, root: Path) -> None:
+    """Drop libblas.so.3/liblapack.so.3 when they symlink to libopenblas*."""
+    root.mkdir(parents=True)
+    env_lib = root / "env_lib"
+    env_lib.mkdir()
+    fake_ob = env_lib / "libopenblasp-r0.3.33.so"
+    fake_ob.write_bytes(b"")
+    (env_lib / "libblas.so.3").symlink_to(fake_ob.name)
+    (env_lib / "liblapack.so.3").symlink_to(fake_ob.name)
+    # Non-OpenBLAS alias (e.g. FlexiBLAS) must NOT be stripped.
+    fake_fb = env_lib / "libflexiblas.so.3"
+    fake_fb.write_bytes(b"")
+    (env_lib / "libcblas.so.3").symlink_to(fake_fb.name)
+
+    source, target = root / "libscalapack.so", root / "stripped.so"
+    _writable_copy(donor, source)
+    subprocess.run(
+        [
+            "patchelf",
+            "--add-needed",
+            "libblas.so.3",
+            "--add-needed",
+            "liblapack.so.3",
+            "--add-needed",
+            "libcblas.so.3",
+            str(source),
+        ],
+        check=True,
+    )
+    proc = _run(
+        [sys.executable, str(SCRIPT), str(source), str(target), str(env_lib)]
+    )
+    assert proc.returncode == 0, proc
+    deps = _run(["patchelf", "--print-needed", str(target)])
+    assert deps.returncode == 0, deps
+    needed = set(deps.stdout.split())
+    assert "libblas.so.3" not in needed, needed
+    assert "liblapack.so.3" not in needed, needed
+    assert "libcblas.so.3" in needed, needed
+
+
 def main() -> int:
     proc = _run([sys.executable, str(SCRIPT)])
+    assert proc.returncode == 2, proc
+    proc = _run(
+        [sys.executable, str(SCRIPT), "--archive", "/tmp/a.a", "/tmp/x.so", "/tmp/y.so"]
+    )
     assert proc.returncode == 2, proc
     proc = _run(
         [sys.executable, str(SCRIPT), "/tmp/gpridge_no_such_ira.so", "/tmp/out.so"]
@@ -89,6 +134,7 @@ def main() -> int:
         readonly.chmod(0o444)
         assert not readonly.stat().st_mode & stat.S_IWUSR
         _exercise(readonly, root / "readonly")
+        _exercise_blas_alias_and_rsp(python, root / "alias")
     print("test_strip_openblas_needed: ok")
     return 0
 

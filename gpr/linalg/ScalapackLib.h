@@ -27,6 +27,8 @@
 #include <dlfcn.h>
 #include <mpi.h>
 
+#include <string>
+
 namespace gpr {
 namespace linalg {
 
@@ -149,15 +151,37 @@ private:
 
     ScalapackLib()
     {
+        // Prefer an adjacent stripped libscalapack.so beside libgpridge.so
+        // (installed prefix or build-tree scalapack_stripped) so UMA/metatomic
+        // builds do not load an unstripped conda libscalapack.so that pulls
+        // libopenblas.so.0 into RTLD_GLOBAL via libblas.so.3/liblapack.so.3.
+        Dl_info self_info{};
+        if (dladdr(reinterpret_cast<const void*>(&ScalapackLib::instance),
+                   &self_info) != 0 &&
+            self_info.dli_fname != nullptr) {
+            std::string self_path(self_info.dli_fname);
+            const auto slash = self_path.rfind('/');
+            if (slash != std::string::npos) {
+                const std::string self_dir = self_path.substr(0, slash);
+                const std::string sibling = self_dir + "/libscalapack.so";
+                handle_ = dlopen(sibling.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                if (!handle_) {
+                    const std::string build_stripped =
+                        self_dir +
+                        "/subprojects/scalapack_stripped/libscalapack.so";
+                    handle_ =
+                        dlopen(build_stripped.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                }
+            }
+        }
         // conda-forge scalapack 2.1.0 bundles BLACS into libscalapack.so; try
         // the bare soname and common ABI versions. RTLD_GLOBAL so the loaded
         // ScaLAPACK resolves MPI against this process's linked libmpi.
         const char* names[] = {"libscalapack.so",         "libscalapack.so.2",
                                "libscalapack.so.2.1",     "libscalapack.so.1",
                                "libscalapack-openmpi.so", nullptr};
-        for (int i = 0; names[i]; ++i) {
+        for (int i = 0; !handle_ && names[i]; ++i) {
             handle_ = dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
-            if (handle_) break;
         }
         if (!handle_) return;  // available_ stays false -> Eigen fallback
 

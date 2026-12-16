@@ -181,6 +181,16 @@ def main() -> int:
         copy_if_present(os.path.join(build, name), libdir, trees)
     for relative in TORCH_ENGINES:
         copy_if_present(os.path.join(build, relative), libdir, trees)
+    # Stripped libira.so and libscalapack.so already carry their clean
+    # $ORIGIN:<env_libdir> RPATH from strip_openblas_needed.py (including when
+    # .pixi sits inside MESON_SOURCE_ROOT), so install them verbatim over any
+    # unstripped subproject copy without stripping source-tree env paths.
+    for stripped in (
+        os.path.join(build, "libira.so"),
+        os.path.join(build, "subprojects", "ira_stripped", "libira.so"),
+        os.path.join(build, "subprojects", "scalapack_stripped", "libscalapack.so"),
+    ):
+        copy_if_present(stripped, libdir)
     anchor_rgpot_capnp(libdir, build)
     engines = os.path.join(build, "subprojects", "rgpot", "engines")
     if os.path.isdir(engines):

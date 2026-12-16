@@ -22,12 +22,23 @@ from pathlib import Path
 
 NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 OPENBLAS_NEEDED_RE = re.compile(r"^libopenblas", re.IGNORECASE)
+BLAS_ALIAS_NEEDED_RE = re.compile(r"^lib(?:c?blas|lapacke?)\.so(?:\.|$)", re.IGNORECASE)
 CBLAS_BATCH_RE = re.compile(r"\bcblas_sgemm_batch\b")
 LDD_IRA_ARROW_RE = re.compile(r"libira\.so\S*\s+=>\s+(\S+)")
 # Absolute DT_NEEDED libira.so has no soname arrow:
 #   /build/subprojects/ira_stripped/libira.so (0x...)
 LDD_IRA_ABS_RE = re.compile(
     r"(?:^|\s)(/[^\s]*libira\.so\S*)(?:\s+\(0x|\s*$)", re.MULTILINE
+)
+LDD_SCALAPACK_ARROW_RE = re.compile(r"libscalapack\S*\.so\S*\s+=>\s+(\S+)")
+LDD_SCALAPACK_ABS_RE = re.compile(
+    r"(?:^|\s)(/[^\s]*libscalapack\S*\.so\S*)(?:\s+\(0x|\s*$)", re.MULTILINE
+)
+LDD_OPENBLAS_LINE_RE = re.compile(
+    r"^\s*(\S+)\s+=>\s+(\S*libopenblas\S*)\s+\(", re.MULTILINE | re.IGNORECASE
+)
+LDD_OPENBLAS_ABS_RE = re.compile(
+    r"(?:^|\s)(/[^\s]*libopenblas\S*)(?:\s+\(0x|\s*$)", re.MULTILINE | re.IGNORECASE
 )
 
 
@@ -77,18 +88,63 @@ def mapped_ira_from_ldd(ldd_text: str) -> Path | None:
     return None
 
 
+def mapped_scalapack_from_ldd(ldd_text: str) -> Path | None:
+    """Parse ldd output for the libscalapack.so the loader maps."""
+    match = LDD_SCALAPACK_ARROW_RE.search(ldd_text)
+    if match is not None and match.group(1) not in {"not", "not-found"}:
+        return Path(match.group(1))
+    match = LDD_SCALAPACK_ABS_RE.search(ldd_text)
+    if match is not None:
+        return Path(match.group(1))
+    return None
+
+
+def mapped_openblas_from_ldd(ldd_text: str) -> list[str]:
+    """Return every libopenblas shared library mapped by ldd."""
+    hits: list[str] = []
+    for soname, target in LDD_OPENBLAS_LINE_RE.findall(ldd_text):
+        hits.append(f"{soname} => {target}")
+    for path in LDD_OPENBLAS_ABS_RE.findall(ldd_text):
+        if not any(path in h for h in hits):
+            hits.append(path)
+    return hits
+
+
 def _mapped_ira(
-    binary: Path, needed: list[str] | None = None
+    binary: Path, needed: list[str] | None = None, ldd_text: str | None = None
 ) -> tuple[Path | None, str | None]:
     if needed:
         abs_needed = _ira_from_needed(needed)
         if abs_needed is not None:
             return abs_needed, None
-    proc = _run(["ldd", str(binary)])
-    if proc.returncode != 0:
-        err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
-        return None, f"{binary}: ldd failed: {err}"
-    return mapped_ira_from_ldd(proc.stdout), None
+    if ldd_text is None:
+        proc = _run(["ldd", str(binary)])
+        if proc.returncode != 0:
+            err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+            return None, f"{binary}: ldd failed: {err}"
+        ldd_text = proc.stdout
+    return mapped_ira_from_ldd(ldd_text), None
+
+
+def _check_dso_no_openblas(owner: Path, dep: Path) -> list[str]:
+    errors: list[str] = []
+    dep_needed, dep_needed_err = _needed(dep)
+    if dep_needed_err:
+        return [dep_needed_err]
+    ob_needed = [name for name in dep_needed if OPENBLAS_NEEDED_RE.search(name)]
+    if ob_needed:
+        errors.append(f"{owner}: mapped {dep} DT_NEEDED {ob_needed}")
+    # Also catch BLAS/LAPACK alias SONAMEs (e.g. conda libblas.so.3 -> libopenblasp.so).
+    alias_needed = [name for name in dep_needed if BLAS_ALIAS_NEEDED_RE.search(name)]
+    if alias_needed:
+        ldd_proc = _run(["ldd", str(dep)])
+        if ldd_proc.returncode == 0:
+            mapped_ob = mapped_openblas_from_ldd(ldd_proc.stdout)
+            if mapped_ob:
+                errors.append(
+                    f"{owner}: mapped {dep} resolves {alias_needed} to {mapped_ob}"
+                )
+    return errors
 
 
 def _check(binary: Path) -> list[str]:
@@ -107,20 +163,34 @@ def _check(binary: Path) -> list[str]:
         errors.append(dyn_err)
     elif CBLAS_BATCH_RE.search(dyn):
         errors.append(f"{binary}: dynsym still exports cblas_sgemm_batch")
-    if binary.name.startswith("gprn"):
-        ira, ira_err = _mapped_ira(binary, needed if not needed_err else None)
-        if ira_err:
-            errors.append(ira_err)
-        elif ira is not None:
-            ira_needed, ira_needed_err = _needed(ira)
-            if ira_needed_err:
-                errors.append(ira_needed_err)
-            else:
-                ob_needed = [
-                    name for name in ira_needed if OPENBLAS_NEEDED_RE.search(name)
-                ]
-                if ob_needed:
-                    errors.append(f"{binary}: mapped {ira} DT_NEEDED {ob_needed}")
+    # Inspect ldd mappings on drivers and libraries that can pull libopenblas
+    # transitively (e.g., via libira.so or libscalapack.so -> libblas.so.3).
+    needs_ldd = binary.name.startswith(("gprn", "gprd", "libgpridge", "libscalapack", "libira"))
+    if needs_ldd:
+        ldd_proc = _run(["ldd", str(binary)])
+        if ldd_proc.returncode != 0:
+            err = (
+                ldd_proc.stderr.strip()
+                or ldd_proc.stdout.strip()
+                or f"exit {ldd_proc.returncode}"
+            )
+            errors.append(f"{binary}: ldd failed: {err}")
+        else:
+            ldd_text = ldd_proc.stdout
+            mapped_ob = mapped_openblas_from_ldd(ldd_text)
+            if mapped_ob:
+                errors.append(f"{binary}: ldd maps {mapped_ob}")
+            if binary.name.startswith("gprn"):
+                ira, ira_err = _mapped_ira(
+                    binary, needed if not needed_err else None, ldd_text
+                )
+                if ira_err:
+                    errors.append(ira_err)
+                elif ira is not None:
+                    errors.extend(_check_dso_no_openblas(binary, ira))
+            scalapack = mapped_scalapack_from_ldd(ldd_text)
+            if scalapack is not None:
+                errors.extend(_check_dso_no_openblas(binary, scalapack))
     return errors
 
 

@@ -763,6 +763,14 @@ linalg_backend = get_option('linalg_backend')
 gpridge_cuda_args = []
 kokkos_links_openmp = false
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
+scalapack_stripped_dir = ''
+scalapack_stripped_so = ''
+openblas_undef_link_args = []
+if openblas_archive != '' and get_option('with_ira')
+    # Stripped libira.so drops DT_NEEDED libopenblas; export its two Fortran
+    # LAPACK entry points from the static archive inside libgpridge.
+    openblas_undef_link_args += ['-Wl,-u,dgeev_', '-Wl,-u,dgesvd_']
+endif
 if distributed_linalg_backend
     # MPI is found for C, so the deprecated C++ bindings mpi.h declares
     # would need a libmpi_cxx that is not linked.
@@ -988,17 +996,87 @@ elif linalg_backend == 'stdpar'
 elif linalg_backend == 'scalapack'
     gpridge_args += ['-DGPR_LINALG_SCALAPACK']
     gpridge_deps += dependency('mpi', language: 'c', required: true)
-    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
-    if not scalapack_dep.found()
-        # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
-        _scalapack_link = ['-lscalapack']
+    scalapack_dep = disabler()
+    if openblas_archive != ''
+        # When torch is in process with static libopenblas.a, CMake's
+        # scalapack-targets.cmake injects INTERFACE_LINK_LIBRARIES "lapack;blas"
+        # which resolves to conda's shared libopenblas.so.0 (SIGSEGV at 0x160
+        # in inner_small_matrix_thread). Conda libscalapack.so itself also
+        # DT_NEEDs libblas.so.3/liblapack.so.3 -> libopenblasp-*.so. Copy and
+        # strip those OpenBLAS-backed NEEDED entries and export the referenced
+        # Fortran BLAS/LAPACK symbols from static libopenblas.a in libgpridge.
+        _sc_search_dirs = []
         if env_libdir != ''
-            _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            _sc_search_dirs += [env_libdir]
+        else
+            _eb_sc = run_command('printenv', 'EBROOTSCALAPACK', check: false).stdout().strip()
+            if _eb_sc != ''
+                _sc_search_dirs += [_eb_sc / 'lib', _eb_sc / 'lib64']
+            endif
+            _sc_search_dirs += [
+                '/usr/lib',
+                '/usr/lib64',
+                '/usr/lib/x86_64-linux-gnu',
+            ]
         endif
-        if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
-            error('scalapack library not found')
+        _sc_so = ''
+        foreach _dir : _sc_search_dirs
+            if _sc_so == '' and fs.is_file(_dir / 'libscalapack.so')
+                _sc_so = _dir / 'libscalapack.so'
+            endif
+        endforeach
+        if _sc_so != ''
+            _sc_patch_dir = meson.project_build_root() / 'subprojects' / 'scalapack_stripped'
+            _sc_patch_so = _sc_patch_dir / 'libscalapack.so'
+            _sc_undef_rsp = _sc_patch_dir / 'scalapack_openblas_undefs.rsp'
+            _sc_strip = run_command(
+                find_program('python3'),
+                meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
+                '--archive',
+                openblas_archive,
+                '--write-undef-rsp',
+                _sc_undef_rsp,
+                _sc_so,
+                _sc_patch_so,
+                env_libdir,
+                check: false,
+            )
+            if _sc_strip.returncode() != 0
+                error(
+                    'ScaLAPACK with UMA/metatomic and static libopenblas.a cannot strip OpenBLAS DT_NEEDED from ' + _sc_so + ': ' + _sc_strip.stderr().strip(),
+                )
+            endif
+            scalapack_stripped_dir = _sc_patch_dir
+            scalapack_stripped_so = _sc_patch_so
+            if fs.is_file(_sc_undef_rsp) and fs.size(_sc_undef_rsp) > 0
+                openblas_undef_link_args += ['-Wl,@' + _sc_undef_rsp]
+            endif
+            scalapack_dep = declare_dependency(
+                link_args: ['-L' + scalapack_stripped_dir, '-lscalapack'],
+            )
+        else
+            _scalapack_link = ['-lscalapack']
+            if env_libdir != ''
+                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            endif
+            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+                error('scalapack library not found')
+            endif
+            scalapack_dep = declare_dependency(link_args: _scalapack_link)
         endif
-        scalapack_dep = declare_dependency(link_args: _scalapack_link)
+    else
+        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+        if not scalapack_dep.found()
+            # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
+            _scalapack_link = ['-lscalapack']
+            if env_libdir != ''
+                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            endif
+            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+                error('scalapack library not found')
+            endif
+            scalapack_dep = declare_dependency(link_args: _scalapack_link)
+        endif
     endif
     gpridge_deps += scalapack_dep
 elif linalg_backend == 'slate'
@@ -1008,16 +1086,79 @@ elif linalg_backend == 'slate'
     slate_dep = dependency('slate', method: 'cmake', required: true)
     gpridge_deps += [mpi_dep, slate_dep]
     slate_kernel_deps += [mpi_dep, slate_dep]
-    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
-    if not scalapack_dep.found()
-        _scalapack_link = ['-lscalapack']
+    scalapack_dep = disabler()
+    if openblas_archive != ''
+        _sc_search_dirs = []
         if env_libdir != ''
-            _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            _sc_search_dirs += [env_libdir]
+        else
+            _eb_sc = run_command('printenv', 'EBROOTSCALAPACK', check: false).stdout().strip()
+            if _eb_sc != ''
+                _sc_search_dirs += [_eb_sc / 'lib', _eb_sc / 'lib64']
+            endif
+            _sc_search_dirs += [
+                '/usr/lib',
+                '/usr/lib64',
+                '/usr/lib/x86_64-linux-gnu',
+            ]
         endif
-        if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
-            error('scalapack library not found')
+        _sc_so = ''
+        foreach _dir : _sc_search_dirs
+            if _sc_so == '' and fs.is_file(_dir / 'libscalapack.so')
+                _sc_so = _dir / 'libscalapack.so'
+            endif
+        endforeach
+        if _sc_so != ''
+            _sc_patch_dir = meson.project_build_root() / 'subprojects' / 'scalapack_stripped'
+            _sc_patch_so = _sc_patch_dir / 'libscalapack.so'
+            _sc_undef_rsp = _sc_patch_dir / 'scalapack_openblas_undefs.rsp'
+            _sc_strip = run_command(
+                find_program('python3'),
+                meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
+                '--archive',
+                openblas_archive,
+                '--write-undef-rsp',
+                _sc_undef_rsp,
+                _sc_so,
+                _sc_patch_so,
+                env_libdir,
+                check: false,
+            )
+            if _sc_strip.returncode() != 0
+                error(
+                    'SLATE/ScaLAPACK with UMA/metatomic and static libopenblas.a cannot strip OpenBLAS DT_NEEDED from ' + _sc_so + ': ' + _sc_strip.stderr().strip(),
+                )
+            endif
+            scalapack_stripped_dir = _sc_patch_dir
+            scalapack_stripped_so = _sc_patch_so
+            if fs.is_file(_sc_undef_rsp) and fs.size(_sc_undef_rsp) > 0
+                openblas_undef_link_args += ['-Wl,@' + _sc_undef_rsp]
+            endif
+            scalapack_dep = declare_dependency(
+                link_args: ['-L' + scalapack_stripped_dir, '-lscalapack'],
+            )
+        else
+            _scalapack_link = ['-lscalapack']
+            if env_libdir != ''
+                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            endif
+            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+                error('scalapack library not found')
+            endif
+            scalapack_dep = declare_dependency(link_args: _scalapack_link)
         endif
-        scalapack_dep = declare_dependency(link_args: _scalapack_link)
+    else
+        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+        if not scalapack_dep.found()
+            _scalapack_link = ['-lscalapack']
+            if env_libdir != ''
+                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
+            endif
+            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
+                error('scalapack library not found')
+            endif
+            scalapack_dep = declare_dependency(link_args: _scalapack_link)
+        endif
     endif
     gpridge_deps += scalapack_dep
     slate_kernel_deps += [
@@ -2689,12 +2830,15 @@ rgsaddle_cargo = custom_target(
 )
 _rgsaddle_origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
 rgsaddle_build_rpath = meson.current_build_dir()
+if scalapack_stripped_dir != ''
+    rgsaddle_build_rpath = scalapack_stripped_dir + ':' + rgsaddle_build_rpath
+endif
 if env_libdir != ''
-    rgsaddle_build_rpath = env_libdir + ':' + rgsaddle_build_rpath
+    rgsaddle_build_rpath = rgsaddle_build_rpath + ':' + env_libdir
 endif
 rgsaddle_install_rpath = _rgsaddle_origin
 if env_libdir != ''
-    rgsaddle_install_rpath = env_libdir + ':' + rgsaddle_install_rpath
+    rgsaddle_install_rpath = rgsaddle_install_rpath + ':' + env_libdir
 endif
 if gpr_wheel_libs and gpr_wheel_rpath != ''
     rgsaddle_install_rpath = gpr_wheel_rpath
@@ -3033,10 +3177,17 @@ else
 endif
 gpridge_sources += gpr_sbom_digest_h
 
+libgpridge_openblas_undefs = []
+if openblas_undef_link_args.length() > 0
+    libgpridge_openblas_undefs = [
+        declare_dependency(link_args: openblas_undef_link_args),
+    ]
+endif
+
 libgpridge = library(
     'gpridge',
     gpridge_sources,
-    dependencies: gpridge_deps + rgmin_link_dep,
+    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep,
     cpp_args: gpridge_args,
     cuda_args: gpridge_cuda_args,
     link_with: gpridge_link_with,
@@ -3162,13 +3313,17 @@ foreach engine : [cpmd_engine_lib, cp2k_engine_lib, lammps_engine_lib]
 endforeach
 
 if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+    _lib_hidden_cblas_args = [
+        meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
+        libgpridge,
+    ]
+    if scalapack_stripped_so != ''
+        _lib_hidden_cblas_args += [scalapack_stripped_so]
+    endif
     test(
         'openblas_cblas_hidden',
         find_program('python3'),
-        args: [
-            meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
-            libgpridge,
-        ],
+        args: _lib_hidden_cblas_args,
     )
 endif
 
@@ -3228,6 +3383,7 @@ if build_drivers
     ira_libdir_used = ''
     ira_native_library = disabler()
     ira_generated_library = disabler()
+    ira_needs_blas_isolation = false
     if get_option('with_ira')
         ira_includes = []
         # Whenever the library static-includes OpenBLAS for torch (either
@@ -3509,6 +3665,19 @@ if build_drivers
         gprd_link_with += [capnp_fileloader]
     endif
     gprd_extra_deps += [readcon_dep]
+    _driver_origin_lib = get_option('libdir').startswith('/') ? get_option(
+        'libdir',
+    ) : (_rgsaddle_origin + '/../' + get_option('libdir'))
+    gprd_build_rpath = scalapack_stripped_dir != '' ? scalapack_stripped_dir : ''
+    if env_libdir != ''
+        gprd_build_rpath = gprd_build_rpath != '' ? (
+            gprd_build_rpath + ':' + env_libdir
+        ) : env_libdir
+    endif
+    gprd_install_rpath = _driver_origin_lib
+    if env_libdir != ''
+        gprd_install_rpath = gprd_install_rpath + ':' + env_libdir
+    endif
     gprd = executable(
         'gprd',
         'main.cpp',
@@ -3517,8 +3686,8 @@ if build_drivers
         cpp_args: gpridge_args,
         link_language: 'cpp',
         link_depends: openblas_uma_link_depends,
-        build_rpath: env_libdir,
-        install_rpath: env_libdir,
+        build_rpath: gprd_build_rpath,
+        install_rpath: gprd_install_rpath,
         install: true,
     )
 
@@ -3527,18 +3696,29 @@ if build_drivers
     # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
     # (endpoint pre-assignment) links in always; libira itself only when
     # with_ira built it, with an rpath onto the cmake-built libira.so.
-    # ira_stripped (when present) before env_libdir so a later
-    # automatic /usr or source-tree libira cannot beat the copy
-    # that dropped DT_NEEDED libopenblas. env_libdir still precedes
+    # ira_stripped and scalapack_stripped (when present) before env_libdir
+    # so an unstripped /usr or conda libira/libscalapack cannot beat the
+    # copy that dropped DT_NEEDED libopenblas. env_libdir still precedes
     # host /usr/lib for pixi OpenMPI.
-    gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
-    if env_libdir != ''
-        if gprn_rpath != ''
-            gprn_rpath = gprn_rpath + ':' + env_libdir
-        else
-            gprn_rpath = env_libdir
-        endif
+    gprn_rpath_parts = []
+    if ira_libdir_used != ''
+        gprn_rpath_parts += [ira_libdir_used]
     endif
+    if scalapack_stripped_dir != ''
+        gprn_rpath_parts += [scalapack_stripped_dir]
+    endif
+    if env_libdir != ''
+        gprn_rpath_parts += [env_libdir]
+    endif
+    gprn_rpath = ':'.join(gprn_rpath_parts)
+    gprn_install_rpath_parts = [_driver_origin_lib]
+    if ira_libdir_used != '' and not ira_needs_blas_isolation
+        gprn_install_rpath_parts += [ira_libdir_used]
+    endif
+    if env_libdir != ''
+        gprn_install_rpath_parts += [env_libdir]
+    endif
+    gprn_install_rpath = ':'.join(gprn_install_rpath_parts)
     gprn = executable(
         'gprn',
         ['main_neb.cpp'] + ira_align_sources,
@@ -3549,7 +3729,7 @@ if build_drivers
         link_language: 'cpp',
         link_depends: openblas_uma_link_depends,
         build_rpath: gprn_rpath,
-        install_rpath: gprn_rpath,
+        install_rpath: gprn_install_rpath,
         install: true,
     )
 endif
@@ -3900,6 +4080,9 @@ if get_option('with_tests')
             _hidden_cblas_args += [ira_generated_library]
         elif ira_libdir_used != '' and fs.is_file(ira_libdir_used / 'libira.so')
             _hidden_cblas_args += [ira_libdir_used / 'libira.so']
+        endif
+        if scalapack_stripped_so != ''
+            _hidden_cblas_args += [scalapack_stripped_so]
         endif
         test(
             'gprn_openblas_cblas_hidden',

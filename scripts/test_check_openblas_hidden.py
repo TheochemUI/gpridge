@@ -69,6 +69,15 @@ def test_ldd_parses_absolute_needed() -> None:
     assert chk.mapped_ira_from_ldd("\tlibfoo.so => /opt/libfoo.so\n") is None
     assert chk._ira_from_needed([str(abs_path), "libc.so.6"]) == abs_path
     assert chk._ira_from_needed(["libira.so", "libc.so.6"]) is None
+    sc_ldd = (
+        "\tlibscalapack.so => /env/lib/libscalapack.so (0x1)\n"
+        "\tlibblas.so.3 => /env/lib/libopenblasp-r0.3.33.so (0x2)\n"
+    )
+    assert chk.mapped_scalapack_from_ldd(sc_ldd) == Path("/env/lib/libscalapack.so")
+    assert chk.mapped_openblas_from_ldd(sc_ldd) == [
+        "libblas.so.3 => /env/lib/libopenblasp-r0.3.33.so"
+    ]
+    assert chk.mapped_openblas_from_ldd("\tlibm.so.6 => /usr/lib/libm.so.6 (0x1)\n") == []
 
 
 def main() -> int:
