@@ -74,6 +74,65 @@ TEST(CapiSgp, LifecycleAndNullHandles)
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
 }
 
+TEST(CapiSgp, ScoresNoiseReductionsWithoutRefitting)
+{
+    const double x[] = {0.1, 0.2, 0.4, 0.8};
+    const double y[] = {0.0, 1.0, -1.0, 0.5};
+    const double noise[] = {0.02, 0.1, 0.4, 0.0};
+    const double reductions[] = {0.005, 0.025, 0.1, 0.0};
+    const double query = 0.0;
+    const double scale = 0.4;
+    double gains[] = {kCanary, kCanary, kCanary, kCanary};
+    const auto make_model = [&](const double* variances) {
+        gpr_sgp_t model = gpr_sgp_create(1, GPR_BQ_KERNEL_SE);
+        EXPECT_NE(model, nullptr);
+        EXPECT_EQ(gpr_sgp_set_mean_basis(model, GPR_BQ_BASIS_AFFINE),
+                  GPR_SUCCESS);
+        EXPECT_EQ(
+            gpr_sgp_set_hyperparameters_checked(model, &scale, 1, 1.3, 0.0),
+            GPR_SUCCESS);
+        EXPECT_EQ(
+            gpr_sgp_observe_checked(model, x, 4, y, 4, variances, 4, 4, 1),
+            GPR_SUCCESS);
+        EXPECT_EQ(gpr_sgp_fit_checked(model, 0, 0, nullptr), GPR_SUCCESS);
+        return model;
+    };
+    gpr_sgp_t model = make_model(noise);
+    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
+                  model, nullptr, 1, reductions, 4, gains, 4),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
+                  model, &query, 1, nullptr, 4, gains, 4),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
+                  model, &query, 1, reductions, 4, nullptr, 4),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_sgp_noise_reduction_checked(
+                  model, &query, 1, reductions, 4, gains, 3),
+              GPR_SUCCESS);
+    EXPECT_EQ(gains[0], kCanary);
+    ASSERT_EQ(gpr_sgp_noise_reduction_checked(
+                  model, &query, 1, reductions, 4, gains, 4),
+              GPR_SUCCESS);
+    double mean = 0.0;
+    double base = 0.0;
+    ASSERT_EQ(gpr_sgp_predict_checked(
+                  model, &query, 1, 1, 1, 0.0, &mean, 1, &base, 1),
+              GPR_SUCCESS);
+    for (int i = 0; i < 4; ++i) {
+        double modified[] = {noise[0], noise[1], noise[2], noise[3]};
+        modified[i] -= reductions[i];
+        gpr_sgp_t trial = make_model(modified);
+        double deviation = 0.0;
+        ASSERT_EQ(gpr_sgp_predict_checked(
+                      trial, &query, 1, 1, 1, 0.0, &mean, 1, &deviation, 1),
+                  GPR_SUCCESS);
+        EXPECT_NEAR(gains[i], base * base - deviation * deviation, 2e-14);
+        gpr_sgp_destroy(trial);
+    }
+    gpr_sgp_destroy(model);
+}
+
 TEST(CapiSgp, ObservesRowNoiseAndPredictsLatentAndNoisyDeviation)
 {
     std::vector<double> x;

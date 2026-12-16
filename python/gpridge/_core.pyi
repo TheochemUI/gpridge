@@ -539,6 +539,14 @@ class ScalarSurrogate:
         variance.
         """
         ...
+    def noise_reduction(
+        self,
+        query: NDArray[np.float64],
+        reductions: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        """Decrease in latent predictive variance at ``query`` from separately
+        lowering each fitted row's observation noise by ``reductions``."""
+        ...
 
 class ParameterSearch:
     """Ask-and-tell minimization of a loss over a box.

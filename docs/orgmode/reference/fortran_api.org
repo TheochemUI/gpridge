@@ -2204,6 +2204,16 @@ integer(c_int) function c_gpr_sgp_predict_checked(sgp, X, X_len, n_queries, n_di
   type(c_ptr), value :: std
 #+end_src
 
+** ~c_gpr_sgp_noise_reduction_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_sgp_noise_reduction_checked(sgp, query, query_len, reductions, reductions_len, gains_out, gains_len)
+  type(c_ptr), value :: sgp
+  real(c_double), intent(in) :: query(*), reductions(*)
+  integer(c_size_t), value :: query_len, reductions_len, gains_len
+  real(c_double) :: gains_out(*)
+#+end_src
+
 ** ~c_gpr_psearch_create~
 
 #+begin_src fortran :eval no :why declaration-listing

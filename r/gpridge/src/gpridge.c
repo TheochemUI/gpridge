@@ -4802,6 +4802,23 @@ static SEXP gpridge_sgp_predict(SEXP ext, SEXP x, SEXP query_noise_var)
     return out;
 }
 
+static SEXP gpridge_sgp_noise_reduction(SEXP ext, SEXP query, SEXP reductions)
+{
+    gpr_sgp_t sgp = as_sgp(ext);
+    int n_obs, status;
+    SEXP gains;
+    if (TYPEOF(query) != REALSXP) Rf_error("query must be numeric");
+    if (TYPEOF(reductions) != REALSXP) Rf_error("reductions must be numeric");
+    n_obs = Rf_length(reductions);
+    PROTECT(gains = Rf_allocVector(REALSXP, n_obs));
+    status = gpr_sgp_noise_reduction_checked(
+        sgp, REAL(query), (size_t)Rf_length(query), REAL(reductions),
+        (size_t)n_obs, REAL(gains), (size_t)n_obs);
+    if (status) gpr_r_error(status);
+    UNPROTECT(1);
+    return gains;
+}
+
 static SEXP gpridge_psearch_create(SEXP lower, SEXP upper, SEXP axis_kind,
                                    SEXP kernel, SEXP noisy)
 {
@@ -4991,6 +5008,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_sgp_observe", (DL_FUNC)&gpridge_sgp_observe, 4},
     {"gpridge_sgp_fit", (DL_FUNC)&gpridge_sgp_fit, 3},
     {"gpridge_sgp_predict", (DL_FUNC)&gpridge_sgp_predict, 3},
+    {"gpridge_sgp_noise_reduction", (DL_FUNC)&gpridge_sgp_noise_reduction, 3},
     {"gpridge_psearch_create", (DL_FUNC)&gpridge_psearch_create, 5},
     {"gpridge_psearch_set_allowed_values",
      (DL_FUNC)&gpridge_psearch_set_allowed_values, 4},

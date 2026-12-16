@@ -7326,7 +7326,18 @@ NB_MODULE(_core, m) {
                 mean.size(), std.data(), std.size()));
             return nb::make_tuple(mean, std);
           },
-          "x"_a, "query_noise_var"_a = 0.0);
+          "x"_a, "query_noise_var"_a = 0.0)
+      .def(
+          "noise_reduction",
+          [](const PyScalarSurrogate &self, const Eigen::VectorXd &query,
+             const Eigen::VectorXd &reductions) {
+            Eigen::VectorXd gains(reductions.size());
+            raise_for_c_status(gpr_sgp_noise_reduction_checked(
+                self.ptr, query.data(), query.size(), reductions.data(),
+                reductions.size(), gains.data(), gains.size()));
+            return gains;
+          },
+          "query"_a, "reductions"_a);
 
   nb::class_<PyParameterSearch>(m, "ParameterSearch")
       .def(

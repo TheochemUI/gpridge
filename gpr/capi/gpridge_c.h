@@ -3313,6 +3313,22 @@ int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
                             size_t mean_len, double* std_out, size_t std_len);
 
 /**
+ * @brief Score independent reductions of observation noise (ABI 1.27).
+ * @param query One parameter vector, with one value per dimension.
+ * @param reductions One nonnegative reduction per fitted row, in variance
+ *                   units and no larger than that row's observation noise.
+ * @param gains_out The decrease in latent predictive variance at query for
+ *                  each row considered alone. The fitted nugget stays fixed.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_NOT_TRAINED before a fit or after a change that requires it.
+ */
+int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
+                                    size_t query_len,
+                                    const double* reductions,
+                                    size_t reductions_len, double* gains_out,
+                                    size_t gains_len);
+
+/**
  * @brief Create a parameter search over a box.
  *
  * The search minimizes. Its surrogate is fitted to the standardized

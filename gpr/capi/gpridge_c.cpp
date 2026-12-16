@@ -7572,6 +7572,31 @@ int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
     GPR_CATCH
 }
 
+int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
+                                    size_t query_len,
+                                    const double* reductions,
+                                    size_t reductions_len, double* gains_out,
+                                    size_t gains_len)
+{
+    GPR_TRY
+    if (const int live = guard_sgp(__func__, sgp)) return live;
+    if (!sgp->surrogate.fitted()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    const auto dimension = sgp->surrogate.dimension();
+    const auto rows = sgp->surrogate.observationCount();
+    GPR_CHECK_EXTENT("query", query, query_len, dimension);
+    GPR_CHECK_EXTENT("reductions", reductions, reductions_len, rows);
+    GPR_CHECK_EXTENT("gains_out", gains_out, gains_len, rows);
+    if (!query || !reductions || !gains_out || !all_finite(query, dimension)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const auto gains = sgp->surrogate.process().varianceReductionFromNoise(
+        Eigen::Map<const Eigen::VectorXd>(query, dimension),
+        Eigen::Map<const Eigen::VectorXd>(reductions, rows));
+    Eigen::Map<Eigen::VectorXd>(gains_out, rows) = gains;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 gpr_psearch_t gpr_psearch_create(const double* lower, size_t lower_len,
                                  const double* upper, size_t upper_len,
                                  const int* axis_kind, size_t axis_kind_len,

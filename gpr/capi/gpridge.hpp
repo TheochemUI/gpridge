@@ -1132,6 +1132,20 @@ public:
         return out;
     }
 
+    /// Decrease in latent predictive variance at query for each row's
+    /// observation noise reduction considered separately (ABI 1.27).
+    [[nodiscard]] std::vector<double> noise_reduction(
+        const std::vector<double>& query,
+        const std::vector<double>& reductions) const
+    {
+        const int rows = n_observations();
+        std::vector<double> gains(static_cast<std::size_t>(rows));
+        check(gpr_sgp_noise_reduction_checked(
+            require_handle(), query.data(), query.size(), reductions.data(),
+            reductions.size(), gains.data(), gains.size()));
+        return gains;
+    }
+
 private:
     gpr_sgp_t require_handle() const
     {

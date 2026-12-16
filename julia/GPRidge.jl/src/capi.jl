@@ -3280,6 +3280,22 @@ function sgp_predict(sgp::ScalarSurrogate, x::AbstractMatrix{<:Real};
     return (mean=mean, std=std)
 end
 
+"""Decrease in latent predictive variance at `query` from separately lowering
+each observed row's noise variance by `reductions` (ABI 1.27)."""
+function sgp_noise_reduction(sgp::ScalarSurrogate,
+                             query::AbstractVector{<:Real},
+                             reductions::AbstractVector{<:Real})
+    q = Float64.(query)
+    red = Float64.(reductions)
+    gains = Vector{Float64}(undef, length(red))
+    GC.@preserve sgp q red gains check(ccall(
+        (:gpr_sgp_noise_reduction_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t),
+        handle(sgp), q, length(q), red, length(red), gains, length(gains)))
+    return gains
+end
+
 """
 Ask-and-tell minimization over the box `lower` to `upper`. `axis_kind` holds
 one `GPR_PSEARCH_AXIS_*` value per axis, or `nothing` for linear axes. With

@@ -908,6 +908,23 @@ sgp_predict <- function(sgp, x, query_noise_var = 0) {
         PACKAGE = "gpridge")
 }
 
+#' Score independent observation noise reductions (ABI 1.27)
+#'
+#' Computes the decrease in latent predictive variance at \code{query} from
+#' separately lowering each fitted row's observation noise variance by the
+#' corresponding entry of \code{reductions}, reusing the fitted factorization.
+#'
+#' @param sgp A \code{gpr_sgp} handle.
+#' @param query Numeric vector with one value per coordinate.
+#' @param reductions Numeric vector with one nonnegative noise variance
+#'   reduction per fitted observation.
+#' @return Numeric vector of variance decreases, one per observation.
+#' @export
+sgp_noise_reduction <- function(sgp, query, reductions) {
+  .Call("gpridge_sgp_noise_reduction", sgp, as.numeric(query),
+        as.numeric(reductions), PACKAGE = "gpridge")
+}
+
 #' Ask-and-tell parameter search (ABI 1.26)
 #'
 #' Minimizes a loss over a box. The caller reports evaluated rows and

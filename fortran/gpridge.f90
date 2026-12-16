@@ -292,7 +292,7 @@ module gpridge
   public :: c_gpr_sgp_set_hyperparameters_checked
   public :: c_gpr_sgp_get_hyperparameters_checked
   public :: c_gpr_sgp_observe_checked, c_gpr_sgp_fit_checked
-  public :: c_gpr_sgp_predict_checked
+  public :: c_gpr_sgp_predict_checked, c_gpr_sgp_noise_reduction_checked
   public :: c_gpr_psearch_create, c_gpr_psearch_destroy
   public :: c_gpr_psearch_set_allowed_values_checked
   public :: c_gpr_psearch_observe_checked, c_gpr_psearch_propose_checked
@@ -1067,6 +1067,16 @@ module gpridge
       real(c_double), value :: query_noise_var
       real(c_double) :: mean(*)
       type(c_ptr), value :: std
+    end function
+
+    integer(c_int) function c_gpr_sgp_noise_reduction_checked(sgp, query, &
+        query_len, reductions, reductions_len, gains_out, gains_len) &
+        bind(C, name='gpr_sgp_noise_reduction_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: sgp
+      real(c_double), intent(in) :: query(*), reductions(*)
+      integer(c_size_t), value :: query_len, reductions_len, gains_len
+      real(c_double) :: gains_out(*)
     end function
 
     type(c_ptr) function c_gpr_psearch_create(lower, lower_len, upper, &

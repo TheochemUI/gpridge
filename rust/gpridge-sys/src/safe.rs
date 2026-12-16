@@ -4224,6 +4224,24 @@ impl ScalarSurrogate {
         })?;
         Ok((mean, std))
     }
+
+    /// Decrease in latent predictive variance at `query` from separately
+    /// reducing each observed row's noise variance (ABI 1.27).
+    pub fn noise_reduction(&self, query: &[f64], reductions: &[f64]) -> Result<Vec<f64>> {
+        let mut gains = vec![0.0; reductions.len()];
+        check(unsafe {
+            raw::gpr_sgp_noise_reduction_checked(
+                self.ptr,
+                query.as_ptr(),
+                query.len(),
+                reductions.as_ptr(),
+                reductions.len(),
+                gains.as_mut_ptr(),
+                gains.len(),
+            )
+        })?;
+        Ok(gains)
+    }
 }
 
 impl Drop for ScalarSurrogate {

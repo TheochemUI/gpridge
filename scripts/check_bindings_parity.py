@@ -2344,6 +2344,14 @@ def check_python(spec: dict) -> dict:
                 "tuple[",
                 (),
             ),
+            "gpr_sgp_noise_reduction_checked": (
+                "core_cls",
+                "_core",
+                "ScalarSurrogate.noise_reduction",
+                ("query", "reductions"),
+                "NDArray",
+                (),
+            ),
             "gpr_psearch_create": (
                 "core_cls",
                 "_core",

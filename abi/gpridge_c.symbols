@@ -209,6 +209,7 @@ gpr_sgp_get_hyperparameters_checked
 gpr_sgp_observe_checked
 gpr_sgp_fit_checked
 gpr_sgp_predict_checked
+gpr_sgp_noise_reduction_checked
 gpr_psearch_create
 gpr_psearch_destroy
 gpr_psearch_set_allowed_values_checked
