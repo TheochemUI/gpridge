@@ -5121,11 +5121,11 @@ private:
     void maybeDiagnoseHssvd();
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     std::size_t last_inla_iterations_ = 0;
+    int last_refit_kind_ = 2;
     // The mode search stopped because the gradient test passed.
     bool last_inla_met_gradient_tolerance_ = false;
     // The mode search used every Newton step without that test.
     bool last_inla_exhausted_step_cap_ = false;
-    int last_refit_kind_ = 2;
     double last_stationarity_shift_ = std::numeric_limits<double>::quiet_NaN();
     double last_stationarity_threshold_ =
         std::numeric_limits<double>::quiet_NaN();
