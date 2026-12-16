@@ -1509,8 +1509,21 @@ GaussianProcessRegression::calibrateHeldOutForces(
 std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     const Observation& full_observation) const
 {
+    return selectFarthestPointRows(full_observation, fps_options.history,
+                                   /*fit_subset=*/true);
+}
+
+std::vector<int> GaussianProcessRegression::farthestPointObservationRows(
+    const Observation& observation, int count) const
+{
+    return selectFarthestPointRows(observation, count, /*fit_subset=*/false);
+}
+
+std::vector<int> GaussianProcessRegression::selectFarthestPointRows(
+    const Observation& full_observation, int count, bool fit_subset) const
+{
     ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
-    const int num_optimization_points = fps_options.history;
+    const int num_optimization_points = count;
     const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.rows();
     // TODO(rg): Make this a configurable parameter
@@ -1518,10 +1531,14 @@ std::vector<int> GaussianProcessRegression::selectOptimizationSubsetRows(
     std::vector<int> valid_indices;
     valid_indices.reserve(num_total_points);
     std::vector<int> required_indices;
+    // The fit subset honours the rows a caller requires and the pool it
+    // draws from; a training-set cap selects from every row.
     const bool have_required =
+        fit_subset &&
         optimization_required_positions_.cols() == full_observation.R.cols();
 
     const bool pooled =
+        fit_subset &&
         static_cast<int>(optimization_row_pool_.size()) == num_total_points;
     for (int i = 0; i < num_total_points; ++i) {
         bool required = false;

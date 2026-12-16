@@ -1764,6 +1764,10 @@ if linalg_backend == 'kokkos'
     ]
     kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
     kokkos_lifetime_deps = [gpridge_dep]
+    # nvcc does not pass -fPIE to the host compiler, and the linker makes a
+    # position-independent executable: without it the device test objects
+    # fail to link (R_X86_64_32S against .rodata).
+    kokkos_test_cuda_args = gpridge_cuda_args + ['-Xcompiler=-fPIE']
     if kokkos_cuda
         kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cu')
         kokkos_lifetime_deps = [
@@ -1781,7 +1785,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps,
         include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpridge_cuda_args,
+        cuda_args: kokkos_test_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1804,7 +1808,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps,
         include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpridge_cuda_args,
+        cuda_args: kokkos_test_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1833,7 +1837,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps + [tile_gtest],
         include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpridge_cuda_args,
+        cuda_args: kokkos_test_cuda_args,
         link_language: 'cpp',
     )
     test(
@@ -1875,7 +1879,7 @@ if linalg_backend == 'kokkos'
         dependencies: kokkos_lifetime_deps + [tile_gtest],
         include_directories: gpridge_incdirs,
         cpp_args: test_args,
-        cuda_args: gpridge_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: kokkos_test_cuda_args + ['-DGPR_LINALG_KOKKOS'],
         link_language: 'cpp',
     )
     test(

@@ -5,14 +5,18 @@
 
 #include <KokkosBlas3_gemm.hpp>
 #include <Kokkos_Core.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +24,17 @@
 #include "KokkosPow2Scale.h"
 
 namespace gpr::linalg::detail {
+
+/// A failed device allocation: std::bad_alloc from older Kokkos releases,
+/// Kokkos::Experimental::BadAlloc (a std::runtime_error) from 5.x. The
+/// message test covers both without naming a version-specific type.
+inline bool is_device_allocation_failure(const std::exception& error) noexcept
+{
+    if (dynamic_cast<const std::bad_alloc*>(&error) != nullptr) return true;
+    const std::string_view what = error.what();
+    return what.find("memory space failed to allocate") !=
+           std::string_view::npos;
+}
 
 struct TransferCounters {
     std::size_t bulk_host_to_device = 0;
@@ -50,6 +65,9 @@ public:
 
 private:
     struct DeviceState {
+        /// The factor is the leading block of this allocation, which may
+        /// have room for more rows: an append borders the factor in place.
+        matrix_type storage;
         matrix_type factor;
         vector_type alpha;
         vector_type whitened_targets;
@@ -76,6 +94,7 @@ private:
             valid = false;
             objective_valid = false;
             rows = 0;
+            retire(storage);
             retire(factor);
             retire(alpha);
             retire(whitened_targets);
@@ -118,6 +137,7 @@ private:
             valid = false;
             objective_valid = false;
             rows = 0;
+            storage = matrix_type();
             factor = matrix_type();
             alpha = vector_type();
             whitened_targets = vector_type();
@@ -187,6 +207,47 @@ public:
         }
     }
 
+    /// Rows of storage reserved for a factor of order n: a quarter more,
+    /// and at least 256, so a walk that appends row by row borders the factor
+    /// in place many times before the storage has to grow.
+    static std::size_t capacity_for(std::size_t n) noexcept
+    {
+        return n + std::max<std::size_t>(n / 4, 256);
+    }
+
+    /// Device storage for a covariance of order n in an allocation of order
+    /// `capacity` (at least n; without room for both, exactly n). condition()
+    /// factorizes a covariance assembled into the returned block where it
+    /// lies, and append() borders that factor inside the allocation while it
+    /// has room. The device then holds one matrix, where a separate
+    /// covariance, factor and bordered copy held three. The current
+    /// posterior is released first.
+    matrix_type reserve(std::size_t n, std::size_t capacity)
+    {
+        if (!runtime_alive())
+            throw std::runtime_error(
+                "reserve called after Kokkos finalization");
+        exec_.fence("gpr reserve resident factor storage");
+        state_->clear_retired();
+        state_->invalidate_preserving_allocations();
+        // Nothing reads the retired views after the fence.
+        state_->clear_retired();
+        const std::size_t order = std::max(n, capacity);
+        try {
+            state_->storage = allocate_storage(order);
+        } catch (const std::exception& error) {
+            if (order == n || !is_device_allocation_failure(error)) throw;
+            state_->storage = allocate_storage(n);
+        }
+        return leading_block(state_->storage, n);
+    }
+
+    /// Order of the allocation holding the factor.
+    std::size_t capacity() const noexcept
+    {
+        return state_ ? state_->storage.extent(0) : 0;
+    }
+
     scalar_type condition(
         const const_matrix_type& covariance, const const_vector_type& targets,
         const const_vector_type& noise_variance,
@@ -198,10 +259,21 @@ public:
             return infinity();
         }
 
+        // A covariance assembled into the storage of reserve() is factorized
+        // where it lies; the storage outlives the invalidation below.
+        const matrix_type storage =
+            state_->storage.data() != nullptr &&
+                    covariance.data() == state_->storage.data() &&
+                    covariance.stride(1) == state_->storage.stride(1)
+                ? state_->storage
+                : matrix_type();
         // A failed attempt must not leave an earlier posterior usable.
         exec_.fence("gpr recycle resident conditioning buffers");
         state_->clear_retired();
         state_->invalidate_preserving_allocations();
+        // The fence above ends every read of the retired factor; freeing it
+        // here keeps it from coexisting with the new one.
+        state_->clear_retired();
 
         const std::size_t n = covariance.extent(0);
         const bool have_u = constant_vector.extent(0) != 0;
@@ -213,7 +285,9 @@ public:
         }
 
         try {
-            allocate_condition_workspace(n);
+            allocate_condition_workspace(
+                n, storage.data() ? leading_block(storage, n) : matrix_type());
+            state_->storage = storage.data() ? storage : state_->factor;
 
             const auto factor = state_->factor;
             const auto scale = state_->scale;
@@ -393,6 +467,8 @@ public:
 
     // Border a physical factor through a device Schur complement. Numerical
     // rejection preserves the owned factor and its posterior coefficients.
+    // The border is written into the factor's storage when it has room; the
+    // leading block, which every earlier factor handle sees, is unchanged.
     scalar_type append(const const_matrix_type& cross,
                        const const_matrix_type& diagonal,
                        const const_vector_type& targets)
@@ -405,6 +481,12 @@ public:
             throw std::invalid_argument(
                 "append extents do not match posterior");
         exec_.fence("gpr prepare resident border");
+        // Drop what the device no longer reads before the border: the
+        // factors retired by the previous operation and the objective
+        // matrix, recomputed on demand.
+        state_->retire_objective_storage();
+        state_->objective_valid = false;
+        state_->clear_retired();
         matrix_type projected("resident_gp_projected_border", old, extra);
         matrix_type schur("resident_gp_schur", extra, extra);
         audited_deep_copy(exec_, projected, cross, CopyRole::Internal);
@@ -420,23 +502,37 @@ public:
         const scalar_type accepted =
             border.condition(schur, zero, scalar_type(0));
         if (!std::isfinite(accepted)) return infinity();
+        schur = matrix_type();
         const std::size_t n = old + extra;
-        matrix_type combined("resident_gp_bordered_factor", n, n);
-        const auto lower = state_->factor, tail = border.factor();
+        const bool fits = state_->storage.data() != nullptr &&
+                          state_->storage.data() == state_->factor.data() &&
+                          state_->storage.extent(0) >= n;
+        const matrix_type storage = fits ? state_->storage : grow_storage(n);
+        const matrix_type combined = leading_block(storage, n);
+        const auto tail = border.factor();
         Kokkos::parallel_for(
-            "resident_gp_join_factor",
+            "resident_gp_border_rows",
             Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
-                exec_, {0, 0}, {n, n}),
+                exec_, {old, std::size_t(0)}, {n, n}),
             KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
-                combined(i, j) = j > i     ? scalar_type(0)
-                                 : i < old ? lower(i, j)
-                                 : j < old ? projected(j, i - old)
-                                           : tail(i - old, j - old);
+                combined(i, j) = j < old  ? projected(j, i - old)
+                                 : j <= i ? tail(i - old, j - old)
+                                          : scalar_type(0);
             });
+        if (old > 0)
+            Kokkos::parallel_for(
+                "resident_gp_border_upper",
+                Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+                    exec_, {std::size_t(0), old}, {old, n}),
+                KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+                    combined(i, j) = scalar_type(0);
+                });
         exec_.fence("gpr commit resident bordered factor");
         state_->clear_retired();
         state_->invalidate_preserving_allocations();
+        state_->clear_retired();
         allocate_condition_workspace(n, combined);
+        state_->storage = storage;
         state_->rows = n;
         state_->valid = true;
         set_targets(targets);
@@ -715,6 +811,79 @@ public:
             });
     }
 
+    // Public for the same reason as reduce_objective_stats; only append()
+    // calls it. Storage of capacity_for(n) holding the current factor in its
+    // leading block. With room for the old storage and the new one, the factor
+    // is copied on the device. Without it, the old storage goes to the host, is
+    // freed, and its factor is copied into the new storage column by column:
+    // slower, but a factor that fits once still fits.
+    matrix_type grow_storage(std::size_t n)
+    {
+        const std::size_t old = state_->rows;
+        const std::size_t capacity = capacity_for(n);
+        matrix_type storage;
+        try {
+            storage = allocate_storage(capacity);
+        } catch (const std::exception& error) {
+            if (!is_device_allocation_failure(error)) throw;
+        }
+        if (storage.data() != nullptr) {
+            const matrix_type block = leading_block(storage, old);
+            const matrix_type lower = state_->factor;
+            Kokkos::parallel_for(
+                "resident_gp_grow_factor_storage",
+                Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+                    exec_, {std::size_t(0), std::size_t(0)}, {old, old}),
+                KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+                    block(i, j) = j <= i ? lower(i, j) : scalar_type(0);
+                });
+            return storage;
+        }
+        matrix_type source = state_->storage.data() == state_->factor.data()
+                                 ? state_->storage
+                                 : state_->factor;
+        const std::size_t stride = source.stride(1);
+        const std::size_t span = source.span();
+        if (!source.span_is_contiguous() || stride < old)
+            throw std::runtime_error(
+                "resident factor storage is not contiguous");
+        std::vector<scalar_type> host(span);
+        audited_deep_copy(
+            exec_,
+            Kokkos::View<scalar_type*, Kokkos::HostSpace,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>(host.data(),
+                                                                  span),
+            Kokkos::View<scalar_type*, device_type,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>(source.data(),
+                                                                  span),
+            CopyRole::ToHost);
+        exec_.fence("gpr stage resident factor on the host");
+        if (counters_) counters_->bulk_device_to_host += 1;
+        // The posterior is not usable until the bordered factor is in place.
+        source = matrix_type();
+        state_->valid = false;
+        state_->invalidate_preserving_allocations();
+        state_->clear_retired();
+        storage = allocate_storage(capacity);
+        for (std::size_t j = 0; j < old; ++j)
+            audited_deep_copy(
+                exec_, Kokkos::subview(storage, std::make_pair(j, old), j),
+                Kokkos::View<const scalar_type*, Kokkos::HostSpace,
+                             Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                    host.data() + j * stride + j, old - j),
+                CopyRole::ToExecution);
+        Kokkos::parallel_for(
+            "resident_gp_zero_staged_upper",
+            Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+                exec_, {std::size_t(0), std::size_t(0)}, {old, old}),
+            KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+                if (i < j) storage(i, j) = scalar_type(0);
+            });
+        exec_.fence("gpr restore staged resident factor");
+        if (counters_) counters_->bulk_host_to_device += 1;
+        return storage;
+    }
+
 private:
     bool runtime_alive() const noexcept
     {
@@ -741,6 +910,20 @@ private:
             throw std::logic_error(std::string(operation) +
                                    " requires a conditioned posterior");
         }
+    }
+
+    matrix_type allocate_storage(std::size_t order) const
+    {
+        return matrix_type(
+            Kokkos::view_alloc(exec_, Kokkos::WithoutInitializing,
+                               "resident_gp_factor_storage"),
+            order, order);
+    }
+
+    static matrix_type leading_block(const matrix_type& storage, std::size_t n)
+    {
+        const auto range = std::make_pair(std::size_t(0), n);
+        return Kokkos::subview(storage, range, range);
     }
 
     void allocate_condition_workspace(std::size_t n,

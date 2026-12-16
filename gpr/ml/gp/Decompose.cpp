@@ -3158,12 +3158,53 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 }
 #endif
 
+std::string GaussianProcessRegression::conditioningPathSummary(
+    Eigen::Index observations) const
+{
+    std::string out = "active correction ";
+    out += active_posterior_ ? "yes" : "no";
+#ifdef GPR_LINALG_KOKKOS
+    out += ", device posterior ";
+    out += hasDevicePosterior() ? "yes" : "no";
+    out += ", device usable ";
+    out += canUseDevicePosterior() ? "yes" : "no";
+#endif
+    out += ", principled nugget ";
+    out += principled_nugget_ ? "yes" : "no";
+    out += ", appendable ";
+    out += trainingFactorAppendable(observations) ? "yes" : "no";
+    return out;
+}
+
+void GaussianProcessRegression::freezePrincipledNugget()
+{
+    releasePrincipledNugget();
+    if (!principled_nugget_ || !is_decomposed_succesfully) return;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && device_posterior_->valid()) {
+        frozen_nugget_coefficient_ = device_posterior_->relativeNugget();
+        return;
+    }
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_->distributed_factor_signature.valid)
+        frozen_nugget_coefficient_ =
+            scalapack_state_->distributed_factor_signature.nugget_coefficient;
+#else
+    if (serial_factor_signature_.valid)
+        frozen_nugget_coefficient_ =
+            serial_factor_signature_.nugget_coefficient;
+#endif
+}
+
 bool GaussianProcessRegression::trainingFactorAppendable(
     Eigen::Index observations) const
 {
+    // An unfrozen principled nugget follows the row count: every diagonal
+    // entry changes with a new row, so no factor can be extended.
+    if (principled_nugget_ && !principledNuggetFrozen()) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && canUseDevicePosterior() &&
-        !principled_nugget_) {
+    if (hasDevicePosterior() && canUseDevicePosterior()) {
         if (!device_posterior_->matchesConfiguration(
                 sexpat_cov_func->getConfInfo(),
                 sexpat_cov_func->farFieldRadius()))
@@ -3175,7 +3216,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
                 device_posterior_->trainingRows()),
             Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
             sexpat_cov_func->getMagnSigma2(), const_cov_fun->getConstSigma2(),
-            jitter_sigma2);
+            kernelNuggetCoefficient(observations), jitter_sigma2);
     }
 #endif
 #ifdef GPR_LINALG_SCALAPACK
@@ -3207,8 +3248,10 @@ bool GaussianProcessRegression::trainingFactorAppendable(
             return false;
     const Eigen::Index expected_rows = activeFactorOrder(rows);
     if (observations <= rows / channels || sexpat_cov_func == nullptr ||
-        lik_gaussian == nullptr || use_correction_ || principled_nugget_ ||
-        signature.nugget_coefficient != 0.0 || signature.manifold_chart ||
+        lik_gaussian == nullptr || use_correction_ ||
+        signature.nugget_coefficient !=
+            kernelNuggetCoefficient(observations) ||
+        signature.manifold_chart ||
         sexpat_cov_func->usesManifoldChart() ||
         signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
@@ -3388,10 +3431,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         auto& signature = serial_factor_signature_;
         const Eigen::Index n_old = signature.rows.rows();
         const Eigen::Index m_old = activeFactorOrder(n_old);
-        if (!signature.valid || use_correction_ || principled_nugget_ ||
-            signature.nugget_coefficient != 0.0 || lik_gaussian == nullptr ||
-            sexpat_cov_func == nullptr ||
-            serial_factor_rigid_deflation_enabled_ != use_rigid_null_deflation_)
+        // A relative nugget appends only while it is the factor's: the
+        // principled nugget changes with the row count unless it is frozen.
+        const double nugget = kernelNuggetCoefficient(n_rows);
+        if (!signature.valid || use_correction_ ||
+            signature.nugget_coefficient != nugget ||
+            lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
+            serial_factor_rigid_deflation_enabled_ !=
+                use_rigid_null_deflation_)
             return false;
         if (rigid_deflation_.active && rigid_deflation_.full_rows != n_old)
             return false;
@@ -3468,6 +3515,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                     grouped_kernel(row, col);
         grouped_kernel.resize(0, 0);
         kernel += constant_update.tail(k) * constant_update.transpose();
+        // applyKernelNugget: eta times the kernel diagonal, before the noise.
+        if (nugget > 0.0) kernel.rightCols(k).diagonal() *= 1.0 + nugget;
 
         EigenMatrix left_block;
         EigenMatrix right_block;

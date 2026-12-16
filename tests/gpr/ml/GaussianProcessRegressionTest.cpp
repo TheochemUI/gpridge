@@ -6195,6 +6195,88 @@ TEST_F(GaussianProcessRegressionTest,
 
 #ifndef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
+       FrozenPrincipledNuggetAppendsAsAFullFactorization)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 10, 31, 0.4);
+    const auto all = makePairPotentialObservation(configuration, training);
+    const auto prepare = [&](gpr::GaussianProcessRegression& model) {
+        configurePairLocalModel(model, configuration, pairLocalTheta());
+        model.getLikGaussian().setSigma2(1e-4);
+        model.setUseZBLPriorMean(false);
+        model.setDisableOutputNormalization(true);
+        model.setPrincipledNugget(true);
+    };
+    prepare(*this);
+    this->updateModelWithFullData(headObservation(all, 4));
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    // Following the row count the nugget changes the whole diagonal.
+    EXPECT_FALSE(this->principledNuggetFrozen());
+    EXPECT_FALSE(this->trainingFactorAppendable(7));
+    this->freezePrincipledNugget();
+    ASSERT_TRUE(this->principledNuggetFrozen());
+    ASSERT_TRUE(this->trainingFactorAppendable(7));
+    const auto appends = this->incrementalCholeskyUpdatesForTesting();
+    const auto observations = headObservation(all, 7);
+    this->updateModelWithFullData(observations);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), appends + 1);
+
+    // The reference factors the same seven rows in reverse order at the same
+    // frozen nugget: not a prefix of its factor, so a full factorization.
+    ExposedRegression fresh;
+    prepare(fresh);
+    fresh.updateModelWithFullData(headObservation(all, 4));
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    fresh.freezePrincipledNugget();
+    gpr::Observation reversed;
+    reversed.R = observations.R.colwise().reverse();
+    reversed.E = observations.E.rowwise().reverse();
+    reversed.G = observations.G.colwise().reverse();
+    const auto fresh_appends = fresh.incrementalCholeskyUpdatesForTesting();
+    fresh.updateModelWithFullData(reversed);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), fresh_appends);
+
+    // Without the nugget the same rows predict a different variance, so the
+    // agreement below checks the nugget the append put on the new rows.
+    ExposedRegression bare;
+    prepare(bare);
+    bare.setPrincipledNugget(false);
+    bare.updateModelWithFullData(observations);
+    ASSERT_TRUE(bare.isDecomposedSuccessfully());
+
+    const auto probes = makePairLocalTrainingSet(configuration, 3, 47, 0.3);
+    double nugget_effect = 0.0;
+    for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
+        gpr::Observation query, reference, without;
+        query.R = probes.x.block(i, 0, 1, 9);
+        reference.R = query.R;
+        without.R = query.R;
+        this->calculatePotential(query);
+        fresh.calculatePotential(reference);
+        EXPECT_NEAR(query.E(0), reference.E(0),
+                    1e-9 * (1.0 + std::abs(reference.E(0))));
+        EXPECT_LT((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        this->calculateVariance(query);
+        fresh.calculateVariance(reference);
+        bare.calculateVariance(without);
+        EXPECT_LT((query.G - reference.G).norm(),
+                  1e-9 * (1.0 + reference.G.norm()));
+        nugget_effect = std::max(nugget_effect, (query.G - without.G).norm() /
+                                                    (1.0 + without.G.norm()));
+    }
+    EXPECT_GT(nugget_effect, 1e-9);
+
+    this->releasePrincipledNugget();
+    EXPECT_FALSE(this->principledNuggetFrozen());
+    EXPECT_FALSE(this->trainingFactorAppendable(10));
+}
+#endif
+
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
        VarianceAssemblesTheCrossCovarianceInFactorRows)
 {
     const auto configuration = makePairLocalConfiguration();

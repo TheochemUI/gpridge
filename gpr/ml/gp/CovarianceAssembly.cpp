@@ -1860,6 +1860,7 @@ double GaussianProcessRegression::kernelNuggetCoefficient(
     Eigen::Index observations) const
 {
     if (!principled_nugget_) return 0.0;
+    if (frozen_nugget_coefficient_ >= 0.0) return frozen_nugget_coefficient_;
     const double kappa =
         kappa_max_ > 1.0 ? kappa_max_ : detail::principledKappaMaxDefault();
     return detail::computePrincipledNugget(observations, 0, kappa, false);

@@ -1176,6 +1176,15 @@ public:
      */
     void optimizeChemistryFactorized(const Observation& observation);
 
+    /// Rows to keep under a training-set cap of `count` configurations, in
+    /// ascending order: the latest fps_options.latest_points, then greedy
+    /// farthest-point sampling on fps_options.metric (EMD by default), the
+    /// FPS-EMD selection of Goswami & Jonsson, ChemPhysChem 27 (2026),
+    /// doi:10.1002/cphc.202500730. The same choice as the hyperparameter
+    /// subset, applied to the observations themselves.
+    [[nodiscard]] std::vector<int> farthestPointObservationRows(
+        const Observation& observation, int count) const;
+
     /**
      * @brief Per-observation influence on the band posterior.
      *
@@ -2030,6 +2039,22 @@ public:
         use_pair_local_directional_tiles_ = enabled;
     }
     void setPrincipledNugget(bool use);
+    /// Hold the principled nugget at its value for `observations` rows. The
+    /// nugget otherwise changes with every row, which changes the whole
+    /// diagonal, so no factor carrying it can be extended by a row. Frozen,
+    /// a fixed-hyperparameter update appends (host and device) and equals a
+    /// full factorization at that nugget.
+    /// The value held is the one the current factor carries; without a
+    /// factor, or without the principled nugget, nothing is frozen.
+    void freezePrincipledNugget();
+    void releasePrincipledNugget() noexcept
+    {
+        frozen_nugget_coefficient_ = -1.0;
+    }
+    [[nodiscard]] bool principledNuggetFrozen() const noexcept
+    {
+        return frozen_nugget_coefficient_ >= 0.0;
+    }
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
         return principled_nugget_;
@@ -3382,6 +3407,22 @@ public:
     /// refactorizing: the factor is live, the design grows, and the
     /// kernel parameters are those it was built with.
     bool trainingFactorAppendable(Eigen::Index observations) const;
+    /// Which path a fixed-hyperparameter refresh with one more observation
+    /// would take, for a log line: the active correction, the device
+    /// posterior and whether the factor can be appended to.
+    [[nodiscard]] std::string conditioningPathSummary(
+        Eigen::Index observations) const;
+    /// Drop the active correction and condition the background posterior on
+    /// every observation at the fitted hyperparameters. A caller that will
+    /// append many rows (the dimer's soft-mode walk) then conditions each in
+    /// O(n^2) instead of refitting an active set that grows with every row.
+    void foldActivePosterior(const Observation& all_observations)
+    {
+        if (!active_posterior_) return;
+        active_posterior_.reset();
+        ++factor_epoch_;
+        updateModelWithFullData(all_observations);
+    }
     /// Rebuilds that appended to the cached distributed factor.
     [[nodiscard]] std::size_t distributedFactorAppendsForTesting()
         const noexcept
@@ -4711,6 +4752,8 @@ private:
     Eigen::VectorXd robust_z2_;
     Eigen::VectorXd robust_extra_;
     double kappa_max_ = 0.0;
+    /// Negative while the principled nugget follows the row count.
+    double frozen_nugget_coefficient_ = -1.0;
 
     bool last_scg_exhausted_iteration_budget_ = false;
     std::shared_ptr<const WallClockLimit> wall_clock_limit_;
@@ -5660,6 +5703,9 @@ protected:
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
     bool device_targets_placeholder_ = false;
+    /// Training rows at which a device allocation failed. A design this
+    /// large or larger is conditioned on the host for the rest of the run.
+    Eigen::Index device_row_limit_ = std::numeric_limits<Eigen::Index>::max();
     [[nodiscard]] bool canUseDevicePosterior() const;
     [[nodiscard]] bool hasDevicePosterior() const noexcept;
     std::optional<double> conditionDevicePosterior(
@@ -5732,6 +5778,11 @@ protected:
     /// same latest-points-plus-FPS choice, without copying the observation.
     std::vector<int> selectOptimizationSubsetRows(
         const Observation& full_observation) const;
+    /// Same latest-points-plus-FPS choice as the hyperparameter subset.
+    /// `fit_subset` keeps required rows and the caller pool; a training-set
+    /// cap selects from every row.
+    std::vector<int> selectFarthestPointRows(
+        const Observation& full_observation, int count, bool fit_subset) const;
     void captureFittedHyperparameterDensity(
         const Coord& positions, const Eigen::VectorXd& targets,
         const Eigen::VectorXd& theta,

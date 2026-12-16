@@ -4,6 +4,8 @@
 
 #ifdef GPR_LINALG_KOKKOS
 #include <cstring>
+#include <exception>
+#include <iostream>
 #include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
@@ -52,7 +54,8 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const EigenMatrix& x, const Eigen::VectorXd& indices,
     const Eigen::VectorXd& targets, bool placeholder_targets)
 {
-    if (!canUseDevicePosterior() || x.rows() == 0) {
+    if (!canUseDevicePosterior() || x.rows() == 0 ||
+        x.rows() >= device_row_limit_) {
         if (x.rows() != 0) {
             ++DeviceResidency::host_fallbacks;
             // The same properties canUseDevicePosterior tests, one count each.
@@ -79,6 +82,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
                       sexpat_cov_func->getLengthScaleRef().size() !=
                           sexpat_cov_func->getConfInfo().n_pt,
                   R::LengthScalesNotPerPairType);
+            count(x.rows() >= device_row_limit_, R::DeviceMemory);
             const bool bad_inputs =
                 (sexpat_cov_func &&
                  (!std::isfinite(sexpat_cov_func->getMagnSigma2()) ||
@@ -152,13 +156,30 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
                          after.appends != before.appends;
         return value;
     };
-    result = condition(jitter_sigma2);
-    double rescue = std::max(jitter_sigma2, 1e-10);
-    for (int attempt = 0;
-         !require_factor_append_ && !std::isfinite(result) && attempt < 5;
-         ++attempt) {
-        result = condition(jitter_sigma2 + rescue);
-        rescue *= 10.0;
+    // The posterior replaces the factor this handle holds; dropped first, the
+    // old factor's device memory is free for the new one.
+    resident_training_factor_.reset();
+    try {
+        result = condition(jitter_sigma2);
+        double rescue = std::max(jitter_sigma2, 1e-10);
+        for (int attempt = 0;
+             !require_factor_append_ && !std::isfinite(result) && attempt < 5;
+             ++attempt) {
+            result = condition(jitter_sigma2 + rescue);
+            rescue *= 10.0;
+        }
+    } catch (const std::exception& error) {
+        if (!linalg::isDeviceAllocationFailure(error)) throw;
+        // The device cannot hold a factor of this order: the posterior is
+        // released and this design and every larger one are conditioned on
+        // the host.
+        std::cerr << "gpr: " << error.what() << " Conditioning " << x.rows()
+                  << " training rows and more on the host.\n";
+        device_posterior_.reset();
+        device_row_limit_ = std::min(device_row_limit_, x.rows());
+        ++DeviceResidency::host_fallbacks;
+        ++DeviceResidency::fallback_reasons[DeviceResidency::DeviceMemory];
+        return std::nullopt;
     }
     device_targets_placeholder_ = placeholder_targets;
     is_decomposed_succesfully = std::isfinite(result);

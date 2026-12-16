@@ -231,7 +231,7 @@ struct KokkosMolecularPosterior::Impl {
         return {first,      second,      atom_offsets,
                 atom_pairs, shared_pair, pair_type};
     }
-    V::matrix frozen, covariance, cross;
+    V::matrix frozen, cross;
     V::vector targets, noise, lengths, prior;
     Eigen::VectorXd target_witness, noise_witness, length_witness;
     double configured_jitter = 0.0;
@@ -538,7 +538,6 @@ struct KokkosMolecularPosterior::Impl {
         second = {};
         pair_type = {};
         frozen = {};
-        covariance = {};
         cross = {};
         targets = {};
         noise = {};
@@ -619,7 +618,7 @@ double KokkosMolecularPosterior::condition(
     }
     const Eigen::Index old = s.posterior.rows(), extra = rows.rows() - old;
     const bool prefix =
-        same_parameters && extra > 0 && nugget == 0.0 &&
+        same_parameters && extra > 0 &&
         identical(EigenMatrix(rows.topRows(old)), s.training.witness) &&
         sameVector(Eigen::VectorXd(channels.head(old)), s.training.indices) &&
         sameVector(Eigen::VectorXd(noise.head(old)), s.noise_witness);
@@ -636,8 +635,11 @@ double KokkosMolecularPosterior::condition(
         kokkos_joint::assemble_rectangular(s.exec,
                                            s.training.rows(s.topology()), tail,
                                            s.pair_index, s.hyper, cross);
+        // The relative nugget of the factor scales the new diagonal as it
+        // scales the old one; the old rows are unchanged because the nugget
+        // equals the factor's (same_parameters).
         kokkos_joint::assemble_training(s.exec, tail, s.pair_index, s.hyper,
-                                        0.0, {}, diagonal);
+                                        nugget, {}, diagonal);
         const auto device_noise = s.upload(noise, "gpr append noise");
         const auto device_targets = s.upload(y, "gpr append targets");
         Kokkos::parallel_for(
@@ -646,6 +648,9 @@ double KokkosMolecularPosterior::condition(
             KOKKOS_LAMBDA(const int i) {
                 diagonal(i, i) += device_noise(old + i) + jitter;
             });
+        // The handle of the old factor is dropped first: should the factor
+        // storage have to grow through the host, the old storage is freed.
+        s.factor.reset();
         const double result =
             s.posterior.append(cross, diagonal, device_targets);
         if (std::isfinite(result)) {
@@ -681,13 +686,16 @@ double KokkosMolecularPosterior::condition(
         s.noise_witness = noise;
     }
     const auto observations = s.training.rows(s.topology());
-    s.covariance =
-        V::matrix("gpr resident joint covariance", rows.rows(), rows.rows());
+    // The covariance is assembled into the factor's storage, which has room
+    // for appended rows, and factorized there.
+    const std::size_t order = static_cast<std::size_t>(rows.rows());
+    const V::matrix covariance =
+        s.posterior.reserve(order, Posterior::capacity_for(order));
     kokkos_joint::assemble_training(s.exec, observations, s.pair_index, s.hyper,
-                                    nugget, {}, s.covariance);
+                                    nugget, {}, covariance);
     ++s.stats.factorizations;
     const double value =
-        s.posterior.condition(s.covariance, s.targets, s.noise, {}, jitter);
+        s.posterior.condition(covariance, s.targets, s.noise, {}, jitter);
     if (std::isfinite(value))
         s.factor = std::shared_ptr<const KokkosFactor>(
             new KokkosFactor(detail::KokkosDeviceFactor{s.posterior.factor()}));
@@ -697,10 +705,11 @@ bool KokkosMolecularPosterior::canAppend(Eigen::Index geometries,
                                          const Eigen::VectorXd& noise,
                                          const Eigen::VectorXd& lengths,
                                          double magnitude, double constant,
+                                         double relative_nugget,
                                          double jitter) const
 {
     const auto& s = *impl_;
-    return valid() && s.nugget == 0.0 &&
+    return valid() && relative_nugget == s.nugget &&
            geometries > static_cast<Eigen::Index>(s.training.q.extent(0)) &&
            sameVector(noise, s.noise_witness) &&
            sameVector(lengths, s.length_witness) &&
@@ -908,6 +917,10 @@ bool KokkosMolecularPosterior::valid() const noexcept
 {
     return impl_->factor && impl_->posterior.valid();
 }
+double KokkosMolecularPosterior::relativeNugget() const noexcept
+{
+    return impl_->nugget;
+}
 Eigen::Index KokkosMolecularPosterior::order() const noexcept
 {
     return impl_->posterior.rows();
@@ -919,8 +932,20 @@ std::shared_ptr<const KokkosFactor> KokkosMolecularPosterior::factorHandle()
 }
 EigenMatrix KokkosMolecularPosterior::downloadFactor() const
 {
-    EigenMatrix result;
-    detail::to_eigen(impl_->posterior.factor(), result);
+    // The factor is the leading block of a larger allocation; each column of
+    // it is contiguous on the device.
+    const auto factor = impl_->posterior.factor();
+    const Eigen::Index order = static_cast<Eigen::Index>(factor.extent(0));
+    EigenMatrix result(order, order);
+    for (Eigen::Index j = 0; j < order; ++j)
+        detail::audited_deep_copy(
+            impl_->exec,
+            Kokkos::View<double*, Kokkos::HostSpace,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                result.col(j).data(), static_cast<std::size_t>(order)),
+            Kokkos::subview(factor, Kokkos::ALL, static_cast<std::size_t>(j)),
+            detail::CopyRole::ToHost);
+    impl_->exec.fence("gpr download resident factor");
     impl_->stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
@@ -969,4 +994,9 @@ KokkosMolecularStats KokkosMolecularPosterior::stats() const
     result.output_bytes += impl_->transfers.scalar_device_to_host_bytes;
     return result;
 }
+bool isDeviceAllocationFailure(const std::exception& error) noexcept
+{
+    return detail::is_device_allocation_failure(error);
+}
+
 }  // namespace gpr::linalg

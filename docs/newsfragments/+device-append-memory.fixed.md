@@ -1,0 +1,1 @@
+A device GP posterior no longer keeps the assembled covariance after factorizing it, and drops the objective matrix and retired factors before it borders the factor by new rows. The peak of a long sequence of appends held several matrices of the factor's size; on a 12 GB GPU the Grignard search ran out of device memory allocating the bordered factor.

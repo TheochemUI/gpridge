@@ -213,3 +213,77 @@ TEST(KokkosDensePosterior, EquilibratesPhysicalRowsAcrossExtremeScales)
     checkMatrix(model.factor(), Matrix(reference.matrixL()));
     checkVector(model.alpha(), reference.solve(y));
 }
+
+namespace {
+// A device copy with contiguous storage, which a host mirror can take.
+Posterior::matrix_type contiguous(const Posterior::matrix_type& view)
+{
+    Posterior::matrix_type result("posterior test contiguous", view.extent(0),
+                                  view.extent(1));
+    Kokkos::deep_copy(result, view);
+    return result;
+}
+}  // namespace
+
+TEST(KokkosDensePosterior, BordersTheFactorInsideReservedStorage)
+{
+    auto model = makePosterior();
+    const Eigen::Index total = 9;
+    Matrix basis = Matrix::Zero(total, total);
+    for (Eigen::Index j = 0; j < total; ++j)
+        for (Eigen::Index i = 0; i < total; ++i)
+            basis(i, j) = std::sin(1.0 + 0.7 * i + 1.3 * j * j);
+    const Matrix K = basis * basis.transpose() / total +
+                     0.5 * Matrix::Identity(total, total);
+    Eigen::VectorXd y(total), noise(total);
+    for (Eigen::Index i = 0; i < total; ++i) {
+        y(i) = std::cos(0.4 * i) - 0.1 * i;
+        noise(i) = 0.01 * (1 + i % 3);
+    }
+    const auto covariance = [&](Eigen::Index n) {
+        Matrix C = K.topLeftCorner(n, n);
+        C.diagonal() += noise.head(n);
+        return C;
+    };
+
+    const auto block = model.reserve(4, 6);
+    ASSERT_EQ(model.capacity(), 6U);
+    ASSERT_EQ(block.extent(0), 4U);
+    EXPECT_EQ(block.stride(1), 6U);
+    Kokkos::deep_copy(block, upload(Matrix(K.topLeftCorner(4, 4))));
+    ASSERT_TRUE(
+        std::isfinite(model.condition(block, upload(Eigen::VectorXd(y.head(4))),
+                                      upload(Eigen::VectorXd(noise.head(4))))));
+    const auto storage = model.factor().data();
+    EXPECT_EQ(storage, block.data());
+    const Matrix first = Eigen::LLT<Matrix>(covariance(4)).matrixL();
+    checkMatrix(contiguous(model.factor()), first);
+    const auto old_handle = model.factor();
+
+    const auto append = [&](Eigen::Index old, Eigen::Index extra) {
+        Matrix diagonal =
+            covariance(old + extra).bottomRightCorner(extra, extra);
+        const Matrix cross = K.block(0, old, old, extra);
+        return model.append(upload(cross), upload(diagonal),
+                            upload(Eigen::VectorXd(y.head(old + extra))));
+    };
+    const auto expectPosterior = [&](Eigen::Index n) {
+        const Eigen::LLT<Matrix> reference(covariance(n));
+        checkMatrix(contiguous(model.factor()), Matrix(reference.matrixL()));
+        checkVector(model.alpha(), reference.solve(y.head(n)));
+    };
+
+    // Inside the capacity the border is written in place and the factor a
+    // handle took before it is unchanged.
+    ASSERT_TRUE(std::isfinite(append(4, 2)));
+    EXPECT_EQ(model.capacity(), 6U);
+    EXPECT_EQ(model.factor().data(), storage);
+    expectPosterior(6);
+    checkMatrix(contiguous(old_handle), first);
+
+    // Beyond it the storage grows and keeps the factor.
+    ASSERT_TRUE(std::isfinite(append(6, 3)));
+    EXPECT_EQ(model.capacity(), Posterior::capacity_for(9));
+    EXPECT_NE(model.factor().data(), storage);
+    expectPosterior(9);
+}

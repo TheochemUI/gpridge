@@ -221,6 +221,7 @@ struct DeviceResidency {
         LengthScalesNotPerPairType,
         RigidNullDeflation,
         InvalidConditioningInputs,
+        DeviceMemory,
         ReasonCount
     };
     static inline std::atomic_size_t fallback_reasons[ReasonCount] = {};
@@ -237,6 +238,7 @@ struct DeviceResidency {
         "length scales not one per pair type",
         "rigid-null deflation",
         "non-positive or non-finite conditioning inputs",
+        "device memory exhausted",
     };
 
     /// One line for the drivers' closing report.

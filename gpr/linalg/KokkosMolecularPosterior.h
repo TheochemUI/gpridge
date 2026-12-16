@@ -5,6 +5,7 @@
 #include <Eigen/Core>
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <vector>
 
@@ -21,6 +22,9 @@ struct KokkosMolecularStats {
                 factorizations = 0, descriptor_entries = 0, appends = 0,
                 reuses = 0;
 };
+
+/// True for a failed allocation in a Kokkos memory space.
+bool isDeviceAllocationFailure(const std::exception& error) noexcept;
 
 /// Device-owned inverse-distance GP. Coordinates, targets and noise enter
 /// through host input boundaries; predictions and scalar fit derivatives
@@ -44,9 +48,12 @@ public:
                      double constant, double relative_nugget, double jitter,
                      bool append_only = false);
     /// log magnitude, then log length of each pair type; optional log noise.
+    /// Appending keeps the relative nugget of the factor on the new rows, so
+    /// the nugget must equal the one the factor was conditioned with.
     bool canAppend(Eigen::Index geometries, const Eigen::VectorXd& noise,
                    const Eigen::VectorXd& lengths, double magnitude,
-                   double constant, double jitter) const;
+                   double constant, double relative_nugget,
+                   double jitter) const;
     std::array<double, 2> objectiveParts();
     Eigen::VectorXd downloadInverseDiagonal();
     Eigen::VectorXd gradient(double differentiable_noise = 0.0,
@@ -65,6 +72,8 @@ public:
                  bool stable_variance = false);
     void setTargets(const Eigen::VectorXd& targets);
     bool valid() const noexcept;
+    /// The relative nugget the factor was conditioned with.
+    double relativeNugget() const noexcept;
     Eigen::Index order() const noexcept;
     std::shared_ptr<const KokkosFactor> factorHandle() const;
     EigenMatrix downloadFactor() const;
