@@ -10574,6 +10574,11 @@ GPNEBResult runGpOieNeb(
     // the measurement is unaffected.
     double measured_variance_calibration = 1.0;
     double measured_variance_error = std::numeric_limits<double>::quiet_NaN();
+    // Distance, in the trust metric, from the point of that test to the
+    // nearest training row at the time of the prediction: the geometric
+    // measure of how far the surrogate was asked to reach. Logged with the
+    // error so the two can be compared.
+    double measured_point_distance = std::numeric_limits<double>::quiet_NaN();
     double measured_variance_reported =
         std::numeric_limits<double>::quiet_NaN();
     double rho_last_fidelity = std::numeric_limits<double>::quiet_NaN();
@@ -14860,6 +14865,8 @@ GPNEBResult runGpOieNeb(
             Eigen::VectorXd rho_pred_gradient;
             double fidelity_force_variance =
                 std::numeric_limits<double>::quiet_NaN();
+            measured_point_distance =
+                trust.distanceToTraining(oracle_positions_batch[0]);
             {
                 gpr::Observation fidelity_probe;
                 fidelity_probe.R.resize(1, oracle_positions_batch[0].size());
@@ -17484,6 +17491,7 @@ GPNEBResult runGpOieNeb(
                 << " variance_calibration="
                 << variance_probe.max_reported_variance_calibration
                 << " measured_calibration=" << measured_variance_calibration
+                << " measured_distance=" << measured_point_distance
                 << " measured_error=" << measured_variance_error
                 << " measured_reported_var=" << measured_variance_reported
                 << " force_cert_image="
