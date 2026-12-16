@@ -43,6 +43,10 @@ from gpridge.engine import ActiveGPEngine
 class ActiveGPCalculator(_CALC_BASE):
     """Learning surrogate around an inner ASE calculator.
 
+    A zero row of the cell passed to the engine is an open axis. The
+    cell is the ``gpr_dimer_config_t.cell`` convention
+    (``cellPeriodicAxes`` in ``MinImage.h``).
+
     Parameters
     ----------
     inner_calc : ase.calculators.calculator.Calculator
@@ -99,7 +103,9 @@ class ActiveGPCalculator(_CALC_BASE):
         A fresh Atoms is built per call rather than mutating a held one:
         the engine may ask about a geometry the driver never adopts, and
         writing that back into the caller's object would corrupt the
-        trajectory it thinks it is walking.
+        trajectory it thinks it is walking. The probe cell is the
+        ``gpr_dimer_config_t.cell`` convention (``cellPeriodicAxes`` in
+        ``MinImage.h``).
         """
         from ase import Atoms
 
@@ -107,9 +113,13 @@ class ActiveGPCalculator(_CALC_BASE):
             numbers=np.asarray(atomic_numbers, dtype=int),
             positions=np.asarray(positions, dtype=float),
         )
-        if box is not None and np.any(box):
-            probe.set_cell(box)
-            probe.set_pbc(True)
+        if box is not None:
+            # cellPeriodicAxes in MinImage.h; gpr_dimer_config_t.cell.
+            cell = np.asarray(box, dtype=float).reshape(3, 3)
+            periodic = np.any(cell != 0.0, axis=1)
+            if np.any(periodic):
+                probe.set_cell(cell)
+                probe.set_pbc(periodic)
         probe.calc = self.inner_calc
         return probe.get_potential_energy(), probe.get_forces()
 
@@ -130,7 +140,9 @@ class ActiveGPCalculator(_CALC_BASE):
         ``results`` holds ``energy`` (eV), ``forces`` (eV/Angstrom) and
         ``gp_variance``, the predictive variance reported by the engine
         for the answer. The engine calls the inner calculator where the
-        posterior is unresolved.
+        posterior is unresolved. A zero row of the cell is an open
+        axis. The cell is the ``gpr_dimer_config_t.cell`` convention
+        (``cellPeriodicAxes`` in ``MinImage.h``).
         """
         if _CALC_BASE is not object:
             super().calculate(

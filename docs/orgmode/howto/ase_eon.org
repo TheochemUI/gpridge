@@ -208,7 +208,10 @@ The block also compares the energies in =band.con= with ASE's own
 
 =ActiveGPCalculator= wraps an inner ASE calculator. It answers from the
 GP where the posterior is resolved and calls the inner calculator
-elsewhere. The policy lives in =libgpr_engine.so=, the library that
+elsewhere. A zero row of the cell it passes is an open axis. The cell
+is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
+=MinImage.h=). The policy lives in =libgpr_engine.so=,
+the library that
 eOn's loader opens (see the next section), so an ASE run and an eOn run
 share one implementation. Set =certify_below_force= to your optimizer's
 =fmax= or a little above it. The engine then forces a ground-truth call

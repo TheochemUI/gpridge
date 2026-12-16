@@ -196,7 +196,8 @@ assert energy_rms == np.sqrt(0.125) and force_rms == 0.0
 
 =gpridge.ase_potential(atoms)= turns an ASE =Atoms= object that has a
 calculator into a write-in-place callable. On every call it overwrites the
-positions of =atoms=, and the cell when the box passed in is not all zeros.
+positions of =atoms=. The cell is the =gpr_dimer_config_t.cell= convention
+(=cellPeriodicAxes= in =MinImage.h=).
 It raises =ImportError= without ASE and =ValueError= for an =Atoms= object
 without a calculator.
 
