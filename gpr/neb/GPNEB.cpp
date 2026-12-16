@@ -4948,13 +4948,31 @@ ProposalAcquisitionTarget selectUnsupportedReparametrizationTarget(
 int findRestorableObservationRow(const gpr::Observation& obs,
                                  const Image& image)
 {
-    const int observed_row = detail::findPositionIndex(obs, image.positions);
-    if (observed_row < 0 || observed_row >= obs.E.rows() ||
-        observed_row >= obs.G.rows() || obs.E.cols() <= 0 ||
-        obs.G.cols() != image.positions.size()) {
-        return -1;
+    const Eigen::VectorXd& pos = image.positions;
+    if (obs.R.cols() != pos.size()) return -1;
+    // Bitwise equality, or a coordinate norm of at most 1e-12, is this
+    // geometry. The coincidence window is a norm of 1e-6 (squared
+    // separation 1e-12). Its first hit can be a neighbour, and that row
+    // is only the fallback when nothing closer was stored.
+    constexpr double kExactSquared = 1e-24;
+    constexpr double kWindowSquared = 1e-12;
+    int exact = -1;
+    double exact_sq = std::numeric_limits<double>::infinity();
+    int window = -1;
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const double sq = (obs.R.row(r) - pos.transpose()).squaredNorm();
+        if (!std::isfinite(sq)) continue;
+        const bool usable = r < obs.E.rows() && r < obs.G.rows() &&
+                            obs.E.cols() > 0 && obs.G.cols() == pos.size();
+        if (!usable) continue;
+        if (sq <= kExactSquared && sq < exact_sq) {
+            exact = static_cast<int>(r);
+            exact_sq = sq;
+        } else if (window < 0 && sq <= kWindowSquared) {
+            window = static_cast<int>(r);
+        }
     }
-    return observed_row;
+    return exact >= 0 ? exact : window;
 }
 
 /// Row whose stored coordinates are the image's. A neighbour inside the

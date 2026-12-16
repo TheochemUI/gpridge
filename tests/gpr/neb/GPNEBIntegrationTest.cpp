@@ -2060,10 +2060,11 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-6);
 }
 
-// The force check reads a row inside the training-set coincidence
-// window. A neighbour 5e-7 away is that row. A later row at the image's
-// own coordinates does not replace the earlier one. The initial band is
-// what refuses the neighbour.
+// The force check prefers a row at the image's coordinates. A neighbour
+// 5e-7 away is inside the coincidence window and is that row only while
+// it is the only one. A later row at the image's own coordinates
+// replaces it. The initial band refuses the neighbour before that row
+// exists.
 TEST(GPNEBTest, NeighbourTrainingRowIsNotTheImageMeasurement)
 {
     gpr::neb::Image image;
@@ -2109,11 +2110,66 @@ TEST(GPNEBTest, NeighbourTrainingRowIsNotTheImageMeasurement)
 
     gpr::neb::detail::appendObservationRow(rows, image.positions, 1.25,
                                            Eigen::VectorXd::Constant(3, 0.01));
+    EXPECT_EQ(gpr::neb::detail::findRestorableObservationRow(rows, image), 1);
     EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
         path, 1, 0.05, true, rows, &reported));
-    EXPECT_DOUBLE_EQ(path.image(1).energy, 5.0);
-    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.0);
-    EXPECT_DOUBLE_EQ(reported, 0.0);
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 1.25);
+    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.01);
+    EXPECT_DOUBLE_EQ(reported, 0.01 * std::sqrt(3.0));
+}
+
+// A row 1e-13 away is within 1e-12 of the image. An earlier neighbour
+// 5e-7 away is only inside the coincidence window. The force at the
+// image is the closer row's force.
+TEST(GPNEBTest, ExactTrainingRowBeatsTheEarlierNeighbour)
+{
+    gpr::neb::Image image;
+    image.positions = Eigen::VectorXd::Zero(3);
+    image.positions(0) = 0.5;
+    Eigen::VectorXd neighbour = image.positions;
+    neighbour(0) += 5e-7;
+    Eigen::VectorXd close = image.positions;
+    close(0) += 1e-13;
+    ASSERT_GT((neighbour - image.positions).norm(), 1e-12);
+    ASSERT_LE((neighbour - image.positions).squaredNorm(), 1e-12);
+    ASSERT_LE((close - image.positions).norm(), 1e-12);
+    ASSERT_FALSE((close.array() == image.positions.array()).all());
+
+    gpr::Observation rows;
+    gpr::neb::detail::appendObservationRow(rows, neighbour, 5.0,
+                                           Eigen::VectorXd::Zero(3));
+    Eigen::VectorXd close_gradient = Eigen::VectorXd::Zero(3);
+    close_gradient(0) = 0.02;
+    gpr::neb::detail::appendObservationRow(rows, close, 2.5, close_gradient);
+
+    Eigen::VectorXd reactant = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd product = Eigen::VectorXd::Zero(3);
+    product(0) = 1.0;
+    gpr::neb::NEBPath path(reactant, product, 1, 0.1);
+    path.image(1).positions = image.positions;
+    path.image(0).energy = 0.0;
+    path.image(0).evaluated = true;
+    path.image(2).energy = 0.0;
+    path.image(2).evaluated = true;
+
+    EXPECT_EQ(gpr::neb::detail::findRestorableObservationRow(rows, image), 1);
+    double reported = -1.0;
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, 0.05, true, rows, &reported));
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 2.5);
+    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.02);
+    EXPECT_DOUBLE_EQ(reported, 0.02);
+
+    Eigen::VectorXd exact_gradient = Eigen::VectorXd::Zero(3);
+    exact_gradient(0) = 0.04;
+    gpr::neb::detail::appendObservationRow(rows, image.positions, 1.25,
+                                           exact_gradient);
+    EXPECT_EQ(gpr::neb::detail::findRestorableObservationRow(rows, image), 2);
+    EXPECT_TRUE(gpr::neb::detail::measuredForceBelowFinalTolerance(
+        path, 1, 0.05, true, rows, &reported));
+    EXPECT_DOUBLE_EQ(path.image(1).energy, 1.25);
+    EXPECT_DOUBLE_EQ(path.image(1).gradient(0), 0.04);
+    EXPECT_DOUBLE_EQ(reported, 0.04);
 }
 
 // A prior row 5e-7 away has a zero force and an energy above both
