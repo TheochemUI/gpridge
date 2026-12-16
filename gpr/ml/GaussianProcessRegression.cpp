@@ -123,6 +123,20 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+bool GaussianProcessRegression::optimizationDeadlineReached(
+    const std::shared_ptr<const WallClockLimit>& limit,
+    const std::shared_ptr<linalg::BackendContext>& execution)
+{
+    if (!limit || !limit->enabled()) return false;
+#ifdef GPR_LINALG_SCALAPACK
+    (void)execution->distributed();
+    return collectiveWallClockLimitReached(limit, execution->mpi());
+#else
+    (void)execution;
+    return limit->reached();
+#endif
+}
+
 void GaussianProcessRegression::clearHssvdPendingCovariance() const
 {
     hssvd_objective_pending_covariance_.resize(0, 0);

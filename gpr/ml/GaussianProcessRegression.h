@@ -4716,17 +4716,7 @@ private:
     std::shared_ptr<const WallClockLimit> wall_clock_limit_;
     static bool optimizationDeadlineReached(
         const std::shared_ptr<const WallClockLimit>& limit,
-        const std::shared_ptr<linalg::BackendContext>& execution)
-    {
-        if (!limit || !limit->enabled()) return false;
-#ifdef GPR_LINALG_SCALAPACK
-        (void)execution->distributed();
-        return collectiveWallClockLimitReached(limit, execution->mpi());
-#else
-        (void)execution;
-        return limit->reached();
-#endif
-    }
+        const std::shared_ptr<linalg::BackendContext>& execution);
     struct ScgStallScope {
         std::size_t dim = 0;
         std::vector<bool> active_parameters;
