@@ -190,7 +190,8 @@ Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
                                                        channels.data(),
                                                        batch.channel_count,
                                                        pairs,
-                                                       batch.magnitude};
+                                                       batch.magnitude,
+                                                       batch.matern52};
         detail::execute(pairs * al * ar,
                         gpr::detail::EnvironmentPairJets{device, jets.data()});
         detail::execute(pairs * weighted_size,

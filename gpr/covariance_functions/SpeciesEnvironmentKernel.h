@@ -16,6 +16,7 @@
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/EnvironmentGpuExecutor.h"
 #include "../linalg/LocalExecutor.h"
+#include "GaussianEnvironmentWeights.h"
 #include "KernelOperator.h"
 
 namespace gpr {
@@ -45,9 +46,10 @@ struct SupportedAtomicEnvironments {
     Eigen::Index dimensions = 0;
 };
 
-/// Sum of atomic squared-exponential covariances within each central element.
-/// Neighbor species belong to separate descriptor features. Energy-gradient
-/// and gradient-gradient blocks differentiate the same scalar energy kernel.
+/// Sum of atomic radial covariances within each central element. The radial
+/// function is squared-exponential unless Matern 5/2 is selected. Neighbor
+/// species belong to separate descriptor features. Energy-gradient and
+/// gradient-gradient blocks differentiate the same scalar energy kernel.
 class SpeciesEnvironmentKernel : public KernelOperator {
 public:
     using LengthScales = std::map<int, double>;
@@ -59,9 +61,11 @@ public:
     [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
         const Eigen::MatrixXd& training) const override;
 
+    /// Squared-exponential curvature is analytic. Matern 5/2 does not reuse
+    /// that Hessian, so callers must not treat it as exact.
     [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
     {
-        return MeanCurvature::Exact;
+        return matern52_ ? MeanCurvature::Refused : MeanCurvature::Exact;
     }
 
     [[nodiscard]] bool meanHessianVector(
@@ -77,12 +81,14 @@ public:
         Descriptor descriptor, LengthScales length_scales,
         double magnitude_variance = 1.0, linalg::LocalExecutor execution = {},
         std::shared_ptr<const linalg::EnvironmentGpuExecutor> device =
-            linalg::configuredEnvironmentGpu())
+            linalg::configuredEnvironmentGpu(),
+        bool matern52 = detail::useMatern52EnvironmentKernel())
         : descriptor_(std::move(descriptor)),
           length_scales_(std::move(length_scales)),
           magnitude_variance_(magnitude_variance),
           execution_(std::move(execution)),
-          device_(std::move(device))
+          device_(std::move(device)),
+          matern52_(matern52)
     {
         if (!descriptor_)
             throw std::invalid_argument("atomic descriptor is required");
@@ -94,6 +100,12 @@ public:
         return magnitude_variance_;
     }
 
+    /// @brief Whether the radial function is Matern 5/2.
+    [[nodiscard]] bool matern52() const noexcept { return matern52_; }
+
+    /// @brief Select Matern 5/2 or the squared-exponential radial function.
+    void setMatern52(bool enabled) noexcept { matern52_ = enabled; }
+
     [[nodiscard]] const LengthScales& lengthScales() const noexcept
     {
         return length_scales_;
@@ -104,7 +116,8 @@ public:
     [[nodiscard]] static Eigen::MatrixXd energyGradientBlock(
         const AtomicEnvironments& left, const AtomicEnvironments& right,
         const LengthScales& length_scales, double magnitude_variance,
-        int log_length_species = 0);
+        int log_length_species = 0,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     [[nodiscard]] Eigen::MatrixXd covarianceBlock(
         const Eigen::MatrixXd& left_positions,
@@ -136,7 +149,7 @@ public:
         const auto environments = evaluate(positions);
         return jointFromEnvironments(environments, length_scales_,
                                      magnitude_variance_, 0, execution_,
-                                     device_);
+                                     device_, matern52_);
     }
 
     /// Inverse Cartesian step scale induced by the fitted environment metric.
@@ -168,18 +181,21 @@ public:
     [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        int log_length_species = 0);
-
-    [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
-        const std::vector<AtomicEnvironments>& environments,
-        const LengthScales& length_scales, double magnitude_variance,
-        int log_length_species, const linalg::LocalExecutor& execution);
+        int log_length_species = 0,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
         int log_length_species, const linalg::LocalExecutor& execution,
-        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+        bool matern52 = detail::useMatern52EnvironmentKernel());
+
+    [[nodiscard]] static Eigen::MatrixXd jointFromEnvironments(
+        const std::vector<AtomicEnvironments>& environments,
+        const LengthScales& length_scales, double magnitude_variance,
+        int log_length_species, const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     /// Covariance followed by log-length derivatives in requested species
     /// order. Descriptor differences and directional contractions share one
@@ -188,7 +204,8 @@ public:
     jointWithLogLengthDerivatives(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        const std::vector<int>& species);
+        const std::vector<int>& species,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     /// Collective fitting assembly on the supplied process group. All ranks
     /// provide identical descriptor rows and parameters; each geometry pair
@@ -197,7 +214,8 @@ public:
     jointWithLogLengthDerivatives(
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
-        const std::vector<int>& species, const linalg::MpiContext& context);
+        const std::vector<int>& species, const linalg::MpiContext& context,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     /// Local workers assemble disjoint pairs before the calling thread enters
     /// collectives. An MPI application supplies at least FUNNELED support.
@@ -206,7 +224,8 @@ public:
         const std::vector<AtomicEnvironments>& environments,
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& species, const linalg::MpiContext& context,
-        const linalg::LocalExecutor& execution);
+        const linalg::LocalExecutor& execution,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     [[nodiscard]] static std::vector<Eigen::MatrixXd>
     jointWithLogLengthDerivatives(
@@ -214,7 +233,8 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& species, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution,
-        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     /// Inducing-point form of the same tensors. The configurations named by
     /// `inducing` carry the residual process; every other configuration sees
@@ -232,7 +252,8 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& species, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution,
-        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
     /// Nystrom projection of the covariance alone, without derivatives.
     [[nodiscard]] static Eigen::MatrixXd sparseJointFromEnvironments(
@@ -241,7 +262,8 @@ public:
         const LengthScales& length_scales, double magnitude_variance,
         const linalg::LocalExecutor& execution = {},
         const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device =
-            linalg::configuredEnvironmentGpu());
+            linalg::configuredEnvironmentGpu(),
+        bool matern52 = detail::useMatern52EnvironmentKernel());
 
 private:
     struct MeanBasis {
@@ -270,7 +292,8 @@ private:
         const LengthScales& length_scales, double magnitude_variance,
         const std::vector<int>& channels, const linalg::MpiContext& context,
         const linalg::LocalExecutor& execution,
-        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device);
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+        bool matern52);
 
     static void validateParameters(const LengthScales& scales, double magnitude)
     {
@@ -337,6 +360,7 @@ private:
     double magnitude_variance_;
     linalg::LocalExecutor execution_;
     std::shared_ptr<const linalg::EnvironmentGpuExecutor> device_;
+    bool matern52_ = false;
 };
 
 }  // namespace gpr

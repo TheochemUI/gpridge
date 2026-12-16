@@ -42,7 +42,7 @@ void environmentBlocks(
     const AtomicEnvironments& left, const AtomicEnvironments& right,
     const SpeciesEnvironmentKernel::LengthScales& length_scales,
     double magnitude_variance, const std::vector<int>& channels,
-    EnvironmentBlockWorkspace& workspace)
+    EnvironmentBlockWorkspace& workspace, bool matern52)
 {
     const Eigen::Index dl = left.jacobians.front().rows();
     const Eigen::Index dr = right.jacobians.front().rows();
@@ -113,7 +113,8 @@ void environmentBlocks(
                     workspace.left_differences.col(j).squaredNorm();
                 workspace.distances(a, b) = distance;
                 workspace.kernel_values(a, b) =
-                    magnitude_variance * std::exp(-0.5 * distance);
+                    detail::GaussianEnvironmentWeights::baseKernel(
+                        magnitude_variance, distance, matern52);
             }
             workspace.left_projected[a].noalias() =
                 left.jacobians[a] * workspace.left_differences;
@@ -141,7 +142,7 @@ void environmentBlocks(
                 const auto b = group.right[j];
                 const double k = workspace.kernel_values(a, b);
                 const detail::GaussianEnvironmentWeights weights{
-                    workspace.distances(a, b), k};
+                    workspace.distances(a, b), k, matern52};
                 workspace.jacobian_weights(i, j) =
                     k * workspace.inverse_variance(a) *
                     weights.gradient(channels[channel] != 0);
@@ -162,7 +163,7 @@ void environmentBlocks(
             if (left.atomic_numbers[a] != right.atomic_numbers[b]) continue;
             const double k = workspace.kernel_values(a, b);
             const detail::GaussianEnvironmentWeights weights{
-                workspace.distances(a, b), k};
+                workspace.distances(a, b), k, matern52};
             const auto l =
                 workspace.left_projected[a].col(workspace.right_ordinals[b]);
             const auto r =
@@ -199,11 +200,11 @@ void environmentBlocks(
 std::vector<Eigen::MatrixXd> environmentBlocks(
     const AtomicEnvironments& left, const AtomicEnvironments& right,
     const SpeciesEnvironmentKernel::LengthScales& length_scales,
-    double magnitude_variance, const std::vector<int>& channels)
+    double magnitude_variance, const std::vector<int>& channels, bool matern52)
 {
     EnvironmentBlockWorkspace workspace;
     environmentBlocks(left, right, length_scales, magnitude_variance, channels,
-                      workspace);
+                      workspace, matern52);
     return std::move(workspace.result);
 }
 
@@ -273,7 +274,7 @@ void assemblePairs(
     const SpeciesEnvironmentKernel::LengthScales& lengths, double magnitude,
     const std::vector<int>& channels, const linalg::LocalExecutor& execution,
     const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
-    const Scatter& scatter)
+    bool matern52, const Scatter& scatter)
 {
     if (pairs.empty()) return;
     const Eigen::Index features = left.front().values.cols();
@@ -291,7 +292,7 @@ void assemblePairs(
                  index += workers) {
                 const auto [i, j] = pairs[index];
                 environmentBlocks(left[i], right[j], lengths, magnitude,
-                                  channels, workspace);
+                                  channels, workspace, matern52);
                 for (std::size_t channel = 0; channel < channels.size();
                      ++channel)
                     scatter(i, j, channel, workspace.result[channel]);
@@ -318,7 +319,8 @@ void assemblePairs(
         channels.data(),
         static_cast<int>(channels.size()),
         pairs.size(),
-        magnitude};
+        magnitude,
+        matern52};
     const std::size_t dl = batch.left.dimensions, dr = batch.right.dimensions;
     const std::size_t block_size = (dl + 1) * (dr + 1);
     std::vector<double> blocks(pairs.size() * channels.size() * block_size);
@@ -356,7 +358,7 @@ std::vector<std::pair<Eigen::Index, Eigen::Index>> ownedPairs(
 Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
     const AtomicEnvironments& left, const AtomicEnvironments& right,
     const LengthScales& length_scales, double magnitude_variance,
-    int log_length_species)
+    int log_length_species, bool matern52)
 {
     validateEnvironments(left);
     validateEnvironments(right);
@@ -365,7 +367,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
             "atomic descriptor feature dimensions differ");
     validateParameters(length_scales, magnitude_variance);
     auto blocks = environmentBlocks(left, right, length_scales,
-                                    magnitude_variance, {log_length_species});
+                                    magnitude_variance, {log_length_species},
+                                    matern52);
     return std::move(blocks.front());
 }
 
@@ -374,7 +377,8 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& channels, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution,
-    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
 {
     if (context.nprocs <= 0 || context.rank < 0 ||
         context.rank >= context.nprocs ||
@@ -410,7 +414,7 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
     std::exception_ptr failure;
     try {
         assemblePairs(environments, environments, pairs, length_scales,
-                      magnitude_variance, channels, execution, device,
+                      magnitude_variance, channels, execution, device, matern52,
                       [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
                           const auto& block) {
                           for (Eigen::Index a = 0; a <= dimensions; ++a)
@@ -454,32 +458,36 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
 Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
-    int log_length_species)
+    int log_length_species, bool matern52)
 {
     return jointFromEnvironments(environments, length_scales,
                                  magnitude_variance, log_length_species,
-                                 linalg::LocalExecutor{});
-}
-
-Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
-    const std::vector<AtomicEnvironments>& environments,
-    const LengthScales& length_scales, double magnitude_variance,
-    int log_length_species, const linalg::LocalExecutor& execution)
-{
-    return jointFromEnvironments(environments, length_scales,
-                                 magnitude_variance, log_length_species,
-                                 execution, linalg::configuredEnvironmentGpu());
+                                 linalg::LocalExecutor{}, matern52);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
     int log_length_species, const linalg::LocalExecutor& execution,
-    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+    bool matern52)
+{
+    return jointFromEnvironments(environments, length_scales,
+                                 magnitude_variance, log_length_species,
+                                 execution, linalg::configuredEnvironmentGpu(),
+                                 matern52);
+}
+
+Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    int log_length_species, const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
 {
     auto result = jointChannels(environments, length_scales, magnitude_variance,
                                 {log_length_species},
-                                linalg::MpiContext::local(), execution, device);
+                                linalg::MpiContext::local(), execution, device,
+                                matern52);
     return std::move(result.front());
 }
 
@@ -487,22 +495,11 @@ std::vector<Eigen::MatrixXd>
 SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
-    const std::vector<int>& species)
+    const std::vector<int>& species, bool matern52)
 {
     return jointWithLogLengthDerivatives(environments, length_scales,
                                          magnitude_variance, species,
-                                         linalg::MpiContext::local());
-}
-
-std::vector<Eigen::MatrixXd>
-SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
-    const std::vector<AtomicEnvironments>& environments,
-    const LengthScales& length_scales, double magnitude_variance,
-    const std::vector<int>& species, const linalg::MpiContext& context)
-{
-    return jointWithLogLengthDerivatives(environments, length_scales,
-                                         magnitude_variance, species, context,
-                                         linalg::LocalExecutor{});
+                                         linalg::MpiContext::local(), matern52);
 }
 
 std::vector<Eigen::MatrixXd>
@@ -510,11 +507,23 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const std::vector<AtomicEnvironments>& environments,
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species, const linalg::MpiContext& context,
-    const linalg::LocalExecutor& execution)
+    bool matern52)
+{
+    return jointWithLogLengthDerivatives(environments, length_scales,
+                                         magnitude_variance, species, context,
+                                         linalg::LocalExecutor{}, matern52);
+}
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
+    const std::vector<AtomicEnvironments>& environments,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution, bool matern52)
 {
     return jointWithLogLengthDerivatives(
         environments, length_scales, magnitude_variance, species, context,
-        execution, linalg::configuredEnvironmentGpu());
+        execution, linalg::configuredEnvironmentGpu(), matern52);
 }
 
 std::vector<Eigen::MatrixXd>
@@ -523,7 +532,8 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution,
-    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
 {
     if (std::any_of(species.begin(), species.end(),
                     [](int value) { return value <= 0; }))
@@ -532,7 +542,7 @@ SpeciesEnvironmentKernel::jointWithLogLengthDerivatives(
     std::vector<int> channels{0};
     channels.insert(channels.end(), species.begin(), species.end());
     return jointChannels(environments, length_scales, magnitude_variance,
-                         channels, context, execution, device);
+                         channels, context, execution, device, matern52);
 }
 
 namespace {
@@ -571,7 +581,8 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
     const LengthScales& length_scales, double magnitude_variance,
     const std::vector<int>& species, const linalg::MpiContext& context,
     const linalg::LocalExecutor& execution,
-    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
 {
     if (std::any_of(species.begin(), species.end(),
                     [](int value) { return value <= 0; }))
@@ -585,7 +596,8 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
     if (basis_count >= count || basis_count == 0)
         return jointWithLogLengthDerivatives(environments, length_scales,
                                              magnitude_variance, species,
-                                             context, execution, device);
+                                             context, execution, device,
+                                             matern52);
     if (context.nprocs <= 0 || context.rank < 0 ||
         context.rank >= context.nprocs ||
         (context.is_distributed() && context.comm == linalg::kMpiCommNull))
@@ -618,6 +630,7 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
         assemblePairs(
             environments, basis, ownedPairs(count, basis_count, false, context),
             length_scales, magnitude_variance, channels, execution, device,
+            matern52,
             [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
                 const auto& block) {
                 for (Eigen::Index a = 0; a <= dimensions; ++a)
@@ -636,7 +649,7 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
         for (Eigen::Index i = 0; i < count; ++i)
             if (i % context.nprocs == context.rank) pairs.emplace_back(i, i);
         assemblePairs(environments, environments, pairs, length_scales,
-                      magnitude_variance, channels, execution, device,
+                      magnitude_variance, channels, execution, device, matern52,
                       [&](Eigen::Index i, Eigen::Index, std::size_t channel,
                           const auto& block) {
                           for (Eigen::Index a = 0; a <= dimensions; ++a)
@@ -719,11 +732,12 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::sparseJointFromEnvironments(
     const std::vector<Eigen::Index>& inducing,
     const LengthScales& length_scales, double magnitude_variance,
     const linalg::LocalExecutor& execution,
-    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device)
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
 {
     auto result = sparseJointWithLogLengthDerivatives(
         environments, inducing, length_scales, magnitude_variance, {},
-        linalg::MpiContext::local(), execution, device);
+        linalg::MpiContext::local(), execution, device, matern52);
     return std::move(result.front());
 }
 
@@ -741,7 +755,7 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::assemble(
             pairs.emplace_back(i, j);
     assemblePairs(
         left, right, pairs, length_scales_, magnitude_variance_, {0},
-        execution_, device_,
+        execution_, device_, matern52_,
         [&](Eigen::Index i, Eigen::Index j, std::size_t, const auto& block) {
             for (Eigen::Index a = 0; a <= dl; ++a)
                 for (Eigen::Index b = 0; b <= dr; ++b)
@@ -884,19 +898,25 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
         double energy = 0.0;
         Eigen::VectorXd feature_gradient = Eigen::VectorXd::Zero(features);
         Eigen::VectorXd difference(features);
+        const bool matern52 = matern52_;
         for (Eigen::Index term = 0; term < basis.values.rows(); ++term) {
             if (basis.species[term] != species) continue;
             difference =
                 (query.values.row(atom) - basis.values.row(term)).transpose();
             const auto force = basis.force_weights.row(term).transpose();
-            const double k =
-                magnitude_variance_ *
-                std::exp(-0.5 * inverse_variance * difference.squaredNorm());
-            const double amplitude = basis.energy_weights(term) +
-                                     inverse_variance * difference.dot(force);
-            energy += k * amplitude;
+            const double dist = inverse_variance * difference.squaredNorm();
+            const double k = detail::GaussianEnvironmentWeights::baseKernel(
+                magnitude_variance_, dist, matern52);
+            const detail::GaussianEnvironmentWeights weights{dist, k, matern52};
+            const double e_w = weights.energy(false);
+            const double g_w = weights.gradient(false);
+            const double p_w = weights.product(false);
+            const double df = inverse_variance * difference.dot(force);
+            energy += k * (e_w * basis.energy_weights(term) + g_w * df);
             feature_gradient.noalias() +=
-                (inverse_variance * k) * (force - amplitude * difference);
+                (inverse_variance * k) *
+                (g_w * force -
+                 (g_w * basis.energy_weights(term) + p_w * df) * difference);
         }
         partial[task].resize(dl + 1);
         partial[task](0) = energy;
@@ -954,18 +974,24 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
             const double length =
                 found == length_scales_.end() ? 1.0 : found->second;
             const double inverse_variance = 1.0 / (length * length);
+            const bool matern52 = matern52_;
             for (Eigen::Index b = 0; b < right[j].values.rows(); ++b) {
                 if (species != right[j].atomic_numbers[b]) continue;
                 const Eigen::VectorXd difference =
                     (left[i].values.row(a) - right[j].values.row(b))
                         .transpose();
-                const double k =
-                    magnitude_variance_ * std::exp(-0.5 * inverse_variance *
-                                                   difference.squaredNorm());
+                const double dist = inverse_variance * difference.squaredNorm();
+                const double k = detail::GaussianEnvironmentWeights::baseKernel(
+                    magnitude_variance_, dist, matern52);
+                const detail::GaussianEnvironmentWeights weights{dist, k,
+                                                                 matern52};
+                const double e_val = k * weights.energy(false);
+                const double g_val = k * weights.gradient(false);
+                const double p_val = k * weights.product(false);
                 // A selected channel contracts only its Jacobian row;
                 // energy covariance requires no Jacobian product.
                 if (left_channel < 0 && right_channel < 0) {
-                    result(i, j) += k;
+                    result(i, j) += e_val;
                     continue;
                 }
                 const auto& ja = left[i].jacobians[a];
@@ -977,14 +1003,14 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
                                      ? 0.0
                                      : jb.row(right_channel).dot(difference);
                 if (left_channel < 0)
-                    result(i, j) += k * inverse_variance * r;
+                    result(i, j) += g_val * inverse_variance * r;
                 else if (right_channel < 0)
-                    result(i, j) -= k * inverse_variance * l;
+                    result(i, j) -= g_val * inverse_variance * l;
                 else
                     result(i, j) +=
-                        k * inverse_variance *
-                        (ja.row(left_channel).dot(jb.row(right_channel)) -
-                         inverse_variance * l * r);
+                        inverse_variance *
+                        (g_val * ja.row(left_channel).dot(jb.row(right_channel)) -
+                         p_val * inverse_variance * l * r);
             }
         }
     });

@@ -762,6 +762,9 @@ bool SpeciesEnvironmentKernel::meanHessianVector(
     const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
     Eigen::VectorXd& action) const
 {
+    // The contraction below is the squared-exponential Hermite jet. Matern
+    // 5/2 does not share those second derivatives.
+    if (matern52_) return false;
     const Eigen::Index n = training.rows(), dof = position.size();
     if (n <= 0 || dof <= 0 || training.cols() != dof ||
         weights.size() != n * (dof + 1) || direction.size() != dof ||
@@ -776,6 +779,7 @@ KernelOperator::MeanHessianFunction
 SpeciesEnvironmentKernel::prepareMeanHessianVector(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {
+    if (matern52_) return {};
     const Eigen::Index dimensions = training.cols();
     return [kernel = *this, basis = prepareMeanBasis(training, weights),
             dimensions](const Eigen::VectorXd& position,

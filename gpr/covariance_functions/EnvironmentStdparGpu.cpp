@@ -132,7 +132,8 @@ void assemble(Workspace& workspace, const EnvironmentPairBatch& input,
                                          channels.data(),
                                          input.channel_count,
                                          count,
-                                         input.magnitude};
+                                         input.magnitude,
+                                         input.matern52};
         execute(count * al * ar, EnvironmentPairJets{batch, jets.data()});
         execute(
             count * weighted_size,
