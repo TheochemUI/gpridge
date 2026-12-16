@@ -744,12 +744,13 @@ gpr::AtomsConfiguration twoFrozenBesideOneMoving(
     return frozenBesideOneMoving(cell, {first, second});
 }
 
-// A flat triclinic cell turned about z and about x. theta is small enough
-// that the 2-norm condition is above 1000, and the turns take the cell out
-// of the restricted frame the minimum-image wrap special-cases.
-std::array<double, 9> illConditionedTriclinicCell(double& condition)
+// A flat triclinic cell turned about z and about x. The default theta is
+// small enough that the 2-norm condition is above 1000, and the turns take
+// the cell out of the restricted frame the minimum-image wrap
+// special-cases.
+std::array<double, 9> illConditionedTriclinicCell(double& condition,
+                                                  double theta = 0.00135)
 {
-    const double theta = 0.00135;
     const double length = 10.0;
     Eigen::Matrix3d rows;
     rows.row(0) << length, 0.0, 0.0;
@@ -807,9 +808,9 @@ void expectActiveAtom(const gpr::AtomsPositionAndType& atoms,
 
 // A nonpositive activation distance activates every inactive atom that is
 // not a clone. Coincidence on a periodic cell is the minimum-image distance
-// within rounding of the wrap. When that distance exceeds eight times the
-// rounding bound, the periodic rows rebuild the separation and a rebuild
-// within the bound is the same site. An open cell stays Cartesian. A
+// within rounding of the wrap. When that distance exceeds the rounding
+// bound, the periodic rows rebuild the separation and a rebuild within the
+// bound is the same site. An open cell stays Cartesian. A
 // lattice translate of a moving atom is that atom, and an open axis has no
 // image.
 TEST_F(ProblemSetUpTest, PeriodicImageCloneIsRemovedBeforeActivation)
@@ -973,6 +974,110 @@ TEST_F(ProblemSetUpTest, IllConditionedLatticeImageIsRemovedBeforeActivation)
         ASSERT_EQ(atoms.atoms_froz_active.type.size(), 2);
         expectActiveAtom(atoms.atoms_froz_active, 0, beside);
         expectActiveAtom(atoms.atoms_froz_active, 1, open);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+}
+
+// The minimum-image wrap of an exact lattice vector can also land above
+// the rounding bound but within eight times it, on the cell above and on
+// two milder ones. Those images are removed too, from the inactive and the
+// active set. A site two bounds off a lattice image is not that image and
+// stays. A nonpositive activation distance replaces the active set, so the
+// active case activates within a radius instead.
+TEST_F(ProblemSetUpTest, LatticeImageJustPastTheBoundIsRemovedBeforeActivation)
+{
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+    const Eigen::Vector3d direction =
+        Eigen::Vector3d(1.0, 2.0, 3.0).normalized();
+    const Eigen::Vector3d neighbour(1.2, 0.4, 0.5);
+
+    {
+        double condition = 0.0;
+        const std::array<double, 9> cell =
+            illConditionedTriclinicCell(condition);
+        EXPECT_GE(condition, 1000.0);
+        const gpr::geometry::PairBox box(cell);
+        const double bound = 8.0 * DBL_EPSILON * longestRow(cell);
+        const Eigen::Vector3d row_image = cellRow(cell, 2);
+        const Eigen::Vector3d pair_image = cellRow(cell, 1) + cellRow(cell, 2);
+        for (const Eigen::Vector3d& image: {row_image, pair_image}) {
+            const double wrap =
+                box.displacement(Eigen::Vector3d::Zero(), image).norm();
+            EXPECT_GT(wrap, bound);
+            EXPECT_LE(wrap, 8.0 * bound);
+        }
+        const Eigen::Vector3d near_miss =
+            cellRow(cell, 0) + cellRow(cell, 1) + 2.0 * bound * direction;
+
+        gpr::AtomsConfiguration atoms = frozenBesideOneMoving(
+            cell, {row_image, pair_image, near_miss, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 2);
+        expectActiveAtom(atoms.atoms_froz_active, 0, near_miss);
+        expectActiveAtom(atoms.atoms_froz_active, 1, neighbour);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+
+        gpr::AtomsConfiguration active =
+            frozenBesideOneMoving(cell, {neighbour});
+        active.atoms_froz_active.resize(1);
+        active.atoms_froz_active.type.setConstant(1);
+        gpr::coord::set(active.atoms_froz_active.positions, 0, 0, row_image);
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 100.0, active));
+        ASSERT_EQ(active.atoms_froz_active.type.size(), 1);
+        expectActiveAtom(active.atoms_froz_active, 0, neighbour);
+        EXPECT_EQ(active.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        double condition = 0.0;
+        const std::array<double, 9> cell =
+            illConditionedTriclinicCell(condition, 0.03);
+        EXPECT_LT(condition, 100.0);
+        const gpr::geometry::PairBox box(cell);
+        const double bound = 8.0 * DBL_EPSILON * longestRow(cell);
+        const Eigen::Vector3d image = cellRow(cell, 0) + cellRow(cell, 1);
+        const double wrap =
+            box.displacement(Eigen::Vector3d::Zero(), image).norm();
+        EXPECT_GT(wrap, bound);
+        EXPECT_LE(wrap, 8.0 * bound);
+        const Eigen::Vector3d near_miss =
+            cellRow(cell, 2) + 2.0 * bound * direction;
+        const double near_wrap =
+            box.displacement(Eigen::Vector3d::Zero(), near_miss).norm();
+        EXPECT_GT(near_wrap, bound);
+        EXPECT_LE(near_wrap, 8.0 * bound);
+
+        gpr::AtomsConfiguration atoms =
+            frozenBesideOneMoving(cell, {image, near_miss, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 2);
+        expectActiveAtom(atoms.atoms_froz_active, 0, near_miss);
+        expectActiveAtom(atoms.atoms_froz_active, 1, neighbour);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+    }
+
+    {
+        double condition = 0.0;
+        const std::array<double, 9> cell =
+            illConditionedTriclinicCell(condition, 0.08);
+        EXPECT_LT(condition, 100.0);
+        const gpr::geometry::PairBox box(cell);
+        const double bound = 8.0 * DBL_EPSILON * longestRow(cell);
+        const Eigen::Vector3d first = cellRow(cell, 0) + cellRow(cell, 1);
+        const Eigen::Vector3d second = cellRow(cell, 0) + cellRow(cell, 2);
+        for (const Eigen::Vector3d& image: {first, second}) {
+            const double wrap =
+                box.displacement(Eigen::Vector3d::Zero(), image).norm();
+            EXPECT_GT(wrap, bound);
+            EXPECT_LE(wrap, 2.0 * bound);
+        }
+
+        gpr::AtomsConfiguration atoms =
+            frozenBesideOneMoving(cell, {first, second, neighbour});
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 0.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        expectActiveAtom(atoms.atoms_froz_active, 0, neighbour);
         EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
     }
 }

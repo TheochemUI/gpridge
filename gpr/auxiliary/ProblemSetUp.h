@@ -49,9 +49,9 @@ public:
      * Coincidence is the minimum-image distance within rounding of the
      * periodic wrap, measured with that same configured cell. Rounding is
      * 8 * DBL_EPSILON times the longest row. When the minimum-image
-     * distance exceeds eight times that rounding, the periodic rows rebuild
-     * the separation, and the site coincides when the rebuild lies within
-     * the rounding. An open cell keeps the Cartesian check.
+     * distance exceeds that rounding, the periodic rows rebuild the
+     * separation, and the site coincides when the rebuild lies within the
+     * rounding. An open cell keeps the Cartesian check.
      *
      * Pair-type indices are added when the active set introduces a new pair.
      *

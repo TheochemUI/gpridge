@@ -136,7 +136,7 @@ gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
 
 // Integer combination of the nonzero cell rows. A zero row is omitted, so
 // an open axis stays out of the rebuild. The caller uses this only when
-// the minimum-image wrap exceeds eight times the rounding bound.
+// the minimum-image wrap exceeds the rounding bound.
 // Column-pivoted Householder least squares, in this translation unit, so
 // the fit adds no exported symbol.
 struct PeriodicRowRebuild {
@@ -266,9 +266,10 @@ struct PeriodicRowRebuild {
 // Frozen atoms on a moving atom. An open cell keeps the Cartesian norm
 // at DBL_EPSILON. A periodic cell uses the minimum-image norm against
 // 8 * DBL_EPSILON times the longest configured row. When that norm
-// exceeds eight times the bound, the periodic rows rebuild the
-// separation and the site is accepted when the rebuild lies within the
-// bound.
+// exceeds the bound, the periodic rows rebuild the separation and the
+// site is accepted when the rebuild lies within the bound. The wrap of
+// an exact lattice vector carries rounding that grows with the cell
+// condition number, so it can land at any multiple of the bound.
 struct MinimumImageClones {
     std::vector<gpr::Index_t> active;
     std::vector<gpr::Index_t> inactive;
@@ -302,7 +303,6 @@ MinimumImageClones minimumImageClones(
         if (!periodic) return (moving - frozen).norm() <= DBL_EPSILON;
         const double wrap = box.displacement(moving, frozen).norm();
         if (wrap <= bound) return true;
-        if (!(wrap > 8.0 * bound)) return false;
         if (!rebuild) rebuild.emplace(cell);
         return rebuild->withinBound(frozen - moving, bound);
     };
