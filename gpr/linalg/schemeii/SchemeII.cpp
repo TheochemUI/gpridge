@@ -1900,8 +1900,14 @@ struct Context::Impl {
         std::int64_t depth = -1;
         for (const Task& task: tasks) {
             if (task.m <= 0 || task.n <= 0) continue;
+            // Column j is stored at c + j * ldc, on the host and on the
+            // device path that applies alpha and beta. The byte step has
+            // to fit in a pointer offset. A leading dimension of 2^61
+            // wraps that step onto column 0. An empty task is skipped
+            // above and forms no pointer.
             if (!task.rows || !task.cols || !task.rows->data_ ||
-                !task.cols->data_ || !task.c || task.ldc < task.m)
+                !task.cols->data_ || !task.c || task.ldc < task.m ||
+                !columnMajorSpanFits(task.m, task.n, task.ldc))
                 throw std::invalid_argument("invalid Scheme II task");
             const auto& r = *task.rows->data_;
             const auto& s = *task.cols->data_;

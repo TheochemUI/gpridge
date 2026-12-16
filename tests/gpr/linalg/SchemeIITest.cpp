@@ -940,3 +940,110 @@ TEST(SchemeIIProviders, LoadingAProviderLeavesGlobalSymbolsAlone)
                          "scheme2:int8:provider=mkl:library=libmkl_rt.so")),
                      std::invalid_argument);
 }
+
+namespace {
+
+// Zero operands. A wrapping leading dimension is what the call is asked
+// to reject; the product itself is zero, so beta is the only store.
+void expectRejectedRun(const char* name, int m, int n, std::int64_t ldc,
+                       double beta, double fill, int slots)
+{
+    SCOPED_TRACE(name);
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int k = 1;
+    const Eigen::MatrixXd a = Eigen::MatrixXd::Zero(m, k);
+    const Eigen::MatrixXd b = Eigen::MatrixXd::Zero(k, n);
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows =
+        context.prepareRows(a.data(), a.rows(), false, m, k, plan);
+    const s2::Operand cols =
+        context.prepareColumns(b.data(), b.rows(), false, k, n, plan);
+    std::vector<double> host(static_cast<std::size_t>(slots), fill);
+    const std::vector<double> saved = host;
+    const std::vector<s2::Task> tasks{
+        {&rows, 0, m, &cols, 0, n, 1.0, beta, host.data(), ldc}};
+    try {
+        context.run(tasks);
+        ADD_FAILURE() << "run returned";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "invalid Scheme II task");
+    }
+    EXPECT_EQ(host, saved);
+}
+
+}  // namespace
+
+TEST(SchemeIIInterface, RejectsRunLeadingDimension2To61)
+{
+    const std::int64_t p61 = std::int64_t{1} << 61;
+    // The element index fits in int64. The byte step is 2^64 and wraps
+    // onto the entries the caller owns. Beta 0.5 scales each column that
+    // lands there: one column leaves 4, two columns leave 2. One row
+    // uses the same store.
+    expectRejectedRun("n2-ldc-2^61", 2, 2, p61, 0.5, 8.0, 2);
+    expectRejectedRun("m1-n2-ldc-2^61", 1, 2, p61, 0.5, 8.0, 1);
+}
+
+TEST(SchemeIIInterface, RejectsRunLeadingDimension2To62)
+{
+    const std::int64_t p62 = std::int64_t{1} << 62;
+    expectRejectedRun("n2-ldc-2^62", 2, 2, p62, 0.5, 8.0, 2);
+    expectRejectedRun("m1-n2-ldc-2^62", 1, 2, p62, 0.5, 8.0, 1);
+}
+
+TEST(SchemeIIInterface, RunOfZeroRowsDoesNotFormAWrappingPointer)
+{
+    // m == 0 stores no entries. run skips that task before any pointer,
+    // including ldc = 2^59, where c + 2 * ldc is not a ptrdiff_t offset,
+    // and ldc = 2^61, which the span check rejects for a positive row
+    // count. n == 0 is the other empty task.
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    double host = 7.0;
+    const std::int64_t p59 = std::int64_t{1} << 59;
+    std::vector<s2::Task> wide{
+        {nullptr, 0, 0, nullptr, 0, 3, 1.0, 0.5, &host, p59}};
+    context.run(wide);
+    EXPECT_EQ(host, 7.0);
+    wide[0].ldc = std::int64_t{1} << 61;
+    wide[0].beta = 0.0;
+    context.run(wide);
+    EXPECT_EQ(host, 7.0);
+    double row[2] = {7.0, 7.0};
+    const std::vector<s2::Task> none{
+        {nullptr, 0, 2, nullptr, 0, 0, 1.0, 0.0, row, 2}};
+    context.run(none);
+    EXPECT_EQ(row[0], 7.0);
+    EXPECT_EQ(row[1], 7.0);
+}
+
+TEST(SchemeIIInterface, OrdinaryRunMatchesTheProduct)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int m = 2, n = 2, k = 2;
+    Eigen::MatrixXd a(m, k);
+    Eigen::MatrixXd b(k, n);
+    a << 0.1, 0.2, 0.3, 0.4;
+    b << 0.5, 0.6, 0.7, 0.8;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows =
+        context.prepareRows(a.data(), m, false, m, k, plan);
+    const s2::Operand cols =
+        context.prepareColumns(b.data(), k, false, k, n, plan);
+    Eigen::MatrixXd c(m, n);
+    const std::vector<s2::Task> tasks{
+        {&rows, 0, m, &cols, 0, n, 1.0, 0.0, c.data(), m}};
+    context.run(tasks);
+    EXPECT_TRUE(sameBits(c, product(context, a, b)));
+    // Leading dimension 4 is in range. Padding between the columns stays 7.
+    constexpr int ldc = 4;
+    std::vector<double> wide(static_cast<std::size_t>((n - 1) * ldc + m), 7.0);
+    const std::vector<s2::Task> strided{
+        {&rows, 0, m, &cols, 0, n, 1.0, 0.0, wide.data(), ldc}};
+    context.run(strided);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < m; ++i)
+            EXPECT_EQ(wide[static_cast<std::size_t>(i + j * ldc)], c(i, j));
+        for (int i = m; i < ldc && j + 1 < n; ++i)
+            EXPECT_EQ(wide[static_cast<std::size_t>(i + j * ldc)], 7.0);
+    }
+}
