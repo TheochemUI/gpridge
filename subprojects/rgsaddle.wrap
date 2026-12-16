@@ -3,6 +3,7 @@ directory = rgsaddle
 url = https://github.com/OmniPotentRPC/rgsaddle.git
 revision = 134469c83e78ea065fecf71915ad6da4eb17e67a
 depth = 1
+diff_files = rgsaddle/cargo-lock-rgsafemath-v020.patch
 
 [provide]
 dependency_names = rgsaddle, rgsaddle-headers
