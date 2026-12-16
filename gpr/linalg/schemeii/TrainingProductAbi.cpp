@@ -18,6 +18,7 @@
 
 #include "../TrainingProductApi.h"
 #include "SchemeII.h"
+#include "SchemeIISpan.h"
 
 namespace {
 void diagnostic(char* error, size_t capacity, const char* text)
@@ -66,10 +67,25 @@ gpr_training_product_gemm_v1(void* workspace, int transpose_a, int transpose_b,
         if (!workspace || (transpose_a != 0 && transpose_a != 1) ||
             (transpose_b != 0 && transpose_b != 1))
             throw std::invalid_argument("invalid Scheme II training product");
-        if (m < 0 || n < 0 || !c || ldc < m)
+        if (m < 0 || n < 0 || !c || ldc < m ||
+            !gpr::linalg::schemeii::columnMajorSpanFits(m, n, ldc))
             throw std::invalid_argument("invalid Scheme II training output");
-        // A failed call leaves C untouched: compute into a copy.
-        std::vector<double> result(static_cast<std::size_t>(m * n));
+        // An empty span stores nothing. The copies below still evaluate
+        // c + j * ldc, and a zero row count with several columns can
+        // overflow that pointer when the span check accepts the leading
+        // dimension. gemm returns before any store. Calling it here keeps
+        // its argument checks, then neither copy runs.
+        if (m == 0 || n == 0) {
+            static_cast<const gpr::linalg::schemeii::Context*>(workspace)->gemm(
+                transpose_a, transpose_b, m, n, k, alpha, a, lda, b, ldb, beta,
+                c, std::max<int64_t>(1, m));
+            return 0;
+        }
+        // A failed call leaves C untouched: compute into a copy. The span
+        // check above is what makes this product, and the copies below,
+        // defined. Those copies address C as c + j * ldc.
+        std::vector<double> result(static_cast<std::size_t>(m) *
+                                   static_cast<std::size_t>(n));
         if (beta != 0.0)
             for (int64_t j = 0; j < n; ++j)
                 std::copy_n(c + j * ldc, m, result.data() + j * m);

@@ -13,6 +13,8 @@
 #include <dlfcn.h>
 
 #include <Eigen/Core>
+
+#include "SchemeIISpan.h"
 #if defined(__x86_64__) && defined(__GNUC__)
 #include <immintrin.h>
 #endif
@@ -1201,7 +1203,11 @@ struct Context::Impl {
                     const int* exponents, bool host_residues = false,
                     bool borrow = false) const
     {
-        if (extent < 0 || depth < 0 || (extent * depth > 0 && !x))
+        // extent * depth is a signed product. When it wraps, the null check
+        // below would skip a null operand and the residue allocation would
+        // wrap. Reject that before either happens.
+        if (extent < 0 || depth < 0 || !productFits(extent, depth) ||
+            (extent > 0 && depth > 0 && !x))
             throw std::invalid_argument("invalid Scheme II operand");
         const PhaseTimer timer(profile, Phase::PrepareWall);
         // Element (e, l): e indexes rows of op(A) or columns of op(B), l the
@@ -1209,6 +1215,12 @@ struct Context::Impl {
         // A(l, e). Column operand: op(B)(l, e), which is B(l, e) or B(e, l).
         // `contiguous_e` says whether consecutive e are adjacent in memory.
         const bool element_major = rows ? transpose : !transpose;
+        // The loops below index x[e + l * ld] or x[l + e * ld]. The byte
+        // step ld * sizeof(double) has to fit, or a later column lands on
+        // column 0.
+        if (!(element_major ? columnMajorSpanFits(depth, extent, ld)
+                            : columnMajorSpanFits(extent, depth, ld)))
+            throw std::invalid_argument("invalid Scheme II operand");
         const auto at = [&](std::int64_t e, std::int64_t l) {
             return element_major ? x[l + e * ld] : x[e + l * ld];
         };
@@ -1228,6 +1240,16 @@ struct Context::Impl {
         d.unsigned_values = int8_engine && !rows && int8->unsignedColumns();
         d.deferred = int8_engine && options.provider == Int8Provider::Cuda &&
                      !host_residues;
+        // Residue storage is `count` planes of extent * depth entries.
+        // productFits keeps that product in int64; the plane count can
+        // still wrap the size_t length passed to resize.
+        if (extent > 0 && depth > 0 && count > 0) {
+            const std::uint64_t entries = static_cast<std::uint64_t>(extent) *
+                                          static_cast<std::uint64_t>(depth);
+            if (entries > std::numeric_limits<std::size_t>::max() /
+                              static_cast<std::uint64_t>(count))
+                throw std::invalid_argument("invalid Scheme II operand");
+        }
         if (d.deferred)
             d.l_contiguous = element_major;
         else if (int8_engine)
@@ -2040,7 +2062,8 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                    std::int64_t ldc) const
 {
     if (m < 0 || n < 0 || k < 0 || ldc < std::max<std::int64_t>(1, m) ||
-        !std::isfinite(alpha) || !std::isfinite(beta))
+        !std::isfinite(alpha) || !std::isfinite(beta) ||
+        !columnMajorSpanFits(m, n, ldc))
         throw std::invalid_argument("invalid Scheme II product");
     if (m == 0 || n == 0) return;
     if (k == 0 || alpha == 0.0) {
@@ -2049,6 +2072,14 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                 c[i + j * ldc] = beta == 0.0 ? 0.0 : beta * c[i + j * ldc];
         return;
     }
+    // op(A) is m x k and op(B) is k x n. Stored A is indexed with lda and
+    // stored B with ldb, including the panel pointers below. A byte step
+    // that wraps writes a later column on top of the first.
+    if (!(transpose_a ? columnMajorSpanFits(k, m, lda)
+                      : columnMajorSpanFits(m, k, lda)) ||
+        !(transpose_b ? columnMajorSpanFits(n, k, ldb)
+                      : columnMajorSpanFits(k, n, ldb)))
+        throw std::invalid_argument("invalid Scheme II product");
     const Plan p = plan(k);
     const std::size_t per_entry =
         p.moduli.size() *
