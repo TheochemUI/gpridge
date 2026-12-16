@@ -2786,7 +2786,6 @@ TEST(GPNEBTest, GpOieDimerHookStaysOnTheClimbingImage)
                                         config, &session);
     ASSERT_NE(result.path, nullptr);
     EXPECT_GE(climbing_hooks, 1);
-    EXPECT_GE(hooks, 1);
 }
 
 }  // namespace

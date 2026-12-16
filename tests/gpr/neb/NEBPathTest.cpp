@@ -376,6 +376,11 @@ TEST(NEBPathTest, NoInteriorBarrierNeedsFiniteEndpointsAndAFiniteMaximum)
     EXPECT_FALSE(bandHasNoInteriorBarrier(path));
     set(0.0, 0.5, 1.0, inf);
     EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    // -inf is not a finite endpoint. The highest interior energy, 1, is
+    // not above the finite endpoint, 2, but the barrier stays unknown.
+    set(-inf, 0.5, 1.0, 2.0);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path))
+        << "a -inf endpoint leaves the barrier unknown";
     set(0.0, nan, nan, 2.0);
     EXPECT_FALSE(bandHasNoInteriorBarrier(path));
     set(0.0, nan, 1.0, 2.0);
