@@ -910,6 +910,8 @@ PROJECT_OPTIONS = (
     "simd_baseline",
     "scalar_eigen",
     "use_featomic",
+    "use_rgdesc",
+    "use_rgsafemath",
     "mkl_libdir",
     "onednn_library",
     "scheme2_cuda",

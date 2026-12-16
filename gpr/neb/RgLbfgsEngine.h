@@ -439,10 +439,8 @@ private:
         const double proposed_norm = proposed.norm();
         const double force_norm = force.norm();
         if (!(proposed_norm > 0.0) || !(force_norm > 0.0)) return false;
-        double cos_angle = proposed.dot(force) / (proposed_norm * force_norm);
-        cos_angle = std::clamp(cos_angle, -1.0, 1.0);
-        constexpr double pi = 3.14159265358979323846;
-        return std::acos(cos_angle) * 180.0 / pi > 90.0;
+        // Exact algebraic sign test: angle > 90 deg iff proposed . force < 0.
+        return proposed.dot(force) < 0.0;
     }
 
     static bool hostCurvatureRejected(const Eigen::VectorXd& s,

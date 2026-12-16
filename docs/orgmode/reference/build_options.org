@@ -71,7 +71,9 @@ selected at run time with =--training-product-library=.
 | =use_anneal=   | feature | =auto=     | Build the box-ensemble anneal stage that can run before the local GP hyperparameter fit. Needs =rgmin=, which is required. auto follows =rgmin=. The stage still runs only when requested. |
 | =use_ceres=    | boolean | =false=    | Enable Ceres for hyperparameter optimisation. A system Ceres is tried first, then the subproject.                    |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
-| =use_featomic= | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |
+| =use_featomic=   | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |
+| =use_rgdesc=     | feature | =auto=     | Pure-Rust differentiable SOAP and pair descriptors via =rgdesc= (pkg-config or =subprojects/rgdesc.wrap=). Defines =GPR_HAS_RGDESC= and supersedes =featomic= when present. |
+| =use_rgsafemath= | feature | =auto=     | Certified compensated summation, Kahan/SIAM numerical primitives, and reproducible superaccumulators via =rgsafemath= (pkg-config or =subprojects/rgsafemath.wrap=). Defines =GPR_HAS_RGSAFEMATH=. |
 | =enzyme=       | combo   | =disabled= | Probe for an Enzyme toolchain for derivative-provider automatic differentiation. Choices: =disabled=, =auto=. =auto= looks up the =enzyme= dependency and defines =GPR_ENZYME_TOOLCHAIN_DETECTED= when it is found. The provider bridge is still a stub, so no derivative path changes; see [[file:../howto/derivative_providers.org][Use the derivative providers]]. |
 
 * Input, output and structure matching

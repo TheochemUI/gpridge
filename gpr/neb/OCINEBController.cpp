@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "../auxiliary/MlflowFileStore.h"
+#include "../linalg/SafeMath.h"
 #include "BandChordDisplacement.h"
 #include "SaddlePolish.h"
 #include "VibrationalIndexGate.h"
@@ -676,11 +677,13 @@ bool mmfPosteriorActionChanged(
           rejected.rotation_tolerance > 0.0)) {
         return false;
     }
-    const double alignment =
-        std::clamp(std::abs(gpr::field::flatDot(current.mode, rejected.mode) /
-                            (current_norm * rejected_norm)),
-                   0.0, 1.0);
-    const double angle = std::acos(alignment);
+    const Eigen::Map<const Eigen::VectorXd> cur_v(current.mode.data(),
+                                                  current.mode.size());
+    const Eigen::Map<const Eigen::VectorXd> rej_v(rejected.mode.data(),
+                                                  rejected.mode.size());
+    // Kahan §12 acute axis angle preserves precision near parallel modes.
+    const double angle = gpr::safemath::kahanAcuteAxisAngle(cur_v, rej_v);
+    if (!std::isfinite(angle)) return false;
     const double rotation_tolerance =
         std::min(current.rotation_tolerance, rejected.rotation_tolerance);
     return angle > rotation_tolerance;

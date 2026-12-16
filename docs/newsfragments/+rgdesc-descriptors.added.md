@@ -1,0 +1,1 @@
+Optional `OmniPotentRPC/rgdesc` integration (`-Duse_rgdesc=auto|enabled|disabled`) adds pure-Rust differentiable SOAP and pair descriptors (`RgdescEnvironmentDescriptor` and `include/gpr/rgdesc_adapter.hpp`), superseding `featomic` when present for `--gp-environment-residuals` and `--gp-atomic-environments`.

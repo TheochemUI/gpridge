@@ -19,8 +19,18 @@
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../linalg/ExactSchur.h"
 #include "../../linalg/ExactSum.h"
-#ifdef GPR_USE_FEATOMIC
+#if defined(GPR_HAS_RGDESC)
+#include "../../covariance_functions/RgdescEnvironmentDescriptor.h"
+#define GPR_HAS_ENVIRONMENT_DESCRIPTOR 1
+namespace gpr {
+using ActiveEnvironmentDescriptor = RgdescEnvironmentDescriptor;
+}
+#elif defined(GPR_USE_FEATOMIC)
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
+#define GPR_HAS_ENVIRONMENT_DESCRIPTOR 1
+namespace gpr {
+using ActiveEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
+}
 #endif
 #include "../AtomicInducingPosterior.h"
 #include "ScalapackState.h"
@@ -681,7 +691,7 @@ struct AdditivePairFitObjective {
     }
 };
 
-#if defined(GPR_USE_FEATOMIC)
+#if defined(GPR_HAS_ENVIRONMENT_DESCRIPTOR)
 struct EnvironmentFitObjective {
     ConditionalPosterior& posterior;
     const ResidualFitConditioning& conditioning;
@@ -941,10 +951,10 @@ bool GaussianProcessRegression::restoreActivePosterior(
 
 void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
 {
-#if !defined(GPR_USE_FEATOMIC)
+#if !defined(GPR_HAS_ENVIRONMENT_DESCRIPTOR)
     if (enabled)
         throw std::invalid_argument(
-            "environment residual fitting requires featomic and rgmin");
+            "environment residual fitting requires rgdesc or featomic support");
 #endif
     if (enabled != environment_residuals_) {
         active_posterior_.reset();
@@ -1846,14 +1856,14 @@ void GaussianProcessRegression::selectCartesianResidual(
 void GaussianProcessRegression::selectEnvironmentResidual(
     ActivePosteriorState& state)
 {
-#if defined(GPR_USE_FEATOMIC)
+#if defined(GPR_HAS_ENVIRONMENT_DESCRIPTOR)
     const auto pair_kernel = state.kernel;
     const Eigen::Index count = state.observations.R.rows();
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
     const auto descriptor =
-        FeatomicEnvironmentDescriptor::forConfiguration(atoms_config);
+        ActiveEnvironmentDescriptor::forConfiguration(atoms_config);
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
     std::vector<AtomicEnvironments> environments;

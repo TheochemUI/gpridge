@@ -17,13 +17,13 @@ TEST(AtomicEnvironmentModelTest, RequiresExplicitSelection)
     EXPECT_FALSE(model.atomicEnvironmentModelEnabled());
     EXPECT_FALSE(model.atomicEnvironmentPosteriorBuilt());
     EXPECT_EQ(model.atomicEnvironmentInducingCount(), 0);
-#ifndef GPR_USE_FEATOMIC
+#if !defined(GPR_HAS_RGDESC) && !defined(GPR_USE_FEATOMIC)
     EXPECT_THROW(model.setAtomicEnvironmentModel(true), std::invalid_argument);
     EXPECT_FALSE(model.atomicEnvironmentModelEnabled());
 #endif
 }
 
-#ifdef GPR_USE_FEATOMIC
+#if defined(GPR_HAS_RGDESC) || defined(GPR_USE_FEATOMIC)
 namespace {
 AtomsConfiguration configuration()
 {

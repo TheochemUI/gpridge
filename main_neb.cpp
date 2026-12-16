@@ -1648,8 +1648,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "predictions remain trusted. Default false."},
     {"GP model", "--gp-environment-residuals <bool>",
      "Enable active corrections and compare pair, SOAP and pair+SOAP using "
-     "conditional NLML and whole-geometry LOO. Requires featomic. Default "
-     "false."},
+     "conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). "
+     "Default false."},
     {"GP model", "--gp-atomic-environments <bool>",
      "Fit a variational GP using representative atomic SOAP environments. "
      "Retains every measured energy and moving-atom force. Default false."},

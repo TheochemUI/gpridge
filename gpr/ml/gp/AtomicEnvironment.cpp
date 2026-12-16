@@ -21,13 +21,23 @@
 #include "../PhaseTimers.h"
 #include "LaplacePosteriorTypes.h"
 #include "OptimizerState.h"
-#ifdef GPR_USE_FEATOMIC
+#if defined(GPR_HAS_RGDESC)
+#include "../../covariance_functions/RgdescEnvironmentDescriptor.h"
+#define GPR_HAS_ENVIRONMENT_DESCRIPTOR 1
+namespace gpr {
+using AtomicEnvironmentDescriptor = RgdescEnvironmentDescriptor;
+}
+#elif defined(GPR_USE_FEATOMIC)
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
+#define GPR_HAS_ENVIRONMENT_DESCRIPTOR 1
+namespace gpr {
+using AtomicEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
+}
 #endif
 
 namespace gpr {
 namespace {
-#ifdef GPR_USE_FEATOMIC
+#ifdef GPR_HAS_ENVIRONMENT_DESCRIPTOR
 
 void shareAtomicSetupFailure(const linalg::MpiContext& context,
                              const std::exception_ptr& failure)
@@ -232,10 +242,10 @@ struct AtomicFitObjective {
 
 void GaussianProcessRegression::setAtomicEnvironmentModel(bool enabled)
 {
-#ifndef GPR_USE_FEATOMIC
+#ifndef GPR_HAS_ENVIRONMENT_DESCRIPTOR
     if (enabled)
         throw std::invalid_argument(
-            "atomic environment models require featomic support");
+            "atomic environment models require rgdesc or featomic support");
 #endif
     if (atomic_environment_model_ == enabled) return;
     invalidateLikelihoodNoiseDependentState();
@@ -328,10 +338,10 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     energy_and_gradient.resize(0);
     ++factor_epoch_;
     ++full_data_rebuilds_for_testing_;
-#ifndef GPR_USE_FEATOMIC
+#ifndef GPR_HAS_ENVIRONMENT_DESCRIPTOR
     (void)optimize_parameters;
     throw std::invalid_argument(
-        "atomic environment models require featomic support");
+        "atomic environment models require rgdesc or featomic support");
 #else
     if (use_chem_factorized_hyper_)
         throw std::invalid_argument(
@@ -371,9 +381,9 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     std::exception_ptr failure;
     try {
         supported_descriptor =
-            FeatomicEnvironmentDescriptor::forConfigurationSupported(
+            AtomicEnvironmentDescriptor::forConfigurationSupported(
                 atoms_config, atomic_environment_cutoff_);
-        values_descriptor = FeatomicEnvironmentDescriptor::forConfiguration(
+        values_descriptor = AtomicEnvironmentDescriptor::forConfiguration(
             atoms_config, atomic_environment_cutoff_, false);
         if (context.rank == 0)
             selected = selectAtomicBasis(observations, values_descriptor);

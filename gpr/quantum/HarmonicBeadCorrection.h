@@ -7,6 +7,8 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "../linalg/SafeMath.h"
+
 // Exact bead correction of a harmonic ring mode. For u = beta hbar omega the
 // N-bead ring partition function is Z_N = 1/(2 sinh(N asinh(u/(2N)))), so the
 // correction that converts a finite-N harmonic factor to the continuum is
@@ -35,10 +37,10 @@ inline Correction harmonic(double u, int beads)
     const double N = beads;
     Correction c;
     const double phase = N * std::asinh(u / (2 * N));
-    c.phaseDeficit = u / 2 - phase;
-    // ln sinh(a) = a + log1p(-exp(-2a)) - ln 2, stable for large a.
+    c.phaseDeficit = gpr::safemath::harmonicPhaseDeficit(u, beads);
+    // ln sinh(a) = a + log1mexp(2a) - ln 2, stable for both small and large a.
     const auto logSinh = [](double a) {
-        return a + std::log1p(-std::exp(-2 * a)) - std::log(2.);
+        return a + gpr::safemath::machlerLog1mexp(2.0 * a) - std::log(2.);
     };
     c.logPartitionCorrection = logSinh(phase) - logSinh(u / 2);
     c.certifiedRegime = u / N <= .5;

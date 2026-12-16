@@ -511,6 +511,33 @@ if featomic_dep.found()
     gpridge_args += ['-DGPR_USE_FEATOMIC']
 endif
 
+rgdesc_dep = dependency(
+    'rgdesc',
+    version: '>=0.1.0',
+    fallback: ['rgdesc', 'rgdesc_dep'],
+    required: get_option('use_rgdesc'),
+)
+if rgdesc_dep.found()
+    gpridge_deps += rgdesc_dep
+    gpridge_args += ['-DGPR_HAS_RGDESC']
+endif
+
+rgsafemath_dep = dependency(
+    'rgsafemath',
+    version: '>=0.4.0',
+    fallback: ['rgsafemath', 'rgsafemath_dep'],
+    default_options: [
+        'build_tests=false',
+        'build_fortran=false',
+        'with_highway=disabled',
+    ],
+    required: get_option('use_rgsafemath'),
+)
+if rgsafemath_dep.found()
+    gpridge_deps += rgsafemath_dep
+    gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
+endif
+
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
 # calls mi_* and stays on the Cartesian difference; a cell with zero rows
@@ -1173,6 +1200,7 @@ gpridge_sources = files(
     'gpr/covariance_functions/ConditionedKernel.cpp',
     'gpr/covariance_functions/ManifoldEnergyForceKernel.cpp',
     'gpr/covariance_functions/Matern52.cpp',
+    'gpr/covariance_functions/SpectralMaternPullbackKernel.cpp',
     'gpr/covariance_functions/SpeciesEnvironmentKernel.cpp',
     'gpr/covariance_functions/AdditivePairKernel.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
@@ -2778,6 +2806,16 @@ if sbom_enabled
         sbom_library_targets += _linkcell_lib
         sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
+    if rgdesc_dep.found() and rgdesc_dep.type_name() == 'internal'
+        _rgdesc_lib = subproject('rgdesc').get_variable('rgdesc_cargo')[1]
+        sbom_library_targets += _rgdesc_lib
+        sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + _rgdesc_lib.full_path()
+    endif
+    if rgsafemath_dep.found() and rgsafemath_dep.type_name() == 'internal'
+        _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
+        sbom_library_targets += _rgsafemath_lib
+        sbom_library_specs += 'rgsafemath@@rgsafemath@@rgsafemath-capi@@' + _rgsafemath_lib.full_path()
+    endif
     if is_variable('readcon_proj')
         _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
         _readcon_lib = _readcon_cargo[0]
@@ -4276,11 +4314,13 @@ if get_option('do_install')
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
             'FeatomicEnvironmentDescriptor.h',
+            'RgdescEnvironmentDescriptor.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
             'KernelOperator.h',
             'ManifoldEnergyForceKernel.h',
             'Matern52.h',
+            'SpectralMaternPullbackKernel.h',
             'SexpatCF.h',
             'SexpatCF.inl',
             'SpeciesEnvironmentKernel.h',
@@ -4327,6 +4367,7 @@ if get_option('do_install')
             'MpiContext.h',
             'MpiThreading.h',
             'ProbeExecutor.h',
+            'SafeMath.h',
             'ScalapackBackend.h',
             'ScalapackLib.h',
             'SlateBackend.h',

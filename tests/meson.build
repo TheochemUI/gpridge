@@ -1419,6 +1419,11 @@ test_array = [  #
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
+        'test_spectral_matern_pullback_kernel',
+        files('gpr/covariance_functions/SpectralMaternPullbackKernelTest.cpp'),
+    ],
+    ['test_safe_math', files('gpr/linalg/SafeMathTest.cpp')],
+    [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
     ],
@@ -4086,4 +4091,16 @@ if featomic_dep.found()
         link_with: libgpridge,
     )
     test('test_featomic_environment', featomic_test, env: test_env)
+endif
+
+if rgdesc_dep.found()
+    rgdesc_env_test = executable(
+        'test_rgdesc_environment',
+        'gpr/covariance_functions/RgdescEnvironmentTest.cpp',
+        dependencies: test_deps,
+        cpp_args: test_args,
+        include_directories: gpridge_incdirs,
+        link_with: libgpridge,
+    )
+    test('test_rgdesc_environment', rgdesc_env_test, env: test_env)
 endif
