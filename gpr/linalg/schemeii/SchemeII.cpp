@@ -2155,12 +2155,20 @@ void Context::reconstruct(const Plan& plan,
                           std::int64_t ldc) const
 {
     const auto table = impl_->table(plan.k);
+    // The column step ldc * sizeof(double) has to fit in a pointer offset.
+    // A leading dimension of 2^61 wraps that step onto column 0.
     if (table->plan.moduli != plan.moduli ||
         residues.size() !=
             plan.moduli.size() * static_cast<std::size_t>(m * n) ||
         row_exponents.size() != static_cast<std::size_t>(m) ||
-        column_exponents.size() != static_cast<std::size_t>(n))
+        column_exponents.size() != static_cast<std::size_t>(n) ||
+        !columnMajorSpanFits(m, n, ldc))
         throw std::invalid_argument("invalid Scheme II reconstruction");
+    // An empty span stores nothing. blockReconstruct still evaluates
+    // c + j * ldc, and a zero row count with several columns overflows
+    // that pointer when the span check accepts the leading dimension.
+    // gemm returns before any store.
+    if (m == 0 || n == 0) return;
     std::vector<double> values(residues.begin(), residues.end());
     for (std::size_t t = 0; t < plan.moduli.size(); ++t)
         for (std::size_t i = 0; i < static_cast<std::size_t>(m * n); ++i)

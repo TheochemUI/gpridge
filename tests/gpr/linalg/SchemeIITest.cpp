@@ -12,6 +12,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -785,6 +786,102 @@ TEST(SchemeIIInterface, RejectsAnOutputSpanThatOverflows)
     }
 
     gpr_training_product_destroy_v1(workspace);
+}
+
+namespace {
+
+// Zero residues and zero exponents. A wrapping leading dimension is what
+// the call is asked to reject; the integers themselves are in range.
+void reconstructZeros(const s2::Context& context, const s2::Plan& plan,
+                      std::int64_t m, std::int64_t n, std::int64_t ldc,
+                      double beta, double* c)
+{
+    const std::size_t entries = static_cast<std::size_t>(m) *
+                                static_cast<std::size_t>(n) *
+                                plan.moduli.size();
+    std::vector<std::uint32_t> residues(entries, 0);
+    std::vector<int> rows(static_cast<std::size_t>(m), 0);
+    std::vector<int> cols(static_cast<std::size_t>(n), 0);
+    context.reconstruct(plan, residues, rows, cols, m, n, 1.0, beta, c, ldc);
+}
+
+void expectRejectedReconstruction(const char* name, std::int64_t m,
+                                  std::int64_t n, std::int64_t ldc, double beta,
+                                  double fill, int slots)
+{
+    SCOPED_TRACE(name);
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const s2::Plan plan = context.plan(1);
+    std::vector<double> host(static_cast<std::size_t>(slots), fill);
+    const std::vector<double> saved = host;
+    try {
+        reconstructZeros(context, plan, m, n, ldc, beta, host.data());
+        ADD_FAILURE() << "reconstruct returned";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "invalid Scheme II reconstruction");
+    }
+    EXPECT_EQ(host, saved);
+}
+
+}  // namespace
+
+TEST(SchemeIIInterface, RejectsReconstructionLeadingDimension2To61)
+{
+    const std::int64_t p61 = std::int64_t{1} << 61;
+    // The element index fits in int64. The byte step is 2^64 and wraps
+    // onto the entries the caller owns. Beta 0.5 scales each column that
+    // lands there: one column leaves 4, two columns leave 2. One row
+    // uses the same store.
+    expectRejectedReconstruction("n2-ldc-2^61", 2, 2, p61, 0.5, 8.0, 2);
+    expectRejectedReconstruction("m1-n2-ldc-2^61", 1, 2, p61, 0.5, 8.0, 1);
+}
+
+TEST(SchemeIIInterface, RejectsReconstructionLeadingDimension2To62)
+{
+    const std::int64_t p62 = std::int64_t{1} << 62;
+    expectRejectedReconstruction("n2-ldc-2^62", 2, 2, p62, 0.5, 8.0, 2);
+    expectRejectedReconstruction("m1-n2-ldc-2^62", 1, 2, p62, 0.5, 8.0, 1);
+}
+
+TEST(SchemeIIInterface, ReconstructionOfZeroRowsDoesNotFormAWrappingPointer)
+{
+    // m == 0 stores no entries. The span check accepts ldc = 2^59 with
+    // three columns, and c + 2 * ldc is not a ptrdiff_t offset. gemm
+    // returns without a store. reconstruct must do the same.
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const s2::Plan plan = context.plan(1);
+    double host = 7.0;
+    const std::int64_t p59 = std::int64_t{1} << 59;
+    reconstructZeros(context, plan, 0, 3, p59, 0.0, &host);
+    EXPECT_EQ(host, 7.0);
+    reconstructZeros(context, plan, 0, 3, p59, 0.5, &host);
+    EXPECT_EQ(host, 7.0);
+    // n == 0 is the other empty span. No column pointer is formed.
+    double row[2] = {7.0, 7.0};
+    reconstructZeros(context, plan, 2, 0, 2, 0.0, row);
+    EXPECT_EQ(row[0], 7.0);
+    EXPECT_EQ(row[1], 7.0);
+}
+
+TEST(SchemeIIInterface, OrdinaryReconstructionMatchesTheProduct)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int m = 2, n = 2, k = 2;
+    Eigen::MatrixXd a(m, k);
+    Eigen::MatrixXd b(k, n);
+    a << 0.1, 0.2, 0.3, 0.4;
+    b << 0.5, 0.6, 0.7, 0.8;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows =
+        context.prepareRows(a.data(), m, false, m, k, plan);
+    const s2::Operand cols =
+        context.prepareColumns(b.data(), k, false, k, n, plan);
+    std::vector<std::uint32_t> part;
+    context.residues({&rows, 0, m, &cols, 0, n, 1.0, 0.0, nullptr, m}, part);
+    Eigen::MatrixXd c(m, n);
+    context.reconstruct(plan, part, rows.exponents(), cols.exponents(), m, n,
+                        1.0, 0.0, c.data(), m);
+    EXPECT_TRUE(sameBits(c, product(context, a, b)));
 }
 
 TEST(SchemeIIProviders, LoadingAProviderLeavesGlobalSymbolsAlone)
