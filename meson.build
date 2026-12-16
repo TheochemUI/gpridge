@@ -518,7 +518,42 @@ rgdesc_dep = dependency(
     required: get_option('use_rgdesc'),
 )
 if rgdesc_dep.found()
-    gpridge_deps += rgdesc_dep
+    if rgdesc_dep.type_name() == 'internal'
+        # The cdylib keeps rgdesc's own minimage crate inside librgdesc so
+        # static linking does not collide with libminimage.a's minimage_*
+        # C ABI symbols (same isolation pattern as rgsaddle_cargo[0]).
+        _rgdesc_sub = subproject('rgdesc')
+        _rgdesc_cargo = _rgdesc_sub.get_variable('rgdesc_cargo')
+        if host_machine.system() == 'darwin'
+            _rgdesc_so_name = 'librgdesc.dylib'
+        elif host_machine.system() == 'windows'
+            _rgdesc_so_name = 'rgdesc.dll'
+        else
+            _rgdesc_so_name = 'librgdesc.so'
+        endif
+        rgdesc_shared_lib = custom_target(
+            'rgdesc-shared-lib',
+            input: _rgdesc_cargo[0],
+            output: _rgdesc_so_name,
+            command: [
+                find_program('python3', required: true),
+                '-c',
+                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
+                '@INPUT@',
+                '@OUTPUT@',
+            ],
+            build_by_default: true,
+            install: get_option('do_install') or gpr_wheel_libs,
+            install_dir: gpr_wheel_libs ? gpr_wheel_libdir : get_option('libdir'),
+        )
+        gpridge_deps += declare_dependency(
+            include_directories: _rgdesc_sub.get_variable('rgdesc_inc'),
+            link_with: rgdesc_shared_lib,
+            version: rgdesc_dep.version(),
+        )
+    else
+        gpridge_deps += rgdesc_dep
+    endif
     gpridge_args += ['-DGPR_HAS_RGDESC']
 endif
 
@@ -2807,9 +2842,8 @@ if sbom_enabled
         sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
     if rgdesc_dep.found() and rgdesc_dep.type_name() == 'internal'
-        _rgdesc_lib = subproject('rgdesc').get_variable('rgdesc_cargo')[1]
-        sbom_library_targets += _rgdesc_lib
-        sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + _rgdesc_lib.full_path()
+        sbom_library_targets += rgdesc_shared_lib
+        sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + rgdesc_shared_lib.full_path()
     endif
     if rgsafemath_dep.found() and rgsafemath_dep.type_name() == 'internal'
         _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
