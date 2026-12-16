@@ -2357,7 +2357,7 @@ if sympy_pytest_probe.returncode() == 0
             meson.project_source_root() / 'python/tests/test_sympy_nlml_hvp.py',
         ],
         workdir: meson.project_source_root(),
-        timeout: 120,
+        timeout: 60,
     )
 endif
 
