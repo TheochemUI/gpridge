@@ -179,3 +179,43 @@ def test_ase_potential_full_and_empty_boxes_stay_put():
     ase_potential(isolated)(positions, np.array([29, 29]), forces, np.zeros((3, 3)))
     assert isolated.pbc.tolist() == [False, False, False]
     assert ase is not None
+
+
+def test_open_first_row_is_read_by_row(monkeypatch):
+    # Read by column this cell has no zero; a sign test drops the c row.
+    cell = np.array([[0.0, 0.0, 0.0], [5.0, 8.0, 0.0], [0.0, 0.0, -12.0]])
+    positions = np.array([[0.0, 0.0, 1.0], [1.0, 1.0, -9.5]])
+    reference_energy, reference_forces = _emt(positions, cell, [False, True, True])
+    open_c_energy, _ = _emt(positions, cell, [False, True, False])
+    assert reference_energy != open_c_energy
+
+    atoms = Atoms("Cu2", positions=positions, cell=np.eye(3) * 30.0, pbc=True)
+    atoms.calc = EMT()
+    forces = np.zeros((2, 3))
+    energy = ase_potential(atoms)(positions, np.array([29, 29]), forces, cell)
+    assert atoms.pbc.tolist() == [False, True, True]
+    np.testing.assert_array_equal(atoms.cell.array, cell)
+    assert energy == reference_energy
+    np.testing.assert_array_equal(forces, reference_forces)
+
+    calc_atoms = Atoms("Cu2", positions=positions, cell=cell, pbc=True)
+    calc_energy, calc_forces, box = _through_calculator(monkeypatch, calc_atoms)
+    np.testing.assert_array_equal(box, cell)
+    assert calc_energy == reference_energy
+    np.testing.assert_array_equal(calc_forces, reference_forces)
+
+
+def test_ase_potential_zero_box_leaves_the_caller_cell():
+    cell = np.eye(3) * 3.6
+    positions = np.array([[0.1, 1.8, 1.8], [3.4, 1.8, 1.8]])
+    atoms = Atoms("Cu2", positions=positions, cell=cell, pbc=True)
+    atoms.calc = EMT()
+    forces = np.zeros((2, 3))
+    energy = ase_potential(atoms)(
+        positions, np.array([29, 29]), forces, np.zeros((3, 3))
+    )
+    reference_energy, reference_forces = _emt(positions, cell, True)
+    assert atoms.pbc.tolist() == [True, True, True]
+    np.testing.assert_array_equal(atoms.cell.array, cell)
+    assert energy == reference_energy
+    np.testing.assert_array_equal(forces, reference_forces)
