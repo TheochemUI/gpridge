@@ -753,8 +753,8 @@ static gpr::InputParameters make_input_params(const gpr_model_config_t* cfg)
 static gpr::AtomsConfiguration search_atoms_config(const gpr_atoms_s& atoms,
                                                    const double* R_full)
 {
-    const int n_total = atoms.n_total;
-    const int n_moving = atoms.n_moving;
+    const gpr::Index_t n_total = atoms.n_total;
+    const gpr::Index_t n_moving = atoms.n_moving;
     gpr::AtomsConfiguration atoms_config = atoms.config;
     if (atoms_config.positions.size() == 0)
         atoms_config.positions =

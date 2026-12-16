@@ -273,7 +273,9 @@ TEST(TileProduct, PackedOperandsKeepEveryBitWithOffsetStridedResults)
                     const bool touched = relative >= 0 &&
                                          relative / stride < 64 &&
                                          relative % stride < 64;
-                    if (!touched) ASSERT_EQ(bits(storage[i]), bits(-0.125));
+                    if (!touched) {
+                        ASSERT_EQ(bits(storage[i]), bits(-0.125));
+                    }
                 }
             }
         }
