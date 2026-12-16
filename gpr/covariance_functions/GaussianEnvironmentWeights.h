@@ -31,7 +31,8 @@ inline bool useMatern52EnvironmentKernel() noexcept
 
 /// Coefficients for an isotropic radial environment kernel (squared-exponential
 /// by default, or Bochner-Matern 5/2 when enabled) and its log-length
-/// derivative. Cartesian derivatives apply the environment Jacobians separately.
+/// derivative. Cartesian derivatives apply the environment Jacobians
+/// separately.
 struct GaussianEnvironmentWeights {
     double distance;
     double kernel;
