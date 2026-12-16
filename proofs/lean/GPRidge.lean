@@ -44,3 +44,4 @@ import GPRidge.ProductAccumulator
 import GPRidge.NegativeSchur
 import GPRidge.RotatedComparison
 import GPRidge.RestrictedPrfo
+import GPRidge.GoswamiChirpedInstanton

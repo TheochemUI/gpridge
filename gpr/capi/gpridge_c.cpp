@@ -39,6 +39,7 @@
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
 #include "../ParameterDefaults.h"
+#include "../auxiliary/ProblemSetUp.h"
 #include "../auxiliary/MinImage.h"
 #include "../bo/BayesianQuadrature.h"
 #include "../bo/FreeEnergySurrogate.h"
@@ -1493,6 +1494,15 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     // state a fresh handle has. The old model stays in place on failure.
     auto replacement = make_model_instance(model->type);
     gpr::AtomsConfiguration atoms_config = atoms->config;
+    if (atoms->n_moving < atoms->n_total && atoms_config.positions.size()) {
+        atoms_config = search_atoms_config(*atoms, atoms_config.positions.data());
+        const double radius = atoms->actdist_fro > 0.0
+                                  ? atoms->actdist_fro
+                                  : gpr::CanonicalDimerDefaultOptions{}.actdist_fro;
+        aux::ProblemSetUp setup;
+        setup.activateFrozenAtoms(atoms_config.positions, radius, atoms_config);
+    }
+
 
     // TP-specific: set hyperprior
     if (model->type == GPR_MODEL_TP) {
