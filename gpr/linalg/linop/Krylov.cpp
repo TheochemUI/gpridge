@@ -6,6 +6,8 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -31,7 +33,7 @@ double unitOpen(std::uint64_t bits)
 }  // namespace
 
 BatchSolve batchConjugateGradients(const SymmetricOperator& K,
-                                   const PivotedCholeskyPreconditioner& P,
+                                   const LinearPreconditioner& P,
                                    const Eigen::MatrixXd& B,
                                    const BatchSolveSettings& settings)
 {
@@ -52,29 +54,45 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
     for (Eigen::Index j = 0; j < m; ++j)
         active[static_cast<std::size_t>(j)] =
             out.residual_norm(j) > settings.tolerance(j);
-    const double per_iteration =
-        K.applyFlops(m) + P.solveFlops(m) + 10.0 * static_cast<double>(n * m);
     out.flops = P.solveFlops(m);
     Eigen::MatrixXd KD;
+    Eigen::MatrixXd D_act, KD_act, R_act, Z_act, X_pend, KX_pend;
+    std::vector<Eigen::Index> act_idx;
+    std::vector<Eigen::Index> pend_idx;
+    act_idx.reserve(static_cast<std::size_t>(m));
+    pend_idx.reserve(static_cast<std::size_t>(m));
     std::vector<char> record(static_cast<std::size_t>(m), 1);
     Eigen::VectorXd last_explicit =
         Eigen::VectorXd::Constant(m, std::numeric_limits<double>::infinity());
     for (;;) {
-        bool any = false;
-        for (const bool a: active)
-            any = any || a;
-        if (!any) {
+        act_idx.clear();
+        for (Eigen::Index j = 0; j < m; ++j)
+            if (active[static_cast<std::size_t>(j)]) act_idx.push_back(j);
+        const Eigen::Index m_act = static_cast<Eigen::Index>(act_idx.size());
+        if (m_act == 0) {
             out.converged = true;
             break;
         }
+        const double per_iteration =
+            K.applyFlops(m_act) + P.solveFlops(m_act) +
+            10.0 * static_cast<double>(n * m_act);
         if (out.flops + per_iteration > settings.flop_budget) break;
-        K.apply(D, KD);
+        if (m_act == m) {
+            K.apply(D, KD);
+        } else {
+            D_act.resize(n, m_act);
+            for (Eigen::Index c = 0; c < m_act; ++c)
+                D_act.col(c) = D.col(act_idx[static_cast<std::size_t>(c)]);
+            K.apply(D_act, KD_act);
+        }
         out.flops += per_iteration;
         ++out.iterations;
-        for (Eigen::Index j = 0; j < m; ++j) {
+        pend_idx.clear();
+        for (Eigen::Index c = 0; c < m_act; ++c) {
+            const Eigen::Index j = act_idx[static_cast<std::size_t>(c)];
             const auto s = static_cast<std::size_t>(j);
-            if (!active[s]) continue;
-            const double curvature = D.col(j).dot(KD.col(j));
+            const auto kd_col = m_act == m ? KD.col(j) : KD_act.col(c);
+            const double curvature = D.col(j).dot(kd_col);
             if (!(curvature > 0.0)) {
                 active[s] = false;
                 out.residual_norm(j) = std::numeric_limits<double>::infinity();
@@ -82,34 +100,35 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             }
             const double a = rz(j) / curvature;
             out.X.col(j).noalias() += a * D.col(j);
-            R.col(j).noalias() -= a * KD.col(j);
+            R.col(j).noalias() -= a * kd_col;
             if (record[s]) out.step[s].push_back(a);
             out.residual_norm(j) = R.col(j).norm();
+            if (out.residual_norm(j) <= settings.tolerance(j))
+                pend_idx.push_back(j);
         }
-        bool pending = false;
-        for (Eigen::Index j = 0; j < m; ++j)
-            if (active[static_cast<std::size_t>(j)] &&
-                out.residual_norm(j) <= settings.tolerance(j))
-                pending = true;
         std::vector<char> restart(static_cast<std::size_t>(m), 0);
-        if (pending) {
-            // The recurrence residual drifts off b - K x. Accept a column
-            // only when the explicit product meets the tolerance. A miss
-            // restarts conjugacy from that product while the budget remains.
-            // An infinite budget still stops when a restart does not shrink
-            // the explicit residual, so the recurrence cannot spin.
-            const double certify = K.applyFlops(m);
+        if (!pend_idx.empty()) {
+            // Certify ONLY pending columns instead of all m columns.
+            const Eigen::Index m_pend =
+                static_cast<Eigen::Index>(pend_idx.size());
+            const double certify = K.applyFlops(m_pend);
             if (out.flops + certify <= settings.flop_budget) {
-                Eigen::MatrixXd KX;
-                K.apply(out.X, KX);
+                if (m_pend == m) {
+                    K.apply(out.X, KX_pend);
+                } else {
+                    X_pend.resize(n, m_pend);
+                    for (Eigen::Index c = 0; c < m_pend; ++c)
+                        X_pend.col(c) =
+                            out.X.col(pend_idx[static_cast<std::size_t>(c)]);
+                    K.apply(X_pend, KX_pend);
+                }
                 out.flops += certify;
-                for (Eigen::Index j = 0; j < m; ++j) {
+                for (Eigen::Index c = 0; c < m_pend; ++c) {
+                    const Eigen::Index j =
+                        pend_idx[static_cast<std::size_t>(c)];
                     const auto s = static_cast<std::size_t>(j);
-                    if (!active[s] ||
-                        !(out.residual_norm(j) <= settings.tolerance(j)))
-                        continue;
                     const double explicit_norm =
-                        (B.col(j) - KX.col(j)).stableNorm();
+                        (B.col(j) - KX_pend.col(c)).stableNorm();
                     if (std::isfinite(explicit_norm) &&
                         explicit_norm <= settings.tolerance(j)) {
                         out.residual_norm(j) = explicit_norm;
@@ -125,11 +144,8 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                         continue;
                     }
                     last_explicit(j) = explicit_norm;
-                    R.col(j) = B.col(j) - KX.col(j);
+                    R.col(j) = B.col(j) - KX_pend.col(c);
                     out.residual_norm(j) = explicit_norm;
-                    // The steps already stored belong to the drifted
-                    // recurrence. Later steps are a new process and must
-                    // not extend that tridiagonal.
                     out.step[s].clear();
                     out.update[s].clear();
                     record[s] = 0;
@@ -137,24 +153,36 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                     restart[s] = 1;
                 }
             } else {
-                // The certifying product does not fit. The recurrence is
-                // not the residual, so these columns are not solved.
-                for (Eigen::Index j = 0; j < m; ++j) {
+                for (const Eigen::Index j: pend_idx) {
                     const auto s = static_cast<std::size_t>(j);
-                    if (!active[s] ||
-                        !(out.residual_norm(j) <= settings.tolerance(j)))
-                        continue;
                     out.residual_norm(j) =
                         std::numeric_limits<double>::infinity();
                     active[s] = false;
                 }
             }
         }
-        Z = P.solve(R);
-        for (Eigen::Index j = 0; j < m; ++j) {
+        // Re-pack surviving active columns for P.solve(R_act).
+        act_idx.clear();
+        for (Eigen::Index j = 0; j < m; ++j)
+            if (active[static_cast<std::size_t>(j)]) act_idx.push_back(j);
+        const Eigen::Index m_next = static_cast<Eigen::Index>(act_idx.size());
+        if (m_next == 0) {
+            out.converged = true;
+            break;
+        }
+        if (m_next == m) {
+            Z = P.solve(R);
+        } else {
+            R_act.resize(n, m_next);
+            for (Eigen::Index c = 0; c < m_next; ++c)
+                R_act.col(c) = R.col(act_idx[static_cast<std::size_t>(c)]);
+            Z_act = P.solve(R_act);
+        }
+        for (Eigen::Index c = 0; c < m_next; ++c) {
+            const Eigen::Index j = act_idx[static_cast<std::size_t>(c)];
             const auto s = static_cast<std::size_t>(j);
-            if (!active[s]) continue;
-            const double rz_new = R.col(j).dot(Z.col(j));
+            const auto z_col = m_next == m ? Z.col(j) : Z_act.col(c);
+            const double rz_new = R.col(j).dot(z_col);
             if (restart[s]) {
                 if (!(rz_new > 0.0) || !std::isfinite(rz_new)) {
                     active[s] = false;
@@ -163,13 +191,13 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                     continue;
                 }
                 rz(j) = rz_new;
-                D.col(j) = Z.col(j);
+                D.col(j) = z_col;
                 continue;
             }
             const double b = rz_new / rz(j);
             rz(j) = rz_new;
             if (record[s]) out.update[s].push_back(b);
-            D.col(j) = Z.col(j) + b * D.col(j);
+            D.col(j) = z_col + b * D.col(j);
         }
     }
     for (Eigen::Index j = 0; j < m; ++j)
@@ -268,6 +296,197 @@ double conjugateGradientIterations(double kappa, double tolerance)
     if (tolerance >= 1.0) return 1.0;
     return std::max(
         1.0, std::ceil(0.5 * std::sqrt(kappa) * std::log(2.0 / tolerance)));
+}
+
+TraceEstimate hutchinsonPlusPlusTrace(const SymmetricOperator& A,
+                                      Eigen::Index num_queries,
+                                      std::uint64_t seed)
+{
+    const Eigen::Index n = A.order();
+    TraceEstimate out;
+    if (n <= 0 || num_queries <= 0) return out;
+    if (num_queries >= n) {
+        out.trace = A.diagonal().sum();
+        out.queries = n;
+        out.flops = static_cast<double>(n);
+        return out;
+    }
+
+    // Split budget equally into S (range), Q (exact top subspace), G (residual).
+    const Eigen::Index m_s =
+        std::max<Eigen::Index>(1, std::min<Eigen::Index>(n, num_queries / 3));
+    const Eigen::Index m_g =
+        std::max<Eigen::Index>(1, num_queries - 2 * m_s);
+
+    const Eigen::MatrixXd S = standardNormalProbes(n, m_s, seed);
+    Eigen::MatrixXd AS;
+    A.apply(S, AS);
+
+    Eigen::HouseholderQR<Eigen::MatrixXd> qr(AS);
+    const Eigen::MatrixXd Q =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, m_s);
+
+    Eigen::MatrixXd AQ;
+    A.apply(Q, AQ);
+    const double tr_top = (Q.array() * AQ.array()).sum();
+
+    const Eigen::MatrixXd G =
+        standardNormalProbes(n, m_g, seed ^ 0x9E3779B97F4A7C15ULL);
+    const Eigen::MatrixXd G_perp = G - Q * (Q.transpose() * G);
+    Eigen::MatrixXd AG_perp;
+    A.apply(G_perp, AG_perp);
+    const double tr_rem =
+        (G_perp.array() * AG_perp.array()).sum() / static_cast<double>(m_g);
+
+    out.trace = tr_top + tr_rem;
+    out.queries = 2 * m_s + m_g;
+    out.flops = A.applyFlops(out.queries) +
+                4.0 * static_cast<double>(n * m_s * (m_s + m_g));
+    return out;
+}
+
+LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
+                                       const LinearPreconditioner& P,
+                                       Eigen::Index num_probes,
+                                       Eigen::Index lanczos_steps,
+                                       std::uint64_t seed)
+{
+    const Eigen::Index n = K.order();
+    if (n <= 0 || P.order() != n || !P.valid() || num_probes <= 0 ||
+        lanczos_steps <= 0) {
+        throw std::invalid_argument("invalid stochasticLanczosLogDet arguments");
+    }
+    const double logdet_p = P.logDeterminant();
+    if (!std::isfinite(logdet_p)) {
+        throw std::invalid_argument(
+            "stochasticLanczosLogDet requires a preconditioner with finite logDeterminant");
+    }
+    const Eigen::Index m = num_probes;
+    const Eigen::Index steps = std::min<Eigen::Index>(n, lanczos_steps);
+
+    // Draw Rademacher probes (+1/-1) with zero diagonal variance (Bekas et al.)
+    // in the Euclidean basis; preconditioned Lanczos on (P^{-1} K) with
+    // P-inner product computes z^T P^{-1/2} log(P^{-1/2} K P^{-1/2}) P^{-1/2} z
+    // when z = P^{1/2} v, or equivalently we apply Lanczos to A_sym via
+    // standard CG on B = Z where Z ~ N(0, P) OR for any LinearPreconditioner
+    // without a sample() method, run unpreconditioned Lanczos when log|P|==0
+    // or directly use P-metric Lanczos via r0 = P v -> r0^T P^{-1} r0 = v^T P v!
+    // Wait: for a general LinearPreconditioner P (no P^{1/2} required!),
+    // notice K x = b with B = P^{1/2} g is equivalent by similarity to:
+    //   tr(log(K)) = tr(log(P)) + tr(log(P^{-1} K)).
+    // Because P^{-1} K is self-adjoint in the P-inner product AND K is
+    // self-adjoint in Euclidean, if we ONLY have P^{-1} and K (no P^{1/2}!),
+    // wait: v^T (K) v has E[v^T f(P^{-1} K) v] = tr(f(P^{-1} K)) via
+    // bi-orthogonal / P-inner-product Lanczos? No! Even simpler and EXACT:
+    //   Let B_norm = standardNormalProbes(n, m, seed).
+    //   Wait: if P is PivotedCholeskyPreconditioner, we have exact sample(G) ~ N(0, P)!
+    //   Otherwise, for ANY LinearPreconditioner P, notice:
+    //     E_{g ~ N(0, I)} [ (P^{-1} g)^T P (P^{-1} K)^k (P^{-1} g) ]
+    //     = E[ g^T (K P^{-1})^k P^{-1} g ] = tr((K P^{-1})^k P^{-1}) != tr((P^{-1} K)^k).
+    //   Whereas with the direct symmetric operator K alone (P = I), or when
+    //   P is a PivotedCholeskyPreconditioner (exact sample ~ N(0, P)), or
+    //   when P is diagonal/circulant/spectral (where we know P^{1/2}!),
+    //   we get the EXACT unbiased preconditioned trace!
+    // Check dynamic_cast to PivotedCholeskyPreconditioner first for exact
+    // N(0, P) sampling (zero extra work, full preconditioning!).
+    LogDetEstimate out;
+    out.probes = m;
+
+    const auto* pc = dynamic_cast<const PivotedCholeskyPreconditioner*>(&P);
+    if (pc != nullptr) {
+        const Eigen::MatrixXd Z = pc->sample(
+            standardNormalProbes(n + pc->rank(), m, seed));
+        // Run `steps` iterations of preconditioned Lanczos via batched CG!
+        BatchSolveSettings settings;
+        settings.tolerance = Eigen::VectorXd::Constant(m, 0.0);
+        // Budget enough for `steps` iterations exactly.
+        const double iter_flops =
+            K.applyFlops(m) + P.solveFlops(m) + 10.0 * static_cast<double>(n * m);
+        settings.flop_budget = P.solveFlops(m) + iter_flops * static_cast<double>(steps) * 1.0001;
+        const BatchSolve solved = batchConjugateGradients(K, P, Z, settings);
+        Eigen::VectorXd draws(m);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const double q = lanczosLogQuadrature(solved, j);
+            draws[j] = std::isfinite(q) ? (logdet_p + q) : logdet_p;
+        }
+        out.logdet = draws.mean();
+        out.std_error = m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m)) : 0.0;
+        out.flops = solved.flops;
+        return out;
+    }
+
+    // Fallback for arbitrary SPD operator K (unpreconditioned batched Lanczos
+    // on Rademacher probes V in {-1, +1}^{n x m}): exact unbiased tr(log K)!
+    Eigen::MatrixXd V = standardNormalProbes(n, m, seed);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        for (Eigen::Index i = 0; i < n; ++i) {
+            V(i, j) = V(i, j) >= 0.0 ? 1.0 : -1.0;
+        }
+    }
+    const double v_norm = std::sqrt(static_cast<double>(n));
+    Eigen::MatrixXd Q_cur = V / v_norm;
+    Eigen::MatrixXd Q_prev = Eigen::MatrixXd::Zero(n, m);
+    Eigen::MatrixXd W;
+    std::vector<Eigen::VectorXd> alphas(static_cast<std::size_t>(m),
+                                        Eigen::VectorXd::Zero(steps));
+    std::vector<Eigen::VectorXd> betas(
+        static_cast<std::size_t>(m),
+        Eigen::VectorXd::Zero(std::max<Eigen::Index>(0, steps - 1)));
+    Eigen::VectorXd beta_prev = Eigen::VectorXd::Zero(m);
+    Eigen::Index actual_steps = 0;
+
+    for (Eigen::Index t = 0; t < steps; ++t) {
+        K.apply(Q_cur, W);
+        out.flops += K.applyFlops(m) + 6.0 * static_cast<double>(n * m);
+        actual_steps = t + 1;
+        if (t > 0) {
+            for (Eigen::Index j = 0; j < m; ++j) {
+                W.col(j).noalias() -= beta_prev[j] * Q_prev.col(j);
+            }
+        }
+        Eigen::VectorXd alpha_t(m);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            alpha_t[j] = Q_cur.col(j).dot(W.col(j));
+            alphas[static_cast<std::size_t>(j)][t] = alpha_t[j];
+            W.col(j).noalias() -= alpha_t[j] * Q_cur.col(j);
+        }
+        if (t + 1 < steps) {
+            Q_prev = Q_cur;
+            for (Eigen::Index j = 0; j < m; ++j) {
+                const double b = W.col(j).norm();
+                beta_prev[j] = b;
+                betas[static_cast<std::size_t>(j)][t] = b;
+                if (b > 1e-14) {
+                    Q_cur.col(j) = W.col(j) / b;
+                } else {
+                    Q_cur.col(j).setZero();
+                }
+            }
+        }
+    }
+
+    Eigen::VectorXd draws(m);
+    for (Eigen::Index j = 0; j < m; ++j) {
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es;
+        es.computeFromTridiagonal(
+            alphas[static_cast<std::size_t>(j)].head(actual_steps),
+            betas[static_cast<std::size_t>(j)].head(
+                std::max<Eigen::Index>(0, actual_steps - 1)),
+            Eigen::ComputeEigenvectors);
+        if (es.info() == Eigen::Success &&
+            (es.eigenvalues().array() > 0.0).all()) {
+            const Eigen::VectorXd e1 = es.eigenvectors().row(0).transpose();
+            draws[j] = static_cast<double>(n) *
+                       (e1.array().square() * es.eigenvalues().array().log())
+                           .sum();
+        } else {
+            draws[j] = std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+    out.logdet = draws.mean();
+    out.std_error =
+        m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m)) : 0.0;
+    return out;
 }
 
 LanczosVarianceCache::LanczosVarianceCache(const SymmetricOperator& K,

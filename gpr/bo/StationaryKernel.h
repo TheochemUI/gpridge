@@ -254,6 +254,176 @@ private:
     double variance_;
 };
 
+/// @brief Rational quadratic radial function k(q) = variance * (1 + q / (2 alpha))^{-alpha}.
+///
+/// A scale mixture of squared-exponential kernels over inverse length scales
+/// distributed as Gamma(alpha, alpha). Approaches SquaredExponential as
+/// alpha -> infinity. Well suited to rational analytic PDE solution maps
+/// A(theta)^{-1} f(theta) that exhibit multi-scale curvature near singular
+/// boundaries.
+class RationalQuadratic {
+public:
+    explicit RationalQuadratic(double variance = 1.0, double alpha = 1.0)
+        : variance_(variance), alpha_(alpha)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+        if (!(alpha_ > 0.0) || !std::isfinite(alpha_)) {
+            throw std::invalid_argument("rational quadratic alpha must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        const double q = std::max(0.0, squared_distance);
+        return variance_ * std::pow(1.0 + q / (2.0 * alpha_), -alpha_);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        return -0.5 * variance_ *
+               std::pow(1.0 + squared_distance / (2.0 * alpha_), -(alpha_ + 1.0));
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        return 0.25 * variance_ * ((alpha_ + 1.0) / alpha_) *
+               std::pow(1.0 + squared_distance / (2.0 * alpha_), -(alpha_ + 2.0));
+    }
+
+    [[nodiscard]] double variance() const noexcept { return variance_; }
+    [[nodiscard]] double alpha() const noexcept { return alpha_; }
+
+private:
+    void requireNonnegative(double squared_distance) const
+    {
+        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+            throw std::invalid_argument(
+                "rational quadratic derivative needs a nonnegative squared distance");
+        }
+    }
+
+    double variance_;
+    double alpha_;
+};
+
+/// @brief Compactly supported C^2 Wendland radial kernel (positive definite on R^d, d <= 3).
+///
+/// k(r^2) = variance * (1 - r)_+^4 * (1 + 4 r). Yields sparse Gram matrices on
+/// spatially localized grids and meshes.
+class WendlandC2 {
+public:
+    explicit WendlandC2(double variance = 1.0) : variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        const double r = std::sqrt(std::max(0.0, squared_distance));
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        const double t2 = t * t;
+        return variance_ * t2 * t2 * (1.0 + 4.0 * r);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        const double r = std::sqrt(squared_distance);
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        return -10.0 * variance_ * t * t * t;
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        if (squared_distance == 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const double r = std::sqrt(squared_distance);
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        return 15.0 * variance_ * t * t / r;
+    }
+
+    [[nodiscard]] double variance() const noexcept { return variance_; }
+
+private:
+    void requireNonnegative(double squared_distance) const
+    {
+        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+            throw std::invalid_argument(
+                "wendland derivative needs a nonnegative squared distance");
+        }
+    }
+
+    double variance_;
+};
+
+/// @brief Compactly supported C^4 Wendland radial kernel (positive definite on R^d, d <= 3).
+///
+/// k(r^2) = variance * (1 - r)_+^6 * (1 + 6 r + (35/3) r^2), with finite
+/// first and second derivatives with respect to q = r^2 at q = 0.
+class WendlandC4 {
+public:
+    explicit WendlandC4(double variance = 1.0) : variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        const double r = std::sqrt(std::max(0.0, squared_distance));
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        const double t2 = t * t;
+        const double t6 = t2 * t2 * t2;
+        return variance_ * t6 * (1.0 + 6.0 * r + (35.0 / 3.0) * r * r);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        const double r = std::sqrt(squared_distance);
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        const double t2 = t * t;
+        return -(28.0 / 3.0) * variance_ * t2 * t2 * t * (1.0 + 5.0 * r);
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        const double r = std::sqrt(squared_distance);
+        if (r >= 1.0) return 0.0;
+        const double t = 1.0 - r;
+        const double t2 = t * t;
+        return 140.0 * variance_ * t2 * t2;
+    }
+
+    [[nodiscard]] double variance() const noexcept { return variance_; }
+
+private:
+    void requireNonnegative(double squared_distance) const
+    {
+        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+            throw std::invalid_argument(
+                "wendland derivative needs a nonnegative squared distance");
+        }
+    }
+
+    double variance_;
+};
+
 /// @brief Radial shape of a stationary kernel, selected at run time.
 enum class RadialKind {
     SquaredExponential,

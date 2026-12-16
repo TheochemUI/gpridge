@@ -45,6 +45,7 @@ public:
     explicit DenseOperator(const Eigen::MatrixXd& matrix);
 
     [[nodiscard]] Eigen::Index order() const override;
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override;
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
@@ -63,6 +64,7 @@ public:
                     Eigen::VectorXd rank_one = {});
 
     [[nodiscard]] Eigen::Index order() const override;
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override;
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
@@ -98,6 +100,7 @@ public:
                      Column column, double flops_per_column);
 
     [[nodiscard]] Eigen::Index order() const override;
+    using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override;
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
