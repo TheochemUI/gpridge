@@ -166,6 +166,18 @@ fn abi_1_20_mean_hessians_actions_and_uncertainty() {
     assert!(var_e.iter().chain(var_g.iter()).all(|v| v.is_finite() && *v >= 0.0));
     assert!((report.max_energy_std - var_e[0].max(var_e[1]).sqrt()).abs() <= 1e-12);
 
+    // Joint covariance of both points: 2 * (1 + 9) channels, symmetric.
+    let joint = model
+        .posterior_covariance_batch(None, &points, 9, &mut report)
+        .expect("posterior_covariance_batch");
+    assert_eq!(joint.len(), 400);
+    assert!(joint.iter().all(|v| v.is_finite()));
+    for i in 0..20 {
+        for j in 0..i {
+            assert_eq!(joint[20 * i + j], joint[20 * j + i]);
+        }
+    }
+
     // var(e_0^T dH e_0) twice: as a bilinear form and as tr(A dH).
     let mut e0 = vec![0.0f64; 18];
     e0[0] = 1.0;

@@ -180,6 +180,21 @@ DerivativeReport posteriorVariances(GaussianProcessRegression& gp,
                                     Eigen::VectorXd& energy_variance,
                                     Eigen::MatrixXd& gradient_variance);
 
+/// @brief Joint posterior covariance of the energy and gradient channels over
+/// the rows of `points`. `covariance` is square of order
+/// points.rows() * (1 + points.cols()), in the channel order of
+/// GaussianProcessRegression::calculateObservationPosteriorCovariance: the
+/// energy of every row, then gradient column c of every row at index
+/// (1 + c) * points.rows() + row. This is the latent covariance of that
+/// function: it carries no likelihood noise and no reported-variance
+/// calibration, so its diagonal is not the output of posteriorVariances.
+/// Refuses with Unsupported, output untouched, when the model returns a
+/// matrix of another shape or a non-finite entry.
+DerivativeReport posteriorJointCovariance(GaussianProcessRegression& gp,
+                                          const Eigen::MatrixXd& points,
+                                          const DerivativeOptions& options,
+                                          Eigen::MatrixXd& covariance);
+
 /// @brief Condition the fitted posterior on the rows of `added` at its current
 /// hyperparameters, then predict mean and variance at `queries`. The
 /// training factor is bordered in place when the backend allows it and

@@ -3632,6 +3632,44 @@ int gpr_model_posterior_variance_batch_checked(
         model, options, R, n_points, n_coords, var_E_out, var_G_out, report);
 }
 
+int gpr_model_posterior_covariance_batch(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    int n_points, int n_coords, double* cov_out,
+    gpr_derivative_report_t* report)
+{
+    GPR_TRY
+    posterior::DerivativeOptions parsed;
+    if (const int bad = derivative_entry(__func__, model, options, report, R,
+                                         n_points, n_coords, parsed))
+        return bad;
+    if (!cov_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    std::lock_guard<std::mutex> lock(model->derivative_mutex);
+    Eigen::MatrixXd covariance;
+    const auto core = posterior::posteriorJointCovariance(
+        *model->model, point_rows(R, n_points, n_coords), parsed, covariance);
+    if (core.ok())
+        Eigen::Map<RowMatrix>(cov_out, covariance.rows(), covariance.cols()) =
+            covariance;
+    return finish_derivative(__func__, core, report);
+    GPR_CATCH
+}
+
+int gpr_model_posterior_covariance_batch_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, double* cov_out, size_t cov_len,
+    gpr_derivative_report_t* report)
+{
+    // An empty n_coords is an empty call, not one channel per point.
+    const long long channels = n_coords > 0 ? n_coords + 1LL : -1;
+    long long grid = 0, cov_need = 0;
+    GPR_CHECKED_COUNT(grid, n_points, n_coords);
+    GPR_CHECKED_COUNT(cov_need, n_points, channels, n_points, channels);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("cov_out", cov_out, cov_len, cov_need);
+    return gpr_model_posterior_covariance_batch(model, options, R, n_points,
+                                                n_coords, cov_out, report);
+}
+
 int gpr_model_condition_fixed(gpr_model_t model,
                               const gpr_derivative_options_t* options,
                               const double* R_new, const double* E_new,

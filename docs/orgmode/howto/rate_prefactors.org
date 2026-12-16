@@ -260,6 +260,7 @@ which are available on their own:
 | Covariance of \(v^\top H w\)                 | =gpr_model_hessian_bilinear_covariance=   |
 | Variance of \(\mathrm{tr}(A\,\delta H)\)     | =gpr_model_hessian_trace_variance=        |
 | Energy and gradient variance                 | =gpr_model_posterior_variance_batch=      |
+| Joint energy and gradient covariance         | =gpr_model_posterior_covariance_batch=    |
 | Add oracle rows without a refit              | =gpr_model_condition_fixed=, =gpr_model_condition_fixed_hessian= |
 
 They work in the units of the training data, apply no mass weighting and

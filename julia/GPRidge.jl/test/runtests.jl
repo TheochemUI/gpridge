@@ -1356,6 +1356,11 @@ end
     @test length(var.energy_variance) == 1
     @test all(var.gradient_variance .>= 0)
 
+    joint = model_posterior_covariance_batch(model, x0)
+    @test size(joint) == (7, 7)
+    @test all(isfinite, joint)
+    @test joint == permutedims(joint)
+
     strict = GPRidge.with(derivative_options_defaults(); max_energy_std=1e-12)
     err = try
         model_mean_hessian_batch(model, [0.0, 0.0, 0.0, 3.0, 0.0, 0.0]; options=strict)

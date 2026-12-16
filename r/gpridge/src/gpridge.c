@@ -2719,6 +2719,31 @@ static SEXP gpridge_model_posterior_variance_batch(SEXP model, SEXP points,
     return out;
 }
 
+static SEXP gpridge_model_posterior_covariance_batch(SEXP model, SEXP points,
+                                                     SEXP options, SEXP checked)
+{
+    int n_points, n_coords, status;
+    double *r, *cov;
+    size_t order;
+    gpr_derivative_options_t o = derivative_options_from_r(options);
+    gpr_derivative_report_t report = derivative_report_init();
+    r = point_rows(points, &n_points, &n_coords, "points");
+    order = (size_t)n_points * ((size_t)n_coords + 1);
+    if (order > (size_t)INT_MAX)
+        Rf_error("the joint covariance order exceeds an R matrix dimension");
+    cov = (double*)R_alloc(order * order, sizeof(double));
+    if (use_checked_flag(checked)) {
+        status = gpr_model_posterior_covariance_batch_checked(
+            as_model(model), &o, r, (size_t)n_points * (size_t)n_coords,
+            n_points, n_coords, cov, order * order, &report);
+    } else {
+        status = gpr_model_posterior_covariance_batch(
+            as_model(model), &o, r, n_points, n_coords, cov, &report);
+    }
+    if (status != GPR_SUCCESS) derivative_error(status, &report);
+    return rows_to_matrix(cov, (int)order, (int)order);
+}
+
 static SEXP gpridge_model_condition_fixed(SEXP model, SEXP positions,
                                           SEXP energies, SEXP gradients,
                                           SEXP queries, SEXP options,
@@ -4885,6 +4910,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC)&gpridge_model_hessian_trace_variance, 5},
     {"gpridge_model_posterior_variance_batch",
      (DL_FUNC)&gpridge_model_posterior_variance_batch, 4},
+    {"gpridge_model_posterior_covariance_batch",
+     (DL_FUNC)&gpridge_model_posterior_covariance_batch, 4},
     {"gpridge_model_condition_fixed", (DL_FUNC)&gpridge_model_condition_fixed,
      7},
     {"gpridge_model_condition_fixed_hessian",

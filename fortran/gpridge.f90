@@ -30,7 +30,7 @@ module gpridge
 
   !> C ABI version this module was written against (gpridge_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 26
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 27
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -2527,6 +2527,33 @@ module gpridge
       type(DerivativeReport) :: report
     end function
 
+    integer(c_int) function c_gpr_model_posterior_covariance_batch(model, &
+        options, R, n_points, n_coords, cov_out, report) &
+        bind(C, name='gpr_model_posterior_covariance_batch')
+      import :: c_ptr, c_int, c_double, DerivativeOptions, DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: cov_out(*)
+      type(DerivativeReport) :: report
+    end function
+
+    integer(c_int) function c_gpr_model_posterior_covariance_batch_checked( &
+        model, options, R, R_len, n_points, n_coords, cov_out, cov_len, &
+        report) &
+        bind(C, name='gpr_model_posterior_covariance_batch_checked')
+      import :: c_ptr, c_int, c_double, c_size_t, DerivativeOptions, &
+          DerivativeReport
+      type(c_ptr), value :: model
+      type(DerivativeOptions), intent(in) :: options
+      real(c_double), intent(in) :: R(*)
+      integer(c_size_t), value :: R_len, cov_len
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: cov_out(*)
+      type(DerivativeReport) :: report
+    end function
+
     integer(c_int) function c_gpr_model_condition_fixed(model, options, &
         R_new, E_new, G_new, n_new, R_query, n_query, n_coords, E, G, var_E, &
         var_G, report) bind(C, name='gpr_model_condition_fixed')
@@ -2741,6 +2768,8 @@ module gpridge
         gpmodel_hessian_bilinear_covariance
     procedure :: hessian_trace_variance => gpmodel_hessian_trace_variance
     procedure :: posterior_variance_batch => gpmodel_posterior_variance_batch
+    procedure :: posterior_covariance_batch => &
+        gpmodel_posterior_covariance_batch
     procedure :: condition_fixed => gpmodel_condition_fixed
     procedure :: condition_fixed_hessian => gpmodel_condition_fixed_hessian
     procedure :: model_type => gpmodel_model_type
@@ -5253,6 +5282,31 @@ contains
         size(R, kind=c_size_t), int(n_points, c_int), &
         int(n_coords, c_int), var_E, size(var_E, kind=c_size_t), var_G, &
         size(var_G, kind=c_size_t), local)
+    call finish_derivative_report(local, rc, report, ierr)
+  end subroutine
+
+  !> Joint latent posterior covariance of the energy and gradient channels
+  !> over n_points points. cov_out holds the symmetric matrix of order
+  !> n_points*(1+n_coords): every energy first, then each gradient column.
+  !> It carries no observation noise and no calibration, so its diagonal is
+  !> not posterior_variance_batch.
+  subroutine gpmodel_posterior_covariance_batch(self, R, n_points, n_coords, &
+      cov_out, options, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:)
+    integer, intent(in) :: n_points, n_coords
+    real(c_double), contiguous :: cov_out(:)
+    type(DerivativeOptions), intent(in), optional :: options
+    type(DerivativeReport), intent(inout), optional :: report
+    integer, intent(out), optional :: ierr
+    type(DerivativeReport) :: local
+    integer(c_int) :: rc
+
+    local%struct_size = c_sizeof(local)
+    rc = c_gpr_model_posterior_covariance_batch_checked(self%handle, &
+        derivative_options_or_defaults(options), R, &
+        size(R, kind=c_size_t), int(n_points, c_int), &
+        int(n_coords, c_int), cov_out, size(cov_out, kind=c_size_t), local)
     call finish_derivative_report(local, rc, report, ierr)
   end subroutine
 

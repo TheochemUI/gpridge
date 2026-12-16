@@ -494,6 +494,12 @@ def test_curvature_and_value_variances(eckart_model):
     assert var_e.shape == (2,) and var_g.shape == (2, 9)
     assert np.all(var_e >= 0.0) and np.all(var_g >= 0.0)
 
+    joint, joint_report = gp.posterior_covariance_batch(points)
+    assert joint_report.ok()
+    assert joint.shape == (20, 20)
+    assert np.all(np.isfinite(joint))
+    assert np.array_equal(joint, joint.T)
+
     e = np.zeros((2, 1, 9))
     e[:, 0, 3] = 1.0
     covariance, cov_report = gp.hessian_bilinear_covariance(points, e, e)

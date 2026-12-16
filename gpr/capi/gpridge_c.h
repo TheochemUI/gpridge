@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 26
+#define GPR_C_ABI_MINOR 27
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -2415,6 +2415,53 @@ int gpr_model_posterior_variance_batch_checked(
     gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
     size_t R_len, int n_points, int n_coords, double* var_E_out,
     size_t var_E_len, double* var_G_out, size_t var_G_len,
+    gpr_derivative_report_t* report);
+
+/**
+ * @brief Joint posterior covariance of the energy and gradient channels over
+ * a batch of points (ABI 1.27).
+ *
+ * cov_out receives one symmetric matrix of order M = n_points*(1+n_coords),
+ * row-major, M*M doubles. The channel of index i is the energy of point i
+ * for i < n_points, and the gradient component c of point b at index
+ * (1+c)*n_points + b: every energy first, then gradient column 0 of every
+ * point, then column 1, and so on. Entries are in squared training units
+ * (energy^2, energy^2/length and energy^2/length^2). The matrix covers the
+ * whole batch, so a^T cov a is the posterior variance of any linear
+ * functional a of those energies and gradients. The support check of this
+ * section runs first, and GPR_ERR_UNSUPPORTED is returned, cov_out
+ * untouched, when the model does not return a finite matrix of order M.
+ *
+ * This is the covariance of the latent function. It holds no observation
+ * noise and no reported-variance calibration, so its diagonal is not
+ * gpr_model_posterior_variance_batch, which is the variance the model
+ * reports:
+ * - That variance is multiplied by the leave-one-out calibration factor
+ *   fitted with the posterior weights. This covariance is not.
+ * - A model handle keeps the predictive variance convention, under which
+ *   that variance adds the likelihood noise variance of each channel to
+ *   the kernel prior. This covariance starts from the kernel alone.
+ * - A model handle stays in the MAP uncertainty mode, which only the
+ *   dimer and NEB searches change on their own models, so both are taken
+ *   at the fitted hyperparameters and neither integrates over them.
+ * - For GPR_MODEL_TP that variance carries the Student-t variance
+ *   prefactor. This covariance is the conditional covariance of the kernel
+ *   without it.
+ * report->max_energy_std and the max_energy_std threshold use the reported
+ * variance, as for every call of this section. A diagonal entry can be
+ * negative by round-off; it is returned as computed.
+ */
+int gpr_model_posterior_covariance_batch(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    int n_points, int n_coords, double* cov_out,
+    gpr_derivative_report_t* report);
+
+/** @brief Extent-checked gpr_model_posterior_covariance_batch: R_len at
+ *  least n_points*n_coords and cov_len at least
+ *  (n_points*(1+n_coords))^2. */
+int gpr_model_posterior_covariance_batch_checked(
+    gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
+    size_t R_len, int n_points, int n_coords, double* cov_out, size_t cov_len,
     gpr_derivative_report_t* report);
 
 /**
