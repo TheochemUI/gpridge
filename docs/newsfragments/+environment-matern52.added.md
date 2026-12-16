@@ -1,0 +1,1 @@
+Species-environment covariances can use a Matern 5/2 radial function (`GPR_ENVIRONMENT_MATERN52`, or `SpeciesEnvironmentKernel::setMatern52`). Energy, forces, and log-length derivatives follow it on the host and in batched assembly. The analytic mean Hessian is not provided for that kernel.

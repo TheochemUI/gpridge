@@ -3255,3 +3255,102 @@ TEST(ConditionedKernelTest, ScopedSumHessianPreservesAnchorsAndParallelActions)
     EXPECT_LT((actual - expected).norm(), 1e-7 * expected.norm());
     EXPECT_LT((actual - actual.transpose()).norm(), 1e-12 * actual.norm());
 }
+
+TEST(SpeciesEnvironmentKernelTest, Matern52DerivativesMatchFiniteDifferences)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    const Kernel::LengthScales scales{{1, 0.4}, {8, 0.8}};
+    constexpr double variance = 1.7;
+    Eigen::VectorXd a(6), b(6);
+    a << 0.0, 0.0, 0.0, 1.0, 0.2, 0.0;
+    b << 0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
+    const auto left = radialEnvironments(a);
+    const auto right = radialEnvironments(b);
+    const auto matern = Kernel::energyGradientBlock(left, right, scales,
+                                                    variance, 0, true);
+    const auto squared = Kernel::energyGradientBlock(left, right, scales,
+                                                     variance, 0, false);
+    ASSERT_GT((matern - squared).cwiseAbs().maxCoeff(), 1e-8);
+
+    constexpr double step = 1e-5;
+    for (Eigen::Index d = 0; d < b.size(); ++d) {
+        auto plus = b, minus = b;
+        plus(d) += step;
+        minus(d) -= step;
+        const auto upper = Kernel::energyGradientBlock(
+            left, radialEnvironments(plus), scales, variance, 0, true);
+        const auto lower = Kernel::energyGradientBlock(
+            left, radialEnvironments(minus), scales, variance, 0, true);
+        for (Eigen::Index row = 0; row < matern.rows(); ++row)
+            EXPECT_NEAR(matern(row, 1 + d),
+                        (upper(row, 0) - lower(row, 0)) / (2 * step), 1e-6);
+    }
+    for (const int species: {1, 8}) {
+        auto plus = scales, minus = scales;
+        plus[species] *= std::exp(step);
+        minus[species] *= std::exp(-step);
+        const auto upper = Kernel::energyGradientBlock(left, right, plus,
+                                                       variance, 0, true);
+        const auto lower = Kernel::energyGradientBlock(left, right, minus,
+                                                       variance, 0, true);
+        const auto derivative = Kernel::energyGradientBlock(
+            left, right, scales, variance, species, true);
+        EXPECT_LT((derivative - (upper - lower) / (2 * step)).norm(), 1e-6);
+    }
+
+    Kernel kernel(radialEnvironments, scales, variance);
+    kernel.setMatern52(true);
+    EXPECT_TRUE(kernel.matern52());
+    EXPECT_EQ(kernel.meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Refused);
+    Eigen::MatrixXd left_pos(1, 6), right_pos(1, 6);
+    left_pos.row(0) = a.transpose();
+    right_pos.row(0) = b.transpose();
+    EXPECT_NEAR(kernel.covarianceBlock(left_pos, right_pos, -1, -1)(0, 0),
+                matern(0, 0), 1e-12);
+    for (Eigen::Index d = 0; d < 6; ++d) {
+        EXPECT_NEAR(kernel.covarianceBlock(left_pos, right_pos, -1, d)(0, 0),
+                    matern(0, 1 + d), 1e-12);
+        EXPECT_NEAR(kernel.covarianceBlock(left_pos, right_pos, d, -1)(0, 0),
+                    matern(1 + d, 0), 1e-12);
+    }
+
+    gpr::Coord training(2, 6);
+    training.row(0) = a.transpose();
+    training.row(1) = b.transpose();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.5, 2.0);
+    const gpr::Coord query = training.array() + 0.03;
+    const Eigen::VectorXd mean =
+        kernel.applyJointCrossCovariance(query, training, weights);
+    for (Eigen::Index d = 0; d < query.cols(); ++d) {
+        gpr::Coord plus = query, minus = query;
+        plus.col(d).array() += 1e-6;
+        minus.col(d).array() -= 1e-6;
+        const Eigen::VectorXd fd =
+            (kernel.applyJointCrossCovariance(plus, training, weights) -
+             kernel.applyJointCrossCovariance(minus, training, weights)) /
+            2e-6;
+        EXPECT_LT((fd.head(2) - mean.segment((d + 1) * 2, 2)).norm(), 1e-6);
+    }
+
+    Eigen::VectorXd position = training.row(0).transpose();
+    position(3) += 0.02;
+    const Eigen::VectorXd direction = Eigen::VectorXd::Unit(6, 3);
+    Eigen::VectorXd action;
+    EXPECT_FALSE(kernel.meanHessianVector(training, weights, position,
+                                          direction, action));
+    EXPECT_FALSE(
+        static_cast<bool>(kernel.prepareMeanHessianVector(training, weights)));
+    kernel.setMatern52(false);
+    EXPECT_FALSE(kernel.matern52());
+    EXPECT_TRUE(kernel.meanHessianVector(training, weights, position, direction,
+                                         action));
+
+    std::vector<gpr::AtomicEnvironments> environments{left, right};
+    const auto host = Kernel::jointFromEnvironments(
+        environments, scales, variance, 0, gpr::linalg::LocalExecutor(1),
+        nullptr, true);
+    kernel.setMatern52(true);
+    EXPECT_LT((host - kernel.jointEnergyGradientCovariance(training)).norm(),
+              1e-12);
+}
