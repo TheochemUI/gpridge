@@ -282,6 +282,45 @@ std::string formatRFFFeatureSelection(const RFFFeatureSelection& report)
 
 namespace {
 
+// Physical observation noise for one training frame.
+// likelihood is sigma2 in eV^2. nugget is jitter_sigma2 on the
+// standardized covariance. variance_scale_squared is the squared output
+// scale of the frame that will divide this noise afterwards. The gradient
+// floor stays (0.01 eV/A)^2 in physical units.
+void observationNoiseInFrame(double sigma2, double jitter_sigma2,
+                             double variance_scale_squared,
+                             double& energy_noise, double& gradient_noise)
+{
+    // A non-finite or negative input contributes nothing: std::max(NaN, x)
+    // is NaN on libstdc++ and would bake that NaN into the feature posterior.
+    const double likelihood =
+        (std::isfinite(sigma2) && sigma2 >= 0.0) ? sigma2 : 0.0;
+    const double nugget = (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0)
+                              ? jitter_sigma2
+                              : 0.0;
+    // Energy rows already take the likelihood, then the energy floor.
+    // Both numbers are physical variances, in eV^2.
+    energy_noise = std::max(likelihood, kRFFEnergyNoiseFloor);
+    // jitter_sigma2 is the nugget on the standardized covariance, the
+    // same frame as the unit signal variance. sigma2 and the gradient
+    // floor are physical. Map the nugget with the squared scale of the
+    // frame that will divide this noise, as
+    // getPhysicalTotalDiagonalRegularization does for the model scale.
+    // A raw nugget inside this max makes the floor bind or not according
+    // to the energy scale. A scale from a different split does the same.
+    const double scale_sq =
+        (std::isfinite(variance_scale_squared) && variance_scale_squared > 0.0)
+            ? variance_scale_squared
+            : 1.0;
+    const double nugget_physical = nugget * scale_sq;
+    // Gradient rows of the exact posterior carry that same likelihood,
+    // not only the nugget. Take the larger of the two, then the gradient
+    // floor. Reading only the nugget left a likelihood above that floor
+    // fitting forces at the floor.
+    gradient_noise =
+        std::max(likelihood, std::max(nugget_physical, kRFFGradientNoiseFloor));
+}
+
 std::string sci(double value)
 {
     std::ostringstream out;
@@ -296,22 +335,8 @@ std::string sci(double value)
 void GaussianProcessRegression::rffObservationNoise(
     double& energy_noise, double& gradient_noise) const
 {
-    // Physical likelihood, and the nugget stored beside it. A non-finite
-    // or negative input contributes nothing: std::max(NaN, x) is NaN on
-    // libstdc++ and would bake that NaN into the feature posterior.
-    const double likelihood =
-        (std::isfinite(sigma2) && sigma2 >= 0.0) ? sigma2 : 0.0;
-    const double nugget = (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0)
-                              ? jitter_sigma2
-                              : 0.0;
-    // Energy rows already take the likelihood, then the energy floor.
-    energy_noise = std::max(likelihood, kRFFEnergyNoiseFloor);
-    // Gradient rows of the exact posterior carry that same likelihood,
-    // not only the nugget. Take the larger of the two, then the gradient
-    // floor. Reading only the nugget left a likelihood above that floor
-    // fitting forces at the floor.
-    gradient_noise =
-        std::max(likelihood, std::max(nugget, kRFFGradientNoiseFloor));
+    observationNoiseInFrame(sigma2, jitter_sigma2, outputVarianceScaleSquared(),
+                            energy_noise, gradient_noise);
 }
 
 Observation GaussianProcessRegression::rffResidualObservation(
@@ -490,38 +515,6 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         return reject(std::move(report));
     }
 
-    double energy_noise = 0.0;
-    double gradient_noise = 0.0;
-    rffObservationNoise(energy_noise, gradient_noise);
-    report.energy_noise = energy_noise;
-    report.gradient_noise = gradient_noise;
-    const double sigma_g = std::sqrt(gradient_noise);
-    const double sigma_e = std::sqrt(energy_noise);
-    if (!(sigma_g > 0.0) || !(sigma_g < kRFFForceConvergenceTolerance) ||
-        !(sigma_e > 0.0)) {
-        report.detail =
-            "RFF feature selection refused: the gradient noise standard "
-            "deviation " +
-            sci(sigma_g) + " eV/A is not strictly inside the force tolerance " +
-            sci(kRFFForceConvergenceTolerance) +
-            " eV/A, so no fraction of that tolerance is decision-safe. No "
-            "feature count was installed.";
-        return reject(std::move(report));
-    }
-
-    double fraction = rff_force_tol_fraction_;
-    if (fraction == 0.0) fraction = sigma_g / kRFFForceConvergenceTolerance;
-    if (!(fraction > 0.0) || !(fraction < 1.0)) {
-        report.detail =
-            "RFF feature selection refused: the force-tolerance fraction "
-            "must be in (0, 1)";
-        return reject(std::move(report));
-    }
-    report.force_tol_fraction = fraction;
-    report.force_tolerance = fraction * kRFFForceConvergenceTolerance;
-    report.energy_tolerance =
-        fraction * sigma_e * (kRFFForceConvergenceTolerance / sigma_g);
-
     const std::vector<int> order = rffFarthestPointOrder(observation.R);
     if (static_cast<int>(order.size()) != n_geometries) {
         report.detail = "RFF feature selection could not order the geometries";
@@ -586,6 +579,43 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
             val_scale = chosen_scale;
     }
     const double val_scale_sq = val_scale * val_scale;
+    // The validation models below train in this fit-split frame and then
+    // divide the noise by val_scale_sq. Convert the nugget with that same
+    // scale. The parent output scale includes hold-out rows, so using it
+    // here would let a held-out energy move the physical floor.
+    double energy_noise = 0.0;
+    double gradient_noise = 0.0;
+    observationNoiseInFrame(sigma2, jitter_sigma2, val_scale_sq, energy_noise,
+                            gradient_noise);
+    report.energy_noise = energy_noise;
+    report.gradient_noise = gradient_noise;
+    const double sigma_g = std::sqrt(gradient_noise);
+    const double sigma_e = std::sqrt(energy_noise);
+    if (!(sigma_g > 0.0) || !(sigma_g < kRFFForceConvergenceTolerance) ||
+        !(sigma_e > 0.0)) {
+        report.detail =
+            "RFF feature selection refused: the gradient noise standard "
+            "deviation " +
+            sci(sigma_g) + " eV/A is not strictly inside the force tolerance " +
+            sci(kRFFForceConvergenceTolerance) +
+            " eV/A, so no fraction of that tolerance is decision-safe. No "
+            "feature count was installed.";
+        return reject(std::move(report));
+    }
+
+    double fraction = rff_force_tol_fraction_;
+    if (fraction == 0.0) fraction = sigma_g / kRFFForceConvergenceTolerance;
+    if (!(fraction > 0.0) || !(fraction < 1.0)) {
+        report.detail =
+            "RFF feature selection refused: the force-tolerance fraction "
+            "must be in (0, 1)";
+        return reject(std::move(report));
+    }
+    report.force_tol_fraction = fraction;
+    report.force_tolerance = fraction * kRFFForceConvergenceTolerance;
+    report.energy_tolerance =
+        fraction * sigma_e * (kRFFForceConvergenceTolerance / sigma_g);
+
     const auto& source_kernel = getSexpAtCovarianceFunction();
     const double physical_magn_sigma2 =
         trainingToPhysicalNoiseVariance(source_kernel.getMagnSigma2());

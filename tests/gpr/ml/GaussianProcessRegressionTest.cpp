@@ -1054,6 +1054,13 @@ double GaussianProcessRegressionTest::backgroundFunctionalVariance(
                                                                   weights);
 }
 
+void GaussianProcessRegressionTest::readRffObservationNoise(
+    const gpr::GaussianProcessRegression& model, double& energy_noise,
+    double& gradient_noise)
+{
+    model.rffObservationNoise(energy_noise, gradient_noise);
+}
+
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
@@ -3419,6 +3426,131 @@ TEST_F(GaussianProcessRegressionTest, RFFGradientChannelUsesTheLikelihood)
     ASSERT_GT((likelihood_variance.G - floor_variance.G).norm(), 1.0e-6);
     EXPECT_NEAR(variance.E(0, 0), likelihood_variance.E(0, 0), 1.0e-9);
     EXPECT_LT((variance.G - likelihood_variance.G).norm(), 1.0e-9);
+}
+
+// Energies and forces scaled by c are one standardized problem when the
+// likelihood variance scales by c^2 and the nugget stays in the unit-signal
+// frame. The physical gradient floor is (0.01 eV/A)^2 and does not scale.
+TEST_F(GaussianProcessRegressionTest,
+       RFFGradientNoiseFollowsOneFrameUnderEnergyScaling)
+{
+    constexpr double kRest = 1.0;
+    constexpr double kJitter = 0.5;
+    constexpr double kLikelihoodAtUnitScale = 1.0e-4;
+    const gpr::AtomsConfiguration cfg = makeMovingH2Config(kRest);
+    ASSERT_GT(kJitter, gpr::kRFFGradientNoiseFloor);
+    ASSERT_GT(kLikelihoodAtUnitScale, gpr::kRFFEnergyNoiseFloor);
+
+    struct Fit {
+        double factor = 1.0;
+        double scale = 1.0;
+        double likelihood = 0.0;
+        double energy_noise = 0.0;
+        double gradient_noise = 0.0;
+        double energy = 0.0;
+        Eigen::RowVectorXd gradient;
+    };
+    const auto fit_at = [&](double factor) {
+        gpr::Observation training;
+        // Sample standard deviation of {-1, 0, 1} is 1, so the output
+        // scale tracks the factor. Positions stay put; only E and G scale.
+        const double distance[] = {0.8, 1.0, 1.2};
+        const double delta[] = {-1.0, 0.0, 1.0};
+        training.R.resize(3, 6);
+        training.E.resize(3, 1);
+        training.G.resize(3, 6);
+        for (int row = 0; row < 3; ++row) {
+            training.R.row(row) = h2ZblPositions(distance[row]);
+            training.E(row, 0) = factor * delta[row];
+            training.G.row(row).setZero();
+            const double slope = 5.0 * factor;
+            training.G(row, 0) = -slope;
+            training.G(row, 3) = slope;
+        }
+
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters params;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setDisableOutputNormalization(false);
+        model.setOutputScaleFloor(false);
+        model.setHssvdBackend(false);
+        model.setDescriptorPredictor(false);
+        model.setHyperparameters(training, cfg);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getSexpAtCovarianceFunction().setLengthScale(2.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.0);
+        const double likelihood = kLikelihoodAtUnitScale * factor * factor;
+        EXPECT_EQ(model.setLikelihoodNoiseVariance(likelihood),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Updated);
+        model.setJitterSigma2(kJitter);
+        model.setRFFFeaturesRequested(8);
+        model.updateModelWithFullData(training);
+        EXPECT_TRUE(model.isRFFBuilt());
+        EXPECT_EQ(model.getRFFFeatures(), 8);
+        if (!model.isRFFBuilt()) return Fit{};
+
+        Fit fit;
+        fit.factor = factor;
+        fit.scale = model.outputScale();
+        fit.likelihood = likelihood;
+        readRffObservationNoise(model, fit.energy_noise, fit.gradient_noise);
+        gpr::Observation query;
+        query.R.resize(1, 6);
+        query.R.row(0) = h2ZblPositions(0.9);
+        query.E.resize(1, 1);
+        query.G.resize(1, 6);
+        model.calculatePotentialDispatched(query);
+        fit.energy = query.E(0, 0);
+        fit.gradient = query.G.row(0);
+        return fit;
+    };
+
+    const Fit unit = fit_at(1.0);
+    const Fit up = fit_at(1.0e3);
+    const Fit down = fit_at(1.0e-3);
+
+    const auto expect_physical = [&](const Fit& fit) {
+        const double scale2 = fit.scale * fit.scale;
+        const double energy =
+            std::max(fit.likelihood, gpr::kRFFEnergyNoiseFloor);
+        const double gradient =
+            std::max(fit.likelihood,
+                     std::max(kJitter * scale2, gpr::kRFFGradientNoiseFloor));
+        EXPECT_DOUBLE_EQ(fit.energy_noise, energy);
+        EXPECT_DOUBLE_EQ(fit.gradient_noise, gradient);
+        EXPECT_GE(fit.gradient_noise, gpr::kRFFGradientNoiseFloor);
+    };
+    expect_physical(unit);
+    expect_physical(up);
+    expect_physical(down);
+
+    EXPECT_NEAR(unit.scale / unit.factor, 1.0, 1.0e-12);
+    EXPECT_NEAR(up.scale / up.factor, 1.0, 1.0e-12);
+    EXPECT_NEAR(down.scale / down.factor, 1.0, 1.0e-12);
+    // Relative nugget, divided back out of the physical frame. The two
+    // large scales share it. The small scale is held at the physical floor.
+    const double unit_standardized =
+        unit.gradient_noise / (unit.scale * unit.scale);
+    const double up_standardized = up.gradient_noise / (up.scale * up.scale);
+    EXPECT_NEAR(unit_standardized, kJitter, 1.0e-12);
+    EXPECT_NEAR(up_standardized, unit_standardized, 1.0e-12);
+    EXPECT_DOUBLE_EQ(down.gradient_noise, gpr::kRFFGradientNoiseFloor);
+    EXPECT_NEAR(std::sqrt(down.gradient_noise), 0.01, 1.0e-12);
+
+    const auto scaled_energy = [](const Fit& fit) {
+        return fit.energy / fit.factor;
+    };
+    const auto scaled_gradient = [](const Fit& fit) {
+        return Eigen::RowVectorXd(fit.gradient / fit.factor);
+    };
+    const double energy_tol =
+        1.0e-8 * std::max(1.0, std::abs(scaled_energy(unit)));
+    EXPECT_NEAR(scaled_energy(up), scaled_energy(unit), energy_tol);
+    const Eigen::RowVectorXd unit_gradient = scaled_gradient(unit);
+    const double gradient_tol = 1.0e-8 * std::max(1.0, unit_gradient.norm());
+    EXPECT_LT((scaled_gradient(up) - unit_gradient).norm(), gradient_tol);
 }
 
 // setRFFFeaturesRequested(0) disables the feature model. A reused model

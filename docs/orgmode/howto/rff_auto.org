@@ -36,11 +36,15 @@ It accepts the first count whose largest energy and force differences
 are below the tolerances.
 The tolerances come from the observation noise.
 The energy noise is the larger of the model =sigma2= and the floor 1e-6.
-The gradient noise floors =jitter_sigma2= at 1e-4, then takes the larger
-of that value and =sigma2=.
-Both defaults are 1e-4.
-At the default fraction, 0.194469, the allowed force error is 0.01 eV/A,
-which is one standard deviation of the gradient noise.
+=jitter_sigma2= is the nugget on the standardized covariance. The gradient
+noise multiplies that nugget by the squared scale of the frame the features
+train in, floors the product at 1e-4, and takes the larger of that value and
+=sigma2=. A fixed count uses the model output scale. Automatic selection uses
+the fit-split scale, so a held-out energy does not move the floor.
+The 1e-4 floor is (0.01 eV/A)^2 and stays in physical units.
+When the output scale is 1, =sigma2= and =jitter_sigma2= both default to
+1e-4, the gradient noise is 1e-4, and the derived fraction 0.194469 allows
+a force error of 0.01 eV/A.
 The allowed energy error scales with the energy noise by the same rule
 and is 0.01 eV at the defaults.
 
@@ -115,7 +119,7 @@ int main(void)
 #+begin_example
 6 observations: train GPR_ERR_INTERNAL, accepted 0, features 0 (ladder 1 to 16)
   fit 5, holdout 1, joint rows 35
-  allowed error: 1.0e-02 eV, 1.0e-02 eV/A (fraction 0.1945)
+  allowed error: 1.0e-02 eV, 1.1e-02 eV/A (fraction 0.2202)
   last error:    <s> eV, <s> eV/A
 40 observations: train GPR_ERR_INTERNAL, accepted 0, features 0 (ladder 1 to 64)
   fit 30, holdout 10, joint rows 210

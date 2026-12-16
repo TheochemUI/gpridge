@@ -77,6 +77,11 @@ public:
     static double backgroundFunctionalVariance(
         gpr::GaussianProcessRegression& model,
         const gpr::EigenMatrix& positions, const Eigen::VectorXd& weights);
+    // rffObservationNoise is private. TEST_F subclasses do not inherit
+    // friendship, so the scale-frame test reads it from here.
+    static void readRffObservationNoise(
+        const gpr::GaussianProcessRegression& model, double& energy_noise,
+        double& gradient_noise);
 };
 
 } /* namespace tests */
