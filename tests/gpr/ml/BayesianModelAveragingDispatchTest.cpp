@@ -5,9 +5,11 @@
 // Dispatch-arm regression for the BMA path. Pins three properties:
 //   1) calculatePotentialBMA writes finite (E, G) on a well-conditioned
 //      training set rather than falling back silently to MAP.
-//   2) calculateVarianceBMA writes non-negative variance on the same
-//      fixture (BMA includes hyperparameter uncertainty plus noise so
-//      the variance must be at least as large as the MAP variance).
+//   2) calculateVarianceBMA writes finite, non-negative variance on the
+//      same fixture. Under the predictive convention each grid model's
+//      query prior includes that model's noise once. Under latent the
+//      prior is the kernel diagonal and the observation noise is left
+//      out. MAP reports the same split.
 //   3) BMA mean agrees with the LAPLACE mixture mean to within 5% of
 //      the LAPLACE variance, in the well-conditioned regime where the
 //      grid integration and the CCD mixture are both accurate. This is
@@ -180,6 +182,206 @@ TEST_F(BMADispatchTest, VarianceBMAWritesFiniteNonNegative)
             EXPECT_GE(img_var.G(r, c), 0.0)
                 << "BMA grad variance(" << r << "," << c << ") negative.";
         }
+    }
+}
+
+// The log10 noise axis is the observation noise of each grid kernel.
+// evaluateGP and BMA::predict add that variance once to a noiseless
+// kernel. Two models that share sigma2 (the grid centre) and differ
+// only in the likelihood variance must report the same posterior, with
+// the principled nugget off and with it on. gprn leaves that nugget on,
+// and it scales each assembled diagonal by (1 + eta).
+TEST_F(BMADispatchTest, LogGridNoiseIsTheOnlyObservationNoise)
+{
+    const auto predict = [](double likelihood_noise, bool principled_nugget) {
+        BmaFixture data;
+        setupBmaFixture(data);
+        data.model.setPrincipledNugget(principled_nugget);
+        data.model.getLikGaussian().setSigma2(likelihood_noise);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        struct Prediction {
+            Observation mean;
+            Observation variance;
+            Eigen::VectorXd hessian;
+            bool hessian_ok = false;
+            double sigma2 = 0.0;
+        } prediction;
+        prediction.sigma2 = data.model.getSigma2();
+        prediction.mean.R = data.x.topRows(2);
+        prediction.variance.R = prediction.mean.R;
+        data.model.calculatePotentialBMA(prediction.mean);
+        data.model.calculateVarianceBMA(prediction.variance);
+        const Coord at = data.x.topRows(1);
+        const Eigen::VectorXd direction = data.x.row(1).transpose();
+        prediction.hessian_ok = data.model.calculateMeanHessianVectorDispatched(
+            at, direction, prediction.hessian);
+        return prediction;
+    };
+
+    const auto near_matrix = [](const auto& left, const auto& right,
+                                const char* label, const char* what) {
+        ASSERT_EQ(left.rows(), right.rows());
+        ASSERT_EQ(left.cols(), right.cols());
+        for (Eigen::Index j = 0; j < left.cols(); ++j) {
+            for (Eigen::Index i = 0; i < left.rows(); ++i) {
+                const double scale = std::max(
+                    1.0, std::max(std::abs(left(i, j)), std::abs(right(i, j))));
+                EXPECT_NEAR(left(i, j), right(i, j), 1e-9 * scale)
+                    << label << " " << what << " (" << i << "," << j << ")";
+            }
+        }
+    };
+    const auto agree = [&](bool principled_nugget, const char* label) {
+        const auto loud = predict(1.0e-2, principled_nugget);
+        const auto quiet = predict(1.0e-12, principled_nugget);
+        // The log10 grid is centred on the physical sigma2. A zero value
+        // selects the same 1e-6 fallback on both models; the likelihood
+        // variance is the only thing that differs.
+        ASSERT_DOUBLE_EQ(loud.sigma2, quiet.sigma2) << label;
+        ASSERT_TRUE(std::isfinite(loud.sigma2)) << label;
+        ASSERT_TRUE(loud.mean.E.allFinite()) << label;
+        ASSERT_TRUE(quiet.mean.E.allFinite()) << label;
+        ASSERT_TRUE(loud.variance.E.allFinite()) << label;
+        ASSERT_TRUE(quiet.variance.E.allFinite()) << label;
+        ASSERT_TRUE(loud.hessian_ok) << label;
+        ASSERT_TRUE(quiet.hessian_ok) << label;
+        ASSERT_EQ(loud.hessian.size(), quiet.hessian.size()) << label;
+
+        near_matrix(loud.mean.E, quiet.mean.E, label, "BMA mean energy");
+        near_matrix(loud.mean.G, quiet.mean.G, label, "BMA mean gradient");
+        near_matrix(loud.variance.E, quiet.variance.E, label,
+                    "BMA variance energy");
+        near_matrix(loud.variance.G, quiet.variance.G, label,
+                    "BMA variance gradient");
+        for (Eigen::Index i = 0; i < loud.hessian.size(); ++i) {
+            const double scale =
+                std::max(1.0, std::max(std::abs(loud.hessian(i)),
+                                       std::abs(quiet.hessian(i))));
+            EXPECT_NEAR(loud.hessian(i), quiet.hessian(i), 1e-9 * scale)
+                << label << " BMA mixture Hessian (" << i << ")";
+        }
+    };
+    agree(false, "plain kernel");
+    agree(true, "principled nugget");
+}
+
+// The grid replaces only the homoscedastic likelihood variance. A geometry
+// the likelihood marks with extra noise (robust rows, virtual rows) keeps
+// that noise in every grid kernel, so its targets weigh less in the
+// average, the same as in the MAP posterior.
+TEST_F(BMADispatchTest, GridKeepsPerGeometryExtraNoise)
+{
+    const auto predict = [](bool extra_noise) {
+        BmaFixture data;
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        if (extra_noise) {
+            const Coord marked = data.x.middleRows(1, 1);
+            data.model.getLikGaussian().setGeometryExtraNoise(
+                marked, Eigen::VectorXd::Constant(1, 1.0));
+        }
+        Observation mean;
+        mean.R = data.x.topRows(2);
+        data.model.calculatePotentialBMA(mean);
+        return mean;
+    };
+    const Observation plain = predict(false);
+    const Observation marked = predict(true);
+    ASSERT_TRUE(plain.E.allFinite());
+    ASSERT_TRUE(marked.E.allFinite());
+    ASSERT_TRUE(plain.G.allFinite());
+    ASSERT_TRUE(marked.G.allFinite());
+    ASSERT_EQ(plain.G.rows(), marked.G.rows());
+    ASSERT_EQ(plain.G.cols(), marked.G.cols());
+    const double shift = std::max((plain.E - marked.E).cwiseAbs().maxCoeff(),
+                                  (plain.G - marked.G).cwiseAbs().maxCoeff());
+    EXPECT_GT(shift, 1e-6)
+        << "extra noise on a training geometry did not reach the BMA grid";
+}
+
+// Predictive variance includes the observation noise and latent variance
+// does not. BMA's observation noise is the grid value. MAP's is the
+// likelihood variance. The two agree on which of those variances they
+// report. The MAP number is what calculateVarianceBMA returns when the
+// grid cannot run.
+TEST_F(BMADispatchTest, VarianceConventionAgreesWithMap)
+{
+    struct Result {
+        Observation variance;
+        double likelihood = 0.0;
+    };
+    const auto run =
+        [](double likelihood,
+           GaussianProcessRegression::VarianceConvention convention, bool bma) {
+            BmaFixture data;
+            setupBmaFixture(data);
+            if (likelihood > 0.0) {
+                data.model.getLikGaussian().setSigma2(likelihood);
+            }
+            data.model.setVarianceConvention(convention);
+            Result result;
+            result.likelihood = data.model.likelihoodNoiseVariance();
+            result.variance.R = data.x.topRows(1);
+            if (bma) {
+                data.model.setUncertaintyMode(UncertaintyMode::BMA);
+                data.model.calculateVarianceBMA(result.variance);
+            } else {
+                data.model.calculateVariance(result.variance);
+            }
+            return result;
+        };
+    const auto gap_of = [](const Observation& hi, const Observation& lo) {
+        Eigen::VectorXd gap(hi.E.cols() + hi.G.size());
+        gap.head(hi.E.cols()) = (hi.E - lo.E).transpose();
+        gap.tail(hi.G.size()) =
+            Eigen::Map<const Eigen::VectorXd>(hi.G.data(), hi.G.size()) -
+            Eigen::Map<const Eigen::VectorXd>(lo.G.data(), lo.G.size());
+        return gap;
+    };
+
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const Result bma_predictive = run(0.0, Convention::Predictive, true);
+    const Result bma_latent = run(0.0, Convention::Latent, true);
+    const Result map_predictive = run(0.0, Convention::Predictive, false);
+    const Result map_latent = run(0.0, Convention::Latent, false);
+    const Result bma_loud_predictive =
+        run(1.0e-2, Convention::Predictive, true);
+    const Result bma_loud_latent = run(1.0e-2, Convention::Latent, true);
+
+    ASSERT_TRUE(bma_predictive.variance.E.allFinite());
+    ASSERT_TRUE(bma_latent.variance.E.allFinite());
+    ASSERT_TRUE(bma_predictive.variance.G.allFinite());
+    ASSERT_TRUE(bma_latent.variance.G.allFinite());
+    ASSERT_TRUE(map_predictive.variance.E.allFinite());
+    ASSERT_TRUE(map_latent.variance.E.allFinite());
+    ASSERT_EQ(bma_predictive.variance.E.cols(), bma_latent.variance.E.cols());
+    ASSERT_EQ(bma_predictive.variance.G.rows(), bma_latent.variance.G.rows());
+    ASSERT_EQ(map_predictive.variance.G.rows(), map_latent.variance.G.rows());
+
+    const Eigen::VectorXd bma_gap =
+        gap_of(bma_predictive.variance, bma_latent.variance);
+    const Eigen::VectorXd map_gap =
+        gap_of(map_predictive.variance, map_latent.variance);
+    const Eigen::VectorXd bma_loud_gap =
+        gap_of(bma_loud_predictive.variance, bma_loud_latent.variance);
+    ASSERT_GT(bma_gap.size(), 0);
+    ASSERT_EQ(bma_gap.size(), bma_loud_gap.size());
+    ASSERT_EQ(map_gap.size(), bma_gap.size());
+
+    // One copy of a grid noise. With sigma2 at 0 the axis is the 1e-6
+    // fallback, from a hundredth of that centre up to the centre. The
+    // posterior mean of those noises sits in that span and does not move
+    // when the likelihood variance changes. 9e-9 is under the lower
+    // endpoint, whose double is a hair under 1e-8.
+    for (Eigen::Index i = 0; i < bma_gap.size(); ++i) {
+        EXPECT_GE(bma_gap(i), 9.0e-9) << "BMA gap " << i;
+        EXPECT_LE(bma_gap(i), 1.0e-6) << "BMA gap " << i;
+        EXPECT_NEAR(bma_loud_gap(i), bma_gap(i), 1.0e-12)
+            << "BMA gap followed the likelihood variance at " << i;
+    }
+    for (Eigen::Index i = 0; i < map_gap.size(); ++i) {
+        EXPECT_NEAR(map_gap(i), map_predictive.likelihood, 1.0e-15)
+            << "MAP gap " << i;
     }
 }
 

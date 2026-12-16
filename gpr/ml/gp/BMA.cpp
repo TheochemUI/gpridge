@@ -78,15 +78,30 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // model, so the builds take turns. Each grid point's factorization and
     // likelihood still run concurrently.
     std::mutex kernel_state;
-    auto builder = [this, &R_mod, &R_mod_ind, &kernel_state](double ls,
-                                                             double noise_var)
+    // Uniform likelihood variance is replaced by the grid value. The
+    // excess over it is the virtual-row and robust-row noise, which stays
+    // on the training kernel.
+    Eigen::VectorXd row_noise_excess = likelihoodDiagonal(R_matrix);
+    if (lik_gaussian) row_noise_excess.array() -= lik_gaussian->getSigma2();
+    auto builder = [this, &R_mod, &R_mod_ind, &kernel_state, &row_noise_excess](
+                       double ls, double noise_var)
         -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
         const std::lock_guard<std::mutex> lock(kernel_state);
         sexpat_cov_func->setLengthScale(ls);
         sigma2 = noise_var;
 
+        // The log10 grid value is the observation noise. fit() adds it
+        // inside the factorized likelihood and predict() adds it to the
+        // training diagonal. The assembled kernel leaves out the
+        // homoscedastic likelihood variance, which is not a second copy of
+        // that parameter, and keeps the extra noise of virtual and robust
+        // rows.
         EigenMatrix K_train;
-        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_train);
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_train,
+                                         /*serial_per_rank=*/false,
+                                         /*include_constant=*/true,
+                                         /*include_noise=*/false);
+        K_train.diagonal() += row_noise_excess;
 
         EigenMatrix K_train_query;
         evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
@@ -97,9 +112,20 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
         EigenMatrix K_cross = K_train_query.transpose();
 
         EigenMatrix K_query_query;
-        evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query);
+        evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query,
+                                         /*serial_per_rank=*/false,
+                                         /*include_constant=*/true,
+                                         /*include_noise=*/false);
         Eigen::VectorXd k_diag = K_query_query.diagonal();
-        removeKernelNuggetFromDiagonal(R_mod, k_diag);
+        // include_noise is false, so this diagonal is the kernel prior
+        // times (1 + eta). Dividing eta out leaves the kernel diagonal.
+        // Predictive variance then adds this component's grid noise once.
+        // Latent variance leaves that noise out. MAP uses the same split.
+        const double eta = kernelNuggetCoefficient(R_mod.rows());
+        k_diag.array() /= 1.0 + eta;
+        if (variance_convention_ == VarianceConvention::Predictive) {
+            k_diag.array() += noise_var;
+        }
 
         return {K_train, K_cross, k_diag};
     };
@@ -183,13 +209,20 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
         const Eigen::VectorXd y = energy_and_gradient;
         // The fit calls this from an OpenMP loop; see runBMAGrid.
         std::mutex kernel_state;
-        auto train_only = [this, &kernel_state](double ls, double noise_var)
+        Eigen::VectorXd row_noise_excess = likelihoodDiagonal(R_matrix);
+        if (lik_gaussian) row_noise_excess.array() -= lik_gaussian->getSigma2();
+        auto train_only = [this, &kernel_state, &row_noise_excess](
+                              double ls, double noise_var)
             -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
             const std::lock_guard<std::mutex> lock(kernel_state);
             sexpat_cov_func->setLengthScale(ls);
             sigma2 = noise_var;
             EigenMatrix K_train;
-            evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_train);
+            evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_train,
+                                             /*serial_per_rank=*/false,
+                                             /*include_constant=*/true,
+                                             /*include_noise=*/false);
+            K_train.diagonal() += row_noise_excess;
             return {std::move(K_train), EigenMatrix(), Eigen::VectorXd()};
         };
         bma.fit(y, train_only);
@@ -213,11 +246,14 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
                 sexpat_cov_func->setLengthScale(ls);
                 sigma2 = noise_var;
                 EigenMatrix K_XX;
-                evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_XX);
+                evaluateTrainingCovarianceMatrix(
+                    R_matrix, R_indices, K_XX, /*serial_per_rank=*/false,
+                    /*include_constant=*/true, /*include_noise=*/false);
                 if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
                     !K_XX.allFinite()) {
                     return MixtureMeanHessianStatus::Refused;
                 }
+                K_XX.diagonal() += row_noise_excess;
                 K_XX.diagonal().array() += noise_var;
                 Eigen::LLT<EigenMatrix> llt(K_XX);
                 if (llt.info() != Eigen::Success)
