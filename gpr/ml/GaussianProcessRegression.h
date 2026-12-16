@@ -4878,6 +4878,9 @@ private:
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
     bool output_scale_floor_ = false;
+    // One setHyperparameters call after a failed fit. Not the public switch.
+    bool output_scale_floor_once_ = false;
+    bool collapsed_scale_recovery_active_ = false;
     PriorMeanStatistic prior_mean_statistic_ = PriorMeanStatistic::Mean;
     bool use_zbl_prior_mean_ = false;
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
@@ -5403,6 +5406,10 @@ private:
     // as "no prior failure".
     bool failedOptimizer = false;
     bool last_failed_fit_improved_ = false;
+    [[nodiscard]] double gradientImpliedOutputScaleFloor(
+        const Observation& observation) const;
+    bool posteriorMissesObservedForces(const Observation& observation);
+    void recoverCollapsedOutputScale(const Observation& observation);
     // RMS of the centered targets in the objective frame of the last fit.
     // Stays 1 when that frame does not rescale, which is every fit with
     // output standardization on, and when the fit stops before entering it.

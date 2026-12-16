@@ -1479,6 +1479,35 @@ void GaussianProcessRegression::applyPopulationPrior(
     }
 }
 
+double GaussianProcessRegression::gradientImpliedOutputScaleFloor(
+    const Observation& all_obs) const
+{
+    if (all_obs.E.size() == 0 || all_obs.R.rows() <= 1 ||
+        all_obs.G.rows() != all_obs.R.rows() || all_obs.G.cols() <= 0 ||
+        !(jitter_sigma2 > 0.0) || !std::isfinite(jitter_sigma2))
+        return 0.0;
+    double gradient_sumsq = 0.0;
+    Eigen::Index gradient_rows = 0;
+    for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
+        const double squared = all_obs.G.row(row).squaredNorm();
+        if (!std::isfinite(squared)) continue;
+        gradient_sumsq += squared;
+        ++gradient_rows;
+    }
+    const Eigen::VectorXd centroid = all_obs.R.colwise().mean();
+    double spread_sumsq = 0.0;
+    for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
+        spread_sumsq +=
+            (all_obs.R.row(row).transpose() - centroid).squaredNorm();
+    const double candidate =
+        std::sqrt(jitter_sigma2) *
+        std::sqrt(gradient_sumsq / static_cast<double>(std::max<Eigen::Index>(
+                                       gradient_rows, 1))) *
+        std::sqrt(spread_sumsq / static_cast<double>(all_obs.R.rows()));
+    if (!(std::isfinite(candidate) && candidate > 0.0)) return 0.0;
+    return candidate;
+}
+
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
     const Observation& all_obs, const AtomsConfiguration& conf_info,
@@ -1577,31 +1606,8 @@ void GaussianProcessRegression::setHyperparameters(
     // (the gradient scale and sigma_E both scale by c) and invariant under a
     // geometry rescaling R -> aR (|G| scales by 1/a, the spread by a).
     double scale_floor = 0.0;
-    if (output_scale_floor_ && has_energy && all_obs.R.rows() > 1 &&
-        all_obs.G.rows() == all_obs.R.rows() && all_obs.G.cols() > 0 &&
-        jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2)) {
-        double gradient_sumsq = 0.0;
-        Eigen::Index gradient_rows = 0;
-        for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
-            const double squared = all_obs.G.row(row).squaredNorm();
-            if (!std::isfinite(squared)) continue;
-            gradient_sumsq += squared;
-            ++gradient_rows;
-        }
-        const Eigen::VectorXd centroid = all_obs.R.colwise().mean();
-        double spread_sumsq = 0.0;
-        for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
-            spread_sumsq +=
-                (all_obs.R.row(row).transpose() - centroid).squaredNorm();
-        const double candidate =
-            std::sqrt(jitter_sigma2) *
-            std::sqrt(
-                gradient_sumsq /
-                static_cast<double>(std::max<Eigen::Index>(gradient_rows, 1))) *
-            std::sqrt(spread_sumsq / static_cast<double>(all_obs.R.rows()));
-        if (std::isfinite(candidate) && candidate > 0.0)
-            scale_floor = candidate;
-    }
+    if ((output_scale_floor_ || output_scale_floor_once_) && has_energy)
+        scale_floor = gradientImpliedOutputScaleFloor(all_obs);
     const bool have_scale =
         (std::isfinite(sigma_E) && sigma_E > 0.0) || scale_floor > 0.0;
     // Config-gated: the HS-SVD stable basis solves at cond=1 regardless of

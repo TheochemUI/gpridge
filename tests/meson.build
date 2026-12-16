@@ -1423,6 +1423,10 @@ test_array = [  #
     ],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    [
+        'test_capi_collapsed_scale_signal',
+        files('gpr/capi/CapiCollapsedScaleSignalTest.cpp'),
+    ],
     ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
     ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
     [

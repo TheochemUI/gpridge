@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -975,6 +976,159 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
         }
     }
+
+    // A collapsed output scale can leave the unit signal variance where
+    // the MAP gradient sits just above the solver tolerance. The fit then
+    // keeps its inputs and the posterior force is ~0. Retry once with the
+    // gradient-implied output-scale floor. Do not seed magnSigma2: that
+    // point is not stationary, and a gate on the derivative bound rewrites
+    // fits that already predict the force.
+    recoverCollapsedOutputScale(observation);
+}
+
+bool GaussianProcessRegression::posteriorMissesObservedForces(
+    const Observation& observation)
+{
+    const Eigen::Index rows = observation.G.rows();
+    const Eigen::Index cols = observation.G.cols();
+    if (rows < 1 || cols < 1 || observation.R.rows() != rows ||
+        observation.R.cols() != cols)
+        return false;
+    double observed = 0.0;
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        const double squared = observation.G.row(row).squaredNorm();
+        if (!std::isfinite(squared)) return false;
+        observed += squared;
+    }
+    if (!(observed > 0.0) || !std::isfinite(observed)) return false;
+    for (Eigen::Index i = 0; i < observation.E.size(); ++i) {
+        if (!std::isfinite(observation.E.data()[i])) return false;
+    }
+    double predicted = 0.0;
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        Observation query;
+        query.R = observation.R.row(row);
+        calculatePotentialDispatched(query);
+        if (query.G.size() != cols) return true;
+        const double squared = query.G.squaredNorm();
+        if (!std::isfinite(squared)) return true;
+        predicted += squared;
+    }
+    // Orders of magnitude, so a fit that already represents the force
+    // is not rewritten.
+    return predicted < 1.0e-12 * observed;
+}
+
+void GaussianProcessRegression::recoverCollapsedOutputScale(
+    const Observation& observation)
+{
+    if (collapsed_scale_recovery_active_ || output_scale_floor_ ||
+        output_scale_floor_once_ || disable_output_normalization_ ||
+        !failedOptimizer || rff_features_requested_ > 0 || rff_auto_ ||
+        sexpat_cov_func == nullptr)
+        return;
+    if (last_fit_stop_reason_ == nullptr ||
+        std::strcmp(last_fit_stop_reason_, "library") != 0)
+        return;
+    const double floor = gradientImpliedOutputScaleFloor(observation);
+    if (!(floor > 0.0) || !std::isfinite(y_scale_) || !(y_scale_ > 0.0) ||
+        !(floor > 1.0e3 * y_scale_))
+        return;
+    if (!posteriorMissesObservedForces(observation)) return;
+
+    struct Saved {
+        double y_scale;
+        double y_mean;
+        bool y_mean_frozen;
+        double physical_sigma2;
+        double likelihood_sigma2;
+        double constant_sigma2;
+        Eigen::VectorXd theta;
+        bool failed;
+        bool improved;
+        const char* stop;
+        int iterations;
+        int restarts;
+        bool optimized;
+        bool stalled;
+        ScgStallScope stall_scope;
+        std::vector<bool> active;
+        std::deque<Eigen::VectorXd> history;
+    } saved{y_scale_,
+            y_mean_,
+            y_mean_frozen_,
+            sigma2,
+            lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0,
+            const_cov_fun != nullptr ? const_cov_fun->getConstSigma2() : 0.0,
+            sexpat_cov_func->combineParameters(),
+            failedOptimizer,
+            last_failed_fit_improved_,
+            last_fit_stop_reason_,
+            last_fit_iterations_,
+            last_fit_restarts_,
+            has_been_optimized_,
+            scg_stalled_,
+            scg_stall_scope_,
+            scg_opt_settings.active_parameters,
+            hyperparameter_history_};
+
+    collapsed_scale_recovery_active_ = true;
+    struct Guard {
+        GaussianProcessRegression& self;
+        ~Guard()
+        {
+            self.collapsed_scale_recovery_active_ = false;
+            self.output_scale_floor_once_ = false;
+        }
+    } guard{*this};
+
+    const auto restore = [&]() {
+        output_scale_floor_once_ = false;
+        y_scale_ = saved.y_scale;
+        y_mean_ = saved.y_mean;
+        y_mean_frozen_ = saved.y_mean_frozen;
+        sigma2 = saved.physical_sigma2;
+        setParameters(saved.theta);
+        if (lik_gaussian != nullptr)
+            lik_gaussian->setSigma2(saved.likelihood_sigma2);
+        if (const_cov_fun != nullptr)
+            const_cov_fun->setConstSigma2(saved.constant_sigma2);
+        failedOptimizer = saved.failed;
+        last_failed_fit_improved_ = saved.improved;
+        last_fit_stop_reason_ = saved.stop;
+        last_fit_iterations_ = saved.iterations;
+        last_fit_restarts_ = saved.restarts;
+        has_been_optimized_ = saved.optimized;
+        scg_stalled_ = saved.stalled;
+        scg_stall_scope_ = saved.stall_scope;
+        scg_opt_settings.active_parameters = saved.active;
+        hyperparameter_history_ = saved.history;
+        updateModelWithFullData(observation);
+    };
+
+    if (report_level >= 1) {
+        log_man << "Collapsed output scale hid the observed forces; "
+                   "retrying once with the gradient-implied output-scale "
+                   "floor.\n";
+    }
+
+    bool keep = false;
+    try {
+        output_scale_floor_once_ = true;
+        forgetRgminSessions();
+        scg_opt_settings.active_parameters.clear();
+        hyperparameter_history_.clear();
+        has_been_optimized_ = false;
+        failedOptimizer = false;
+        last_failed_fit_improved_ = false;
+        setHyperparameters(observation, atoms_config, true, true, true);
+        output_scale_floor_once_ = false;
+        optimize(observation);
+        keep = !failedOptimizer && !posteriorMissesObservedForces(observation);
+    } catch (const std::exception&) {
+        keep = false;
+    }
+    if (!keep) restore();
 }
 
 GaussianProcessRegression::MarginalLikelihoodReport
