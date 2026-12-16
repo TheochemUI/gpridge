@@ -1,1 +1,1 @@
-A frozen atom one lattice vector from a moving atom is removed before activation. The activateFrozenAtoms comment: coincidence is the minimum-image distance within rounding of the periodic wrap on that same configured cell, and open cells keep the Cartesian check.
+A frozen atom one lattice vector from a moving atom is removed before activation. On a periodic cell a frozen atom coincides with a moving atom when their minimum-image distance is within rounding of the periodic wrap; open cells keep the Cartesian check.

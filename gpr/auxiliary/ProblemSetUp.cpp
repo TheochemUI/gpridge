@@ -136,13 +136,12 @@ gpr::Index_t anchorsFixingRigidMotion(gpr::Index_t requested,
 // Frozen atoms on a moving atom. An open cell keeps the Cartesian norm
 // at DBL_EPSILON. A periodic cell uses the minimum-image norm against
 // 8 * DBL_EPSILON times the longest configured row, computed once.
-// Out of line so this file exports no new dynamic symbol.
 struct MinimumImageClones {
     std::vector<gpr::Index_t> active;
     std::vector<gpr::Index_t> inactive;
 };
 
-[[gnu::noinline]] MinimumImageClones minimumImageClones(
+MinimumImageClones minimumImageClones(
     const gpr::geometry::PairBox& box, const double cell[9],
     const gpr::AtomsPositionAndType& moving_atoms,
     const gpr::AtomsPositionAndType& active_atoms,
