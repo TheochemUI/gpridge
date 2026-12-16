@@ -588,11 +588,15 @@ TEST(ConditionedKernelProjection, ObservationLiftMatchesIndependentTransport)
         }
     EXPECT_EQ(projection.observationLiftRows(2, 1),
               Eigen::Matrix3d::Identity());
-    EXPECT_THROW(projection.observationLiftRows(-1, 1), std::invalid_argument);
-    EXPECT_THROW(projection.observationLiftRows(2, 2), std::invalid_argument);
-    EXPECT_THROW(projection.observationLiftRows(0, -1), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(projection.observationLiftRows(-1, 1)),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(projection.observationLiftRows(2, 2)),
+                 std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(projection.observationLiftRows(0, -1)),
+                 std::invalid_argument);
     gpr::ConditionalKernelProjection invalid;
-    EXPECT_THROW(invalid.observationLiftRows(0, 0), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(invalid.observationLiftRows(0, 0)),
+                 std::invalid_argument);
 }
 
 TEST(ConditionedKernelProjection,

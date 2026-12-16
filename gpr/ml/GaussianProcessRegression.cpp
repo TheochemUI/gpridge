@@ -97,9 +97,9 @@ using namespace detail;
 // gp/LaplacePosteriorTypes.h (included above).
 
 GaussianProcessRegression::GaussianProcessRegression()
-    : optimizer_state_(std::make_unique<OptimizerState>()),
-      backend_context_(std::make_shared<linalg::BackendContext>()),
-      scalapack_state_(std::make_unique<DistributedFactorState>())
+    : scalapack_state_(std::make_unique<DistributedFactorState>()),
+      optimizer_state_(std::make_unique<OptimizerState>()),
+      backend_context_(std::make_shared<linalg::BackendContext>())
 {
     hssvd_basis_ = StableBasisND(backend_context_);
     sigma2 = 1e-7;

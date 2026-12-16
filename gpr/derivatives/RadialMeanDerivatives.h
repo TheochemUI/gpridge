@@ -88,7 +88,10 @@ generated::RadialTerms<Real> handTerms(RadialProfile profile, const Real& s,
 {
     using std::exp;
     using std::sqrt;
-    Real d1, d2, d3, phi;
+    Real d1 = lift<Real>(0.0);
+    Real d2 = lift<Real>(0.0);
+    Real d3 = lift<Real>(0.0);
+    Real phi = lift<Real>(0.0);
     switch (profile) {
         case RadialProfile::SquaredExponential: {
             const Real e = exp(-s);
