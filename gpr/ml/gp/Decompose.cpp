@@ -2810,6 +2810,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 }
             return cov_dist;
         }
+        ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
         EigenMatrix tile_cov;
         EigenMatrix tile_temp;
         pairlocal::TiledLayoutSource tiles;
@@ -2952,11 +2953,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         // the factor of the leading n_keep rows and columns is kept.
         const int n_keep = canonical_append ? n_old / desc[4] * desc[4] : n_old;
         const Index_t first_obs = static_cast<Index_t>(n_keep) / obs_tile_size;
-        std::vector<double> factor;
-        {
-            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-            factor = build_distributed_covariance(first_obs);
-        }
+        std::vector<double> factor = build_distributed_covariance(first_obs);
         if (factor.empty()) factor.resize(1, 0.0);
         ++distributed_training_covariance_assemblies_for_testing_;
         const auto local_offset = [&](int i, int j) {
