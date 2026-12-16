@@ -138,7 +138,7 @@ endif
 # and linkcell call cargo.
 if not add_languages('rust', native: false, required: false)
     error(
-        'gpridge requires Rust 1.88 or newer, with rustc and cargo on PATH, to build rgmin',
+        'gpridge requires Rust 1.89 or newer, with rustc and cargo on PATH, to build rgmin',
     )
 endif
 if add_languages('rust', native: false, required: false)
@@ -1708,7 +1708,7 @@ endif
 rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
     error(
-        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.88 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.',
+        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.89 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.',
     )
 endif
 rgmin_link_dep = []
@@ -2616,7 +2616,7 @@ endif
 # librgsaddle.so is the linked C ABI (cargo --features capi), the same
 # cargo rustc shape rgmin's meson uses. The checkout does not build this
 # library itself. Configure fails when the Rust toolchain Meson will
-# actually invoke is missing or older than 1.88; a cargo failure fails
+# actually invoke is missing or older than 1.89; a cargo failure fails
 # the build.
 if not add_languages('rust', native: false, required: false)
     error(
@@ -2624,9 +2624,9 @@ if not add_languages('rust', native: false, required: false)
     )
 endif
 _rgsaddle_rustc = meson.get_compiler('rust')
-if _rgsaddle_rustc.version().version_compare('<1.88')
+if _rgsaddle_rustc.version().version_compare('<1.89')
     error(
-        'rgsaddle requires rustc 1.88 or newer; found @0@'.format(
+        'rgsaddle requires rustc 1.89 or newer; found @0@'.format(
             _rgsaddle_rustc.version(),
         ),
     )

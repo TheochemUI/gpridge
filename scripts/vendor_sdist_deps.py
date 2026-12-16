@@ -45,9 +45,11 @@ WHEEL_WRAPS = (
     "nanobind",
     "readcon-core",
     "readcon-db",
+    "rgdesc",
     "rgmin",
     "rgpot",
     "rgsaddle",
+    "rgsafemath",
 )
 
 VENDOR_CONFIG = """
@@ -75,8 +77,8 @@ def cargo_env() -> dict[str, str]:
     env.setdefault("CC", "gcc")
     env.setdefault("CXX", "g++")
     env.setdefault("FC", "gfortran")
-    # readcon-core and rgmin require rustc 1.88. The image may default older.
-    env.setdefault("RUSTUP_TOOLCHAIN", "1.88.0")
+    # rgsafemath and rgsaddle require rustc 1.89. The image may default older.
+    env.setdefault("RUSTUP_TOOLCHAIN", "1.89.0")
     return env
 
 
@@ -156,14 +158,26 @@ def cargo_roots() -> list[Path]:
             continue
         # The other wheel Cargo targets have their own Meson projects.
         if crate.name not in {
+            "rgdesc",
             "rgmin",
             "rgsaddle",
+            "rgsafemath",
             "anneal",
             "linkcell",
             "minimage",
         } and not crate.name.startswith(("readcon-core", "readcon-db", "rgsaddle")):
             continue
         if (crate / "meson.build").is_file():
+            roots.append(crate)
+    # Library workspaces that do not track a Cargo.lock in git still need their
+    # lockfile generated and crates vendored into the offline sdist.
+    for name in ("rgdesc", "rgsafemath"):
+        crate = base / name
+        if (
+            crate not in roots
+            and (crate / "Cargo.toml").is_file()
+            and (crate / "meson.build").is_file()
+        ):
             roots.append(crate)
     return roots
 
@@ -699,6 +713,15 @@ def fetch_wheel_crates() -> int:
         ):
             config.unlink()
         stub_manifest_targets(crate)
+        if not (crate / "Cargo.lock").is_file():
+            lock_cmd = [
+                "cargo",
+                "generate-lockfile",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+            ]
+            print("+", " ".join(lock_cmd), flush=True)
+            subprocess.run(lock_cmd, cwd=crate, env=env, check=True)
         cmd = [
             "cargo",
             "fetch",

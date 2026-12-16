@@ -1,12 +1,12 @@
 #!/bin/bash
-# OpenBLAS, libomp and libclang for the macOS wheel, and rustc 1.88.
+# OpenBLAS, libomp and libclang for the macOS wheel, and rustc 1.89.
 # The cargo wrapper runs in the crate directory and uses the sdist's
 # subprojects/cargo-home, so the fetch does not touch the network.
 set -euo pipefail
 
 brew install openblas libomp llvm zstd
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-    | sh -s -- -y --default-toolchain 1.88.0 --profile minimal
+    | sh -s -- -y --default-toolchain 1.89.0 --profile minimal
 
 install -d "${HOME}/.local/bin"
 cat > "${HOME}/.local/bin/cargo" << EOF

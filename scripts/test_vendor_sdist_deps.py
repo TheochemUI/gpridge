@@ -106,6 +106,14 @@ class DependencyTestInputs(unittest.TestCase):
 
         self.assertEqual(vendor.cargo_roots(), [pair_list])
 
+    def test_cargo_roots_include_rgdesc_and_rgsafemath_without_tracked_lockfile(self):
+        rgdesc = self.write("rgdesc/Cargo.toml").parent
+        self.write("rgdesc/meson.build")
+        rgsafemath = self.write("rgsafemath/Cargo.toml").parent
+        self.write("rgsafemath/meson.build")
+
+        self.assertEqual(vendor.cargo_roots(), [rgdesc, rgsafemath])
+
     def test_offline_cache_keeps_crates_for_configured_readcon_features(self):
         build = self.root / "wheel"
         meson_info = build / "meson-info"

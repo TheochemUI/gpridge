@@ -209,7 +209,7 @@ def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
             f"Full documentation text: {base_url}llms-full.txt"
         ),
         (
-            "**Install** (Linux x86-64 from source with pixi, Meson, and Rust >= 1.88):\n\n"
+            "**Install** (Linux x86-64 from source with pixi, Meson, and Rust >= 1.89):\n\n"
             f"```bash\n{install_code}\n```"
         ),
         (

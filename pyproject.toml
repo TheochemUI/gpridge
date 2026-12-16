@@ -137,7 +137,7 @@ manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # auditwheel copies libopenblas, libgomp and libgfortran into the wheel.
 # scripts/cibuildwheel_manylinux.sh installs those -devel packages plus
-# rustc 1.88 and libclang. Crates come from the sdist's vendor trees.
+# rustc 1.89 and libclang. Crates come from the sdist's vendor trees.
 before-all = "bash {project}/scripts/cibuildwheel_manylinux.sh"
 repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
 [tool.cibuildwheel.linux.environment]

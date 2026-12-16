@@ -36,9 +36,9 @@ cmake -S "$zstd_build/zstd/build/cmake" -B "$zstd_build/build" -G Ninja \
 cmake --build "$zstd_build/build" --parallel
 cmake --install "$zstd_build/build"
 
-if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.88\.'; then
+if ! /root/.cargo/bin/rustc --version 2>/dev/null | grep -q ' 1\.89\.'; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-        | sh -s -- -y --default-toolchain 1.88.0 --profile minimal
+        | sh -s -- -y --default-toolchain 1.89.0 --profile minimal
 fi
 
 # rgmin is required. anneal's meson file requires cbindgen >= 0.29 at

@@ -48,7 +48,7 @@ class RgsaddleHeaders(Package):
         ),
     )
 
-    depends_on("rust@1.88:", type="build")
+    depends_on("rust@1.89:", type="build")
 
     def setup_build_environment(self, env):
         env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
