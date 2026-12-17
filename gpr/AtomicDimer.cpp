@@ -3552,25 +3552,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             current.G.row(0).transpose().cwiseQuotient(root);
         const Eigen::VectorXd projected = modes.transpose() * gradient;
         const Eigen::MatrixXd spectrum_modes = basis * modes;
-        // Mode following (Baker): the maximized mode is the one closest to
-        // the mode maximized at the last accepted step, not the lowest. Two
-        // negative modes of a secant model trade places as their curvatures
-        // cross; maximizing whichever is lowest climbed one direction and
+        // Mode following (Baker): the maximized mode is the eligible mode
+        // closest to the mode maximized at the last accepted step, not the
+        // lowest. Two negative modes of comparable curvature trade places as
+        // they cross; maximizing whichever is lowest climbed one direction and
         // then the other, and on Grignard the walk zigzagged across 5 to
-        // 6 A for 200 steps. The other modes keep their ascending order.
-        Eigen::Index followed_index = 0;
-        double followed_overlap = 1.0;
-        if (followed.size() == dof) {
-            followed_overlap = -1.0;
-            for (Eigen::Index k = 0; k < n; ++k) {
-                const double overlap =
-                    std::abs(followed.dot(spectrum_modes.col(k)));
-                if (overlap > followed_overlap) {
-                    followed_overlap = overlap;
-                    followed_index = k;
-                }
-            }
-        }
+        // 6 A for 200 steps. When curvature(0) < 0, following a positive or
+        // much softer mode (> 0.5 * curvature(0)) while minimizing mode 0
+        // drives the walk downhill off the ridge through the energy floor.
+        // The other modes keep their ascending order.
+        const auto selection = gpr::optim::selectFollowedMode(
+            curvature, spectrum_modes, followed);
+        const Eigen::Index followed_index = selection.index;
+        const double followed_overlap = selection.overlap;
         Eigen::VectorXd step_curvature(n);
         Eigen::VectorXd step_gradient(n);
         Eigen::MatrixXd weighted_modes(dof, n);

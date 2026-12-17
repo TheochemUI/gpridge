@@ -14517,6 +14517,45 @@ TEST(RestrictedPartitionedRfoTest, FollowsAModeAboveTheLowest)
                      .valid);
 }
 
+TEST(RestrictedPartitionedRfoTest,
+     SelectFollowedModeGuardsAgainstPositiveAndSoftModes)
+{
+    const Eigen::Matrix3d modes = Eigen::Matrix3d::Identity();
+    const Eigen::Vector3d follow_mode_1(0.0, 1.0, 0.0);
+    const Eigen::Vector3d follow_mode_2(0.0, 0.0, 1.0);
+
+    // Comparable negative modes crossing: mode 1 has curvature -0.35 <= 0.5 * (-0.50).
+    const auto crossing = gpr::optim::selectFollowedMode(
+        Eigen::Vector3d(-0.50, -0.35, 0.80), modes, follow_mode_1);
+    EXPECT_EQ(crossing.index, 1);
+    EXPECT_DOUBLE_EQ(crossing.overlap, 1.0);
+
+    // Soft negative mode: curvature -0.16 > 0.5 * (-0.50); fall back to mode 0
+    // rather than minimizing a steep negative reaction coordinate.
+    const auto soft = gpr::optim::selectFollowedMode(
+        Eigen::Vector3d(-0.50, -0.16, 0.80), modes, follow_mode_1);
+    EXPECT_EQ(soft.index, 0);
+    EXPECT_DOUBLE_EQ(soft.overlap, 0.0);
+
+    // Positive mode when curvature(0) < 0: never follow a positive mode.
+    const auto positive = gpr::optim::selectFollowedMode(
+        Eigen::Vector3d(-0.36, -0.01, 0.25), modes, follow_mode_2);
+    EXPECT_EQ(positive.index, 0);
+    EXPECT_DOUBLE_EQ(positive.overlap, 0.0);
+
+    // All-nonnegative spectrum (index-zero basin): following any mode is allowed.
+    const auto basin = gpr::optim::selectFollowedMode(
+        Eigen::Vector3d(0.10, 0.40, 1.20), modes, follow_mode_2);
+    EXPECT_EQ(basin.index, 2);
+    EXPECT_DOUBLE_EQ(basin.overlap, 1.0);
+
+    // Empty followed vector defaults to mode 0 with unit overlap.
+    const auto initial = gpr::optim::selectFollowedMode(
+        Eigen::Vector3d(-0.50, -0.35, 0.80), modes, Eigen::VectorXd());
+    EXPECT_EQ(initial.index, 0);
+    EXPECT_DOUBLE_EQ(initial.overlap, 1.0);
+}
+
 TEST(RestrictedPartitionedRfoTest, FlatZeroGradientComplementKeepsTheUphillRoot)
 {
     const Eigen::Vector2d curvature(-1.0, 0.0);

@@ -410,4 +410,51 @@ static inline CappedPartitionedRfo capCompleteStencilPartitionedRfo(
     return out;
 }
 
+/// @brief Result of Baker mode-following selection for partitioned RFO.
+struct FollowedModeSelection {
+    Eigen::Index index = 0;
+    double overlap = 1.0;
+};
+
+/// @brief Select the mode to maximize in Baker mode-following.
+///
+/// When `followed` is empty or has a mismatched dimension, the lowest mode
+/// (index 0) is maximized. Otherwise, the eligible mode with the largest
+/// absolute overlap with `followed` is chosen.
+///
+/// When `curvature(0) < 0`, only modes with `curvature(k) <= 0.5 * curvature(0)`
+/// are eligible: following a positive or much softer negative mode while
+/// minimizing a strongly negative mode 0 drives partitioned RFO downhill off
+/// the transition-state ridge into a basin. When all curvatures are
+/// nonnegative, any finite mode is eligible.
+inline FollowedModeSelection selectFollowedMode(
+    const Eigen::VectorXd& curvature, const Eigen::MatrixXd& spectrum_modes,
+    const Eigen::VectorXd& followed)
+{
+    FollowedModeSelection out;
+    const Eigen::Index n = curvature.size();
+    if (n <= 0 || spectrum_modes.cols() != n ||
+        followed.size() != spectrum_modes.rows())
+        return out;
+    const double lowest_curvature = curvature(0);
+    const bool negative_ridge =
+        std::isfinite(lowest_curvature) && lowest_curvature < 0.0;
+    const double max_followed_curvature = 0.5 * lowest_curvature;
+    double best_overlap = -1.0;
+    for (Eigen::Index k = 0; k < n; ++k) {
+        if (k > 0) {
+            if (!std::isfinite(curvature(k))) continue;
+            if (negative_ridge && !(curvature(k) <= max_followed_curvature))
+                continue;
+        }
+        const double overlap = std::abs(followed.dot(spectrum_modes.col(k)));
+        if (overlap > best_overlap) {
+            best_overlap = overlap;
+            out.index = k;
+            out.overlap = overlap;
+        }
+    }
+    return out;
+}
+
 }  // namespace gpr::optim
