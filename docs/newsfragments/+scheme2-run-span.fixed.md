@@ -1,0 +1,1 @@
+Scheme II run rejects a column-major span whose column step does not fit in a pointer offset. A leading dimension of 2^61 or 2^62 still fits in a 64 bit element index, so a later column was written on top of the first. An empty task is skipped before that pointer is formed, including a zero row count at a leading dimension of 2^59.

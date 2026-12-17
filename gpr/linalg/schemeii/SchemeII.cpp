@@ -1902,8 +1902,14 @@ struct Context::Impl {
         std::int64_t depth = -1;
         for (const Task& task: tasks) {
             if (task.m <= 0 || task.n <= 0) continue;
+            // Column j is stored at c + j * ldc, on the host and on the
+            // device path that applies alpha and beta. The byte step has
+            // to fit in a pointer offset. A leading dimension of 2^61
+            // wraps that step onto column 0. An empty task is skipped
+            // above and forms no pointer.
             if (!task.rows || !task.cols || !task.rows->data_ ||
-                !task.cols->data_ || !task.c || task.ldc < task.m)
+                !task.cols->data_ || !task.c || task.ldc < task.m ||
+                !columnMajorSpanFits(task.m, task.n, task.ldc))
                 throw std::invalid_argument("invalid Scheme II task");
             const auto& r = *task.rows->data_;
             const auto& s = *task.cols->data_;
@@ -2158,12 +2164,21 @@ void Context::reconstruct(const Plan& plan,
                           std::int64_t ldc) const
 {
     const auto table = impl_->table(plan.k);
-    if (table->plan.moduli != plan.moduli ||
+    // The column step ldc * sizeof(double) has to fit in a pointer offset.
+    // A leading dimension of 2^61 wraps that step onto column 0. With
+    // ldc >= m the span check also bounds m * n, so these terms come first.
+    if (m < 0 || n < 0 || ldc < std::max<std::int64_t>(1, m) ||
+        !columnMajorSpanFits(m, n, ldc) || table->plan.moduli != plan.moduli ||
         residues.size() !=
             plan.moduli.size() * static_cast<std::size_t>(m * n) ||
         row_exponents.size() != static_cast<std::size_t>(m) ||
         column_exponents.size() != static_cast<std::size_t>(n))
         throw std::invalid_argument("invalid Scheme II reconstruction");
+    // An empty span stores nothing. blockReconstruct still evaluates
+    // c + j * ldc, and a zero row count with several columns overflows
+    // that pointer when the span check accepts the leading dimension.
+    // gemm returns before any store.
+    if (m == 0 || n == 0) return;
     std::vector<double> values(residues.begin(), residues.end());
     for (std::size_t t = 0; t < plan.moduli.size(); ++t)
         for (std::size_t i = 0; i < static_cast<std::size_t>(m * n); ++i)

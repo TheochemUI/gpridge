@@ -2,8 +2,10 @@
 // Copyright (c) gpridge developers
 #pragma once
 
-// Column-major byte span shared by schemeii::Context::gemm and
-// gpr_training_product_gemm_v1. Not an installed header.
+// Column-major byte span shared by schemeii::Context::gemm,
+// schemeii::Context::run, schemeii::Context::reconstruct and
+// gpr_training_product_gemm_v1.
+// Not an installed header.
 
 #include <cstddef>
 #include <cstdint>

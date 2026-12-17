@@ -489,6 +489,18 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
         const Eigen::Index n = mean.E.cols();
         const Eigen::Index d = mean.G.cols();
         ASSERT_EQ(reference.mean.size(), n * (d + 1)) << label;
+        ASSERT_GT(mean_noise, 0.0) << label;
+        // Relative to the compared gap, and never wider than the historical
+        // absolute slack 1e-6 * mean_noise. On a noise-sized gap the two
+        // agree. On a unit excess, 1e-6 of the gap would loosen that slack,
+        // so the slack stays the smaller one and is 1e-13 of the gap.
+        const auto gap_tolerance = [mean_noise](double expected) {
+            const double old_absolute = 1e-6 * mean_noise;
+            const double compared = std::max(std::abs(expected), mean_noise);
+            return std::min(old_absolute,
+                            std::max(1e-13 * compared,
+                                     old_absolute * mean_noise / compared));
+        };
         for (Eigen::Index i = 0; i < n; ++i) {
             EXPECT_NEAR(mean.E(0, i), reference.mean(i),
                         1e-9 * std::max(1.0, std::abs(reference.mean(i))))
@@ -497,7 +509,7 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
                 << label << " BMA mean energy moved with the convention " << i;
             const double energy_gap = mean_noise + query_excess(i);
             EXPECT_NEAR(predictive.E(0, i) - latent.E(0, i), energy_gap,
-                        1e-6 * mean_noise)
+                        gap_tolerance(energy_gap))
                 << label << " BMA energy gap " << i;
         }
         for (Eigen::Index c = 0; c < d; ++c) {
@@ -512,7 +524,7 @@ TEST_F(BMADispatchTest, PredictiveGapIsPosteriorMeanOfGridNoises)
                 const double gradient_gap =
                     mean_noise + query_excess(n + c * n + i);
                 EXPECT_NEAR(predictive.G(i, c) - latent.G(i, c), gradient_gap,
-                            1e-6 * mean_noise)
+                            gap_tolerance(gradient_gap))
                     << label << " BMA gradient gap (" << i << "," << c << ")";
             }
         }
@@ -610,10 +622,21 @@ TEST_F(BMADispatchTest, QueryOnMarkedGeometryKeepsExcessInPredictiveGap)
         const Eigen::Index n = bma_pred.E.cols();
         const Eigen::Index d = bma_pred.G.cols();
         ASSERT_EQ(n, 2) << label;
+        ASSERT_GT(d, 0) << label;
         ASSERT_EQ(likelihood.size(), n * (d + 1)) << label;
-        const double grid_noise = bma_pred.E(0, 1) - bma_lat.E(0, 1);
-        ASSERT_GE(grid_noise, 9.0e-9) << label;
-        ASSERT_LE(grid_noise, 1.0e-6) << label;
+        const auto gap_of = [&](const Observation& pred, const Observation& lat,
+                                Eigen::Index geom, Eigen::Index block) {
+            return read(pred, geom, block) - read(lat, geom, block);
+        };
+        // Off-geometry energy and its first derivative are different cells.
+        // Each is the grid-noise baseline for the other, so neither gap is
+        // compared with itself.
+        const double off_energy = gap_of(bma_pred, bma_lat, 1, 0);
+        const double off_grad = gap_of(bma_pred, bma_lat, 1, 1);
+        ASSERT_GE(off_energy, 9.0e-9) << label;
+        ASSERT_LE(off_energy, 1.0e-6) << label;
+        ASSERT_GE(off_grad, 9.0e-9) << label;
+        ASSERT_LE(off_grad, 1.0e-6) << label;
         for (Eigen::Index block = 0; block <= d; ++block) {
             for (Eigen::Index geom = 0; geom < n; ++geom) {
                 const Eigen::Index idx = block * n + geom;
@@ -624,20 +647,24 @@ TEST_F(BMADispatchTest, QueryOnMarkedGeometryKeepsExcessInPredictiveGap)
                         : 0.0;
                 EXPECT_DOUBLE_EQ(likelihood(idx), sigma2 + known)
                     << label << " likelihood (" << geom << "," << block << ")";
-                const double bma_gap =
-                    read(bma_pred, geom, block) - read(bma_lat, geom, block);
-                const double map_gap =
-                    read(map_pred, geom, block) - read(map_lat, geom, block);
-                const double bma_expected = grid_noise + excess;
-                const double bma_tol = 1e-6 * std::max(std::abs(grid_noise),
-                                                       std::abs(bma_expected));
-                const double map_expected = sigma2 + excess;
+                const double bma_gap = gap_of(bma_pred, bma_lat, geom, block);
+                const double map_gap = gap_of(map_pred, map_lat, geom, block);
+                const double grid_noise =
+                    (geom == 1 && block == 0) ? off_grad : off_energy;
+                const double bma_excess = bma_gap - grid_noise;
+                const double map_excess = map_gap - sigma2;
+                const double bma_tol =
+                    1e-6 * std::max(std::abs(grid_noise),
+                                    std::abs(grid_noise + excess));
                 const double map_tol =
-                    std::max(1e-12, 1e-9 * std::abs(map_expected));
-                EXPECT_NEAR(bma_gap, bma_expected, bma_tol)
-                    << label << " BMA gap (" << geom << "," << block << ")";
-                EXPECT_NEAR(map_gap, map_expected, map_tol)
-                    << label << " MAP gap (" << geom << "," << block << ")";
+                    std::max(1e-12, 1e-9 * std::abs(sigma2 + excess));
+                EXPECT_NEAR(bma_excess, excess, bma_tol)
+                    << label << " BMA excess (" << geom << "," << block << ")";
+                EXPECT_NEAR(map_excess, excess, map_tol)
+                    << label << " MAP excess (" << geom << "," << block << ")";
+                EXPECT_NEAR(bma_excess, map_excess, bma_tol)
+                    << label << " BMA excess vs MAP (" << geom << "," << block
+                    << ")";
             }
         }
         if (as_virtual) {
@@ -663,6 +690,112 @@ TEST_F(BMADispatchTest, QueryOnMarkedGeometryKeepsExcessInPredictiveGap)
     };
     check(false, "robust geometry");
     check(true, "virtual geometry");
+}
+
+// One query row is both robust and virtual. evaluateTrainingVariance adds
+// each tag once, and that sum is likelihoodDiagonal minus sigma2. The
+// dispatched physical excess is the same sum times y_scale^2, on the
+// energy row and on a derivative row, and it matches MAP.
+TEST_F(BMADispatchTest, RobustAndVirtualExcessMatchesMapAtOutputScale)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const auto read = [](const Observation& obs, Eigen::Index geom,
+                         Eigen::Index block) {
+        return block == 0 ? obs.E(0, geom) : obs.G(geom, block - 1);
+    };
+    const auto check = [&](double y_scale) {
+        const double scale2 = y_scale * y_scale;
+        const double robust = 0.25;
+        const double pin = 0.25;
+        const double virtual_energy = 1.0e6;
+        const auto prepare = [&](BmaFixture& data, Coord& query) {
+            setupBmaFixture(data);
+            data.model.setOutputScaleForTesting(y_scale);
+            Coord pinned = data.x.topRows(1);
+            pinned(0, 0) += 0.5;
+            data.model.getLikGaussian().setGeometryExtraNoise(
+                pinned, Eigen::VectorXd::Constant(1, robust));
+            data.model.getLikGaussian().setVirtualGeometryNoise(pinned, pin);
+            query.resize(2, data.x.cols());
+            query.row(0) = pinned.row(0);
+            query.row(1) = data.x.row(1);
+        };
+        BmaFixture marked;
+        Coord query;
+        prepare(marked, query);
+        ASSERT_FALSE((query.row(0).array() == marked.x.row(0).array()).all())
+            << y_scale;
+        ASSERT_FALSE((query.row(0).array() == marked.x.row(1).array()).all())
+            << y_scale;
+        EigenMatrix assembled;
+        Eigen::VectorXd assembled_ind;
+        aux::AuxiliaryFunctionality().assembleMatrixOfRepetitiveCoordinates(
+            query, assembled, assembled_ind);
+        const double sigma2 = marked.model.getLikGaussian().getSigma2();
+        const Eigen::VectorXd likelihood =
+            marked.model.getLikGaussian().evaluateTrainingVariance(assembled);
+        const auto run = [&](Convention convention, bool bma) {
+            BmaFixture data;
+            Coord rows;
+            prepare(data, rows);
+            data.model.setVarianceConvention(convention);
+            data.model.setUncertaintyMode(bma ? UncertaintyMode::BMA
+                                              : UncertaintyMode::MAP);
+            Observation out;
+            out.R = rows;
+            data.model.calculateVarianceDispatched(out);
+            return out;
+        };
+        const Observation bma_pred = run(Convention::Predictive, true);
+        const Observation bma_lat = run(Convention::Latent, true);
+        const Observation map_pred = run(Convention::Predictive, false);
+        const Observation map_lat = run(Convention::Latent, false);
+        ASSERT_TRUE(bma_pred.E.allFinite() && bma_pred.G.allFinite())
+            << y_scale;
+        ASSERT_TRUE(bma_lat.E.allFinite() && bma_lat.G.allFinite()) << y_scale;
+        ASSERT_TRUE(map_pred.E.allFinite() && map_pred.G.allFinite())
+            << y_scale;
+        ASSERT_TRUE(map_lat.E.allFinite() && map_lat.G.allFinite()) << y_scale;
+        const Eigen::Index n = bma_pred.E.cols();
+        const Eigen::Index d = bma_pred.G.cols();
+        ASSERT_EQ(n, 2) << y_scale;
+        ASSERT_GT(d, 0) << y_scale << " derivative row";
+        ASSERT_EQ(likelihood.size(), n * (d + 1)) << y_scale;
+        const auto gap_of = [&](const Observation& pred, const Observation& lat,
+                                Eigen::Index geom, Eigen::Index block) {
+            return read(pred, geom, block) - read(lat, geom, block);
+        };
+        for (Eigen::Index block = 0; block <= d; ++block) {
+            const double training_excess = likelihood(block * n) - sigma2;
+            const double known =
+                block == 0 ? robust + virtual_energy : robust + pin / scale2;
+            EXPECT_DOUBLE_EQ(training_excess, known)
+                << "y_scale " << y_scale << " likelihood excess block "
+                << block;
+            // Same channel, other geometry: the grid or likelihood noise
+            // without this row's excess. Not the cell under test.
+            const double bma_excess = gap_of(bma_pred, bma_lat, 0, block) -
+                                      gap_of(bma_pred, bma_lat, 1, block);
+            const double map_excess = gap_of(map_pred, map_lat, 0, block) -
+                                      gap_of(map_pred, map_lat, 1, block);
+            const double physical = known * scale2;
+            const double tol = std::max(1e-9, 1e-9 * std::abs(physical));
+            EXPECT_NEAR(bma_excess, physical, tol)
+                << "y_scale " << y_scale << " BMA physical excess block "
+                << block;
+            EXPECT_NEAR(map_excess, physical, tol)
+                << "y_scale " << y_scale << " MAP physical excess block "
+                << block;
+            EXPECT_NEAR(bma_excess, map_excess, tol)
+                << "y_scale " << y_scale << " BMA vs MAP block " << block;
+            EXPECT_NEAR(bma_excess / scale2, training_excess,
+                        std::max(1e-12, 1e-9 * std::abs(training_excess)))
+                << "y_scale " << y_scale
+                << " BMA excess vs likelihoodDiagonal block " << block;
+        }
+    };
+    check(2.0);
+    check(10.0);
 }
 
 TEST_F(BMADispatchTest, BMAMeanAgreesWithLaplaceWithinCalibratedBand)

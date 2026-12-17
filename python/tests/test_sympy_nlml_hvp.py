@@ -71,51 +71,88 @@ def test_hessian_vector_is_the_directional_derivative_of_the_gradient():
     separation = sp.Rational(1, 2)
     off = magnitude * sp.exp(-(separation**2) / (2 * length**2))
     noise = sp.Rational(1, 100)
+    # The same product, written as one exponential so the chart below has
+    # a single squared-exponential atom.
+    off = sp.exp(sp.expand(sp.log(off)))
     kernel = sp.Matrix([[magnitude + noise, off], [off, magnitude + noise]])
     observations = sp.Matrix([1, sp.Rational(-1, 2)])
-    nlml = _nlml(kernel, observations)
     parameters = (theta0, theta1)
     direction = (sp.Rational(1, 5), sp.Rational(-2, 5))
+    # _nlml of a generic equal-diagonal kernel is a short rational
+    # function of the two entries. Substitute this kernel into that
+    # function so later derivatives stay in that form.
+    diag, offdiag = sp.symbols("diag offdiag")
+    nlml = _nlml(
+        sp.Matrix([[diag, offdiag], [offdiag, diag]]),
+        observations,
+    ).subs({diag: kernel[0, 0], offdiag: kernel[0, 1]})
 
-    inverse = sp.simplify(kernel.inv())
+    # U = exp(theta0), V = exp(-2 theta1), E = exp(-V/8). Cancel once in
+    # these atoms instead of simplifying the expanded exponentials.
+    U, E, V = sp.symbols("U E V", positive=True)
+
+    def reduce_exp(expr):
+        reduced = sp.together(expr).expand(exp=True)
+        reduced = reduced.subs(sp.exp(-sp.exp(-2 * theta1) / 8), E)
+        reduced = reduced.subs(sp.exp(theta0), U)
+        reduced = reduced.subs(sp.exp(-2 * theta1), V)
+        reduced = reduced.subs(sp.exp(2 * theta1), 1 / V)
+        if reduced.atoms(sp.exp) or reduced.free_symbols & {theta0, theta1, eps}:
+            raise RuntimeError("squared-exponential expression did not reduce")
+        return sp.cancel(reduced)
+
+    atom_derivative = {
+        symbol: [reduce_exp(sp.diff(value, parameter)) for parameter in parameters]
+        for symbol, value in {
+            U: sp.exp(theta0),
+            E: sp.exp(-sp.exp(-2 * theta1) / 8),
+            V: sp.exp(-2 * theta1),
+        }.items()
+    }
+
+    def d_theta(expr, index):
+        return sp.cancel(
+            sum(
+                sp.diff(expr, symbol) * atom_derivative[symbol][index]
+                for symbol in (U, E, V)
+            )
+        )
+
+    grads = [reduce_exp(sp.diff(nlml, parameter)) for parameter in parameters]
+    reduced = kernel.applyfunc(reduce_exp)
+    inverse = sp.simplify(reduced.inv())
     alpha = sp.simplify(inverse * observations)
-    first = [sp.diff(kernel, parameter) for parameter in parameters]
+
+    def d_matrix(mat, index):
+        return mat.applyfunc(lambda entry, index=index: d_theta(entry, index))
+
+    first = [d_matrix(reduced, j) for j in range(2)]
     directional = sp.simplify(
         sum((direction[j] * first[j] for j in range(2)), sp.zeros(2))
     )
     beta = sp.simplify(inverse * (directional * alpha))
     metric = sp.simplify(inverse * directional * inverse)
-
-    shifted = {
-        theta0: theta0 + eps * direction[0],
-        theta1: theta1 + eps * direction[1],
+    # theta + eps v shifts each atom. Differentiating the reduced gradient
+    # in eps is d/deps grad NLML(theta + eps v) at eps = 0.
+    shifted_atoms = {
+        U: U * sp.exp(eps * direction[0]),
+        V: V * sp.exp(-2 * eps * direction[1]),
+        E: E * sp.exp(-V / 8 * (sp.exp(-2 * eps * direction[1]) - 1)),
     }
-    for i, parameter in enumerate(parameters):
+    for i in range(len(parameters)):
         mixed = sp.simplify(
             sum(
-                (
-                    direction[j] * sp.diff(kernel, parameter, parameters[j])
-                    for j in range(2)
-                ),
+                (direction[j] * d_matrix(first[j], i) for j in range(2)),
                 sp.zeros(2),
             )
         )
-        contracted = sp.simplify(
-            _component(
-                inverse,
-                alpha,
-                beta,
-                metric,
-                first[i],
-                mixed,
-            )
+        contracted = sp.cancel(
+            _component(inverse, alpha, beta, metric, first[i], mixed)
         )
-        hessian_row = sp.Matrix(
-            [sp.diff(sp.diff(nlml, parameter), other) for other in parameters]
-        )
-        assembled = sp.simplify((hessian_row.T * sp.Matrix(direction))[0])
-        directional_derivative = sp.simplify(
-            sp.diff(sp.diff(nlml, parameter).subs(shifted), eps).subs(eps, 0)
+        hessian_row = sp.Matrix([d_theta(grads[i], j) for j in range(len(parameters))])
+        assembled = sp.cancel((hessian_row.T * sp.Matrix(direction))[0])
+        directional_derivative = sp.cancel(
+            sp.diff(grads[i].subs(shifted_atoms), eps).subs(eps, 0)
         )
         assert sp.simplify(contracted - assembled) == 0
         assert sp.simplify(contracted - directional_derivative) == 0

@@ -1067,8 +1067,8 @@ TEST_F(ProblemSetUpTest, IllConditionedLatticeImageIsRemovedBeforeActivation)
 // the rounding bound but within eight times it, on the cell above and on
 // two milder ones. Those images are removed too, from the inactive and the
 // active set. A site two bounds off a lattice image is not that image and
-// stays. A nonpositive activation distance replaces the active set, so the
-// active case activates within a radius instead.
+// stays. The active case uses a positive radius so a clone the cleanup
+// missed would remain active.
 TEST_F(ProblemSetUpTest, LatticeImageJustPastTheBoundIsRemovedBeforeActivation)
 {
     gpr::Coord R(1, 3);
@@ -1165,6 +1165,101 @@ TEST_F(ProblemSetUpTest, LatticeImageJustPastTheBoundIsRemovedBeforeActivation)
         expectActiveAtom(atoms.atoms_froz_active, 0, neighbour);
         EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
     }
+}
+
+// A nonpositive distance activates every inactive frozen atom and keeps
+// atoms already active, in that order. Distance 0 and a negative distance
+// do that. A positive distance activates only atoms inside the radius.
+TEST_F(ProblemSetUpTest, NonpositiveDistanceKeepsAtomsAlreadyActive)
+{
+    auto make = [] {
+        gpr::AtomsConfiguration atoms;
+        atoms.positions.resize(1, 12);
+        atoms.positions.setZero();
+        atoms.atoms_mov.resize(1);
+        atoms.atoms_mov.type.setConstant(0);
+        gpr::coord::set(atoms.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+        atoms.atoms_froz_active.resize(1);
+        atoms.atoms_froz_active.type.setConstant(1);
+        gpr::coord::set(atoms.atoms_froz_active.positions, 0, 0,
+                        {1.0, 0.0, 0.0});
+        atoms.atoms_froz_inactive.resize(2);
+        atoms.atoms_froz_inactive.type.setConstant(1);
+        atoms.atoms_froz_inactive.type(0, 1) = 2;
+        gpr::coord::set(atoms.atoms_froz_inactive.positions, 0, 0,
+                        {4.0, 0.0, 0.0});
+        gpr::coord::set(atoms.atoms_froz_inactive.positions, 0, 1,
+                        {8.0, 0.0, 0.0});
+        atoms.pairtype.resize(3, 3);
+        atoms.pairtype.setConstant(EMPTY);
+        atoms.pairtype(0, 0) = 0;
+        atoms.pairtype(0, 1) = 1;
+        atoms.pairtype(1, 0) = 1;
+        atoms.n_pt = 2;
+        atoms.nn_frozen = 0;
+        atoms.evict_frozen = false;
+        return atoms;
+    };
+
+    const auto at1 = Eigen::Vector3d(1.0, 0.0, 0.0);
+    const auto at4 = Eigen::Vector3d(4.0, 0.0, 0.0);
+    const auto at8 = Eigen::Vector3d(8.0, 0.0, 0.0);
+    gpr::Coord R(1, 3);
+    R << 0.0, 0.0, 0.0;
+
+    {
+        gpr::AtomsConfiguration atoms = make();
+        EXPECT_FALSE(setup.activateFrozenAtoms(R, 2.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 1);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 0), at1);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 0), 1);
+        ASSERT_EQ(atoms.atoms_froz_inactive.type.size(), 2);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_inactive.positions, 0), at4);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_inactive.positions, 1), at8);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type(0, 0), 1);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type(0, 1), 2);
+        EXPECT_EQ(atoms.n_pt, 2);
+        EXPECT_EQ(atoms.pairtype(0, 1), 1);
+        EXPECT_EQ(atoms.pairtype(0, 2), EMPTY);
+    }
+
+    {
+        gpr::AtomsConfiguration atoms = make();
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, 5.0, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 2);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 0), at1);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 1), at4);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 0), 1);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 1), 1);
+        ASSERT_EQ(atoms.atoms_froz_inactive.type.size(), 1);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_inactive.positions, 0), at8);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type(0, 0), 2);
+        EXPECT_EQ(atoms.n_pt, 2);
+        EXPECT_EQ(atoms.pairtype(0, 1), 1);
+        EXPECT_EQ(atoms.pairtype(0, 2), EMPTY);
+    }
+
+    auto expect_all = [&](double distance) {
+        gpr::AtomsConfiguration atoms = make();
+        EXPECT_TRUE(setup.activateFrozenAtoms(R, distance, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 3);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 0), at1);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 1), at4);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 2), at8);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 0), 1);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 1), 1);
+        EXPECT_EQ(atoms.atoms_froz_active.type(0, 2), 2);
+        EXPECT_EQ(atoms.atoms_froz_inactive.type.size(), 0);
+        EXPECT_EQ(atoms.n_pt, 3);
+        EXPECT_EQ(atoms.pairtype(0, 1), 1);
+        EXPECT_EQ(atoms.pairtype(0, 2), 2);
+        EXPECT_FALSE(setup.activateFrozenAtoms(R, distance, atoms));
+        ASSERT_EQ(atoms.atoms_froz_active.type.size(), 3);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 0), at1);
+        EXPECT_EQ(gpr::coord::at(atoms.atoms_froz_active.positions, 2), at8);
+    };
+    expect_all(0.0);
+    expect_all(-2.5);
 }
 
 } /* namespace tests */

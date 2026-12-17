@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iomanip>
 #include <limits>
@@ -21,6 +22,7 @@
 
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/capi/gpridge_testing.h"
+#include "gpr/linalg/CompensatedSum.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
@@ -201,6 +203,32 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
     expect_bits("magn", out.magn, magn);
 }
 
+class ScopedEnv {
+public:
+    ScopedEnv(const char* name, const char* value) : name_(name)
+    {
+        if (const char* old = std::getenv(name)) {
+            had_ = true;
+            old_ = old;
+        }
+        setenv(name, value, 1);
+    }
+    ~ScopedEnv()
+    {
+        if (had_)
+            setenv(name_, old_.c_str(), 1);
+        else
+            unsetenv(name_);
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+
+private:
+    const char* name_;
+    bool had_ = false;
+    std::string old_;
+};
+
 }  // namespace
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
@@ -262,6 +290,44 @@ TEST(CapiCollapsedScaleSignal, DiscardedRetryRestoresTheVirtualPin)
         gpr_model_predict(fit.model, R.data(), &energy, gradient, kCoords),
         GPR_SUCCESS);
     expect_bits("G0", gradient[0], 0x3c42707a7150b22full);
+}
+
+TEST(CapiCollapsedScaleSignal, ThrowingForceCheckKeepsTheBaseFit)
+{
+    // kernel_float with no loadable device library throws from every
+    // prediction contraction, MAP included. Training does not contract
+    // predictions, so the first throw comes from the force check that runs
+    // after the base fit and before the retry. An OpenMP build terminates
+    // on that throw inside the contraction's parallel region, and the
+    // ScaLAPACK predict does not use the contraction.
+#if defined(USE_OPENMP) || defined(GPR_LINALG_SCALAPACK)
+    GTEST_SKIP() << "the force check does not throw a catchable error here";
+#endif
+    const ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
+                            "/nonexistent/libscheme_ii_product.so");
+    if (gpr::linalg::kernelFloatProductAvailable())
+        GTEST_SKIP() << "a kernel_float device library is already loaded";
+    const ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");
+
+    std::vector<double> R, G, E;
+    bond(1e-12, 1e4, R, G, E);
+    Fit fit;
+    gpr::GaussianProcessRegression* gp =
+        gpr::capi::testing::nativeModel(fit.model);
+    ASSERT_NE(gp, nullptr);
+    ASSERT_EQ(
+        gpr_model_train(fit.model, R.data(), E.data(), G.data(), kObs, kCoords),
+        GPR_SUCCESS);
+    EXPECT_TRUE(gp->failedOptim());
+    EXPECT_STREQ(gpr_model_fit_stop_reason(fit.model), "library");
+    EXPECT_EQ(gpr_model_fit_iterations(fit.model), 2);
+    expect_bits("scale", gp->outputScale(), 0x3d68e10d3a69204bull);
+
+    double energy = 0.0;
+    double gradient[kCoords] = {};
+    EXPECT_NE(
+        gpr_model_predict(fit.model, R.data(), &energy, gradient, kCoords),
+        GPR_SUCCESS);
 }
 
 TEST(CapiCollapsedScaleSignal, UnrepresentableForceKeepsItsStop)
