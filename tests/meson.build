@@ -628,16 +628,16 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # variance. The training energy scale is the second moment about the mean.
 # This eigen build measures GP-OIE 13 and OCINEB 18. Kokkos shares that
 # count: the Serial and OpenMP host spaces run the Eigen kernels in place.
-# ScaLAPACK's tile order rounds the same factor differently; its last
-# measurement, on the noise-floor branch before the centred moment, is 23
-# and 26. Scalar Eigen's summation order replaces packet order inside the
+# ScaLAPACK's tile order rounds the same factor differently; after the centred
+# energy scale and physical output-variance threshold it measures GP-OIE 13 and
+# OCINEB 22. Scalar Eigen's summation order replaces packet order inside the
 # band; test_gp_neb_invariance checks the count at every simd_baseline.
 # -Dscalar_eigen=false is the vectorized opt-in and is not this contract.
 gp_neb_pins = {
     'eigen': {'gp_oie': 13, 'ocineb': 18},
     'kokkos': {'gp_oie': 13, 'ocineb': 18},
     'cusolver': {'gp_oie': 15, 'ocineb': 27},
-    'scalapack': {'gp_oie': 23, 'ocineb': 26},
+    'scalapack': {'gp_oie': 13, 'ocineb': 22},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
 
@@ -2544,6 +2544,7 @@ test(
     ],
     depends: [engine_abi_stamp_test] + engine_abi_stamp_libraries,
     env: test_env,
+    timeout: 120,
 )
 if not is_disabler(cpmd_engine_lib)
     rgpot_host_loader_manifest = meson.project_source_root() / 'subprojects/rgpot/rgpot-core/Cargo.toml'

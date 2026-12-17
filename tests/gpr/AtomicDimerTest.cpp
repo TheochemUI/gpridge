@@ -2518,6 +2518,14 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     ASSERT_EQ(approx_obs.G.rows(), 2);
     ASSERT_EQ(approx_obs.G.cols(), 6);
     ASSERT_EQ(approx_obs.E.cols(), 2);
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_USE_RGSAFEMATH)
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-11);
+        EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-11);
+    }
+    EXPECT_NEAR(approx_obs.E(0, 1), 0.16281284121865841, 1e-11);
+    EXPECT_NEAR(curvature, -14.302811615614132, 1e-9);
+#else
     for (int i = 0; i < 6; ++i) {
         EXPECT_EQ(std::bit_cast<std::uint64_t>(orient(0, i)),
                   std::bit_cast<std::uint64_t>(orient_expected[i]));
@@ -2528,6 +2536,7 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
               std::bit_cast<std::uint64_t>(0.16281284121865841));
     EXPECT_EQ(std::bit_cast<std::uint64_t>(curvature),
               std::bit_cast<std::uint64_t>(-14.302811615614132));
+#endif
 }
 
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)

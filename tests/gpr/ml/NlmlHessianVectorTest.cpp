@@ -159,12 +159,6 @@ TEST(NlmlHessianVector, FixedKernelMatchesCurvatureAndKeepsTheFactor)
 
     const Eigen::MatrixXd factor = fixed.model.getL();
     Eigen::VectorXd product;
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
-    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
-        fixed.x_ind, fixed.x, fixed.y, direction, product));
-    return;
-#endif
     ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, direction, product));
     ASSERT_EQ(product.size(), direction.size());
@@ -272,7 +266,6 @@ double maxAbs(const Eigen::VectorXd& v)
     return v.cwiseAbs().maxCoeff();
 }
 
-#ifndef GPR_LINALG_SCALAPACK
 // The Gaussian product at the shared theta, checked against its own
 // central difference so the comparison below measures the objective.
 Eigen::VectorXd gaussianProduct(const Eigen::VectorXd& direction)
@@ -290,7 +283,6 @@ Eigen::VectorXd gaussianProduct(const Eigen::VectorXd& direction)
     EXPECT_LE(maxAbs(product - finite), 1.0e-6 * std::max(1.0, maxAbs(finite)));
     return product;
 }
-#endif
 
 Eigen::VectorXd probeDirection()
 {
@@ -309,12 +301,6 @@ TEST(NlmlHessianVector, DefaultHssvdCholeskyFormSupportsTheProduct)
     const Eigen::VectorXd gradient = evaluateGradientAt(fixed, fixed.theta);
     ASSERT_TRUE(gradient.allFinite());
     ASSERT_TRUE(fixed.model.hssvdObjectiveTraceViaCholeskyForTesting());
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
-    Eigen::VectorXd product;
-    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
-        fixed.x_ind, fixed.x, fixed.y, probeDirection(), product));
-#else
     EXPECT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 
     Eigen::VectorXd product;
@@ -325,15 +311,14 @@ TEST(NlmlHessianVector, DefaultHssvdCholeskyFormSupportsTheProduct)
         fixed.x_ind, fixed.x, fixed.y, probeDirection(), curvature));
     EXPECT_NEAR(probeDirection().dot(product), curvature,
                 1.0e-9 * std::max(1.0, std::abs(curvature)));
-#endif
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-TEST(NlmlHessianVector, ScaLAPACKDoesNotAdvertiseTheDenseInverseProduct)
+TEST(NlmlHessianVector, ScaLAPACKAdvertisesDistributedExactNlmlHessianVector)
 {
     FixedKernel<> fixed;
     buildFixedEnergyForceKernel(fixed);
-    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
+    EXPECT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 }
 #endif
 
@@ -345,13 +330,11 @@ TEST(NlmlHessianVector, StudentTObjectiveRefusesTheGaussianProduct)
     buildFixedEnergyForceKernel(student);
     ASSERT_TRUE(evaluateGradientAt(student, student.theta).allFinite());
     const Eigen::VectorXd direction = probeDirection();
-#ifndef GPR_LINALG_SCALAPACK
     const Eigen::VectorXd product = gaussianProduct(direction);
     const Eigen::VectorXd finite =
         centralGradientDifference(student, direction);
     ASSERT_TRUE(finite.allFinite());
     EXPECT_GT(maxAbs(product - finite), 1.0e-3 * std::max(1.0, maxAbs(finite)));
-#endif
 
     EXPECT_FALSE(student.model.exactNlmlHessianVectorAvailable());
     evaluateGradientAt(student, student.theta);
@@ -369,13 +352,11 @@ TEST(NlmlHessianVector, ResidualCorrectionRefusesTheGaussianProduct)
     corrected.model.setResidualDiagonalCorrectionForTesting(true, 1.0e-3);
     ASSERT_TRUE(evaluateGradientAt(corrected, corrected.theta).allFinite());
     const Eigen::VectorXd direction = probeDirection();
-#ifndef GPR_LINALG_SCALAPACK
     const Eigen::VectorXd product = gaussianProduct(direction);
     const Eigen::VectorXd finite =
         centralGradientDifference(corrected, direction);
     ASSERT_TRUE(finite.allFinite());
     EXPECT_GT(maxAbs(product - finite), 1.0e-3 * std::max(1.0, maxAbs(finite)));
-#endif
 
     EXPECT_FALSE(corrected.model.exactNlmlHessianVectorAvailable());
     evaluateGradientAt(corrected, corrected.theta);
@@ -443,11 +424,7 @@ TEST(NlmlHessianVector,
     FixedKernel<> gaussian;
     buildFixedEnergyForceKernel(gaussian, "nlml_hessian_vector");
     ASSERT_NO_THROW(gaussian.model.optimize(gaussian.observation));
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_GT(gaussian.model.nlmlHessianVectorFallbacks(), 0);
-#else
     EXPECT_EQ(gaussian.model.nlmlHessianVectorFallbacks(), 0);
-#endif
 }
 
 TEST(NlmlHessianVector, FailedProductInTheOptimizerIsCounted)
@@ -613,16 +590,11 @@ TEST(NlmlHessianVector,
     ASSERT_GT(differenced.lastTieScreenProbes(), 0);
     EXPECT_FALSE(differenced.lastTieScreenUsedHessianVector());
     ASSERT_GT(product.lastTieScreenProbes(), 0);
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(product.lastTieScreenUsedHessianVector());
-    EXPECT_GT(product.nlmlHessianVectorFallbacks(), 0);
-#else
     EXPECT_TRUE(product.lastTieScreenUsedHessianVector());
-#endif
 
     // Both fits end at the same point to the optimizer's tolerance, so both
     // screens measure the same diagonal: the one-sided difference agrees
-    // with the product (or ScaLAPACK finite-difference fallback) to tolerance.
+    // with the product to its truncation and does not reproduce it.
     const auto& finite = differenced.lastTieScreenCurvatures();
     const auto& exact = product.lastTieScreenCurvatures();
     ASSERT_FALSE(exact.empty());
@@ -637,11 +609,7 @@ TEST(NlmlHessianVector,
         EXPECT_NEAR(exact[c], finite[c], 1.0e-3 * scale) << "candidate " << c;
         differs = differs || exact[c] != finite[c];
     }
-#ifndef GPR_LINALG_SCALAPACK
     EXPECT_TRUE(differs);
-#else
-    (void)differs;
-#endif
 
     const Eigen::VectorXd fitted =
         product.getSexpAtCovarianceFunction().combineParameters();
@@ -663,11 +631,7 @@ TEST(NlmlHessianVector, FailedProductTakesTheFiniteDifferencePathEverywhere)
     };
     gpr::GaussianProcessRegression requested;
     fitTiedPairLocalModel(requested, "nlml_hessian_vector", failing);
-#ifdef GPR_LINALG_SCALAPACK
-    ASSERT_FALSE(requested.exactNlmlHessianVectorAvailable());
-#else
     ASSERT_TRUE(requested.exactNlmlHessianVectorAvailable());
-#endif
     gpr::GaussianProcessRegression finite;
     fitTiedPairLocalModel(finite, "finite_difference", failing);
 
@@ -892,12 +856,6 @@ TEST(NlmlHessianVector, ChartProductMatchesRichardsonGradientDifferences)
                 richardsonHessianVector(fixed, axis);
             ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
             Eigen::VectorXd product;
-#ifdef GPR_LINALG_SCALAPACK
-            EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
-                fixed.x_ind, fixed.x, fixed.y, axis, product));
-            static_cast<void>(reference);
-            continue;
-#endif
             ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
                 fixed.x_ind, fixed.x, fixed.y, axis, product));
             ASSERT_EQ(product.size(), p);
@@ -906,9 +864,6 @@ TEST(NlmlHessianVector, ChartProductMatchesRichardsonGradientDifferences)
                 << "column " << j;
             hessian.col(j) = product;
         }
-#ifdef GPR_LINALG_SCALAPACK
-        continue;
-#endif
         EXPECT_LE((hessian - hessian.transpose()).cwiseAbs().maxCoeff(),
                   1.0e-8 * std::max(1.0, hessian.cwiseAbs().maxCoeff()));
 
@@ -945,12 +900,6 @@ TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
     buildChartFixture(fixed, /*learn_noise=*/true);
     ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
     ASSERT_TRUE(fixed.model.hasTrainingCholeskyFactor(fixed.y.size()));
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
-    Eigen::VectorXd refused;
-    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
-        fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
-#else
     ASSERT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 
     const Eigen::MatrixXd factor = fixed.model.getL();
@@ -985,7 +934,6 @@ TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
         gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, noiseDirection(), refused));
-#endif
 }
 
 TEST(NlmlHessianVector, ChartCurvatureIncludesTheLearnedNoiseDirection)
@@ -1001,12 +949,6 @@ TEST(NlmlHessianVector, ChartCurvatureIncludesTheLearnedNoiseDirection)
     const double from_gradient = direction.dot(gradient_difference);
 
     Eigen::VectorXd product;
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
-        fixed.x_ind, fixed.x, fixed.y, direction, product));
-    static_cast<void>(from_gradient);
-    return;
-#endif
     ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, direction, product));
     const double from_product = direction.dot(product);
@@ -1074,13 +1016,8 @@ TEST(NlmlHessianVector, ChartStationarityCheckTakesTheProductWithLearnedNoise)
         refreshed = product.model.refreshFullDataPosteriorIfObjectiveStationary(
             product.observation, &shift));
     static_cast<void>(refreshed);
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_GT(product.model.nlmlHessianVectorFallbacks(), 0);
-    EXPECT_EQ(product.model.lastStationarityModel(), 5);
-#else
     EXPECT_EQ(product.model.nlmlHessianVectorFallbacks(), 0);
     EXPECT_EQ(product.model.lastStationarityModel(), 6);
-#endif
     EXPECT_TRUE(std::isfinite(shift));
 }
 

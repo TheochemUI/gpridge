@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ctypes
 import difflib
+import os
 import re
 import subprocess
 import sys
@@ -161,14 +162,24 @@ def main() -> int:
             print(mismatch, file=sys.stderr)
             return 1
     build_root = Path(argv[0])
-    staging_dirs = {"cinstall-root", "cinstall-out"}
-    candidates = sorted(
-        path
-        for path in build_root.rglob("*.so")
-        if path.name in ENGINE_LIBRARIES
-        and not any(part in staging_dirs for part in path.relative_to(build_root).parts)
-        and exports_engine_abi(path, argv[1])
-    )
+    pruned_dirs = {
+        "cinstall-root",
+        "cinstall-out",
+        "meson-logs",
+        "meson-private",
+        "rgpot-host-loader-target",
+        "target",
+        ".git",
+    }
+    candidates: list[Path] = []
+    for root, dirs, files in os.walk(build_root):
+        dirs[:] = sorted(d for d in dirs if d not in pruned_dirs)
+        for name in files:
+            if name in ENGINE_LIBRARIES:
+                path = Path(root) / name
+                if exports_engine_abi(path, argv[1]):
+                    candidates.append(path)
+    candidates.sort()
     if not candidates:
         print("no rgpot engine plugins found", file=sys.stderr)
         return 2

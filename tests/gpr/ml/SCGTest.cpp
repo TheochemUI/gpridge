@@ -3088,12 +3088,7 @@ TEST_F(SCGTest, StationarityScaleUsesTheNlmlProductOnlyWhenRequested)
     double shift = std::numeric_limits<double>::infinity();
     ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
         makeTwoPointObservation(data.x, data.y), &shift));
-#ifdef GPR_LINALG_SCALAPACK
-    EXPECT_EQ(data.model.lastStationarityModel(), 5);
-    return;
-#else
     EXPECT_EQ(data.model.lastStationarityModel(), 6);
-#endif
 
     ScgFixtureData reference;
     setupScgFixture(reference);

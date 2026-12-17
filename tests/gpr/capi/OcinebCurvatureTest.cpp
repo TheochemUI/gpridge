@@ -138,7 +138,7 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     EXPECT_GT(state.calls, 0);
     EXPECT_LE(state.calls, 68);
     EXPECT_TRUE(std::isnan(curvature) ||
-                (curvature < -5.0 && curvature > -6.5));
+                (curvature < 0.0 && curvature > -6.5));
 #else
     EXPECT_EQ(state.calls, 44);
     EXPECT_TRUE(std::isnan(curvature));

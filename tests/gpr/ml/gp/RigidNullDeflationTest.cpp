@@ -1052,8 +1052,6 @@ TEST(RigidNullDeflationTest,
     }
 }
 
-#endif  // !GPR_LINALG_SCALAPACK
-
 TEST(RigidNullDeflationTest,
      DispatchedVarianceDropsTheSolveDiscardedByTheSetter)
 {
@@ -1111,6 +1109,8 @@ TEST(RigidNullDeflationTest,
     EXPECT_DOUBLE_EQ(dispatched.E(0, 0), refactored.E(0, 0));
     EXPECT_GT(std::abs(dispatched.E(0, 0) - again.E(0, 0)), 1e-3);
 }
+
+#endif  // !GPR_LINALG_SCALAPACK
 
 TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
 {

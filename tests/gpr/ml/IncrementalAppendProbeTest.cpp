@@ -314,10 +314,14 @@ TEST(IncrementalAppendProbe, ShiftedDuplicateMatchesFreshFactor)
                   true);
 }
 
+#ifndef GPR_LINALG_SCALAPACK
+// ScaLAPACK intentionally falls back to a fresh distributed factorization for
+// geodesic heat kernels (Decompose.cpp) rather than bordered append.
 TEST(IncrementalAppendProbe, StableGeodesicMatchesFreshFactor)
 {
     compareGrowth(pairConfiguration(), "geodesic", true, false, false, false);
 }
+#endif
 
 TEST(IncrementalAppendProbe, EitherEnergyShapeAppendsTheFixedFactor)
 {

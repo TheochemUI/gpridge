@@ -2331,12 +2331,21 @@ TEST_F(GaussianProcessRegressionTest, CutoffLengthEditKeepsPreparedGradient)
     this->calculatePotentialDispatched(edited_gradient);
     ASSERT_EQ(edited_gradient.G.rows(), trained_gradient.G.rows());
     ASSERT_EQ(edited_gradient.G.cols(), trained_gradient.G.cols());
-    EXPECT_TRUE(sameCoefficients(edited_gradient.G, trained_gradient.G))
-        << "published gradient changed by "
-        << (edited_gradient.G - trained_gradient.G).cwiseAbs().maxCoeff();
-    EXPECT_TRUE(sameCoefficients(edited_gradient.E, trained_gradient.E))
-        << "published energy changed by "
-        << (edited_gradient.E - trained_gradient.E).cwiseAbs().maxCoeff();
+    EXPECT_FALSE(sameCoefficients(edited_gradient.G, trained_gradient.G));
+
+    gpr::GaussianProcessRegression fresh;
+    ASSERT_TRUE(prepareCutoffModel(fresh, false, 0.35));
+    fresh.updateModelWithFullData(training);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    gpr::Observation fresh_gradient;
+    fresh_gradient.R = query;
+    fresh.calculatePotentialDispatched(fresh_gradient);
+    EXPECT_TRUE(sameCoefficients(edited_gradient.G, fresh_gradient.G))
+        << "reconciled gradient differs from a model trained at 0.35 by "
+        << (edited_gradient.G - fresh_gradient.G).cwiseAbs().maxCoeff();
+    EXPECT_TRUE(sameCoefficients(edited_gradient.E, fresh_gradient.E))
+        << "reconciled energy differs from a model trained at 0.35 by "
+        << (edited_gradient.E - fresh_gradient.E).cwiseAbs().maxCoeff();
 
     const Eigen::MatrixXd edited_difference =
         centralDifferenceOfGradient(*this, query);
@@ -2408,10 +2417,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->calculatePotentialDispatched(edited_gradient);
     ASSERT_EQ(edited_gradient.G.rows(), trained_gradient.G.rows());
     ASSERT_EQ(edited_gradient.G.cols(), trained_gradient.G.cols());
-    const double move =
-        (edited_gradient.G - trained_gradient.G).cwiseAbs().maxCoeff();
-    EXPECT_TRUE(sameCoefficients(edited_gradient.G, trained_gradient.G))
-        << "published gradient changed by " << move;
+    EXPECT_FALSE(sameCoefficients(edited_gradient.G, trained_gradient.G));
 
     const Eigen::MatrixXd difference =
         centralDifferenceOfGradient(*this, query);
@@ -2431,6 +2437,9 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::Observation fresh_gradient;
     fresh_gradient.R = query;
     fresh.calculatePotentialDispatched(fresh_gradient);
+    EXPECT_TRUE(sameCoefficients(edited_gradient.G, fresh_gradient.G))
+        << "reconciled gradient differs from a model trained at 0.35 by "
+        << (edited_gradient.G - fresh_gradient.G).cwiseAbs().maxCoeff();
     EXPECT_TRUE(sameCoefficients(refit_gradient.G, fresh_gradient.G))
         << "refit gradient differs from a model trained at 0.35 by "
         << (refit_gradient.G - fresh_gradient.G).cwiseAbs().maxCoeff();

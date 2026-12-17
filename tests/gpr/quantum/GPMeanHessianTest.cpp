@@ -51,20 +51,20 @@ int main()
                 V gradient = V::Zero(6);
                 for (int a = 0; a < 2; ++a) {
                     for (int b = a + 1; b < 2; ++b) {
-                        const Eigen::Vector3d delta =
-                            box.displacement(x.segment<3>(b), x.segment<3>(a));
+                        const Eigen::Vector3d delta = box.displacement(
+                            x.segment<3>(3 * b), x.segment<3>(3 * a));
                         const double r = delta.norm();
                         energy += 1 / r;
-                        gradient.segment<3>(a) -= delta / (r * r * r);
-                        gradient.segment<3>(b) += delta / (r * r * r);
+                        gradient.segment<3>(3 * a) -= delta / (r * r * r);
+                        gradient.segment<3>(3 * b) += delta / (r * r * r);
                     }
                     for (double fixed: {-3., 3.}) {
                         const Eigen::Vector3d point(fixed, 0., 0.);
                         const Eigen::Vector3d delta =
-                            box.displacement(point, x.segment<3>(a));
+                            box.displacement(point, x.segment<3>(3 * a));
                         const double r = delta.norm();
                         energy += 1 / r;
-                        gradient.segment<3>(a) -= delta / (r * r * r);
+                        gradient.segment<3>(3 * a) -= delta / (r * r * r);
                     }
                 }
                 return PotentialEvaluation{energy, metric.gradient(gradient)};

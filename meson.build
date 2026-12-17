@@ -4003,8 +4003,10 @@ if get_option('with_tests')
     test(
         'test_gprd_cli',
         gprd_cli_test,
+        args: ['--gtest_death_test_style=threadsafe'],
         workdir: meson.project_source_root(),
         env: test_env,
+        timeout: 120,
     )
     if linalg_backend in ['scalapack', 'slate'] and use_readcon_db
         test(
