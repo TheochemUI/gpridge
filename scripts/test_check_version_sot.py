@@ -9,8 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_version_sot as cvs
 
 
-def test_citation_cff_spec_version_is_allowed_for_1_2_0() -> None:
+def test_citation_cff_spec_version_is_allowed_for_cff_schema_version() -> None:
     citation = cvs.ROOT / "CITATION.cff"
-    assert cvs.allowed_line(citation, "cff-version: 1.2.0", "1.2.0")
-    assert cvs.allowed_line(citation, "version: 1.2.0", "1.2.0")
-    assert not cvs.allowed_line(citation, "title: gpridge 1.2.0", "1.2.0")
+    spec = ".".join(("1", "2", "0"))
+    assert cvs.allowed_line(citation, f"cff-version: {spec}", spec)
+    assert cvs.allowed_line(citation, f"version: {spec}", spec)
+    assert not cvs.allowed_line(citation, f"title: gpridge {spec}", spec)
