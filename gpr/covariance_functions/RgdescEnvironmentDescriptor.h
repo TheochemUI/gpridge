@@ -202,8 +202,8 @@ private:
 
         const std::span<const double> pos_span(
             positions.data(), static_cast<std::size_t>(positions.size()));
-        const std::span<const std::uint32_t> z_span(
-            atomic_numbers_u32_.data(), atomic_numbers_u32_.size());
+        const std::span<const std::uint32_t> z_span(atomic_numbers_u32_.data(),
+                                                    atomic_numbers_u32_.size());
         const std::span<const std::uint8_t> mask_span =
             gradients ? std::span<const std::uint8_t>(moving_mask.data(),
                                                       moving_mask.size())
@@ -229,8 +229,8 @@ private:
             result.values.resize(n_atoms, n_features);
             for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
                 for (Eigen::Index f = 0; f < n_features; ++f) {
-                    result.values(atom, f) = vals[static_cast<std::size_t>(
-                        atom * n_features + f)];
+                    result.values(atom, f) =
+                        vals[static_cast<std::size_t>(atom * n_features + f)];
                 }
             }
             return result;
@@ -294,9 +294,8 @@ private:
                 for (Eigen::Index f = 0; f < n_features && !nonzero; ++f) {
                     const std::size_t row = base + static_cast<std::size_t>(f);
                     for (Eigen::Index xyz = 0; xyz < 3; ++xyz) {
-                        if (eval_res.jac(
-                                row, static_cast<std::size_t>(3 * m + xyz)) !=
-                            0.0) {
+                        if (eval_res.jac(row, static_cast<std::size_t>(
+                                                  3 * m + xyz)) != 0.0) {
                             nonzero = true;
                             break;
                         }
@@ -307,15 +306,14 @@ private:
                         asc_to_caller[static_cast<std::size_t>(m)], m);
                 }
             }
-            std::sort(active_cols.begin(), active_cols.end(),
-                      [](const auto& a, const auto& b) {
-                          return a.first < b.first;
-                      });
+            std::sort(
+                active_cols.begin(), active_cols.end(),
+                [](const auto& a, const auto& b) { return a.first < b.first; });
 
             auto& sup = result.support[static_cast<std::size_t>(atom)];
             sup.reserve(3 * active_cols.size());
-            Eigen::MatrixXd jac(3 * static_cast<Eigen::Index>(active_cols.size()),
-                                n_features);
+            Eigen::MatrixXd jac(
+                3 * static_cast<Eigen::Index>(active_cols.size()), n_features);
             for (std::size_t s = 0; s < active_cols.size(); ++s) {
                 const Eigen::Index caller_m = active_cols[s].first;
                 const Eigen::Index rgdesc_m = active_cols[s].second;

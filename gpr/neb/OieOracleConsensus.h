@@ -293,7 +293,8 @@ inline OieOracleConsensus broadcastOieOracleConsensus(
                       ? static_cast<int>(local_positions.size())
                       : 0;
         meta[3] = local_image_index >= 0 ? local_selection_arm : 0;
-        meta[4] = local_image_index >= 0 && local_requires_force_quality ? 1 : 0;
+        meta[4] =
+            local_image_index >= 0 && local_requires_force_quality ? 1 : 0;
     }
     MPI_Bcast(meta, 5, MPI_INT, root_rank, MPI_COMM_WORLD);
 

@@ -1569,7 +1569,8 @@ struct ActiveLearningSession {
                                           evicted, /*collective=*/true) &&
                 !evicted.empty()) {
                 std::sort(evicted.begin(), evicted.end(), std::greater<>());
-                for (const Eigen::Index row: evicted) erase_row(row);
+                for (const Eigen::Index row: evicted)
+                    erase_row(row);
                 pending -= static_cast<Eigen::Index>(evicted.size());
             }
         }
@@ -2637,9 +2638,8 @@ struct ActiveLearningSession {
         parkActiveModelBeforeSwitch(-1);
         const auto floor_update = gp.setExternalLikelihoodNoiseVarianceFloor(
             noise_floor_sigma2, training_obs);
-        if (floor_update !=
-                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                    Rebuilt &&
+        if (floor_update != gpr::GaussianProcessRegression::
+                                LikelihoodNoiseVarianceUpdate::Rebuilt &&
             gp.activateMaterializedPosterior()) {
             markActiveModel(-1);
             return;
@@ -3295,12 +3295,10 @@ struct ActiveLearningSession {
         const auto floor_update =
             gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2);
         const bool floor_changed =
-            floor_update ==
-                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                    Updated ||
-            floor_update ==
-                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                    Rebuilt;
+            floor_update == gpr::GaussianProcessRegression::
+                                LikelihoodNoiseVarianceUpdate::Updated ||
+            floor_update == gpr::GaussianProcessRegression::
+                                LikelihoodNoiseVarianceUpdate::Rebuilt;
         if (!gp.atomicEnvironmentModelEnabled() &&
             global_internal_coordinate_chart_) {
             // The charted likelihood uses its analytic parameter gradient.
@@ -3897,12 +3895,10 @@ private:
                                           const gpr::Observation& observations,
                                           double noise_floor_sigma2)
     {
-        const auto floor_update =
-            model.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                          observations);
-        if (floor_update !=
-                gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                    Rebuilt &&
+        const auto floor_update = model.setExternalLikelihoodNoiseVarianceFloor(
+            noise_floor_sigma2, observations);
+        if (floor_update != gpr::GaussianProcessRegression::
+                                LikelihoodNoiseVarianceUpdate::Rebuilt &&
             !model.refreshActivePosterior(observations)) {
             model.updateModelWithFullData(observations);
         }

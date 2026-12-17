@@ -5022,7 +5022,8 @@ bool GaussianProcessRegression::observationBandInfluence(
         } else {
 #endif
 #ifdef GPR_LINALG_SCALAPACK
-            const auto& signature = scalapack_state_->distributed_factor_signature;
+            const auto& signature =
+                scalapack_state_->distributed_factor_signature;
             reuse_factor =
                 (collective || !backend().mpi().is_distributed()) &&
                 signature.jitter == 0.0 &&
@@ -5372,12 +5373,12 @@ bool GaussianProcessRegression::selectCeilingEvictions(
         standardizeTargets(y, obs.E.size());
 
         const Eigen::Index order = y.size();
-        bool reuse_factor =
-            !use_hssvd_backend_ && !active_posterior_ && !use_correction_ &&
-            sexpat_cov_func != nullptr && lik_gaussian != nullptr &&
-            !sexpat_cov_func->usesManifoldChart() &&
-            !sexpat_cov_func->usesGeodesicHeatKernel() &&
-            hasTrainingCholeskyFactor(order);
+        bool reuse_factor = !use_hssvd_backend_ && !active_posterior_ &&
+                            !use_correction_ && sexpat_cov_func != nullptr &&
+                            lik_gaussian != nullptr &&
+                            !sexpat_cov_func->usesManifoldChart() &&
+                            !sexpat_cov_func->usesGeodesicHeatKernel() &&
+                            hasTrainingCholeskyFactor(order);
         if (reuse_factor) {
             const EigenMatrix ordered_rows = permuteTrainingRows(x);
 #ifdef GPR_LINALG_KOKKOS
@@ -5406,18 +5407,16 @@ bool GaussianProcessRegression::selectCeilingEvictions(
                         signature.far_field_radius,
                         sexpat_cov_func->farFieldRadius());
 #else
-                const auto& signature = serial_factor_signature_;
-                reuse_factor =
-                    signature.valid &&
-                    signature.indices.size() == x_ind.size() &&
-                    signature.jitter_sigma2 == jitter_sigma2 &&
-                    !signature.manifold_chart && !signature.geodesic_heat &&
-                    signature.indices == permuteTrainingVector(x_ind) &&
-                    detail::sameSexpatGeometry(
-                        signature.kernel_geometry,
-                        sexpat_cov_func->getConfInfo(),
-                        signature.far_field_radius,
-                        sexpat_cov_func->farFieldRadius());
+            const auto& signature = serial_factor_signature_;
+            reuse_factor =
+                signature.valid && signature.indices.size() == x_ind.size() &&
+                signature.jitter_sigma2 == jitter_sigma2 &&
+                !signature.manifold_chart && !signature.geodesic_heat &&
+                signature.indices == permuteTrainingVector(x_ind) &&
+                detail::sameSexpatGeometry(signature.kernel_geometry,
+                                           sexpat_cov_func->getConfInfo(),
+                                           signature.far_field_radius,
+                                           sexpat_cov_func->farFieldRadius());
 #endif
                 reuse_factor =
                     reuse_factor && signature.valid &&
@@ -5745,7 +5744,8 @@ bool GaussianProcessRegression::selectCeilingEvictions(
         double best_norm = std::numeric_limits<double>::infinity();
 
         for (Eigen::Index pos = 0; pos < m; ++pos) {
-            const Eigen::Index orig = active_rows[static_cast<std::size_t>(pos)];
+            const Eigen::Index orig =
+                active_rows[static_cast<std::size_t>(pos)];
             if (excluded(orig)) continue;
             const Eigen::Index off = pos * block;
             gram = precision.block(off, off, block, block);

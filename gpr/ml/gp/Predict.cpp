@@ -28,9 +28,9 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
-#include "ScalapackState.h"
 #include "../../linalg/ExactSum.h"
 #include "../../linalg/ScalapackBackend.h"
+#include "ScalapackState.h"
 #endif
 
 #include <Eigen/Cholesky>
@@ -517,8 +517,9 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                     L, a.size()
 #ifdef GPR_LINALG_SCALAPACK
                            ,
-                    scalapack_state_->training_cholesky_is_distributed ? &backend().distributed()
-                                                      : nullptr
+                    scalapack_state_->training_cholesky_is_distributed
+                        ? &backend().distributed()
+                        : nullptr
 #endif
                 );
                 unit_calibration =
@@ -864,7 +865,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     const auto _t0 = std::chrono::steady_clock::now();
     accumulateCrossCovarianceMatVecLocal(
         R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-        a_unpermuted, EG_R_local, scalapack_state_->training_cholesky_is_distributed, true);
+        a_unpermuted, EG_R_local,
+        scalapack_state_->training_cholesky_is_distributed, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):

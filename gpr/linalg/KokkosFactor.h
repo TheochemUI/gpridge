@@ -84,7 +84,8 @@ struct CusolverHandlePool {
     cusolverDnHandle_t acquireLocked(int device_id)
     {
         if (finalized)
-            throw std::logic_error("cannot use cuSOLVER after Kokkos::finalize");
+            throw std::logic_error(
+                "cannot use cuSOLVER after Kokkos::finalize");
         auto it = handles.find(device_id);
         if (it != handles.end() && it->second != nullptr) return it->second;
         cusolverDnHandle_t raw = nullptr;
@@ -182,7 +183,8 @@ struct RocblasHandlePool {
         auto it = handles.find(device_id);
         if (it != handles.end() && it->second != nullptr) return it->second;
         rocblas_handle raw = nullptr;
-        kokkosRocblasCheck(rocblas_create_handle(&raw), "rocblas_create_handle");
+        kokkosRocblasCheck(rocblas_create_handle(&raw),
+                           "rocblas_create_handle");
         handles[device_id] = raw;
         if (!hook_registered) {
             std::atexit([]() noexcept {

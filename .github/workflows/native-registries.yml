@@ -25,7 +25,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential gfortran liblapack-dev libblas-dev \
             libeigen3-dev ninja-build pkg-config cmake python3 python3-pip \
-            python3-dev clang libclang-dev git curl ca-certificates binutils
+            python3-dev clang libclang-dev git curl ca-certificates binutils \
+            capnproto libcapnp-dev
           python3 -m pip install 'meson>=1.8' ninja 'license-expression>=30,<31'
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

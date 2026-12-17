@@ -691,9 +691,10 @@ TEST(OieOracleConsensusTest,
 
     EXPECT_TRUE(consensus.has_oracle());
     EXPECT_EQ(consensus.image_index, 2);
-    EXPECT_EQ(consensus.selection_arm,
-              static_cast<int>(gpr::neb::detail::OieOracleSelectionArm::
-                                   CurrentChainPriority));
+    EXPECT_EQ(
+        consensus.selection_arm,
+        static_cast<int>(
+            gpr::neb::detail::OieOracleSelectionArm::CurrentChainPriority));
     EXPECT_TRUE(consensus.requires_force_quality);
 }
 
@@ -714,7 +715,8 @@ TEST(OieOracleConsensusTest,
             return pot::PotentialWrapper([](long N, const double* R, const int*,
                                             double* F, double* U,
                                             double* variance, const double*) {
-                for (long i = 0; i < 3 * N; ++i) F[i] = -R[i];
+                for (long i = 0; i < 3 * N; ++i)
+                    F[i] = -R[i];
                 if (U) *U = 0.0;
                 if (variance) *variance = R[0];
             });
@@ -725,9 +727,9 @@ TEST(OieOracleConsensusTest,
     auto sync = gpr::neb::makeLazyPotentialNoiseSync(state);
     ASSERT_TRUE(static_cast<bool>(sync));
 
-    // Round 1: rank 0 observes {0.01, 0.02}; rank 1 observes {0.10, 0.20, 0.50}.
-    // Rank-local medians diverge (0.015 vs 0.20); global median across the 5
-    // samples is 0.10 (for np == 2).
+    // Round 1: rank 0 observes {0.01, 0.02}; rank 1 observes {0.10, 0.20,
+    // 0.50}. Rank-local medians diverge (0.015 vs 0.20); global median across
+    // the 5 samples is 0.10 (for np == 2).
     if (rank == 0) {
         (void)oracle(Eigen::Vector3d(0.01, 0.0, 0.0));
         (void)oracle(Eigen::Vector3d(0.02, 0.0, 0.0));

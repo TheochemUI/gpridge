@@ -258,10 +258,10 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
         (cols > 0 && (column_major == nullptr || output == nullptr)) ||
         (rows > 0 && coefficients == nullptr))
         throw std::invalid_argument("invalid prediction contraction");
-    // One column is one energy or one force component of one test point.
-    // Each column is an exact sum of products rounded once, so the column
-    // a thread owns does not depend on the team. Kernel-float launches stay
-    // on the calling thread.
+        // One column is one energy or one force component of one test point.
+        // Each column is an exact sum of products rounded once, so the column
+        // a thread owns does not depend on the team. Kernel-float launches stay
+        // on the calling thread.
 #if defined(USE_OPENMP)
     const double flops =
         2.0 * static_cast<double>(rows) * static_cast<double>(cols);

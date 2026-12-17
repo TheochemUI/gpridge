@@ -7,13 +7,13 @@
 // malloc rather than operator new, so this executable interposes the glibc
 // malloc; it is built on Linux only and holds no other test.
 
+#include <dlfcn.h>
 #include <gtest/gtest.h>
 
 #include <cerrno>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <dlfcn.h>
 #include <exception>
 #include <string>
 

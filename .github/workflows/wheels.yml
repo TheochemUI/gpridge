@@ -27,6 +27,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential gfortran cmake ninja-build \
             pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev
+          # Ubuntu ships a non-PIC libzstd.a beside the shared library.
+          # zstd-sys 2.1.x cannot link that archive into a cdylib when
+          # readcon-db and anneal both use it. Keep the shared library.
+          zstd_libdir=$(pkg-config --variable=libdir libzstd)
+          sudo rm -f "${zstd_libdir}/libzstd.a"
           libclang=$(find /usr/lib -name libclang.so -print -quit)
           test -n "$libclang"
           printf 'LIBCLANG_PATH=%s\n' "$(dirname "$libclang")" >> "$GITHUB_ENV"
@@ -124,6 +129,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential gfortran cmake ninja-build \
             pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev
+          # Ubuntu ships a non-PIC libzstd.a beside the shared library.
+          # zstd-sys 2.1.x cannot link that archive into a cdylib when
+          # readcon-db and anneal both use it. Keep the shared library.
+          zstd_libdir=$(pkg-config --variable=libdir libzstd)
+          sudo rm -f "${zstd_libdir}/libzstd.a"
           libclang=$(find /usr/lib -name libclang.so -print -quit)
           test -n "$libclang"
           printf 'LIBCLANG_PATH=%s\n' "$(dirname "$libclang")" >> "$GITHUB_ENV"

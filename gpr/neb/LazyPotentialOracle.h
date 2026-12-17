@@ -327,7 +327,8 @@ inline NEBBatchOracle makeLazyPotentialBatchOracle(
         };
 }
 
-/// Collective MPI noise-floor sync callback for ~GPNEBConfig::oracle_noise_sync~.
+/// Collective MPI noise-floor sync callback for
+/// ~GPNEBConfig::oracle_noise_sync~.
 inline std::function<void()> makeLazyPotentialNoiseSync(
     std::shared_ptr<detail::LazyPotentialOracleState> state)
 {

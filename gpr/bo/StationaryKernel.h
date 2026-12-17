@@ -254,7 +254,8 @@ private:
     double variance_;
 };
 
-/// @brief Rational quadratic radial function k(q) = variance * (1 + q / (2 alpha))^{-alpha}.
+/// @brief Rational quadratic radial function k(q) = variance * (1 + q / (2
+/// alpha))^{-alpha}.
 ///
 /// A scale mixture of squared-exponential kernels over inverse length scales
 /// distributed as Gamma(alpha, alpha). Approaches SquaredExponential as
@@ -270,7 +271,8 @@ public:
             throw std::invalid_argument("signal variance must be positive");
         }
         if (!(alpha_ > 0.0) || !std::isfinite(alpha_)) {
-            throw std::invalid_argument("rational quadratic alpha must be positive");
+            throw std::invalid_argument(
+                "rational quadratic alpha must be positive");
         }
     }
 
@@ -284,25 +286,34 @@ public:
     {
         requireNonnegative(squared_distance);
         return -0.5 * variance_ *
-               std::pow(1.0 + squared_distance / (2.0 * alpha_), -(alpha_ + 1.0));
+               std::pow(1.0 + squared_distance / (2.0 * alpha_),
+                        -(alpha_ + 1.0));
     }
 
     [[nodiscard]] double secondDerivative(double squared_distance) const
     {
         requireNonnegative(squared_distance);
         return 0.25 * variance_ * ((alpha_ + 1.0) / alpha_) *
-               std::pow(1.0 + squared_distance / (2.0 * alpha_), -(alpha_ + 2.0));
+               std::pow(1.0 + squared_distance / (2.0 * alpha_),
+                        -(alpha_ + 2.0));
     }
 
-    [[nodiscard]] double variance() const noexcept { return variance_; }
-    [[nodiscard]] double alpha() const noexcept { return alpha_; }
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+    [[nodiscard]] double alpha() const noexcept
+    {
+        return alpha_;
+    }
 
 private:
     void requireNonnegative(double squared_distance) const
     {
         if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
             throw std::invalid_argument(
-                "rational quadratic derivative needs a nonnegative squared distance");
+                "rational quadratic derivative needs a nonnegative squared "
+                "distance");
         }
     }
 
@@ -310,7 +321,8 @@ private:
     double alpha_;
 };
 
-/// @brief Compactly supported C^2 Wendland radial kernel (positive definite on R^d, d <= 3).
+/// @brief Compactly supported C^2 Wendland radial kernel (positive definite on
+/// R^d, d <= 3).
 ///
 /// k(r^2) = variance * (1 - r)_+^4 * (1 + 4 r). Yields sparse Gram matrices on
 /// spatially localized grids and meshes.
@@ -353,7 +365,10 @@ public:
         return 15.0 * variance_ * t * t / r;
     }
 
-    [[nodiscard]] double variance() const noexcept { return variance_; }
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
 
 private:
     void requireNonnegative(double squared_distance) const
@@ -367,7 +382,8 @@ private:
     double variance_;
 };
 
-/// @brief Compactly supported C^4 Wendland radial kernel (positive definite on R^d, d <= 3).
+/// @brief Compactly supported C^4 Wendland radial kernel (positive definite on
+/// R^d, d <= 3).
 ///
 /// k(r^2) = variance * (1 - r)_+^6 * (1 + 6 r + (35/3) r^2), with finite
 /// first and second derivatives with respect to q = r^2 at q = 0.
@@ -410,7 +426,10 @@ public:
         return 140.0 * variance_ * t2 * t2;
     }
 
-    [[nodiscard]] double variance() const noexcept { return variance_; }
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
 
 private:
     void requireNonnegative(double squared_distance) const

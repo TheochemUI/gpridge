@@ -9,11 +9,12 @@
  *
  * Implements four complementary sparse methods from the literature:
  *   1. SparseWendlandGP: compactly supported Wendland C2/C4 sparse Gram matrix
- *      with spatial grid-hash assembly and Eigen::SimplicialLLT sparse Cholesky.
+ *      with spatial grid-hash assembly and Eigen::SimplicialLLT sparse
+ * Cholesky.
  *   2. ScaledVecchiaGP (Schafer, Katzfuss & Owhadi, Math. Comp. 2025; Katzfuss
- *      et al. 2022): maximin (FPS) ordering + KL-optimal sparse upper-triangular
- *      inverse Cholesky U (K^{-1} ~ U U^T) in O(N m^3) time and O(N m) memory,
- *      exact when m >= N - 1.
+ *      et al. 2022): maximin (FPS) ordering + KL-optimal sparse
+ * upper-triangular inverse Cholesky U (K^{-1} ~ U U^T) in O(N m^3) time and O(N
+ * m) memory, exact when m >= N - 1.
  *   3. KroneckerKissGP (Wilson & Nickisch, ICML 2015): Structured Kernel
  *      Interpolation (SKI) with local Keys cubic interpolation W and exact
  *      Kronecker-Toeplitz inducing grid K_UU = K_1 x ... x K_d in 1D/2D/3D.
@@ -56,7 +57,8 @@ enum class WendlandOrder {
     C4,
 };
 
-/// @brief Exact sparse GP using compactly supported Wendland C2/C4 radial kernels.
+/// @brief Exact sparse GP using compactly supported Wendland C2/C4 radial
+/// kernels.
 ///
 /// Assembles K(X, X) + noise*I directly into an Eigen::SparseMatrix via spatial
 /// cell hashing (for d <= 3) and factors via Eigen::SimplicialLLT (AMD).
@@ -86,7 +88,8 @@ public:
         const Eigen::Index n = X.rows();
         const Eigen::Index d = X.cols();
         if (n == 0 || d == 0 || y.size() != n) {
-            throw std::invalid_argument("invalid training shapes for SparseWendlandGP");
+            throw std::invalid_argument(
+                "invalid training shapes for SparseWendlandGP");
         }
         X_ = X;
         y_mean_ = y.mean();
@@ -97,7 +100,8 @@ public:
         triplets.reserve(static_cast<std::size_t>(n) * 16);
 
         if (d <= 3) {
-            // Spatial hash grid of cell width = cutoff_ for O(N * k_loc) assembly.
+            // Spatial hash grid of cell width = cutoff_ for O(N * k_loc)
+            // assembly.
             struct CellKey {
                 std::int64_t x, y, z;
                 bool operator==(const CellKey& o) const noexcept
@@ -115,8 +119,8 @@ public:
                 }
             };
             auto cellOf = [&](Eigen::Index row) -> CellKey {
-                const auto cx = static_cast<std::int64_t>(
-                    std::floor(X(row, 0) / cutoff_));
+                const auto cx =
+                    static_cast<std::int64_t>(std::floor(X(row, 0) / cutoff_));
                 const auto cy = d >= 2 ? static_cast<std::int64_t>(
                                              std::floor(X(row, 1) / cutoff_))
                                        : 0;
@@ -143,7 +147,7 @@ public:
                             auto it =
                                 buckets.find({c.x + dx, c.y + dy, c.z + dz});
                             if (it == buckets.end()) continue;
-                            for (Eigen::Index j : it->second) {
+                            for (Eigen::Index j: it->second) {
                                 if (j < i) continue;
                                 if (i == j) {
                                     triplets.emplace_back(i, i,
@@ -193,7 +197,8 @@ public:
                  Eigen::VectorXd* std_dev = nullptr) const
     {
         if (!fitted_ || Xtest.cols() != X_.cols()) {
-            throw std::logic_error("SparseWendlandGP not fitted or dim mismatch");
+            throw std::logic_error(
+                "SparseWendlandGP not fitted or dim mismatch");
         }
         const Eigen::Index m = Xtest.rows();
         const Eigen::Index n = X_.rows();
@@ -215,7 +220,8 @@ public:
                     }
                 }
                 const Eigen::VectorXd sol = llt_.solve(kt);
-                (*std_dev)[t] = std::sqrt(std::max(0.0, variance_ - kt.dot(sol)));
+                (*std_dev)[t] =
+                    std::sqrt(std::max(0.0, variance_ - kt.dot(sol)));
             } else {
                 for (Eigen::Index i = 0; i < n; ++i) {
                     const double q =
@@ -229,7 +235,10 @@ public:
         }
     }
 
-    [[nodiscard]] std::size_t nonZeros() const noexcept { return nnz_; }
+    [[nodiscard]] std::size_t nonZeros() const noexcept
+    {
+        return nnz_;
+    }
     [[nodiscard]] double density() const noexcept
     {
         const double denom =
@@ -291,7 +300,8 @@ public:
         const Eigen::Index n = X.rows();
         const Eigen::Index d = X.cols();
         if (n == 0 || d == 0 || y.size() != n) {
-            throw std::invalid_argument("invalid training shapes for ScaledVecchiaGP");
+            throw std::invalid_argument(
+                "invalid training shapes for ScaledVecchiaGP");
         }
 
         // Scaled coordinates for maximin ordering & nearest-neighbor selection.
@@ -307,7 +317,8 @@ public:
         if (!use_maximin_ || n <= 2) {
             std::iota(order_.begin(), order_.end(), 0);
         } else {
-            // Start from point closest to centroid (standard Katzfuss-Guinness init).
+            // Start from point closest to centroid (standard Katzfuss-Guinness
+            // init).
             const Eigen::RowVectorXd center = Xs.colwise().mean();
             Eigen::Index first = 0;
             double best_c = std::numeric_limits<double>::infinity();
@@ -330,8 +341,7 @@ public:
                 double max_d2 = -1.0;
                 for (Eigen::Index i = 0; i < n; ++i) {
                     if (picked[static_cast<std::size_t>(i)]) continue;
-                    const double d2 =
-                        (Xs.row(i) - Xs.row(prev)).squaredNorm();
+                    const double d2 = (Xs.row(i) - Xs.row(prev)).squaredNorm();
                     if (d2 < min_dist2[i]) min_dist2[i] = d2;
                     if (min_dist2[i] > max_d2) {
                         max_d2 = min_dist2[i];
@@ -361,17 +371,17 @@ public:
         //   U_{i, i}    =  1 / sqrt(v_i),
         // where v_i = K_{i,i} - K_{i,N} K_{N,N}^{-1} K_{N,i}.
         std::vector<Eigen::Triplet<double>> triplets;
-        triplets.reserve(
-            static_cast<std::size_t>(n) *
-            static_cast<std::size_t>(std::min<Eigen::Index>(n, max_neighbors_ + 1)));
+        triplets.reserve(static_cast<std::size_t>(n) *
+                         static_cast<std::size_t>(
+                             std::min<Eigen::Index>(n, max_neighbors_ + 1)));
 
         double sum_log_diag = 0.0;
         std::vector<std::pair<double, Eigen::Index>> dists;
         dists.reserve(static_cast<std::size_t>(n));
 
         for (Eigen::Index i = 0; i < n; ++i) {
-            const Eigen::Index k =
-                std::min<Eigen::Index>(i, static_cast<Eigen::Index>(max_neighbors_));
+            const Eigen::Index k = std::min<Eigen::Index>(
+                i, static_cast<Eigen::Index>(max_neighbors_));
             const double k_ii =
                 kernel_.covariance(X_ord_.row(i), X_ord_.row(i)) + noise_;
             if (k == 0) {
@@ -395,7 +405,8 @@ public:
             Eigen::MatrixXd K_nn(k, k);
             Eigen::VectorXd k_ni(k);
             for (Eigen::Index a = 0; a < k; ++a) {
-                const Eigen::Index ia = dists[static_cast<std::size_t>(a)].second;
+                const Eigen::Index ia =
+                    dists[static_cast<std::size_t>(a)].second;
                 k_ni[a] = kernel_.covariance(X_ord_.row(ia), X_ord_.row(i));
                 for (Eigen::Index b = a; b < k; ++b) {
                     const Eigen::Index ib =
@@ -415,7 +426,8 @@ public:
             const double inv_sd = 1.0 / std::sqrt(cond_var);
 
             for (Eigen::Index a = 0; a < k; ++a) {
-                const Eigen::Index ia = dists[static_cast<std::size_t>(a)].second;
+                const Eigen::Index ia =
+                    dists[static_cast<std::size_t>(a)].second;
                 triplets.emplace_back(ia, i, -c[a] * inv_sd);
             }
             triplets.emplace_back(i, i, inv_sd);
@@ -442,13 +454,14 @@ public:
                  Eigen::VectorXd* std_dev = nullptr) const
     {
         if (!fitted_ || Xtest.cols() != X_ord_.cols()) {
-            throw std::logic_error("ScaledVecchiaGP not fitted or dim mismatch");
+            throw std::logic_error(
+                "ScaledVecchiaGP not fitted or dim mismatch");
         }
         const Eigen::Index m_test = Xtest.rows();
         const Eigen::Index n = X_ord_.rows();
         const Eigen::Index d = X_ord_.cols();
-        const Eigen::Index k =
-            std::min<Eigen::Index>(n, std::max<Eigen::Index>(1, max_neighbors_));
+        const Eigen::Index k = std::min<Eigen::Index>(
+            n, std::max<Eigen::Index>(1, max_neighbors_));
 
         mean.resize(m_test);
         if (std_dev) std_dev->resize(m_test);
@@ -457,7 +470,8 @@ public:
 
         for (Eigen::Index t = 0; t < m_test; ++t) {
             Eigen::RowVectorXd qs = Xtest.row(t);
-            for (Eigen::Index j = 0; j < d; ++j) qs[j] /= scales_[j];
+            for (Eigen::Index j = 0; j < d; ++j)
+                qs[j] /= scales_[j];
             for (Eigen::Index i = 0; i < n; ++i) {
                 dists[static_cast<std::size_t>(i)] = {
                     (Xs_ord_.row(i) - qs).squaredNorm(), i};
@@ -470,7 +484,8 @@ public:
             Eigen::VectorXd k_nt(k);
             Eigen::VectorXd y_loc(k);
             for (Eigen::Index a = 0; a < k; ++a) {
-                const Eigen::Index ia = dists[static_cast<std::size_t>(a)].second;
+                const Eigen::Index ia =
+                    dists[static_cast<std::size_t>(a)].second;
                 k_nt[a] = kernel_.covariance(X_ord_.row(ia), Xtest.row(t));
                 y_loc[a] = y_ord_[ia];
                 for (Eigen::Index b = a; b < k; ++b) {
@@ -500,12 +515,14 @@ public:
         return U_;
     }
 
-    /// @brief Apply the KL-optimal sparse precision approximation (U U^T) v in O(N m).
+    /// @brief Apply the KL-optimal sparse precision approximation (U U^T) v in
+    /// O(N m).
     [[nodiscard]] Eigen::VectorXd applyPrecision(
         const Eigen::Ref<const Eigen::VectorXd>& v) const
     {
         if (!fitted_ || v.size() != U_.rows()) {
-            throw std::logic_error("ScaledVecchiaGP not fitted or vector size mismatch");
+            throw std::logic_error(
+                "ScaledVecchiaGP not fitted or vector size mismatch");
         }
         return U_ * (U_.transpose() * v);
     }
@@ -569,9 +586,10 @@ public:
           noise_(noise_variance)
     {
         if (grid_sizes_.empty() || grid_sizes_.size() > 3) {
-            throw std::invalid_argument("KroneckerKissGP supports 1D, 2D, or 3D");
+            throw std::invalid_argument(
+                "KroneckerKissGP supports 1D, 2D, or 3D");
         }
-        for (Eigen::Index m : grid_sizes_) {
+        for (Eigen::Index m: grid_sizes_) {
             if (m < 6) {
                 throw std::invalid_argument(
                     "KroneckerKissGP grid size must be >= 6 per axis");
@@ -590,7 +608,8 @@ public:
         const Eigen::Index n = X.rows();
         const int d = static_cast<int>(grid_sizes_.size());
         if (n == 0 || X.cols() != d || y.size() != n) {
-            throw std::invalid_argument("KroneckerKissGP training shape mismatch");
+            throw std::invalid_argument(
+                "KroneckerKissGP training shape mismatch");
         }
         if (length_scales_.size() == 1 && d > 1) {
             length_scales_ = Eigen::VectorXd::Constant(d, length_scales_[0]);
@@ -599,7 +618,8 @@ public:
             throw std::invalid_argument("length_scales size mismatch");
         }
 
-        // Build padded uniform grids per axis (2-cell padding for 4-pt cubic stencil).
+        // Build padded uniform grids per axis (2-cell padding for 4-pt cubic
+        // stencil).
         origin_.resize(d);
         spacing_.resize(d);
         K_axes_.resize(static_cast<std::size_t>(d));
@@ -614,14 +634,14 @@ public:
             spacing_[k] = h;
             total_grid_ *= mk;
 
-            // Unit-variance 1D factor K_k (product kernel carries signal_variance once).
+            // Unit-variance 1D factor K_k (product kernel carries
+            // signal_variance once).
             const RadialShape shape(radial_, 1.0);
             const double inv_l = 1.0 / length_scales_[k];
             Eigen::MatrixXd Kk(mk, mk);
             for (Eigen::Index j = 0; j < mk; ++j) {
                 for (Eigen::Index i = j; i < mk; ++i) {
-                    const double dist =
-                        static_cast<double>(i - j) * h * inv_l;
+                    const double dist = static_cast<double>(i - j) * h * inv_l;
                     const double val = shape(dist * dist);
                     Kk(i, j) = val;
                     Kk(j, i) = val;
@@ -678,7 +698,8 @@ public:
     {
         if (!fitted_ ||
             Xtest.cols() != static_cast<Eigen::Index>(grid_sizes_.size())) {
-            throw std::logic_error("KroneckerKissGP not fitted or dim mismatch");
+            throw std::logic_error(
+                "KroneckerKissGP not fitted or dim mismatch");
         }
         const Eigen::SparseMatrix<double> Wt = buildInterpolationMatrix(Xtest);
         return ((Wt * u_weights_).array() + y_mean_).matrix();
@@ -704,21 +725,25 @@ private:
         std::array<std::array<double, 4>, 3> wt{};
         for (Eigen::Index row = 0; row < n; ++row) {
             for (int k = 0; k < d; ++k) {
-                const Eigen::Index mk = grid_sizes_[static_cast<std::size_t>(k)];
+                const Eigen::Index mk =
+                    grid_sizes_[static_cast<std::size_t>(k)];
                 const double u = (pts(row, k) - origin_[k]) / spacing_[k];
-                const Eigen::Index base = static_cast<Eigen::Index>(std::floor(u));
+                const Eigen::Index base =
+                    static_cast<Eigen::Index>(std::floor(u));
                 for (int s = 0; s < 4; ++s) {
                     const Eigen::Index gi =
                         std::clamp<Eigen::Index>(base - 1 + s, 0, mk - 1);
-                    idx[static_cast<std::size_t>(k)][static_cast<std::size_t>(s)] =
-                        gi;
-                    wt[static_cast<std::size_t>(k)][static_cast<std::size_t>(s)] =
-                        detail::keysCubicWeight(u - static_cast<double>(base - 1 + s));
+                    idx[static_cast<std::size_t>(k)]
+                       [static_cast<std::size_t>(s)] = gi;
+                    wt[static_cast<std::size_t>(k)]
+                      [static_cast<std::size_t>(s)] = detail::keysCubicWeight(
+                          u - static_cast<double>(base - 1 + s));
                 }
             }
             if (d == 1) {
                 for (int a = 0; a < 4; ++a) {
-                    if (wt[0][a] != 0.0) trips.emplace_back(row, idx[0][a], wt[0][a]);
+                    if (wt[0][a] != 0.0)
+                        trips.emplace_back(row, idx[0][a], wt[0][a]);
                 }
             } else if (d == 2) {
                 const Eigen::Index n0 = grid_sizes_[0];
@@ -726,7 +751,8 @@ private:
                     for (int a = 0; a < 4; ++a) {
                         const double w = wt[0][a] * wt[1][b];
                         if (w != 0.0) {
-                            trips.emplace_back(row, idx[0][a] + n0 * idx[1][b], w);
+                            trips.emplace_back(row, idx[0][a] + n0 * idx[1][b],
+                                               w);
                         }
                     }
                 }
@@ -736,10 +762,12 @@ private:
                     for (int b = 0; b < 4; ++b) {
                         const double w12 = wt[1][b] * wt[2][c];
                         if (w12 == 0.0) continue;
-                        const Eigen::Index off = n0 * (idx[1][b] + n1 * idx[2][c]);
+                        const Eigen::Index off =
+                            n0 * (idx[1][b] + n1 * idx[2][c]);
                         for (int a = 0; a < 4; ++a) {
                             const double w = wt[0][a] * w12;
-                            if (w != 0.0) trips.emplace_back(row, idx[0][a] + off, w);
+                            if (w != 0.0)
+                                trips.emplace_back(row, idx[0][a] + off, w);
                         }
                     }
                 }
@@ -768,7 +796,8 @@ private:
         Eigen::MatrixXd T0 = K_axes_[0] * V0;
         Eigen::MatrixXd T1(n0 * n1, n2);
         for (Eigen::Index k = 0; k < n2; ++k) {
-            Eigen::Map<const Eigen::MatrixXd> sl(T0.data() + k * n0 * n1, n0, n1);
+            Eigen::Map<const Eigen::MatrixXd> sl(T0.data() + k * n0 * n1, n0,
+                                                 n1);
             Eigen::Map<Eigen::MatrixXd> osl(T1.data() + k * n0 * n1, n0, n1);
             osl.noalias() = sl * K_axes_[1];
         }
@@ -792,7 +821,8 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// 4. Smolyak Clenshaw-Curtis Sparse Grid Interpolant for Analytic Parametric PDEs
+// 4. Smolyak Clenshaw-Curtis Sparse Grid Interpolant for Analytic Parametric
+// PDEs
 // ---------------------------------------------------------------------------
 
 /// @brief Nested Clenshaw-Curtis Smolyak sparse-grid multi-output interpolant.
@@ -820,14 +850,22 @@ public:
         buildGrid();
     }
 
-    /// @brief Unique sparse-grid evaluation points in physical parameter bounds (N x d).
-    [[nodiscard]] const Eigen::MatrixXd& nodes() const noexcept { return nodes_; }
-    [[nodiscard]] Eigen::Index numNodes() const noexcept { return nodes_.rows(); }
+    /// @brief Unique sparse-grid evaluation points in physical parameter bounds
+    /// (N x d).
+    [[nodiscard]] const Eigen::MatrixXd& nodes() const noexcept
+    {
+        return nodes_;
+    }
+    [[nodiscard]] Eigen::Index numNodes() const noexcept
+    {
+        return nodes_.rows();
+    }
     [[nodiscard]] Eigen::Index fullTensorEquivalent() const noexcept
     {
         const Eigen::Index m = level_ == 0 ? 1 : ((1LL << level_) + 1);
         Eigen::Index prod = 1;
-        for (int k = 0; k < dim_; ++k) prod *= m;
+        for (int k = 0; k < dim_; ++k)
+            prod *= m;
         return prod;
     }
 
@@ -841,7 +879,8 @@ public:
         values_ = values;
     }
 
-    /// @brief Evaluate multi-output Smolyak interpolant at query point x in [lower, upper].
+    /// @brief Evaluate multi-output Smolyak interpolant at query point x in
+    /// [lower, upper].
     [[nodiscard]] Eigen::VectorXd interpolate(
         const Eigen::Ref<const Eigen::VectorXd>& x) const
     {
@@ -863,23 +902,25 @@ public:
             for (int lv = 1; lv <= level_ + 1; ++lv) {
                 lagrange[static_cast<std::size_t>(k)]
                         [static_cast<std::size_t>(lv)] =
-                    evalLagrange1D(clenshawCurtisNodes(lv), xi[k]);
+                            evalLagrange1D(clenshawCurtisNodes(lv), xi[k]);
             }
         }
 
         Eigen::VectorXd result = Eigen::VectorXd::Zero(values_.cols());
-        for (const auto& sg : subgrids_) {
+        for (const auto& sg: subgrids_) {
             Eigen::VectorXd sub_val = Eigen::VectorXd::Zero(values_.cols());
             const std::size_t n_pts = sg.node_ids.size();
             for (std::size_t p = 0; p < n_pts; ++p) {
                 double w = 1.0;
                 for (int k = 0; k < dim_; ++k) {
                     const int lv = sg.levels[static_cast<std::size_t>(k)];
-                    const int local_i = sg.local_idx[p][static_cast<std::size_t>(k)];
+                    const int local_i =
+                        sg.local_idx[p][static_cast<std::size_t>(k)];
                     w *= lagrange[static_cast<std::size_t>(k)]
                                  [static_cast<std::size_t>(lv)][local_i];
                 }
-                sub_val.noalias() += w * values_.row(sg.node_ids[p]).transpose();
+                sub_val.noalias() +=
+                    w * values_.row(sg.node_ids[p]).transpose();
             }
             result.noalias() += static_cast<double>(sg.comb_coeff) * sub_val;
         }
@@ -901,8 +942,8 @@ private:
         std::vector<double> pts(static_cast<std::size_t>(m));
         const double pi = std::acos(-1.0);
         for (int i = 0; i < m; ++i) {
-            pts[static_cast<std::size_t>(i)] =
-                -std::cos(pi * static_cast<double>(i) / static_cast<double>(m - 1));
+            pts[static_cast<std::size_t>(i)] = -std::cos(
+                pi * static_cast<double>(i) / static_cast<double>(m - 1));
             if (std::abs(pts[static_cast<std::size_t>(i)]) < 1e-15) {
                 pts[static_cast<std::size_t>(i)] = 0.0;
             }
@@ -928,8 +969,8 @@ private:
         // Standard barycentric weights for Chebyshev extrema (Clenshaw-Curtis).
         double denom = 0.0;
         for (Eigen::Index i = 0; i < m; ++i) {
-            const double bw =
-                ((i == 0 || i == m - 1) ? 0.5 : 1.0) * (i % 2 == 0 ? 1.0 : -1.0);
+            const double bw = ((i == 0 || i == m - 1) ? 0.5 : 1.0) *
+                              (i % 2 == 0 ? 1.0 : -1.0);
             const double term = bw / (x - nodes[static_cast<std::size_t>(i)]);
             w[i] = term;
             denom += term;
@@ -947,8 +988,8 @@ private:
         return res;
     }
 
-    void generateMultiIndices(int pos, int current_sum, int min_sum, int max_sum,
-                              std::vector<int>& cur)
+    void generateMultiIndices(int pos, int current_sum, int min_sum,
+                              int max_sum, std::vector<int>& cur)
     {
         if (pos == dim_) {
             if (current_sum >= min_sum && current_sum <= max_sum) {
@@ -967,7 +1008,8 @@ private:
         const int max_here = max_sum - current_sum - rem_axes;
         for (int lv = 1; lv <= max_here; ++lv) {
             cur[static_cast<std::size_t>(pos)] = lv;
-            generateMultiIndices(pos + 1, current_sum + lv, min_sum, max_sum, cur);
+            generateMultiIndices(pos + 1, current_sum + lv, min_sum, max_sum,
+                                 cur);
         }
     }
 
@@ -980,21 +1022,24 @@ private:
 
         // Quantize reference nodes in [-1, 1] to deduplicate nested CC points.
         struct VecHash {
-            std::size_t operator()(const std::vector<std::int64_t>& v) const noexcept
+            std::size_t operator()(
+                const std::vector<std::int64_t>& v) const noexcept
             {
                 std::size_t h = 0;
-                for (std::int64_t x : v) {
+                for (std::int64_t x: v) {
                     h ^= std::hash<std::int64_t>{}(x) + 0x9e3779b97f4a7c15ULL +
                          (h << 6) + (h >> 2);
                 }
                 return h;
             }
         };
-        std::unordered_map<std::vector<std::int64_t>, Eigen::Index, VecHash> seen;
+        std::unordered_map<std::vector<std::int64_t>, Eigen::Index, VecHash>
+            seen;
         std::vector<Eigen::VectorXd> unique_pts;
 
-        for (auto& sg : subgrids_) {
-            std::vector<std::vector<double>> axis_pts(static_cast<std::size_t>(dim_));
+        for (auto& sg: subgrids_) {
+            std::vector<std::vector<double>> axis_pts(
+                static_cast<std::size_t>(dim_));
             std::size_t total = 1;
             for (int k = 0; k < dim_; ++k) {
                 axis_pts[static_cast<std::size_t>(k)] =
@@ -1011,14 +1056,16 @@ private:
                 for (int k = 0; k < dim_; ++k) {
                     const double xi =
                         axis_pts[static_cast<std::size_t>(k)]
-                                [static_cast<std::size_t>(idx[static_cast<std::size_t>(k)])];
+                                [static_cast<std::size_t>(
+                                    idx[static_cast<std::size_t>(k)])];
                     key[static_cast<std::size_t>(k)] =
                         static_cast<std::int64_t>(std::llround(xi * 1e12));
                     phys[k] = 0.5 * (lower_[k] + upper_[k]) +
                               0.5 * (upper_[k] - lower_[k]) * xi;
                 }
-                auto [it, inserted] = seen.emplace(
-                    std::move(key), static_cast<Eigen::Index>(unique_pts.size()));
+                auto [it, inserted] =
+                    seen.emplace(std::move(key),
+                                 static_cast<Eigen::Index>(unique_pts.size()));
                 if (inserted) unique_pts.push_back(std::move(phys));
                 sg.node_ids.push_back(it->second);
                 sg.local_idx.push_back(idx);
@@ -1026,7 +1073,8 @@ private:
                 for (int k = dim_ - 1; k >= 0; --k) {
                     ++idx[static_cast<std::size_t>(k)];
                     if (idx[static_cast<std::size_t>(k)] <
-                        static_cast<int>(axis_pts[static_cast<std::size_t>(k)].size())) {
+                        static_cast<int>(
+                            axis_pts[static_cast<std::size_t>(k)].size())) {
                         break;
                     }
                     idx[static_cast<std::size_t>(k)] = 0;
@@ -1036,7 +1084,8 @@ private:
 
         nodes_.resize(static_cast<Eigen::Index>(unique_pts.size()), dim_);
         for (std::size_t i = 0; i < unique_pts.size(); ++i) {
-            nodes_.row(static_cast<Eigen::Index>(i)) = unique_pts[i].transpose();
+            nodes_.row(static_cast<Eigen::Index>(i)) =
+                unique_pts[i].transpose();
         }
     }
 

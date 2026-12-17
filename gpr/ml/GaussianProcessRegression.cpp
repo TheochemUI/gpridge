@@ -1486,10 +1486,10 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     prior_parameters.setNu(parameters.prior_nu.value);
     prior_parameters.setS2(parameters.prior_s2.value);
     lik_gaussian->setSigma2(parameters.sigma2.value);
-    fitted_likelihood_sigma2_ =
-        (std::isfinite(parameters.sigma2.value) && parameters.sigma2.value > 0.0)
-            ? parameters.sigma2.value
-            : std::numeric_limits<double>::quiet_NaN();
+    fitted_likelihood_sigma2_ = (std::isfinite(parameters.sigma2.value) &&
+                                 parameters.sigma2.value > 0.0)
+                                    ? parameters.sigma2.value
+                                    : std::numeric_limits<double>::quiet_NaN();
     external_likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     last_effective_training_sigma2_ = parameters.sigma2.value;

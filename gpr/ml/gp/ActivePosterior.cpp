@@ -33,7 +33,6 @@ using ActiveEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
 }
 #endif
 #include "../AtomicInducingPosterior.h"
-#include "ScalapackState.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../JointObservation.h"
@@ -41,6 +40,7 @@ using ActiveEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
 #include "../RgminOpt.h"
 #include "LaplacePosteriorTypes.h"
 #include "OptimizerState.h"
+#include "ScalapackState.h"
 
 namespace gpr {
 namespace {

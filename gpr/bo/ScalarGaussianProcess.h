@@ -366,7 +366,8 @@ public:
                                      : observation_noise_variances_[i];
             if (!(reductions[i] >= 0.0 && reductions[i] <= noise)) {
                 throw std::invalid_argument(
-                    "noise reduction must be between zero and the observation noise");
+                    "noise reduction must be between zero and the observation "
+                    "noise");
             }
         }
 
@@ -385,9 +386,12 @@ public:
                 throw std::invalid_argument("mean basis length differs");
             }
             const EigenMatrix projected = precision_basis_ * mean_covariance_;
-            weights += projected * (query_basis - precision_basis_.transpose() * cross);
+            weights += projected *
+                       (query_basis - precision_basis_.transpose() * cross);
             precision -= (projected.array() * precision_basis_.array())
-                             .rowwise().sum().matrix();
+                             .rowwise()
+                             .sum()
+                             .matrix();
         }
 
         // The affine correction projects out the fitted mean directions
@@ -397,7 +401,8 @@ public:
             const double denominator =
                 1.0 - reductions[i] * std::max(0.0, precision[i]);
             if (!(denominator > 0.0)) {
-                throw std::domain_error("noise reduction yields a singular covariance");
+                throw std::domain_error(
+                    "noise reduction yields a singular covariance");
             }
             gains[i] = reductions[i] * weights[i] * weights[i] / denominator;
         }

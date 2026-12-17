@@ -553,14 +553,16 @@ bool GaussianProcessRegression::ensureHssvdObjectiveTraceBasis() const
     if (hssvd_objective_trace_basis_.size() > 0) return true;
     const Eigen::Index n_obs = hssvd_objective_alpha_.size();
 #ifdef GPR_LINALG_SCALAPACK
-    if (n_obs > 0 && scalapack_state_->hssvd_objective_pending_descriptor[2] == n_obs) {
+    if (n_obs > 0 &&
+        scalapack_state_->hssvd_objective_pending_descriptor[2] == n_obs) {
         EigenMatrix lower = backend().distributed().gather(
             scalapack_state_->hssvd_objective_pending_owned.data(),
-            scalapack_state_->hssvd_objective_pending_descriptor.data(), static_cast<int>(n_obs),
-            static_cast<int>(n_obs));
+            scalapack_state_->hssvd_objective_pending_descriptor.data(),
+            static_cast<int>(n_obs), static_cast<int>(n_obs));
         hssvd_objective_pending_covariance_ =
             lower.selfadjointView<Eigen::Lower>();
-        std::vector<double>().swap(scalapack_state_->hssvd_objective_pending_owned);
+        std::vector<double>().swap(
+            scalapack_state_->hssvd_objective_pending_owned);
         scalapack_state_->hssvd_objective_pending_descriptor.fill(0);
     }
 #endif
@@ -953,7 +955,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                             std::move(pending_owned);
                         std::copy_n(
                             covariance_descriptor, 9,
-                            scalapack_state_->hssvd_objective_pending_descriptor.begin());
+                            scalapack_state_->hssvd_objective_pending_descriptor
+                                .begin());
                     } else
 #endif
                         if (!deflated_obj) {
@@ -984,7 +987,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     if (chol_ok) {
                         C.resize(0, 0);
                         st_obj.claim_cached_L(this);
-                        scalapack_state_->training_cholesky_is_distributed = true;
+                        scalapack_state_->training_cholesky_is_distributed =
+                            true;
                     }
 #else
                     C.resize(0, 0);
@@ -1130,7 +1134,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (trace_dense_fit) {
         std::uint64_t factor_fingerprint = 0;
 #ifdef GPR_LINALG_SCALAPACK
-        if (scalapack_state_->training_cholesky_is_distributed && st.has_cached_L())
+        if (scalapack_state_->training_cholesky_is_distributed &&
+            st.has_cached_L())
             factor_fingerprint = fitComponentFingerprint(
                 st.cached_L(), static_cast<std::size_t>(st.cached_L_desc()[8]) *
                                    st.local_cols(st.cached_n()));
@@ -2278,7 +2283,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             static_cast<std::size_t>(invC.size());
     }
 #ifdef GPR_LINALG_SCALAPACK
-    const bool distributed_factor = scalapack_state_->training_cholesky_is_distributed;
+    const bool distributed_factor =
+        scalapack_state_->training_cholesky_is_distributed;
 #else
     constexpr bool distributed_factor = false;
 #endif

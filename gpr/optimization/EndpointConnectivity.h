@@ -870,9 +870,9 @@ EndpointSpectrum probeVibrationalMinimum(
             // and stride checks for large systems (m > 48) while advancing
             // the Krylov basis with Lanczos H*v_{k-1} in between. This avoids
             // O(m^4) dense eigensolves and JacobiSVDs on hundreds of DOFs.
-            const bool check_ritz =
-                (m <= 48) || (columns <= 32) ||
-                (columns <= 64 && (columns % 4 == 0)) || (columns % 16 == 0);
+            const bool check_ritz = (m <= 48) || (columns <= 32) ||
+                                    (columns <= 64 && (columns % 4 == 0)) ||
+                                    (columns % 16 == 0);
             Eigen::VectorXd residual;
             if (check_ritz) {
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
@@ -883,9 +883,8 @@ EndpointSpectrum probeVibrationalMinimum(
                 const Eigen::VectorXd coordinate =
                     spectrum.eigenvectors().col(0);
                 const double theta = spectrum.eigenvalues()(0);
-                residual =
-                    actions.leftCols(columns) * coordinate -
-                    theta * (directions.leftCols(columns) * coordinate);
+                residual = actions.leftCols(columns) * coordinate -
+                           theta * (directions.leftCols(columns) * coordinate);
                 // Full residual, before the part inside the Krylov subspace is
                 // removed. That norm bounds the distance from theta to the
                 // spectrum.
@@ -937,10 +936,9 @@ EndpointSpectrum probeVibrationalMinimum(
                                 double mass_norm = 0.0;
                                 for (Eigen::Index atom = 0;
                                      atom < masses.size(); ++atom)
-                                    mass_norm +=
-                                        masses(atom) *
-                                        cartesian.segment<3>(3 * atom)
-                                            .squaredNorm();
+                                    mass_norm += masses(atom) *
+                                                 cartesian.segment<3>(3 * atom)
+                                                     .squaredNorm();
                                 out.curvature =
                                     mass_norm > 0.0 ? theta / mass_norm : theta;
                                 out.ok = std::isfinite(out.curvature);
@@ -953,7 +951,8 @@ EndpointSpectrum probeVibrationalMinimum(
                 residual = actions.col(columns - 1);
             }
             orthogonalize(residual, directions, columns);
-            const double outside = roundoff * (1.0 + std::sqrt(actions_sq_norm));
+            const double outside =
+                roundoff * (1.0 + std::sqrt(actions_sq_norm));
             if (!(residual.norm() > outside)) {
                 Eigen::Index least = 0;
                 row_sq_norms.minCoeff(&least);

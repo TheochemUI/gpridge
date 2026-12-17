@@ -829,11 +829,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 if (landed_on_nonconvex_plateau) {
                     // An interior surrogate descent step that lands at strictly
                     // higher predicted energy with a vanishing or non-returning
-                    // gradient has jumped past the kernel correlation basin onto
-                    // the flat prior mean plateau (not a convex surrogate well
-                    // overshoot, where g_next.dot(step) > 0 lets L-BFGS recover).
-                    // Clear L-BFGS curvature and halve back along the descent
-                    // direction until predicted energy no longer increases.
+                    // gradient has jumped past the kernel correlation basin
+                    // onto the flat prior mean plateau (not a convex surrogate
+                    // well overshoot, where g_next.dot(step) > 0 lets L-BFGS
+                    // recover). Clear L-BFGS curvature and halve back along the
+                    // descent direction until predicted energy no longer
+                    // increases.
                     gp_stepper.forget();
                     for (int bt = 0; bt < 32 && step.norm() > 1e-14; ++bt) {
                         step *= 0.5;

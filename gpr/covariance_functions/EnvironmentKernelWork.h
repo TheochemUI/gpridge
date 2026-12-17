@@ -63,8 +63,8 @@ struct EnvironmentPairJets {
             norm += difference * difference;
         }
         jet[0] = left.inverse_variance[la] * norm;
-        jet[1] = GaussianEnvironmentWeights::baseKernel(
-            batch.magnitude, jet[0], batch.matern52);
+        jet[1] = GaussianEnvironmentWeights::baseKernel(batch.magnitude, jet[0],
+                                                        batch.matern52);
         for (int dimension = 0; dimension < left.dimensions; ++dimension) {
             double value = 0.0;
             for (int feature = 0; feature < left.features; ++feature)
@@ -112,7 +112,7 @@ struct EnvironmentWeightedJacobians {
                     jets + ((pair * left.atoms + a) * right.atoms + b) *
                                (2 + left.dimensions + right.dimensions);
                 const GaussianEnvironmentWeights weights{jet[0], jet[1],
-                                                          batch.matern52};
+                                                         batch.matern52};
                 value += (weights.kernel * q * weights.gradient(derivative)) *
                          right.jacobians[rb * stride + entry];
             }
@@ -158,7 +158,7 @@ struct EnvironmentBlockEntries {
                     jets + ((pair * left.atoms + a) * right.atoms + b) *
                                (2 + left.dimensions + right.dimensions);
                 const GaussianEnvironmentWeights weights{jet[0], jet[1],
-                                                          batch.matern52};
+                                                         batch.matern52};
                 if (row == 0 && column == 0)
                     value += weights.energy(derivative) * weights.kernel;
                 else if (column == 0)

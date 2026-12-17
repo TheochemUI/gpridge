@@ -200,8 +200,8 @@ protected:
         const double orient[6] = {0.0, 0.0, -std::sqrt(0.5),
                                   0.0, 0.0, std::sqrt(0.5)};
         const int status = gpr_dimer_search_training(
-            pot, atoms, R, orient, &config, training, nullptr, nullptr,
-            nullptr, 0, saddle, &energy, orientation, &report);
+            pot, atoms, R, orient, &config, training, nullptr, nullptr, nullptr,
+            0, saddle, &energy, orientation, &report);
         gpr_potential_destroy(pot);
         return status;
     }

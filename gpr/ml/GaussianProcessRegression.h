@@ -13,6 +13,8 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 
+#include <rgmin.h>
+
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
 #include <array>
@@ -51,15 +53,13 @@
 #include "PhaseTimers.h"
 #include "RFFFeatureSelection.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
+#include "RgminAbi.h"
 #include "gp/PairLocalKernel.h"
 #include "gp/RigidNullDeflation.h"
 #include "gpr/Enums.h"
 #include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
-#include <rgmin.h>
-
-#include "RgminAbi.h"
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
@@ -1111,8 +1111,8 @@ public:
         double floor_sigma2, const Observation* full_observation = nullptr);
 
     [[nodiscard]] LikelihoodNoiseVarianceUpdate
-    setExternalLikelihoodNoiseVarianceFloor(
-        double floor_sigma2, const Observation& full_observation)
+    setExternalLikelihoodNoiseVarianceFloor(double floor_sigma2,
+                                            const Observation& full_observation)
     {
         return setExternalLikelihoodNoiseVarianceFloor(floor_sigma2,
                                                        &full_observation);
@@ -5945,8 +5945,7 @@ protected:
     [[nodiscard]] LikelihoodNoiseVarianceUpdate
     synchronizeEffectiveLikelihoodNoise(double fitted_physical,
                                         const Observation* full_observation);
-    double fitted_likelihood_sigma2_ =
-        std::numeric_limits<double>::quiet_NaN();
+    double fitted_likelihood_sigma2_ = std::numeric_limits<double>::quiet_NaN();
     double external_likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
     double last_effective_training_sigma2_ =

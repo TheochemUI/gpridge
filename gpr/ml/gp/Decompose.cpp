@@ -1566,7 +1566,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     RowLD qtil_ld(dfeat);
     MatLD Jtil_ld(dfeat, dof);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
-        const long double inv_l = 1.0L / static_cast<long double>(hssvd_l_feat_(k));
+        const long double inv_l =
+            1.0L / static_cast<long double>(hssvd_l_feat_(k));
         qtil_ld(k) = (static_cast<long double>(q(k)) -
                       static_cast<long double>(hssvd_mean_feat_(k))) *
                      inv_l;
@@ -1598,8 +1599,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         force_jacobian_weights.rows() == ntrain &&
         force_jacobian_weights.cols() == dfeat;
     for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const RowLD r_row_ld =
-            qtil_ld - train_qtil.row(i).cast<long double>();
+        const RowLD r_row_ld = qtil_ld - train_qtil.row(i).cast<long double>();
         const VecLD r_ld = r_row_ld.transpose();
         const long double k_ld = magn_ld * std::exp(-r_ld.squaredNorm());
         const long double wE_ld = static_cast<long double>(predict_weights(i));
@@ -1616,11 +1616,12 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
         VecLD gi_ld = VecLD::Zero(dfeat);
         if (have_force_weight_cache) {
-            gi_ld = force_jacobian_weights.row(i).transpose().cast<long double>();
+            gi_ld =
+                force_jacobian_weights.row(i).transpose().cast<long double>();
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
-                const long double wG_ld =
-                    static_cast<long double>(predict_weights(ntrain + c * ntrain + i));
+                const long double wG_ld = static_cast<long double>(
+                    predict_weights(ntrain + c * ntrain + i));
                 gi_ld.noalias() += wG_ld * Ji.col(c).cast<long double>();
             }
         }
@@ -1637,7 +1638,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         force_kernel_residual_dot_abs_sum += std::abs(k_rg_ld);
         max_force_weight_abs =
             std::max(max_force_weight_abs, gi_ld.cwiseAbs().maxCoeff());
-        desc_grad += (2.0L * gi_ld.transpose() - 4.0L * rg_ld * r_row_ld) * k_ld;
+        desc_grad +=
+            (2.0L * gi_ld.transpose() - 4.0L * rg_ld * r_row_ld) * k_ld;
     }
 
     prepared.R = R;
@@ -1815,8 +1817,7 @@ void extendedTransposeAdd(Eigen::MatrixXd& dest, const Eigen::MatrixXd& left,
         for (Eigen::Index col = 0; col < k; ++col) {
             const long double coeff = static_cast<long double>(right(i, col));
             for (Eigen::Index row = 0; row < m; ++row)
-                sum(row, col) +=
-                    static_cast<long double>(left(i, row)) * coeff;
+                sum(row, col) += static_cast<long double>(left(i, row)) * coeff;
         }
     }
     dest += sum.cast<double>();
@@ -1894,8 +1895,7 @@ Eigen::MatrixXd hssvdHermiteCartesianAction(
             const MatLD rv_ld = r_ld * vq_ld;
             const MatLD gv_ld = g_ld * vq_ld;
             const VecLD r_rv_scale =
-                (4.0L * ek_ld.array() +
-                 8.0L * fk_ld.array() * frd_ld.array())
+                (4.0L * ek_ld.array() + 8.0L * fk_ld.array() * frd_ld.array())
                     .matrix();
             const VecLD fg_scale = -4.0L * fk_ld;
             const MatLD coeff_r =
@@ -1956,20 +1956,18 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         const MatLD vq_ld = ext.Jtil * directions.cast<long double>();
         const MatLD rv_ld = ext.residuals * vq_ld;
         const MatLD gv_ld = ext.force_jacobian_weights * vq_ld;
-        const VecLD r_rv_scale =
-            (4.0L * ext.energy_kernel_weights.array() +
-             8.0L * ext.force_kernel_weights.array() *
-                 ext.force_residual_dots.array())
-                .matrix();
+        const VecLD r_rv_scale = (4.0L * ext.energy_kernel_weights.array() +
+                                  8.0L * ext.force_kernel_weights.array() *
+                                      ext.force_residual_dots.array())
+                                     .matrix();
         const VecLD fg_scale = -4.0L * ext.force_kernel_weights;
         const MatLD coeff_r = (rv_ld.array().colwise() * r_rv_scale.array() +
                                gv_ld.array().colwise() * fg_scale.array())
                                   .matrix();
         const MatLD coeff_g =
             (rv_ld.array().colwise() * fg_scale.array()).matrix();
-        const long double diag_scale =
-            -2.0L * ext.energy_kernel_weight_sum -
-            4.0L * ext.force_kernel_residual_dot_sum;
+        const long double diag_scale = -2.0L * ext.energy_kernel_weight_sum -
+                                       4.0L * ext.force_kernel_residual_dot_sum;
         MatLD desc_ld = diag_scale * vq_ld;
         desc_ld.noalias() += ext.residuals.transpose() * coeff_r;
         desc_ld.noalias() += ext.force_jacobian_weights.transpose() * coeff_g;
@@ -3062,8 +3060,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         const double nugget = kernelNuggetCoefficient(n);
         if (!rectangular || !signature.valid || use_correction_ ||
             (principled_nugget_ && !principledNuggetFrozen()) ||
-            signature.nugget_coefficient != nugget ||
-            lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
+            signature.nugget_coefficient != nugget || lik_gaussian == nullptr ||
+            sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
             !detail::sameSexpatGeometry(
@@ -3376,10 +3374,10 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #ifdef GPR_LINALG_SCALAPACK
     const auto& signature = scalapack_state_->distributed_factor_signature;
     if (!signature.valid || sexpat_cov_func == nullptr ||
-        signature.rows.rows() <= 0 || !scalapack_state_->training_cholesky_is_distributed ||
+        signature.rows.rows() <= 0 ||
+        !scalapack_state_->training_cholesky_is_distributed ||
         use_correction_ ||
-        signature.nugget_coefficient !=
-            kernelNuggetCoefficient(observations) ||
+        signature.nugget_coefficient != kernelNuggetCoefficient(observations) ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||
@@ -3404,10 +3402,8 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     const Eigen::Index expected_rows = activeFactorOrder(rows);
     if (observations <= rows / channels || sexpat_cov_func == nullptr ||
         lik_gaussian == nullptr || use_correction_ ||
-        signature.nugget_coefficient !=
-            kernelNuggetCoefficient(observations) ||
-        signature.manifold_chart ||
-        sexpat_cov_func->usesManifoldChart() ||
+        signature.nugget_coefficient != kernelNuggetCoefficient(observations) ||
+        signature.manifold_chart || sexpat_cov_func->usesManifoldChart() ||
         signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
@@ -3590,10 +3586,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // principled nugget changes with the row count unless it is frozen.
         const double nugget = kernelNuggetCoefficient(n_rows);
         if (!signature.valid || use_correction_ ||
-            signature.nugget_coefficient != nugget ||
-            lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
-            serial_factor_rigid_deflation_enabled_ !=
-                use_rigid_null_deflation_)
+            signature.nugget_coefficient != nugget || lik_gaussian == nullptr ||
+            sexpat_cov_func == nullptr ||
+            serial_factor_rigid_deflation_enabled_ != use_rigid_null_deflation_)
             return false;
         if (rigid_deflation_.active && rigid_deflation_.full_rows != n_old)
             return false;

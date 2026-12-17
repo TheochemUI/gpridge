@@ -63,7 +63,8 @@ struct PartialCholesky {
     const SymmetricOperator& kernel, Eigen::Index rank,
     std::uint64_t seed = 0x4e757374ULL, double* flops_out = nullptr);
 
-/// Convenience builder for a randomized Nystrom preconditioner P = F F^T + diag(s).
+/// Convenience builder for a randomized Nystrom preconditioner P = F F^T +
+/// diag(s).
 [[nodiscard]] PivotedCholeskyPreconditioner randomizedNystromPreconditioner(
     const SymmetricOperator& kernel, Eigen::VectorXd shift, Eigen::Index rank,
     std::uint64_t seed = 0x4e757374ULL, double* flops_out = nullptr);
@@ -137,7 +138,10 @@ public:
     {
         return W_.cols();
     }
-    [[nodiscard]] bool valid() const noexcept override { return valid_; }
+    [[nodiscard]] bool valid() const noexcept override
+    {
+        return valid_;
+    }
 
     [[nodiscard]] Eigen::MatrixXd solve(
         const Eigen::MatrixXd& X) const override;
@@ -147,8 +151,8 @@ public:
 private:
     std::shared_ptr<const SymmetricOperator> op_;
     std::shared_ptr<const LinearPreconditioner> base_;
-    Eigen::MatrixXd W_;   ///< n x k deflation basis
-    Eigen::MatrixXd KW_;  ///< n x k cached K * W
+    Eigen::MatrixXd W_;                   ///< n x k deflation basis
+    Eigen::MatrixXd KW_;                  ///< n x k cached K * W
     Eigen::LLT<Eigen::MatrixXd> coarse_;  ///< Cholesky of E = W^T K W
     bool valid_ = false;
 };

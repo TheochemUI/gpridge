@@ -848,15 +848,14 @@ public:
             throw std::runtime_error(
                 "resident factor storage is not contiguous");
         std::vector<scalar_type> host(span);
-        audited_deep_copy(
-            exec_,
-            Kokkos::View<scalar_type*, Kokkos::HostSpace,
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>(host.data(),
-                                                                  span),
-            Kokkos::View<scalar_type*, device_type,
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>(source.data(),
-                                                                  span),
-            CopyRole::ToHost);
+        audited_deep_copy(exec_,
+                          Kokkos::View<scalar_type*, Kokkos::HostSpace,
+                                       Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                              host.data(), span),
+                          Kokkos::View<scalar_type*, device_type,
+                                       Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                              source.data(), span),
+                          CopyRole::ToHost);
         exec_.fence("gpr stage resident factor on the host");
         if (counters_) counters_->bulk_device_to_host += 1;
         // The posterior is not usable until the bordered factor is in place.

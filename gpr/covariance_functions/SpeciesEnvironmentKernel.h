@@ -101,10 +101,16 @@ public:
     }
 
     /// @brief Whether the radial function is Matern 5/2.
-    [[nodiscard]] bool matern52() const noexcept { return matern52_; }
+    [[nodiscard]] bool matern52() const noexcept
+    {
+        return matern52_;
+    }
 
     /// @brief Select Matern 5/2 or the squared-exponential radial function.
-    void setMatern52(bool enabled) noexcept { matern52_ = enabled; }
+    void setMatern52(bool enabled) noexcept
+    {
+        matern52_ = enabled;
+    }
 
     [[nodiscard]] const LengthScales& lengthScales() const noexcept
     {

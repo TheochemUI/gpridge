@@ -249,7 +249,7 @@ TEST(ScalarGaussianProcess, ScoresReducedObservationNoiseWithOneFactor)
     const auto kernel = gpr::bo::stationaryKernel(
         gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.4)),
         gpr::bo::SquaredExponential(1.3));
-    for (const bool affine : {false, true}) {
+    for (const bool affine: {false, true}) {
         gpr::bo::ScalarGaussianProcess process(kernel);
         if (affine) {
             process.setMeanBasis([](const auto& point) {
@@ -262,7 +262,8 @@ TEST(ScalarGaussianProcess, ScoresReducedObservationNoiseWithOneFactor)
         ASSERT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
         double mean, deviation;
         process.predict(query, mean, deviation);
-        const auto gains = process.varianceReductionFromNoise(query, reductions);
+        const auto gains =
+            process.varianceReductionFromNoise(query, reductions);
         ASSERT_EQ(gains.size(), noise.size());
         EXPECT_DOUBLE_EQ(gains[3], 0.0);
         for (Eigen::Index i = 0; i < gains.size(); ++i) {
@@ -273,8 +274,9 @@ TEST(ScalarGaussianProcess, ScoresReducedObservationNoiseWithOneFactor)
             ASSERT_DOUBLE_EQ(modified.effectiveNugget(), 0.0);
             double new_deviation;
             modified.predict(query, mean, new_deviation);
-            EXPECT_NEAR(gains[i], deviation * deviation -
-                                     new_deviation * new_deviation, 2e-14);
+            EXPECT_NEAR(gains[i],
+                        deviation * deviation - new_deviation * new_deviation,
+                        2e-14);
         }
         Eigen::VectorXd invalid = noise;
         invalid[0] *= 2.0;

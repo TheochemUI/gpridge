@@ -4208,8 +4208,7 @@ TEST(GPNEBTest, SessionNoiseFloorPropagatesToGlobalAndImageModels)
     }
 }
 
-TEST(GPNEBTest,
-     SessionNoiseFloorIncreasesAndDecreasesOptimizeThetaAndFactors)
+TEST(GPNEBTest, SessionNoiseFloorIncreasesAndDecreasesOptimizeThetaAndFactors)
 {
     constexpr double kFittedPhysicalSigma2 = 1.0e-4;
     auto configure_params = [](gpr::InputParameters& params,
@@ -4285,8 +4284,8 @@ TEST(GPNEBTest,
         reference.setParameters(actual_theta);
         EXPECT_NE(reference.setLikelihoodNoiseVariance(expected_effective,
                                                        session.training_obs),
-                  gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                      Invalid);
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Invalid);
         EXPECT_TRUE(reference.hasTrainingCholeskyFactor(training_rows));
         EXPECT_NEAR((actual_alpha - reference.getAlpha()).norm(), 0.0, 1e-10);
 
@@ -4308,27 +4307,24 @@ TEST(GPNEBTest,
     };
 
     // Initial fit at moderate floor (0.2 -> 0.04).
-    const auto [theta_02, alpha_02] =
-        verify_stage(0.2, /*reinit_seeds=*/true);
+    const auto [theta_02, alpha_02] = verify_stage(0.2, /*reinit_seeds=*/true);
 
-    // Increase live floor (0.2 -> 0.8 -> 0.64): theta and posterior must update.
-    const auto [theta_08, alpha_08] =
-        verify_stage(0.8, /*reinit_seeds=*/false);
+    // Increase live floor (0.2 -> 0.8 -> 0.64): theta and posterior must
+    // update.
+    const auto [theta_08, alpha_08] = verify_stage(0.8, /*reinit_seeds=*/false);
     EXPECT_GT((theta_08 - theta_02).norm(), 1e-4);
     EXPECT_GT((alpha_08 - alpha_02).norm(), 1e-3);
 
-    // Decrease live floor (0.8 -> 0.1 -> 0.01): effective noise drops below 0.64
-    // and theta/posterior re-optimize against the lower effective likelihood.
-    const auto [theta_01, alpha_01] =
-        verify_stage(0.1, /*reinit_seeds=*/false);
+    // Decrease live floor (0.8 -> 0.1 -> 0.01): effective noise drops below
+    // 0.64 and theta/posterior re-optimize against the lower effective
+    // likelihood.
+    const auto [theta_01, alpha_01] = verify_stage(0.1, /*reinit_seeds=*/false);
     EXPECT_GT((theta_01 - theta_08).norm(), 1e-4);
     EXPECT_GT((alpha_01 - alpha_08).norm(), 1e-3);
 
     // Disable live floor (0.0): effective noise returns to fitted (1e-4).
-    const auto [theta_00, alpha_00] =
-        verify_stage(0.0, /*reinit_seeds=*/false);
-    EXPECT_TRUE(
-        std::isnan(session.gp.externalLikelihoodNoiseVarianceFloor()));
+    const auto [theta_00, alpha_00] = verify_stage(0.0, /*reinit_seeds=*/false);
+    EXPECT_TRUE(std::isnan(session.gp.externalLikelihoodNoiseVarianceFloor()));
     EXPECT_GT((alpha_00 - alpha_01).norm(), 1e-3);
     (void)theta_00;
 }

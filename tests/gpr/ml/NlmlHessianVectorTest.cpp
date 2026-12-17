@@ -1151,7 +1151,7 @@ TEST(NlmlHessianVector,
         {0.2, -0.5},
         {-0.7, 0.3},
     };
-    for (const Eigen::Vector2d& dir : directions) {
+    for (const Eigen::Vector2d& dir: directions) {
         const Eigen::VectorXd direction = dir;
         double ref_curv = 0.0;
         double dense_curv = 0.0;
@@ -1166,7 +1166,7 @@ TEST(NlmlHessianVector,
 #ifdef GPR_LINALG_SCALAPACK
     gpr::linalg::ScalapackPDPotrfInverse scalapack_inv;
     ASSERT_TRUE(scalapack_inv.factorise(C));
-    for (const Eigen::Vector2d& dir : directions) {
+    for (const Eigen::Vector2d& dir: directions) {
         const Eigen::VectorXd direction = dir;
         double ref_curv = 0.0;
         double dist_curv = 0.0;

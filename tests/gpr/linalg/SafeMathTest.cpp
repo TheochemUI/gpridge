@@ -48,7 +48,8 @@ TEST(SafeMathTest, KahanAcuteAxisAnglePreservesTinyAnglesAndAntiparallelParity)
 
 TEST(SafeMathTest, MachlerLog1mexpMatchesExactAcrossThreshold)
 {
-    // Near 0 (small a), log1p(-exp(-a)) loses precision while log(-expm1(-a)) is exact.
+    // Near 0 (small a), log1p(-exp(-a)) loses precision while log(-expm1(-a))
+    // is exact.
     const double small_a = 1e-12;
     EXPECT_NEAR(gpr::safemath::machlerLog1mexp(small_a),
                 std::log(small_a) - 0.5 * small_a, 1e-14);
@@ -71,7 +72,8 @@ TEST(SafeMathTest, HarmonicBeadCorrectionEliminatesSmallXCancellation)
     const auto corr = gpr::quantum::beadcorrection::harmonic(u, beads);
     const double expected_deficit =
         (u * u * u) / (48.0 * beads * beads) -
-        3.0 * std::pow(u, 5) / (1280.0 * std::pow(static_cast<double>(beads), 4));
+        3.0 * std::pow(u, 5) /
+            (1280.0 * std::pow(static_cast<double>(beads), 4));
     EXPECT_TRUE(corr.certifiedRegime);
     EXPECT_NEAR(corr.phaseDeficit, expected_deficit, 1e-20);
     EXPECT_TRUE(std::isfinite(corr.logPartitionCorrection));
@@ -110,7 +112,8 @@ TEST(SafeMathTest, ReproSumAndReproDotAreExactAndPermutationInvariant)
     const double backward =
         gpr::safemath::reproSum(reversed.data(), reversed.size());
 #ifdef GPR_HAS_RGSAFEMATH
-    // Exact radix-2^32 superaccumulator gives bit-identical output under any permutation.
+    // Exact radix-2^32 superaccumulator gives bit-identical output under any
+    // permutation.
     EXPECT_DOUBLE_EQ(forward, 2.0);
     EXPECT_DOUBLE_EQ(forward, backward);
 #else

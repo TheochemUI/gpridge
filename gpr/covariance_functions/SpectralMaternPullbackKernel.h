@@ -21,7 +21,8 @@ namespace gpr {
 ///
 /// Given a differentiable descriptor or internal-coordinate chart Phi(x)
 /// with Jacobian J(x) = D Phi(x) and scale factor s > 0, the normalized chart
-/// Phi_tilde(x) = Phi(x) / s induces the conservative energy-gradient covariance
+/// Phi_tilde(x) = Phi(x) / s induces the conservative energy-gradient
+/// covariance
 ///
 ///   k_total(x, y) = k_nu(Phi_tilde(x), Phi_tilde(y))
 ///                 + sigma_perp^2 * k_{5/2}^{iso}(x, y),
@@ -63,7 +64,8 @@ public:
         /// the chart anchor as sqrt(||J(x_anchor)||_F^2 / rank(J)).
         double chart_scale = 0.0;
         /// Nullspace-completing isotropic Cartesian Matérn-5/2 variance (>= 0).
-        /// Setting > 0 guarantees full-rank force covariance even when ker(J) != 0.
+        /// Setting > 0 guarantees full-rank force covariance even when ker(J)
+        /// != 0.
         double residual_variance = 0.0;
         /// Length scale for the isotropic Cartesian Matérn-5/2 residual (> 0).
         double residual_length_scale = 1.0;
@@ -164,10 +166,10 @@ private:
     };
 
     struct RadialJets {
-        double value;         ///< rho(q)
-        double d1;            ///< rho'(q)
-        double d2;            ///< rho''(q)
-        double q_d3;          ///< q * rho'''(q), smooth and 0 at q = 0
+        double value;  ///< rho(q)
+        double d1;     ///< rho'(q)
+        double d2;     ///< rho''(q)
+        double q_d3;   ///< q * rho'''(q), smooth and 0 at q = 0
     };
 
     [[nodiscard]] static RadialJets evaluateRadial(double q, double variance,

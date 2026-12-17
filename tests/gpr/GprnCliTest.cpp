@@ -1485,11 +1485,10 @@ TEST(GprnCliTest, RejectsRigidNullDeflationWithDefaultPrincipledNugget)
     // Explicit --principled-nugget false allows rigid-null deflation (except
     // on ScaLAPACK where rigid-null deflation is unsupported).
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_THROW(
-        parseConfigArgs({"gprn", "--reactant", "r.con", "--product", "p.con",
-                         "--gp-rigid-null-deflation", "true",
-                         "--principled-nugget", "false"}),
-        std::invalid_argument);
+    EXPECT_THROW(parseConfigArgs({"gprn", "--reactant", "r.con", "--product",
+                                  "p.con", "--gp-rigid-null-deflation", "true",
+                                  "--principled-nugget", "false"}),
+                 std::invalid_argument);
 #else
     const auto ok_cli = parseConfigArgs(
         {"gprn", "--reactant", "r.con", "--product", "p.con",
@@ -1525,10 +1524,9 @@ TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
         "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = true\n");
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_THROW(
-        parseConfigArgs({"gprn", "--config", toml_deflation_on,
-                         "--principled-nugget", "false"}),
-        std::invalid_argument);
+    EXPECT_THROW(parseConfigArgs({"gprn", "--config", toml_deflation_on,
+                                  "--principled-nugget", "false"}),
+                 std::invalid_argument);
 #else
     const auto accepted =
         parseConfigArgs({"gprn", "--config", toml_deflation_on,

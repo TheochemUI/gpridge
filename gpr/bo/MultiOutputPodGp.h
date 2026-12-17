@@ -18,7 +18,8 @@
  * model selection / BMA across continuum-PDE kernel families:
  *   - SquaredExponential (analytic),
  *   - Matern52 (finite H^{5/2} Sobolev smoothness, better conditioned),
- *   - RationalQuadratic (multi-scale scale-mixture for rational A(theta)^{-1} f),
+ *   - RationalQuadratic (multi-scale scale-mixture for rational A(theta)^{-1}
+ * f),
  *   - LinearPlusMatern52 (exact 1st-order Taylor drift + Sobolev residual),
  *   - Poly2PlusSE (exact 2nd-order quadratic Taylor + analytic residual),
  *   - SpectralMixture2 (2-component Bochner spectral mixture for oscillatory /
@@ -82,31 +83,35 @@ inline const char* continuumKernelName(ContinuumKernelFamily family) noexcept
 
 /// @brief Diagnostics from one shared-factor multi-output Kriging fit/predict.
 struct SharedFactorPrediction {
-    Eigen::VectorXd weights;         ///< Kriging combination weights w(q) in R^K
-    Eigen::VectorXd mode_means;      ///< Predicted mode means (length r)
-    double predictive_variance = 0.0;///< Total predictive variance across modes
+    Eigen::VectorXd weights;     ///< Kriging combination weights w(q) in R^K
+    Eigen::VectorXd mode_means;  ///< Predicted mode means (length r)
+    double predictive_variance =
+        0.0;  ///< Total predictive variance across modes
     double log_marginal_likelihood = -std::numeric_limits<double>::infinity();
     ContinuumKernelFamily selected_family =
         ContinuumKernelFamily::LinearPlusMatern52;
     double fitted_lengthscale = 1.0;
-    double fitted_secondary = 1.0;   ///< alpha (RQ) / poly weight / SM freq
+    double fitted_secondary = 1.0;  ///< alpha (RQ) / poly weight / SM freq
     bool used_affine_basis = false;
 };
 
 /// @brief Universal Kriging single-factorization solver for one kernel matrix.
 class SharedFactorKriging {
 public:
-    /// @brief Fit shared covariance K_raw (K x K) across multi-output targets Y (K x r).
+    /// @brief Fit shared covariance K_raw (K x K) across multi-output targets Y
+    /// (K x r).
     ///
     /// Returns the summed REML / profile log marginal likelihood across the r
     /// standardized columns of Y (Rasmussen & Williams eq. 2.45 with signal
     /// variance profiled out analytically per column, or shared).
-    static bool evaluateAndPredict(
-        const Eigen::MatrixXd& K_raw, const Eigen::VectorXd& k_star,
-        double k_ss, const Eigen::MatrixXd& Y_std,
-        const Eigen::MatrixXd& H_train, const Eigen::VectorXd& h_star,
-        double noise_var, Eigen::VectorXd& weights_out,
-        double& latent_var_unit_out, double& lml_out)
+    static bool evaluateAndPredict(const Eigen::MatrixXd& K_raw,
+                                   const Eigen::VectorXd& k_star, double k_ss,
+                                   const Eigen::MatrixXd& Y_std,
+                                   const Eigen::MatrixXd& H_train,
+                                   const Eigen::VectorXd& h_star,
+                                   double noise_var,
+                                   Eigen::VectorXd& weights_out,
+                                   double& latent_var_unit_out, double& lml_out)
     {
         const Eigen::Index n = K_raw.rows();
         const Eigen::Index p = H_train.cols();
@@ -133,7 +138,8 @@ public:
         const Eigen::MatrixXd Kinv_Y = llt.solve(Y_std);
 
         double log_det_info = 0.0;
-        Eigen::MatrixXd R_Y = Kinv_Y;  // P * Y where P = K^{-1} - K^{-1} H (H^T K^{-1} H)^{-1} H^T K^{-1}
+        Eigen::MatrixXd R_Y = Kinv_Y;  // P * Y where P = K^{-1} - K^{-1} H (H^T
+                                       // K^{-1} H)^{-1} H^T K^{-1}
         Eigen::VectorXd w = Kinv_k;
         double var_unit = k_ss - k_star.dot(Kinv_k);
 
@@ -141,8 +147,10 @@ public:
             const Eigen::MatrixXd Kinv_H = llt.solve(H_train);
             Eigen::MatrixXd info = H_train.transpose() * Kinv_H;
             info = 0.5 * (info + info.transpose());
-            // Small ridge on basis info matrix prevents failure on collinear drags.
-            info.diagonal().array() += 1e-12 * std::max(1.0, info.diagonal().mean());
+            // Small ridge on basis info matrix prevents failure on collinear
+            // drags.
+            info.diagonal().array() +=
+                1e-12 * std::max(1.0, info.diagonal().mean());
             Eigen::LLT<Eigen::MatrixXd> info_llt(info);
             if (info_llt.info() != Eigen::Success) return false;
             log_det_info =
@@ -152,7 +160,8 @@ public:
             const Eigen::MatrixXd beta = info_llt.solve(Ht_Kinv_Y);
             R_Y.noalias() -= Kinv_H * beta;
 
-            const Eigen::VectorXd delta_h = h_star - H_train.transpose() * Kinv_k;
+            const Eigen::VectorXd delta_h =
+                h_star - H_train.transpose() * Kinv_k;
             const Eigen::VectorXd gamma = info_llt.solve(delta_h);
             w.noalias() += Kinv_H * gamma;
             var_unit += delta_h.dot(gamma);
@@ -161,16 +170,18 @@ public:
         // Profile out per-mode signal variance analytically:
         //   sigma_j^2 = (y_j^T P y_j) / dof,   dof = n - p.
         // Sum of profiled REML log marginal likelihoods across leading modes
-        // gives a scale-invariant model comparison score across kernel families.
-        const double dof = static_cast<double>(std::max<Eigen::Index>(1, n - p));
+        // gives a scale-invariant model comparison score across kernel
+        // families.
+        const double dof =
+            static_cast<double>(std::max<Eigen::Index>(1, n - p));
         const double two_pi_e = 2.0 * std::acos(-1.0) * std::exp(1.0);
         double total_lml = 0.0;
         const Eigen::Index score_modes = std::min<Eigen::Index>(r, 4);
         for (Eigen::Index m = 0; m < score_modes; ++m) {
             const double quad = std::max(1e-15, Y_std.col(m).dot(R_Y.col(m)));
             const double s2_hat = quad / dof;
-            total_lml += -0.5 * (dof * std::log(two_pi_e * s2_hat) +
-                                 log_det_K + log_det_info);
+            total_lml += -0.5 * (dof * std::log(two_pi_e * s2_hat) + log_det_K +
+                                 log_det_info);
         }
         if (!std::isfinite(total_lml) || !w.allFinite()) return false;
 
@@ -180,7 +191,8 @@ public:
         return true;
     }
 
-    /// @brief Assemble raw Gram matrix K(P, P), cross-covariance k(P, q), and k(q, q).
+    /// @brief Assemble raw Gram matrix K(P, P), cross-covariance k(P, q), and
+    /// k(q, q).
     template <CovarianceKernel Kernel>
     static void assemble(const Kernel& kernel, const Eigen::MatrixXd& P,
                          const Eigen::RowVectorXd& q, Eigen::MatrixXd& K,
@@ -200,13 +212,12 @@ public:
         k_ss = kernel.covariance(q, q);
     }
 
-    /// @brief Fit hyperparameters on a fast deterministic log-grid + local golden refinement
-    /// for one ContinuumKernelFamily, using a single shared Cholesky per trial.
+    /// @brief Fit hyperparameters on a fast deterministic log-grid + local
+    /// golden refinement for one ContinuumKernelFamily, using a single shared
+    /// Cholesky per trial.
     static bool fitFamily(ContinuumKernelFamily family,
-                          const Eigen::MatrixXd& P,
-                          const Eigen::RowVectorXd& q,
-                          const Eigen::MatrixXd& Y_std,
-                          double noise_var,
+                          const Eigen::MatrixXd& P, const Eigen::RowVectorXd& q,
+                          const Eigen::MatrixXd& Y_std, double noise_var,
                           SharedFactorPrediction& out)
     {
         const Eigen::Index n = P.rows();
@@ -215,10 +226,11 @@ public:
             return false;
         }
 
-        // Mean basis: Affine when not rank-deficient and K >= d + 3, else Constant.
-        // Note: LinearPlusMatern52 and Poly2PlusSE already encode polynomial
-        // trends in the kernel covariance itself, so they use Constant basis
-        // (avoiding rank collision between affine basis and linear kernel!).
+        // Mean basis: Affine when not rank-deficient and K >= d + 3, else
+        // Constant. Note: LinearPlusMatern52 and Poly2PlusSE already encode
+        // polynomial trends in the kernel covariance itself, so they use
+        // Constant basis (avoiding rank collision between affine basis and
+        // linear kernel!).
         const bool kernel_has_poly =
             family == ContinuumKernelFamily::LinearPlusMatern52 ||
             family == ContinuumKernelFamily::Poly2PlusSE ||
@@ -272,9 +284,9 @@ public:
                     break;
                 }
                 case ContinuumKernelFamily::LinearPlusMatern52: {
-                    const auto k = sumKernel(
-                        PolynomialKernel(1, secondary, 0.25, 1.0),
-                        stationaryKernel(dist, Matern52(1.0)));
+                    const auto k =
+                        sumKernel(PolynomialKernel(1, secondary, 0.25, 1.0),
+                                  stationaryKernel(dist, Matern52(1.0)));
                     assemble(k, P, q, K, ks, kss);
                     break;
                 }
@@ -293,8 +305,9 @@ public:
                     break;
                 }
                 case ContinuumKernelFamily::SpectralMixture2: {
-                    // Two Bochner components: low-frequency smooth + oscillatory
-                    // at frequency mu = secondary, variance v = 1/(4 pi^2 ls^2).
+                    // Two Bochner components: low-frequency smooth +
+                    // oscillatory at frequency mu = secondary, variance v =
+                    // 1/(4 pi^2 ls^2).
                     const double pi = std::acos(-1.0);
                     const double v = 1.0 / (4.0 * pi * pi * ls * ls);
                     std::vector<SpectralMixtureComponent> comps(2);
@@ -316,7 +329,8 @@ public:
         };
 
         // Compact coarse log-grid over lengthscale & secondary hyperparameter.
-        static constexpr double kLsGrid[] = {0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0};
+        static constexpr double kLsGrid[] = {0.25, 0.5, 1.0, 2.0,
+                                             4.0,  8.0, 16.0};
         std::vector<double> sec_grid;
         switch (family) {
             case ContinuumKernelFamily::SquaredExponential:
@@ -347,8 +361,8 @@ public:
         Eigen::VectorXd best_w;
         double best_var = 0.0;
 
-        for (double ls : kLsGrid) {
-            for (double sec : sec_grid) {
+        for (double ls: kLsGrid) {
+            for (double sec: sec_grid) {
                 Eigen::VectorXd w;
                 double var_u = 0.0;
                 double lml = -std::numeric_limits<double>::infinity();
@@ -406,7 +420,8 @@ public:
         return true;
     }
 
-    /// @brief Predict using cached hyperparameters (single O(K^3) Cholesky, sub-100 us).
+    /// @brief Predict using cached hyperparameters (single O(K^3) Cholesky,
+    /// sub-100 us).
     static bool predictFixed(ContinuumKernelFamily family, double ls,
                              double secondary, const Eigen::MatrixXd& P,
                              const Eigen::RowVectorXd& q,
@@ -480,9 +495,9 @@ public:
                 break;
             }
             case ContinuumKernelFamily::Poly2PlusRQ: {
-                const auto k =
-                    sumKernel(PolynomialKernel(2, secondary, 1.0, 1.0),
-                              stationaryKernel(dist, RationalQuadratic(1.0, 2.0)));
+                const auto k = sumKernel(
+                    PolynomialKernel(2, secondary, 1.0, 1.0),
+                    stationaryKernel(dist, RationalQuadratic(1.0, 2.0)));
                 assemble(k, P, q, K, ks, kss);
                 break;
             }
@@ -520,11 +535,13 @@ public:
         return true;
     }
 
-    /// @brief Online Bayesian Model Averaging (BMA) over continuum kernel families.
+    /// @brief Online Bayesian Model Averaging (BMA) over continuum kernel
+    /// families.
     ///
-    /// Evaluates {LinearPlusMatern52, Poly2PlusSE, RationalQuadratic, Matern52, SE}
-    /// and combines their Kriging weight vectors by normalized marginal-likelihood
-    /// posterior probabilities w_bma = sum_m p(M_m | y) w_m.
+    /// Evaluates {LinearPlusMatern52, Poly2PlusSE, RationalQuadratic, Matern52,
+    /// SE} and combines their Kriging weight vectors by normalized
+    /// marginal-likelihood posterior probabilities w_bma = sum_m p(M_m | y)
+    /// w_m.
     static bool fitAutoBMA(const Eigen::MatrixXd& P,
                            const Eigen::RowVectorXd& q,
                            const Eigen::MatrixXd& Y_std, double noise_var,
@@ -542,7 +559,7 @@ public:
         double max_lml = -std::numeric_limits<double>::infinity();
         std::size_t best_idx = 0;
 
-        for (ContinuumKernelFamily fam : kCandidates) {
+        for (ContinuumKernelFamily fam: kCandidates) {
             SharedFactorPrediction p;
             if (fitFamily(fam, P, q, Y_std, noise_var, p)) {
                 if (p.log_marginal_likelihood > max_lml) {
@@ -595,14 +612,14 @@ public:
 /// continuum FVM analog of local environment descriptors) so a GP stays
 /// fixed-dimension even when arbitrary subsets of control points move.
 inline Eigen::VectorXd structuredMeshDescriptor(
-    const std::array<std::vector<double>, 3>& X,
-    const std::array<int, 3>& dims)
+    const std::array<std::vector<double>, 3>& X, const std::array<int, 3>& dims)
 {
     const int nx = dims[0], ny = dims[1], nz = dims[2];
     const std::size_t n = static_cast<std::size_t>(nx * ny * nz);
     if (nx < 2 || ny < 2 || nz < 2 || X[0].size() != n || X[1].size() != n ||
         X[2].size() != n) {
-        throw std::invalid_argument("invalid structured control net dimensions");
+        throw std::invalid_argument(
+            "invalid structured control net dimensions");
     }
     auto idx = [nx, ny](int i, int j, int k) -> std::size_t {
         return static_cast<std::size_t>(i + nx * (j + ny * k));
@@ -612,7 +629,8 @@ inline Eigen::VectorXd structuredMeshDescriptor(
         return {X[0][r], X[1][r], X[2][r]};
     };
 
-    // 1. Global centroid (3) + second central moments (6) + east-face centroid (3)
+    // 1. Global centroid (3) + second central moments (6) + east-face centroid
+    // (3)
     Eigen::Vector3d mean = Eigen::Vector3d::Zero();
     for (std::size_t r = 0; r < n; ++r) {
         mean += Eigen::Vector3d(X[0][r], X[1][r], X[2][r]);
@@ -635,7 +653,8 @@ inline Eigen::VectorXd structuredMeshDescriptor(
     }
     east_mean /= static_cast<double>(ny * nz);
 
-    // 2. FVM-style hexahedral cell volumes (mean, std, min, max) + face-area sums (3)
+    // 2. FVM-style hexahedral cell volumes (mean, std, min, max) + face-area
+    // sums (3)
     double vol_sum = 0.0, vol_sq = 0.0;
     double vol_min = std::numeric_limits<double>::infinity();
     double vol_max = -std::numeric_limits<double>::infinity();

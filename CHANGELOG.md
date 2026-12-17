@@ -8,10 +8,13 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
-## 1.1.1 - 2026-12-07
+## 1.2.0 - 2026-12-17
 
 ### Fixed
 
+- Source distribution configure on Ubuntu uses the shared libzstd. The distribution's libzstd-dev also ships a non-PIC static archive, which zstd-sys 2.1.x cannot link into a cdylib when readcon-db and anneal are both built. The wheel jobs remove that archive and keep the shared library.
+- The pkg-config job and the conda recipe install Cap'n Proto. rgdesc builds rgconf, and that crate's build script runs capnp even when gpridge is configured with use_capnp off.
+- The history large-file audit allows source files up to 2 MB. GPNEB.cpp and GaussianProcessRegressionTest.cpp, including older blobs of those paths, sit just above 1 MB.
 - Preserve external RPATHs on `librgpot`, Cap'n Proto, and installed shared libraries under EasyBuild `--rpath` builds; enable OpenMP compiler and link dependencies for host-only Kokkos OpenMP builds and static `libopenblas.a`; fix `ORCACPot` factory wiring and shared `libzstd` shims.
 - Preserve public layout under `GPR_LINALG_SCALAPACK`, restore the lazy factor contract, fix Bayesian quadrature Gram scaling and Kokkos deflation diagonal handling, cache Kokkos solver handles, and tighten `DevicePosterior` guards.
 

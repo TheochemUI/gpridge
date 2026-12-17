@@ -817,7 +817,7 @@ struct CliArgs {
     int gp_anneal_budget = 0;            // --gp-anneal-budget (0 = last fit's)
     int gp_anneal_replicas = 4;          // --gp-anneal-replicas
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
-    int gp_variance_subset = 0;  // --gp-variance-subset (-1 = footprint)
+    int gp_variance_subset = 0;     // --gp-variance-subset (-1 = footprint)
     int gp_max_observations = 128;  // --gp-max-observations (0 = unbounded)
     int report_level =
         gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>

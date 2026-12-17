@@ -9,12 +9,13 @@
  * isogeometric (IGA) Gaussian processes.
  *
  * Implements three families that excel on smooth continuum PDE manifolds and
- * structured discretizations (even where molecular PES approximations struggle):
+ * structured discretizations (even where molecular PES approximations
+ * struggle):
  *   1. OrthogonalSpectralFeatures + SpectralFeatureGP (Yu et al. 2016 ORFF +
  *      trig-paired Bochner features for SE, Matern-3/2, Matern-5/2, Rational
  *      Quadratic, and Spectral Mixture kernels),
- *   2. PivotedNystromGP (complete pivoted Cholesky Nystrom low-rank multi-output
- *      GP for any ComposableKernel),
+ *   2. PivotedNystromGP (complete pivoted Cholesky Nystrom low-rank
+ * multi-output GP for any ComposableKernel),
  *   3. KroneckerSpdeField (exact O(N sum_k n_k) Matern SPDE GMRF solves,
  *      log-determinants, marginal variances, sampling, and matrix-free PCG
  *      spatial GP regression on 1D/2D/3D tensor-product FVM, Gauss-Lobatto
@@ -107,7 +108,8 @@ public:
         generateFrequencies();
     }
 
-    /// @brief Construct ORFF directly from a Wilson-Adams SpectralMixtureKernel.
+    /// @brief Construct ORFF directly from a Wilson-Adams
+    /// SpectralMixtureKernel.
     static OrthogonalSpectralFeatures fromSpectralMixture(
         Eigen::Index input_dim, Eigen::Index n_pairs,
         const SpectralMixtureKernel& sm, std::uint64_t seed = 0x50ec7a1ULL)
@@ -118,7 +120,8 @@ public:
         }
         const auto& comps = sm.components();
         double total_w = 0.0;
-        for (const auto& c : comps) total_w += c.weight;
+        for (const auto& c: comps)
+            total_w += c.weight;
         if (!(total_w > 0.0)) {
             throw std::invalid_argument(
                 "spectral mixture weights must have positive sum");
@@ -136,9 +139,10 @@ public:
         std::normal_distribution<double> normal(0.0, 1.0);
         std::vector<double> probs;
         probs.reserve(comps.size());
-        for (const auto& c : comps) probs.push_back(c.weight / total_w);
+        for (const auto& c: comps)
+            probs.push_back(c.weight / total_w);
         std::discrete_distribution<std::size_t> comp_dist(probs.begin(),
-                                                            probs.end());
+                                                          probs.end());
 
         const double two_pi = 2.0 * std::acos(-1.0);
         for (Eigen::Index r = 0; r < n_pairs; ++r) {
@@ -147,8 +151,7 @@ public:
                 const double mu = c.mean.size() == 1 ? c.mean[0] : c.mean[d];
                 const double v =
                     c.variance.size() == 1 ? c.variance[0] : c.variance[d];
-                out.omega_(r, d) =
-                    two_pi * (mu + std::sqrt(v) * normal(rng));
+                out.omega_(r, d) = two_pi * (mu + std::sqrt(v) * normal(rng));
             }
         }
         return out;
@@ -159,9 +162,13 @@ public:
         return 2 * n_pairs_;
     }
 
-    [[nodiscard]] Eigen::Index inputDim() const noexcept { return input_dim_; }
+    [[nodiscard]] Eigen::Index inputDim() const noexcept
+    {
+        return input_dim_;
+    }
 
-    /// @brief Evaluate feature matrix Phi (n x 2*n_pairs) for row-major inputs X.
+    /// @brief Evaluate feature matrix Phi (n x 2*n_pairs) for row-major inputs
+    /// X.
     [[nodiscard]] Eigen::MatrixXd transform(
         const Eigen::Ref<const Eigen::MatrixXd>& X) const
     {
@@ -206,8 +213,10 @@ private:
                 }
             }
             Eigen::HouseholderQR<Eigen::MatrixXd> qr(G);
-            Eigen::MatrixXd Q = qr.householderQ() * Eigen::MatrixXd::Identity(d, d);
-            const Eigen::MatrixXd R = qr.matrixQR().triangularView<Eigen::Upper>();
+            Eigen::MatrixXd Q =
+                qr.householderQ() * Eigen::MatrixXd::Identity(d, d);
+            const Eigen::MatrixXd R =
+                qr.matrixQR().triangularView<Eigen::Upper>();
             for (Eigen::Index j = 0; j < d; ++j) {
                 if (R(j, j) < 0.0) Q.col(j) *= -1.0;
             }
@@ -252,7 +261,8 @@ private:
     Eigen::MatrixXd omega_;  ///< n_pairs x input_dim
 };
 
-/// @brief Multi-output Bayesian linear regression in ORFF spectral feature space.
+/// @brief Multi-output Bayesian linear regression in ORFF spectral feature
+/// space.
 ///
 /// Solves (Phi^T Phi + sigma_n^2 I) W = Phi^T Y in O(n D^2 + D^3) for arbitrary
 /// number of output columns q (e.g. POD modes) with one shared Cholesky factor.
@@ -274,7 +284,8 @@ public:
              const Eigen::Ref<const Eigen::MatrixXd>& Y)
     {
         if (X.rows() == 0 || X.rows() != Y.rows() || Y.cols() == 0) {
-            throw std::invalid_argument("invalid training shapes for SpectralFeatureGP");
+            throw std::invalid_argument(
+                "invalid training shapes for SpectralFeatureGP");
         }
         const Eigen::MatrixXd Phi = designMatrix(X);
         Eigen::MatrixXd A = Phi.transpose() * Phi;
@@ -296,9 +307,9 @@ public:
         const Eigen::MatrixXd Phi = designMatrix(Xtest);
         mean = Phi * weights_;
         if (latent_variance != nullptr) {
-            // Predictive variance: sigma_n^2 * phi^T (Phi^T Phi + sigma_n^2 I)^{-1} phi
-            const Eigen::MatrixXd V =
-                chol_.matrixL().solve(Phi.transpose());
+            // Predictive variance: sigma_n^2 * phi^T (Phi^T Phi + sigma_n^2
+            // I)^{-1} phi
+            const Eigen::MatrixXd V = chol_.matrixL().solve(Phi.transpose());
             *latent_variance =
                 noise_variance_ * V.colwise().squaredNorm().transpose();
         }
@@ -364,7 +375,8 @@ public:
     {
         const Eigen::Index n = X.rows();
         if (n == 0 || Y.rows() != n || Y.cols() == 0) {
-            throw std::invalid_argument("invalid training shapes for PivotedNystromGP");
+            throw std::invalid_argument(
+                "invalid training shapes for PivotedNystromGP");
         }
         const Eigen::Index r_cap = std::min(n, max_rank_);
         Eigen::VectorXd diag_rem(n);
@@ -428,16 +440,17 @@ public:
                 K_xu(i, j) = kernel_.covariance(X.row(i), U_.row(j));
             }
         }
-        const Eigen::MatrixXd Phi =
-            L_uu_.triangularView<Eigen::Lower>()
-                .solve(K_xu.transpose())
-                .transpose();
+        const Eigen::MatrixXd Phi = L_uu_.triangularView<Eigen::Lower>()
+                                        .solve(K_xu.transpose())
+                                        .transpose();
 
-        // Center target columns so low-rank Nystrom never shrinks non-zero means toward 0.
+        // Center target columns so low-rank Nystrom never shrinks non-zero
+        // means toward 0.
         y_mean_ = Y.colwise().mean();
         const Eigen::MatrixXd Y_centered = Y.rowwise() - y_mean_;
 
-        // Solve (Phi^T Phi + sigma_n^2 I) W = Phi^T Y_centered in O(n r^2 + r^3).
+        // Solve (Phi^T Phi + sigma_n^2 I) W = Phi^T Y_centered in O(n r^2 +
+        // r^3).
         Eigen::MatrixXd M = Phi.transpose() * Phi;
         M.diagonal().array() += noise_variance_;
         M_chol_.compute(M);
@@ -464,10 +477,9 @@ public:
                 K_tu(i, j) = kernel_.covariance(Xtest.row(i), U_.row(j));
             }
         }
-        const Eigen::MatrixXd Phi_t =
-            L_uu_.triangularView<Eigen::Lower>()
-                .solve(K_tu.transpose())
-                .transpose();
+        const Eigen::MatrixXd Phi_t = L_uu_.triangularView<Eigen::Lower>()
+                                          .solve(K_tu.transpose())
+                                          .transpose();
         mean = (Phi_t * W_).rowwise() + y_mean_;
         if (latent_variance != nullptr) {
             const Eigen::MatrixXd V =
@@ -484,7 +496,10 @@ public:
         }
     }
 
-    [[nodiscard]] Eigen::Index rank() const noexcept { return rank_; }
+    [[nodiscard]] Eigen::Index rank() const noexcept
+    {
+        return rank_;
+    }
     [[nodiscard]] double residualTraceRatio() const noexcept
     {
         return residual_trace_ratio_;
@@ -597,17 +612,17 @@ inline std::pair<double, double> legendreAndDeriv(int n, double x)
     if (n == 1) return {x, 1.0};
     double p0 = 1.0, p1 = x;
     for (int k = 2; k <= n; ++k) {
-        const double pk =
-            ((2.0 * k - 1.0) * x * p1 - (k - 1.0) * p0) / static_cast<double>(k);
+        const double pk = ((2.0 * k - 1.0) * x * p1 - (k - 1.0) * p0) /
+                          static_cast<double>(k);
         p0 = p1;
         p1 = pk;
     }
-    const double dp =
-        static_cast<double>(n) * (x * p1 - p0) / (x * x - 1.0);
+    const double dp = static_cast<double>(n) * (x * p1 - p0) / (x * x - 1.0);
     return {p1, dp};
 }
 
-/// @brief (p+1)-point Gauss-Lobatto-Legendre (GLL) nodes and weights on [-1, 1].
+/// @brief (p+1)-point Gauss-Lobatto-Legendre (GLL) nodes and weights on [-1,
+/// 1].
 inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
                              Eigen::VectorXd& weights)
 {
@@ -618,7 +633,8 @@ inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
     nodes[n - 1] = 1.0;
     const double pi = std::acos(-1.0);
     for (int i = 1; i < n - 1; ++i) {
-        double x = -std::cos(pi * static_cast<double>(i) / static_cast<double>(p));
+        double x =
+            -std::cos(pi * static_cast<double>(i) / static_cast<double>(p));
         for (int it = 0; it < 30; ++it) {
             const auto [pn, dpn] = legendreAndDeriv(p, x);
             const double d2pn =
@@ -689,10 +705,12 @@ inline AxisOperators1D buildFvm1D(
     return op;
 }
 
-/// @brief Build 1D Gauss-Lobatto-Legendre (GLL) Spectral Finite Element operators.
+/// @brief Build 1D Gauss-Lobatto-Legendre (GLL) Spectral Finite Element
+/// operators.
 ///
-/// Matches high-order spectral finite elements (as used in featom / NekRS / SEM)
-/// with exact diagonal GLL mass matrix and spectral differentiation stiffness.
+/// Matches high-order spectral finite elements (as used in featom / NekRS /
+/// SEM) with exact diagonal GLL mass matrix and spectral differentiation
+/// stiffness.
 inline AxisOperators1D buildLobattoSpectralElement1D(
     const std::vector<double>& breaks, int order,
     AxisBoundaryCondition bc_low = AxisBoundaryCondition::Neumann,
@@ -765,7 +783,8 @@ inline AxisOperators1D buildLobattoSpectralElement1D(
     return op;
 }
 
-/// @brief Build 1D clamped B-spline consistent mass and stiffness operators (IGA).
+/// @brief Build 1D clamped B-spline consistent mass and stiffness operators
+/// (IGA).
 inline AxisOperators1D buildBSpline1D(
     const std::vector<double>& breaks, int degree,
     AxisBoundaryCondition bc_low = AxisBoundaryCondition::Neumann,
@@ -783,9 +802,12 @@ inline AxisOperators1D buildBSpline1D(
     }
     std::vector<double> knots;
     knots.reserve(breaks.size() + 2 * static_cast<std::size_t>(degree));
-    for (int k = 0; k < degree; ++k) knots.push_back(breaks.front());
-    for (double b : breaks) knots.push_back(b);
-    for (int k = 0; k < degree; ++k) knots.push_back(breaks.back());
+    for (int k = 0; k < degree; ++k)
+        knots.push_back(breaks.front());
+    for (double b: breaks)
+        knots.push_back(b);
+    for (int k = 0; k < degree; ++k)
+        knots.push_back(breaks.back());
 
     const int n = static_cast<int>(knots.size()) - degree - 1;
     Eigen::VectorXd gnodes, gweights;
@@ -839,11 +861,11 @@ inline AxisOperators1D buildBSpline1D(
 
 /// @brief Exact Kronecker tensor-product SPDE Matern GMRF on 1D/2D/3D grids.
 ///
-/// Represents the precision Q_alpha = tau^2 * M * (M^{-1} (kappa^2 M + K))^alpha
-/// on V = V_0 x ... x V_{d-1}, where axis k may be FVM, GLL spectral element,
-/// or clamped B-spline (even mixed across axes). All operations execute in
-/// O(N sum_k n_k) via per-axis generalized eigenbases U_k^T M_k U_k = I,
-/// K_k U_k = M_k U_k Lambda_k, with zero dense N x N assembly.
+/// Represents the precision Q_alpha = tau^2 * M * (M^{-1} (kappa^2 M +
+/// K))^alpha on V = V_0 x ... x V_{d-1}, where axis k may be FVM, GLL spectral
+/// element, or clamped B-spline (even mixed across axes). All operations
+/// execute in O(N sum_k n_k) via per-axis generalized eigenbases U_k^T M_k U_k
+/// = I, K_k U_k = M_k U_k Lambda_k, with zero dense N x N assembly.
 class KroneckerSpdeField {
 public:
     KroneckerSpdeField(std::vector<AxisOperators1D> axes, double kappa,
@@ -907,8 +929,9 @@ public:
             total_dofs_ *= nk;
         }
 
-        // Assemble Kronecker spectrum E_{i0, i1, ...} = kappa^2 + sum_k Lambda_k[i_k]
-        // (axis 0 fastest) and cache E^{+/- alpha} once so solves never re-call pow().
+        // Assemble Kronecker spectrum E_{i0, i1, ...} = kappa^2 + sum_k
+        // Lambda_k[i_k] (axis 0 fastest) and cache E^{+/- alpha} once so solves
+        // never re-call pow().
         const double kap2 = kappa_ * kappa_;
         eig_E_.resize(total_dofs_);
         if (dim_ == 1) {
@@ -953,8 +976,14 @@ public:
         }
     }
 
-    [[nodiscard]] Eigen::Index size() const noexcept { return total_dofs_; }
-    [[nodiscard]] int dim() const noexcept { return dim_; }
+    [[nodiscard]] Eigen::Index size() const noexcept
+    {
+        return total_dofs_;
+    }
+    [[nodiscard]] int dim() const noexcept
+    {
+        return dim_;
+    }
     [[nodiscard]] const std::vector<Eigen::Index>& axisDims() const noexcept
     {
         return dims_;
@@ -965,7 +994,8 @@ public:
         const Eigen::Ref<const Eigen::VectorXd>& b) const
     {
         requireSize(b);
-        Eigen::VectorXd w = applyKronecker(b, /*transpose=*/true, /*use_MU=*/false);
+        Eigen::VectorXd w =
+            applyKronecker(b, /*transpose=*/true, /*use_MU=*/false);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
 #endif
@@ -977,12 +1007,14 @@ public:
 
     /// @brief Exact precision action y = Q_alpha x in O(N sum_k n_k).
     ///
-    /// Uses U^{-1} = U^T M and U^{-T} = M U, so Q_alpha x = tau^2 (M U) (E^alpha (U^T M x)).
+    /// Uses U^{-1} = U^T M and U^{-T} = M U, so Q_alpha x = tau^2 (M U)
+    /// (E^alpha (U^T M x)).
     [[nodiscard]] Eigen::VectorXd applyPrecision(
         const Eigen::Ref<const Eigen::VectorXd>& x) const
     {
         requireSize(x);
-        Eigen::VectorXd w = applyKronecker(x, /*transpose=*/true, /*use_MU=*/true);
+        Eigen::VectorXd w =
+            applyKronecker(x, /*transpose=*/true, /*use_MU=*/true);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
 #endif
@@ -997,24 +1029,27 @@ public:
     {
         double log_det_M = 0.0;
         for (int k = 0; k < dim_; ++k) {
-            const double mult =
-                static_cast<double>(total_dofs_ / dims_[static_cast<std::size_t>(k)]);
+            const double mult = static_cast<double>(
+                total_dofs_ / dims_[static_cast<std::size_t>(k)]);
             log_det_M += mult * log_det_M_axis_[static_cast<std::size_t>(k)];
         }
         return 2.0 * static_cast<double>(total_dofs_) * std::log(tau_) +
                alpha_ * eig_E_.array().log().sum() + log_det_M;
     }
 
-    /// @brief Exact marginal prior variances diag(Q_alpha^{-1}) in O(N sum_k n_k).
+    /// @brief Exact marginal prior variances diag(Q_alpha^{-1}) in O(N sum_k
+    /// n_k).
     [[nodiscard]] Eigen::VectorXd marginalVariances() const
     {
-        return applyKroneckerMatrices(inv_eig_E_alpha_, U_sq_, /*transpose=*/false);
+        return applyKroneckerMatrices(inv_eig_E_alpha_, U_sq_,
+                                      /*transpose=*/false);
     }
 
     /// @brief Exact precision diagonal diag(Q_alpha) in O(N sum_k n_k).
     [[nodiscard]] Eigen::VectorXd precisionDiagonal() const
     {
-        return applyKroneckerMatrices(eig_E_alpha_, M_U_sq_, /*transpose=*/false);
+        return applyKroneckerMatrices(eig_E_alpha_, M_U_sq_,
+                                      /*transpose=*/false);
     }
 
     /// @brief Exact prior sample x ~ N(0, Q_alpha^{-1}) from standard normal z.
@@ -1032,11 +1067,12 @@ public:
         return applyKronecker(w, /*transpose=*/false, /*use_MU=*/false);
     }
 
-    /// @brief Exact matrix-free spatial GP posterior mean for pointwise observations.
+    /// @brief Exact matrix-free spatial GP posterior mean for pointwise
+    /// observations.
     ///
     /// Automatically dispatches to the exact OpenMP-tiled spectral Woodbury
-    /// solver when m <= 256 (exact to machine precision in O(m^2 N / threads + m^3))
-    /// or fused-OpenMP preconditioned CG for large observation counts.
+    /// solver when m <= 256 (exact to machine precision in O(m^2 N / threads +
+    /// m^3)) or fused-OpenMP preconditioned CG for large observation counts.
     [[nodiscard]] Eigen::VectorXd posteriorMean(
         const std::vector<Eigen::Index>& obs_indices,
         const Eigen::Ref<const Eigen::VectorXd>& y_obs, double noise_variance,
@@ -1044,8 +1080,7 @@ public:
         int* iterations_out = nullptr) const
     {
         if (obs_indices.size() != static_cast<std::size_t>(y_obs.size())) {
-            throw std::invalid_argument(
-                "obs_indices and y_obs lengths differ");
+            throw std::invalid_argument("obs_indices and y_obs lengths differ");
         }
         if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
             throw std::invalid_argument("noise_variance must be positive");
@@ -1055,7 +1090,7 @@ public:
             if (iterations_out) *iterations_out = 0;
             return Eigen::VectorXd::Zero(total_dofs_);
         }
-        for (Eigen::Index idx : obs_indices) {
+        for (Eigen::Index idx: obs_indices) {
             if (idx < 0 || idx >= total_dofs_) {
                 throw std::out_of_range("observation index out of bounds");
             }
@@ -1082,7 +1117,8 @@ public:
             const Eigen::Index n0 = dims_[0];
             Eigen::MatrixXd A(n0, m);
             for (Eigen::Index a = 0; a < m; ++a) {
-                A.col(a) = U_[0].row(obs_indices[static_cast<std::size_t>(a)])
+                A.col(a) = U_[0]
+                               .row(obs_indices[static_cast<std::size_t>(a)])
                                .transpose()
                                .cwiseProduct(sqrt_inv_eig_E_alpha_);
             }
@@ -1092,7 +1128,8 @@ public:
             std::vector<Eigen::Index> i0(static_cast<std::size_t>(m)),
                 i1(static_cast<std::size_t>(m));
             for (Eigen::Index a = 0; a < m; ++a) {
-                const Eigen::Index idx = obs_indices[static_cast<std::size_t>(a)];
+                const Eigen::Index idx =
+                    obs_indices[static_cast<std::size_t>(a)];
                 i0[static_cast<std::size_t>(a)] = idx % n0;
                 i1[static_cast<std::size_t>(a)] = idx / n0;
             }
@@ -1106,8 +1143,8 @@ public:
                     const Eigen::Index row0 = i0[static_cast<std::size_t>(a)];
                     const Eigen::Index base = q * n0;
                     for (Eigen::Index p = 0; p < n0; ++p) {
-                        A(base + p, a) =
-                            sqrt_inv_eig_E_alpha_[base + p] * U_[0](row0, p) * u1;
+                        A(base + p, a) = sqrt_inv_eig_E_alpha_[base + p] *
+                                         U_[0](row0, p) * u1;
                     }
                 }
             }
@@ -1119,7 +1156,8 @@ public:
                 i1(static_cast<std::size_t>(m)),
                 i2(static_cast<std::size_t>(m));
             for (Eigen::Index a = 0; a < m; ++a) {
-                const Eigen::Index idx = obs_indices[static_cast<std::size_t>(a)];
+                const Eigen::Index idx =
+                    obs_indices[static_cast<std::size_t>(a)];
                 i0[static_cast<std::size_t>(a)] = idx % n0;
                 i1[static_cast<std::size_t>(a)] = (idx / n0) % n1;
                 i2[static_cast<std::size_t>(a)] = idx / n01;
@@ -1137,8 +1175,8 @@ public:
                     U01.col(a).segment(q * n0, n0) = u1[q] * u0;
                 }
             }
-            std::vector<Eigen::MatrixXd> partials(
-                static_cast<std::size_t>(n2), Eigen::MatrixXd::Zero(m, m));
+            std::vector<Eigen::MatrixXd> partials(static_cast<std::size_t>(n2),
+                                                  Eigen::MatrixXd::Zero(m, m));
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (n2 >= 4)
 #endif
@@ -1148,12 +1186,14 @@ public:
                 const auto s_r = sqrt_inv_eig_E_alpha_.segment(base, n01);
                 for (Eigen::Index a = 0; a < m; ++a) {
                     const double u2 = U_[2](i2[static_cast<std::size_t>(a)], r);
-                    A_r.col(a) = (u2 * s_r.array() * U01.col(a).array()).matrix();
+                    A_r.col(a) =
+                        (u2 * s_r.array() * U01.col(a).array()).matrix();
                 }
                 partials[static_cast<std::size_t>(r)].noalias() =
                     A_r.transpose() * A_r;
             }
-            for (const auto& P : partials) C_obs.noalias() += P;
+            for (const auto& P: partials)
+                C_obs.noalias() += P;
         }
 
         C_obs.diagonal().array() += noise_variance;
@@ -1181,12 +1221,13 @@ public:
         const double inv_noise = 1.0 / noise_variance;
         Eigen::VectorXd rhs = Eigen::VectorXd::Zero(total_dofs_);
         for (std::size_t i = 0; i < obs_indices.size(); ++i) {
-            rhs[obs_indices[i]] += inv_noise * y_obs[static_cast<Eigen::Index>(i)];
+            rhs[obs_indices[i]] +=
+                inv_noise * y_obs[static_cast<Eigen::Index>(i)];
         }
 
         auto applyH = [&](const Eigen::VectorXd& v) {
             Eigen::VectorXd out = applyPrecision(v);
-            for (Eigen::Index idx : obs_indices) {
+            for (Eigen::Index idx: obs_indices) {
                 out[idx] += inv_noise * v[idx];
             }
             return out;
@@ -1252,12 +1293,11 @@ private:
         if (dim_ == 2) {
             const Eigen::Index n0 = dims_[0], n1 = dims_[1];
             Eigen::Map<const Eigen::MatrixXd> V(v.data(), n0, n1);
-            Eigen::MatrixXd tmp =
-                transpose ? (mats[0].transpose() * V).eval()
-                          : (mats[0] * V).eval();
-            Eigen::MatrixXd out =
-                transpose ? (tmp * mats[1]).eval()
-                          : (tmp * mats[1].transpose()).eval();
+            Eigen::MatrixXd tmp = transpose ? (mats[0].transpose() * V).eval()
+                                            : (mats[0] * V).eval();
+            Eigen::MatrixXd out = transpose
+                                      ? (tmp * mats[1]).eval()
+                                      : (tmp * mats[1].transpose()).eval();
             return Eigen::Map<const Eigen::VectorXd>(out.data(), total_dofs_);
         }
         // Fused Mode 0 + Mode 1 per slice k (stays hot in per-core L1/L2 cache,
@@ -1274,7 +1314,8 @@ private:
 #pragma omp for schedule(static)
 #endif
             for (Eigen::Index k = 0; k < n2; ++k) {
-                Eigen::Map<const Eigen::MatrixXd> sl(v.data() + k * n01, n0, n1);
+                Eigen::Map<const Eigen::MatrixXd> sl(v.data() + k * n01, n0,
+                                                     n1);
                 Eigen::Map<Eigen::MatrixXd> out_sl(T1.data() + k * n01, n0, n1);
                 if (transpose) {
                     tmp.noalias() = mats[0].transpose() * sl;
@@ -1285,12 +1326,14 @@ private:
                 }
             }
         }
-        // Mode 2: ((n0*n1) x n2) * M2 (or * M2^T), parallelized across row blocks.
+        // Mode 2: ((n0*n1) x n2) * M2 (or * M2^T), parallelized across row
+        // blocks.
         Eigen::MatrixXd T2(n01, n2);
         const Eigen::Index chunk = std::max<Eigen::Index>(1, n01 / 32);
         const Eigen::Index nchunks = (n01 + chunk - 1) / chunk;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nchunks >= 2 && total_dofs_ >= 4096)
+#pragma omp parallel for schedule(static) if (nchunks >= 2 && \
+                                                  total_dofs_ >= 4096)
 #endif
         for (Eigen::Index ch = 0; ch < nchunks; ++ch) {
             const Eigen::Index r0 = ch * chunk;

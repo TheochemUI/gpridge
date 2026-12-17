@@ -14524,7 +14524,8 @@ TEST(RestrictedPartitionedRfoTest,
     const Eigen::Vector3d follow_mode_1(0.0, 1.0, 0.0);
     const Eigen::Vector3d follow_mode_2(0.0, 0.0, 1.0);
 
-    // Comparable negative modes crossing: mode 1 has curvature -0.35 <= 0.5 * (-0.50).
+    // Comparable negative modes crossing: mode 1 has curvature -0.35 <= 0.5 *
+    // (-0.50).
     const auto crossing = gpr::optim::selectFollowedMode(
         Eigen::Vector3d(-0.50, -0.35, 0.80), modes, follow_mode_1);
     EXPECT_EQ(crossing.index, 1);
@@ -14543,7 +14544,8 @@ TEST(RestrictedPartitionedRfoTest,
     EXPECT_EQ(positive.index, 0);
     EXPECT_DOUBLE_EQ(positive.overlap, 0.0);
 
-    // All-nonnegative spectrum (index-zero basin): following any mode is allowed.
+    // All-nonnegative spectrum (index-zero basin): following any mode is
+    // allowed.
     const auto basin = gpr::optim::selectFollowedMode(
         Eigen::Vector3d(0.10, 0.40, 1.20), modes, follow_mode_2);
     EXPECT_EQ(basin.index, 2);

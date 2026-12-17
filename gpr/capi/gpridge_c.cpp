@@ -39,8 +39,8 @@
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
 #include "../ParameterDefaults.h"
-#include "../auxiliary/ProblemSetUp.h"
 #include "../auxiliary/MinImage.h"
+#include "../auxiliary/ProblemSetUp.h"
 #include "../bo/BayesianQuadrature.h"
 #include "../bo/FreeEnergySurrogate.h"
 #include "../bo/ParameterSearch.h"
@@ -1496,12 +1496,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     gpr::AtomsConfiguration atoms_config = atoms->config;
     if (atoms->n_moving < atoms->n_total && atoms_config.positions.size() &&
         atoms->actdist_fro > 0.0) {
-        atoms_config = search_atoms_config(*atoms, atoms_config.positions.data());
+        atoms_config =
+            search_atoms_config(*atoms, atoms_config.positions.data());
         aux::ProblemSetUp setup;
         setup.activateFrozenAtoms(atoms_config.positions, atoms->actdist_fro,
                                   atoms_config);
     }
-
 
     // TP-specific: set hyperprior
     if (model->type == GPR_MODEL_TP) {
@@ -5544,9 +5544,8 @@ int gpr_dimer_search_training(gpr_potential_t pot, gpr_atoms_t atoms,
     // their defaults.
     gpr_training_config_t bound = gpr_training_config_defaults();
     if (training != nullptr) {
-        if (training->struct_size < offsetof(gpr_training_config_t,
-                                             max_observations) +
-                                        sizeof(int))
+        if (training->struct_size <
+            offsetof(gpr_training_config_t, max_observations) + sizeof(int))
             return fail(GPR_ERR_INVALID_ARG,
                         "training must be set with struct_size = "
                         "sizeof(gpr_training_config_t)");
@@ -5563,10 +5562,10 @@ int gpr_dimer_search_training(gpr_potential_t pot, gpr_atoms_t atoms,
     std::memcpy(&local, report, shared);
     local.struct_size = sizeof(local);
     const int status = run_search(pot->failed, [&] {
-        return gpr_dimer_search_impl(
-            pot->wrapper, atoms, R_init, orient_init, config, R_obs, E_obs,
-            G_obs, n_init_obs, R_saddle, E_saddle, orient_out, local,
-            training == nullptr ? nullptr : &bound);
+        return gpr_dimer_search_impl(pot->wrapper, atoms, R_init, orient_init,
+                                     config, R_obs, E_obs, G_obs, n_init_obs,
+                                     R_saddle, E_saddle, orient_out, local,
+                                     training == nullptr ? nullptr : &bound);
     });
     local.struct_size = report->struct_size;
     std::memcpy(report, &local, shared);
@@ -7682,8 +7681,7 @@ int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
 }
 
 int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
-                                    size_t query_len,
-                                    const double* reductions,
+                                    size_t query_len, const double* reductions,
                                     size_t reductions_len, double* gains_out,
                                     size_t gains_len)
 {

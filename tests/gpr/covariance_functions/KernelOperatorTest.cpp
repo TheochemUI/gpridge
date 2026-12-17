@@ -3266,10 +3266,10 @@ TEST(SpeciesEnvironmentKernelTest, Matern52DerivativesMatchFiniteDifferences)
     b << 0.1, 0.0, 0.1, 1.2, 0.1, 0.2;
     const auto left = radialEnvironments(a);
     const auto right = radialEnvironments(b);
-    const auto matern = Kernel::energyGradientBlock(left, right, scales,
-                                                    variance, 0, true);
-    const auto squared = Kernel::energyGradientBlock(left, right, scales,
-                                                     variance, 0, false);
+    const auto matern =
+        Kernel::energyGradientBlock(left, right, scales, variance, 0, true);
+    const auto squared =
+        Kernel::energyGradientBlock(left, right, scales, variance, 0, false);
     ASSERT_GT((matern - squared).cwiseAbs().maxCoeff(), 1e-8);
 
     constexpr double step = 1e-5;
@@ -3289,10 +3289,10 @@ TEST(SpeciesEnvironmentKernelTest, Matern52DerivativesMatchFiniteDifferences)
         auto plus = scales, minus = scales;
         plus[species] *= std::exp(step);
         minus[species] *= std::exp(-step);
-        const auto upper = Kernel::energyGradientBlock(left, right, plus,
-                                                       variance, 0, true);
-        const auto lower = Kernel::energyGradientBlock(left, right, minus,
-                                                       variance, 0, true);
+        const auto upper =
+            Kernel::energyGradientBlock(left, right, plus, variance, 0, true);
+        const auto lower =
+            Kernel::energyGradientBlock(left, right, minus, variance, 0, true);
         const auto derivative = Kernel::energyGradientBlock(
             left, right, scales, variance, species, true);
         EXPECT_LT((derivative - (upper - lower) / (2 * step)).norm(), 1e-6);

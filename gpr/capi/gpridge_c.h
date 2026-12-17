@@ -3317,9 +3317,11 @@ int gpr_sgp_fit_checked(gpr_sgp_t sgp, int optimize, int n_starts,
  * @brief Predict mean and standard deviation at query rows.
  * @param sgp             Scalar surrogate handle.
  * @param X_queries       n_queries x n_dims parameter vectors.
- * @param X_len           Length of X_queries buffer (at least n_queries * n_dims).
+ * @param X_len           Length of X_queries buffer (at least n_queries *
+ * n_dims).
  * @param n_queries       Number of query rows.
- * @param n_dims          Number of coordinates per row (must match surrogate dimension).
+ * @param n_dims          Number of coordinates per row (must match surrogate
+ * dimension).
  * @param query_noise_var 0 for the standard deviation of the latent
  *                        (noise-free) function; a positive value is added
  *                        to the variance, which gives the spread of a new
@@ -3344,16 +3346,17 @@ int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
  * @param query_len      Length of query buffer (at least surrogate dimension).
  * @param reductions     One nonnegative reduction per fitted row, in variance
  *                       units and no larger than that row's observation noise.
- * @param reductions_len Length of reductions buffer (at least fitted row count).
+ * @param reductions_len Length of reductions buffer (at least fitted row
+ * count).
  * @param gains_out      The decrease in latent predictive variance at query for
- *                       each row considered alone. The fitted nugget stays fixed.
+ *                       each row considered alone. The fitted nugget stays
+ * fixed.
  * @param gains_len      Length of gains_out buffer (at least fitted row count).
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
  *         GPR_ERR_NOT_TRAINED before a fit or after a change that requires it.
  */
 int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
-                                    size_t query_len,
-                                    const double* reductions,
+                                    size_t query_len, const double* reductions,
                                     size_t reductions_len, double* gains_out,
                                     size_t gains_len);
 
@@ -3433,7 +3436,8 @@ int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
  *                       it yields is a ranking score.
  * @param constraint_len Length of constraint buffer (0 or at least n_obs).
  * @param n_obs          Number of evaluated rows.
- * @param n_dims         Number of coordinates per row (must match search dimension).
+ * @param n_dims         Number of coordinates per row (must match search
+ * dimension).
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG. On
  *         failure no row of the call is recorded.
  */
@@ -3456,7 +3460,8 @@ int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
  * @param X_out          q x n_dims values; the first *n_proposed_out rows
  *                       are written.
  * @param X_len          Length of X_out buffer (at least q * n_dims).
- * @param n_dims         Number of coordinates per row (must match search dimension).
+ * @param n_dims         Number of coordinates per row (must match search
+ * dimension).
  * @param n_proposed_out Receives the number of rows, which is below q
  *                       when a discrete box has fewer unevaluated points.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
@@ -3821,8 +3826,8 @@ typedef int (*gpr_retain_rows_fn)(int n_rows, int n_coords,
  */
 typedef struct gpr_training_config_t {
     size_t struct_size;
-    int max_observations; /**< Configurations kept by FPS-EMD;
-                               0 keeps every configuration. Default: 0 */
+    int max_observations;           /**< Configurations kept by FPS-EMD;
+                                         0 keeps every configuration. Default: 0 */
     gpr_retain_rows_fn retain_rows; /**< User row selection, NULL for none */
     void* retain_user_data;         /**< Passed to retain_rows */
 } gpr_training_config_t;

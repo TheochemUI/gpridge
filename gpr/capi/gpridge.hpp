@@ -2550,21 +2550,18 @@ inline TrainingConfig training_config_defaults()
 
 /// dimer_search_report with a training-set bound and a user row selection
 /// (ABI 1.28); training may be null.
-inline void dimer_search_training(const Potential& pot, const Atoms& atoms,
-                                  const double* R_init,
-                                  const double* orient_init,
-                                  const DimerConfig& config,
-                                  const TrainingConfig* training,
-                                  const double* R_obs, const double* E_obs,
-                                  const double* G_obs, int n_init_obs,
-                                  double* R_saddle, double* E_saddle,
-                                  double* orient_out, DimerReport& report)
+inline void dimer_search_training(
+    const Potential& pot, const Atoms& atoms, const double* R_init,
+    const double* orient_init, const DimerConfig& config,
+    const TrainingConfig* training, const double* R_obs, const double* E_obs,
+    const double* G_obs, int n_init_obs, double* R_saddle, double* E_saddle,
+    double* orient_out, DimerReport& report)
 {
     if (report.struct_size == 0) report.struct_size = sizeof(DimerReport);
-    check(gpr_dimer_search_training(
-        pot.handle(), atoms.handle(), R_init, orient_init, &config, training,
-        R_obs, E_obs, G_obs, n_init_obs, R_saddle, E_saddle, orient_out,
-        &report));
+    check(gpr_dimer_search_training(pot.handle(), atoms.handle(), R_init,
+                                    orient_init, &config, training, R_obs,
+                                    E_obs, G_obs, n_init_obs, R_saddle,
+                                    E_saddle, orient_out, &report));
 }
 
 inline void neb_request_index_certificate(bool enable, double step = 0.0)

@@ -96,9 +96,12 @@ TEST(CapiLifecycle, FrozenReferenceContributesToModelPrediction)
     const double x[] = {1., 0., 0., 1.2, 0., 0., 1.4, 0., 0.};
     const double energy[] = {1., 1.44, 1.96};
     const double gradients[] = {2., 0., 0., 2.4, 0., 0., 2.8, 0., 0.};
-    ASSERT_EQ(gpr_model_train_checked(gp, x, 9, energy, 3, gradients, 9, 3, 3), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train_checked(gp, x, 9, energy, 3, gradients, 9, 3, 3),
+              GPR_SUCCESS);
     double prediction, gradient[3];
-    ASSERT_EQ(gpr_model_predict_checked(gp, x+3, 3, &prediction, gradient, 3, 3), GPR_SUCCESS);
+    ASSERT_EQ(
+        gpr_model_predict_checked(gp, x + 3, 3, &prediction, gradient, 3, 3),
+        GPR_SUCCESS);
     EXPECT_NEAR(gradient[0], 2.4, 0.1);
     gpr_model_destroy(gp);
     gpr_atoms_destroy(atoms);

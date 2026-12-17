@@ -14722,8 +14722,7 @@ GPNEBResult runGpOieNeb(
         if (oracle_performed) {
             appendOracleTarget(
                 worst_idx, oracle_consensus.positions,
-                oracle_uses_off_path_proposal,
-                consensus_requires_force_quality,
+                oracle_uses_off_path_proposal, consensus_requires_force_quality,
                 detail::oieSelectionArmUsesPosteriorAcquisition(consensus_arm),
                 consensus_arm ==
                         detail::OieOracleSelectionArm::CurrentChainPriority ||
@@ -14731,8 +14730,7 @@ GPNEBResult runGpOieNeb(
                         detail::OieOracleSelectionArm::AcceptedDrift ||
                     consensus_arm ==
                         detail::OieOracleSelectionArm::CurrentClimbingImage ||
-                    consensus_arm ==
-                        detail::OieOracleSelectionArm::FrozenSweep,
+                    consensus_arm == detail::OieOracleSelectionArm::FrozenSweep,
                 /*force_stencil=*/false);
             // Triplet lever: the chosen image's on-path neighbours are
             // measured in the same round, so the round returns the

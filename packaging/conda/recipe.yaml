@@ -4,7 +4,7 @@
 
 context:
   name: gpridge
-  version: "1.1.0"
+  version: "1.2.0"
 
 package:
   name: ${{ name }}
@@ -33,6 +33,9 @@ requirements:
     - rust
     - clang
     - libclang
+    # rgdesc builds rgconf, whose build script runs `capnp` even when
+    # the gpridge option use_capnp is off.
+    - capnproto
   host:
     # Classifiers stop at 3.13. A newer host Python installs the extension
     # against headers this nanobind wrap does not know.

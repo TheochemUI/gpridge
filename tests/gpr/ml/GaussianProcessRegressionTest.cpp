@@ -6796,7 +6796,8 @@ TEST_F(GaussianProcessRegressionTest,
         for (const Eigen::Index drop_count:
              {Eigen::Index{1}, Eigen::Index{4}}) {
             SCOPED_TRACE(drop_count);
-            // Reference sequence via observationBandInfluence(..., &removal_norm)
+            // Reference sequence via observationBandInfluence(...,
+            // &removal_norm)
             Observation ref_obs = observation;
             std::vector<char> ref_prot = protected_rows;
             std::vector<Eigen::Index> orig_idx(
@@ -6844,9 +6845,9 @@ TEST_F(GaussianProcessRegressionTest,
             std::vector<Eigen::Index> actual;
             const auto reuses_before =
                 this->bandInfluenceFactorReusesForTesting();
-            ASSERT_TRUE(this->selectCeilingEvictions(
-                observation, drop_count, protected_rows, actual,
-                /*collective=*/false));
+            ASSERT_TRUE(this->selectCeilingEvictions(observation, drop_count,
+                                                     protected_rows, actual,
+                                                     /*collective=*/false));
             EXPECT_EQ(actual, expected);
             if (drop_count == 1)
                 EXPECT_GT(this->bandInfluenceFactorReusesForTesting(),
@@ -11604,7 +11605,7 @@ TEST_F(GaussianProcessRegressionTest, UnchangedFitSkipKeyCoversTheFitSettings)
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     // The reference: nothing changes. The fit meets the gradient tolerance
     // and the append is skipped.
-    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) { }),
+    EXPECT_EQ(skipsAfterChange(cfg, [](gpr::GaussianProcessRegression&) {}),
               1u);
     // Each input that defines the minimized objective or its start refuses
     // the skip.
@@ -11644,7 +11645,7 @@ TEST_F(GaussianProcessRegressionTest,
     // tolerance is not held for the next append.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     EXPECT_EQ(skipsAfterChange(
-                  cfg, [](gpr::GaussianProcessRegression&) { },
+                  cfg, [](gpr::GaussianProcessRegression&) {},
                   /*loose_step_stop=*/true),
               0u);
 }
@@ -13206,9 +13207,9 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.1);
 
     // Raising the external floor keeps fitted noise separate and rebuilds.
-    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    EXPECT_EQ(
+        this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
     EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.4);
     EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.4);
@@ -13220,9 +13221,9 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT((alpha_at_04 - alpha_at_fitted).norm(), 1e-3);
 
     // Raising further updates effective noise and rebuilds again.
-    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.8, observation),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    EXPECT_EQ(
+        this->setExternalLikelihoodNoiseVarianceFloor(0.8, observation),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
     EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.8);
     EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.8);
@@ -13232,9 +13233,9 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT((this->getAlpha() - alpha_at_04).norm(), 1e-3);
 
     // Lowering the floor back to 0.4 restores the exact 0.4 posterior.
-    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    EXPECT_EQ(
+        this->setExternalLikelihoodNoiseVarianceFloor(0.4, observation),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
     EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.4);
     EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.4);
@@ -13244,9 +13245,9 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_NEAR((this->getAlpha() - alpha_at_04).norm(), 0.0, 1e-11);
 
     // Lowering the floor below fitted noise clamps effective at fitted (0.1).
-    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.05, observation),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    EXPECT_EQ(
+        this->setExternalLikelihoodNoiseVarianceFloor(0.05, observation),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     EXPECT_DOUBLE_EQ(this->fittedLikelihoodNoiseVariance(), 0.1);
     EXPECT_DOUBLE_EQ(this->externalLikelihoodNoiseVarianceFloor(), 0.05);
     EXPECT_DOUBLE_EQ(this->effectiveLikelihoodNoiseVariance(), 0.1);
@@ -13266,9 +13267,9 @@ TEST_F(GaussianProcessRegressionTest,
 
     // Setting a trailing likelihood parameter while an external floor is active
     // updates fitted noise while keeping effective = max(fitted, floor).
-    EXPECT_EQ(this->setExternalLikelihoodNoiseVarianceFloor(0.6, observation),
-              gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::
-                  Rebuilt);
+    EXPECT_EQ(
+        this->setExternalLikelihoodNoiseVarianceFloor(0.6, observation),
+        gpr::GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     Eigen::VectorXd parameters(4);
     parameters << 0.0, 0.0, 0.0, std::log(0.15);
     this->setParameters(parameters);

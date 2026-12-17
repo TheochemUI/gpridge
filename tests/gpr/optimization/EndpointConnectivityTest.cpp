@@ -1200,17 +1200,17 @@ TEST(EndpointConnectivity, VibrationalMinimumLargeSystemStaysCubic)
     };
 
     const auto t0 = std::chrono::steady_clock::now();
-    const auto vibrational = gpr::optim::probeVibrationalMinimum(
-        positions, masses, 0.01, gradient);
+    const auto vibrational =
+        gpr::optim::probeVibrationalMinimum(positions, masses, 0.01, gradient);
     const double elapsed_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
             .count();
 
     ASSERT_TRUE(vibrational.ok);
     const Eigen::MatrixXd full_hessian = diag.asDiagonal();
-    const auto exact = gpr::optim::spectrumOfColumns(
-        full_hessian, 0.0, positions, masses,
-        std::numeric_limits<double>::infinity());
+    const auto exact =
+        gpr::optim::spectrumOfColumns(full_hessian, 0.0, positions, masses,
+                                      std::numeric_limits<double>::infinity());
     ASSERT_TRUE(exact.ok);
     EXPECT_GT(vibrational.lowest, vibrational.resolution);
     EXPECT_NEAR(vibrational.lowest, exact.lowest, 1e-6);
@@ -1251,8 +1251,8 @@ TEST(EndpointConnectivity, VibrationalProbeLargeSystemFindsNegativeModeEarly)
     };
 
     const auto t0 = std::chrono::steady_clock::now();
-    const auto vibrational = gpr::optim::probeVibrationalMinimum(
-        positions, masses, 0.01, gradient);
+    const auto vibrational =
+        gpr::optim::probeVibrationalMinimum(positions, masses, 0.01, gradient);
     const double elapsed_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
             .count();

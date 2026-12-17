@@ -46,7 +46,8 @@ PartialCholesky partialPivotedCholesky(
         if (!keep_going(rank, result.residual_trace.back(), result.flops))
             break;
         if (rank == capacity) {
-            capacity = std::min<Eigen::Index>(n, std::max<Eigen::Index>(capacity * 2, rank + 1));
+            capacity = std::min<Eigen::Index>(
+                n, std::max<Eigen::Index>(capacity * 2, rank + 1));
             F.conservativeResize(n, capacity);
         }
         Eigen::VectorXd l = kernel.column(pivot);
@@ -84,11 +85,12 @@ Eigen::MatrixXd randomizedNystromFactor(const SymmetricOperator& kernel,
     Eigen::MatrixXd Y;
     kernel.apply(Omega, Y);
 
-    // Stabilized Nystrom shift nu = sqrt(n) * eps * ||Y||_F (Tropp et al. 2017).
+    // Stabilized Nystrom shift nu = sqrt(n) * eps * ||Y||_F (Tropp et al.
+    // 2017).
     const double y_norm = Y.norm();
-    const double nu =
-        std::sqrt(static_cast<double>(n)) *
-        std::numeric_limits<double>::epsilon() * std::max(1.0, y_norm);
+    const double nu = std::sqrt(static_cast<double>(n)) *
+                      std::numeric_limits<double>::epsilon() *
+                      std::max(1.0, y_norm);
     const Eigen::MatrixXd Y_nu = Y + nu * Omega;
 
     Eigen::MatrixXd B = Omega.transpose() * Y_nu;
@@ -99,8 +101,9 @@ Eigen::MatrixXd randomizedNystromFactor(const SymmetricOperator& kernel,
         if (k == 0) return Eigen::MatrixXd::Zero(n, 0);
         if (n >= 2 * k) {
             Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
-            const Eigen::MatrixXd R =
-                qr.matrixQR().topLeftCorner(k, k).triangularView<Eigen::Upper>();
+            const Eigen::MatrixXd R = qr.matrixQR()
+                                          .topLeftCorner(k, k)
+                                          .triangularView<Eigen::Upper>();
             Eigen::BDCSVD<Eigen::MatrixXd> svd(R, Eigen::ComputeFullU);
             const Eigen::VectorXd sv = svd.singularValues();
             const Eigen::VectorXd lam_sqrt =
@@ -146,18 +149,17 @@ Eigen::MatrixXd randomizedNystromFactor(const SymmetricOperator& kernel,
         }
         const Eigen::MatrixXd Z = Y_nu * V_inv_sqrt;
         if (flops_out) {
-            *flops_out = kernel.applyFlops(l) +
-                         4.0 * static_cast<double>(n * l * l);
+            *flops_out =
+                kernel.applyFlops(l) + 4.0 * static_cast<double>(n * l * l);
         }
         return factorFromTallZ(Z);
     }
 
     // Z = Y_nu * C^{-1} where B = C^T C (C = L^T), so Z^T = L^{-1} Y_nu^T.
-    const Eigen::MatrixXd Z =
-        llt.matrixL().solve(Y_nu.transpose()).transpose();
+    const Eigen::MatrixXd Z = llt.matrixL().solve(Y_nu.transpose()).transpose();
     if (flops_out) {
-        *flops_out = kernel.applyFlops(l) +
-                     4.0 * static_cast<double>(n * l * l);
+        *flops_out =
+            kernel.applyFlops(l) + 4.0 * static_cast<double>(n * l * l);
     }
     return factorFromTallZ(Z);
 }

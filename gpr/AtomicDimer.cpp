@@ -1290,8 +1290,8 @@ bool AtomicDimer::boundObservationsToTrajectory()
     // farthest in EMD from those kept, until seven eighths of the bound,
     // so the following rows append to the factor until the bound is
     // reached again. One EMD per configuration and pick; no posterior.
-    const Eigen::Index target = std::max<Eigen::Index>(
-        1, bound - std::max<Eigen::Index>(1, bound / 8));
+    const Eigen::Index target =
+        std::max<Eigen::Index>(1, bound - std::max<Eigen::Index>(1, bound / 8));
     const std::vector<int> accepted = gpr::policy::canonicalizeRetainedIndices(
         gpr_model->farthestPointObservationRows(all_obs,
                                                 static_cast<int>(target)),
@@ -3257,10 +3257,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // (2.5 s a row on oxirane); folded into the background once, it is an
     // append to the factor.
     if (gpr_model != nullptr) synchronizeObservedData();
-    const bool walk_uses_gp =
-        gpr_model != nullptr && all_obs.R.rows() > 0 &&
-        (gpr_model->isDecomposedSuccessfully() ||
-         gpr_model->hasActivePosterior());
+    const bool walk_uses_gp = gpr_model != nullptr && all_obs.R.rows() > 0 &&
+                              (gpr_model->isDecomposedSuccessfully() ||
+                               gpr_model->hasActivePosterior());
     if (walk_uses_gp)
         log_man << "Soft-mode walk conditioning path: "
                 << gpr_model->conditioningPathSummary(all_obs.R.rows() + 1)
@@ -3561,8 +3560,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // much softer mode (> 0.5 * curvature(0)) while minimizing mode 0
         // drives the walk downhill off the ridge through the energy floor.
         // The other modes keep their ascending order.
-        const auto selection = gpr::optim::selectFollowedMode(
-            curvature, spectrum_modes, followed);
+        const auto selection =
+            gpr::optim::selectFollowedMode(curvature, spectrum_modes, followed);
         const Eigen::Index followed_index = selection.index;
         const double followed_overlap = selection.overlap;
         Eigen::VectorXd step_curvature(n);
@@ -3631,8 +3630,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             const double surrogate_ratio =
                 surrogate_defect == 0.0 ? 1.0
                 : std::abs(predicted_energy_change) > 0.0
-                    ? 1.0 - surrogate_defect /
-                                std::abs(predicted_energy_change)
+                    ? 1.0 - surrogate_defect / std::abs(predicted_energy_change)
                     : 0.0;
             if (!(surrogate_ratio >= trust_config.rho_shrink))
                 trial_from_surrogate = false;

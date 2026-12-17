@@ -32,8 +32,9 @@ Eigen::MatrixXd kron2(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B)
     return out;
 }
 
-Eigen::MatrixXd denseSpdePrecision(const std::vector<gpr::bo::AxisOperators1D>& axes,
-                                   double kappa, int alpha, double tau)
+Eigen::MatrixXd denseSpdePrecision(
+    const std::vector<gpr::bo::AxisOperators1D>& axes, double kappa, int alpha,
+    double tau)
 {
     const std::size_t d = axes.size();
     Eigen::MatrixXd M, K;
@@ -54,7 +55,8 @@ Eigen::MatrixXd denseSpdePrecision(const std::vector<gpr::bo::AxisOperators1D>& 
     const Eigen::MatrixXd A = kappa * kappa * M + K;
     const Eigen::MatrixXd MinvA = M.ldlt().solve(A);
     Eigen::MatrixXd P = Eigen::MatrixXd::Identity(M.rows(), M.cols());
-    for (int p = 0; p < alpha; ++p) P = P * MinvA;
+    for (int p = 0; p < alpha; ++p)
+        P = P * MinvA;
     Eigen::MatrixXd Q = (tau * tau) * (M * P);
     return 0.5 * (Q + Q.transpose());
 }
@@ -65,7 +67,7 @@ TEST(ContinuumRadials, RationalQuadraticDerivativesAndSELimit)
 {
     const gpr::bo::RationalQuadratic rq(2.5, 1.5);
     const double eps = 1e-6;
-    for (double q : {0.05, 0.5, 2.0, 5.0}) {
+    for (double q: {0.05, 0.5, 2.0, 5.0}) {
         const double fd1 = (rq(q + eps) - rq(q - eps)) / (2.0 * eps);
         const double fd2 =
             (rq.derivative(q + eps) - rq.derivative(q - eps)) / (2.0 * eps);
@@ -91,19 +93,19 @@ TEST(ContinuumRadials, WendlandCompactSupportAndDerivatives)
     EXPECT_DOUBLE_EQ(w4(0.0), 1.8);
 
     const double eps = 1e-6;
-    for (double q : {0.04, 0.25, 0.64}) {
-        EXPECT_NEAR(w2.derivative(q),
-                    (w2(q + eps) - w2(q - eps)) / (2.0 * eps), 1e-6);
-        EXPECT_NEAR(w2.secondDerivative(q),
-                    (w2.derivative(q + eps) - w2.derivative(q - eps)) /
-                        (2.0 * eps),
-                    1e-5);
-        EXPECT_NEAR(w4.derivative(q),
-                    (w4(q + eps) - w4(q - eps)) / (2.0 * eps), 1e-6);
-        EXPECT_NEAR(w4.secondDerivative(q),
-                    (w4.derivative(q + eps) - w4.derivative(q - eps)) /
-                        (2.0 * eps),
-                    1e-5);
+    for (double q: {0.04, 0.25, 0.64}) {
+        EXPECT_NEAR(w2.derivative(q), (w2(q + eps) - w2(q - eps)) / (2.0 * eps),
+                    1e-6);
+        EXPECT_NEAR(
+            w2.secondDerivative(q),
+            (w2.derivative(q + eps) - w2.derivative(q - eps)) / (2.0 * eps),
+            1e-5);
+        EXPECT_NEAR(w4.derivative(q), (w4(q + eps) - w4(q - eps)) / (2.0 * eps),
+                    1e-6);
+        EXPECT_NEAR(
+            w4.secondDerivative(q),
+            (w4.derivative(q + eps) - w4.derivative(q - eps)) / (2.0 * eps),
+            1e-5);
     }
     EXPECT_TRUE(std::isfinite(w4.secondDerivative(0.0)));
     EXPECT_NEAR(w4.secondDerivative(0.0), 140.0 * 1.8, 1e-12);
@@ -169,8 +171,8 @@ TEST(ComposableKernel, PeriodicAndSpectralMixtureArePositiveDefinite)
     comps[1].variance = Eigen::VectorXd::Constant(2, 0.2);
     const gpr::bo::SpectralMixtureKernel sm(comps);
 
-    const auto combined = gpr::bo::sumKernel(
-        gpr::bo::productKernel(per, sm), gpr::bo::ConstantKernel(0.1));
+    const auto combined = gpr::bo::sumKernel(gpr::bo::productKernel(per, sm),
+                                             gpr::bo::ConstantKernel(0.1));
 
     Eigen::MatrixXd K(16, 16);
     for (int i = 0; i < 16; ++i) {
@@ -186,7 +188,7 @@ TEST(ComposableKernel, PeriodicAndSpectralMixtureArePositiveDefinite)
 TEST(HelmholtzVectorKernel, DivergenceFreeCurlFreeAndPositiveDefinite)
 {
     const double eps = 1e-6;
-    for (int dim : {2, 3}) {
+    for (int dim: {2, 3}) {
         const auto k_df =
             gpr::bo::HelmholtzVectorKernel::divergenceFree(dim, 1.3, 0.9);
         const auto k_cf =
@@ -202,7 +204,8 @@ TEST(HelmholtzVectorKernel, DivergenceFreeCurlFreeAndPositiveDefinite)
                 .norm(),
             1e-13);
 
-        // Every column of K_df has zero divergence: sum_i d/dx_i K_df(x, y)_{i, j} == 0.
+        // Every column of K_df has zero divergence: sum_i d/dx_i K_df(x, y)_{i,
+        // j} == 0.
         for (int col = 0; col < dim; ++col) {
             double div = 0.0;
             for (int axis = 0; axis < dim; ++axis) {
@@ -225,14 +228,12 @@ TEST(HelmholtzVectorKernel, DivergenceFreeCurlFreeAndPositiveDefinite)
                     xa_m[a] -= eps;
                     xb_p[b] += eps;
                     xb_m[b] -= eps;
-                    const double d_a_b =
-                        (k_cf.block(xa_p, y)(b, col) -
-                         k_cf.block(xa_m, y)(b, col)) /
-                        (2.0 * eps);
-                    const double d_b_a =
-                        (k_cf.block(xb_p, y)(a, col) -
-                         k_cf.block(xb_m, y)(a, col)) /
-                        (2.0 * eps);
+                    const double d_a_b = (k_cf.block(xa_p, y)(b, col) -
+                                          k_cf.block(xa_m, y)(b, col)) /
+                                         (2.0 * eps);
+                    const double d_b_a = (k_cf.block(xb_p, y)(a, col) -
+                                          k_cf.block(xb_m, y)(a, col)) /
+                                         (2.0 * eps);
                     EXPECT_NEAR(d_a_b - d_b_a, 0.0, 1e-8);
                 }
             }
@@ -297,13 +298,15 @@ TEST(SpectralApproximations, PivotedNystromApproximatesAnalyticRationalMap)
     std::mt19937_64 rng(7);
     std::uniform_real_distribution<double> uni(-0.5, 0.5);
     for (int i = 0; i < n; ++i) {
-        for (int d = 0; d < 3; ++d) X(i, d) = uni(rng);
+        for (int d = 0; d < 3; ++d)
+            X(i, d) = uni(rng);
         const double r2 = X.row(i).squaredNorm();
         Y(i, 0) = (1.0 + 0.4 * X(i, 0) - 0.3 * X(i, 1)) / (1.0 + 0.5 * r2);
         Y(i, 1) = (0.5 * X(i, 2) + 0.2 * X(i, 0) * X(i, 1)) / (1.2 + 0.4 * r2);
     }
 
-    // 1. SquaredExponential exhibits super-exponential spectral decay -> rank < n.
+    // 1. SquaredExponential exhibits super-exponential spectral decay -> rank <
+    // n.
     const auto se_kernel = gpr::bo::stationaryKernel(
         gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(3, 1.5)),
         gpr::bo::SquaredExponential(1.0));
@@ -321,8 +324,9 @@ TEST(SpectralApproximations, PivotedNystromApproximatesAnalyticRationalMap)
     EXPECT_LT(nys_rq.rank(), n);
     EXPECT_LT(nys_rq.residualTraceRatio(), 1e-5);
 
-    // Compare PivotedNystromGP directly against exact full ScalarGaussianProcess
-    // (same centered targets, same noise_variance = 1e-8) and ground truth.
+    // Compare PivotedNystromGP directly against exact full
+    // ScalarGaussianProcess (same centered targets, same noise_variance = 1e-8)
+    // and ground truth.
     const double y0_mean = Y.col(0).mean();
     gpr::bo::ScalarGaussianProcess exact_se0(se_kernel);
     exact_se0.setConditionNumberLimit(1e12);
@@ -330,7 +334,8 @@ TEST(SpectralApproximations, PivotedNystromApproximatesAnalyticRationalMap)
 
     Eigen::MatrixXd Xtest(5, 3);
     for (int i = 0; i < 5; ++i) {
-        for (int d = 0; d < 3; ++d) Xtest(i, d) = 0.5 * uni(rng);
+        for (int d = 0; d < 3; ++d)
+            Xtest(i, d) = 0.5 * uni(rng);
     }
     Eigen::MatrixXd pred_se, pred_rq;
     Eigen::VectorXd var_se, var_rq;
@@ -373,7 +378,8 @@ TEST(KroneckerSpdeField, MatchesDenseAlgebraAcrossFvmGllAndBSplines)
         std::mt19937_64 rng(123);
         std::normal_distribution<double> normal(0.0, 1.0);
         Eigen::VectorXd b(N);
-        for (Eigen::Index i = 0; i < N; ++i) b[i] = normal(rng);
+        for (Eigen::Index i = 0; i < N; ++i)
+            b[i] = normal(rng);
 
         // 1. Prior solve Q^{-1} b
         const Eigen::VectorXd sol = spde.solvePrior(b);
@@ -396,15 +402,15 @@ TEST(KroneckerSpdeField, MatchesDenseAlgebraAcrossFvmGllAndBSplines)
         const Eigen::VectorXd diag = spde.marginalVariances();
         const Eigen::VectorXd diag_ref =
             q_llt.solve(Eigen::MatrixXd::Identity(N, N)).diagonal();
-        EXPECT_LT((diag - diag_ref).cwiseAbs().maxCoeff() /
-                      diag_ref.maxCoeff(),
+        EXPECT_LT((diag - diag_ref).cwiseAbs().maxCoeff() / diag_ref.maxCoeff(),
                   1e-10);
 
         // 5. Matrix-free PCG posterior mean vs dense posterior
         std::vector<Eigen::Index> obs_idx = {0, N / 3, (2 * N) / 3, N - 1};
         Eigen::VectorXd y_obs(obs_idx.size());
         for (std::size_t k = 0; k < obs_idx.size(); ++k) {
-            y_obs[static_cast<Eigen::Index>(k)] = 0.5 * static_cast<double>(k) - 0.3;
+            y_obs[static_cast<Eigen::Index>(k)] =
+                0.5 * static_cast<double>(k) - 0.3;
         }
         const double noise = 0.05;
         int iters = 0;
@@ -443,9 +449,11 @@ TEST(KroneckerSpdeField, MatchesDenseAlgebraAcrossFvmGllAndBSplines)
             gpr::bo::buildLobattoSpectralElement1D(b3, 1)},
            2);
 
-    // 1D continuum Matern-3/2 interior variance limit: 1 / (4 kappa^3 tau^2) = 0.03125
+    // 1D continuum Matern-3/2 interior variance limit: 1 / (4 kappa^3 tau^2) =
+    // 0.03125
     std::vector<double> fine(101);
-    for (int i = 0; i <= 100; ++i) fine[static_cast<std::size_t>(i)] = 0.1 * i;
+    for (int i = 0; i <= 100; ++i)
+        fine[static_cast<std::size_t>(i)] = 0.1 * i;
     const gpr::bo::KroneckerSpdeField fvm_fine({gpr::bo::buildFvm1D(fine)}, 2.0,
                                                2.0, 1.0);
     const gpr::bo::KroneckerSpdeField gll_fine(
@@ -463,13 +471,15 @@ TEST(MultiOutputPodGp, SharedFactorMatchesScalarGpAndAutoBmaSelectsWell)
         P(i, 0) = t;
         P(i, 1) = 0.5 * t * t - 0.2;
         Y(i, 0) = 1.2 + 2.5 * P(i, 0) - 0.8 * P(i, 1);
-        Y(i, 1) = -0.3 + 0.7 * P(i, 0) + 1.1 * P(i, 1) + 0.05 * std::sin(2.0 * t);
+        Y(i, 1) =
+            -0.3 + 0.7 * P(i, 0) + 1.1 * P(i, 1) + 0.05 * std::sin(2.0 * t);
         Y(i, 2) = 1.0 / (1.5 + 0.4 * P.row(i).squaredNorm());
     }
     Eigen::RowVectorXd q(2);
     q << 0.35, -0.05;
 
-    // Verify single-factorization Kriging matches ScalarGaussianProcess per column.
+    // Verify single-factorization Kriging matches ScalarGaussianProcess per
+    // column.
     gpr::bo::SharedFactorPrediction pred;
     ASSERT_TRUE(gpr::bo::SharedFactorKriging::predictFixed(
         gpr::bo::ContinuumKernelFamily::Matern52, 1.5, 1.0, P, q, Y, 1e-10,
@@ -502,7 +512,8 @@ TEST(MultiOutputPodGp, SharedFactorMatchesScalarGpAndAutoBmaSelectsWell)
     const double pred0 = bma.weights.dot(Y.col(0));
     EXPECT_NEAR(pred0, 1.2 + 2.5 * q[0] - 0.8 * q[1], 1e-4);
 
-    // Structured mesh descriptor sanity (translation invariance of volumes & cov).
+    // Structured mesh descriptor sanity (translation invariance of volumes &
+    // cov).
     std::array<std::vector<double>, 3> X0, Xshift;
     for (int c = 0; c < 3; ++c) {
         X0[c].resize(8);
@@ -511,7 +522,8 @@ TEST(MultiOutputPodGp, SharedFactorMatchesScalarGpAndAutoBmaSelectsWell)
     for (int k = 0; k < 2; ++k)
         for (int j = 0; j < 2; ++j)
             for (int i = 0; i < 2; ++i) {
-                const std::size_t r = static_cast<std::size_t>(i + 2 * (j + 2 * k));
+                const std::size_t r =
+                    static_cast<std::size_t>(i + 2 * (j + 2 * k));
                 X0[0][r] = i;
                 X0[1][r] = j;
                 X0[2][r] = k;

@@ -16,13 +16,15 @@ namespace {
 
 /// Smooth nonlinear rank-deficient descriptor chart on R^3 -> R^2:
 /// Phi(x) = [r^2, sin(x0) + 0.5*x1^2] so ker(DPhi) is non-trivial everywhere.
-class NonlinearRankDeficientChart final : public gpr::geometry::CoordinateChart {
+class NonlinearRankDeficientChart final
+    : public gpr::geometry::CoordinateChart {
 public:
     NonlinearRankDeficientChart()
         : anchor_(Eigen::Vector3d(0.4, -0.3, 0.7)),
           basis_(Eigen::MatrixXd::Identity(3, 2)),
           projector_(basis_ * basis_.transpose())
-    {}
+    {
+    }
 
     [[nodiscard]] Eigen::Index rank() const noexcept override
     {
@@ -79,17 +81,14 @@ std::shared_ptr<const gpr::geometry::AffineCoordinateChart> identityChart3D()
 Eigen::MatrixXd samplePositions3D()
 {
     Eigen::MatrixXd pos(4, 3);
-    pos << 0.40, -0.30, 0.70,
-           0.65,  0.10, 0.45,
-          -0.25,  0.55, 0.80,
-           0.15, -0.60, 0.20;
+    pos << 0.40, -0.30, 0.70, 0.65, 0.10, 0.45, -0.25, 0.55, 0.80, 0.15, -0.60,
+        0.20;
     return pos;
 }
 
 }  // namespace
 
-TEST(SpectralMaternPullbackKernelTest,
-     MatchesMatern52WhenUnscaledAndNoResidual)
+TEST(SpectralMaternPullbackKernelTest, MatchesMatern52WhenUnscaledAndNoResidual)
 {
     const auto chart = std::make_shared<NonlinearRankDeficientChart>();
     const Eigen::MatrixXd pos = samplePositions3D();
@@ -115,7 +114,8 @@ TEST(SpectralMaternPullbackKernelTest,
     const auto chart = std::make_shared<NonlinearRankDeficientChart>();
     const Eigen::MatrixXd pos = samplePositions3D();
 
-    // Pure pullback on rank-2 chart in R^3 has singular single-point force block
+    // Pure pullback on rank-2 chart in R^3 has singular single-point force
+    // block
     gpr::SpectralMaternPullbackKernel::Config pure_cfg;
     pure_cfg.magnitude_variance = 2.0;
     pure_cfg.length_scale = 0.75;
@@ -131,7 +131,8 @@ TEST(SpectralMaternPullbackKernelTest,
     EXPECT_NEAR(es_pure.eigenvalues()(0), 0.0, 1.0e-12);
     EXPECT_GT(es_pure.eigenvalues()(1), 1.0e-4);
 
-    // Adding nullspace-completing residual makes the local metric & full Gram SPD
+    // Adding nullspace-completing residual makes the local metric & full Gram
+    // SPD
     gpr::SpectralMaternPullbackKernel::Config reg_cfg = pure_cfg;
     reg_cfg.residual_variance = 0.15;
     reg_cfg.residual_length_scale = 1.2;
@@ -145,7 +146,8 @@ TEST(SpectralMaternPullbackKernelTest,
     EXPECT_GT(reg_kernel.effectiveMetricRegularization(), 0.0);
 
     // Full joint [E; G] covariance is symmetric strictly positive definite
-    const Eigen::MatrixXd k_joint = reg_kernel.jointEnergyGradientCovariance(pos);
+    const Eigen::MatrixXd k_joint =
+        reg_kernel.jointEnergyGradientCovariance(pos);
     EXPECT_TRUE(k_joint.isApprox(k_joint.transpose(), 1.0e-12));
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es_joint(k_joint);
     ASSERT_EQ(es_joint.info(), Eigen::Success);
@@ -167,7 +169,7 @@ TEST(SpectralMaternPullbackKernelTest,
     const Eigen::MatrixXd right = samplePositions3D().bottomRows(2);
     const double h = 1.0e-6;
 
-    for (const auto smooth :
+    for (const auto smooth:
          {gpr::SpectralMaternPullbackKernel::Smoothness::Matern52,
           gpr::SpectralMaternPullbackKernel::Smoothness::Matern72}) {
         gpr::SpectralMaternPullbackKernel::Config cfg;
@@ -213,7 +215,7 @@ TEST(SpectralMaternPullbackKernelTest,
     const Eigen::MatrixXd pos = samplePositions3D();
     const double eps = 1.0e-6;
 
-    for (const auto smooth :
+    for (const auto smooth:
          {gpr::SpectralMaternPullbackKernel::Smoothness::Matern52,
           gpr::SpectralMaternPullbackKernel::Smoothness::Matern72}) {
         gpr::SpectralMaternPullbackKernel::Config cfg;
@@ -226,8 +228,8 @@ TEST(SpectralMaternPullbackKernelTest,
         gpr::SpectralMaternPullbackKernel kernel(chart, cfg);
 
         // 1. dK / d(log sigma_f^2)
-        kernel.setDerivative(
-            gpr::SpectralMaternPullbackKernel::Derivative::LogMagnitudeVariance);
+        kernel.setDerivative(gpr::SpectralMaternPullbackKernel::Derivative::
+                                 LogMagnitudeVariance);
         const Eigen::MatrixXd dk_dlogsf2 =
             kernel.jointEnergyGradientCovariance(pos);
 
@@ -235,10 +237,9 @@ TEST(SpectralMaternPullbackKernelTest,
         gpr::SpectralMaternPullbackKernel km(chart, cfg);
         kp.setMagnitudeVariance(cfg.magnitude_variance * std::exp(eps));
         km.setMagnitudeVariance(cfg.magnitude_variance * std::exp(-eps));
-        const Eigen::MatrixXd fd_sf2 =
-            (kp.jointEnergyGradientCovariance(pos) -
-             km.jointEnergyGradientCovariance(pos)) /
-            (2.0 * eps);
+        const Eigen::MatrixXd fd_sf2 = (kp.jointEnergyGradientCovariance(pos) -
+                                        km.jointEnergyGradientCovariance(pos)) /
+                                       (2.0 * eps);
         EXPECT_TRUE(dk_dlogsf2.isApprox(fd_sf2, 1.0e-6));
 
         // 2. dK / d(log ell) across ALL [E; G] blocks including diagonal q = 0!
@@ -251,10 +252,9 @@ TEST(SpectralMaternPullbackKernelTest,
         gpr::SpectralMaternPullbackKernel lm(chart, cfg);
         lp.setLengthScale(cfg.length_scale * std::exp(eps));
         lm.setLengthScale(cfg.length_scale * std::exp(-eps));
-        const Eigen::MatrixXd fd_l =
-            (lp.jointEnergyGradientCovariance(pos) -
-             lm.jointEnergyGradientCovariance(pos)) /
-            (2.0 * eps);
+        const Eigen::MatrixXd fd_l = (lp.jointEnergyGradientCovariance(pos) -
+                                      lm.jointEnergyGradientCovariance(pos)) /
+                                     (2.0 * eps);
         EXPECT_TRUE(dk_dlogl.isApprox(fd_l, 1.0e-6));
     }
 }
@@ -265,7 +265,7 @@ TEST(SpectralMaternPullbackKernelTest,
     const auto chart = std::make_shared<NonlinearRankDeficientChart>();
     const Eigen::MatrixXd pos = samplePositions3D().topRows(3);
 
-    for (const auto smooth :
+    for (const auto smooth:
          {gpr::SpectralMaternPullbackKernel::Smoothness::Matern52,
           gpr::SpectralMaternPullbackKernel::Smoothness::Matern72}) {
         gpr::SpectralMaternPullbackKernel::Config cfg;
@@ -295,8 +295,7 @@ TEST(SpectralMaternPullbackKernelTest,
     }
 }
 
-TEST(SpectralMaternPullbackKernelTest,
-     RejectsInvalidConfigurationAndChannels)
+TEST(SpectralMaternPullbackKernelTest, RejectsInvalidConfigurationAndChannels)
 {
     const auto chart = identityChart3D();
     gpr::SpectralMaternPullbackKernel::Config bad;

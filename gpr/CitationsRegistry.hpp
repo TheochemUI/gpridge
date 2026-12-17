@@ -41,8 +41,18 @@ inline constexpr std::array<CitationEntry, 4> kEntries = {{
         "gpridge_preprint",
         "GPRidge (2026)",
         "10.48550/arXiv.2611.20591",
-        "Goswami et al., GPRidge: Gaussian-process Accelerated MEPs and Saddles (arXiv:2611.20591, 2026)",
-        "@misc{goswami2026gpridge,\n  author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and Pe{\\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and Bligaard, Thomas and J{\\'o}nsson, Hannes},\n  title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of Minimum Energy Paths and First-order Saddle Points},\n  year          = {2026},\n  month         = nov,\n  eprint        = {2611.20591},\n  archiveprefix = {arXiv},\n  primaryclass  = {physics.chem-ph},\n  doi           = {10.48550/arXiv.2611.20591},\n  url           = {https://arxiv.org/abs/2611.20591}\n}",
+        "Goswami et al., GPRidge: Gaussian-process Accelerated MEPs and "
+        "Saddles (arXiv:2611.20591, 2026)",
+        "@misc{goswami2026gpridge,\n  author        = {Goswami, Rohit and "
+        "Masterov, Maxim and Kamath, Satish and Pe{\\~n}a-Torres, Alejandro "
+        "and Vishart, Andreas Lynge and Bligaard, Thomas and J{\\'o}nsson, "
+        "Hannes},\n  title         = {{GPRidge}: {Gaussian}-process "
+        "Accelerated Calculations of Minimum Energy Paths and First-order "
+        "Saddle Points},\n  year          = {2026},\n  month         = nov,\n  "
+        "eprint        = {2611.20591},\n  archiveprefix = {arXiv},\n  "
+        "primaryclass  = {physics.chem-ph},\n  doi           = "
+        "{10.48550/arXiv.2611.20591},\n  url           = "
+        "{https://arxiv.org/abs/2611.20591}\n}",
         true,
         true,
     },
@@ -51,7 +61,14 @@ inline constexpr std::array<CitationEntry, 4> kEntries = {{
         "GPR-Dimer (2025)",
         "10.1021/acs.jctc.5c00866",
         "Goswami et al., J. Chem. Theory Comput. 21(16), 7935-7943 (2025)",
-        "@article{goswami2025efficient,\n  author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and Pe{\\~n}a-Torres, Alejandro and J{\\'o}nsson, Hannes},\n  title   = {Efficient Implementation of {Gaussian} Process Regression Accelerated Saddle Point Searches with Application to Molecular Reactions},\n  journal = {Journal of Chemical Theory and Computation},\n  year    = {2025},\n  month   = aug,\n  volume  = {21},\n  number  = {16},\n  pages   = {7935--7943},\n  doi     = {10.1021/acs.jctc.5c00866}\n}",
+        "@article{goswami2025efficient,\n  author  = {Goswami, Rohit and "
+        "Masterov, Maxim and Kamath, Satish and Pe{\\~n}a-Torres, Alejandro "
+        "and J{\\'o}nsson, Hannes},\n  title   = {Efficient Implementation of "
+        "{Gaussian} Process Regression Accelerated Saddle Point Searches with "
+        "Application to Molecular Reactions},\n  journal = {Journal of "
+        "Chemical Theory and Computation},\n  year    = {2025},\n  month   = "
+        "aug,\n  volume  = {21},\n  number  = {16},\n  pages   = "
+        "{7935--7943},\n  doi     = {10.1021/acs.jctc.5c00866}\n}",
         true,
         false,
     },
@@ -60,7 +77,13 @@ inline constexpr std::array<CitationEntry, 4> kEntries = {{
         "GPR Adaptive Pruning (2026)",
         "10.1002/cphc.202500730",
         "Goswami & Jonsson, ChemPhysChem 27(4), e202500730 (2026)",
-        "@article{goswami2026pruning,\n  author  = {Goswami, Rohit and J{\\'o}nsson, Hannes},\n  title   = {Adaptive Pruning for Increased Robustness and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point Searches},\n  journal = {ChemPhysChem},\n  year    = {2026},\n  month   = feb,\n  volume  = {27},\n  number  = {4},\n  pages   = {e202500730},\n  doi     = {10.1002/cphc.202500730}\n}",
+        "@article{goswami2026pruning,\n  author  = {Goswami, Rohit and "
+        "J{\\'o}nsson, Hannes},\n  title   = {Adaptive Pruning for Increased "
+        "Robustness and Reduced Computational Overhead in Gaussian Process "
+        "Accelerated Saddle Point Searches},\n  journal = {ChemPhysChem},\n  "
+        "year    = {2026},\n  month   = feb,\n  volume  = {27},\n  number  = "
+        "{4},\n  pages   = {e202500730},\n  doi     = "
+        "{10.1002/cphc.202500730}\n}",
         true,
         false,
     },
@@ -68,8 +91,15 @@ inline constexpr std::array<CitationEntry, 4> kEntries = {{
         "ci_neb",
         "CI-NEB (2000)",
         "10.1063/1.1329672",
-        "Henkelman, Uberuaga & Jonsson, J. Chem. Phys. 113(22), 9901-9904 (2000)",
-        "@article{henkelman2000cineb,\n  author  = {Henkelman, Graeme and Uberuaga, Blas P. and J{\\'o}nsson, Hannes},\n  title   = {A Climbing Image Nudged Elastic Band Method for Finding Saddle Points and Minimum Energy Paths},\n  journal = {The Journal of Chemical Physics},\n  year    = {2000},\n  month   = nov,\n  volume  = {113},\n  number  = {22},\n  pages   = {9901--9904},\n  doi     = {10.1063/1.1329672}\n}",
+        "Henkelman, Uberuaga & Jonsson, J. Chem. Phys. 113(22), 9901-9904 "
+        "(2000)",
+        "@article{henkelman2000cineb,\n  author  = {Henkelman, Graeme and "
+        "Uberuaga, Blas P. and J{\\'o}nsson, Hannes},\n  title   = {A Climbing "
+        "Image Nudged Elastic Band Method for Finding Saddle Points and "
+        "Minimum Energy Paths},\n  journal = {The Journal of Chemical "
+        "Physics},\n  year    = {2000},\n  month   = nov,\n  volume  = "
+        "{113},\n  number  = {22},\n  pages   = {9901--9904},\n  doi     = "
+        "{10.1063/1.1329672}\n}",
         false,
         false,
     },
@@ -78,16 +108,19 @@ inline constexpr std::array<CitationEntry, 4> kEntries = {{
 inline constexpr std::string_view kSoftware = "GPRidge";
 inline constexpr std::string_view kEnvDisable = "GPRIDGE_NO_CITE";
 inline constexpr std::string_view kBibtexFilename = "gpridge_citations.bib";
-inline constexpr std::string_view kBannerHeader = "Please cite the following works for the methods used in this GPRidge run:";
+inline constexpr std::string_view kBannerHeader =
+    "Please cite the following works for the methods used in this GPRidge run:";
 
 class Registry {
 public:
-    static Registry& instance() {
+    static Registry& instance()
+    {
         static Registry reg;
         return reg;
     }
 
-    void cite(CiteKey key) noexcept {
+    void cite(CiteKey key) noexcept
+    {
         const auto idx = static_cast<std::size_t>(key);
         if (idx >= 4) return;
         if constexpr (4 <= 64) {
@@ -98,7 +131,8 @@ public:
         }
     }
 
-    void reset() noexcept {
+    void reset() noexcept
+    {
         mask_.store(kAlwaysMask, std::memory_order_relaxed);
         if constexpr (4 > 64) {
             std::lock_guard<std::mutex> lock(mu_);
@@ -108,18 +142,21 @@ public:
         }
     }
 
-    bool is_cited(CiteKey key) const noexcept {
+    bool is_cited(CiteKey key) const noexcept
+    {
         const auto idx = static_cast<std::size_t>(key);
         if (idx >= 4) return false;
         if constexpr (4 <= 64) {
-            return (mask_.load(std::memory_order_relaxed) & (std::uint64_t{1} << idx)) != 0;
+            return (mask_.load(std::memory_order_relaxed) &
+                    (std::uint64_t{1} << idx)) != 0;
         } else {
             std::lock_guard<std::mutex> lock(mu_);
             return extra_[idx];
         }
     }
 
-    std::vector<const CitationEntry*> active_entries() const {
+    std::vector<const CitationEntry*> active_entries() const
+    {
         std::vector<const CitationEntry*> out;
         for (std::size_t i = 0; i < 4; ++i) {
             if (is_cited(static_cast<CiteKey>(i)) && kEntries[i].always) {
@@ -134,22 +171,26 @@ public:
         return out;
     }
 
-    static bool is_suppressed(bool cli_no_cite = false) noexcept {
+    static bool is_suppressed(bool cli_no_cite = false) noexcept
+    {
         if (cli_no_cite) return true;
         const auto env_truthy = [](const char* name) -> bool {
             const char* v = std::getenv(name);
             return v != nullptr && v[0] != '\0' && std::string_view(v) != "0";
         };
-        return env_truthy("NO_CITE") || env_truthy("RG_NO_CITE") || env_truthy(kEnvDisable.data());
+        return env_truthy("NO_CITE") || env_truthy("RG_NO_CITE") ||
+               env_truthy(kEnvDisable.data());
     }
 
-    std::string format_banner(std::string_view bib_written_path = "") const {
+    std::string format_banner(std::string_view bib_written_path = "") const
+    {
         const auto entries = active_entries();
         if (entries.empty()) return "";
         std::ostringstream oss;
-        oss << "------------------------------------------------------------------------\n";
+        oss << "---------------------------------------------------------------"
+               "---------\n";
         oss << kBannerHeader << "\n";
-        for (const auto* e : entries) {
+        for (const auto* e: entries) {
             oss << "  [" << e->label << "]  " << e->citation;
             if (!e->doi.empty()) {
                 oss << "  doi:" << e->doi;
@@ -162,31 +203,33 @@ public:
         } else {
             oss << "(suppress with --no-cite or " << kEnvDisable << "=1)\n";
         }
-        oss << "------------------------------------------------------------------------\n";
+        oss << "---------------------------------------------------------------"
+               "---------\n";
         return oss.str();
     }
 
-    std::string format_bibtex() const {
+    std::string format_bibtex() const
+    {
         const auto entries = active_entries();
         std::ostringstream oss;
-        for (const auto* e : entries) {
+        for (const auto* e: entries) {
             oss << e->bibtex << "\n\n";
         }
         return oss.str();
     }
 
-    bool write_bibtex(const std::filesystem::path& path) const {
+    bool write_bibtex(const std::filesystem::path& path) const
+    {
         std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
         if (!ofs) return false;
         ofs << format_bibtex();
         return static_cast<bool>(ofs);
     }
 
-    void emit(
-        std::ostream& err = std::cerr,
-        const std::filesystem::path& run_dir = {},
-        bool cli_no_cite = false
-    ) const {
+    void emit(std::ostream& err = std::cerr,
+              const std::filesystem::path& run_dir = {},
+              bool cli_no_cite = false) const
+    {
         if (is_suppressed(cli_no_cite)) return;
         std::string bib_note;
         if (!run_dir.empty()) {
@@ -201,7 +244,8 @@ public:
 private:
     static constexpr std::uint64_t kAlwaysMask = 1ULL;
 
-    Registry() : mask_(kAlwaysMask) {
+    Registry() : mask_(kAlwaysMask)
+    {
         for (std::size_t i = 0; i < 4; ++i) {
             extra_[i] = kEntries[i].always;
         }
@@ -212,15 +256,15 @@ private:
     std::array<bool, 4> extra_{};
 };
 
-inline void please_cite(CiteKey key) noexcept {
+inline void please_cite(CiteKey key) noexcept
+{
     Registry::instance().cite(key);
 }
 
-inline void emit_citations(
-    std::ostream& err = std::cerr,
-    const std::filesystem::path& run_dir = {},
-    bool cli_no_cite = false
-) {
+inline void emit_citations(std::ostream& err = std::cerr,
+                           const std::filesystem::path& run_dir = {},
+                           bool cli_no_cite = false)
+{
     Registry::instance().emit(err, run_dir, cli_no_cite);
 }
 

@@ -65,8 +65,7 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
     const Eigen::Index m = A.rows();
     const Eigen::Index n = A.cols();
     const Eigen::Index min_mn = std::min(m, n);
-    const Eigen::Index cap =
-        max_rank > 0 ? std::min(min_mn, max_rank) : min_mn;
+    const Eigen::Index cap = max_rank > 0 ? std::min(min_mn, max_rank) : min_mn;
 
     auto chooseRank = [&](const Eigen::VectorXd& sv_desc) -> Eigen::Index {
         const double delta2 = delta * delta;
@@ -92,7 +91,8 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
         if (par_wide) {
             const Eigen::Index blk = std::max<Eigen::Index>(128, n / 24);
             const Eigen::Index nblk = (n + blk - 1) / blk;
-            std::vector<Eigen::MatrixXd> partials(static_cast<std::size_t>(nblk));
+            std::vector<Eigen::MatrixXd> partials(
+                static_cast<std::size_t>(nblk));
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -103,7 +103,8 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
                 partials[static_cast<std::size_t>(b)].noalias() =
                     Ablk * Ablk.transpose();
             }
-            for (const auto& P : partials) G.noalias() += P;
+            for (const auto& P: partials)
+                G.noalias() += P;
         } else {
             G.noalias() = A * A.transpose();
         }
@@ -153,7 +154,8 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
                 V.col(i) = es.eigenvectors().col(n - 1 - i);
             }
             RowMatrixXd US = A * V;  // m x r
-            // Re-orthonormalize U_out via QR so left orthogonality holds to 1e-15.
+            // Re-orthonormalize U_out via QR so left orthogonality holds to
+            // 1e-15.
             Eigen::HouseholderQR<Eigen::MatrixXd> qr(US);
             Eigen::MatrixXd Q =
                 qr.householderQ() * Eigen::MatrixXd::Identity(m, r);
@@ -171,14 +173,15 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
     const Eigen::VectorXd& sv = svd.singularValues();
     const Eigen::Index r = chooseRank(sv);
     U_out = svd.matrixU().leftCols(r);
-    SVt_out.noalias() = sv.head(r).asDiagonal() *
-                        svd.matrixV().leftCols(r).transpose();
+    SVt_out.noalias() =
+        sv.head(r).asDiagonal() * svd.matrixV().leftCols(r).transpose();
 }
 
 /// @brief Goreinov-Oseledets-Savostyanov-Tyrtyshnikov maxvol algorithm.
 ///
 /// Given a tall matrix A (n x r, n >= r) with full column rank, selects r row
-/// indices forming a dominant r x r submatrix so ||A * A[pivots,:]^{-1}||_max <= tol.
+/// indices forming a dominant r x r submatrix so ||A * A[pivots,:]^{-1}||_max
+/// <= tol.
 inline std::vector<Eigen::Index> maxvol(const Eigen::MatrixXd& A,
                                         double tol = 1.02, int max_iter = 100)
 {
@@ -187,7 +190,8 @@ inline std::vector<Eigen::Index> maxvol(const Eigen::MatrixXd& A,
     if (r <= 0 || n < r) {
         throw std::invalid_argument("maxvol requires n >= r > 0");
     }
-    // Initial pivot set from column-pivoted QR on A^T (robust rank-revealing start).
+    // Initial pivot set from column-pivoted QR on A^T (robust rank-revealing
+    // start).
     Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(A.transpose());
     const auto& perm = qr.colsPermutation().indices();
     std::vector<Eigen::Index> piv(static_cast<std::size_t>(r));
@@ -254,20 +258,21 @@ public:
     /// @brief Oseledets (2011) TT-SVD decomposition of a flat row-major tensor.
     static TensorTrain ttSvd(const double* data,
                              const std::vector<Eigen::Index>& dims,
-                             double rel_tol = 1e-6,
-                             Eigen::Index max_rank = 0)
+                             double rel_tol = 1e-6, Eigen::Index max_rank = 0)
     {
         if (data == nullptr || dims.empty()) {
-            throw std::invalid_argument("ttSvd requires non-empty data and dims");
+            throw std::invalid_argument(
+                "ttSvd requires non-empty data and dims");
         }
         if (!(rel_tol >= 0.0) || !std::isfinite(rel_tol)) {
             throw std::invalid_argument("ttSvd rel_tol must be nonnegative");
         }
         const std::size_t d = dims.size();
         Eigen::Index total = 1;
-        for (Eigen::Index n : dims) {
+        for (Eigen::Index n: dims) {
             if (n <= 0) {
-                throw std::invalid_argument("ttSvd dimensions must be positive");
+                throw std::invalid_argument(
+                    "ttSvd dimensions must be positive");
             }
             total *= n;
         }
@@ -286,8 +291,8 @@ public:
             return TensorTrain(dims, std::move(ranks), std::move(cores));
         }
 
-        // Zero-copy Mode-0 unfolding directly from `data` (avoids 17+ MiB memcpy!),
-        // then reshape remainder C in-place for modes k = 1..d-2.
+        // Zero-copy Mode-0 unfolding directly from `data` (avoids 17+ MiB
+        // memcpy!), then reshape remainder C in-place for modes k = 1..d-2.
         RowMatrixXd C;
         Eigen::Index rem = total;
         for (std::size_t k = 0; k + 1 < d; ++k) {
@@ -297,8 +302,8 @@ public:
                 Eigen::Map<const RowMatrixXd> unfolded(data, dims[0], rem);
                 detail::truncatedSvdRowMajor(unfolded, delta, max_rank, U, SVt);
             } else {
-                Eigen::Map<const RowMatrixXd> unfolded(
-                    C.data(), ranks[k] * dims[k], rem);
+                Eigen::Map<const RowMatrixXd> unfolded(C.data(),
+                                                       ranks[k] * dims[k], rem);
                 detail::truncatedSvdRowMajor(unfolded, delta, max_rank, U, SVt);
             }
             ranks[k + 1] = U.cols();
@@ -312,18 +317,20 @@ public:
 
     static TensorTrain ttSvd(const Eigen::VectorXd& flat_tensor,
                              const std::vector<Eigen::Index>& dims,
-                             double rel_tol = 1e-6,
-                             Eigen::Index max_rank = 0)
+                             double rel_tol = 1e-6, Eigen::Index max_rank = 0)
     {
         Eigen::Index total = 1;
-        for (Eigen::Index n : dims) total *= n;
+        for (Eigen::Index n: dims)
+            total *= n;
         if (flat_tensor.size() != total) {
-            throw std::invalid_argument("flat tensor length does not match dims");
+            throw std::invalid_argument(
+                "flat tensor length does not match dims");
         }
         return ttSvd(flat_tensor.data(), dims, rel_tol, max_rank);
     }
 
-    /// @brief Alternating maxvol TT-Cross approximation of an implicit d-D tensor.
+    /// @brief Alternating maxvol TT-Cross approximation of an implicit d-D
+    /// tensor.
     ///
     /// Samples only O(d * n * r^2) entries per sweep without forming the full
     /// n^d array. Returns the TT approximation and writes the total number of
@@ -340,8 +347,7 @@ public:
     {
         const std::size_t d = dims.size();
         if (d < 2 || rank <= 0) {
-            throw std::invalid_argument(
-                "ttCross requires d >= 2 and rank > 0");
+            throw std::invalid_argument("ttCross requires d >= 2 and rank > 0");
         }
         std::size_t evals = 0;
         auto query = [&](const std::vector<Eigen::Index>& idx) -> double {
@@ -422,7 +428,8 @@ public:
             RowMatrixXd F(rk * nk, rkp1);
             for (Eigen::Index a = 0; a < rk; ++a) {
                 const auto& pref = left_idx[k][static_cast<std::size_t>(a)];
-                for (std::size_t m = 0; m < k; ++m) full_idx[m] = pref[m];
+                for (std::size_t m = 0; m < k; ++m)
+                    full_idx[m] = pref[m];
                 for (Eigen::Index j = 0; j < nk; ++j) {
                     full_idx[k] = j;
                     for (Eigen::Index b = 0; b < rkp1; ++b) {
@@ -478,7 +485,8 @@ public:
                 const Eigen::Index rk = ranks[k];
                 const Eigen::Index nk = dims[k];
                 const Eigen::Index rkp1 = ranks[k + 1];
-                // Reshape F to rk x (nk * rkp1) and transpose to (nk * rkp1) x rk.
+                // Reshape F to rk x (nk * rkp1) and transpose to (nk * rkp1) x
+                // rk.
                 Eigen::MatrixXd Ft =
                     Eigen::Map<const RowMatrixXd>(F.data(), rk, nk * rkp1)
                         .transpose();
@@ -523,8 +531,7 @@ public:
                 const double diff = cur.eval(check_pts[c]) - check_vals[c];
                 err2 += diff * diff;
             }
-            if (check_norm2 > 0.0 &&
-                std::sqrt(err2 / check_norm2) <= rel_tol) {
+            if (check_norm2 > 0.0 && std::sqrt(err2 / check_norm2) <= rel_tol) {
                 if (evals_out) *evals_out = evals;
                 return cur;
             }
@@ -557,7 +564,8 @@ public:
         return v[0];
     }
 
-    /// @brief Exact TT inner product <this, other> in O(sum_k n_k r^3) without dense expansion.
+    /// @brief Exact TT inner product <this, other> in O(sum_k n_k r^3) without
+    /// dense expansion.
     [[nodiscard]] double innerProduct(const TensorTrain& other) const
     {
         if (dims_ != other.dims_) {
@@ -586,7 +594,8 @@ public:
         return M(0, 0);
     }
 
-    /// @brief Exact Frobenius norm ||T||_F in TT format without dense expansion.
+    /// @brief Exact Frobenius norm ||T||_F in TT format without dense
+    /// expansion.
     [[nodiscard]] double frobeniusNorm() const
     {
         return std::sqrt(std::max(0.0, innerProduct(*this)));
@@ -618,12 +627,15 @@ public:
             Eigen::HouseholderQR<Eigen::MatrixXd> qr(Gk.transpose());
             Eigen::MatrixXd Q =
                 qr.householderQ() * Eigen::MatrixXd::Identity(rows, r_new);
-            Eigen::MatrixXd R =
-                qr.matrixQR().topLeftCorner(r_new, cols).triangularView<Eigen::Upper>();
+            Eigen::MatrixXd R = qr.matrixQR()
+                                    .topLeftCorner(r_new, cols)
+                                    .triangularView<Eigen::Upper>();
 
             RowMatrixXd Qt = Q.transpose();  // r_new x (nk * rkp1)
-            cores[k] = Eigen::Map<const RowMatrixXd>(Qt.data(), r_new * nk, rkp1);
-            // Absorb R^T (rk x r_new) into cores[k - 1] ((r_{k-1}*n_{k-1}) x rk).
+            cores[k] =
+                Eigen::Map<const RowMatrixXd>(Qt.data(), r_new * nk, rkp1);
+            // Absorb R^T (rk x r_new) into cores[k - 1] ((r_{k-1}*n_{k-1}) x
+            // rk).
             cores[k - 1] = cores[k - 1] * R.transpose();
             ranks[k] = r_new;
         }
@@ -640,8 +652,8 @@ public:
             cores[k] = std::move(U);
             const Eigen::Index nk1 = dims_[k + 1];
             const Eigen::Index rk2 = ranks[k + 2];
-            Eigen::Map<const RowMatrixXd> Gnext(cores[k + 1].data(), ranks[k + 1],
-                                                nk1 * rk2);
+            Eigen::Map<const RowMatrixXd> Gnext(cores[k + 1].data(),
+                                                ranks[k + 1], nk1 * rk2);
             RowMatrixXd prod = SVt * Gnext;  // r_new x (nk1 * rk2)
             cores[k + 1] =
                 Eigen::Map<const RowMatrixXd>(prod.data(), r_new * nk1, rk2);
@@ -666,7 +678,8 @@ public:
         }
         std::vector<Eigen::Index> spatial_dims(dims_.begin() + 1, dims_.end());
         Eigen::Index spatial_size = 1;
-        for (Eigen::Index n : spatial_dims) spatial_size *= n;
+        for (Eigen::Index n: spatial_dims)
+            spatial_size *= n;
         if (new_snapshot.size() != spatial_size) {
             throw std::invalid_argument(
                 "new_snapshot length does not match spatial TT dimensions");
@@ -707,7 +720,8 @@ public:
             G.bottomRightCorner(rb_l * nk, rb_r) = add.cores_[k];
             new_cores[k] = std::move(G);
         }
-        // Last core d-1: vertical stack [(ra_{d-1} * n_{d-1}) x 1 ; (rb_{d-1} * n_{d-1}) x 1].
+        // Last core d-1: vertical stack [(ra_{d-1} * n_{d-1}) x 1 ; (rb_{d-1} *
+        // n_{d-1}) x 1].
         {
             const Eigen::Index nd = dims_[d - 1];
             const Eigen::Index ra_l = ranks_[d - 1], rb_l = add.ranks_[d - 1];
@@ -728,7 +742,8 @@ public:
         const Eigen::Ref<const Eigen::VectorXd>& w) const
     {
         if (dims_.size() < 2 || w.size() != dims_[0]) {
-            throw std::invalid_argument("invalid weight length for mode-0 TT contraction");
+            throw std::invalid_argument(
+                "invalid weight length for mode-0 TT contraction");
         }
         // Start with row vector cur = w^T * core[0] (1 x r_1).
         RowMatrixXd cur = w.transpose() * cores_[0];
@@ -741,7 +756,8 @@ public:
         const Eigen::Ref<const RowMatrixXd>& g0) const
     {
         if (dims_.size() < 2 || g0.rows() != 1 || g0.cols() != ranks_[1]) {
-            throw std::invalid_argument("invalid g0 shape for TT reconstruction");
+            throw std::invalid_argument(
+                "invalid g0 shape for TT reconstruction");
         }
         RowMatrixXd cur = g0;  // M_prev x r_k
         Eigen::Index m_prev = 1;
@@ -779,23 +795,25 @@ public:
     [[nodiscard]] std::size_t storageCount() const noexcept
     {
         std::size_t s = 0;
-        for (const auto& c : cores_) s += static_cast<std::size_t>(c.size());
+        for (const auto& c: cores_)
+            s += static_cast<std::size_t>(c.size());
         return s;
     }
 
     [[nodiscard]] std::size_t denseCount() const noexcept
     {
         std::size_t p = 1;
-        for (Eigen::Index n : dims_) p *= static_cast<std::size_t>(n);
+        for (Eigen::Index n: dims_)
+            p *= static_cast<std::size_t>(n);
         return p;
     }
 
     [[nodiscard]] double compressionRatio() const noexcept
     {
         const std::size_t sc = storageCount();
-        return sc > 0 ? static_cast<double>(denseCount()) /
-                            static_cast<double>(sc)
-                      : 0.0;
+        return sc > 0
+                   ? static_cast<double>(denseCount()) / static_cast<double>(sc)
+                   : 0.0;
     }
 
     [[nodiscard]] const std::vector<Eigen::Index>& dims() const noexcept
@@ -837,8 +855,8 @@ public:
     {
     }
 
-    /// @brief Fit TT-GPR on snapshot matrix `U` (K x prod(spatial_dims), row-major)
-    /// paired with design coordinates `P` (K x d).
+    /// @brief Fit TT-GPR on snapshot matrix `U` (K x prod(spatial_dims),
+    /// row-major) paired with design coordinates `P` (K x d).
     bool fit(const Eigen::MatrixXd& P, const RowMatrixXd& U_snapshots,
              const std::vector<Eigen::Index>& spatial_dims)
     {
@@ -847,12 +865,15 @@ public:
             return false;
         }
         Eigen::Index n_spatial = 1;
-        for (Eigen::Index n : spatial_dims) n_spatial *= n;
+        for (Eigen::Index n: spatial_dims)
+            n_spatial *= n;
         if (U_snapshots.cols() != n_spatial) return false;
 
-        // Center snapshots around spatial mean so TT-SVD captures variations cleanly.
+        // Center snapshots around spatial mean so TT-SVD captures variations
+        // cleanly.
         mean_field_ = U_snapshots.colwise().mean().transpose();
-        RowMatrixXd U_centered = U_snapshots.rowwise() - mean_field_.transpose();
+        RowMatrixXd U_centered =
+            U_snapshots.rowwise() - mean_field_.transpose();
 
         // Build TT with mode 0 = snapshot index K, modes 1..s = spatial dims.
         // Right-to-left TT-SVD makes spatial cores right-orthogonal so core 0
@@ -864,7 +885,8 @@ public:
         std::vector<Eigen::Index> tt_dims;
         tt_dims.reserve(spatial_dims.size() + 1);
         tt_dims.push_back(K);
-        for (Eigen::Index n : spatial_dims) tt_dims.push_back(n);
+        for (Eigen::Index n: spatial_dims)
+            tt_dims.push_back(n);
 
         tt_ = TensorTrain::ttSvd(U_centered.data(), tt_dims, tt_rel_tol_,
                                  max_tt_rank_);
@@ -919,9 +941,9 @@ public:
                     has_hyp_ = true;
                 }
             } else {
-                ok = SharedFactorKriging::predictFixed(
-                    family_, cached_ls_, cached_sec_, P_, q, Y_std, noise_var_,
-                    pred);
+                ok = SharedFactorKriging::predictFixed(family_, cached_ls_,
+                                                       cached_sec_, P_, q,
+                                                       Y_std, noise_var_, pred);
             }
         }
         if (!ok) return false;

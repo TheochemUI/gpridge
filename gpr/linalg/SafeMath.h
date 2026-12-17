@@ -52,7 +52,8 @@ namespace gpr::safemath {
 #endif
 }
 
-/// @brief Verify that IEEE-754 FP contraction has not broken TwoSum/TwoProd invariants.
+/// @brief Verify that IEEE-754 FP contraction has not broken TwoSum/TwoProd
+/// invariants.
 GPR_SAFEMATH_NO_CONTRACT inline bool verifyNoFpContraction() noexcept
 {
 #ifdef GPR_HAS_RGSAFEMATH
@@ -112,8 +113,8 @@ GPR_SAFEMATH_NO_CONTRACT inline bool verifyNoFpContraction() noexcept
     return rgsafemath_acute_angle_rad(a, b, n);
 #else
     const Eigen::Map<const Eigen::VectorXd> v(a, static_cast<Eigen::Index>(n));
-    const Eigen::Map<const Eigen::VectorXd> v_old(
-        b, static_cast<Eigen::Index>(n));
+    const Eigen::Map<const Eigen::VectorXd> v_old(b,
+                                                  static_cast<Eigen::Index>(n));
     const double nv = blueNorm2(a, n);
     const double nv_old = blueNorm2(b, n);
     if (!(nv > 0.0) || !(nv_old > 0.0) || !std::isfinite(nv) ||
@@ -127,8 +128,7 @@ GPR_SAFEMATH_NO_CONTRACT inline bool verifyNoFpContraction() noexcept
     }
     const double nd = (u - u_old).norm();
     const double ns = (u + u_old).norm();
-    return (nd <= ns) ? (2.0 * std::atan2(nd, ns))
-                      : (2.0 * std::atan2(ns, nd));
+    return (nd <= ns) ? (2.0 * std::atan2(nd, ns)) : (2.0 * std::atan2(ns, nd));
 #endif
 }
 
@@ -143,8 +143,8 @@ template <typename DerivedA, typename DerivedB>
 #ifdef GPR_HAS_RGSAFEMATH
     const Eigen::VectorXd va = v.derived().template cast<double>();
     const Eigen::VectorXd vb = v_old.derived().template cast<double>();
-    return rgsafemath_acute_angle_rad(
-        va.data(), vb.data(), static_cast<std::size_t>(va.size()));
+    return rgsafemath_acute_angle_rad(va.data(), vb.data(),
+                                      static_cast<std::size_t>(va.size()));
 #else
     const double n = v.norm();
     const double n_old = v_old.norm();
@@ -159,8 +159,7 @@ template <typename DerivedA, typename DerivedB>
     }
     const double nd = (u - u_old).norm();
     const double ns = (u + u_old).norm();
-    return (nd <= ns) ? (2.0 * std::atan2(nd, ns))
-                      : (2.0 * std::atan2(ns, nd));
+    return (nd <= ns) ? (2.0 * std::atan2(nd, ns)) : (2.0 * std::atan2(ns, nd));
 #endif
 }
 
@@ -173,12 +172,12 @@ template <typename DerivedA, typename DerivedB>
     return rgsafemath_log1mexp(a);
 #else
     constexpr double kLn2 = 0.693147180559945309417232121458176568;
-    return (a <= kLn2) ? std::log(-std::expm1(-a))
-                       : std::log1p(-std::exp(-a));
+    return (a <= kLn2) ? std::log(-std::expm1(-a)) : std::log1p(-std::exp(-a));
 #endif
 }
 
-/// @brief Cancellation-free harmonic bead phase deficit `u/2 - N * asinh(u/(2N))`.
+/// @brief Cancellation-free harmonic bead phase deficit `u/2 - N *
+/// asinh(u/(2N))`.
 ///
 /// Uses an alternating Taylor series for `x = u / (2N) < 1e-2` where direct
 /// subtraction `u/2 - N * asinh(x)` cancels catastrophically.

@@ -29,7 +29,8 @@ HWY_ATTR void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
                                       int64_t count);
 
 // Minimum squared pair distance floor shared with aux::Distance so SIMD and
-// scalar inverse-distance paths agree bit-for-bit on coincident / MIC-self pairs.
+// scalar inverse-distance paths agree bit-for-bit on coincident / MIC-self
+// pairs.
 inline constexpr double kMinPairDistance = 1.0e-9;
 inline constexpr double kMinPairDistanceSq =
     kMinPairDistance * kMinPairDistance;

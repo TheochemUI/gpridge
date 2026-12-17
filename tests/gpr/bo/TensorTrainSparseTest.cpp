@@ -17,8 +17,8 @@
 
 TEST(TensorTrain, TtSvdErrorBoundNormInnerProductAndContraction)
 {
-    // Smooth 4D tensor T(k, x, y, z) = 1 / (1.5 + 0.3 k + 0.5 x^2 + 0.4 y^2 + 0.6 z^2)
-    // mimicking a parameter-dependent 3D elliptic PDE field.
+    // Smooth 4D tensor T(k, x, y, z) = 1 / (1.5 + 0.3 k + 0.5 x^2 + 0.4 y^2 +
+    // 0.6 z^2) mimicking a parameter-dependent 3D elliptic PDE field.
     const std::vector<Eigen::Index> dims = {12, 8, 8, 8};
     const Eigen::Index total = 12 * 8 * 8 * 8;
     Eigen::VectorXd flat(total);
@@ -59,8 +59,8 @@ TEST(TensorTrain, TtSvdErrorBoundNormInnerProductAndContraction)
     EXPECT_LT((contracted - ref).norm() / ref.norm(), 1e-12);
 
     // Point evaluation matches dense entry.
-    EXPECT_NEAR(tt.eval({5, 3, 6, 2}),
-                flat[((5 * 8 + 3) * 8 + 6) * 8 + 2], 1e-6);
+    EXPECT_NEAR(tt.eval({5, 3, 6, 2}), flat[((5 * 8 + 3) * 8 + 6) * 8 + 2],
+                1e-6);
 }
 
 TEST(TensorTrain, TtCrossApproximatesBlackBox4DRationalPdeTensor)
@@ -76,9 +76,9 @@ TEST(TensorTrain, TtCrossApproximatesBlackBox4DRationalPdeTensor)
     };
 
     std::size_t evals = 0;
-    const auto tt = gpr::bo::TensorTrain::ttCross(eval_fn, dims, /*rank=*/5,
-                                                  /*max_sweeps=*/6, 1e-7, 42,
-                                                  &evals);
+    const auto tt =
+        gpr::bo::TensorTrain::ttCross(eval_fn, dims, /*rank=*/5,
+                                      /*max_sweeps=*/6, 1e-7, 42, &evals);
     // Evaluates far fewer entries than full 9^4 = 6,561 grid (actually checks
     // accuracy on held-out entries).
     EXPECT_GT(evals, 0u);
@@ -86,7 +86,8 @@ TEST(TensorTrain, TtCrossApproximatesBlackBox4DRationalPdeTensor)
     double err2 = 0.0, ref2 = 0.0;
     for (int t = 0; t < 50; ++t) {
         std::vector<Eigen::Index> idx(4);
-        for (int k = 0; k < 4; ++k) idx[k] = static_cast<Eigen::Index>(rng() % 9);
+        for (int k = 0; k < 4; ++k)
+            idx[k] = static_cast<Eigen::Index>(rng() % 9);
         const double truth = eval_fn(idx);
         const double pred = tt.eval(idx);
         err2 += (pred - truth) * (pred - truth);
@@ -159,11 +160,13 @@ TEST(SparseApproximations, SparseWendlandMatchesExactDenseGp)
 
     const double cutoff = 0.7;
     const double noise = 1e-6;
-    gpr::bo::SparseWendlandGP sgp(cutoff, 1.5, noise, gpr::bo::WendlandOrder::C4);
+    gpr::bo::SparseWendlandGP sgp(cutoff, 1.5, noise,
+                                  gpr::bo::WendlandOrder::C4);
     ASSERT_TRUE(sgp.fit(X, y));
     EXPECT_LT(sgp.density(), 0.7);
 
-    // Exact dense reference using the same WendlandC4 radial and centered targets.
+    // Exact dense reference using the same WendlandC4 radial and centered
+    // targets.
     const double y_mean = y.mean();
     const auto dense_k = gpr::bo::stationaryKernel(
         gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(2, cutoff)),
@@ -195,7 +198,8 @@ TEST(SparseApproximations, ScaledVecchiaIsExactAtFullConditioningAndFastSparse)
     std::mt19937_64 rng(23);
     std::uniform_real_distribution<double> uni(-1.0, 1.0);
     for (Eigen::Index i = 0; i < n; ++i) {
-        for (int d = 0; d < 3; ++d) X(i, d) = uni(rng);
+        for (int d = 0; d < 3; ++d)
+            X(i, d) = uni(rng);
         y[i] = 1.0 / (1.5 + 0.5 * X.row(i).squaredNorm()) + 0.2 * X(i, 0);
     }
 
@@ -235,7 +239,8 @@ TEST(SparseApproximations, ScaledVecchiaIsExactAtFullConditioningAndFastSparse)
 
     Eigen::MatrixXd Xtest(5, 3);
     for (int i = 0; i < 5; ++i) {
-        for (int d = 0; d < 3; ++d) Xtest(i, d) = 0.5 * uni(rng);
+        for (int d = 0; d < 3; ++d)
+            Xtest(i, d) = 0.5 * uni(rng);
     }
     Eigen::VectorXd mu_s, sd_s;
     vec_sparse.predict(Xtest, mu_s, &sd_s);
@@ -311,7 +316,8 @@ TEST(SparseApproximations, SmolyakSparseGridConvergesOn4DAnalyticPdeMap)
     double err2 = 0.0, err3 = 0.0, err4 = 0.0;
     for (int t = 0; t < 20; ++t) {
         Eigen::VectorXd q(4);
-        for (int k = 0; k < 4; ++k) q[k] = uni(rng);
+        for (int k = 0; k < 4; ++k)
+            q[k] = uni(rng);
         const Eigen::Vector2d truth = f(q);
         err2 += (sg2.interpolate(q) - truth).squaredNorm();
         err3 += (sg3.interpolate(q) - truth).squaredNorm();

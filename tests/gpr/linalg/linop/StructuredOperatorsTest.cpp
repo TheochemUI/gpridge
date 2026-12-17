@@ -52,7 +52,7 @@ Eigen::MatrixXd kronDense(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B)
 
 TEST(StructuredOperators, ToeplitzFftAndCirculantPreconditioner)
 {
-    for (Eigen::Index n : {17, 64, 128, 130}) {
+    for (Eigen::Index n: {17, 64, 128, 130}) {
         Eigen::VectorXd row(n);
         for (Eigen::Index k = 0; k < n; ++k) {
             const double r = static_cast<double>(k) / 8.0;
@@ -96,9 +96,12 @@ TEST(StructuredOperators, ToeplitzFftAndCirculantPreconditioner)
 TEST(StructuredOperators, KroneckerOperatorAndSpectralPreconditioner)
 {
     Eigen::VectorXd r0(6), r1(5), r2(4);
-    for (int k = 0; k < 6; ++k) r0[k] = std::exp(-0.2 * k * k);
-    for (int k = 0; k < 5; ++k) r1[k] = std::exp(-0.3 * k * k);
-    for (int k = 0; k < 4; ++k) r2[k] = std::exp(-0.4 * k * k);
+    for (int k = 0; k < 6; ++k)
+        r0[k] = std::exp(-0.2 * k * k);
+    for (int k = 0; k < 5; ++k)
+        r1[k] = std::exp(-0.3 * k * k);
+    for (int k = 0; k < 4; ++k)
+        r2[k] = std::exp(-0.4 * k * k);
 
     const Eigen::MatrixXd A0 = denseToeplitz(r0);
     const Eigen::MatrixXd A1 = denseToeplitz(r1);
@@ -109,14 +112,16 @@ TEST(StructuredOperators, KroneckerOperatorAndSpectralPreconditioner)
     auto f2 = std::make_shared<linop::ToeplitzFftOperator>(r2);
 
     const auto op3 = std::make_shared<linop::KroneckerOperator>(
-        std::vector<std::shared_ptr<const linop::SymmetricOperator>>{f0, f1, f2});
+        std::vector<std::shared_ptr<const linop::SymmetricOperator>>{f0, f1,
+                                                                     f2});
     const Eigen::MatrixXd K3 = kronDense(kronDense(A0, A1), A2);
     const Eigen::MatrixXd X3 = linop::standardNormalProbes(120, 3, 9);
     EXPECT_LT((op3->apply(X3) - K3 * X3).norm(), 1e-12);
     EXPECT_LT((op3->diagonal() - K3.diagonal()).norm(), 1e-13);
     EXPECT_LT((op3->column(57) - K3.col(57)).norm(), 1e-13);
 
-    // KroneckerSpectralPreconditioner is EXACT on (A0 x A1 x A2 + s I) -> 1 CG step!
+    // KroneckerSpectralPreconditioner is EXACT on (A0 x A1 x A2 + s I) -> 1 CG
+    // step!
     const double shift = 0.05;
     const linop::KroneckerSpectralPreconditioner P({A0, A1, A2}, shift);
     ASSERT_TRUE(P.valid());
@@ -225,7 +230,8 @@ TEST(StructuredOperators, TensorTrainMpoAndIncrementalSnapshotAppend)
     // Also verify diagonal (bw=0) + tridiagonal (bw=1) banded fast paths on
     // 12x12x12 (1,728 DOFs) against explicit KroneckerOperator sum!
     std::vector<double> edges12(13);
-    for (int i = 0; i <= 12; ++i) edges12[static_cast<std::size_t>(i)] = i / 12.0;
+    for (int i = 0; i <= 12; ++i)
+        edges12[static_cast<std::size_t>(i)] = i / 12.0;
     const auto ax12 = gpr::bo::buildFvm1D(edges12);
     const auto mpo12 = linop::TensorTrainMpoOperator::fromKroneckerSum(
         {{ax12.mass, ax12.mass, ax12.mass},
@@ -237,7 +243,8 @@ TEST(StructuredOperators, TensorTrainMpoAndIncrementalSnapshotAppend)
     auto dk = std::make_shared<linop::DenseOperator>(ax12.stiffness);
     const linop::KroneckerOperator k_mmm({dm, dm, dm}), k_kmm({dk, dm, dm}),
         k_mkm({dm, dk, dm}), k_mmk({dm, dm, dk});
-    const Eigen::MatrixXd X12 = linop::standardNormalProbes(mpo12.order(), 4, 42);
+    const Eigen::MatrixXd X12 =
+        linop::standardNormalProbes(mpo12.order(), 4, 42);
     const Eigen::MatrixXd ref12 = 3.0 * k_mmm.apply(X12) + k_kmm.apply(X12) +
                                   k_mkm.apply(X12) + k_mmk.apply(X12);
     EXPECT_LT((mpo12.apply(X12) - ref12).norm() / ref12.norm(), 1e-13);
@@ -281,8 +288,8 @@ TEST(StructuredOperators, RandomizedNystromHutchinsonPlusPlusAndLogDet)
     auto K = std::make_shared<linop::ShiftedOperator>(A0, shift);
 
     double prec_flops = 0.0;
-    const auto P = linop::randomizedNystromPreconditioner(*A0, shift, 28, 77,
-                                                          &prec_flops);
+    const auto P =
+        linop::randomizedNystromPreconditioner(*A0, shift, 28, 77, &prec_flops);
     ASSERT_TRUE(P.valid());
     EXPECT_GT(prec_flops, 0.0);
 
@@ -298,13 +305,15 @@ TEST(StructuredOperators, RandomizedNystromHutchinsonPlusPlusAndLogDet)
 
     // KrylovCovarianceSolver using RandomizedNystrom preconditioner!
     linop::KrylovCovarianceSolver solver(K, shift);
-    solver.setPreconditionerKind(linop::KrylovPreconditionerKind::RandomizedNystrom);
+    solver.setPreconditionerKind(
+        linop::KrylovPreconditionerKind::RandomizedNystrom);
     const Eigen::VectorXd y = linop::standardNormalProbes(n, 1, 89).col(0);
     linop::KrylovTolerances tol;
     tol.objective = 1e-2;
     ASSERT_TRUE(solver.prepare(y, 28, tol, 1e12, 91));
     EXPECT_NEAR(solver.logDeterminant(), exact_logdet, 0.15);
-    EXPECT_LT((solver.solve(y) - llt.solve(y)).norm() / llt.solve(y).norm(), 1e-4);
+    EXPECT_LT((solver.solve(y) - llt.solve(y)).norm() / llt.solve(y).norm(),
+              1e-4);
 
     // Hutchinson++ trace accuracy
     const double exact_trace = A0->diagonal().sum();
@@ -317,8 +326,10 @@ TEST(StructuredOperators, KroneckerSpdeOperatorWoodburyMatchesPcg)
     const auto ax = gpr::bo::buildFvm1D({0.0, 0.2, 0.4, 0.6, 0.8, 1.0});
     auto spde = std::make_shared<gpr::bo::KroneckerSpdeField>(
         std::vector<gpr::bo::AxisOperators1D>{ax, ax, ax}, 2.0, 2.0, 1.0);
-    const linop::KroneckerSpdeOperator Q_op(spde, linop::SpdeOperatorKind::Precision);
-    const linop::KroneckerSpdeOperator C_op(spde, linop::SpdeOperatorKind::Covariance);
+    const linop::KroneckerSpdeOperator Q_op(spde,
+                                            linop::SpdeOperatorKind::Precision);
+    const linop::KroneckerSpdeOperator C_op(
+        spde, linop::SpdeOperatorKind::Covariance);
 
     const Eigen::MatrixXd X = linop::standardNormalProbes(spde->size(), 3, 51);
     EXPECT_LT((Q_op.apply(C_op.apply(X)) - X).norm() / X.norm(), 1e-12);
@@ -327,7 +338,7 @@ TEST(StructuredOperators, KroneckerSpdeOperatorWoodburyMatchesPcg)
 
     // Verify O(N sum n_k) precisionDiagonal matches explicit column diagonals!
     const Eigen::VectorXd q_diag = Q_op.diagonal();
-    for (Eigen::Index j : {0, 17, 63, 124}) {
+    for (Eigen::Index j: {0, 17, 63, 124}) {
         EXPECT_NEAR(q_diag[j], Q_op.column(j)[j], 1e-11);
     }
 
@@ -336,6 +347,7 @@ TEST(StructuredOperators, KroneckerSpdeOperatorWoodburyMatchesPcg)
     Eigen::VectorXd y(6);
     y << 1.0, -0.5, 0.8, 0.2, -1.1, 0.4;
     const Eigen::VectorXd mu_wood = spde->posteriorMeanWoodbury(obs, y, 1e-2);
-    const Eigen::VectorXd mu_pcg = spde->posteriorMeanPcg(obs, y, 1e-2, 1e-12, 300);
+    const Eigen::VectorXd mu_pcg =
+        spde->posteriorMeanPcg(obs, y, 1e-2, 1e-12, 300);
     EXPECT_LT((mu_wood - mu_pcg).norm() / mu_pcg.norm(), 1e-10);
 }

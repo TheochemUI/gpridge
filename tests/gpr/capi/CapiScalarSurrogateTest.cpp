@@ -98,34 +98,34 @@ TEST(CapiSgp, ScoresNoiseReductionsWithoutRefitting)
         return model;
     };
     gpr_sgp_t model = make_model(noise);
-    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
-                  model, nullptr, 1, reductions, 4, gains, 4),
+    EXPECT_EQ(gpr_sgp_noise_reduction_checked(model, nullptr, 1, reductions, 4,
+                                              gains, 4),
               GPR_ERR_INVALID_ARG);
-    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
-                  model, &query, 1, nullptr, 4, gains, 4),
+    EXPECT_EQ(
+        gpr_sgp_noise_reduction_checked(model, &query, 1, nullptr, 4, gains, 4),
+        GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_sgp_noise_reduction_checked(model, &query, 1, reductions, 4,
+                                              nullptr, 4),
               GPR_ERR_INVALID_ARG);
-    EXPECT_EQ(gpr_sgp_noise_reduction_checked(
-                  model, &query, 1, reductions, 4, nullptr, 4),
-              GPR_ERR_INVALID_ARG);
-    EXPECT_NE(gpr_sgp_noise_reduction_checked(
-                  model, &query, 1, reductions, 4, gains, 3),
+    EXPECT_NE(gpr_sgp_noise_reduction_checked(model, &query, 1, reductions, 4,
+                                              gains, 3),
               GPR_SUCCESS);
     EXPECT_EQ(gains[0], kCanary);
-    ASSERT_EQ(gpr_sgp_noise_reduction_checked(
-                  model, &query, 1, reductions, 4, gains, 4),
+    ASSERT_EQ(gpr_sgp_noise_reduction_checked(model, &query, 1, reductions, 4,
+                                              gains, 4),
               GPR_SUCCESS);
     double mean = 0.0;
     double base = 0.0;
-    ASSERT_EQ(gpr_sgp_predict_checked(
-                  model, &query, 1, 1, 1, 0.0, &mean, 1, &base, 1),
+    ASSERT_EQ(gpr_sgp_predict_checked(model, &query, 1, 1, 1, 0.0, &mean, 1,
+                                      &base, 1),
               GPR_SUCCESS);
     for (int i = 0; i < 4; ++i) {
         double modified[] = {noise[0], noise[1], noise[2], noise[3]};
         modified[i] -= reductions[i];
         gpr_sgp_t trial = make_model(modified);
         double deviation = 0.0;
-        ASSERT_EQ(gpr_sgp_predict_checked(
-                      trial, &query, 1, 1, 1, 0.0, &mean, 1, &deviation, 1),
+        ASSERT_EQ(gpr_sgp_predict_checked(trial, &query, 1, 1, 1, 0.0, &mean, 1,
+                                          &deviation, 1),
                   GPR_SUCCESS);
         EXPECT_NEAR(gains[i], base * base - deviation * deviation, 2e-14);
         gpr_sgp_destroy(trial);

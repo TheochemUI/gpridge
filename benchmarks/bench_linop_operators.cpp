@@ -43,13 +43,16 @@ int main()
     threads = omp_get_max_threads();
 #endif
     std::printf(
-        "=== gpridge Structured Linear Operator & Preconditioner Benchmark (threads=%d) ===\n",
+        "=== gpridge Structured Linear Operator & Preconditioner Benchmark "
+        "(threads=%d) ===\n",
         threads);
 
-    // 1. Split-complex SIMD ToeplitzFftOperator vs DenseOperator + CirculantPreconditioner
+    // 1. Split-complex SIMD ToeplitzFftOperator vs DenseOperator +
+    // CirculantPreconditioner
     std::printf(
-        "\n--- 1. Split-Complex SIMD ToeplitzFftOperator vs DenseOperator + Circulant PCG (rhs=16) ---\n");
-    for (Eigen::Index n : {512, 2048, 8192}) {
+        "\n--- 1. Split-Complex SIMD ToeplitzFftOperator vs DenseOperator + "
+        "Circulant PCG (rhs=16) ---\n");
+    for (Eigen::Index n: {512, 2048, 8192}) {
         Eigen::VectorXd row(n);
         for (Eigen::Index k = 0; k < n; ++k) {
             const double r =
@@ -63,21 +66,25 @@ int main()
         fft_op->apply(X, Y_fft);
         const int reps = n <= 2048 ? 20 : 8;
         const auto t0 = Clock::now();
-        for (int r = 0; r < reps; ++r) fft_op->apply(X, Y_fft);
+        for (int r = 0; r < reps; ++r)
+            fft_op->apply(X, Y_fft);
         const double fft_ms = ms(t0, Clock::now()) / reps;
 
         Eigen::MatrixXd T(n, n);
         for (Eigen::Index i = 0; i < n; ++i)
-            for (Eigen::Index j = 0; j < n; ++j) T(i, j) = row[std::abs(i - j)];
+            for (Eigen::Index j = 0; j < n; ++j)
+                T(i, j) = row[std::abs(i - j)];
         const linop::DenseOperator dense_op(T);
         Eigen::MatrixXd Y_dense;
         dense_op.apply(X, Y_dense);
         const auto t1 = Clock::now();
-        for (int r = 0; r < reps; ++r) dense_op.apply(X, Y_dense);
+        for (int r = 0; r < reps; ++r)
+            dense_op.apply(X, Y_dense);
         const double dense_ms = ms(t1, Clock::now()) / reps;
 
         // Solve (T + 0.01 I) X = B with T. Chan CirculantPreconditioner!
-        const linop::ShiftedOperator K(fft_op, Eigen::VectorXd::Constant(n, 0.01));
+        const linop::ShiftedOperator K(fft_op,
+                                       Eigen::VectorXd::Constant(n, 0.01));
         const linop::CirculantPreconditioner P_circ(row, 0.01);
         linop::BatchSolveSettings cs;
         cs.tolerance = Eigen::VectorXd::Constant(16, 1e-8);
@@ -88,7 +95,8 @@ int main()
 
         const double err = (Y_fft - Y_dense).norm() / Y_dense.norm();
         std::printf(
-            "  n=%4ld | Dense=%7.2f ms (%.1f MiB) | ToeplitzFFT=%5.2f ms (%.2f MiB) | "
+            "  n=%4ld | Dense=%7.2f ms (%.1f MiB) | ToeplitzFFT=%5.2f ms (%.2f "
+            "MiB) | "
             "speedup=%6.1fx | CircPCG(%2d it)=%5.2f ms | err=%.1e\n",
             static_cast<long>(n), dense_ms,
             static_cast<double>(n * n * 8) / (1024.0 * 1024.0), fft_ms,
@@ -96,9 +104,11 @@ int main()
             csol.iterations, circ_ms, err);
     }
 
-    // 2. Preconditioner Shootout on 2D Kronecker-Toeplitz (N=4096, rhs=16, heterogeneous noise!)
+    // 2. Preconditioner Shootout on 2D Kronecker-Toeplitz (N=4096, rhs=16,
+    // heterogeneous noise!)
     std::printf(
-        "\n--- 2. Preconditioner Shootout on 2D Heteroscedastic Kronecker GP (N=4096, rhs=16) ---\n");
+        "\n--- 2. Preconditioner Shootout on 2D Heteroscedastic Kronecker GP "
+        "(N=4096, rhs=16) ---\n");
     {
         const Eigen::Index m = 64;
         Eigen::VectorXd r0(m), r1(m);
@@ -116,7 +126,8 @@ int main()
         auto f0 = std::make_shared<linop::ToeplitzFftOperator>(r0);
         auto f1 = std::make_shared<linop::ToeplitzFftOperator>(r1);
         auto A0 = std::make_shared<linop::KroneckerOperator>(
-            std::vector<std::shared_ptr<const linop::SymmetricOperator>>{f0, f1});
+            std::vector<std::shared_ptr<const linop::SymmetricOperator>>{f0,
+                                                                         f1});
         const Eigen::Index N = A0->order();
         Eigen::VectorXd shift(N);
         for (Eigen::Index i = 0; i < N; ++i)
@@ -131,7 +142,8 @@ int main()
         const linop::PivotedCholeskyPreconditioner P_none(
             Eigen::MatrixXd::Zero(N, 0), shift);
         const auto t_u0 = Clock::now();
-        const auto s_none = linop::batchConjugateGradients(K, P_none, B, settings);
+        const auto s_none =
+            linop::batchConjugateGradients(K, P_none, B, settings);
         const double t_none = ms(t_u0, Clock::now());
 
         const auto t_p0 = Clock::now();
@@ -148,7 +160,8 @@ int main()
             linop::randomizedNystromPreconditioner(*A0, shift, 48, 33);
         const double t_nys_build = ms(t_n0, Clock::now());
         const auto t_n1 = Clock::now();
-        const auto s_nys = linop::batchConjugateGradients(K, P_nys, B, settings);
+        const auto s_nys =
+            linop::batchConjugateGradients(K, P_nys, B, settings);
         const double t_nys_solve = ms(t_n1, Clock::now());
 
         const auto t_k0 = Clock::now();
@@ -156,28 +169,34 @@ int main()
             {A0_dense, A1_dense}, shift.mean());
         const double t_k_build = ms(t_k0, Clock::now());
         const auto t_k1 = Clock::now();
-        const auto s_kron = linop::batchConjugateGradients(K, P_kron, B, settings);
+        const auto s_kron =
+            linop::batchConjugateGradients(K, P_kron, B, settings);
         const double t_k_solve = ms(t_k1, Clock::now());
 
         std::printf(
-            "  Unpreconditioned       | build=  0.00 ms | CG(%3d it)=%7.2f ms | total=%7.2f ms\n",
+            "  Unpreconditioned       | build=  0.00 ms | CG(%3d it)=%7.2f ms "
+            "| total=%7.2f ms\n",
             s_none.iterations, t_none, t_none);
         std::printf(
-            "  PivotedCholesky r48    | build=%6.2f ms | CG(%3d it)=%7.2f ms | total=%7.2f ms\n",
+            "  PivotedCholesky r48    | build=%6.2f ms | CG(%3d it)=%7.2f ms | "
+            "total=%7.2f ms\n",
             t_pc_build, s_pc.iterations, t_pc_solve, t_pc_build + t_pc_solve);
         std::printf(
-            "  RandNystrom     r48    | build=%6.2f ms | CG(%3d it)=%7.2f ms | total=%7.2f ms (build %.1fx faster)\n",
+            "  RandNystrom     r48    | build=%6.2f ms | CG(%3d it)=%7.2f ms | "
+            "total=%7.2f ms (build %.1fx faster)\n",
             t_nys_build, s_nys.iterations, t_nys_solve,
             t_nys_build + t_nys_solve, t_pc_build / t_nys_build);
         std::printf(
-            "  KroneckerSpectral      | build=%6.2f ms | CG(%3d it)=%7.2f ms | total=%7.2f ms (%.1fx vs unprec)\n",
+            "  KroneckerSpectral      | build=%6.2f ms | CG(%3d it)=%7.2f ms | "
+            "total=%7.2f ms (%.1fx vs unprec)\n",
             t_k_build, s_kron.iterations, t_k_solve, t_k_build + t_k_solve,
             t_none / (t_k_build + t_k_solve));
     }
 
     // 3. Hutchinson++ vs Plain Hutchinson Trace & Preconditioned SLQ LogDet
     std::printf(
-        "\n--- 3. Hutchinson++ vs Plain Hutchinson Trace + Preconditioned SLQ LogDet (N=1024) ---\n");
+        "\n--- 3. Hutchinson++ vs Plain Hutchinson Trace + Preconditioned SLQ "
+        "LogDet (N=1024) ---\n");
     {
         const Eigen::Index n = 1024;
         Eigen::VectorXd row(n);
@@ -187,7 +206,7 @@ int main()
         }
         auto A = std::make_shared<linop::ToeplitzFftOperator>(row);
         const double exact = A->diagonal().sum();
-        for (Eigen::Index q : {30, 60, 90}) {
+        for (Eigen::Index q: {30, 60, 90}) {
             const auto t0 = Clock::now();
             const auto hpp = linop::hutchinsonPlusPlusTrace(*A, q, 123);
             const double hpp_ms = ms(t0, Clock::now());
@@ -196,7 +215,8 @@ int main()
             const double hutch =
                 (G.array() * AG.array()).sum() / static_cast<double>(q);
             std::printf(
-                "  queries=%2ld | plain_Hutch_err=%.3e | Hutch++_err=%.3e (%.1fx more accurate) | %.2f ms\n",
+                "  queries=%2ld | plain_Hutch_err=%.3e | Hutch++_err=%.3e "
+                "(%.1fx more accurate) | %.2f ms\n",
                 static_cast<long>(q), std::abs(hutch - exact) / exact,
                 std::abs(hpp.trace - exact) / exact,
                 std::abs(hutch - exact) /
@@ -217,20 +237,24 @@ int main()
         const double dense_ld_ms = ms(td0, Clock::now());
 
         const auto ts0 = Clock::now();
-        const auto P_nys = linop::randomizedNystromPreconditioner(*A, sh, 40, 55);
+        const auto P_nys =
+            linop::randomizedNystromPreconditioner(*A, sh, 40, 55);
         const auto slq = linop::stochasticLanczosLogDet(K, P_nys, 12, 18, 56);
         const double slq_ms = ms(ts0, Clock::now());
         std::printf(
-            "  LogDet N=1024 | Dense LLT=%.2f ms (exact=%.4f) | Nystrom+SLQ=%.2f ms (est=%.4f, rel_err=%.2e, %.1fx faster)\n",
+            "  LogDet N=1024 | Dense LLT=%.2f ms (exact=%.4f) | "
+            "Nystrom+SLQ=%.2f ms (est=%.4f, rel_err=%.2e, %.1fx faster)\n",
             dense_ld_ms, exact_ld, slq_ms, slq.logdet,
             std::abs(slq.logdet - exact_ld) / std::abs(exact_ld),
             dense_ld_ms / slq_ms);
     }
 
-    // 4. Pre-Indexed OpenMP TensorTrainMpoOperator (3D FVM elliptic operator at 32^3 and 48^3)
+    // 4. Pre-Indexed OpenMP TensorTrainMpoOperator (3D FVM elliptic operator at
+    // 32^3 and 48^3)
     std::printf(
-        "\n--- 4. Pre-Indexed OpenMP TensorTrainMpoOperator (3D FVM Elliptic Operator, rhs=1 & rhs=4) ---\n");
-    for (int n_side : {32, 48}) {
+        "\n--- 4. Pre-Indexed OpenMP TensorTrainMpoOperator (3D FVM Elliptic "
+        "Operator, rhs=1 & rhs=4) ---\n");
+    for (int n_side: {32, 48}) {
         std::vector<double> edges(static_cast<std::size_t>(n_side + 1));
         for (int i = 0; i <= n_side; ++i)
             edges[static_cast<std::size_t>(i)] =
@@ -244,23 +268,28 @@ int main()
         };
         const auto mpo = linop::TensorTrainMpoOperator::fromKroneckerSum(
             terms, {4.0, 1.0, 1.0, 1.0});
-        for (Eigen::Index rhs : {1, 4}) {
-            const Eigen::MatrixXd X = linop::standardNormalProbes(mpo.order(), rhs, 55);
+        for (Eigen::Index rhs: {1, 4}) {
+            const Eigen::MatrixXd X =
+                linop::standardNormalProbes(mpo.order(), rhs, 55);
             Eigen::MatrixXd Y;
             mpo.apply(X, Y);
             const auto t0 = Clock::now();
-            for (int r = 0; r < 5; ++r) mpo.apply(X, Y);
+            for (int r = 0; r < 5; ++r)
+                mpo.apply(X, Y);
             const double app_ms = ms(t0, Clock::now()) / 5.0;
             std::printf(
-                "  3D FVM MPO N=%6ld (rhs=%ld) | apply=%6.2f ms (%.2f ms/vec) | ||Y||=%.2f\n",
+                "  3D FVM MPO N=%6ld (rhs=%ld) | apply=%6.2f ms (%.2f ms/vec) "
+                "| ||Y||=%.2f\n",
                 static_cast<long>(mpo.order()), static_cast<long>(rhs), app_ms,
                 app_ms / static_cast<double>(rhs), Y.norm());
         }
     }
 
-    // 5. Fused-L1 OpenMP 3D Kronecker SPDE + Spectral Woodbury Scaling (64^3 = 262,144 DOFs)
+    // 5. Fused-L1 OpenMP 3D Kronecker SPDE + Spectral Woodbury Scaling (64^3 =
+    // 262,144 DOFs)
     std::printf(
-        "\n--- 5. Fused-L1 OpenMP 3D Kronecker SPDE + Spectral Woodbury (64^3 = 262,144 DOFs) ---\n");
+        "\n--- 5. Fused-L1 OpenMP 3D Kronecker SPDE + Spectral Woodbury (64^3 "
+        "= 262,144 DOFs) ---\n");
     {
         std::vector<double> edges(65);
         for (int i = 0; i <= 64; ++i)
@@ -277,13 +306,14 @@ int main()
         }
 
         double t1_solve = 0.0, t1_pcg = 0.0;
-        for (int nt : {1, threads}) {
+        for (int nt: {1, threads}) {
 #ifdef _OPENMP
             omp_set_num_threads(nt);
 #endif
             auto x = spde.solvePrior(b);
             const auto t0 = Clock::now();
-            for (int r = 0; r < 5; ++r) x = spde.solvePrior(b);
+            for (int r = 0; r < 5; ++r)
+                x = spde.solvePrior(b);
             const double solve_ms = ms(t0, Clock::now()) / 5.0;
 
             int pcg_it = 0;
@@ -302,7 +332,8 @@ int main()
             }
             const double diff = (mu_wood - mu_pcg).norm() / mu_pcg.norm();
             std::printf(
-                "  threads=%2d | Q^-1b=%5.2f ms (%.2fx) | PCG(%2d it)=%6.2f ms (%.2fx) | "
+                "  threads=%2d | Q^-1b=%5.2f ms (%.2fx) | PCG(%2d it)=%6.2f ms "
+                "(%.2fx) | "
                 "Woodbury=%5.2f ms (%.1fx vs 1T-PCG, diff=%.1e)\n",
                 nt, solve_ms, t1_solve / solve_ms, pcg_it, pcg_ms,
                 t1_pcg / pcg_ms, wood_ms, t1_pcg / wood_ms, diff);
@@ -310,9 +341,11 @@ int main()
         }
     }
 
-    // 6. OpenMP TT-SVD + Incremental appendSnapshot (18 -> 19 x 117,912 snapshot tensor)
+    // 6. OpenMP TT-SVD + Incremental appendSnapshot (18 -> 19 x 117,912
+    // snapshot tensor)
     std::printf(
-        "\n--- 6. OpenMP TT-SVD & Incremental appendSnapshot (18 -> 19 x 117,912 DOFs) ---\n");
+        "\n--- 6. OpenMP TT-SVD & Incremental appendSnapshot (18 -> 19 x "
+        "117,912 DOFs) ---\n");
     {
         const Eigen::Index K = 18, nz = 34, ny = 34, nx3 = 102;
         const Eigen::Index N = nz * ny * nx3;
@@ -335,7 +368,7 @@ int main()
         }
         const Eigen::VectorXd snap19 = U.row(K).transpose();
         double t1_tt = 0.0;
-        for (int nt : {1, threads}) {
+        for (int nt: {1, threads}) {
 #ifdef _OPENMP
             omp_set_num_threads(nt);
 #endif
@@ -355,7 +388,8 @@ int main()
                 (tt19.contractFirstMode(e19) - snap19).norm() / snap19.norm();
             std::printf(
                 "  threads=%2d | Full TT-SVD(18)=%5.2f ms (%.2fx) | "
-                "appendSnapshot(+1)=%5.2f ms (%.1fx vs full, rel_err=%.2e) | comp=%.1fx\n",
+                "appendSnapshot(+1)=%5.2f ms (%.1fx vs full, rel_err=%.2e) | "
+                "comp=%.1fx\n",
                 nt, tt_ms, t1_tt / tt_ms, inc_ms, tt_ms / inc_ms, rec_err,
                 tt19.compressionRatio());
             if (threads == 1) break;

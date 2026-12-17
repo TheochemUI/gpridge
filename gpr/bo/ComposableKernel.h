@@ -36,7 +36,8 @@
 namespace gpr {
 namespace bo {
 
-/// @brief Concept for any scalar covariance kernel usable by ScalarGaussianProcess.
+/// @brief Concept for any scalar covariance kernel usable by
+/// ScalarGaussianProcess.
 template <typename Kernel>
 concept CovarianceKernel =
     requires(const Kernel& kernel, const Eigen::VectorXd& left,
@@ -52,7 +53,8 @@ public:
     explicit ConstantKernel(double variance = 1.0) : variance_(variance)
     {
         if (!(variance_ >= 0.0) || !std::isfinite(variance_)) {
-            throw std::invalid_argument("constant variance must be nonnegative");
+            throw std::invalid_argument(
+                "constant variance must be nonnegative");
         }
     }
 
@@ -65,13 +67,17 @@ public:
         return variance_;
     }
 
-    [[nodiscard]] double variance() const noexcept { return variance_; }
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
 
 private:
     double variance_;
 };
 
-/// @brief Polynomial kernel k(x, y) = variance * (offset + sum_i x_i y_i / l_i^2)^degree.
+/// @brief Polynomial kernel k(x, y) = variance * (offset + sum_i x_i y_i /
+/// l_i^2)^degree.
 ///
 /// Degree 1 recovers the Bayesian linear regression kernel (exact first-order
 /// Taylor drift on straight drags); degree 2 captures exact quadratic response.
@@ -91,7 +97,8 @@ public:
             throw std::invalid_argument("signal variance must be positive");
         }
         if (!(offset_ >= 0.0) || !std::isfinite(offset_)) {
-            throw std::invalid_argument("polynomial offset must be nonnegative");
+            throw std::invalid_argument(
+                "polynomial offset must be nonnegative");
         }
         if (length_scales_.size() == 0) {
             throw std::invalid_argument("length scales are empty");
@@ -136,9 +143,18 @@ public:
         return variance_ * power;
     }
 
-    [[nodiscard]] int degree() const noexcept { return degree_; }
-    [[nodiscard]] double variance() const noexcept { return variance_; }
-    [[nodiscard]] double offset() const noexcept { return offset_; }
+    [[nodiscard]] int degree() const noexcept
+    {
+        return degree_;
+    }
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+    [[nodiscard]] double offset() const noexcept
+    {
+        return offset_;
+    }
     [[nodiscard]] const Eigen::VectorXd& lengthScales() const noexcept
     {
         return length_scales_;
@@ -151,7 +167,8 @@ private:
     Eigen::VectorXd length_scales_;
 };
 
-/// @brief Convenience linear kernel: k(x, y) = variance * (offset + x^T Lambda^{-2} y).
+/// @brief Convenience linear kernel: k(x, y) = variance * (offset + x^T
+/// Lambda^{-2} y).
 inline PolynomialKernel linearKernel(double variance = 1.0, double offset = 0.0,
                                      double length_scale = 1.0)
 {
@@ -236,8 +253,9 @@ struct SpectralMixtureComponent {
 
 /// @brief Wilson & Adams (2013) Spectral Mixture kernel via Bochner's theorem.
 ///
-/// k(tau) = sum_q w_q * prod_d exp(-2 pi^2 tau_d^2 v_{q,d}) * cos(2 pi tau_d mu_{q,d}).
-/// Positive definite for all w_q >= 0, v_{q,d} > 0, and arbitrary frequencies mu_{q,d}.
+/// k(tau) = sum_q w_q * prod_d exp(-2 pi^2 tau_d^2 v_{q,d}) * cos(2 pi tau_d
+/// mu_{q,d}). Positive definite for all w_q >= 0, v_{q,d} > 0, and arbitrary
+/// frequencies mu_{q,d}.
 class SpectralMixtureKernel {
 public:
     explicit SpectralMixtureKernel(
@@ -248,7 +266,7 @@ public:
             throw std::invalid_argument(
                 "spectral mixture requires at least one component");
         }
-        for (const auto& c : components_) {
+        for (const auto& c: components_) {
             if (!(c.weight >= 0.0) || !std::isfinite(c.weight)) {
                 throw std::invalid_argument(
                     "spectral mixture weight must be nonnegative");
@@ -281,7 +299,7 @@ public:
         const double two_pi = 2.0 * std::acos(-1.0);
         const double two_pi2 = 0.5 * two_pi * two_pi;
         double sum = 0.0;
-        for (const auto& c : components_) {
+        for (const auto& c: components_) {
             if (c.mean.size() != 1 && c.mean.size() != count) {
                 throw std::invalid_argument(
                     "spectral mixture dimension differs from input");
@@ -290,8 +308,7 @@ public:
             double cos_prod = 1.0;
             for (Eigen::Index d = 0; d < count; ++d) {
                 const double tau = left.coeff(d) - right.coeff(d);
-                const double mu =
-                    c.mean.size() == 1 ? c.mean[0] : c.mean[d];
+                const double mu = c.mean.size() == 1 ? c.mean[0] : c.mean[d];
                 const double v =
                     c.variance.size() == 1 ? c.variance[0] : c.variance[d];
                 exp_arg += two_pi2 * tau * tau * v;
@@ -302,8 +319,8 @@ public:
         return sum;
     }
 
-    [[nodiscard]] const std::vector<SpectralMixtureComponent>&
-    components() const noexcept
+    [[nodiscard]] const std::vector<SpectralMixtureComponent>& components()
+        const noexcept
     {
         return components_;
     }
@@ -375,7 +392,8 @@ private:
     RightKernel right_;
 };
 
-/// @brief Pullback kernel k(phi(x), phi(y)) through a continuum feature map phi.
+/// @brief Pullback kernel k(phi(x), phi(y)) through a continuum feature map
+/// phi.
 ///
 /// Enables composing any scalar kernel over geometric mesh descriptors (FVM
 /// cell-volume/face-area invariants, local radial/angular moments, etc.).
@@ -429,14 +447,16 @@ FeatureMapKernel<FeatureMap, Kernel> featureMapKernel(FeatureMap feature_map,
                                                 std::move(kernel));
 }
 
-/// @brief Matrix-valued Helmholtz / Lame continuum vector-field kernel on R^d (d = 2, 3).
+/// @brief Matrix-valued Helmholtz / Lame continuum vector-field kernel on R^d
+/// (d = 2, 3).
 ///
 /// Decomposes vector-field covariance into an irrotational (curl-free / P-wave)
 /// component and a solenoidal (divergence-free / S-wave / incompressible CFD)
 /// component:
 ///   K_cf(r) = sigma_p^2 * exp(-q_p / 2) * (I_d - r r^T / l_p^2)
-///   K_df(r) = (sigma_s^2 / (d - 1)) * exp(-q_s / 2) * ((d - 1 - q_s) I_d + r r^T / l_s^2)
-///   K(x, y) = K_cf(x - y) + K_df(x - y),   K(x, x) = (sigma_p^2 + sigma_s^2) I_d.
+///   K_df(r) = (sigma_s^2 / (d - 1)) * exp(-q_s / 2) * ((d - 1 - q_s) I_d + r
+///   r^T / l_s^2) K(x, y) = K_cf(x - y) + K_df(x - y),   K(x, x) = (sigma_p^2 +
+///   sigma_s^2) I_d.
 ///
 /// Every column of K_df satisfies div(K_df(:, j)) = 0 identically; every column
 /// of K_cf satisfies curl(K_cf(:, j)) = 0 identically.
@@ -444,8 +464,7 @@ class HelmholtzVectorKernel {
 public:
     HelmholtzVectorKernel(int spatial_dim, double curl_free_variance,
                           double curl_free_lengthscale,
-                          double div_free_variance,
-                          double div_free_lengthscale)
+                          double div_free_variance, double div_free_lengthscale)
         : dim_(spatial_dim),
           sigma_p2_(curl_free_variance),
           ls_p_(curl_free_lengthscale),
@@ -469,7 +488,8 @@ public:
         }
     }
 
-    /// @brief Convenience incompressible / divergence-free kernel (Stokes, FVM velocity).
+    /// @brief Convenience incompressible / divergence-free kernel (Stokes, FVM
+    /// velocity).
     static HelmholtzVectorKernel divergenceFree(int spatial_dim,
                                                 double variance,
                                                 double lengthscale)
@@ -478,7 +498,8 @@ public:
                                      lengthscale);
     }
 
-    /// @brief Convenience irrotational / curl-free kernel (potential flow, gradients).
+    /// @brief Convenience irrotational / curl-free kernel (potential flow,
+    /// gradients).
     static HelmholtzVectorKernel curlFree(int spatial_dim, double variance,
                                           double lengthscale)
     {
@@ -517,8 +538,9 @@ public:
     }
 
     /// @brief Full (n*d) x (m*d) block-structured vector covariance matrix.
-    [[nodiscard]] Eigen::MatrixXd matrix(const Eigen::MatrixXd& left_points,
-                                         const Eigen::MatrixXd& right_points) const
+    [[nodiscard]] Eigen::MatrixXd matrix(
+        const Eigen::MatrixXd& left_points,
+        const Eigen::MatrixXd& right_points) const
     {
         if (left_points.cols() != dim_ || right_points.cols() != dim_) {
             throw std::invalid_argument(
@@ -537,7 +559,10 @@ public:
         return out;
     }
 
-    [[nodiscard]] int spatialDim() const noexcept { return dim_; }
+    [[nodiscard]] int spatialDim() const noexcept
+    {
+        return dim_;
+    }
 
 private:
     int dim_;

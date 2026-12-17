@@ -366,9 +366,9 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::energyGradientBlock(
         throw std::invalid_argument(
             "atomic descriptor feature dimensions differ");
     validateParameters(length_scales, magnitude_variance);
-    auto blocks = environmentBlocks(left, right, length_scales,
-                                    magnitude_variance, {log_length_species},
-                                    matern52);
+    auto blocks =
+        environmentBlocks(left, right, length_scales, magnitude_variance,
+                          {log_length_species}, matern52);
     return std::move(blocks.front());
 }
 
@@ -471,10 +471,9 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     int log_length_species, const linalg::LocalExecutor& execution,
     bool matern52)
 {
-    return jointFromEnvironments(environments, length_scales,
-                                 magnitude_variance, log_length_species,
-                                 execution, linalg::configuredEnvironmentGpu(),
-                                 matern52);
+    return jointFromEnvironments(
+        environments, length_scales, magnitude_variance, log_length_species,
+        execution, linalg::configuredEnvironmentGpu(), matern52);
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
@@ -484,10 +483,9 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::jointFromEnvironments(
     const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
     bool matern52)
 {
-    auto result = jointChannels(environments, length_scales, magnitude_variance,
-                                {log_length_species},
-                                linalg::MpiContext::local(), execution, device,
-                                matern52);
+    auto result = jointChannels(
+        environments, length_scales, magnitude_variance, {log_length_species},
+        linalg::MpiContext::local(), execution, device, matern52);
     return std::move(result.front());
 }
 
@@ -594,10 +592,9 @@ SpeciesEnvironmentKernel::sparseJointWithLogLengthDerivatives(
     // Every configuration inducing is the exact model; take the exact path so
     // that small fixtures and early iterations keep their present tensors.
     if (basis_count >= count || basis_count == 0)
-        return jointWithLogLengthDerivatives(environments, length_scales,
-                                             magnitude_variance, species,
-                                             context, execution, device,
-                                             matern52);
+        return jointWithLogLengthDerivatives(
+            environments, length_scales, magnitude_variance, species, context,
+            execution, device, matern52);
     if (context.nprocs <= 0 || context.rank < 0 ||
         context.rank >= context.nprocs ||
         (context.is_distributed() && context.comm == linalg::kMpiCommNull))
@@ -1009,7 +1006,8 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
                 else
                     result(i, j) +=
                         inverse_variance *
-                        (g_val * ja.row(left_channel).dot(jb.row(right_channel)) -
+                        (g_val *
+                             ja.row(left_channel).dot(jb.row(right_channel)) -
                          p_val * inverse_variance * l * r);
             }
         }

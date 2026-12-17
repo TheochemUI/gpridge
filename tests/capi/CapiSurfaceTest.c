@@ -641,7 +641,8 @@ static void test_model_hessian(void)
                 CHECK(gpr_model_get_rigid_null_deflation(defl_model, &flag) ==
                       GPR_SUCCESS);
                 CHECK(flag == 1);
-                /* Toggling must invalidate the trained posterior until retrain. */
+                /* Toggling must invalidate the trained posterior until retrain.
+                 */
                 CHECK(gpr_model_predict(defl_model, query, &e_defl, g_defl,
                                         N_COORDS) == GPR_ERR_NOT_TRAINED);
                 CHECK(gpr_model_train(defl_model, R_train, E_train, G_train, 2,

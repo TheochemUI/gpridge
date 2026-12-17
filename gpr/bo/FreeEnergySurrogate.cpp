@@ -1240,8 +1240,7 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
         if (vectors(pivot, col) < 0.0) vectors.col(col) = -vectors.col(col);
     }
     const Eigen::MatrixXd root =
-        vectors *
-        eigen.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
+        vectors * eigen.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
     const double two_pi = 2.0 * std::acos(-1.0);
     const Eigen::VectorXd diffusion_root = config.diffusion.cwiseSqrt();
 
