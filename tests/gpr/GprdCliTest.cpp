@@ -738,7 +738,7 @@ TEST(GprdCliTest, InvalidSeedTypeRestorationLeavesTheAtomicDescriptorIntact)
 
 TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
 {
-    for (const std::string& invalid:
+    for (const char* invalid:
          {"lengthScale 2 0.2 0.3\n", "lengthScale 1 -0.2\n",
           "lengthScale 1 0.2\nidentity incompatible-mapping\n",
           "lengthScale 1\n"}) {
@@ -749,7 +749,8 @@ TEST(GprdCliTest, IncompatibleSeedKernelDoesNotPartiallyReplaceParameters)
         covariance.setMagnSigma2(2.0);
         gp->getConstantCovarianceFunction().setConstSigma2(0.3);
         dimer.atoms_config.n_pt = 1;
-        SeedKernelFile file("magnSigma2 5\nconstSigma2 0.7\n" + invalid);
+        SeedKernelFile file(std::string("magnSigma2 5\nconstSigma2 0.7\n") +
+                            invalid);
         applySeedKernel(file.directory.c_str(), dimer);
         EXPECT_DOUBLE_EQ(covariance.getMagnSigma2(), 2.0) << invalid;
         EXPECT_DOUBLE_EQ(covariance.getLengthScaleRef()(0, 0), 1.4) << invalid;

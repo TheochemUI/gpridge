@@ -41,7 +41,7 @@ TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
 {
     Eigen::VectorXd positions(6);
     positions << 0, 0, 0, 1, 0, 0;
-    for (const std::vector<int> moving: {std::vector<int>{}, {0, 1}}) {
+    for (const std::vector<int>& moving: {std::vector<int>{}, {0, 1}}) {
         gpr::neb::GPNEBConfig config;
         config.frozen_positions = positions;
         config.frozen_atomic_numbers = {1, 1};

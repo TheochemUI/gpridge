@@ -9,16 +9,18 @@ for deep-tunnelling spectral instantons:
    deformed-cosine (:math:`\\tau_0`-matched) imaginary-time reparameterizations
    :math:`\\tau(u) : [0, 1] \\to [0, P]` with positive metric
    :math:`a(u) = d\\tau/du > 0`.
-2. :class:`ChirpedPathHessianGP` -- generalizes :class:`PathHessianGP` from
+2. :class:`ChirpedPathHessianGP` -- generalizes
+   :class:`gpridge.instanton.circle_hess.PathHessianGP` from
    the uniform cosine coordinate :math:`\\cos(2\\pi\\tau/\\beta)` to the Goswami chirped
    coordinate :math:`\\xi(\\tau) = \\cos(\\pi u(\\tau))`, resolving the
    :math:`O(\\tau_0)` barrier-crossing kink at arbitrarily large :math:`\\beta`
    while preserving exact bounce reflection symmetry
    :math:`\\tau \\leftrightarrow \\beta - \\tau`.
-3. :class:`ChirpedJointEFH` -- kink-anisotropic metric-warped joint
-   Energy--Force--Hessian cokriging kernel with closed-form Bayesian quadrature
-   (:func:`chirped_action_bayesian_quadrature`) for the chirped Euclidean
-   potential half-action :math:`S_V = \\int_0^1 a(u)\\,V(Q(u))\\,du`.
+3. :func:`chirped_action_bayesian_quadrature` and
+   :func:`goswami_factor_two_moment` -- closed-form Bayesian quadrature for the
+   chirped Euclidean potential half-action
+   :math:`S_V = \\int_0^1 a(u)\\,V(Q(u))\\,du` and the two-moment conformal
+   Abel--Dunham Goswami factor.
 """
 
 from __future__ import annotations
