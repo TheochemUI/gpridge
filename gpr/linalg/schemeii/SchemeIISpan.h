@@ -3,7 +3,8 @@
 #pragma once
 
 // Column-major byte span shared by schemeii::Context::gemm,
-// schemeii::Context::reconstruct and gpr_training_product_gemm_v1.
+// schemeii::Context::run, schemeii::Context::reconstruct and
+// gpr_training_product_gemm_v1.
 // Not an installed header.
 
 #include <cstddef>

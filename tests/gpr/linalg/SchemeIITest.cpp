@@ -1047,3 +1047,40 @@ TEST(SchemeIIInterface, OrdinaryRunMatchesTheProduct)
             EXPECT_EQ(wide[static_cast<std::size_t>(i + j * ldc)], 7.0);
     }
 }
+
+TEST(SchemeIIInterface, RejectsRunLeadingDimensionBelowRows)
+{
+    // Two columns overlap at ldc 1. The span check alone accepts this.
+    expectRejectedRun("m2-n2-ldc-1", 2, 2, 1, 0.5, 8.0, 3);
+}
+
+TEST(SchemeIIInterface, RejectsRunBeforeAnyTaskStores)
+{
+    // Every task is checked before the first store, so a wrapping second
+    // task leaves the first task's output alone. Single-column blocks
+    // give each block a span that fits; the check is on the whole task.
+    for (const char* spec:
+         {"scheme2:fp64:threads=1", "scheme2:fp64:threads=1:block_cols=1"}) {
+        SCOPED_TRACE(spec);
+        const s2::Context context(s2::parseOptions(spec));
+        const int m = 2, n = 2, k = 1;
+        const Eigen::MatrixXd a = Eigen::MatrixXd::Zero(m, k);
+        const Eigen::MatrixXd b = Eigen::MatrixXd::Zero(k, n);
+        const s2::Plan plan = context.plan(k);
+        const s2::Operand rows =
+            context.prepareRows(a.data(), m, false, m, k, plan);
+        const s2::Operand cols =
+            context.prepareColumns(b.data(), k, false, k, n, plan);
+        std::vector<double> first(m * n, 8.0), second(m, 8.0);
+        const std::int64_t p61 = std::int64_t{1} << 61;
+        const std::vector<s2::Task> tasks{
+            {&rows, 0, m, &cols, 0, n, 1.0, 0.5, first.data(), m},
+            {&rows, 0, m, &cols, 0, n, 1.0, 0.5, second.data(), p61}};
+        EXPECT_THROW(context.run(tasks), std::invalid_argument);
+        EXPECT_EQ(first, std::vector<double>(m * n, 8.0));
+        EXPECT_EQ(second, std::vector<double>(m, 8.0));
+        EXPECT_THROW(context.run(std::span<const s2::Task>(&tasks[1], 1)),
+                     std::invalid_argument);
+        EXPECT_EQ(second, std::vector<double>(m, 8.0));
+    }
+}
