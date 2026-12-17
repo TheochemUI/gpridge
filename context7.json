@@ -1,14 +1,26 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "GPRidge",
-<<<<<<< HEAD
   "description": "Gaussian-process accelerated nudged elastic band (GP-NEB), dimer saddle-point search, and instanton library in C++ with Python, Rust, Fortran, Julia, and R bindings.",
+  "folders": [
+    "docs/orgmode",
+    "include",
+    "gpr",
+    "managers",
+    "python",
+    "rust",
+    "fortran"
+  ],
   "excludeFolders": [
     "bench",
     "bench_data",
     "benchmarks",
+    "build",
+    "builddir",
+    "docs/_build",
     "paper",
     "subprojects",
+    "target",
     "tests",
     "thirdparty",
     ".github"
@@ -21,15 +33,8 @@
     "meson_options.txt",
     "pixi.lock"
   ],
-  "rules": []
-||||||| ddc12b50a
-=======
-  "description": "Gaussian-process regression surrogate engine for nudged elastic band, dimer, and instanton transition-state searches in atomistic simulations.",
-  "folders": ["docs/orgmode", "include", "gpr", "managers", "python", "rust", "fortran"],
-  "excludeFolders": ["build", "builddir", "target", "thirdparty", "docs/_build"],
   "rules": [
     "GPRidge accelerates saddle-point, NEB, and instanton searches using Gaussian-process regression with exact derivative observations.",
     "Prefer the documented C++20/Meson build targets and Python/Rust/Fortran FFI surfaces under docs/orgmode/."
   ]
->>>>>>> origin/docs/seo-schema-antics
 }
