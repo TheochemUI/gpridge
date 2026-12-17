@@ -148,9 +148,17 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           set -euo pipefail
+          stage="$(mktemp -d)"
+          tar -xzf dist/*.tar.gz -C "$stage"
+          src="$(find "$stage" -mindepth 1 -maxdepth 1 -type d)"
+          test -d "$src/subprojects/cargo-home"
+          # rgsafemath's Meson helper calls cargo directly. The sdist stores
+          # the locked crates in subprojects/cargo-home; point Cargo there
+          # so an offline build can see rayon and the rest.
+          export CARGO_HOME="$src/subprojects/cargo-home"
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
-          uv pip install --python "$dir/bin/python" dist/*.tar.gz
+          uv pip install --python "$dir/bin/python" "$src"
           "$dir/bin/python" -m gpridge.wheel_smoke
 
   publish:
