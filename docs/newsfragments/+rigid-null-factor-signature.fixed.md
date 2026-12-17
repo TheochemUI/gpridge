@@ -1,1 +1,1 @@
-Toggling rigid-null deflation clears the predictive factor signature's rows and kernel parameters, so prediction leaves the discarded solve non-finite instead of rebuilding it.
+Toggling rigid-null deflation on a fitted model leaves it without a posterior until the next factorization. Prediction no longer factors the training rows again under the new setting on its own, so the mean stays non-finite and the dispatched variance falls back to the prior until the model is factored.
