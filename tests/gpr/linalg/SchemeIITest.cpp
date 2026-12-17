@@ -1014,6 +1014,16 @@ TEST(SchemeIIInterface, RunOfZeroRowsDoesNotFormAWrappingPointer)
     context.run(none);
     EXPECT_EQ(row[0], 7.0);
     EXPECT_EQ(row[1], 7.0);
+    // A zero factor is still empty when the other factor is negative.
+    wide[0].n = -3;
+    wide[0].beta = 0.5;
+    context.run(wide);
+    EXPECT_EQ(host, 7.0);
+    const std::vector<s2::Task> negm{
+        {nullptr, 0, -2, nullptr, 0, 0, 1.0, 0.0, row, 2}};
+    context.run(negm);
+    EXPECT_EQ(row[0], 7.0);
+    EXPECT_EQ(row[1], 7.0);
 }
 
 TEST(SchemeIIInterface, OrdinaryRunMatchesTheProduct)
@@ -1083,4 +1093,181 @@ TEST(SchemeIIInterface, RejectsRunBeforeAnyTaskStores)
                      std::invalid_argument);
         EXPECT_EQ(second, std::vector<double>(m, 8.0));
     }
+}
+
+namespace {
+
+s2::Operand preparedRows(const s2::Context& context, int rows, int k,
+                         const s2::Plan& plan)
+{
+    const Eigen::MatrixXd a = Eigen::MatrixXd::Zero(rows, k);
+    return context.prepareRows(a.data(), a.rows(), false, rows, k, plan);
+}
+
+s2::Operand preparedCols(const s2::Context& context, int cols, int k,
+                         const s2::Plan& plan)
+{
+    const Eigen::MatrixXd b = Eigen::MatrixXd::Zero(k, cols);
+    return context.prepareColumns(b.data(), b.rows(), false, k, cols, plan);
+}
+
+void expectRejectedWindow(const char* name, std::int64_t row0, std::int64_t m,
+                          std::int64_t col0, std::int64_t n,
+                          const char* message)
+{
+    SCOPED_TRACE(name);
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int k = 1;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows = preparedRows(context, 2, k, plan);
+    const s2::Operand cols = preparedCols(context, 2, k, plan);
+    std::vector<double> host(4, 8.0);
+    const std::vector<double> saved = host;
+    const std::int64_t ldc = m > 0 ? m : 1;
+    const std::vector<s2::Task> tasks{
+        {&rows, row0, m, &cols, col0, n, 1.0, 0.0, host.data(), ldc}};
+    try {
+        context.run(tasks);
+        ADD_FAILURE() << "run returned";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), message);
+    }
+    EXPECT_EQ(host, saved);
+}
+
+void expectRejectedResidues(const char* name, std::int64_t row0, std::int64_t m,
+                            std::int64_t col0, std::int64_t n,
+                            const char* message)
+{
+    SCOPED_TRACE(name);
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int k = 1;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows = preparedRows(context, 2, k, plan);
+    const s2::Operand cols = preparedCols(context, 2, k, plan);
+    std::vector<std::uint32_t> out(4, 7);
+    const std::vector<std::uint32_t> saved = out;
+    try {
+        context.residues({&rows, row0, m, &cols, col0, n, 1.0, 0.0, nullptr, 1},
+                         out);
+        ADD_FAILURE() << "residues returned";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), message);
+    }
+    EXPECT_EQ(out, saved);
+}
+
+}  // namespace
+
+TEST(SchemeIIInterface, RejectsRunWindowThatOverflowsTheSum)
+{
+    // row0 + m and col0 + n overflow int64 before the compare, so the
+    // wrapped sum is not greater than the extent and the unfixed call
+    // stores into the buffer. The host is filled with 8.
+    const std::int64_t huge = std::numeric_limits<std::int64_t>::max() - 1;
+    expectRejectedWindow("row-wrap", huge, 2, 0, 1,
+                         "mismatched Scheme II operands");
+    expectRejectedWindow("col-wrap", 0, 1, huge, 2,
+                         "mismatched Scheme II operands");
+    expectRejectedWindow("row-past", 5, 1, 0, 1,
+                         "mismatched Scheme II operands");
+    expectRejectedWindow("col-past", 0, 1, 5, 1,
+                         "mismatched Scheme II operands");
+    expectRejectedWindow("row-neg", -1, 1, 0, 1,
+                         "mismatched Scheme II operands");
+}
+
+TEST(SchemeIIInterface, RejectsRunNegativeExtent)
+{
+    expectRejectedWindow("neg-m", 0, -1, 0, 2, "invalid Scheme II task");
+    expectRejectedWindow("neg-n", 0, 2, 0, -1, "invalid Scheme II task");
+    expectRejectedWindow("neg-both", 0, -2, 0, -3, "invalid Scheme II task");
+}
+
+TEST(SchemeIIInterface, RejectsRunNegativeExtentBeforeAnyStore)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int m = 2, n = 2, k = 1;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows = preparedRows(context, m, k, plan);
+    const s2::Operand cols = preparedCols(context, n, k, plan);
+    std::vector<double> first(static_cast<std::size_t>(m * n), 8.0);
+    double second = 8.0;
+    const std::vector<s2::Task> tasks{
+        {&rows, 0, m, &cols, 0, n, 1.0, 0.5, first.data(), m},
+        {&rows, 0, -1, &cols, 0, 1, 1.0, 0.5, &second, 1}};
+    try {
+        context.run(tasks);
+        ADD_FAILURE() << "run returned";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "invalid Scheme II task");
+    }
+    EXPECT_EQ(first, std::vector<double>(static_cast<std::size_t>(m * n), 8.0));
+    EXPECT_EQ(second, 8.0);
+}
+
+TEST(SchemeIIInterface, RejectsResidueWindowBeforeAPointer)
+{
+    const char* mismatch = "mismatched Scheme II operands";
+    expectRejectedResidues("row-past", 5, 1, 0, 1, mismatch);
+    expectRejectedResidues("col-past", 0, 1, 5, 1, mismatch);
+    expectRejectedResidues("row-neg", -1, 1, 0, 1, mismatch);
+    const std::int64_t huge = std::numeric_limits<std::int64_t>::max() - 1;
+    expectRejectedResidues("row-wrap", huge, 2, 0, 1, mismatch);
+    expectRejectedResidues("col-wrap", 0, 1, huge, 2, mismatch);
+    expectRejectedResidues("neg-m", 0, -1, 0, 1, "invalid Scheme II task");
+    expectRejectedResidues("neg-n", 0, 1, 0, -1, "invalid Scheme II task");
+    expectRejectedResidues("neg-both", 0, -2, 0, -3, "invalid Scheme II task");
+}
+
+TEST(SchemeIIInterface, EmptyResiduesStayEmpty)
+{
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int k = 1;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows = preparedRows(context, 2, k, plan);
+    const s2::Operand cols = preparedCols(context, 2, k, plan);
+    const std::vector<s2::Task> tasks{
+        {&rows, 0, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+        {&rows, 0, 2, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
+        {&rows, 100, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+        {&rows, -1, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+        {&rows, 0, -1, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
+        {&rows, 0, 0, &cols, 0, -2, 1.0, 0.0, nullptr, 1},
+    };
+    for (const s2::Task& task: tasks) {
+        std::vector<std::uint32_t> out(3, 9);
+        context.residues(task, out);
+        EXPECT_TRUE(out.empty());
+    }
+}
+
+TEST(SchemeIIInterface, InteriorWindowMatchesTheProduct)
+{
+    // row0 + m and col0 + n equal the extent. That window is the last
+    // entry of the 2x2 product, and the range check allows it.
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const int m = 2, n = 2, k = 2;
+    Eigen::MatrixXd a(m, k);
+    Eigen::MatrixXd b(k, n);
+    a << 0.1, 0.2, 0.3, 0.4;
+    b << 0.5, 0.6, 0.7, 0.8;
+    const s2::Plan plan = context.plan(k);
+    const s2::Operand rows =
+        context.prepareRows(a.data(), m, false, m, k, plan);
+    const s2::Operand cols =
+        context.prepareColumns(b.data(), k, false, k, n, plan);
+    const Eigen::MatrixXd full = product(context, a, b);
+    double slot = 7.0;
+    const std::vector<s2::Task> tasks{
+        {&rows, 1, 1, &cols, 1, 1, 1.0, 0.0, &slot, 1}};
+    context.run(tasks);
+    EXPECT_EQ(std::memcmp(&slot, &full(1, 1), sizeof(double)), 0);
+    std::vector<std::uint32_t> whole;
+    std::vector<std::uint32_t> corner;
+    context.residues({&rows, 0, m, &cols, 0, n, 1.0, 0.0, nullptr, m}, whole);
+    context.residues({&rows, 1, 1, &cols, 1, 1, 1.0, 0.0, nullptr, 1}, corner);
+    ASSERT_EQ(corner.size() * static_cast<std::size_t>(m * n), whole.size());
+    for (std::size_t t = 0; t < corner.size(); ++t)
+        EXPECT_EQ(corner[t], whole[t * static_cast<std::size_t>(m * n) + 3]);
 }

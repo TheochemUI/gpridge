@@ -987,6 +987,21 @@ private:
     Phase phase_;
     std::chrono::steady_clock::time_point start_;
 };
+
+// True when [offset, offset + count) lies inside [0, extent].
+// offset + count is not formed. A large offset and count wrap in int64
+// and in size_t, and the wrapped sum can pass a later compare.
+bool indexRangeFits(std::int64_t offset, std::int64_t count,
+                    std::int64_t extent)
+{
+    if (offset < 0 || count < 0 || extent < 0) return false;
+    const auto uoffset = static_cast<std::uint64_t>(offset);
+    const auto ucount = static_cast<std::uint64_t>(count);
+    const auto uextent = static_cast<std::uint64_t>(extent);
+    if (uoffset > uextent) return false;
+    return ucount <= uextent - uoffset;
+}
+
 }  // namespace
 
 struct Operand::Data {
@@ -1901,7 +1916,12 @@ struct Context::Impl {
         std::vector<Item> items;
         std::int64_t depth = -1;
         for (const Task& task: tasks) {
-            if (task.m <= 0 || task.n <= 0) continue;
+            // An empty factor stores nothing, even when the other factor
+            // is negative or the offsets do not fit. A negative factor of
+            // a task that would write is rejected before any pointer.
+            if (task.m == 0 || task.n == 0) continue;
+            if (task.m < 0 || task.n < 0)
+                throw std::invalid_argument("invalid Scheme II task");
             // Column j is stored at c + j * ldc, on the host and on the
             // device path that applies alpha and beta. The byte step has
             // to fit in a pointer offset. A leading dimension of 2^61
@@ -1913,9 +1933,10 @@ struct Context::Impl {
                 throw std::invalid_argument("invalid Scheme II task");
             const auto& r = *task.rows->data_;
             const auto& s = *task.cols->data_;
-            if (!r.rows || s.rows || r.depth != s.depth || task.row0 < 0 ||
-                task.col0 < 0 || task.row0 + task.m > r.extent ||
-                task.col0 + task.n > s.extent || r.moduli != s.moduli)
+            if (!r.rows || s.rows || r.depth != s.depth ||
+                !indexRangeFits(task.row0, task.m, r.extent) ||
+                !indexRangeFits(task.col0, task.n, s.extent) ||
+                r.moduli != s.moduli)
                 throw std::invalid_argument("mismatched Scheme II operands");
             if (r.plan_k != s.plan_k || (depth >= 0 && depth != r.plan_k))
                 throw std::invalid_argument(
@@ -2149,6 +2170,17 @@ void Context::residues(const Task& task, std::vector<std::uint32_t>& out) const
     if (task.rows->data_->plan_k != task.cols->data_->plan_k ||
         task.rows->data_->depth != task.cols->data_->depth)
         throw std::invalid_argument("mismatched Scheme II operands");
+    // An empty factor returns no words, including a negative partner or
+    // an offset past the operand. A negative factor of a non-empty block
+    // is rejected before m * n sizes the residue vector, and the window
+    // is checked before blockResidues forms an operand pointer.
+    if (task.m != 0 && task.n != 0) {
+        if (task.m < 0 || task.n < 0)
+            throw std::invalid_argument("invalid Scheme II task");
+        if (!indexRangeFits(task.row0, task.m, task.rows->data_->extent) ||
+            !indexRangeFits(task.col0, task.n, task.cols->data_->extent))
+            throw std::invalid_argument("mismatched Scheme II operands");
+    }
     const auto table = impl_->table(task.rows->data_->plan_k);
     Impl::Workspace w;
     impl_->blockResidues(*table, *task.rows->data_, task.row0,
