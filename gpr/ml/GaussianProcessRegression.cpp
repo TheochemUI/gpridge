@@ -678,6 +678,12 @@ void GaussianProcessRegression::setRigidNullDeflation(bool enabled)
     variance_subset_rows_.resize(0, 0);
     variance_subset_indices_.resize(0);
     invalidateTrainingFactorCache();
+    // Prediction rebuilds a posterior when this signature still names rows.
+    // Those rows are the solve this setter discarded, so drop them and the
+    // kernel parameters with the factor. An empty signature leaves that
+    // solve non-finite until the next factorization.
+    serial_factor_signature_.rows.resize(0, 0);
+    serial_factor_signature_.theta.resize(0);
     clearHssvdBasisState();
     hssvd_basis_ = StableBasisND{};
     rigid_deflation_diag_ = RigidDeflationDiagnostic{};
