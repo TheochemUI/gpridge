@@ -2162,8 +2162,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                 std::make_shared<SpeciesEnvironmentKernel>(
                     descriptor, objective.lengths(theta),
                     std::exp(theta(0) + objective.log_output_variance),
-                    backend().local(), backend().environmentGpu());
-            state.environment_kernel->setMatern52(use_matern52);
+                    backend().local(), backend().environmentGpu(),
+                    use_matern52);
             const double chosen_pair_scale = objective.pairScale(theta);
             const std::shared_ptr<const KernelOperator> scaled_pair =
                 include_pairs
