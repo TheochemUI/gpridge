@@ -4,7 +4,7 @@
 # subprojects/cargo-home, so the fetch does not touch the network.
 set -euo pipefail
 
-brew install openblas libomp llvm zstd
+brew install openblas libomp llvm zstd capnp
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- -y --default-toolchain 1.89.0 --profile minimal
 

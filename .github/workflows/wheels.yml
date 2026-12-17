@@ -26,7 +26,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential gfortran cmake ninja-build \
-            pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev
+            pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev \
+            capnproto
           # Ubuntu ships a non-PIC libzstd.a beside the shared library.
           # zstd-sys 2.1.x cannot link that archive into a cdylib when
           # readcon-db and anneal both use it. Keep the shared library.
@@ -128,7 +129,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential gfortran cmake ninja-build \
-            pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev
+            pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev \
+            capnproto
           # Ubuntu ships a non-PIC libzstd.a beside the shared library.
           # zstd-sys 2.1.x cannot link that archive into a cdylib when
           # readcon-db and anneal both use it. Keep the shared library.

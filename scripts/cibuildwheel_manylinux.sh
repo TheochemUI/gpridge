@@ -5,7 +5,7 @@
 # and libgfortran into the wheel.
 set -euo pipefail
 
-dnf install -y dnf-plugins-core
+dnf install -y dnf-plugins-core epel-release
 dnf config-manager --set-enabled powertools
 dnf install -y \
     openblas-devel \
@@ -14,6 +14,7 @@ dnf install -y \
     ninja-build \
     pkgconf-pkg-config \
     clang-devel \
+    capnproto \
     curl \
     ca-certificates \
     gcc-toolset-14-libtsan-devel
