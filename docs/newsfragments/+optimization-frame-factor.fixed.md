@@ -1,1 +1,0 @@
-A hyperparameter objective with output normalization off borrows the training Cholesky factor in the scaled-target frame. Leaving that frame, including a stationarity probe and a fit that hits its wall-clock limit, drops the borrowed factor. The fit rebuilds the posterior of the hyperparameters it publishes, so a variance read is that posterior.

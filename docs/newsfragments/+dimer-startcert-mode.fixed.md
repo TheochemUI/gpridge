@@ -1,1 +1,0 @@
-A certified dimer stop, including one whose geometry is already under the force tolerance, reports the stencil's negative eigenvector and the Cartesian Rayleigh quotient of that unit Cartesian mode, which differs from the mass-weighted eigenvalue for non-unit masses.

@@ -1,1 +1,0 @@
-Added `.editorconfig`, `SECURITY.md`, and `cog.toml`, added explicit least-privilege `permissions:` blocks to all 12 GitHub Actions workflows, and SHA-pinned `TurtleTech-ehf/meerkat` in `update_stats.yml`.

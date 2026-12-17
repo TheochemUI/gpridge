@@ -1,1 +1,0 @@
-A stalled NEB band is reported converged only when the bead it returns has an oracle force below --converged-force. A dimer hook, a local-band restore, and the carry-springs fallback do not replace that force.

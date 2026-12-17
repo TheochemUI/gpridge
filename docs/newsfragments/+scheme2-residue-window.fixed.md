@@ -1,1 +1,0 @@
-Scheme II residues checks the task window before it forms an operand pointer, and Scheme II run rejects a window whose row0 + m or col0 + n would wrap and a negative task size. The comparison is offset <= extent and count <= extent - offset. An empty task is still skipped.

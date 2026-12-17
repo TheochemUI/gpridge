@@ -1,1 +1,0 @@
-The relative variance-accept cap is the relative tolerance times the physical signal variance. Posterior energy variance is physical. The kernel amplitude stays in training units. The cap multiplies that amplitude by the squared output scale. A unit output scale is unchanged.

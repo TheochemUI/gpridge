@@ -1,1 +1,0 @@
-The inverse-distance cache misses when frozen positions, moving or frozen atom types, the pair-type map, or the active pair-type count differ from the geometry that filled it. Length scales stay out of the key.

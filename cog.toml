@@ -34,7 +34,7 @@ merge = { changelog_title = "Merges", omit_from_changelog = true }
 path = "CHANGELOG.md"
 template = "remote"
 remote = "github.com"
-repository = "gpr_optim"
+repository = "gpridge"
 owner = "TheochemUI"
 authors = [
     { signature = "Rohit Goswami", username = "HaoZeke" },

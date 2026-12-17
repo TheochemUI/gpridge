@@ -1,1 +1,0 @@
-A full-atom dimer seed is sliced to the moving coordinates before the width check, including when a frozen atom sits between moving atoms. A moving-width table is unchanged, and any other width is still refused.

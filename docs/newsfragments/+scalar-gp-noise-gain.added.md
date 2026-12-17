@@ -1,1 +1,0 @@
-Exposed `gpr_sgp_noise_reduction_checked` at C ABI 1.27 across C, C++, Fortran, Rust, R, Julia, and Python (`ScalarSurrogate.noise_reduction`) to score the decrease in latent predictive variance from separately reducing each observation's noise variance without refitting.

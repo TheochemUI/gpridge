@@ -1,1 +1,0 @@
-The GP-OIE posterior threshold is a fraction of the physical signal variance. Chain and band energy variances are physical, while the kernel amplitude stays in training units, so the threshold is the uncertainty fraction times the squared output scale times that amplitude. The band posterior check and the MMF quiet test share that threshold. A unit output scale is unchanged.

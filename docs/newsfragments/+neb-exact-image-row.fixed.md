@@ -1,1 +1,0 @@
-The initial band restores a training row only when the stored coordinates are the image's coordinates. A neighbour inside the training-set window is measured again, and the stop check reads that measurement.

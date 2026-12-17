@@ -1,1 +1,0 @@
-A frozen atom separated from a moving atom by a whole number of periodic cell rows is removed before activation when the minimum-image wrap exceeds the rounding bound and the periodic rows rebuild the separation within that bound.

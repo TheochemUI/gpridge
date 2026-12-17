@@ -1,1 +1,0 @@
-ase_potential and ActiveGPCalculator read a zero cell row as an open axis, the gpr_dimer_config_t.cell convention (cellPeriodicAxes in MinImage.h). Fully periodic and non-periodic cells are unchanged.

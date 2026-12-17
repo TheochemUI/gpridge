@@ -1,1 +1,0 @@
-When a collapsed output scale hides the observed force, a failed hyperparameter fit retries once with the gradient-implied output-scale floor and keeps that retry only if it converges and predicts the force.

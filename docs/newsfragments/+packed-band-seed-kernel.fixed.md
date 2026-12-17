@@ -1,1 +1,0 @@
-A full-atom GP seed sliced onto a band with a frozen atom keeps the fitted kernel stored in that file. The moving-coordinate rows replace the observation table, and the signal variance, output mean and scale, likelihood noise, and kernel identity stay on the packed state.

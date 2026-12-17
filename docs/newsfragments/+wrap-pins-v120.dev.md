@@ -1,1 +1,0 @@
-Updated Meson wrap pins to the latest upstream revisions: `rgsafemath` v0.6.0, `rgmin` v1.2.2+ (`rgsafemath-core` 0.6.0), `rgsaddle` v1.2.2+, `rgpot` (`rgconf` v0.4.0 schemas), `rgdesc` v0.1.2+, `linkcell` v0.8.6+, `minimage` v0.3.4, `readcon-core` v0.27.1+, and `readcon-db` v0.3.2.

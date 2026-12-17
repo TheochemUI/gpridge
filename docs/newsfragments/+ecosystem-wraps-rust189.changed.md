@@ -1,1 +1,0 @@
-Updated bundled ecosystem wraps (`rgsafemath`, `rgdesc`, `rgsaddle`, `rgmin`, `rgpot`, `anneal`, `readcon-core` C ABI 2.0, `readcon-db`, `linkcell`, and `minimage`) to their latest revisions, migrated the `readcon-core` loader to C ABI 2.0, raised the minimum Rust toolchain requirement to 1.89, and included `rgdesc` and `rgsafemath` in offline sdist crate vendoring.

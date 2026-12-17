@@ -1,1 +1,0 @@
-The Bayesian model averaging noise grid is centred on the training-unit likelihood variance when every grid point is finite and positive, otherwise on the likelihood noise subtracted from the kernel diagonal, and otherwise on 1e-6.

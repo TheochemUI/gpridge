@@ -1,1 +1,0 @@
-Acquisition compares reported energy variance, and adds the IMSPE and band-action observation nugget, to the fitted likelihood in physical units. The training diagonal is that likelihood divided by the squared output scale.

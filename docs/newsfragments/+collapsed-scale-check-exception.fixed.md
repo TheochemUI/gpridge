@@ -1,1 +1,0 @@
-A prediction that throws while a train checks whether a collapsed output scale hides the observed force no longer fails that train; the train keeps its first fit. A kept retry still reports only its own fit iterations.

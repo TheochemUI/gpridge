@@ -1,1 +1,0 @@
-A fully refused GP-OIE acquisition still counts in `oracle_calls` and still advances the consecutive oracle-failure bound when that refusal is the outer's only evaluation. An accepted measurement in the same outer, such as a climbing step, does not advance the bound. A wall-clock limit that stops an acquisition batch counts each callback that already returned.
