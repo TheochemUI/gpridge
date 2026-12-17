@@ -799,8 +799,8 @@ private:
 ///
 /// Exploits holomorphic regularity of parametric elliptic PDE maps u(theta) in
 /// d dimensions via the Smolyak combination technique:
-///   I_L[u](x) = sum_{max(d, L+1) <= |l|_1 <= d + L} (-1)^{d + L - |l|_1}
-///               * C(d - 1, d + L - |l|_1) * (I_{l_1} x ... x I_{l_d})[u](x).
+///   `I_L[u](x) = sum_{max(d, L+1) <= ||l||_1 <= d + L} (-1)^{d + L - ||l||_1}`
+///   `* C(d - 1, d + L - ||l||_1) * (I_{l_1} x ... x I_{l_d})[u](x)`.
 class SmolyakSparseGrid {
 public:
     SmolyakSparseGrid(int dim, int level, const Eigen::VectorXd& lower,

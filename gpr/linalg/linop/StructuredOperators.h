@@ -166,7 +166,7 @@ private:
 // 1. O(n log n) Split-Complex SIMD Radix-2 FFT Symmetric Toeplitz Operator
 // ---------------------------------------------------------------------------
 
-/// @brief Symmetric Toeplitz operator T_{i,j} = first_row(|i - j|) applied in
+/// @brief Symmetric Toeplitz operator `T_{i,j} = first_row(|i - j|)` applied in
 /// O(rhs * n log n) via circulant embedding + split-complex SIMD radix-2 FFT,
 /// OpenMP-parallel across right-hand-side pairs with per-thread scratch reuse.
 class ToeplitzFftOperator final : public SymmetricOperator {
@@ -320,7 +320,7 @@ private:
 // ---------------------------------------------------------------------------
 
 enum class CirculantKind {
-    Strang,  ///< Exact interior entries |i-j| < n/2 (optimal for decaying kernels)
+    Strang,  ///< Exact interior entries `|i - j| < n/2` (optimal for decaying kernels)
     Chan,    ///< T. Chan Frobenius-optimal circulant
 };
 
@@ -329,7 +329,7 @@ enum class CirculantKind {
 ///
 /// Diagonalized exactly by a single length-n FFT (`O(n log n)` solve, zero
 /// dense factor, exact `logDeterminant()` in `O(n)`). Defaults to Strang's
-/// circulant, which matches T identically for all |i - j| < n/2 and gives
+/// circulant, which matches T identically for all `|i - j| < n/2` and gives
 /// superlinear CG clustering on decaying Matern / SE kernels.
 class CirculantPreconditioner final : public LinearPreconditioner {
 public:
@@ -927,7 +927,7 @@ private:
 ///
 /// Implements BOTH SymmetricOperator (Q * X via lock-free OpenMP CSR SpMM on
 /// U^T then U) AND LinearPreconditioner (Q^{-1} * X via exact sparse triangular
-/// back/forward solves and exact O(n) logDeterminant = 2 sum log |U_ii|)!
+/// back/forward solves and exact `O(n)` `logDeterminant = 2 sum log |U_ii|`).
 class VecchiaPrecisionOperator final : public SymmetricOperator,
                                        public LinearPreconditioner {
 public:

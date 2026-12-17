@@ -3233,6 +3233,7 @@ int gpr_sgp_set_mean_basis(gpr_sgp_t sgp, int basis);
 
 /**
  * @brief Set the hyperparameters.
+ * @param sgp               Scalar surrogate handle.
  * @param length_scales     One positive value per coordinate, or a single
  *                          value for every coordinate.
  * @param length_scales_len 1 or the dimension.
@@ -3249,6 +3250,7 @@ int gpr_sgp_set_hyperparameters_checked(gpr_sgp_t sgp,
 
 /**
  * @brief Read the hyperparameters, as set or as the last fit left them.
+ * @param sgp                   Scalar surrogate handle.
  * @param length_scales_out     Receives one value per coordinate.
  * @param length_scales_len     At least the dimension.
  * @param signal_variance_out   Optional.
@@ -3264,12 +3266,17 @@ int gpr_sgp_get_hyperparameters_checked(gpr_sgp_t sgp,
 
 /**
  * @brief Append observed rows.
- * @param X         n_obs x n_dims parameter vectors, row-major.
- * @param y         n_obs values.
- * @param noise_var n_obs non-negative noise variances, or NULL with
- *                  length 0 for rows that share the noise variance
- *                  hyperparameter.
- * @param n_dims    Must equal the dimension of the handle.
+ * @param sgp           Scalar surrogate handle.
+ * @param X             n_obs x n_dims parameter vectors, row-major.
+ * @param X_len         Length of X buffer (at least n_obs * n_dims).
+ * @param y             n_obs values.
+ * @param y_len         Length of y buffer (at least n_obs).
+ * @param noise_var     n_obs non-negative noise variances, or NULL with
+ *                      length 0 for rows that share the noise variance
+ *                      hyperparameter.
+ * @param noise_var_len Length of noise_var buffer (0 or at least n_obs).
+ * @param n_obs         Number of observation rows.
+ * @param n_dims        Must equal the dimension of the handle.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a
  *         short buffer, a non-finite value, a negative variance, a wrong
  *         n_dims, or rows with a variance after rows without one (or the
@@ -3282,6 +3289,7 @@ int gpr_sgp_observe_checked(gpr_sgp_t sgp, const double* X, size_t X_len,
 
 /**
  * @brief Condition the surrogate on the observed rows.
+ * @param sgp       Scalar surrogate handle.
  * @param optimize  Nonzero: first maximize the log marginal likelihood
  *                  over the length scales, the signal variance and, when
  *                  the rows carry no variance of their own, the noise
@@ -3300,13 +3308,19 @@ int gpr_sgp_fit_checked(gpr_sgp_t sgp, int optimize, int n_starts,
 
 /**
  * @brief Predict mean and standard deviation at query rows.
+ * @param sgp             Scalar surrogate handle.
  * @param X_queries       n_queries x n_dims parameter vectors.
+ * @param X_len           Length of X_queries buffer (at least n_queries * n_dims).
+ * @param n_queries       Number of query rows.
+ * @param n_dims          Number of coordinates per row (must match surrogate dimension).
  * @param query_noise_var 0 for the standard deviation of the latent
  *                        (noise-free) function; a positive value is added
  *                        to the variance, which gives the spread of a new
  *                        run with that noise variance.
  * @param mean_out        n_queries values.
+ * @param mean_len        Length of mean_out buffer (at least n_queries).
  * @param std_out         n_queries values, or NULL with length 0.
+ * @param std_len         Length of std_out buffer (0 or at least n_queries).
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
  *         GPR_ERR_NOT_TRAINED before a fit or after a change that needs a
  *         new one.
@@ -3318,11 +3332,15 @@ int gpr_sgp_predict_checked(gpr_sgp_t sgp, const double* X_queries,
 
 /**
  * @brief Score independent reductions of observation noise (ABI 1.27).
- * @param query One parameter vector, with one value per dimension.
- * @param reductions One nonnegative reduction per fitted row, in variance
- *                   units and no larger than that row's observation noise.
- * @param gains_out The decrease in latent predictive variance at query for
- *                  each row considered alone. The fitted nugget stays fixed.
+ * @param sgp            Scalar surrogate handle.
+ * @param query          One parameter vector, with one value per dimension.
+ * @param query_len      Length of query buffer (at least surrogate dimension).
+ * @param reductions     One nonnegative reduction per fitted row, in variance
+ *                       units and no larger than that row's observation noise.
+ * @param reductions_len Length of reductions buffer (at least fitted row count).
+ * @param gains_out      The decrease in latent predictive variance at query for
+ *                       each row considered alone. The fitted nugget stays fixed.
+ * @param gains_len      Length of gains_out buffer (at least fitted row count).
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
  *         GPR_ERR_NOT_TRAINED before a fit or after a change that requires it.
  */
@@ -3340,13 +3358,17 @@ int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
  * marginal likelihood before each proposal once there are
  * max(2 * dimension + 2, 6) rows.
  *
- * @param lower,upper Bounds of each axis, dimension values each, with
+ * @param lower,upper   Bounds of each axis, dimension values each, with
  *        upper > lower.
- * @param axis_kind   One gpr_psearch_axis_t value per axis, or NULL with
+ * @param lower_len     Length of lower buffer (at least dimension).
+ * @param upper_len     Length of upper buffer (at least dimension).
+ * @param axis_kind     One gpr_psearch_axis_t value per axis, or NULL with
  *        length 0 for linear axes. A logarithmic axis needs a positive
  *        lower bound.
- * @param kernel      A gpr_bq_kernel_t value, see the group description.
- * @param noisy       Nonzero for a noisy loss: the incumbent is then the
+ * @param axis_kind_len Length of axis_kind buffer (0 or at least dimension).
+ * @param dimension     Number of search axes.
+ * @param kernel        A gpr_bq_kernel_t value, see the group description.
+ * @param noisy         Nonzero for a noisy loss: the incumbent is then the
  *        smallest posterior mean at the evaluated points instead of the
  *        smallest observed loss, and an evaluated point may be proposed
  *        again.
@@ -3368,9 +3390,11 @@ void gpr_psearch_destroy(gpr_psearch_t search);
 /**
  * @brief Restrict an axis to a list of values, such as the divisors of a
  * core count. The list replaces the bounds and the kind of that axis.
+ * @param search      Parameter search handle.
  * @param axis        Zero-based axis index.
  * @param values      Distinct finite values. Their order is the order the
  *                    surrogate sees unless categorical is set.
+ * @param values_len  Number of entries in values.
  * @param categorical Nonzero: the values are unordered labels, compared
  *                    only for equality.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a bad
@@ -3383,19 +3407,26 @@ int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
 
 /**
  * @brief Report evaluated rows.
- * @param X          n_obs x n_dims parameter vectors. A value off the
- *                   lattice of a discrete axis is moved to the nearest
- *                   lattice value; a value outside the box is clamped.
- * @param y          n_obs losses. A row whose run produced no loss holds
- *                   NaN and needs a positive constraint value.
- * @param noise_var  n_obs noise variances, or NULL with length 0.
- * @param constraint n_obs constraint values, feasible at or below zero,
- *                   or NULL with length 0. NaN marks a row without one. A
- *                   caller that knows only the outcome passes -1 for a
- *                   feasible row and +1 for an infeasible one. The
- *                   feasibility model is a GP regression on these values,
- *                   not a classifier, so with such labels the probability
- *                   it yields is a ranking score.
+ * @param search         Parameter search handle.
+ * @param X              n_obs x n_dims parameter vectors. A value off the
+ *                       lattice of a discrete axis is moved to the nearest
+ *                       lattice value; a value outside the box is clamped.
+ * @param X_len          Length of X buffer (at least n_obs * n_dims).
+ * @param y              n_obs losses. A row whose run produced no loss holds
+ *                       NaN and needs a positive constraint value.
+ * @param y_len          Length of y buffer (at least n_obs).
+ * @param noise_var      n_obs noise variances, or NULL with length 0.
+ * @param noise_var_len  Length of noise_var buffer (0 or at least n_obs).
+ * @param constraint     n_obs constraint values, feasible at or below zero,
+ *                       or NULL with length 0. NaN marks a row without one. A
+ *                       caller that knows only the outcome passes -1 for a
+ *                       feasible row and +1 for an infeasible one. The
+ *                       feasibility model is a GP regression on these values,
+ *                       not a classifier, so with such labels the probability
+ *                       it yields is a ranking score.
+ * @param constraint_len Length of constraint buffer (0 or at least n_obs).
+ * @param n_obs          Number of evaluated rows.
+ * @param n_dims         Number of coordinates per row (must match search dimension).
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG. On
  *         failure no row of the call is recorded.
  */
@@ -3413,9 +3444,12 @@ int gpr_psearch_observe_checked(gpr_psearch_t search, const double* X,
  * when constraint values were reported, one after the other under the
  * constant liar with the incumbent as the lie.
  *
+ * @param search         Parameter search handle.
  * @param q              Positive batch size.
  * @param X_out          q x n_dims values; the first *n_proposed_out rows
  *                       are written.
+ * @param X_len          Length of X_out buffer (at least q * n_dims).
+ * @param n_dims         Number of coordinates per row (must match search dimension).
  * @param n_proposed_out Receives the number of rows, which is below q
  *                       when a discrete box has fewer unevaluated points.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
@@ -3427,7 +3461,9 @@ int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
 /**
  * @brief The incumbent: the feasible evaluated row with the smallest
  * loss, or with the smallest posterior mean for a noisy search.
+ * @param search   Parameter search handle.
  * @param x_out    dimension values.
+ * @param x_len    Length of x_out buffer (at least search dimension).
  * @param loss_out Optional; that loss or posterior mean.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
  *         GPR_ERR_NOT_TRAINED without a feasible observation;

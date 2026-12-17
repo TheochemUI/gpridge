@@ -114,6 +114,8 @@ inline void requireLikelihoodInputs(const ScalarLikelihoodData& data,
  * columns it is -1/2 y^T P y - 1/2 log|K| - 1/2 log|H^T K^-1 H|
  * - (n - p)/2 log(2 pi), P = K^-1 - K^-1 H (H^T K^-1 H)^-1 H^T K^-1.
  *
+ * @param data Training inputs, targets, kernel choice, and optional basis/noise.
+ * @param hyper Candidate length scales, signal variance, and noise variance.
  * @param gradient Optional. Receives scalarParameterCount() derivatives
  *        with respect to the logarithms of the length scales, of the
  *        signal variance and, without per-row variances, of the noise
@@ -269,8 +271,10 @@ ScalarFitBounds defaultScalarFitBounds(const ScalarLikelihoodData& data);
  * with the largest likelihood is returned. A noise variance supplied per
  * row is kept and only the length scales and the signal variance move.
  *
+ * @param data Training inputs, targets, kernel choice, and optional basis/noise.
  * @param initial First start, clipped into the box. A single length
  *        scale applies to every axis.
+ * @param config Multi-start optimizer settings and optional parameter bounds.
  * @throws std::invalid_argument for inconsistent sizes or an empty box.
  * @throws std::runtime_error when no start has a finite likelihood.
  */
