@@ -3256,7 +3256,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // correction that is a refit of an active set growing with every row
     // (2.5 s a row on oxirane); folded into the background once, it is an
     // append to the factor.
-    if (gpr_model != nullptr)
+    if (gpr_model != nullptr) synchronizeObservedData();
+    const bool walk_uses_gp =
+        gpr_model != nullptr && all_obs.R.rows() > 0 &&
+        (gpr_model->isDecomposedSuccessfully() ||
+         gpr_model->hasActivePosterior());
+    if (walk_uses_gp)
         log_man << "Soft-mode walk conditioning path: "
                 << gpr_model->conditioningPathSummary(all_obs.R.rows() + 1)
                 << "\n";
@@ -3272,13 +3277,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         {
             if (model != nullptr) model->releasePrincipledNugget();
         }
-    } nugget_release{gpr_model};
-    if (gpr_model != nullptr) {
+    } nugget_release{walk_uses_gp ? gpr_model : nullptr};
+    if (walk_uses_gp) {
         const auto start = std::chrono::steady_clock::now();
-        synchronizeObservedData();
         if (gpr_model->hasActivePosterior())
             gpr_model->foldActivePosterior(all_obs);
-        else
+        else if (!gpr_model->isDecomposedSuccessfully() ||
+                 hasUnconditionedObservations())
             gpr_model->updateModelWithFullData(all_obs);
         gpr_model->freezePrincipledNugget();
         walk_condition_seconds += seconds_since(start);
@@ -3287,7 +3292,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << "\n";
     }
     const auto condition_on = [&](const gpr::Observation& measured) {
-        if (gpr_model == nullptr) return;
+        if (!walk_uses_gp) return;
         const auto start = std::chrono::steady_clock::now();
         retainStructuralObservation(measured);
         synchronizeObservedData();
@@ -3322,7 +3327,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     };
     const auto surrogate_trial = [&](const Eigen::VectorXd& position,
                                      gpr::Observation& out) {
-        if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
+        if (!walk_uses_gp || gpr_model->failedOptim()) return false;
         gpr::Observation guess;
         guess.R.resize(1, dof);
         guess.R.row(0) = position.transpose();
@@ -3765,7 +3770,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // With a model every measured trial, and the end point measured above,
     // already joined the training set through condition_on; retaining it
     // again would add a duplicate row.
-    if (gpr_model == nullptr) retainStructuralObservation(current);
+    if (!walk_uses_gp) retainStructuralObservation(current);
     synchronizeObservedData();
     curvature_requires_full_refit_ = true;
     middle_point_init = current;

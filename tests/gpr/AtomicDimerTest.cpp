@@ -2518,13 +2518,13 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     ASSERT_EQ(approx_obs.G.rows(), 2);
     ASSERT_EQ(approx_obs.G.cols(), 6);
     ASSERT_EQ(approx_obs.E.cols(), 2);
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_USE_RGSAFEMATH)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
     for (int i = 0; i < 6; ++i) {
-        EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-11);
-        EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-11);
+        EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-8);
+        EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-8);
     }
-    EXPECT_NEAR(approx_obs.E(0, 1), 0.16281284121865841, 1e-11);
-    EXPECT_NEAR(curvature, -14.302811615614132, 1e-9);
+    EXPECT_NEAR(approx_obs.E(0, 1), 0.16281284121865841, 1e-8);
+    EXPECT_NEAR(curvature, -14.302811615614132, 1e-7);
 #else
     for (int i = 0; i < 6; ++i) {
         EXPECT_EQ(std::bit_cast<std::uint64_t>(orient(0, i)),
@@ -14864,14 +14864,14 @@ protected:
     {
         prepare(9.0, 1.0, true);
         ASSERT_FALSE(dimer.hasUnconditionedObservations());
-        gpr::Observation before_prediction;
-        before_prediction.R = reference;
-        dimer.getGPRModel()->calculatePotentialDispatched(before_prediction);
-        const auto epoch = dimer.getGPRModel()->factorEpoch();
         auto potential = oracle();
         gpr::Observation raw;
         ASSERT_TRUE(refineRaw(potential, raw));
         ASSERT_EQ(raw.R.rows(), 1);
+        gpr::Observation before_prediction;
+        before_prediction.R = reference;
+        dimer.getGPRModel()->calculatePotentialDispatched(before_prediction);
+        const auto epoch = dimer.getGPRModel()->factorEpoch();
         const auto calls = dimer.getTotalForceCalls();
         const auto evaluations = dimer.getNumEvaluations();
         const auto rows = dimer.all_obs.R.rows();

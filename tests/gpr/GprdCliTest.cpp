@@ -1130,7 +1130,7 @@ TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
     EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
-#if defined(GPR_USE_FEATOMIC) || defined(GPR_USE_RGDESC)
+#if defined(GPR_USE_FEATOMIC) || defined(GPR_HAS_RGDESC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
     EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
@@ -1153,7 +1153,7 @@ TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)
     EXPECT_TRUE(selected.gp_atomic_environments);
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
-#if defined(GPR_USE_FEATOMIC) || defined(GPR_USE_RGDESC)
+#if defined(GPR_USE_FEATOMIC) || defined(GPR_HAS_RGDESC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->atomicEnvironmentModelEnabled());
 #else

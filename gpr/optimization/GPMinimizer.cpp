@@ -638,20 +638,26 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         bool left_trust_region = false;
         bool inner_stopped = false;
         bool retried_overshoot = false;
-        int prior_plateau_backtracks = 0;
-        double e_prev = std::numeric_limits<double>::quiet_NaN();
-        Eigen::VectorXd x_prev;
-        Eigen::VectorXd g_prev;
-        Eigen::VectorXd step_prev;
+        bool have_cached_query = false;
+        double cached_e = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd cached_g;
         double exit_min_dist = 0.0;
 
         for (int inner = 0; inner < max_inner_steps; ++inner) {
-            Observation query;
-            query.R.resize(1, d);
-            query.R.row(0) = x_inner.transpose();
-            session.gp.calculatePotentialDispatched(query);
-            const double e_curr = query.E(0, 0);
-            Eigen::VectorXd g_pred = query.G.row(0).transpose();
+            double e_curr = std::numeric_limits<double>::quiet_NaN();
+            Eigen::VectorXd g_pred;
+            if (have_cached_query) {
+                e_curr = cached_e;
+                g_pred = std::move(cached_g);
+                have_cached_query = false;
+            } else {
+                Observation query;
+                query.R.resize(1, d);
+                query.R.row(0) = x_inner.transpose();
+                session.gp.calculatePotentialDispatched(query);
+                e_curr = query.E(0, 0);
+                g_pred = query.G.row(0).transpose();
+            }
             double g_norm = g_pred.norm();
             if (!std::isfinite(e_curr) || !g_pred.allFinite() ||
                 !std::isfinite(g_norm)) {
@@ -684,22 +690,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     step_objective = RgminStep::Objective::Exact;
                     g_pred = held->gradient;
                     g_norm = g_pred.norm();
-                } else if (inner > 0 && std::isfinite(e_prev) &&
-                           e_curr > e_prev && x_prev.size() == d &&
-                           g_prev.size() == d && step_prev.size() == d &&
-                           g_prev.dot(step_prev) < 0.0 &&
-                           prior_plateau_backtracks < 8) {
-                    // An interior descent step that lands at strictly higher
-                    // predicted energy with a tiny gradient has jumped past
-                    // the kernel correlation radius onto the flat prior mean
-                    // plateau, not a surrogate minimum. Halve back toward
-                    // x_prev and clear L-BFGS curvature instead of spending an
-                    // oracle ConvergenceCheck on the repulsive wall.
-                    gp_stepper.forget();
-                    step_prev *= 0.5;
-                    x_inner = x_prev + step_prev;
-                    ++prior_plateau_backtracks;
-                    continue;
                 } else {
                     surrogate_converged = true;
                     break;
@@ -808,12 +798,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         const double dg1 = g_next.dot(step);
                         const double alpha =
                             std::clamp(dg0 / (dg0 + dg1), 0.1, 0.5);
-                        e_prev = e_curr;
-                        x_prev = x_inner;
-                        g_prev = g_pred;
-                        step_prev = alpha * step;
-                        prior_plateau_backtracks = 0;
-                        x_inner += step_prev;
+                        x_inner += alpha * step;
                         retried_overshoot = true;
                         continue;
                     }
@@ -825,11 +810,51 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 break;
             }
 
-            e_prev = e_curr;
-            x_prev = x_inner;
-            g_prev = g_pred;
-            step_prev = step;
-            prior_plateau_backtracks = 0;
+            if (!secant_step &&
+                step_objective == RgminStep::Objective::Surrogate &&
+                std::isfinite(e_curr) && g_pred.dot(step) < 0.0) {
+                Observation probe;
+                probe.R.resize(1, d);
+                probe.R.row(0) = x_next.transpose();
+                session.gp.calculatePotentialDispatched(probe);
+                double e_next = probe.E(0, 0);
+                Eigen::VectorXd g_next = probe.G.row(0).transpose();
+                const double uphill_tol =
+                    1e-12 * std::max(1.0, std::abs(e_curr));
+                const bool landed_on_nonconvex_plateau =
+                    std::isfinite(e_next) && g_next.allFinite() &&
+                    e_next > e_curr + uphill_tol &&
+                    (g_next.norm() < config.conv_tol ||
+                     g_next.dot(step) <= 0.0);
+                if (landed_on_nonconvex_plateau) {
+                    // An interior surrogate descent step that lands at strictly
+                    // higher predicted energy with a vanishing or non-returning
+                    // gradient has jumped past the kernel correlation basin onto
+                    // the flat prior mean plateau (not a convex surrogate well
+                    // overshoot, where g_next.dot(step) > 0 lets L-BFGS recover).
+                    // Clear L-BFGS curvature and halve back along the descent
+                    // direction until predicted energy no longer increases.
+                    gp_stepper.forget();
+                    for (int bt = 0; bt < 32 && step.norm() > 1e-14; ++bt) {
+                        step *= 0.5;
+                        x_next = x_inner + step;
+                        probe.R.row(0) = x_next.transpose();
+                        session.gp.calculatePotentialDispatched(probe);
+                        e_next = probe.E(0, 0);
+                        g_next = probe.G.row(0).transpose();
+                        if (!std::isfinite(e_next) || !g_next.allFinite() ||
+                            e_next <= e_curr + uphill_tol) {
+                            break;
+                        }
+                    }
+                }
+                if (std::isfinite(e_next) && g_next.allFinite()) {
+                    have_cached_query = true;
+                    cached_e = e_next;
+                    cached_g = std::move(g_next);
+                }
+            }
+
             x_inner = x_next;
             if (step.norm() <= 1e-14) {
                 break;

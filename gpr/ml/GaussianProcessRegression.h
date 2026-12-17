@@ -1290,6 +1290,24 @@ public:
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
         bool valid = false;
+
+        /// Extended-precision dual contraction data, populated only when
+        /// opposite-sign dual weights cancel enough that intermediate double
+        /// rounding degrades analytic symmetry or periodic-image agreement.
+        struct ExtendedPrecision {
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic> Jtil;
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>
+                residuals;
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>
+                force_jacobian_weights;
+            Eigen::Matrix<long double, Eigen::Dynamic, 1> energy_kernel_weights;
+            Eigen::Matrix<long double, Eigen::Dynamic, 1> force_kernel_weights;
+            Eigen::Matrix<long double, Eigen::Dynamic, 1> force_residual_dots;
+            long double energy_kernel_weight_sum = 0.0L;
+            long double force_kernel_residual_dot_sum = 0.0L;
+            bool active = false;
+        };
+        ExtendedPrecision extended;
     };
 
     /// Outcome of one mean-Hessian source. Unavailable means another source

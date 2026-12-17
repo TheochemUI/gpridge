@@ -1558,6 +1558,21 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     }
 
     const double magn = sexpat_cov_func->getMagnSigma2();
+    const long double magn_ld = static_cast<long double>(magn);
+    using MatLD = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    using VecLD = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+    using RowLD = Eigen::Matrix<long double, 1, Eigen::Dynamic>;
+
+    RowLD qtil_ld(dfeat);
+    MatLD Jtil_ld(dfeat, dof);
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        const long double inv_l = 1.0L / static_cast<long double>(hssvd_l_feat_(k));
+        qtil_ld(k) = (static_cast<long double>(q(k)) -
+                      static_cast<long double>(hssvd_mean_feat_(k))) *
+                     inv_l;
+        Jtil_ld.row(k) = J.row(k).cast<long double>() * inv_l;
+    }
+
     HessianAccumRow desc_grad = HessianAccumRow::Zero(dfeat);
     Eigen::MatrixXd residuals = Eigen::MatrixXd::Zero(ntrain, dfeat);
     Eigen::VectorXd energy_kernel_weights = Eigen::VectorXd::Zero(ntrain);
@@ -1565,8 +1580,16 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         Eigen::MatrixXd::Zero(ntrain, dfeat);
     Eigen::VectorXd force_kernel_weights = Eigen::VectorXd::Zero(ntrain);
     Eigen::VectorXd force_residual_dots = Eigen::VectorXd::Zero(ntrain);
+    MatLD residuals_ld = MatLD::Zero(ntrain, dfeat);
+    VecLD energy_kernel_weights_ld = VecLD::Zero(ntrain);
+    MatLD force_jacobian_weights_ld = MatLD::Zero(ntrain, dfeat);
+    VecLD force_kernel_weights_ld = VecLD::Zero(ntrain);
+    VecLD force_residual_dots_ld = VecLD::Zero(ntrain);
     long double energy_kernel_weight_sum = 0.0L;
     long double force_kernel_residual_dot_sum = 0.0L;
+    long double energy_kernel_weight_abs_sum = 0.0L;
+    long double force_kernel_residual_dot_abs_sum = 0.0L;
+    long double max_force_weight_abs = 0.0L;
     // Descriptor-space gradient and Hessian of k(r)=magn*exp(-r^T r).
     // The prepared HVP applies H_desc (J v) in matrix-free form and adds
     // (D_v J)^T grad_desc; tests/symbolic/test_hssvd_dual_hvp.py proves the
@@ -1575,35 +1598,46 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         force_jacobian_weights.rows() == ntrain &&
         force_jacobian_weights.cols() == dfeat;
     for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const Eigen::RowVectorXd r_row = qtil - train_qtil.row(i);
-        const Eigen::VectorXd r = r_row.transpose();
-        const double k = magn * std::exp(-r.squaredNorm());
-        const double wE = predict_weights(i);
-        residuals.row(i) = r_row;
-        energy_kernel_weights(i) = wE * k;
-        energy_kernel_weight_sum += energy_kernel_weights(i);
-        desc_grad += (-2.0L * static_cast<long double>(wE) * k) *
-                     r_row.cast<long double>();
+        const RowLD r_row_ld =
+            qtil_ld - train_qtil.row(i).cast<long double>();
+        const VecLD r_ld = r_row_ld.transpose();
+        const long double k_ld = magn_ld * std::exp(-r_ld.squaredNorm());
+        const long double wE_ld = static_cast<long double>(predict_weights(i));
+        const long double wE_k_ld = wE_ld * k_ld;
+        residuals_ld.row(i) = r_row_ld;
+        residuals.row(i) = r_row_ld.cast<double>();
+        energy_kernel_weights_ld(i) = wE_k_ld;
+        energy_kernel_weights(i) = static_cast<double>(wE_k_ld);
+        energy_kernel_weight_sum += wE_k_ld;
+        energy_kernel_weight_abs_sum += std::abs(wE_k_ld);
+        desc_grad += (-2.0L * wE_k_ld) * r_row_ld;
 
         const Eigen::MatrixXd& Ji = train_jtil[static_cast<std::size_t>(i)];
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
-        Eigen::VectorXd gi = Eigen::VectorXd::Zero(dfeat);
+        VecLD gi_ld = VecLD::Zero(dfeat);
         if (have_force_weight_cache) {
-            gi = force_jacobian_weights.row(i).transpose();
+            gi_ld = force_jacobian_weights.row(i).transpose().cast<long double>();
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
-                const double wG = predict_weights(ntrain + c * ntrain + i);
-                gi.noalias() += wG * Ji.col(c);
+                const long double wG_ld =
+                    static_cast<long double>(predict_weights(ntrain + c * ntrain + i));
+                gi_ld.noalias() += wG_ld * Ji.col(c).cast<long double>();
             }
         }
-        const double rg = r.dot(gi);
-        prepared_force_jacobian_weights.row(i) = gi.transpose();
-        force_kernel_weights(i) = k;
-        force_residual_dots(i) = rg;
-        force_kernel_residual_dot_sum += k * rg;
-        desc_grad += (2.0L * gi.transpose().cast<long double>() -
-                      4.0L * rg * r_row.cast<long double>()) *
-                     k;
+        const long double rg_ld = r_ld.dot(gi_ld);
+        const long double k_rg_ld = k_ld * rg_ld;
+        force_jacobian_weights_ld.row(i) = gi_ld.transpose();
+        prepared_force_jacobian_weights.row(i) =
+            gi_ld.transpose().cast<double>();
+        force_kernel_weights_ld(i) = k_ld;
+        force_kernel_weights(i) = static_cast<double>(k_ld);
+        force_residual_dots_ld(i) = rg_ld;
+        force_residual_dots(i) = static_cast<double>(rg_ld);
+        force_kernel_residual_dot_sum += k_rg_ld;
+        force_kernel_residual_dot_abs_sum += std::abs(k_rg_ld);
+        max_force_weight_abs =
+            std::max(max_force_weight_abs, gi_ld.cwiseAbs().maxCoeff());
+        desc_grad += (2.0L * gi_ld.transpose() - 4.0L * rg_ld * r_row_ld) * k_ld;
     }
 
     prepared.R = R;
@@ -1616,6 +1650,30 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
+    const bool needs_extended =
+        (energy_kernel_weight_abs_sum >
+         16.0L * std::max(std::abs(energy_kernel_weight_sum), 1.0e-30L)) ||
+        (force_kernel_residual_dot_abs_sum >
+         16.0L * std::max(std::abs(force_kernel_residual_dot_sum), 1.0e-30L)) ||
+        (max_force_weight_abs > 1.0e3L);
+    if (needs_extended) {
+        prepared.extended.Jtil = std::move(Jtil_ld);
+        prepared.extended.residuals = std::move(residuals_ld);
+        prepared.extended.force_jacobian_weights =
+            std::move(force_jacobian_weights_ld);
+        prepared.extended.energy_kernel_weights =
+            std::move(energy_kernel_weights_ld);
+        prepared.extended.force_kernel_weights =
+            std::move(force_kernel_weights_ld);
+        prepared.extended.force_residual_dots =
+            std::move(force_residual_dots_ld);
+        prepared.extended.energy_kernel_weight_sum = energy_kernel_weight_sum;
+        prepared.extended.force_kernel_residual_dot_sum =
+            force_kernel_residual_dot_sum;
+        prepared.extended.active = true;
+    } else {
+        prepared.extended = {};
+    }
     const Eigen::VectorXd scaled_desc_grad =
         prepared.desc_grad.transpose().cwiseQuotient(hssvd_l_feat_);
     // A non-finite descriptor gradient is the inverse-distance pole. Pair
@@ -1630,8 +1688,10 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     InverseDistanceDescriptor::computeWeightedHessianPairs(
         R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
         prepared.descriptor_hessian_pairs, sexpat_cov_func->farFieldRadius());
-    prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
-    prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
+    prepared.energy_kernel_weight_sum =
+        static_cast<double>(energy_kernel_weight_sum);
+    prepared.force_kernel_residual_dot_sum =
+        static_cast<double>(force_kernel_residual_dot_sum);
     prepared.y_scale = y_scale_;
     if (ffPriorMeanActive())
         prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
@@ -1753,9 +1813,10 @@ void extendedTransposeAdd(Eigen::MatrixXd& dest, const Eigen::MatrixXd& left,
     sum.setZero();
     for (Eigen::Index i = 0; i < n; ++i) {
         for (Eigen::Index col = 0; col < k; ++col) {
-            const double coeff = right(i, col);
+            const long double coeff = static_cast<long double>(right(i, col));
             for (Eigen::Index row = 0; row < m; ++row)
-                sum(row, col) += static_cast<long double>(left(i, row) * coeff);
+                sum(row, col) +=
+                    static_cast<long double>(left(i, row)) * coeff;
         }
     }
     dest += sum.cast<double>();
@@ -1792,7 +1853,67 @@ Eigen::MatrixXd hssvdHermiteCartesianAction(
     extendedTransposeAdd(desc_hv, force_weights, force_g_coeff);
     extendedTransposeAdd(desc_hv, residuals, force_r_coeff);
     desc_hv.noalias() += -4.0 * force_kernel_residual_dot_sum * vq;
-    return jacobian.transpose() * desc_hv;
+    Eigen::MatrixXd cartesian = jacobian.transpose() * desc_hv;
+
+    // When large opposite-sign dual weights cancel into a smaller descriptor
+    // or Cartesian action, intermediate double rounding across the five
+    // Hermite terms leaves an antisymmetric residual. Re-evaluate the full
+    // symmetric contraction in extended precision only when cancellation
+    // exceeds the double symmetry margin.
+    const Eigen::Index n = residuals.rows();
+    if (n > 0 && jacobian.rows() > 0 && directions.cols() > 0) {
+        const double r_max = residuals.cwiseAbs().maxCoeff();
+        const double g_max = force_weights.cwiseAbs().maxCoeff();
+        const double vq_max = vq.cwiseAbs().maxCoeff();
+        const double term_scale = std::max(
+            {2.0 * std::abs(energy_kernel_weight_sum) * vq_max,
+             4.0 * std::abs(force_kernel_residual_dot_sum) * vq_max,
+             static_cast<double>(n) * r_max * weighted_rv.cwiseAbs().maxCoeff(),
+             static_cast<double>(n) * g_max *
+                 force_g_coeff.cwiseAbs().maxCoeff(),
+             static_cast<double>(n) * r_max *
+                 force_r_coeff.cwiseAbs().maxCoeff()});
+        const double desc_scale = std::max(desc_hv.cwiseAbs().maxCoeff(),
+                                           std::numeric_limits<double>::min());
+        const double j_max = jacobian.cwiseAbs().maxCoeff();
+        const double cart_bound =
+            static_cast<double>(jacobian.rows()) * j_max * term_scale;
+        const double cart_scale = std::max(cartesian.cwiseAbs().maxCoeff(),
+                                           std::numeric_limits<double>::min());
+        if (term_scale > 16.0 * desc_scale || cart_bound > 64.0 * cart_scale) {
+            using MatLD =
+                Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+            using VecLD = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+            const MatLD j_ld = jacobian.cast<long double>();
+            const MatLD r_ld = residuals.cast<long double>();
+            const MatLD g_ld = force_weights.cast<long double>();
+            const VecLD ek_ld = energy_kernel_weights.cast<long double>();
+            const VecLD fk_ld = force_kernel_weights.cast<long double>();
+            const VecLD frd_ld = force_residual_dots.cast<long double>();
+            const MatLD vq_ld = j_ld * directions.cast<long double>();
+            const MatLD rv_ld = r_ld * vq_ld;
+            const MatLD gv_ld = g_ld * vq_ld;
+            const VecLD r_rv_scale =
+                (4.0L * ek_ld.array() +
+                 8.0L * fk_ld.array() * frd_ld.array())
+                    .matrix();
+            const VecLD fg_scale = -4.0L * fk_ld;
+            const MatLD coeff_r =
+                (rv_ld.array().colwise() * r_rv_scale.array() +
+                 gv_ld.array().colwise() * fg_scale.array())
+                    .matrix();
+            const MatLD coeff_g =
+                (rv_ld.array().colwise() * fg_scale.array()).matrix();
+            const long double diag_scale =
+                -2.0L * static_cast<long double>(energy_kernel_weight_sum) -
+                4.0L * static_cast<long double>(force_kernel_residual_dot_sum);
+            MatLD desc_ld = diag_scale * vq_ld;
+            desc_ld.noalias() += r_ld.transpose() * coeff_r;
+            desc_ld.noalias() += g_ld.transpose() * coeff_g;
+            cartesian = (j_ld.transpose() * desc_ld).cast<double>();
+        }
+    }
+    return cartesian;
 }
 
 bool GaussianProcessRegression::applyMeanHessianBlockHssvd(
@@ -1823,12 +1944,43 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         return false;
 
     // The products are double GEMMs. An extended-precision product of the
-    // full Jacobian on every inner spectrum was the search host time.
-    Eigen::MatrixXd cartesian = hssvdHermiteCartesianAction(
-        prepared.Jtil, prepared.residuals, prepared.force_jacobian_weights,
-        prepared.energy_kernel_weights, prepared.force_kernel_weights,
-        prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
-        prepared.force_kernel_residual_dot_sum, directions);
+    // full Jacobian on every inner spectrum was the search host time. When
+    // prepare detected cancelling dual weights, contract those extended
+    // weights directly without intermediate double rounding.
+    Eigen::MatrixXd cartesian;
+    if (prepared.extended.active) {
+        using MatLD =
+            Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+        using VecLD = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+        const auto& ext = prepared.extended;
+        const MatLD vq_ld = ext.Jtil * directions.cast<long double>();
+        const MatLD rv_ld = ext.residuals * vq_ld;
+        const MatLD gv_ld = ext.force_jacobian_weights * vq_ld;
+        const VecLD r_rv_scale =
+            (4.0L * ext.energy_kernel_weights.array() +
+             8.0L * ext.force_kernel_weights.array() *
+                 ext.force_residual_dots.array())
+                .matrix();
+        const VecLD fg_scale = -4.0L * ext.force_kernel_weights;
+        const MatLD coeff_r = (rv_ld.array().colwise() * r_rv_scale.array() +
+                               gv_ld.array().colwise() * fg_scale.array())
+                                  .matrix();
+        const MatLD coeff_g =
+            (rv_ld.array().colwise() * fg_scale.array()).matrix();
+        const long double diag_scale =
+            -2.0L * ext.energy_kernel_weight_sum -
+            4.0L * ext.force_kernel_residual_dot_sum;
+        MatLD desc_ld = diag_scale * vq_ld;
+        desc_ld.noalias() += ext.residuals.transpose() * coeff_r;
+        desc_ld.noalias() += ext.force_jacobian_weights.transpose() * coeff_g;
+        cartesian = (ext.Jtil.transpose() * desc_ld).cast<double>();
+    } else {
+        cartesian = hssvdHermiteCartesianAction(
+            prepared.Jtil, prepared.residuals, prepared.force_jacobian_weights,
+            prepared.energy_kernel_weights, prepared.force_kernel_weights,
+            prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
+            prepared.force_kernel_residual_dot_sum, directions);
+    }
     // The stored pairs are the same curvature, kept so a non-finite
     // descriptor gradient can refuse the block. The search pins were
     // measured with this directional contraction, so folding the pairs

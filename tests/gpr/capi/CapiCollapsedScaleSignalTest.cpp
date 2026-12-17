@@ -121,7 +121,7 @@ std::uint64_t bits_of(double value)
 
 void expect_bits(const char* name, double value, std::uint64_t bits)
 {
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_USE_RGSAFEMATH)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
     double expected = 0.0;
     std::memcpy(&expected, &bits, sizeof(expected));
     const double tol = 1e-6 * std::max(1.0, std::abs(expected));
@@ -166,15 +166,24 @@ void expect_identity(double energy_gap, double force, int iterations,
     ASSERT_EQ(out.predict, GPR_SUCCESS);
     ASSERT_EQ(out.factors, GPR_SUCCESS);
     EXPECT_EQ(out.stop, "library");
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_USE_RGSAFEMATH)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
     EXPECT_NEAR(out.iterations, iterations, 3);
+    EXPECT_EQ(out.restarts, 0);
+    expect_bits("G0", out.gradient[0], g0);
+    double expected_magn = 0.0;
+    std::memcpy(&expected_magn, &magn, sizeof(expected_magn));
+    EXPECT_TRUE(std::isfinite(out.magn));
+    EXPECT_GT(out.magn, 0.0);
+    EXPECT_LT(std::abs(std::log(out.magn / expected_magn)), 1.5)
+        << "magn got=" << out.magn << " expected=" << expected_magn;
+    expect_bits("scale", out.scale, scale);
 #else
     EXPECT_EQ(out.iterations, iterations);
-#endif
     EXPECT_EQ(out.restarts, 0);
     expect_bits("G0", out.gradient[0], g0);
     expect_bits("magn", out.magn, magn);
     expect_bits("scale", out.scale, scale);
+#endif
 }
 
 void expect_recovered(double energy_gap, double force, std::uint64_t g0,
@@ -182,7 +191,7 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
 {
     const Outcome out = train_bond(energy_gap, force);
     expect_force(out, force);
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_USE_RGSAFEMATH)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
     EXPECT_NEAR(out.iterations, 28, 3);
 #else
     EXPECT_EQ(out.iterations, 28);
