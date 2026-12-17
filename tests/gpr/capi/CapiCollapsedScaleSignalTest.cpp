@@ -297,10 +297,10 @@ TEST(CapiCollapsedScaleSignal, ThrowingForceCheckKeepsTheBaseFit)
     // kernel_float with no loadable device library throws from every
     // prediction contraction, MAP included. Training does not contract
     // predictions, so the first throw comes from the force check that runs
-    // after the base fit and before the retry. An OpenMP build terminates
-    // on that throw inside the contraction's parallel region, and the
-    // ScaLAPACK predict does not use the contraction.
-#if defined(USE_OPENMP) || defined(GPR_LINALG_SCALAPACK)
+    // after the base fit and before the retry. The contraction rethrows
+    // that exception after its OpenMP region, and the train keeps the base
+    // fit. The ScaLAPACK predict does not use the contraction.
+#if defined(GPR_LINALG_SCALAPACK)
     GTEST_SKIP() << "the force check does not throw a catchable error here";
 #endif
     const ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
