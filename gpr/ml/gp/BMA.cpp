@@ -22,6 +22,58 @@ namespace gpr {
 
 using detail::writeBMAOutput;
 
+namespace {
+
+// Five noise points on [log10(centre) - 2, log10(centre)], the span both
+// centre sites pass to setGrid. Usable means pow(10, log10(centre)), the
+// top endpoint, and every point setGrid stores are finite and positive.
+// A finite centre can still rebuild as +inf, and the bottom point of a
+// tiny centre can rebuild as zero.
+bool modelAveragingNoiseGridIsUsable(double centre)
+{
+    if (!std::isfinite(centre) || !(centre > 0.0)) return false;
+    const double log_centre = std::log10(centre);
+    if (!std::isfinite(log_centre)) return false;
+    const double rebuilt = std::pow(10.0, log_centre);
+    if (!std::isfinite(rebuilt) || !(rebuilt > 0.0)) return false;
+
+    const double log_min = log_centre - 2.0;
+    const double log_max = log_centre + 0.0;
+    if (!std::isfinite(log_min) || !std::isfinite(log_max) ||
+        log_min > log_max) {
+        return false;
+    }
+    constexpr int n_noise = 5;
+    for (int i = 0; i < n_noise; ++i) {
+        const double log_noise =
+            log_min + (log_max - log_min) * i / (n_noise - 1);
+        if (!std::isfinite(log_noise)) return false;
+        const double noise = std::pow(10.0, log_noise);
+        if (!std::isfinite(noise) || !(noise > 0.0)) return false;
+    }
+    const double top = std::pow(10.0, log_max);
+    return std::isfinite(top) && top > 0.0;
+}
+
+// training_noise is sigma2 / y_scale^2. likelihood_noise is
+// lik->getSigma2(), the value both diagonals subtract. Restoring the
+// output scale without a rebuild leaves that value in the units of the
+// last rebuild, so it is the physical variance only when that rebuild ran
+// at unit scale. A non-positive physical variance keeps the unscaled 1e-6
+// centre, and the grid does not follow a likelihood-only sigma2.
+double modelAveragingNoiseCentre(double physical_sigma2, double training_noise,
+                                 bool have_likelihood, double likelihood_noise)
+{
+    if (modelAveragingNoiseGridIsUsable(training_noise)) return training_noise;
+    if (physical_sigma2 > 0.0 && have_likelihood &&
+        modelAveragingNoiseGridIsUsable(likelihood_noise)) {
+        return likelihood_noise;
+    }
+    return 1e-6;
+}
+
+}  // namespace
+
 bool GaussianProcessRegression::runBMAGrid(Observation& image1,
                                            BMAPrediction& pred_out)
 {
@@ -56,12 +108,18 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // Centre the BMA grid on the current MAP theta_*. Log10 spans:
     //   lengthScale in [log10(ls*) - 1, log10(ls*) + 1]   (5 points)
     //   noise       in [log10(sn^2*) - 2, log10(sn^2*) + 0] (5 points)
-    // n_grid = 25 grid points = 25 Cholesky decompositions per BMA
-    // call. The grid is evaluated fresh on every invocation.
+    // sn^2* is the training-unit likelihood variance when that grid is
+    // finite and positive, otherwise the likelihood noise subtracted
+    // from both diagonals when that grid is finite and positive, and
+    // otherwise the unscaled 1e-6 value. n_grid = 25. The grid is
+    // evaluated fresh on every invocation.
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const double ls_star =
         (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
-    const double sn2_star = (sigma2 > 0.0) ? sigma2 : 1e-6;
+    const double training_noise = physicalToTrainingNoiseVariance(sigma2);
+    const double sn2_star = modelAveragingNoiseCentre(
+        sigma2, training_noise, lik_gaussian != nullptr,
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
     const double log_ls_centre = std::log10(ls_star);
     const double log_sn_centre = std::log10(sn2_star);
     BayesianModelAveraging bma;
@@ -205,7 +263,11 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
         const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
         const double ls_star =
             (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
-        const double sn2_star = (sigma2 > 0.0) ? sigma2 : 1e-6;
+        // Same centre as runBMAGrid.
+        const double training_noise = physicalToTrainingNoiseVariance(sigma2);
+        const double sn2_star = modelAveragingNoiseCentre(
+            sigma2, training_noise, lik_gaussian != nullptr,
+            lik_gaussian ? lik_gaussian->getSigma2() : 0.0);
         const double log_ls_min = std::log10(ls_star) - 1.0;
         const double log_ls_max = std::log10(ls_star) + 1.0;
         const double log_sn_min = std::log10(sn2_star) - 2.0;

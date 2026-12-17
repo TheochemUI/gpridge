@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <tuple>
 #include <vector>
 #ifdef USE_OPENMP
@@ -140,6 +141,74 @@ void setupBmaFixture(BmaFixture& data)
     data.model.updateModelWithFullData(obs_train);
 }
 
+Observation trainingObservation(const BmaFixture& data)
+{
+    Observation obs;
+    obs.R = data.x.topRows(2);
+    obs.E.resize(1, 2);
+    obs.G.resize(2, 6);
+    obs.E(0, 0) = data.y(0);
+    obs.E(0, 1) = data.y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs.G(0, dim) = data.y(2 + 2 * dim);
+        obs.G(1, dim) = data.y(3 + 2 * dim);
+    }
+    return obs;
+}
+
+// Posterior mean of the log10 noise grid centred on sn2_centre, using the
+// same noiseless training kernel and per-row excess as runBMAGrid. The
+// predictive-minus-latent gap of that grid equals this mean.
+double posteriorMeanGridNoise(GaussianProcessRegression& model,
+                              const Eigen::VectorXd& y, double sn2_centre)
+{
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    const FieldMatrixd saved_lengths = kernel.getLengthScaleRef();
+    const double ls_star = saved_lengths(0, 0);
+    const EigenMatrix rows = model.getRMatrix();
+    const Eigen::VectorXd row_ind = model.getRIndices();
+    Eigen::VectorXd excess =
+        model.getLikGaussian().evaluateTrainingVariance(rows);
+    excess.array() -= model.getLikGaussian().getSigma2();
+
+    const double log_sn_min = std::log10(sn2_centre) - 2.0;
+    const double log_sn_max = std::log10(sn2_centre);
+    BayesianModelAveraging bma;
+    bma.setGrid(std::log10(ls_star) - 1.0, std::log10(ls_star) + 1.0, 5,
+                log_sn_min, log_sn_max, 5);
+    std::mutex kernel_state;
+    const auto builder = [&](double ls, double /*noise_var*/) {
+        const std::lock_guard<std::mutex> lock(kernel_state);
+        kernel.setLengthScale(ls);
+        EigenMatrix train;
+        model.evaluateTrainingCovarianceMatrix(rows, row_ind, train,
+                                               /*serial_per_rank=*/false,
+                                               /*include_constant=*/true,
+                                               /*include_noise=*/false);
+        train.diagonal() += excess;
+        return std::make_tuple(train, EigenMatrix(), Eigen::VectorXd());
+    };
+    bma.fit(y, builder);
+    kernel.getLengthScaleRef() = saved_lengths;
+
+    const std::vector<double>& weights = bma.getWeights();
+    double mean_noise = 0.0;
+    for (std::size_t idx = 0; idx < weights.size(); ++idx) {
+        const int j = static_cast<int>(idx % 5);
+        mean_noise +=
+            weights[idx] *
+            std::pow(10.0, log_sn_min + (log_sn_max - log_sn_min) * j / 4.0);
+    }
+    return mean_noise;
+}
+
+std::uint64_t doubleBits(double value)
+{
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
 }  // namespace
 
 class BMADispatchTest : public ::testing::Test { };
@@ -241,8 +310,8 @@ TEST_F(BMADispatchTest, LogGridNoiseIsTheOnlyObservationNoise)
     const auto agree = [&](bool principled_nugget, const char* label) {
         const auto loud = predict(1.0e-2, principled_nugget);
         const auto quiet = predict(1.0e-12, principled_nugget);
-        // The log10 grid is centred on the physical sigma2. A zero value
-        // selects the same 1e-6 fallback on both models; the likelihood
+        // A zero physical sigma2 selects the same 1e-6 grid centre on both
+        // models, whatever the likelihood variance; the likelihood
         // variance is the only thing that differs.
         ASSERT_DOUBLE_EQ(loud.sigma2, quiet.sigma2) << label;
         ASSERT_TRUE(std::isfinite(loud.sigma2)) << label;
@@ -891,6 +960,312 @@ TEST_F(BMADispatchTest, ThreadedGridMatchesSerialGrid)
     EXPECT_EQ(threaded.hessian_vector, serial.hessian_vector);
 }
 #endif
+
+// sigma2 on the GPR is the physical likelihood variance. LikGaussian
+// stores that variance divided by y_scale^2, which is the training-unit
+// noise added to a kernel whose targets were divided by y_scale.
+// calculateVarianceDispatched multiplies the BMA variance by y_scale^2
+// on the way out. The log10 noise grid has to be centred on the
+// training-unit value. y_scale == 1 leaves the two centres equal. A
+// scale below 1 puts the whole physical grid under the fitted training
+// noise. A scale of 20 puts that noise under the physical grid's
+// smallest point. The predictive-minus-latent gap is the posterior mean
+// of the grid noises, so it names the centre the model actually used.
+TEST_F(BMADispatchTest, NoiseGridIsCentredOnTrainingUnitLikelihood)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const auto check = [](double y_scale) {
+        SCOPED_TRACE(::testing::Message() << "y_scale=" << y_scale);
+        BmaFixture data;
+        setupBmaFixture(data);
+        const Observation training = trainingObservation(data);
+        const double physical = 1.0e-4;
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(physical, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+        const double scale2 = y_scale * y_scale;
+        const double training_noise = physical / scale2;
+        ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(),
+                         training_noise);
+
+        // Develop centres the grid on the physical likelihood and spans
+        // the two decades below it. y_scale 0.1 puts the fitted
+        // training-unit noise above that span. y_scale 20 puts it under
+        // the span's smallest point. A scale of 1 leaves the two equal.
+        const double physical_log = std::log10(physical);
+        const double physical_lo = std::pow(10.0, physical_log - 2.0);
+        const double physical_hi = std::pow(10.0, physical_log);
+        if (y_scale < 1.0) {
+            ASSERT_GT(training_noise, physical_hi);
+        } else if (y_scale > 1.0) {
+            ASSERT_LT(training_noise, physical_lo);
+        } else {
+            ASSERT_DOUBLE_EQ(training_noise, physical);
+        }
+
+        const auto variance_of = [&](Convention convention) {
+            data.model.setVarianceConvention(convention);
+            data.model.setUncertaintyMode(UncertaintyMode::BMA);
+            Observation variance;
+            variance.R = training.R;
+            data.model.calculateVarianceBMA(variance);
+            return variance;
+        };
+        const Observation predictive = variance_of(Convention::Predictive);
+        const Observation latent = variance_of(Convention::Latent);
+        ASSERT_TRUE(predictive.E.allFinite());
+        ASSERT_TRUE(latent.E.allFinite());
+        ASSERT_TRUE(predictive.G.allFinite());
+        ASSERT_TRUE(latent.G.allFinite());
+
+        Eigen::VectorXd y = data.y;
+        if (y_scale != 1.0) y /= y_scale;
+        const double training_mean =
+            posteriorMeanGridNoise(data.model, y, training_noise);
+        const double physical_mean =
+            posteriorMeanGridNoise(data.model, y, physical);
+        ASSERT_GT(training_mean, 0.0);
+        ASSERT_GT(physical_mean, 0.0);
+
+        const auto expect_gap = [&](double gap, const char* label) {
+            ASSERT_TRUE(std::isfinite(gap)) << label;
+            EXPECT_NEAR(gap, training_mean, 1.0e-6 * training_mean) << label;
+            if (y_scale != 1.0) {
+                EXPECT_GT(std::abs(gap - physical_mean),
+                          0.25 * std::max(physical_mean, training_mean))
+                    << label;
+            } else {
+                EXPECT_DOUBLE_EQ(training_mean, physical_mean) << label;
+            }
+        };
+        for (Eigen::Index i = 0; i < predictive.E.cols(); ++i) {
+            expect_gap(predictive.E(0, i) - latent.E(0, i), "energy");
+        }
+        for (Eigen::Index c = 0; c < predictive.G.cols(); ++c) {
+            for (Eigen::Index i = 0; i < predictive.G.rows(); ++i) {
+                expect_gap(predictive.G(i, c) - latent.G(i, c), "gradient");
+            }
+        }
+    };
+
+    check(1.0);
+    check(0.1);
+    check(20.0);
+}
+
+// setLikelihoodNoiseVariance(1e-4) runs at unit scale, then the output
+// scale changes without rebuilding the targets. Both diagonals still
+// subtract the likelihood noise 1e-4. y_scale 1e-160 stores a subnormal
+// square, and the physical variance divided by that square overflows.
+// Centring on the unscaled 1e-6 value, which was the previous fallback,
+// makes the gap 9.0282063569394663e-08. The grid is centred on
+// getSigma2(), still 1e-4, the centre develop uses. That gap is
+// 2.8802141328486924e-05. y_scale 1e160 squares to +inf. The output-scale
+// conversion substitutes 1, the quotient stays 1e-4, and that grid is
+// unchanged.
+TEST_F(BMADispatchTest, NonFiniteTrainingQuotientUsesLikelihoodNoise)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const auto check = [](double y_scale, bool quotient_overflows) {
+        SCOPED_TRACE(::testing::Message() << "y_scale=" << y_scale);
+        BmaFixture data;
+        setupBmaFixture(data);
+        const Observation training = trainingObservation(data);
+        const double physical = 1.0e-4;
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(physical, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+        ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);
+
+        const double scale2 = y_scale * y_scale;
+        const double quotient =
+            physical / ((std::isfinite(scale2) && scale2 > 0.0) ? scale2 : 1.0);
+        if (quotient_overflows) {
+            ASSERT_FALSE(std::isfinite(quotient));
+        } else {
+            ASSERT_DOUBLE_EQ(quotient, physical);
+        }
+
+        const auto variance_of = [&](Convention convention) {
+            data.model.setVarianceConvention(convention);
+            data.model.setUncertaintyMode(UncertaintyMode::BMA);
+            Observation variance;
+            variance.R = training.R;
+            data.model.calculateVarianceBMA(variance);
+            return variance;
+        };
+        const Observation predictive = variance_of(Convention::Predictive);
+        const Observation latent = variance_of(Convention::Latent);
+        ASSERT_TRUE(predictive.E.allFinite());
+        ASSERT_TRUE(latent.E.allFinite());
+        ASSERT_TRUE(predictive.G.allFinite());
+        ASSERT_TRUE(latent.G.allFinite());
+
+        const double centre_mean =
+            posteriorMeanGridNoise(data.model, data.y, physical);
+        const double discarded_mean =
+            posteriorMeanGridNoise(data.model, data.y, 1.0e-6);
+        ASSERT_GT(centre_mean, 0.0);
+        ASSERT_GT(discarded_mean, 0.0);
+
+        const auto expect_gap = [&](double gap, const char* label) {
+            ASSERT_TRUE(std::isfinite(gap)) << label;
+            EXPECT_NEAR(gap, centre_mean, 1.0e-6 * centre_mean) << label;
+            if (quotient_overflows) {
+                EXPECT_GT(std::abs(gap - discarded_mean),
+                          0.25 * std::max(discarded_mean, centre_mean))
+                    << label;
+            }
+        };
+        for (Eigen::Index i = 0; i < predictive.E.cols(); ++i) {
+            expect_gap(predictive.E(0, i) - latent.E(0, i), "energy");
+        }
+        for (Eigen::Index c = 0; c < predictive.G.cols(); ++c) {
+            for (Eigen::Index i = 0; i < predictive.G.rows(); ++i) {
+                expect_gap(predictive.G(i, c) - latent.G(i, c), "gradient");
+            }
+        }
+        const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
+        EXPECT_DOUBLE_EQ(gap0, 2.8802141328486924e-05);
+
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        const Coord at = training.R.topRows(1);
+        const Eigen::VectorXd direction = training.R.row(1).transpose();
+        Eigen::VectorXd action;
+        EXPECT_TRUE(data.model.calculateMeanHessianVectorDispatched(
+            at, direction, action));
+        EXPECT_EQ(action.size(), direction.size());
+        EXPECT_TRUE(action.allFinite());
+    };
+
+    check(1.0e-160, true);
+    check(1.0e160, false);
+}
+
+// A finite training-unit quotient can still rebuild as +inf.
+// setLikelihoodNoiseVariance(1) at unit scale, then a scale of
+// 0x1.0000000000002p-512, leaves the quotient at
+// 1.7976931348623143e+308. log10 of it is finite and pow(10, log10 of
+// it) is not. The centre falls through to getSigma2(), which is still
+// 1, the centre develop uses. The energy gap is that develop gap.
+TEST_F(BMADispatchTest, FiniteQuotientWithNonFiniteGridUsesLikelihoodNoise)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    BmaFixture data;
+    setupBmaFixture(data);
+    const Observation training = trainingObservation(data);
+    const double physical = 1.0;
+    const double y_scale = 0x1.0000000000002p-512;
+    ASSERT_EQ(
+        data.model.setLikelihoodNoiseVariance(physical, training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
+    data.model.restoreOutputTransform(0.0, y_scale, true);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+    ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+    ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);
+
+    const double scale2 = y_scale * y_scale;
+    ASSERT_TRUE(std::isfinite(scale2) && scale2 > 0.0);
+    const double quotient = physical / scale2;
+    ASSERT_DOUBLE_EQ(quotient, 1.7976931348623143e+308);
+    ASSERT_TRUE(std::isfinite(std::log10(quotient)));
+    ASSERT_FALSE(std::isfinite(std::pow(10.0, std::log10(quotient))));
+
+    const auto variance_of = [&](Convention convention) {
+        data.model.setVarianceConvention(convention);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        Observation variance;
+        variance.R = training.R;
+        data.model.calculateVarianceBMA(variance);
+        return variance;
+    };
+    const Observation predictive = variance_of(Convention::Predictive);
+    const Observation latent = variance_of(Convention::Latent);
+    ASSERT_TRUE(predictive.E.allFinite());
+    ASSERT_TRUE(latent.E.allFinite());
+    ASSERT_TRUE(predictive.G.allFinite());
+    ASSERT_TRUE(latent.G.allFinite());
+
+    const double centre_mean =
+        posteriorMeanGridNoise(data.model, data.y, physical);
+    const double discarded_mean =
+        posteriorMeanGridNoise(data.model, data.y, 1.0e-6);
+    ASSERT_GT(centre_mean, 0.0);
+    const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
+    EXPECT_EQ(doubleBits(gap0), 0x3fda89dd187ce70cULL);
+    EXPECT_DOUBLE_EQ(gap0, 0.41466452971836598);
+    EXPECT_NEAR(gap0, centre_mean, 1.0e-6 * centre_mean);
+    EXPECT_GT(std::abs(gap0 - discarded_mean),
+              0.25 * std::max(discarded_mean, centre_mean));
+
+    data.model.setUncertaintyMode(UncertaintyMode::BMA);
+    const Coord at = training.R.topRows(1);
+    const Eigen::VectorXd direction = training.R.row(1).transpose();
+    Eigen::VectorXd action;
+    EXPECT_TRUE(
+        data.model.calculateMeanHessianVectorDispatched(at, direction, action));
+    EXPECT_EQ(action.size(), direction.size());
+    EXPECT_TRUE(action.allFinite());
+}
+
+// The mixture-mean Hessian builds its own noise grid, so its centre is
+// checked apart from the variance path. At output scales 0.1 and 20 the
+// training-unit and physical centres span disjoint decades and give
+// different averaged means. The Hessian-vector product has to match a
+// central difference of the dispatched BMA mean gradient, whose grid
+// runBMAGrid centres. The difference converges at second order: at this
+// step it is within 2e-5 of the product, relative to the largest entry.
+TEST_F(BMADispatchTest, MixtureMeanHessianSharesTheMeanGridCentre)
+{
+    const auto check = [](double y_scale) {
+        SCOPED_TRACE(::testing::Message() << "y_scale=" << y_scale);
+        BmaFixture data;
+        setupBmaFixture(data);
+        const Observation training = trainingObservation(data);
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(1.0e-4, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+
+        const Coord at = training.R.topRows(1);
+        Eigen::VectorXd direction =
+            (training.R.row(1) - training.R.row(0)).transpose();
+        direction.normalize();
+        Eigen::VectorXd action;
+        ASSERT_TRUE(data.model.calculateMeanHessianVectorDispatched(
+            at, direction, action));
+        ASSERT_EQ(action.size(), direction.size());
+        ASSERT_TRUE(action.allFinite());
+
+        const double step = 1.0e-6;
+        Observation probe;
+        probe.R.resize(2, at.cols());
+        probe.R.row(0) = at.row(0) + step * direction.transpose();
+        probe.R.row(1) = at.row(0) - step * direction.transpose();
+        data.model.calculatePotentialDispatched(probe);
+        ASSERT_TRUE(probe.G.allFinite());
+        const Eigen::VectorXd difference =
+            (probe.G.row(0) - probe.G.row(1)).transpose() / (2.0 * step);
+
+        const double scale = difference.lpNorm<Eigen::Infinity>();
+        ASSERT_GT(scale, 0.0);
+        for (Eigen::Index i = 0; i < action.size(); ++i) {
+            EXPECT_NEAR(action(i), difference(i), 1.0e-3 * scale) << i;
+        }
+    };
+    check(0.1);
+    check(20.0);
+}
 
 }  // namespace tests
 }  // namespace gpr
