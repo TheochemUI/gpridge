@@ -2156,13 +2156,14 @@ void Context::reconstruct(const Plan& plan,
 {
     const auto table = impl_->table(plan.k);
     // The column step ldc * sizeof(double) has to fit in a pointer offset.
-    // A leading dimension of 2^61 wraps that step onto column 0.
-    if (table->plan.moduli != plan.moduli ||
+    // A leading dimension of 2^61 wraps that step onto column 0. With
+    // ldc >= m the span check also bounds m * n, so these terms come first.
+    if (m < 0 || n < 0 || ldc < std::max<std::int64_t>(1, m) ||
+        !columnMajorSpanFits(m, n, ldc) || table->plan.moduli != plan.moduli ||
         residues.size() !=
             plan.moduli.size() * static_cast<std::size_t>(m * n) ||
         row_exponents.size() != static_cast<std::size_t>(m) ||
-        column_exponents.size() != static_cast<std::size_t>(n) ||
-        !columnMajorSpanFits(m, n, ldc))
+        column_exponents.size() != static_cast<std::size_t>(n))
         throw std::invalid_argument("invalid Scheme II reconstruction");
     // An empty span stores nothing. blockReconstruct still evaluates
     // c + j * ldc, and a zero row count with several columns overflows

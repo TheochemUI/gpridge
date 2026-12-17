@@ -843,6 +843,46 @@ TEST(SchemeIIInterface, RejectsReconstructionLeadingDimension2To62)
     expectRejectedReconstruction("m1-n2-ldc-2^62", 1, 2, p62, 0.5, 8.0, 1);
 }
 
+TEST(SchemeIIInterface, RejectsReconstructionLeadingDimensionBelowRows)
+{
+    // Two columns of two rows at ldc = 1 share an entry. gemm rejects that
+    // leading dimension, and a zero one when no row is stored.
+    expectRejectedReconstruction("m2-n2-ldc-1", 2, 2, 1, 0.5, 8.0, 3);
+    expectRejectedReconstruction("m0-n3-ldc-0", 0, 3, 0, 0.5, 8.0, 1);
+}
+
+TEST(SchemeIIInterface, RejectsReconstructionDimensionsWhoseProductOverflows)
+{
+    // The size checks form m * n in int64. Both pairs overflow it, so the
+    // dimension and span checks have to reject them first.
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const s2::Plan plan = context.plan(1);
+    const std::int64_t p32 = std::int64_t{1} << 32;
+    const std::int64_t lowest = std::numeric_limits<std::int64_t>::min();
+    double host = 8.0;
+    EXPECT_THROW(
+        context.reconstruct(plan, {}, {}, {}, p32, p32, 1.0, 0.5, &host, p32),
+        std::invalid_argument);
+    EXPECT_THROW(
+        context.reconstruct(plan, {}, {}, {}, lowest, -1, 1.0, 0.5, &host, 1),
+        std::invalid_argument);
+    EXPECT_EQ(host, 8.0);
+}
+
+TEST(SchemeIIInterface, ValidatesAnEmptyReconstruction)
+{
+    // No row is stored, but two column exponents for three columns is
+    // still an invalid call. The empty return comes after the checks.
+    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
+    const s2::Plan plan = context.plan(1);
+    const std::vector<int> cols(2, 0);
+    double host = 8.0;
+    EXPECT_THROW(
+        context.reconstruct(plan, {}, {}, cols, 0, 3, 1.0, 0.5, &host, 1),
+        std::invalid_argument);
+    EXPECT_EQ(host, 8.0);
+}
+
 TEST(SchemeIIInterface, ReconstructionOfZeroRowsDoesNotFormAWrappingPointer)
 {
     // m == 0 stores no entries. The span check accepts ldc = 2^59 with
