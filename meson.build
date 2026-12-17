@@ -3344,14 +3344,42 @@ if get_option('use_capnp')
         'nlohmann_json',
         fallback: ['nlohmann_json', 'nlohmann_json_dep'],
     )
-    # librgconf_c_abi.so is a cargo custom_target, so meson does not add its
-    # directory to DT_RUNPATH. The loader's own RUNPATH has to name it:
-    # DT_RUNPATH is not inherited from an executable into a dependency, and
-    # the project $ORIGIN entries do not cover subprojects/rgconf.
-    rgconf_build_rpath = ''
+    rgconf_link_dep = rgconf_dep
     if rgconf_dep.type_name() == 'internal'
-        rgconf_shared = subproject('rgconf').get_variable('rgconf_cargo')[0]
-        rgconf_build_rpath = fs.parent(rgconf_shared.full_path())
+        # Copy the cargo cdylib into the build root so DT_NEEDED is the bare
+        # filename (no subprojects/rgconf/ path that bypasses DT_RUNPATH when
+        # tests run from source_root) and install it beside libcapnp_fileloader.
+        _rgconf_sub = subproject('rgconf')
+        _rgconf_cargo = _rgconf_sub.get_variable('rgconf_cargo')
+        if host_machine.system() == 'darwin'
+            _rgconf_so_name = 'librgconf_c_abi.dylib'
+        elif host_machine.system() == 'windows'
+            _rgconf_so_name = 'rgconf_c_abi.dll'
+        else
+            _rgconf_so_name = 'librgconf_c_abi.so'
+        endif
+        rgconf_shared_lib = custom_target(
+            'rgconf-shared-lib',
+            input: _rgconf_cargo[0],
+            output: _rgconf_so_name,
+            command: [
+                find_program('python3', required: true),
+                '-c',
+                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
+                '@INPUT@',
+                '@OUTPUT@',
+            ],
+            build_by_default: true,
+            # rgconf's own meson.build already installs librgconf_c_abi into libdir
+            # when do_install=true; only copy to the Python wheel dir here.
+            install: gpr_wheel_libs,
+            install_dir: gpr_wheel_libdir,
+        )
+        rgconf_link_dep = declare_dependency(
+            dependencies: [rgconf_dep.partial_dependency(includes: true)],
+            link_with: rgconf_shared_lib,
+            version: rgconf_dep.version(),
+        )
     endif
     capnp_fileloader = library(
         'capnp_fileloader',
@@ -3364,11 +3392,10 @@ if get_option('use_capnp')
             capnp_rpc_dep,
             gpridge_dep,
             tomlplusplus_dep,
-            rgconf_dep,
+            rgconf_link_dep,
             nlohmann_json_dep,
         ],
         cpp_args: gpridge_args + ['-DGPRN_HAS_RGCONF'],
-        build_rpath: rgconf_build_rpath,
         link_with: param_capnp,
         link_language: 'cpp',
         install: get_option('do_install'),
