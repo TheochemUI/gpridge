@@ -193,9 +193,7 @@ if _EXPECTED_SITEMAP not in _ROBOTS_CONTENT:
     )
 _EXPECTED_CONTENT_SIGNAL = "Content-Signal: search=yes, ai-input=yes, ai-train=yes"
 if _EXPECTED_CONTENT_SIGNAL not in _ROBOTS_CONTENT:
-    raise SystemExit(
-        f"{_ROBOTS_TXT} must include {_EXPECTED_CONTENT_SIGNAL!r}"
-    )
+    raise SystemExit(f"{_ROBOTS_TXT} must include {_EXPECTED_CONTENT_SIGNAL!r}")
 
 _OG_IMAGE_URL = f"{html_baseurl}_static/og-image.png"
 _OG_IMAGE_ALT = "GPRidge saddle-contour logo and wordmark"
