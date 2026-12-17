@@ -351,7 +351,7 @@ html_sidebars = {
 # The published URLs have no language or version prefix, and the generated
 # API pages are reference listings, not entry points for a search engine.
 sitemap_url_scheme = "{link}"
-sitemap_excludes = ["api/*", "autoapi/*"]
+sitemap_excludes = ["api/*", "autoapi/*", "search.html", "genindex.html", "404.html"]
 
 # Anonymous checks cannot see this private repository, the Pages site is
 # not published yet, and several publishers refuse a link checker.
