@@ -1217,5 +1217,55 @@ TEST_F(BMADispatchTest, FiniteQuotientWithNonFiniteGridUsesLikelihoodNoise)
     EXPECT_TRUE(action.allFinite());
 }
 
+// The mixture-mean Hessian builds its own noise grid, so its centre is
+// checked apart from the variance path. At output scales 0.1 and 20 the
+// training-unit and physical centres span disjoint decades and give
+// different averaged means. The Hessian-vector product has to match a
+// central difference of the dispatched BMA mean gradient, whose grid
+// runBMAGrid centres. The difference converges at second order: at this
+// step it is within 2e-5 of the product, relative to the largest entry.
+TEST_F(BMADispatchTest, MixtureMeanHessianSharesTheMeanGridCentre)
+{
+    const auto check = [](double y_scale) {
+        SCOPED_TRACE(::testing::Message() << "y_scale=" << y_scale);
+        BmaFixture data;
+        setupBmaFixture(data);
+        const Observation training = trainingObservation(data);
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(1.0e-4, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+
+        const Coord at = training.R.topRows(1);
+        Eigen::VectorXd direction =
+            (training.R.row(1) - training.R.row(0)).transpose();
+        direction.normalize();
+        Eigen::VectorXd action;
+        ASSERT_TRUE(data.model.calculateMeanHessianVectorDispatched(
+            at, direction, action));
+        ASSERT_EQ(action.size(), direction.size());
+        ASSERT_TRUE(action.allFinite());
+
+        const double step = 1.0e-6;
+        Observation probe;
+        probe.R.resize(2, at.cols());
+        probe.R.row(0) = at.row(0) + step * direction.transpose();
+        probe.R.row(1) = at.row(0) - step * direction.transpose();
+        data.model.calculatePotentialDispatched(probe);
+        ASSERT_TRUE(probe.G.allFinite());
+        const Eigen::VectorXd difference =
+            (probe.G.row(0) - probe.G.row(1)).transpose() / (2.0 * step);
+
+        const double scale = difference.lpNorm<Eigen::Infinity>();
+        ASSERT_GT(scale, 0.0);
+        for (Eigen::Index i = 0; i < action.size(); ++i) {
+            EXPECT_NEAR(action(i), difference(i), 1.0e-3 * scale) << i;
+        }
+    };
+    check(0.1);
+    check(20.0);
+}
+
 }  // namespace tests
 }  // namespace gpr
