@@ -3359,8 +3359,9 @@ TEST(KernelOperatorTest, ScaledKernelScalesCovarianceMeanAndHessian)
 {
     gpr::Coord training(2, 6);
     training << 0.0, 0.0, 0.0, 1.0, 0.2, -0.1, 0.1, -0.2, 0.0, 1.2, 0.3, 0.1;
-    const auto base = std::make_shared<gpr::GaussianKernel>(
-        Eigen::VectorXd::Constant(6, 1.3), 0.9);
+    const auto chart = std::make_shared<gpr::geometry::AffineCoordinateChart>(
+        Eigen::VectorXd::Zero(6), Eigen::MatrixXd(0, 6));
+    const auto base = std::make_shared<gpr::Matern52>(chart, 1.3, 0.9);
     const double factor = 0.37;
     const gpr::Scaled scaled(base, factor);
     EXPECT_NEAR(scaled.scale(), factor, 1e-15);
