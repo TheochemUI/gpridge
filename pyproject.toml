@@ -139,7 +139,7 @@ manylinux-aarch64-image = "manylinux_2_28"
 # scripts/cibuildwheel_manylinux.sh installs those -devel packages plus
 # rustc 1.89 and libclang. Crates come from the sdist's vendor trees.
 before-all = "bash {project}/scripts/cibuildwheel_manylinux.sh"
-repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
+repair-wheel-command = "bash {project}/scripts/repair_manylinux_wheel.sh {dest_dir} {wheel} {project}"
 [tool.cibuildwheel.linux.environment]
 LIBCLANG_PATH = "/usr/lib64"
 CARGO_NET_OFFLINE = "true"
