@@ -1302,10 +1302,9 @@ TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
     std::remove(ok_path.c_str());
     gpr::neb::GPNEBConfig neb;
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_THROW(
-        gpr::io::applyNebConfigFromCapnp(
-            ok_message.getRoot<gpr::schema::InputParameters>(), neb),
-        std::invalid_argument);
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(
+                     ok_message.getRoot<gpr::schema::InputParameters>(), neb),
+                 std::invalid_argument);
 #else
     ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(
         ok_message.getRoot<gpr::schema::InputParameters>(), neb));
