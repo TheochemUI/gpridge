@@ -367,9 +367,9 @@ TEST(GeodesicHeatEnergyForceKernelTest,
         const auto left = permutation(training.R.rows(), training.R.cols() + 1);
         const auto right = permutation(query.rows(), query.cols() + 1);
         const gpr::EigenMatrix ordered_rows =
-            rows(left, Eigen::placeholders::all);
+            rows(left, Eigen::all);
         const gpr::EigenMatrix ordered_queries =
-            queries(right, Eigen::placeholders::all);
+            queries(right, Eigen::all);
         const Eigen::VectorXd ordered_indices = indices(left);
         const Eigen::VectorXd ordered_query_indices = query_indices(right);
         gpr::EigenMatrix actual;

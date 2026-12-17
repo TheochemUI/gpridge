@@ -477,8 +477,8 @@ TEST(ConditionedKernelProjection, CovarianceSumAndAdjointMatchDenseTransport)
     EXPECT_LT((actual - expected).norm(), 1e-12);
 
     Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
-    transport(anchors, Eigen::placeholders::all) = -weights;
-    transport(query, Eigen::placeholders::all).setIdentity();
+    transport(anchors, Eigen::all) = -weights;
+    transport(query, Eigen::all).setIdentity();
     Eigen::Matrix3d weight;
     weight << 0.7, -0.2, 0.3, -0.2, -0.4, 0.1, 0.3, 0.1, 0.6;
     const Eigen::MatrixXd expected_adjoint =
@@ -508,9 +508,9 @@ TEST(ConditionedKernelProjection, BoundedAdjointRowsMatchDenseTransport)
     Eigen::MatrixXd aa = joint(anchors, anchors);
     aa.diagonal() += noise;
     Eigen::MatrixXd transport = Eigen::MatrixXd::Zero(9, 3);
-    transport(anchors, Eigen::placeholders::all) =
+    transport(anchors, Eigen::all) =
         -aa.llt().solve(joint(anchors, query));
-    transport(query, Eigen::placeholders::all).setIdentity();
+    transport(query, Eigen::all).setIdentity();
     Eigen::Matrix3d weight;
     weight << 0.7, -0.2, 0.3, 0.4, -0.4, 0.1, 0.3, -0.5, 0.6;
     const Eigen::MatrixXd expected = transport *
@@ -540,11 +540,15 @@ TEST(ConditionedKernelProjection, BoundedAdjointRowsMatchDenseTransport)
                           1e-12);
         }
     }
-    EXPECT_THROW(projection.adjointRows(weight, -1, 1), std::invalid_argument);
-    EXPECT_THROW(projection.adjointRows(weight, 2, 2), std::invalid_argument);
-    EXPECT_THROW(projection.adjointRows(weight, 0, -1), std::invalid_argument);
-    EXPECT_THROW(projection.adjointRows(Eigen::MatrixXd::Zero(2, 2), 0, 1),
+    EXPECT_THROW((void)projection.adjointRows(weight, -1, 1),
                  std::invalid_argument);
+    EXPECT_THROW((void)projection.adjointRows(weight, 2, 2),
+                 std::invalid_argument);
+    EXPECT_THROW((void)projection.adjointRows(weight, 0, -1),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        (void)projection.adjointRows(Eigen::MatrixXd::Zero(2, 2), 0, 1),
+        std::invalid_argument);
 }
 
 TEST(ConditionedKernelProjection, ObservationLiftMatchesIndependentTransport)
@@ -560,9 +564,9 @@ TEST(ConditionedKernelProjection, ObservationLiftMatchesIndependentTransport)
     Eigen::MatrixXd aa = joint(anchors, anchors);
     aa.diagonal() += noise;
     Eigen::MatrixXd expected = Eigen::MatrixXd::Zero(9, 3);
-    expected(anchors, Eigen::placeholders::all) =
+    expected(anchors, Eigen::all) =
         -aa.llt().solve(joint(anchors, query));
-    expected(query, Eigen::placeholders::all).setIdentity();
+    expected(query, Eigen::all).setIdentity();
     std::shared_ptr<gpr::linalg::DistributedState> execution;
 #ifdef GPR_LINALG_SCALAPACK
     auto& runtime = gpr::linalg::DistributedState::instance();
