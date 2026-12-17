@@ -1,0 +1,264 @@
+Query the configured CXX/GCC toolchain before falling back to bare host g++
+across meson.build, build.rs, scripts/libstdcxx.cmake, and
+scripts/meson_cargo_build.py. In conda/pixi/EasyBuild sysroot toolchains where
+CXX is a prefixed driver (e.g. x86_64-conda-linux-gnu-c++), bare g++ resolves
+to host /usr/bin/g++ and compiles chemfiles_atom_view.cpp against host glibc
+headers (emitting __libc_single_threaded) and injects host libstdc++.so.
+Author: Rohit Goswami <rgoswami@ieee.org>
+
+--- a/build.rs
++++ b/build.rs
+@@ -146,20 +146,61 @@
+     }
+ }
+ 
+-fn linux_libstdcxx_dir() -> Option<PathBuf> {
+-    let output = Command::new("g++")
+-        .args(["-print-file-name=libstdc++.so"])
+-        .output()
+-        .ok()?;
+-    if !output.status.success() {
+-        return None;
++fn linux_host_gxx() -> String {
++    println!("cargo:rerun-if-env-changed=CXX");
++    if let Ok(raw) = env::var("CXX") {
++        let mut parts = raw.split_whitespace();
++        let mut candidate = parts.next();
++        if let Some(first) = candidate {
++            let name = Path::new(first)
++                .file_name()
++                .and_then(|n| n.to_str())
++                .unwrap_or(first);
++            if matches!(name, "ccache" | "sccache" | "distcc") {
++                candidate = parts.next();
++            }
++        }
++        if let Some(compiler) = candidate {
++            let name = Path::new(compiler)
++                .file_name()
++                .and_then(|n| n.to_str())
++                .unwrap_or(compiler);
++            if !name.contains("clang") {
++                return compiler.to_string();
++            }
++        }
+     }
+-    let path = String::from_utf8(output.stdout).ok()?;
+-    let path = path.trim();
+-    if path.is_empty() || path == "libstdc++.so" {
+-        return None;
++    "g++".to_string()
++}
++
++fn linux_libstdcxx_dir() -> Option<PathBuf> {
++    let primary = linux_host_gxx();
++    let mut candidates = vec![primary.as_str()];
++    if primary != "g++" {
++        candidates.push("g++");
++    }
++    for compiler in candidates {
++        let Ok(output) = Command::new(compiler)
++            .args(["-print-file-name=libstdc++.so"])
++            .output()
++        else {
++            continue;
++        };
++        if !output.status.success() {
++            continue;
++        }
++        let Ok(path) = String::from_utf8(output.stdout) else {
++            continue;
++        };
++        let path = path.trim();
++        if path.is_empty() || path == "libstdc++.so" {
++            continue;
++        }
++        if let Some(parent) = Path::new(path).parent() {
++            return Some(parent.to_path_buf());
++        }
+     }
+-    Path::new(path).parent().map(Path::to_path_buf)
++    None
+ }
+ 
+ fn link_cxx_runtime() {
+@@ -262,9 +303,10 @@
+     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && compiling_for_host() {
+         // cc passes --target to clang. That driver does not search GCC's
+         // libstdc++ headers, so the scan fails on `#include <string>`.
+-        // Host g++ searches its own headers. A cross build keeps cc's
+-        // compiler instead of this host g++.
+-        build.compiler("g++");
++        // Prefer the configured non-clang CXX driver (e.g. conda sysroot
++        // c++) before falling back to host g++. A cross build keeps cc's
++        // compiler instead.
++        build.compiler(linux_host_gxx());
+     }
+     build
+         .cpp(true)
+@@ -543,7 +585,7 @@
+     // and on a native Linux host use g++, the same compiler as the scan.
+     // cc's clang adds --target and then cannot see <cstddef>.
+     let mut cmd = if target_os == "linux" && compiling_for_host() {
+-        Command::new("g++")
++        Command::new(linux_host_gxx())
+     } else {
+         let compiler = cc::Build::new().cpp(true).get_compiler();
+         if compiler.is_like_msvc() {
+--- a/meson.build
++++ b/meson.build
+@@ -88,11 +88,41 @@
+ endforeach
+ _cxx_libdir = ''
+ if _needs_cxx and host_machine.system() == 'linux'
+-    _stdcxx_probe = run_command('g++', '-print-file-name=libstdc++.so', check: false)
+-    if _stdcxx_probe.returncode() == 0
+-        _stdcxx_file = _stdcxx_probe.stdout().strip()
+-        if _stdcxx_file != '' and _stdcxx_file != 'libstdc++.so'
+-            _cxx_libdir = fs.parent(_stdcxx_file)
++    if cc.get_id() == 'gcc'
++        _stdcxx_probe = run_command(cc.cmd_array(), '-print-file-name=libstdc++.so', check: false)
++        if _stdcxx_probe.returncode() == 0
++            _stdcxx_file = _stdcxx_probe.stdout().strip()
++            if _stdcxx_file != '' and _stdcxx_file != 'libstdc++.so'
++                _cxx_libdir = fs.parent(_stdcxx_file)
++            endif
++        endif
++    endif
++    if _cxx_libdir == ''
++        _stdcxx_probe = run_command(
++            _py,
++            '-c',
++            'import os, shlex, subprocess, sys; '
++            + 'cands = [shlex.split(os.environ["CXX"])] if os.environ.get("CXX", "").strip() else []; '
++            + 'cands.append(["g++"]); '
++            + 'out = ""; '
++            + 'for c in cands:
++'
++            + '  try:
++'
++            + '    p = subprocess.check_output([*c, "-print-file-name=libstdc++.so"], text=True).strip()
++'
++            + '    if p and p != "libstdc++.so": out = p; break
++'
++            + '  except Exception: pass
++'
++            + 'print(out)',
++            check: false,
++        )
++        if _stdcxx_probe.returncode() == 0
++            _stdcxx_file = _stdcxx_probe.stdout().strip()
++            if _stdcxx_file != '' and _stdcxx_file != 'libstdc++.so'
++                _cxx_libdir = fs.parent(_stdcxx_file)
++            endif
+         endif
+     endif
+ endif
+--- a/scripts/libstdcxx.cmake
++++ b/scripts/libstdcxx.cmake
+@@ -130,22 +130,33 @@
+ endif()
+ 
+ if(NOT _readcon_cross AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+-  execute_process(
+-    COMMAND g++ -print-file-name=libstdc++.so
+-    OUTPUT_VARIABLE _readcon_stdcxx
+-    OUTPUT_STRIP_TRAILING_WHITESPACE
+-    ERROR_QUIET
+-    RESULT_VARIABLE _readcon_stdcxx_rc
+-  )
+-  if(_readcon_stdcxx_rc EQUAL 0
+-     AND NOT _readcon_stdcxx STREQUAL ""
+-     AND NOT _readcon_stdcxx STREQUAL "libstdc++.so")
+-    get_filename_component(_readcon_stdcxx_dir "${_readcon_stdcxx}" DIRECTORY)
+-    if(IS_DIRECTORY "${_readcon_stdcxx_dir}")
+-      string(APPEND CMAKE_CXX_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
+-      string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
+-      string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
+-      string(APPEND CMAKE_MODULE_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
++  set(_readcon_cxx_candidates "")
++  if(DEFINED ENV{CXX} AND NOT "$ENV{CXX}" STREQUAL "")
++    list(APPEND _readcon_cxx_candidates "$ENV{CXX}")
++  endif()
++  list(APPEND _readcon_cxx_candidates "g++")
++  set(_readcon_stdcxx_dir "")
++  foreach(_readcon_cxx IN LISTS _readcon_cxx_candidates)
++    if(_readcon_stdcxx_dir STREQUAL "")
++      separate_arguments(_readcon_cxx_argv UNIX_COMMAND "${_readcon_cxx}")
++      execute_process(
++        COMMAND ${_readcon_cxx_argv} -print-file-name=libstdc++.so
++        OUTPUT_VARIABLE _readcon_stdcxx
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++        ERROR_QUIET
++        RESULT_VARIABLE _readcon_stdcxx_rc
++      )
++      if(_readcon_stdcxx_rc EQUAL 0
++         AND NOT _readcon_stdcxx STREQUAL ""
++         AND NOT _readcon_stdcxx STREQUAL "libstdc++.so")
++        get_filename_component(_readcon_stdcxx_dir "${_readcon_stdcxx}" DIRECTORY)
++      endif()
+     endif()
++  endforeach()
++  if(NOT _readcon_stdcxx_dir STREQUAL "" AND IS_DIRECTORY "${_readcon_stdcxx_dir}")
++    string(APPEND CMAKE_CXX_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
++    string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
++    string(APPEND CMAKE_SHARED_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
++    string(APPEND CMAKE_MODULE_LINKER_FLAGS_INIT " -L${_readcon_stdcxx_dir}")
+   endif()
+ endif()
+--- a/scripts/meson_cargo_build.py
++++ b/scripts/meson_cargo_build.py
+@@ -180,23 +180,29 @@
+     return ":".join([libdir, *parts])
+ 
+ 
+-def _linux_libstdcxx_dir() -> str | None:
+-    """Directory `g++` uses for libstdc++.so. clang's link does not search it."""
++def _linux_libstdcxx_dir(env: dict[str, str] | None = None) -> str | None:
++    """Directory CXX (or host `g++`) uses for libstdc++.so."""
+     if not sys.platform.startswith("linux"):
+         return None
+-    try:
+-        out = subprocess.check_output(
+-            ["g++", "-print-file-name=libstdc++.so"], text=True
+-        )
+-    except (OSError, subprocess.CalledProcessError):
+-        return None
+-    path = out.strip()
+-    if not path or path == "libstdc++.so":
+-        return None
+-    parent = Path(path).parent
+-    if not parent.is_dir():
+-        return None
+-    return str(parent)
++    candidates: list[list[str]] = []
++    cxx = (env or os.environ).get("CXX", "").strip()
++    if cxx:
++        candidates.append(shlex.split(cxx))
++    candidates.append(["g++"])
++    for cmd in candidates:
++        try:
++            out = subprocess.check_output(
++                [*cmd, "-print-file-name=libstdc++.so"], text=True, env=env
++            )
++        except (OSError, subprocess.CalledProcessError):
++            continue
++        path = out.strip()
++        if not path or path == "libstdc++.so":
++            continue
++        parent = Path(path).parent
++        if parent.is_dir():
++            return str(parent)
++    return None
+ 
+ 
+ def _shared_link_args(shared_name: str) -> list[str]:
+@@ -277,7 +283,7 @@
+     if cxx_link:
+         library_path = _host_libstdcxx_library_path(
+             cargo_target,
+-            _linux_libstdcxx_dir(),
++            _linux_libstdcxx_dir(env),
+             env.get("LIBRARY_PATH", ""),
+         )
+         if library_path is not None:
