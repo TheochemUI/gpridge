@@ -258,6 +258,69 @@ private:
     std::vector<std::shared_ptr<const KernelOperator>> summands_;
 };
 
+/// @brief Scaled kernel operator K = scale * K_child with nonnegative finite scale.
+class Scaled : public KernelOperator {
+public:
+    Scaled(std::shared_ptr<const KernelOperator> child, double scale);
+
+    [[nodiscard]] double scale() const noexcept { return scale_; }
+
+    [[nodiscard]] const std::shared_ptr<const KernelOperator>& child()
+        const noexcept
+    {
+        return child_;
+    }
+
+    [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
+        const Eigen::MatrixXd& training) const override;
+
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override;
+
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] Eigen::MatrixXd covarianceBlock(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
+        Eigen::Index right_channel) const override;
+
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions) const override;
+
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
+        const Eigen::MatrixXd& positions) const override;
+
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
+private:
+    std::shared_ptr<const KernelOperator> child_;
+    double scale_;
+};
+
 /// Scalar squared-exponential kernel on chart coordinates pulled through Dz.
 ///
 /// The SE instance is ManifoldEnergyForceKernel: E(x) = f(z(x)) induces

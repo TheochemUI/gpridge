@@ -707,8 +707,14 @@ struct EnvironmentFitObjective {
     linalg::MpiContext communication;
     const linalg::LocalExecutor& execution;
     std::shared_ptr<const linalg::EnvironmentGpuExecutor> device;
+    const SpeciesEnvironmentKernel::PreparedSparseJoint* prepared = nullptr;
+    bool scale_pair_covariance = false;
+    bool matern52 = detail::useMatern52EnvironmentKernel();
     std::size_t evaluations = 0;
     ConditionalKernelProjection projection;
+    Eigen::VectorXd cached_theta;
+    double cached_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd cached_gradient;
 
     SpeciesEnvironmentKernel::LengthScales lengths(
         const Eigen::VectorXd& theta) const
@@ -719,42 +725,76 @@ struct EnvironmentFitObjective {
         return result;
     }
 
+    double pairScale(const Eigen::VectorXd& theta) const
+    {
+        if (!scale_pair_covariance) return 1.0;
+        const Eigen::Index idx =
+            1 + static_cast<Eigen::Index>(species.size());
+        return std::exp(theta(idx));
+    }
+
     void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
                   const Eigen::VectorXd&, const Eigen::VectorXd&,
                   EnergyAndGradient& result)
     {
+        if (cached_theta.size() == theta.size() &&
+            std::isfinite(cached_energy) && posterior.valid() &&
+            (cached_theta.array() == theta.array()).all()) {
+            result.energy = cached_energy;
+            result.gradient = cached_gradient;
+            return;
+        }
         ActiveObjectiveTimer objective_timer(
             static_cast<Eigen::Index>(environments.size()) *
                 (conditioning.anchors.cols() + 1),
             posterior.channels());
         ++evaluations;
+        cached_theta.resize(0);
+        cached_energy = std::numeric_limits<double>::quiet_NaN();
+        cached_gradient.resize(0);
         result.energy = std::numeric_limits<double>::infinity();
         result.gradient = Eigen::VectorXd::Constant(
             theta.size(), std::numeric_limits<double>::quiet_NaN());
         const double magnitude = std::exp(theta(0) + log_output_variance);
         const auto scales = lengths(theta);
+        const double pair_scale = pairScale(theta);
         if (!theta.allFinite() || !(magnitude > 0.0) ||
-            !std::isfinite(magnitude))
+            !std::isfinite(magnitude) || !(pair_scale > 0.0) ||
+            !std::isfinite(pair_scale))
             return;
         for (const auto& [number, length]: scales)
             if (!(length > 0.0) || !std::isfinite(length) ||
                 !std::isfinite(1.0 / (length * length)))
                 return;
-        const auto derivatives = [&] {
+        auto derivatives = [&] {
             ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            if (prepared != nullptr && prepared->active)
+                return SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
+                    *prepared, environments, inducing, scales, magnitude,
+                    species, communication, execution, device, matern52);
             return SpeciesEnvironmentKernel::
                 sparseJointWithLogLengthDerivatives(
                     environments, inducing, scales, magnitude, species,
-                    communication, execution, device);
+                    communication, execution, device, matern52);
         }();
+        EigenMatrix scaled_fixed;
+        const EigenMatrix* fixed_ptr = &fixed_pair_covariance;
+        if (scale_pair_covariance) {
+            scaled_fixed = pair_scale * fixed_pair_covariance;
+            fixed_ptr = &scaled_fixed;
+        }
         EigenMatrix covariance;
         if (!conditioning.prepare(derivatives.front(), projection, covariance,
-                                  fixed_pair_covariance) ||
+                                  *fixed_ptr) ||
             !conditioning.condition(posterior, covariance))
             return;
         result.energy = posterior.negativeLogLikelihood();
+        if (scale_pair_covariance) derivatives.push_back(scaled_fixed);
         result.gradient =
             conditioning.gradient(posterior, projection, derivatives);
+        cached_theta = theta;
+        cached_energy = result.energy;
+        cached_gradient = result.gradient;
     }
 };
 
@@ -1907,11 +1947,20 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                 << " inducing of " << last_residual_configuration_count_
                 << " configurations; reported residual variance is the "
                    "sparse posterior's, exact per configuration.\n";
+    const bool use_matern52 = detail::useMatern52EnvironmentKernel();
+    const auto prepared_sparse = [&] {
+        ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+        return SpeciesEnvironmentKernel::prepareSparseJoint(
+            environments, inducing, backend().mpi(), backend().local(),
+            backend().environmentGpu());
+    }();
     double best_nlml = baseline_nlml;
     ScgOptimizationSettings settings = scg_opt_settings;
     settings.active_parameters.clear();
     settings.use_tail_lower_barrier = false;
     Eigen::VectorXd standalone_start;
+    const double log_pair_scale_bound =
+        -0.5 * std::log(std::numeric_limits<double>::epsilon());
     for (const bool include_pairs: {false, true}) {
         ConditionalPosterior posterior = background;
         const EigenMatrix fixed =
@@ -1928,9 +1977,14 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             std::log(outputVarianceScaleSquared()),
             backend().mpi(),
             backend().local(),
-            backend().environmentGpu()};
-        Eigen::VectorXd theta(1 + motion_scales.size()),
-            rho0(motion_scales.size());
+            backend().environmentGpu(),
+            &prepared_sparse,
+            include_pairs,
+            use_matern52};
+        const Eigen::Index n_species =
+            static_cast<Eigen::Index>(motion_scales.size());
+        Eigen::VectorXd theta(1 + n_species + (include_pairs ? 1 : 0)),
+            rho0(n_species);
         const double atoms =
             static_cast<double>(environments.front().values.rows());
         theta(0) =
@@ -1941,16 +1995,20 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             rho0(index) = scale;
             theta(index + 1) = std::log(scale);
         }
+        if (include_pairs) theta(1 + n_species) = 0.0;
         const double strength = 1e-4 + 1e-3 * count;
         auto config = funcmin::makeMapObjectiveConfig(rows, targets, theta,
                                                       strength, rho0, settings);
+        config.lengthscale_count = n_species;
         config.parameter_lower = Eigen::VectorXd::Constant(
             theta.size(), -std::numeric_limits<double>::infinity());
-        config.parameter_lower.tail(rho0.size()) =
+        config.parameter_upper = Eigen::VectorXd::Constant(
+            theta.size(), std::numeric_limits<double>::infinity());
+        config.parameter_lower.segment(1, n_species) =
             rho0.array().log() +
             0.5 * std::log(std::numeric_limits<double>::epsilon());
         // Length scales no shorter than the data's own spacing per species.
-        for (Eigen::Index index = 0; index < rho0.size(); ++index) {
+        for (Eigen::Index index = 0; index < n_species; ++index) {
             const auto floor_it = spacing_floors.find(
                 objective.species[static_cast<std::size_t>(index)]);
             if (floor_it == spacing_floors.end() || !(floor_it->second > 0.0))
@@ -1962,6 +2020,10 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         }
         config.parameter_lower(0) = residual_amplitude_floor;
         theta(0) = std::max(theta(0), residual_amplitude_floor);
+        if (include_pairs) {
+            config.parameter_lower(1 + n_species) = -log_pair_scale_bound;
+            config.parameter_upper(1 + n_species) = log_pair_scale_bound;
+        }
         funcmin::restoreMapAmplitudeFeasibility(theta, config);
         double initial = 0.0;
         Eigen::VectorXd gradient;
@@ -1992,12 +2054,25 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                                               initial, gradient);
         }
         // The standalone optimum seeds the sum only when it improves the
-        // sum's own MAP objective. Its covariance changes in the sum, so
-        // this start still goes through the composite optimizer.
-        const bool component_start_used =
-            include_pairs &&
-            improveMapStart(standalone_start, config, evaluate_map, theta,
-                            initial, gradient);
+        // sum's own MAP objective. With learnable pair scale, try both unit
+        // pair weight and attenuated pair weight so pair+soap strictly nests
+        // standalone soap as well as pair.
+        bool component_start_used = false;
+        if (include_pairs && standalone_start.size() == 1 + n_species) {
+            Eigen::VectorXd nested_unit = theta;
+            nested_unit.head(1 + n_species) = standalone_start;
+            nested_unit(1 + n_species) = 0.0;
+            component_start_used =
+                improveMapStart(nested_unit, config, evaluate_map, theta,
+                                initial, gradient) ||
+                component_start_used;
+            Eigen::VectorXd nested_low = nested_unit;
+            nested_low(1 + n_species) = -0.25 * log_pair_scale_bound;
+            component_start_used =
+                improveMapStart(nested_low, config, evaluate_map, theta,
+                                initial, gradient) ||
+                component_start_used;
+        }
         warm_start_used = warm_start_used || component_start_used;
         // A stationary warm start keeps the retained candidate as it is.
         const bool stationary_warm_start =
@@ -2089,11 +2164,17 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                     descriptor, objective.lengths(theta),
                     std::exp(theta(0) + objective.log_output_variance),
                     backend().local(), backend().environmentGpu());
+            state.environment_kernel->setMatern52(use_matern52);
+            const double chosen_pair_scale = objective.pairScale(theta);
+            const std::shared_ptr<const KernelOperator> scaled_pair =
+                include_pairs
+                    ? std::make_shared<Scaled>(pair_kernel, chosen_pair_scale)
+                    : nullptr;
             state.kernel =
                 include_pairs
                     ? std::make_shared<Sum>(
                           std::vector<std::shared_ptr<const KernelOperator>>{
-                              pair_kernel, state.environment_kernel})
+                              scaled_pair, state.environment_kernel})
                     : std::shared_ptr<const KernelOperator>(
                           state.environment_kernel);
             best_nlml = nlml;

@@ -3354,3 +3354,91 @@ TEST(SpeciesEnvironmentKernelTest, Matern52DerivativesMatchFiniteDifferences)
     EXPECT_LT((host - kernel.jointEnergyGradientCovariance(training)).norm(),
               1e-12);
 }
+
+TEST(KernelOperatorTest, ScaledKernelScalesCovarianceMeanAndHessian)
+{
+    gpr::Coord training(2, 6);
+    training << 0.0, 0.0, 0.0, 1.0, 0.2, -0.1, 0.1, -0.2, 0.0, 1.2, 0.3, 0.1;
+    const auto base = std::make_shared<gpr::GaussianKernel>(
+        Eigen::VectorXd::Constant(6, 1.3), 0.9);
+    const double factor = 0.37;
+    const gpr::Scaled scaled(base, factor);
+    EXPECT_NEAR(scaled.scale(), factor, 1e-15);
+    EXPECT_EQ(scaled.meanCurvature(), base->meanCurvature());
+    EXPECT_LT((scaled.jointEnergyGradientCovariance(training) -
+               factor * base->jointEnergyGradientCovariance(training))
+                  .norm(),
+              1e-14);
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.0, 1.5);
+    const gpr::Coord query = training.array() + 0.05;
+    EXPECT_LT((scaled.applyJointCrossCovariance(query, training, weights) -
+               factor * base->applyJointCrossCovariance(query, training, weights))
+                  .norm(),
+              1e-14);
+    const Eigen::VectorXd pos = training.row(0).transpose();
+    const Eigen::VectorXd dir = Eigen::VectorXd::Unit(6, 2);
+    Eigen::VectorXd base_h, scaled_h;
+    ASSERT_TRUE(base->meanHessianVector(training, weights, pos, dir, base_h));
+    ASSERT_TRUE(scaled.meanHessianVector(training, weights, pos, dir, scaled_h));
+    EXPECT_LT((scaled_h - factor * base_h).norm(), 1e-14);
+}
+
+TEST(KernelOperatorTest, PreparedSparseJointMatchesReferenceExactAndSparse)
+{
+    using Kernel = gpr::SpeciesEnvironmentKernel;
+    auto radialEnv = [](const Eigen::VectorXd& x) {
+        gpr::AtomicEnvironments env;
+        env.atomic_numbers = {1, 8};
+        env.values.resize(2, 2);
+        env.jacobians.resize(2, Eigen::MatrixXd::Zero(6, 2));
+        const Eigen::Vector3d d = x.tail<3>() - x.head<3>();
+        const double r = d.norm();
+        const Eigen::Vector3d u = d / r;
+        env.values(0, 0) = r;
+        env.values(0, 1) = r * r;
+        env.values(1, 0) = r;
+        env.values(1, 1) = 1.0 / r;
+        env.jacobians[0].block<3, 1>(0, 0) = -u;
+        env.jacobians[0].block<3, 1>(3, 0) = u;
+        env.jacobians[0].block<3, 1>(0, 1) = -2.0 * d;
+        env.jacobians[0].block<3, 1>(3, 1) = 2.0 * d;
+        env.jacobians[1].block<3, 1>(0, 0) = -u;
+        env.jacobians[1].block<3, 1>(3, 0) = u;
+        env.jacobians[1].block<3, 1>(0, 1) = d / (r * r * r);
+        env.jacobians[1].block<3, 1>(3, 1) = -d / (r * r * r);
+        return env;
+    };
+    Eigen::VectorXd x0(6), x1(6), x2(6);
+    x0 << 0.0, 0.0, 0.0, 1.1, 0.2, -0.1;
+    x1 << 0.05, -0.1, 0.0, 1.35, 0.15, 0.05;
+    x2 << -0.1, 0.05, 0.1, 1.6, -0.05, 0.2;
+    const std::vector<gpr::AtomicEnvironments> envs{
+        radialEnv(x0), radialEnv(x1), radialEnv(x2)};
+    const Kernel::LengthScales scales{{1, 0.85}, {8, 1.3}};
+    const std::vector<int> species{1, 8};
+    const double variance = 1.4;
+    const gpr::linalg::MpiContext mpi = gpr::linalg::MpiContext::local();
+    const gpr::linalg::LocalExecutor exec(2);
+
+    for (const bool matern52: {false, true}) {
+        for (const std::vector<Eigen::Index>& inducing:
+             {std::vector<Eigen::Index>{0, 1, 2},
+              std::vector<Eigen::Index>{0, 2}}) {
+            const auto prepared =
+                Kernel::prepareSparseJoint(envs, inducing, mpi, exec, nullptr);
+            ASSERT_TRUE(prepared.active);
+            const auto ref = Kernel::sparseJointWithLogLengthDerivatives(
+                envs, inducing, scales, variance, species, mpi, exec, nullptr,
+                matern52);
+            const auto fast = Kernel::evaluatePreparedSparseJoint(
+                prepared, envs, inducing, scales, variance, species, mpi, exec,
+                nullptr, matern52);
+            ASSERT_EQ(ref.size(), fast.size());
+            for (std::size_t ch = 0; ch < ref.size(); ++ch) {
+                EXPECT_LT((ref[ch] - fast[ch]).norm(), 1e-12)
+                    << "mismatch for matern52=" << matern52
+                    << " inducing=" << inducing.size() << " ch=" << ch;
+            }
+        }
+    }
+}

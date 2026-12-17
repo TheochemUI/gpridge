@@ -4,7 +4,9 @@
 
 #include "SpectralMaternPullbackKernel.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <stdexcept>
@@ -14,6 +16,8 @@
 namespace gpr {
 
 namespace {
+
+constexpr double kMachEps = std::numeric_limits<double>::epsilon();
 
 void requirePositiveFinite(double value, const char* name)
 {
@@ -42,7 +46,25 @@ double computeAnchorChartScale(const geometry::CoordinateChart& chart)
     const double denom =
         static_cast<double>(std::max<Eigen::Index>(1, chart.rank()));
     const double rms = std::sqrt(frob_sq / denom);
-    return (rms > 1.0e-12 && std::isfinite(rms)) ? rms : 1.0;
+    return (rms > kMachEps && std::isfinite(rms)) ? rms : 1.0;
+}
+
+double oasShrinkage(double tr_a, double tr_a2, Eigen::Index p_dim,
+                    Eigen::Index n_samples)
+{
+    if (p_dim <= 1 || n_samples == 0 || !(tr_a > kMachEps)) {
+        return 1.0;
+    }
+    const double p = static_cast<double>(p_dim);
+    const double n = static_cast<double>(n_samples);
+    const double tr_sq = tr_a * tr_a;
+    const double spread = tr_a2 - tr_sq / p;
+    const double denom = (n + 1.0 - 2.0 / p) * spread;
+    if (!(denom > kMachEps * tr_sq)) {
+        return 1.0;
+    }
+    const double numer = (1.0 - 2.0 / p) * tr_a2 + tr_sq;
+    return std::clamp(numer / denom, kMachEps, 1.0);
 }
 
 }  // namespace
@@ -73,6 +95,53 @@ SpectralMaternPullbackKernel::SpectralMaternPullbackKernel(
     chart_scale_ = (config.chart_scale > 0.0)
                        ? config.chart_scale
                        : computeAnchorChartScale(*chart_);
+}
+
+double SpectralMaternPullbackKernel::oasResidualVariance(
+    const geometry::CoordinateChart& chart, double magnitude_variance,
+    double length_scale, double residual_length_scale, Smoothness smoothness,
+    Eigen::Index horizontal_dim)
+{
+    if (!chart.valid()) {
+        throw std::invalid_argument(
+            "oasResidualVariance requires a valid coordinate chart");
+    }
+    requirePositiveFinite(magnitude_variance, "kernel magnitude variance");
+    requirePositiveFinite(length_scale, "kernel length scale");
+    requirePositiveFinite(residual_length_scale,
+                          "kernel residual length scale");
+
+    const Eigen::MatrixXd j0 = chart.jacobian(chart.anchor());
+    if (!j0.allFinite()) {
+        throw std::runtime_error(
+            "oasResidualVariance anchor Jacobian is not finite");
+    }
+    const double s_phi = computeAnchorChartScale(chart);
+    const Eigen::MatrixXd a = j0.transpose() * j0;
+    const double tr_a = a.trace();
+    const Eigen::Index k_horiz =
+        (horizontal_dim > 0)
+            ? horizontal_dim
+            : std::max<Eigen::Index>(1, std::min(j0.rows(), j0.cols()));
+    const double mean_sv2 =
+        std::max(tr_a / static_cast<double>(k_horiz), kMachEps);
+    const double row_thresh = kMachEps * mean_sv2;
+    Eigen::Index active_rows = 0;
+    for (Eigen::Index r = 0; r < j0.rows(); ++r) {
+        if (j0.row(r).squaredNorm() > row_thresh) {
+            ++active_rows;
+        }
+    }
+    const double rho =
+        oasShrinkage(tr_a, a.squaredNorm(), k_horiz, std::max<Eigen::Index>(1, active_rows));
+    const double ratio = (rho >= 1.0 - kMachEps) ? 1.0 : (rho / (1.0 - rho));
+    const double lambda_oas = ratio * mean_sv2;
+    const double c_nu =
+        (smoothness == Smoothness::Matern52) ? (5.0 / 3.0) : (7.0 / 5.0);
+    const double scale_ratio =
+        (residual_length_scale * residual_length_scale) /
+        (length_scale * length_scale * s_phi * s_phi);
+    return (3.0 * c_nu / 5.0) * magnitude_variance * scale_ratio * lambda_oas;
 }
 
 void SpectralMaternPullbackKernel::setMagnitudeVariance(double value)
@@ -127,12 +196,11 @@ SpectralMaternPullbackKernel::evaluateRadial(double q, double variance,
 }
 
 double SpectralMaternPullbackKernel::radialChannelEntry(
-    const RadialJets& jets, double inv_l2, double left_delta,
+    const RadialJets& jets, double q, double inv_l2, double left_delta,
     double right_delta, double tangent_inner, Eigen::Index left_channel,
-    Eigen::Index right_channel, Derivative derivative)
+    Eigen::Index right_channel, bool log_length_derivative)
 {
-    if (derivative == Derivative::Value ||
-        derivative == Derivative::LogMagnitudeVariance) {
+    if (!log_length_derivative) {
         if (left_channel < 0 && right_channel < 0) {
             return jets.value;
         }
@@ -146,13 +214,19 @@ double SpectralMaternPullbackKernel::radialChannelEntry(
                2.0 * inv_l2 * tangent_inner * jets.d1;
     }
 
-    // Derivative::LogLengthScale: d/d(log l) using da/d(log l) = -2a, dq/d(log
-    // l) = -2q Notice we need q * d1 for EE, and (d1 + q * d2) for EG/GE/GG.
-    // Rather than passing q separately, observe that this helper is only called
-    // with the exact q stored in the caller; we handle EE via a dedicated path
-    // below. Wait: compute (d1 + q*d2) cleanly by using an overload or passing
-    // q.
-    return 0.0;
+    if (left_channel < 0 && right_channel < 0) {
+        return -2.0 * q * jets.d1;
+    }
+    const double c1 = jets.d1 + q * jets.d2;
+    if (left_channel < 0) {
+        return 4.0 * inv_l2 * right_delta * c1;
+    }
+    if (right_channel < 0) {
+        return -4.0 * inv_l2 * left_delta * c1;
+    }
+    return 8.0 * inv_l2 * inv_l2 * left_delta * right_delta *
+               (2.0 * jets.d2 + jets.q_d3) +
+           4.0 * inv_l2 * tangent_inner * c1;
 }
 
 void SpectralMaternPullbackKernel::validateChannel(
@@ -193,49 +267,122 @@ SpectralMaternPullbackKernel::evaluatePoints(
     return points;
 }
 
+SpectralMaternPullbackKernel::PairBlock
+SpectralMaternPullbackKernel::evaluatePairBlock(const ChartPoint& left,
+                                                const ChartPoint& right) const
+{
+    const Eigen::Index dim = left.cartesian.size();
+    PairBlock out;
+    out.ee = 0.0;
+    out.eg = Eigen::RowVectorXd::Zero(dim);
+    out.ge = Eigen::VectorXd::Zero(dim);
+    out.gg = Eigen::MatrixXd::Zero(dim, dim);
+
+    const bool want_pullback =
+        (derivative_ == Derivative::Value ||
+         derivative_ == Derivative::LogMagnitudeVariance ||
+         derivative_ == Derivative::LogLengthScale);
+    if (want_pullback) {
+        const Eigen::VectorXd delta = left.coordinates - right.coordinates;
+        const double inv_l2 = 1.0 / (length_scale_ * length_scale_);
+        const double q = inv_l2 * delta.squaredNorm();
+        const RadialJets jets =
+            evaluateRadial(q, magnitude_variance_, smoothness_);
+        const Eigen::VectorXd dL = left.jacobian.transpose() * delta;
+        const Eigen::VectorXd dR = right.jacobian.transpose() * delta;
+        const Eigen::MatrixXd gram = left.jacobian.transpose() * right.jacobian;
+        const Eigen::MatrixXd outer_lr = dL * dR.transpose();
+
+        if (derivative_ != Derivative::LogLengthScale) {
+            out.ee += jets.value;
+            out.eg.noalias() += (-2.0 * inv_l2 * jets.d1) * dR.transpose();
+            out.ge.noalias() += (2.0 * inv_l2 * jets.d1) * dL;
+            out.gg.noalias() += (-4.0 * inv_l2 * inv_l2 * jets.d2) * outer_lr;
+            out.gg.noalias() += (-2.0 * inv_l2 * jets.d1) * gram;
+        } else {
+            const double c1 = jets.d1 + q * jets.d2;
+            out.ee += -2.0 * q * jets.d1;
+            out.eg.noalias() += (4.0 * inv_l2 * c1) * dR.transpose();
+            out.ge.noalias() += (-4.0 * inv_l2 * c1) * dL;
+            out.gg.noalias() +=
+                (8.0 * inv_l2 * inv_l2 * (2.0 * jets.d2 + jets.q_d3)) *
+                outer_lr;
+            out.gg.noalias() += (4.0 * inv_l2 * c1) * gram;
+        }
+    }
+
+    const bool want_residual =
+        (residual_variance_ > 0.0) &&
+        (derivative_ == Derivative::Value ||
+         derivative_ == Derivative::LogResidualVariance ||
+         derivative_ == Derivative::LogResidualLengthScale);
+    if (want_residual) {
+        const Eigen::VectorXd dx = left.cartesian - right.cartesian;
+        const double inv_lp2 =
+            1.0 / (residual_length_scale_ * residual_length_scale_);
+        const double q_iso = inv_lp2 * dx.squaredNorm();
+        const RadialJets iso_jets =
+            evaluateRadial(q_iso, residual_variance_, Smoothness::Matern52);
+        const Eigen::MatrixXd outer_x = dx * dx.transpose();
+
+        if (derivative_ != Derivative::LogResidualLengthScale) {
+            out.ee += iso_jets.value;
+            out.eg.noalias() += (-2.0 * inv_lp2 * iso_jets.d1) * dx.transpose();
+            out.ge.noalias() += (2.0 * inv_lp2 * iso_jets.d1) * dx;
+            out.gg.noalias() +=
+                (-4.0 * inv_lp2 * inv_lp2 * iso_jets.d2) * outer_x;
+            out.gg.diagonal().array() += -2.0 * inv_lp2 * iso_jets.d1;
+        } else {
+            const double ic1 = iso_jets.d1 + q_iso * iso_jets.d2;
+            out.ee += -2.0 * q_iso * iso_jets.d1;
+            out.eg.noalias() += (4.0 * inv_lp2 * ic1) * dx.transpose();
+            out.ge.noalias() += (-4.0 * inv_lp2 * ic1) * dx;
+            out.gg.noalias() +=
+                (8.0 * inv_lp2 * inv_lp2 * (2.0 * iso_jets.d2 + iso_jets.q_d3)) *
+                outer_x;
+            out.gg.diagonal().array() += 4.0 * inv_lp2 * ic1;
+        }
+    }
+
+    return out;
+}
+
 double SpectralMaternPullbackKernel::pairEntry(const ChartPoint& left,
                                                const ChartPoint& right,
                                                Eigen::Index left_channel,
                                                Eigen::Index right_channel) const
 {
-    const Eigen::VectorXd delta = left.coordinates - right.coordinates;
-    const double inv_l2 = 1.0 / (length_scale_ * length_scale_);
-    const double q = inv_l2 * delta.squaredNorm();
-    const RadialJets jets = evaluateRadial(q, magnitude_variance_, smoothness_);
-
-    const double left_delta =
-        left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
-    const double right_delta =
-        right_channel < 0 ? 0.0 : right.jacobian.col(right_channel).dot(delta);
-    const double tangent = (left_channel < 0 || right_channel < 0)
-                               ? 0.0
-                               : left.jacobian.col(left_channel)
-                                     .dot(right.jacobian.col(right_channel));
-
     double result = 0.0;
-    if (derivative_ == Derivative::Value ||
-        derivative_ == Derivative::LogMagnitudeVariance) {
-        result =
-            radialChannelEntry(jets, inv_l2, left_delta, right_delta, tangent,
-                               left_channel, right_channel, derivative_);
-    } else {
-        // Derivative::LogLengthScale
-        if (left_channel < 0 && right_channel < 0) {
-            result = -2.0 * q * jets.d1;
-        } else if (left_channel < 0) {
-            result = 4.0 * inv_l2 * right_delta * (jets.d1 + q * jets.d2);
-        } else if (right_channel < 0) {
-            result = -4.0 * inv_l2 * left_delta * (jets.d1 + q * jets.d2);
-        } else {
-            result = 8.0 * inv_l2 * inv_l2 * left_delta * right_delta *
-                         (2.0 * jets.d2 + jets.q_d3) +
-                     4.0 * inv_l2 * tangent * (jets.d1 + q * jets.d2);
-        }
+    const bool want_pullback =
+        (derivative_ == Derivative::Value ||
+         derivative_ == Derivative::LogMagnitudeVariance ||
+         derivative_ == Derivative::LogLengthScale);
+    if (want_pullback) {
+        const Eigen::VectorXd delta = left.coordinates - right.coordinates;
+        const double inv_l2 = 1.0 / (length_scale_ * length_scale_);
+        const double q = inv_l2 * delta.squaredNorm();
+        const RadialJets jets =
+            evaluateRadial(q, magnitude_variance_, smoothness_);
+        const double left_delta =
+            left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
+        const double right_delta =
+            right_channel < 0 ? 0.0
+                              : right.jacobian.col(right_channel).dot(delta);
+        const double tangent = (left_channel < 0 || right_channel < 0)
+                                   ? 0.0
+                                   : left.jacobian.col(left_channel)
+                                         .dot(right.jacobian.col(right_channel));
+        result += radialChannelEntry(
+            jets, q, inv_l2, left_delta, right_delta, tangent, left_channel,
+            right_channel, derivative_ == Derivative::LogLengthScale);
     }
 
-    // Add nullspace-completing isotropic Cartesian Matérn-5/2 residual in Value
-    // mode
-    if (derivative_ == Derivative::Value && residual_variance_ > 0.0) {
+    const bool want_residual =
+        (residual_variance_ > 0.0) &&
+        (derivative_ == Derivative::Value ||
+         derivative_ == Derivative::LogResidualVariance ||
+         derivative_ == Derivative::LogResidualLengthScale);
+    if (want_residual) {
         const Eigen::VectorXd dx = left.cartesian - right.cartesian;
         const double inv_lp2 =
             1.0 / (residual_length_scale_ * residual_length_scale_);
@@ -246,9 +393,9 @@ double SpectralMaternPullbackKernel::pairEntry(const ChartPoint& left,
         const double dx_r = right_channel < 0 ? 0.0 : dx(right_channel);
         const double eye =
             (left_channel >= 0 && left_channel == right_channel) ? 1.0 : 0.0;
-        result +=
-            radialChannelEntry(iso_jets, inv_lp2, dx_l, dx_r, eye, left_channel,
-                               right_channel, Derivative::Value);
+        result += radialChannelEntry(
+            iso_jets, q_iso, inv_lp2, dx_l, dx_r, eye, left_channel,
+            right_channel, derivative_ == Derivative::LogResidualLengthScale);
     }
 
     return result;
@@ -301,12 +448,22 @@ Eigen::VectorXd SpectralMaternPullbackKernel::energyDiagonal(
             "SpectralMaternPullbackKernel positions have invalid shape or "
             "values");
     }
-    if (derivative_ == Derivative::LogLengthScale) {
-        return Eigen::VectorXd::Zero(positions.rows());
+    double diag = 0.0;
+    switch (derivative_) {
+        case Derivative::Value:
+            diag = magnitude_variance_ + residual_variance_;
+            break;
+        case Derivative::LogMagnitudeVariance:
+            diag = magnitude_variance_;
+            break;
+        case Derivative::LogResidualVariance:
+            diag = residual_variance_;
+            break;
+        case Derivative::LogLengthScale:
+        case Derivative::LogResidualLengthScale:
+            diag = 0.0;
+            break;
     }
-    const double diag = (derivative_ == Derivative::Value)
-                            ? (magnitude_variance_ + residual_variance_)
-                            : magnitude_variance_;
     return Eigen::VectorXd::Constant(positions.rows(), diag);
 }
 
@@ -344,16 +501,20 @@ SpectralMaternPullbackKernel::jointEnergyGradientCrossCovariance(
     const Eigen::Index n_channels = 1 + dimensions;
 
     Eigen::MatrixXd cov(n_channels * n_left, n_channels * n_right);
-    for (Eigen::Index lc = 0; lc < n_channels; ++lc) {
-        const Eigen::Index left_channel = lc - 1;
-        for (Eigen::Index rc = 0; rc < n_channels; ++rc) {
-            const Eigen::Index right_channel = rc - 1;
-            for (Eigen::Index i = 0; i < n_left; ++i) {
-                for (Eigen::Index j = 0; j < n_right; ++j) {
-                    cov(lc * n_left + i, rc * n_right + j) =
-                        pairEntry(left[static_cast<std::size_t>(i)],
-                                  right[static_cast<std::size_t>(j)],
-                                  left_channel, right_channel);
+    for (Eigen::Index i = 0; i < n_left; ++i) {
+        for (Eigen::Index j = 0; j < n_right; ++j) {
+            const PairBlock blk =
+                evaluatePairBlock(left[static_cast<std::size_t>(i)],
+                                  right[static_cast<std::size_t>(j)]);
+            cov(i, j) = blk.ee;
+            for (Eigen::Index d = 0; d < dimensions; ++d) {
+                cov(i, (1 + d) * n_right + j) = blk.eg(d);
+                cov((1 + d) * n_left + i, j) = blk.ge(d);
+            }
+            for (Eigen::Index dl = 0; dl < dimensions; ++dl) {
+                const Eigen::Index row = (1 + dl) * n_left + i;
+                for (Eigen::Index dr = 0; dr < dimensions; ++dr) {
+                    cov(row, (1 + dr) * n_right + j) = blk.gg(dl, dr);
                 }
             }
         }
@@ -364,7 +525,42 @@ SpectralMaternPullbackKernel::jointEnergyGradientCrossCovariance(
 Eigen::MatrixXd SpectralMaternPullbackKernel::jointEnergyGradientCovariance(
     const Eigen::MatrixXd& positions) const
 {
-    return jointEnergyGradientCrossCovariance(positions, positions);
+    const Eigen::Index dimensions = chart_->anchor().size();
+    const auto points = evaluatePoints(positions);
+    const Eigen::Index n = positions.rows();
+    const Eigen::Index n_channels = 1 + dimensions;
+
+    Eigen::MatrixXd cov(n_channels * n, n_channels * n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = i; j < n; ++j) {
+            const PairBlock blk =
+                evaluatePairBlock(points[static_cast<std::size_t>(i)],
+                                  points[static_cast<std::size_t>(j)]);
+            cov(i, j) = blk.ee;
+            cov(j, i) = blk.ee;
+            for (Eigen::Index d = 0; d < dimensions; ++d) {
+                const Eigen::Index ri = (1 + d) * n + i;
+                const Eigen::Index rj = (1 + d) * n + j;
+                cov(i, rj) = blk.eg(d);
+                cov(rj, i) = blk.eg(d);
+                cov(ri, j) = blk.ge(d);
+                cov(j, ri) = blk.ge(d);
+            }
+            for (Eigen::Index dl = 0; dl < dimensions; ++dl) {
+                const Eigen::Index ri = (1 + dl) * n + i;
+                const Eigen::Index rj_t = (1 + dl) * n + j;
+                for (Eigen::Index dr = 0; dr < dimensions; ++dr) {
+                    const double val = blk.gg(dl, dr);
+                    cov(ri, (1 + dr) * n + j) = val;
+                    if (i != j) {
+                        cov((1 + dr) * n + j, ri) = val;
+                    }
+                    (void)rj_t;
+                }
+            }
+        }
+    }
+    return cov;
 }
 
 Eigen::MatrixXd SpectralMaternPullbackKernel::jointEnergyForceCovariance(
@@ -414,7 +610,7 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::spectralFeatureMatrix(
 
     Eigen::VectorXd omega(rank);
     for (Eigen::Index m = 0; m < n_features; ++m) {
-        const double u = std::max(1.0e-12, gamma_pull(rng));
+        const double u = std::max(kMachEps, gamma_pull(rng));
         const double scale = sqrt_nu_over_l / std::sqrt(u);
         for (Eigen::Index r = 0; r < rank; ++r) {
             omega(r) = scale * normal(rng);
@@ -432,7 +628,7 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::spectralFeatureMatrix(
         }
     }
 
-    // 2. Nullspace-completing isotropic Cartesian Matérn-5/2 RFF block
+    // 2. Nullspace-completing isotropic Cartesian Matern-5/2 RFF block
     if (has_residual) {
         std::gamma_distribution<double> gamma_iso(2.5, 1.0);
         const double amp_iso = std::sqrt(2.0 * residual_variance_ /
@@ -440,7 +636,7 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::spectralFeatureMatrix(
         const double sqrt_52_over_lp = std::sqrt(2.5) / residual_length_scale_;
         Eigen::VectorXd omega_iso(dims);
         for (Eigen::Index m = 0; m < n_features; ++m) {
-            const double u = std::max(1.0e-12, gamma_iso(rng));
+            const double u = std::max(kMachEps, gamma_iso(rng));
             const double scale = sqrt_52_over_lp / std::sqrt(u);
             for (Eigen::Index d = 0; d < dims; ++d) {
                 omega_iso(d) = scale * normal(rng);

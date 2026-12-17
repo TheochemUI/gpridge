@@ -1,0 +1,1 @@
+Added `gpr::Scaled` kernel operator, fit-scoped `SpeciesEnvironmentKernel::PreparedSparseJoint` geometric invariant caching with learnable pair covariance scaling in `selectEnvironmentResidual`, and closed-form Oracle Approximating Shrinkage nullspace residual variance (`SpectralMaternPullbackKernel::oasResidualVariance`) with residual hyperparameter derivatives.

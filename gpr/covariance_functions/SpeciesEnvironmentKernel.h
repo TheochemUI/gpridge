@@ -271,6 +271,64 @@ public:
             linalg::configuredEnvironmentGpu(),
         bool matern52 = detail::useMatern52EnvironmentKernel());
 
+    /// @brief Fit-scoped precomputed geometric invariants for hyperparameter
+    /// optimization over fixed configurations and inducing subset.
+    /// Caches hyperparameter-independent descriptor distances, Jacobian
+    /// projections, and Gram products `J_a J_b^T` once per unique pair so
+    /// repeated L-BFGS / SCG evaluations reduce to cheap scalar-weighted
+    /// accumulations with bit-for-bit identical output to
+    /// `sparseJointWithLogLengthDerivatives`.
+    struct PreparedSparseJoint {
+        struct AtomPairInvariant {
+            int species = 0;
+            double raw_dist2 = 0.0;
+            Eigen::VectorXd left_proj;   // J_a (phi_a - phi_b), length d
+            Eigen::VectorXd right_proj;  // J_b (phi_a - phi_b), length d
+            Eigen::MatrixXd gram;        // J_a J_b^T, d x d
+        };
+        struct ConfigPairCache {
+            Eigen::Index left = 0;
+            Eigen::Index right = 0;
+            std::vector<AtomPairInvariant> pairs;
+        };
+
+        Eigen::Index count = 0;
+        Eigen::Index dimensions = 0;
+        std::vector<Eigen::Index> inducing_rows;
+        bool exact_full = true;
+        bool active = false;
+        std::vector<ConfigPairCache> cross_pairs;  // exact upper triangle OR (i, basis_j)
+        std::vector<ConfigPairCache> self_pairs;   // (i, i) for sparse FITC diagonal
+    };
+
+    /// @brief Precompute hyperparameter-independent geometric invariants once
+    /// per environment residual fit. Automatically disables itself (setting
+    /// `active = false`) if a GPU device executor is active or if the exact
+    /// Gram cache would exceed `max_cache_bytes` (0 = auto host-RAM budget).
+    [[nodiscard]] static PreparedSparseJoint prepareSparseJoint(
+        const std::vector<AtomicEnvironments>& environments,
+        const std::vector<Eigen::Index>& inducing,
+        const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution = {},
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device =
+            nullptr,
+        std::size_t max_cache_bytes = 0);
+
+    /// @brief Evaluate the exact joint covariance and species log-length
+    /// derivatives from a prepared geometric cache (matching
+    /// `sparseJointWithLogLengthDerivatives` identically). Falls back cleanly
+    /// to `sparseJointWithLogLengthDerivatives` if `!prepared.active`.
+    [[nodiscard]] static std::vector<Eigen::MatrixXd>
+    evaluatePreparedSparseJoint(
+        const PreparedSparseJoint& prepared,
+        const std::vector<AtomicEnvironments>& environments,
+        const std::vector<Eigen::Index>& inducing,
+        const LengthScales& length_scales, double magnitude_variance,
+        const std::vector<int>& species, const linalg::MpiContext& context,
+        const linalg::LocalExecutor& execution,
+        const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+        bool matern52 = detail::useMatern52EnvironmentKernel());
+
 private:
     struct MeanBasis {
         using FeatureRows = Eigen::Matrix<double, Eigen::Dynamic,

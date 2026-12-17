@@ -256,7 +256,88 @@ TEST(SpectralMaternPullbackKernelTest,
                                       lm.jointEnergyGradientCovariance(pos)) /
                                      (2.0 * eps);
         EXPECT_TRUE(dk_dlogl.isApprox(fd_l, 1.0e-6));
+
+        // 3. dK / d(log sigma_perp^2)
+        kernel.setDerivative(gpr::SpectralMaternPullbackKernel::Derivative::
+                                 LogResidualVariance);
+        const Eigen::MatrixXd dk_dlogrsf2 =
+            kernel.jointEnergyGradientCovariance(pos);
+
+        gpr::SpectralMaternPullbackKernel rp(chart, cfg);
+        gpr::SpectralMaternPullbackKernel rm(chart, cfg);
+        rp.setResidualVariance(cfg.residual_variance * std::exp(eps));
+        rm.setResidualVariance(cfg.residual_variance * std::exp(-eps));
+        const Eigen::MatrixXd fd_rsf2 =
+            (rp.jointEnergyGradientCovariance(pos) -
+             rm.jointEnergyGradientCovariance(pos)) /
+            (2.0 * eps);
+        EXPECT_TRUE(dk_dlogrsf2.isApprox(fd_rsf2, 1.0e-6));
+        EXPECT_TRUE(kernel.energyDiagonal(pos).isApprox(
+            Eigen::VectorXd::Constant(pos.rows(), cfg.residual_variance),
+            1.0e-12));
+
+        // 4. dK / d(log ell_perp)
+        kernel.setDerivative(gpr::SpectralMaternPullbackKernel::Derivative::
+                                 LogResidualLengthScale);
+        const Eigen::MatrixXd dk_dlogrl =
+            kernel.jointEnergyGradientCovariance(pos);
+
+        gpr::SpectralMaternPullbackKernel rlp(chart, cfg);
+        gpr::SpectralMaternPullbackKernel rlm(chart, cfg);
+        rlp.setResidualLengthScale(cfg.residual_length_scale * std::exp(eps));
+        rlm.setResidualLengthScale(cfg.residual_length_scale * std::exp(-eps));
+        const Eigen::MatrixXd fd_rl =
+            (rlp.jointEnergyGradientCovariance(pos) -
+             rlm.jointEnergyGradientCovariance(pos)) /
+            (2.0 * eps);
+        EXPECT_TRUE(dk_dlogrl.isApprox(fd_rl, 1.0e-6));
+        EXPECT_TRUE(kernel.energyDiagonal(pos).isZero(1.0e-12));
+
+        // 5. Vectorized joint cross-covariance matches scalar covarianceBlock
+        //    across all 5 derivative modes.
+        const Eigen::MatrixXd left = pos.topRows(2);
+        const Eigen::MatrixXd right = pos.bottomRows(2);
+        for (const auto mode:
+             {gpr::SpectralMaternPullbackKernel::Derivative::Value,
+              gpr::SpectralMaternPullbackKernel::Derivative::
+                  LogMagnitudeVariance,
+              gpr::SpectralMaternPullbackKernel::Derivative::LogLengthScale,
+              gpr::SpectralMaternPullbackKernel::Derivative::
+                  LogResidualVariance,
+              gpr::SpectralMaternPullbackKernel::Derivative::
+                  LogResidualLengthScale}) {
+            kernel.setDerivative(mode);
+            const Eigen::MatrixXd joint =
+                kernel.jointEnergyGradientCrossCovariance(left, right);
+            for (Eigen::Index lc = 0; lc < 4; ++lc) {
+                for (Eigen::Index rc = 0; rc < 4; ++rc) {
+                    const Eigen::MatrixXd scalar =
+                        kernel.covarianceBlock(left, right, lc - 1, rc - 1);
+                    EXPECT_TRUE(
+                        joint.block(lc * 2, rc * 2, 2, 2)
+                            .isApprox(scalar, 1.0e-12));
+                }
+            }
+        }
     }
+}
+
+TEST(SpectralMaternPullbackKernelTest, OasResidualVarianceIsPositiveAndFinite)
+{
+    const auto chart = std::make_shared<NonlinearRankDeficientChart>();
+    const double v52 = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+        *chart, 2.0, 0.8, 1.2,
+        gpr::SpectralMaternPullbackKernel::Smoothness::Matern52, 2);
+    const double v72 = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+        *chart, 2.0, 0.8, 1.2,
+        gpr::SpectralMaternPullbackKernel::Smoothness::Matern72, 2);
+    EXPECT_TRUE(std::isfinite(v52) && v52 > 0.0);
+    EXPECT_TRUE(std::isfinite(v72) && v72 > 0.0);
+    // Scaling magnitude_variance by 3 scales OAS residual variance by 3 exactly.
+    const double v52_3x = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+        *chart, 6.0, 0.8, 1.2,
+        gpr::SpectralMaternPullbackKernel::Smoothness::Matern52, 2);
+    EXPECT_NEAR(v52_3x, 3.0 * v52, 1.0e-12 * v52_3x);
 }
 
 TEST(SpectralMaternPullbackKernelTest,

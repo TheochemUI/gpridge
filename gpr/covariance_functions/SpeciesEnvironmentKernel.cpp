@@ -8,6 +8,9 @@
 #include <limits>
 #include <map>
 #include <utility>
+#if defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 #include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
@@ -736,6 +739,374 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::sparseJointFromEnvironments(
         environments, inducing, length_scales, magnitude_variance, {},
         linalg::MpiContext::local(), execution, device, matern52);
     return std::move(result.front());
+}
+
+namespace {
+
+std::size_t defaultPreparedCacheBudgetBytes() noexcept
+{
+#if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+    const long pages = ::sysconf(_SC_PHYS_PAGES);
+    const long page_size = ::sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page_size > 0) {
+        const std::size_t total =
+            static_cast<std::size_t>(pages) * static_cast<std::size_t>(page_size);
+        // Use at most 1/32 of physical host RAM for the fit-scoped cache.
+        return std::max<std::size_t>(total / 32, 16ULL * 1024ULL * 1024ULL);
+    }
+#endif
+    return 128ULL * 1024ULL * 1024ULL;
+}
+
+SpeciesEnvironmentKernel::PreparedSparseJoint::ConfigPairCache
+buildConfigPairCache(const AtomicEnvironments& left,
+                     const AtomicEnvironments& right, Eigen::Index li,
+                     Eigen::Index rj)
+{
+    SpeciesEnvironmentKernel::PreparedSparseJoint::ConfigPairCache out;
+    out.left = li;
+    out.right = rj;
+    const Eigen::Index na = left.values.rows();
+    const Eigen::Index nb = right.values.rows();
+    const Eigen::Index dim = left.jacobians.front().rows();
+    std::map<int, std::pair<std::vector<Eigen::Index>, std::vector<Eigen::Index>>>
+        groups;
+    for (Eigen::Index a = 0; a < na; ++a)
+        groups[left.atomic_numbers[a]].first.push_back(a);
+    for (Eigen::Index b = 0; b < nb; ++b)
+        groups[right.atomic_numbers[b]].second.push_back(b);
+
+    std::size_t total_pairs = 0;
+    for (const auto& [sp, lr]: groups)
+        total_pairs += lr.first.size() * lr.second.size();
+    out.pairs.reserve(total_pairs);
+
+    const Eigen::Index features = left.values.cols();
+    for (const auto& [sp, lr]: groups) {
+        const auto& la = lr.first;
+        const auto& rb = lr.second;
+        if (la.empty() || rb.empty()) continue;
+        const Eigen::Index nl = static_cast<Eigen::Index>(la.size());
+        const Eigen::Index nr = static_cast<Eigen::Index>(rb.size());
+        // Stack all Jacobians for this element into two contiguous matrices and
+        // compute all J_a J_b^T blocks in ONE BLAS GEMM.
+        Eigen::MatrixXd j_left(nl * dim, features);
+        Eigen::MatrixXd j_right(nr * dim, features);
+        for (Eigen::Index i = 0; i < nl; ++i)
+            j_left.middleRows(i * dim, dim) = left.jacobians[la[i]];
+        for (Eigen::Index j = 0; j < nr; ++j)
+            j_right.middleRows(j * dim, dim) = right.jacobians[rb[j]];
+        const Eigen::MatrixXd all_grams = j_left * j_right.transpose();
+
+        Eigen::VectorXd diff(features);
+        for (Eigen::Index i = 0; i < nl; ++i) {
+            const Eigen::Index a = la[i];
+            for (Eigen::Index j = 0; j < nr; ++j) {
+                const Eigen::Index b = rb[j];
+                diff.noalias() =
+                    (left.values.row(a) - right.values.row(b)).transpose();
+                SpeciesEnvironmentKernel::PreparedSparseJoint::AtomPairInvariant
+                    item;
+                item.species = sp;
+                item.raw_dist2 = diff.squaredNorm();
+                item.left_proj.noalias() = left.jacobians[a] * diff;
+                item.right_proj.noalias() = right.jacobians[b] * diff;
+                item.gram = all_grams.block(i * dim, j * dim, dim, dim);
+                out.pairs.push_back(std::move(item));
+            }
+        }
+    }
+    return out;
+}
+
+void evaluateCachedConfigPair(
+    const SpeciesEnvironmentKernel::PreparedSparseJoint::ConfigPairCache& cache,
+    Eigen::Index dim,
+    const SpeciesEnvironmentKernel::LengthScales& length_scales,
+    double magnitude_variance, const std::vector<int>& channels, bool matern52,
+    std::vector<Eigen::MatrixXd>& blocks)
+{
+    blocks.resize(channels.size());
+    for (auto& block: blocks)
+        block.setZero(1 + dim, 1 + dim);
+    if (magnitude_variance == 0.0) return;
+
+    for (const auto& item: cache.pairs) {
+        const auto found = length_scales.find(item.species);
+        const double length =
+            found == length_scales.end() ? 1.0 : found->second;
+        const double inv_var = 1.0 / (length * length);
+        const double distance = inv_var * item.raw_dist2;
+        const double k = detail::GaussianEnvironmentWeights::baseKernel(
+            magnitude_variance, distance, matern52);
+        const detail::GaussianEnvironmentWeights weights{distance, k, matern52};
+        const double k_inv = k * inv_var;
+        for (std::size_t ch = 0; ch < channels.size(); ++ch) {
+            if (channels[ch] != 0 && channels[ch] != item.species) continue;
+            const bool deriv = channels[ch] != 0;
+            const double ew = weights.energy(deriv);
+            const double gw = weights.gradient(deriv);
+            const double pw = weights.product(deriv);
+            auto& block = blocks[ch];
+            block(0, 0) += ew * k;
+            const double gw_k_inv = gw * k_inv;
+            block.block(1, 0, dim, 1).noalias() -= gw_k_inv * item.left_proj;
+            block.block(0, 1, 1, dim).noalias() +=
+                gw_k_inv * item.right_proj.transpose();
+            block.bottomRightCorner(dim, dim).noalias() +=
+                gw_k_inv * item.gram -
+                (pw * k_inv * inv_var) *
+                    (item.left_proj * item.right_proj.transpose());
+        }
+    }
+}
+
+}  // namespace
+
+SpeciesEnvironmentKernel::PreparedSparseJoint
+SpeciesEnvironmentKernel::prepareSparseJoint(
+    const std::vector<AtomicEnvironments>& environments,
+    const std::vector<Eigen::Index>& inducing,
+    const linalg::MpiContext& context, const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    std::size_t max_cache_bytes)
+{
+    PreparedSparseJoint prepared;
+    if (environments.empty() || device != nullptr) return prepared;
+    if (context.nprocs <= 0 || context.rank < 0 ||
+        context.rank >= context.nprocs ||
+        (context.is_distributed() && context.comm == linalg::kMpiCommNull))
+        throw std::invalid_argument(
+            "invalid environment fitting process group");
+
+    const Eigen::Index count = static_cast<Eigen::Index>(environments.size());
+    const Eigen::Index dimensions = validateEnvironments(environments.front());
+    const Eigen::Index features = environments.front().values.cols();
+    for (const auto& env: environments)
+        if (validateEnvironments(env) != dimensions ||
+            env.values.cols() != features)
+            throw std::invalid_argument(
+                "environment rows have incompatible dimensions");
+
+    const auto rows = inducingRows(inducing, count);
+    const Eigen::Index basis_count = static_cast<Eigen::Index>(rows.size());
+    const bool exact_full = (basis_count >= count || basis_count == 0);
+
+    // Estimate memory required for exact Gram blocks on this rank.
+    std::map<int, std::size_t> sp_counts;
+    for (int z: environments.front().atomic_numbers)
+        ++sp_counts[z];
+    std::size_t atom_pairs_per_config_pair = 0;
+    for (const auto& [sp, cnt]: sp_counts)
+        atom_pairs_per_config_pair += cnt * cnt;
+
+    const auto cross_pair_list =
+        exact_full ? ownedPairs(count, count, true, context)
+                   : ownedPairs(count, basis_count, false, context);
+    std::vector<std::pair<Eigen::Index, Eigen::Index>> self_pair_list;
+    if (!exact_full) {
+        for (Eigen::Index i = 0; i < count; ++i)
+            if (i % context.nprocs == context.rank)
+                self_pair_list.emplace_back(i, i);
+    }
+
+    const std::size_t total_config_pairs =
+        cross_pair_list.size() + self_pair_list.size();
+    const std::size_t bytes_per_atom_pair =
+        (static_cast<std::size_t>(dimensions) *
+             static_cast<std::size_t>(dimensions) +
+         2 * static_cast<std::size_t>(dimensions) + 4) *
+        sizeof(double);
+    const std::size_t budget = max_cache_bytes > 0
+                                   ? max_cache_bytes
+                                   : defaultPreparedCacheBudgetBytes();
+    const std::size_t estimated_bytes =
+        total_config_pairs * atom_pairs_per_config_pair * bytes_per_atom_pair;
+    if (estimated_bytes > budget) return prepared;
+
+    prepared.count = count;
+    prepared.dimensions = dimensions;
+    prepared.inducing_rows = rows;
+    prepared.exact_full = exact_full;
+    prepared.cross_pairs.resize(cross_pair_list.size());
+    execution.forEach(cross_pair_list.size(), [&](std::size_t idx) {
+        const auto [i, j] = cross_pair_list[idx];
+        const Eigen::Index r_env = exact_full ? j : rows[static_cast<std::size_t>(j)];
+        prepared.cross_pairs[idx] =
+            buildConfigPairCache(environments[i], environments[r_env], i, j);
+    });
+    if (!exact_full) {
+        prepared.self_pairs.resize(self_pair_list.size());
+        execution.forEach(self_pair_list.size(), [&](std::size_t idx) {
+            const Eigen::Index i = self_pair_list[idx].first;
+            prepared.self_pairs[idx] =
+                buildConfigPairCache(environments[i], environments[i], i, i);
+        });
+    }
+    prepared.active = true;
+    return prepared;
+}
+
+std::vector<Eigen::MatrixXd>
+SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
+    const PreparedSparseJoint& prepared,
+    const std::vector<AtomicEnvironments>& environments,
+    const std::vector<Eigen::Index>& inducing,
+    const LengthScales& length_scales, double magnitude_variance,
+    const std::vector<int>& species, const linalg::MpiContext& context,
+    const linalg::LocalExecutor& execution,
+    const std::shared_ptr<const linalg::EnvironmentGpuExecutor>& device,
+    bool matern52)
+{
+    if (!prepared.active)
+        return sparseJointWithLogLengthDerivatives(
+            environments, inducing, length_scales, magnitude_variance, species,
+            context, execution, device, matern52);
+    if (std::any_of(species.begin(), species.end(),
+                    [](int value) { return value <= 0; }))
+        throw std::invalid_argument(
+            "log-length derivatives require positive species");
+    validateParameters(length_scales, magnitude_variance);
+
+    const Eigen::Index count = prepared.count;
+    const Eigen::Index dimensions = prepared.dimensions;
+    const Eigen::Index blocks = dimensions + 1;
+    std::vector<int> channels{0};
+    channels.insert(channels.end(), species.begin(), species.end());
+    const std::size_t channel_count = channels.size();
+
+    if (prepared.exact_full) {
+        std::vector<Eigen::MatrixXd> result(
+            channel_count, Eigen::MatrixXd::Zero(count * blocks, count * blocks));
+        assembleCollectively(context, result, [&] {
+            const std::size_t n_pairs = prepared.cross_pairs.size();
+            const std::size_t workers = std::min(
+                n_pairs, static_cast<std::size_t>(execution.concurrency()));
+            execution.forEach(workers, [&](std::size_t worker) {
+                std::vector<Eigen::MatrixXd> local_blocks;
+                for (std::size_t idx = worker; idx < n_pairs; idx += workers) {
+                    const auto& pc = prepared.cross_pairs[idx];
+                    evaluateCachedConfigPair(pc, dimensions, length_scales,
+                                             magnitude_variance, channels,
+                                             matern52, local_blocks);
+                    const Eigen::Index i = pc.left;
+                    const Eigen::Index j = pc.right;
+                    for (std::size_t ch = 0; ch < channel_count; ++ch) {
+                        const auto& blk = local_blocks[ch];
+                        for (Eigen::Index a = 0; a <= dimensions; ++a)
+                            for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                                result[ch](a * count + i, b * count + j) =
+                                    blk(a, b);
+                                if (i != j)
+                                    result[ch](b * count + j, a * count + i) =
+                                        blk(a, b);
+                            }
+                    }
+                }
+            });
+        });
+        return result;
+    }
+
+    const auto& rows = prepared.inducing_rows;
+    const Eigen::Index basis_count = static_cast<Eigen::Index>(rows.size());
+    std::vector<Eigen::MatrixXd> cross(
+        channel_count,
+        Eigen::MatrixXd::Zero(count * blocks, basis_count * blocks));
+    assembleCollectively(context, cross, [&] {
+        const std::size_t n_pairs = prepared.cross_pairs.size();
+        const std::size_t workers = std::min(
+            n_pairs, static_cast<std::size_t>(execution.concurrency()));
+        execution.forEach(workers, [&](std::size_t worker) {
+            std::vector<Eigen::MatrixXd> local_blocks;
+            for (std::size_t idx = worker; idx < n_pairs; idx += workers) {
+                const auto& pc = prepared.cross_pairs[idx];
+                evaluateCachedConfigPair(pc, dimensions, length_scales,
+                                         magnitude_variance, channels, matern52,
+                                         local_blocks);
+                for (std::size_t ch = 0; ch < channel_count; ++ch) {
+                    const auto& blk = local_blocks[ch];
+                    for (Eigen::Index a = 0; a <= dimensions; ++a)
+                        for (Eigen::Index b = 0; b <= dimensions; ++b)
+                            cross[ch](a * count + pc.left,
+                                      b * basis_count + pc.right) = blk(a, b);
+                }
+            }
+        });
+    });
+
+    std::vector<Eigen::MatrixXd> self(
+        channel_count, Eigen::MatrixXd::Zero(count * blocks, blocks));
+    assembleCollectively(context, self, [&] {
+        const std::size_t n_self = prepared.self_pairs.size();
+        const std::size_t workers = std::min(
+            n_self, static_cast<std::size_t>(execution.concurrency()));
+        execution.forEach(workers, [&](std::size_t worker) {
+            std::vector<Eigen::MatrixXd> local_blocks;
+            for (std::size_t idx = worker; idx < n_self; idx += workers) {
+                const auto& pc = prepared.self_pairs[idx];
+                evaluateCachedConfigPair(pc, dimensions, length_scales,
+                                         magnitude_variance, channels, matern52,
+                                         local_blocks);
+                for (std::size_t ch = 0; ch < channel_count; ++ch) {
+                    const auto& blk = local_blocks[ch];
+                    for (Eigen::Index a = 0; a <= dimensions; ++a)
+                        for (Eigen::Index b = 0; b <= dimensions; ++b)
+                            self[ch](a * count + pc.left, b) = blk(a, b);
+                }
+            }
+        });
+    });
+
+    std::vector<Eigen::MatrixXd> inner(channel_count);
+    for (std::size_t ch = 0; ch < channel_count; ++ch) {
+        inner[ch].resize(basis_count * blocks, basis_count * blocks);
+        for (Eigen::Index a = 0; a <= dimensions; ++a)
+            for (Eigen::Index p = 0; p < basis_count; ++p)
+                inner[ch].row(a * basis_count + p) = cross[ch].row(
+                    a * count + rows[static_cast<std::size_t>(p)]);
+    }
+
+    Eigen::MatrixXd gram =
+        0.5 * (inner.front() + inner.front().transpose().eval());
+    const Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> factor(gram);
+    const Eigen::MatrixXd weights =
+        factor.solve(cross.front().transpose()).transpose();
+    if (!weights.allFinite())
+        throw std::runtime_error(
+            "inducing environment covariance solve is not finite");
+    std::vector<Eigen::MatrixXd> result(channel_count);
+    for (std::size_t ch = 0; ch < channel_count; ++ch) {
+        Eigen::MatrixXd& out = result[ch];
+        if (ch == 0) {
+            out.noalias() = weights * cross.front().transpose();
+            symmetrizeInPlace(out, 0.5);
+        } else {
+            Eigen::MatrixXd narrow = cross[ch];
+            narrow.noalias() -= 0.5 * (weights * inner[ch]);
+            out.noalias() = narrow * weights.transpose();
+            symmetrizeInPlace(out, 1.0);
+        }
+        for (Eigen::Index p = 0; p < basis_count; ++p) {
+            const Eigen::Index j = rows[static_cast<std::size_t>(p)];
+            for (Eigen::Index i = 0; i < count; ++i)
+                for (Eigen::Index a = 0; a <= dimensions; ++a)
+                    for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                        const double entry =
+                            cross[ch](a * count + i, b * basis_count + p);
+                        out(a * count + i, b * count + j) = entry;
+                        out(b * count + j, a * count + i) = entry;
+                    }
+        }
+        for (Eigen::Index i = 0; i < count; ++i)
+            for (Eigen::Index a = 0; a <= dimensions; ++a)
+                for (Eigen::Index b = 0; b <= dimensions; ++b) {
+                    const double entry = self[ch](a * count + i, b);
+                    out(a * count + i, b * count + i) = entry;
+                    out(b * count + i, a * count + i) = entry;
+                }
+    }
+    return result;
 }
 
 Eigen::MatrixXd SpeciesEnvironmentKernel::assemble(

@@ -267,6 +267,13 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
             };
         };
     }
+    if (const auto* scaled = dynamic_cast<const Scaled*>(kernel.get());
+        scaled != nullptr && typeid(current) == typeid(Scaled)) {
+        const Eigen::VectorXd scaled_weights = scaled->scale() * weights;
+        return makeRefusalAwareKernelMeanHessian(scaled->child(), training,
+                                                 scaled_weights, all_exact,
+                                                 has_exact_or_refusal);
+    }
     // Refused is the kernel's answer. A subclass that still prepares a
     // Hessian does not turn that answer into a product.
     if (kernel->meanCurvature() == KernelOperator::MeanCurvature::Refused) {
@@ -1080,6 +1087,119 @@ Eigen::VectorXd Sum::applyJointCrossCovariance(
         result += term;
     }
     return result;
+}
+
+Scaled::Scaled(std::shared_ptr<const KernelOperator> child, double scale)
+    : child_(std::move(child)), scale_(scale)
+{
+    if (!child_)
+        throw std::invalid_argument("scaled kernel requires a non-null child");
+    if (!std::isfinite(scale_) || scale_ < 0.0)
+        throw std::invalid_argument(
+            "scaled kernel requires a finite nonnegative scale");
+}
+
+KernelOperator::JointCovarianceTileFunction Scaled::prepareJointCovarianceTiles(
+    const Eigen::MatrixXd& positions) const
+{
+    auto tile = child_->prepareJointCovarianceTiles(positions);
+    if (!tile) {
+        auto rows = std::make_shared<const Eigen::MatrixXd>(positions);
+        tile = [child = child_, rows](Eigen::Index i,
+                                      Eigen::Index j) -> Eigen::MatrixXd {
+            if (i < 0 || j < 0 || i >= rows->rows() || j >= rows->rows())
+                throw std::out_of_range(
+                    "scaled covariance tile index is invalid");
+            return child->jointEnergyGradientCrossCovariance(
+                rows->middleRows(i, 1), rows->middleRows(j, 1));
+        };
+    }
+    const double s = scale_;
+    return [tile = std::move(tile), s](Eigen::Index i, Eigen::Index j) {
+        return s * tile(i, j);
+    };
+}
+
+KernelOperator::CrossCovarianceFunction Scaled::prepareCrossCovariance(
+    const Eigen::MatrixXd& training) const
+{
+    auto inner = makeKernelCrossCovariance(child_, training);
+    const double s = scale_;
+    return [inner = std::move(inner), s](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        return s * inner(query);
+    };
+}
+
+KernelOperator::MeanFunction Scaled::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return makeKernelMean(child_, training, scale_ * weights);
+}
+
+KernelOperator::MeanHessianFunction Scaled::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return makeAnalyticKernelMeanHessianVector(child_, training,
+                                               scale_ * weights);
+}
+
+KernelOperator::MeanHessianPreparation Scaled::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return child_->prepareMeanHessian(training, scale_ * weights);
+}
+
+bool Scaled::meanHessianVector(const Coord& training,
+                               const Eigen::VectorXd& weights,
+                               const Eigen::VectorXd& position,
+                               const Eigen::VectorXd& direction,
+                               Eigen::VectorXd& action) const
+{
+    return child_->meanHessianVector(training, scale_ * weights, position,
+                                     direction, action);
+}
+
+KernelOperator::MeanCurvature Scaled::meanCurvature() const noexcept
+{
+    return child_->meanCurvature();
+}
+
+Eigen::VectorXd Scaled::energyDiagonal(const Eigen::MatrixXd& positions) const
+{
+    return scale_ * child_->energyDiagonal(positions);
+}
+
+Eigen::MatrixXd Scaled::covarianceBlock(const Eigen::MatrixXd& left_positions,
+                                        const Eigen::MatrixXd& right_positions,
+                                        Eigen::Index left_channel,
+                                        Eigen::Index right_channel) const
+{
+    return scale_ * child_->covarianceBlock(left_positions, right_positions,
+                                            left_channel, right_channel);
+}
+
+Eigen::MatrixXd Scaled::jointEnergyGradientCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions) const
+{
+    return scale_ * child_->jointEnergyGradientCrossCovariance(left_positions,
+                                                               right_positions);
+}
+
+Eigen::MatrixXd Scaled::jointEnergyGradientCovariance(
+    const Eigen::MatrixXd& positions) const
+{
+    return scale_ * child_->jointEnergyGradientCovariance(positions);
+}
+
+Eigen::VectorXd Scaled::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    return child_->applyJointCrossCovariance(left_positions, right_positions,
+                                             scale_ * weights);
 }
 
 Pullback::Pullback(std::shared_ptr<const geometry::CoordinateChart> chart,
