@@ -2907,8 +2907,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // a count-dependent nugget requires a full rebuild.
     auto attempt_append = [&]() -> bool {
         auto& signature = scalapack_state_->distributed_factor_signature;
+        const double nugget = kernelNuggetCoefficient(n);
         if (!rectangular || !signature.valid || use_correction_ ||
-            principled_nugget_ || signature.nugget_coefficient != 0.0 ||
+            (principled_nugget_ && !principledNuggetFrozen()) ||
+            signature.nugget_coefficient != nugget ||
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
             sexpat_cov_func->usesGeodesicHeatKernel() ||
             signature.configured_jitter != jitter_sigma2 ||
@@ -3223,8 +3225,9 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     const auto& signature = scalapack_state_->distributed_factor_signature;
     if (!signature.valid || sexpat_cov_func == nullptr ||
         signature.rows.rows() <= 0 || !scalapack_state_->training_cholesky_is_distributed ||
-        use_correction_ || principled_nugget_ ||
-        signature.nugget_coefficient != 0.0 ||
+        use_correction_ ||
+        signature.nugget_coefficient !=
+            kernelNuggetCoefficient(observations) ||
         sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.configured_jitter != jitter_sigma2 ||

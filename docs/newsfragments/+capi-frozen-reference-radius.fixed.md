@@ -1,0 +1,1 @@
+`gpr_model_init` now keeps all frozen atoms active when `actdist_fro` is zero instead of clipping them at the default dimer activation radius, fixing non-Cartesian `GprEngine` residual fits with distant reference anchors.

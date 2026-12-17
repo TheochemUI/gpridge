@@ -1,0 +1,1 @@
+Enabled single-rank resident factor reuse in `observationBandInfluence` and `selectCeilingEvictions` under ScaLAPACK and reconstructed `trainingCovarianceForTesting` from the cached distributed Cholesky factor when host storage is empty.

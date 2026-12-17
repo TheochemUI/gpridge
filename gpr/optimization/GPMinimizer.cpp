@@ -638,6 +638,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         bool left_trust_region = false;
         bool inner_stopped = false;
         bool retried_overshoot = false;
+        int prior_plateau_backtracks = 0;
+        double e_prev = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd x_prev;
+        Eigen::VectorXd g_prev;
+        Eigen::VectorXd step_prev;
         double exit_min_dist = 0.0;
 
         for (int inner = 0; inner < max_inner_steps; ++inner) {
@@ -679,6 +684,22 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     step_objective = RgminStep::Objective::Exact;
                     g_pred = held->gradient;
                     g_norm = g_pred.norm();
+                } else if (inner > 0 && std::isfinite(e_prev) &&
+                           e_curr > e_prev && x_prev.size() == d &&
+                           g_prev.size() == d && step_prev.size() == d &&
+                           g_prev.dot(step_prev) < 0.0 &&
+                           prior_plateau_backtracks < 8) {
+                    // An interior descent step that lands at strictly higher
+                    // predicted energy with a tiny gradient has jumped past
+                    // the kernel correlation radius onto the flat prior mean
+                    // plateau, not a surrogate minimum. Halve back toward
+                    // x_prev and clear L-BFGS curvature instead of spending an
+                    // oracle ConvergenceCheck on the repulsive wall.
+                    gp_stepper.forget();
+                    step_prev *= 0.5;
+                    x_inner = x_prev + step_prev;
+                    ++prior_plateau_backtracks;
+                    continue;
                 } else {
                     surrogate_converged = true;
                     break;
@@ -787,7 +808,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         const double dg1 = g_next.dot(step);
                         const double alpha =
                             std::clamp(dg0 / (dg0 + dg1), 0.1, 0.5);
-                        x_inner += alpha * step;
+                        e_prev = e_curr;
+                        x_prev = x_inner;
+                        g_prev = g_pred;
+                        step_prev = alpha * step;
+                        prior_plateau_backtracks = 0;
+                        x_inner += step_prev;
                         retried_overshoot = true;
                         continue;
                     }
@@ -799,6 +825,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 break;
             }
 
+            e_prev = e_curr;
+            x_prev = x_inner;
+            g_prev = g_pred;
+            step_prev = step;
+            prior_plateau_backtracks = 0;
             x_inner = x_next;
             if (step.norm() <= 1e-14) {
                 break;

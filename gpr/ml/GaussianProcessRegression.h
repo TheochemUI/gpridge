@@ -2877,6 +2877,14 @@ public:
             return lower * lower.transpose();
         }
 #endif
+#ifdef GPR_LINALG_SCALAPACK
+        if (C.rows() == 0) {
+            const EigenMatrix lower = wholeRankCachedCholeskyFactor();
+            if (lower.rows() > 0 && lower.cols() == lower.rows()) {
+                return lower * lower.transpose();
+            }
+        }
+#endif
         return C;
     }
     [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()

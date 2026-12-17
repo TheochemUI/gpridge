@@ -5005,7 +5005,8 @@ bool GaussianProcessRegression::observationBandInfluence(
 #ifdef GPR_LINALG_SCALAPACK
             const auto& signature = scalapack_state_->distributed_factor_signature;
             reuse_factor =
-                collective && signature.jitter == 0.0 &&
+                (collective || !backend().mpi().is_distributed()) &&
+                signature.jitter == 0.0 &&
                 signature.configured_jitter == jitter_sigma2 &&
                 detail::sameSexpatGeometry(signature.kernel_configuration,
                                            sexpat_cov_func->getConfInfo(),
@@ -5377,7 +5378,8 @@ bool GaussianProcessRegression::selectCeilingEvictions(
                 const auto& signature =
                     scalapack_state_->distributed_factor_signature;
                 reuse_factor =
-                    collective && signature.jitter == 0.0 &&
+                    (collective || !backend().mpi().is_distributed()) &&
+                    signature.jitter == 0.0 &&
                     signature.configured_jitter == jitter_sigma2 &&
                     detail::sameSexpatGeometry(
                         signature.kernel_configuration,
