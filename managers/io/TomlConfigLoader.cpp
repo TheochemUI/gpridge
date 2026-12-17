@@ -11,10 +11,12 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -22,6 +24,12 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#ifdef GPRN_HAS_RGCONF
+#include <rgconf.h>
+
+#include <nlohmann/json.hpp>
+#endif
 
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
@@ -1047,14 +1055,942 @@ void populateLinalg(const toml::table& root,
         });
 }
 
+#ifdef GPRN_HAS_RGCONF
+
+toml::table* childTable(toml::table& parent, std::string_view key)
+{
+    if (auto* table = parent.get_as<toml::table>(key)) return table;
+    return nullptr;
+}
+
+// rgconf's enum vocabulary is the Cap'n Proto identifier. gpridge job files
+// still use the historical tokens. Rewrite only the tokens rgconf rejects;
+// the gpridge message is filled from the original table before this copy.
+void rewriteLegacyToken(toml::table& table, std::string_view key,
+                        const std::string& from, const std::string& to)
+{
+    if (auto* text = table.get_as<std::string>(key)) {
+        if (text->get() == from) text->get() = to;
+    }
+}
+
+void sanitizeForRgconf(toml::table& root)
+{
+    auto numericValue = [](const toml::table& tbl,
+                           std::string_view key) -> std::optional<double> {
+        if (const auto* i = tbl.get_as<std::int64_t>(key))
+            return static_cast<double>(i->get());
+        if (const auto* d = tbl.get_as<double>(key)) return d->get();
+        return std::nullopt;
+    };
+
+    if (auto* oracle = childTable(root, "oracle")) oracle->erase("parameters");
+    if (auto* band = childTable(root, "band")) {
+        // imageCount = nimages + 2, and the catalog bounds it to [3, 1000].
+        // Out-of-band wire values (already checked against int32_t) stay on
+        // the gpridge message without tripping rgconf's physical band limit.
+        if (auto images = numericValue(*band, "nimages")) {
+            if (*images < 1.0 || *images > 998.0) band->erase("nimages");
+        }
+        if (auto* text = band->get_as<std::string>("convergence_force_norm")) {
+            const std::string& name = text->get();
+            if (name == "auto") {
+                band->erase("convergence_force_norm");
+            } else if (name == "l2" || name == "l2_norm" || name == "l2Norm") {
+                text->get() = "l2Euclidean";
+            } else if (name == "linf" || name == "linf_norm" ||
+                       name == "linfNorm") {
+                text->get() = "maxComponentLinf";
+            } else if (name == "max_force_on_atom" ||
+                       name == "maxForceOnAtom") {
+                text->get() = "maxAtomL2";
+            }
+        }
+        if (auto* mmf = childTable(*band, "mmf")) {
+            if (auto* enabled = mmf->get_as<bool>("use_mmf")) {
+                const bool on = enabled->get();
+                mmf->erase("use_mmf");
+                mmf->insert("use_mmf", on ? "inlinePeakImage" : "disabled");
+            }
+            const double u32Max =
+                static_cast<double>(std::numeric_limits<std::uint32_t>::max());
+            if (auto steps = numericValue(*mmf, "max_steps")) {
+                if (*steps < 0.0 || *steps > u32Max) mmf->erase("max_steps");
+            }
+            if (auto stable = numericValue(*mmf, "ci_stability_count")) {
+                if (*stable < 0.0 || *stable > u32Max)
+                    mmf->erase("ci_stability_count");
+            }
+        }
+        if (auto* lbfgs = childTable(*band, "lbfgs")) {
+            // Whole floats above 2^53 (up to 2^64 - 2048) are already checked
+            // against uint64_t on the original table; TOML integers are signed
+            // int64_t so rgconf cannot represent values above INT64_MAX.
+            if (auto* seed = lbfgs->get_as<double>("sketch_seed")) {
+                if (seed->get() > 9007199254740992.0)
+                    lbfgs->erase("sketch_seed");
+            }
+        }
+    }
+    if (auto* run = childTable(root, "run")) {
+        if (auto* seed = run->get_as<double>("seed")) {
+            const double val = seed->get();
+            if (val >= 0.0 &&
+                val <= static_cast<double>(
+                           std::numeric_limits<std::uint32_t>::max())) {
+                run->erase("seed");
+                run->insert("seed", static_cast<std::int64_t>(val));
+            }
+        }
+    }
+    if (auto* gp = childTable(root, "gp")) {
+        rewriteLegacyToken(*gp, "hyperparameter_mode", "lbfgs", "mapLbfgs");
+        rewriteLegacyToken(*gp, "hyperparameter_mode", "bb", "mapLbfgs");
+        rewriteLegacyToken(*gp, "hyperparameter_mode", "map_lbfgs", "mapLbfgs");
+        rewriteLegacyToken(*gp, "hyperparameter_objective", "loocv", "loo");
+        rewriteLegacyToken(*gp, "hyperparameter_objective", "loo_cv", "loo");
+        rewriteLegacyToken(*gp, "hyperparameter_objective", "local-loo",
+                           "blockLoo");
+        rewriteLegacyToken(*gp, "hyperparameter_objective", "local_loo",
+                           "blockLoo");
+        rewriteLegacyToken(*gp, "hyperparameter_objective", "block_loo",
+                           "blockLoo");
+    }
+    if (auto* acquisition = childTable(root, "acquisition")) {
+        rewriteLegacyToken(*acquisition, "kind", "ei", "expectedImprovement");
+        rewriteLegacyToken(*acquisition, "kind", "thompson",
+                           "thompsonSampling");
+        rewriteLegacyToken(*acquisition, "kind", "max_variance", "maxVariance");
+        rewriteLegacyToken(*acquisition, "kind", "max_force", "maxForce");
+        rewriteLegacyToken(*acquisition, "kind", "priority_cascade",
+                           "priorityCascade");
+    }
+    if (auto* uncertainty = childTable(root, "uncertainty")) {
+        rewriteLegacyToken(*uncertainty, "variance_arm", "psis", "psisRandom");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "psis-random",
+                           "psisRandom");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "psis_random",
+                           "psisRandom");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "delta",
+                           "deltaMethod");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "delta-method",
+                           "deltaMethod");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "delta_method",
+                           "deltaMethod");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "psis-deterministic",
+                           "psisDeterministic");
+        rewriteLegacyToken(*uncertainty, "variance_arm", "psis_deterministic",
+                           "psisDeterministic");
+        rewriteLegacyToken(*uncertainty, "mode", "laplace-slice",
+                           "laplaceSlice");
+        rewriteLegacyToken(*uncertainty, "mode", "laplace_slice",
+                           "laplaceSlice");
+    }
+}
+
+bool userProvenance(const std::string& status)
+{
+    return status == "explicitlySet" || status == "layeredOverride" ||
+           status == "mutatedMidRun";
+}
+
+std::optional<double> jsonFloat(const nlohmann::json& value)
+{
+    if (value.is_number()) return value.get<double>();
+    return std::nullopt;
+}
+
+template <class T>
+std::optional<T> jsonInteger(const nlohmann::json& value)
+{
+    if (value.is_number_unsigned()) {
+        const auto raw = value.get<std::uint64_t>();
+        if (raw > static_cast<std::uint64_t>(std::numeric_limits<T>::max()))
+            return std::nullopt;
+        return static_cast<T>(raw);
+    }
+    if (value.is_number_integer()) {
+        const auto raw = value.get<std::int64_t>();
+        if (!std::in_range<T>(raw)) return std::nullopt;
+        return static_cast<T>(raw);
+    }
+    if (value.is_number_float()) {
+        const double raw = value.get<double>();
+        if (!std::isfinite(raw) || std::trunc(raw) != raw) return std::nullopt;
+        if (raw < static_cast<double>(std::numeric_limits<T>::lowest()) ||
+            raw > static_cast<double>(std::numeric_limits<T>::max()))
+            return std::nullopt;
+        return static_cast<T>(raw);
+    }
+    if (value.is_string()) {
+        const std::string& text = value.get_ref<const std::string&>();
+        if (text.empty()) return std::nullopt;
+        std::size_t used = 0;
+        try {
+            if constexpr (std::is_signed_v<T>) {
+                const auto raw = std::stoll(text, &used, 10);
+                if (used != text.size() || !std::in_range<T>(raw))
+                    return std::nullopt;
+                return static_cast<T>(raw);
+            } else {
+                if (text[0] == '-') return std::nullopt;
+                const auto raw = std::stoull(text, &used, 10);
+                if (used != text.size() ||
+                    raw > static_cast<unsigned long long>(
+                              std::numeric_limits<T>::max()))
+                    return std::nullopt;
+                return static_cast<T>(raw);
+            }
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string legacyOf(
+    const std::string& canonical,
+    std::initializer_list<std::pair<const char*, const char*>> pairs)
+{
+    for (const auto& pair: pairs) {
+        if (canonical == pair.first) return pair.second;
+    }
+    return canonical;
+}
+
+// CountLimit and FeatureCount travel as text in the detailed envelope.
+void applyCount(const nlohmann::json& value, auto&& setter)
+{
+    if (auto number = jsonInteger<int32_t>(value)) setter(*number);
+}
+
+void applyExplicitField(const std::string& key, const nlohmann::json& value,
+                        gpr::schema::InputParameters::Builder params,
+                        gpr::schema::NebParams::Builder neb)
+{
+    // idpp/sidpp share one canonical method and turn the other flag on.
+    // The TOML walk already applied that side effect. potential.arm is the
+    // renamed selection (morse_pt -> morse); the job file string stays.
+    if (key == "band.pathInit.method" || key == "potential.arm" ||
+        key.rfind("gpridge.deprecated.", 0) == 0 || key.rfind("ext.", 0) == 0)
+        return;
+
+    auto setFloat = [&](auto&& setter) {
+        if (auto number = jsonFloat(value)) setter(*number);
+    };
+    auto setBool = [&](auto&& setter) {
+        if (value.is_boolean()) setter(value.get<bool>());
+    };
+    auto setText = [&](auto&& setter) {
+        if (value.is_string()) setter(value.get_ref<const std::string&>());
+    };
+
+    if (key == "band.imageCount") {
+        if (auto count = jsonInteger<std::uint32_t>(value)) {
+            if (*count >= 2) neb.setNImages(static_cast<int32_t>(*count - 2));
+        }
+        return;
+    }
+    if (key == "band.spring.kind") {
+        setText([&](const std::string& name) {
+            if (name == "geometric")
+                neb.setGeometricSpring(true);
+            else if (name == "uniform")
+                neb.setGeometricSpring(false);
+        });
+        return;
+    }
+    if (key == "band.spring.constantEvPerAngstrom2") {
+        setFloat([&](double number) { neb.setSpringConstant(number); });
+        return;
+    }
+    if (key == "band.spring.ewKMinEvPerAngstrom2") {
+        setFloat([&](double number) { neb.setSpringConstantMin(number); });
+        return;
+    }
+    if (key == "band.convergence.maxIterations" ||
+        key == "band.optimizer.convergence.maxIterations") {
+        applyCount(value,
+                   [&](int32_t number) { neb.setMaxIterations(number); });
+        return;
+    }
+    if (key == "band.convergence.forceToleranceEvPerAngstrom" ||
+        key == "band.optimizer.convergence.forceToleranceEvPerAngstrom") {
+        setFloat([&](double number) { neb.setConvergedForce(number); });
+        return;
+    }
+    if (key == "band.convergence.norm" ||
+        key == "band.optimizer.convergence.norm") {
+        setText([&](const std::string& name) {
+            const auto legacy =
+                legacyOf(name, {{"l2Euclidean", "l2"},
+                                {"maxComponentLinf", "linf"},
+                                {"maxAtomL2", "max_force_on_atom"}});
+            const auto norm = gpr::parseForceNorm(legacy);
+            auto field = neb.initForceNorm();
+            if (!norm) {
+                field.setAutomatic();
+                return;
+            }
+            switch (*norm) {
+                case ConvergenceNormType::L2_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::L2_NORM);
+                    break;
+                case ConvergenceNormType::LINF_NORM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
+                    break;
+                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+                    field.setSelected(
+                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+                    break;
+            }
+        });
+        return;
+    }
+    if (key == "band.climbingImage.enabled") {
+        setBool([&](bool bit) { neb.setClimbingImage(bit); });
+        return;
+    }
+    if (key == "band.climbingImage.triggerForceEvPerAngstrom") {
+        setFloat([&](double number) { neb.setCiActivationTol(number); });
+        return;
+    }
+    if (key == "band.climbingImage.triggerRelativeFactor") {
+        setFloat([&](double number) { neb.setCiActivationFactor(number); });
+        return;
+    }
+    if (key == "band.climbingImage.convergedOnlyOnClimbingImage") {
+        setBool([&](bool bit) { neb.setClimbingImageConvergedOnly(bit); });
+        return;
+    }
+    if (key == "band.pathInit.sidppAlphaGrow") {
+        setFloat([&](double number) { neb.setSidppAlpha(number); });
+        return;
+    }
+    if (key == "band.pathInit.sidppGeodesic") {
+        setBool([&](bool bit) { neb.setSidppGeodesic(bit); });
+        return;
+    }
+    if (key == "band.pathInit.geodesicImagePrior") {
+        setBool([&](bool bit) { neb.setGeodesicImagePrior(bit); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.mode") {
+        setText([&](const std::string& name) {
+            const auto legacy =
+                legacyOf(name, {{"gpOie", "gp_oie"}, {"gpAie", "gp_aie"}});
+            if (legacy == "gpLocal") return;
+            neb.setMode(parseNebModeToml(legacy));
+        });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.ircSaddleHessian") {
+        setText([&](const std::string& name) {
+            if (name == "measured")
+                neb.setIrcSaddleHessian(
+                    gpr::schema::IrcSaddleHessian::MEASURED);
+            else if (name == "model")
+                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MODEL);
+        });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.vibrationalStencil") {
+        setText([&](const std::string& name) {
+            neb.setVibrationalStencil(parseVibrationalStencilToml(name));
+        });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.maxInnerIterations") {
+        applyCount(value, [&](int32_t number) { neb.setMaxInnerIter(number); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.endpointAssign") {
+        setBool([&](bool bit) { neb.setEndpointAssign(bit); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.endpointAssignKmax") {
+        setFloat([&](double number) { neb.setEndpointAssignKmax(number); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.midrunRealign") {
+        setBool([&](bool bit) { neb.setMidrunRealign(bit); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.reparamPeriod") {
+        applyCount(value,
+                   [&](int32_t number) { neb.setReparamPeriod(number); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.reparamTolerance") {
+        setFloat([&](double number) { neb.setReparamTol(number); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.eonInnerMode") {
+        setBool([&](bool bit) { neb.setEonInnerMode(bit); });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.metatomicSo3Policy") {
+        setText([&](const std::string& name) {
+            params.getMetatomic().setSo3Policy(parseSo3PolicyToml(name));
+        });
+        return;
+    }
+    if (key == "band.optimizer.maxAtomMoveAngstrom") {
+        setFloat([&](double number) { neb.getLbfgs().setMaxMove(number); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.memory") {
+        applyCount(value,
+                   [&](int32_t number) { neb.getLbfgs().setMemory(number); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.inverseCurvature") {
+        setFloat(
+            [&](double number) { neb.getLbfgs().setInverseCurvature(number); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.finiteDifferenceStep") {
+        setFloat(
+            [&](double number) { neb.getLbfgs().setFiniteDifference(number); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.autoScale") {
+        setBool([&](bool bit) { neb.getLbfgs().setAutoScale(bit); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.angleReset") {
+        setBool([&](bool bit) { neb.getLbfgs().setAngleReset(bit); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.distanceReset") {
+        setBool([&](bool bit) { neb.getLbfgs().setDistanceReset(bit); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.newtonAgreement") {
+        setFloat(
+            [&](double number) { neb.getLbfgs().setNewtonAgreement(number); });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.sketchHistory") {
+        applyCount(value, [&](int32_t number) {
+            neb.getLbfgs().setSketchHistory(number);
+        });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.sketchSeed") {
+        if (auto number = jsonInteger<std::uint64_t>(value))
+            neb.getLbfgs().setSketchSeed(*number);
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.sketchH0Rank") {
+        applyCount(value, [&](int32_t number) {
+            neb.getLbfgs().setSketchH0Rank(number);
+        });
+        return;
+    }
+    if (key == "band.optimizer.lbfgs.sketchH0Epsilon") {
+        setFloat([&](double number) { neb.getLbfgs().setSketchH0Eps(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.mode") {
+        setText([&](const std::string& name) {
+            neb.getMmf().setUseMmf(name != "disabled");
+        });
+        return;
+    }
+    if (key == "gpridge.bandExtensions.rgMinmodeDimer") {
+        setBool([&](bool bit) { neb.getMmf().setRgMinmodeDimer(bit); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.triggerForceEvPerAngstrom") {
+        setFloat([&](double number) { neb.getMmf().setTriggerForce(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.triggerRelativeFactor") {
+        setFloat([&](double number) { neb.getMmf().setTriggerFactor(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.maxSteps") {
+        applyCount(value,
+                   [&](int32_t number) { neb.getMmf().setMaxSteps(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.angleToleranceCos") {
+        setFloat([&](double number) { neb.getMmf().setAngleTol(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.maxPhases") {
+        applyCount(value,
+                   [&](int32_t number) { neb.getMmf().setMaxPhases(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.maxInnerIterations") {
+        applyCount(value, [&](int32_t number) {
+            neb.getMmf().setMaxInnerIter(number);
+        });
+        return;
+    }
+    if (key == "band.refine.ociNeb.maxRotationIterations") {
+        applyCount(value,
+                   [&](int32_t number) { neb.getMmf().setMaxRotIter(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.evaluateImage1") {
+        setBool([&](bool bit) { neb.getMmf().setEvalImage1(bit); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.perturbationAngstrom") {
+        setFloat([&](double number) { neb.getMmf().setPerturb(number); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.keepImproving") {
+        setBool([&](bool bit) { neb.getMmf().setKeepImproving(bit); });
+        return;
+    }
+    if (key == "band.refine.ociNeb.imspeSoftThreshold") {
+        setFloat(
+            [&](double number) { neb.getMmf().setImspeSoftThreshold(number); });
+        return;
+    }
+
+    auto model = params.getGpr();
+    auto optimizer = params.getOptimizer();
+    auto hssvd = params.getHsSvd();
+    if (key == "surrogateGp.covarianceNoiseVariance") {
+        setFloat([&](double number) { model.setGpSigma2(number); });
+        return;
+    }
+    if (key == "surrogateGp.jitterVariance") {
+        setFloat([&](double number) { model.setJitterSigma2(number); });
+        return;
+    }
+    if (key == "surrogateGp.likelihoodNoiseVariance") {
+        setFloat([&](double number) { model.setNoiseSigma2(number); });
+        return;
+    }
+    if (key == "surrogateGp.disableOutputNormalization") {
+        setBool([&](bool bit) { model.setDisableOutputNormalization(bit); });
+        return;
+    }
+    if (key == "surrogateGp.useZblPriorMean") {
+        setBool([&](bool bit) { model.setUseZblPriorMean(bit); });
+        return;
+    }
+    if (key == "surrogateGp.useRigidNullDeflation") {
+        setBool([&](bool bit) { model.setUseRigidNullDeflation(bit); });
+        return;
+    }
+    if (key == "surrogateGp.profilePredictMean") {
+        setBool([&](bool bit) { model.setProfilePredictMean(bit); });
+        return;
+    }
+    if (key == "surrogateGp.profileEnergySplit") {
+        setBool([&](bool bit) { model.setProfileEnergySplit(bit); });
+        return;
+    }
+    if (key == "surrogateGp.profileGradientSplit") {
+        setBool([&](bool bit) { model.setProfileGradientSplit(bit); });
+        return;
+    }
+    if (key == "surrogateGp.hyperparameterWorkflow") {
+        setText([&](const std::string& name) {
+            const auto legacy = legacyOf(name, {{"mapLbfgs", "map_lbfgs"}});
+            optimizer.setWorkflowMode(parseHyperparameterModeToml(legacy));
+        });
+        return;
+    }
+    if (key == "surrogateGp.hyperparameterObjective") {
+        setText([&](const std::string& name) {
+            optimizer.setObjective(parseHyperparameterObjectiveToml(name));
+        });
+        return;
+    }
+    if (key == "surrogateGp.maxIterations") {
+        applyCount(value,
+                   [&](int32_t number) { optimizer.setMaxIter(number); });
+        return;
+    }
+    if (key == "surrogateGp.functionTolerance") {
+        setFloat([&](double number) { optimizer.setTolFunc(number); });
+        return;
+    }
+    if (key == "surrogateGp.solutionTolerance") {
+        setFloat([&](double number) { optimizer.setTolSol(number); });
+        return;
+    }
+    if (key == "surrogateGp.lengthScalePrior") {
+        setBool([&](bool bit) {
+            optimizer.getLengthScalePriors().setLengthScalePrior(bit);
+        });
+        return;
+    }
+    if (key == "surrogateGp.principledNugget") {
+        setBool([&](bool bit) { hssvd.setPrincipledNugget(bit); });
+        return;
+    }
+    if (key == "surrogateGp.kappaMax") {
+        setFloat([&](double number) { hssvd.setKappaMax(number); });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.useSolver") {
+        setBool([&](bool bit) { hssvd.setUseSolver(bit); });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.useObjectiveContractions") {
+        setBool([&](bool bit) { hssvd.setUseObjectiveContractions(bit); });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.dualChopTolerance") {
+        setFloat([&](double number) { hssvd.setDualChopTol(number); });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.dualRandomizedSketch") {
+        applyCount(value, [&](int32_t number) {
+            hssvd.setDualRandomizedSketch(number);
+        });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.dualLapackRrr") {
+        setBool([&](bool bit) { hssvd.setDualLapackRrr(bit); });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.localActiveSetSize") {
+        applyCount(value, [&](int32_t number) {
+            hssvd.setLocalActiveSetSize(number);
+        });
+        return;
+    }
+    if (key == "surrogateGp.hsSvd.localPosteriorActiveSetSize") {
+        applyCount(value, [&](int32_t number) {
+            hssvd.setLocalPosteriorActiveSetSize(number);
+        });
+        return;
+    }
+
+    auto uncertainty = params.getUncertainty();
+    if (key == "uncertainty.mode") {
+        setText([&](const std::string& name) {
+            const auto legacy =
+                legacyOf(name, {{"laplaceSlice", "laplace_slice"}});
+            uncertainty.setMode(parseUncertaintyModeToml(legacy));
+        });
+        return;
+    }
+    if (key == "uncertainty.varianceArm") {
+        setText([&](const std::string& name) {
+            const auto legacy =
+                legacyOf(name, {{"psisRandom", "psis_random"},
+                                {"psisDeterministic", "psis_deterministic"},
+                                {"deltaMethod", "delta_method"}});
+            uncertainty.setVarianceArm(parseVarianceArmToml(legacy));
+        });
+        return;
+    }
+    if (key == "uncertainty.rffFeatures") {
+        setText([&](const std::string& name) {
+            if (name == "auto" || name == "autoSelect")
+                uncertainty.setRffFeatures(-1);
+            else if (name == "disabled")
+                uncertainty.setRffFeatures(0);
+            else if (auto number = jsonInteger<int32_t>(value))
+                uncertainty.setRffFeatures(*number);
+        });
+        return;
+    }
+    if (key == "uncertainty.rffForceToleranceFraction") {
+        setFloat(
+            [&](double number) { uncertainty.setRffForceTolFraction(number); });
+        return;
+    }
+    if (key == "uncertainty.acceptTau") {
+        setFloat([&](double number) { uncertainty.setAcceptTau(number); });
+        return;
+    }
+    if (key == "uncertainty.acceptTauRelative") {
+        setFloat(
+            [&](double number) { uncertainty.setAcceptTauRelative(number); });
+        return;
+    }
+    if (key == "uncertainty.innerUncertaintyRelative") {
+        setFloat(
+            [&](double number) { uncertainty.setInnerUncRelative(number); });
+        return;
+    }
+    if (key == "uncertainty.stablePosteriorVariance") {
+        setBool([&](bool bit) { uncertainty.setStablePosteriorVariance(bit); });
+        return;
+    }
+    if (key == "acquisition.kind") {
+        setText([&](const std::string& name) {
+            const auto legacy =
+                legacyOf(name, {{"expectedImprovement", "ei"},
+                                {"thompsonSampling", "thompson"},
+                                {"maxVariance", "max_variance"},
+                                {"maxForce", "max_force"},
+                                {"priorityCascade", "priorityCascade"}});
+            neb.setAcquisition(parseAcquisitionToml(legacy));
+        });
+        return;
+    }
+    if (key == "acquisition.threePhasePicker") {
+        setBool([&](bool bit) { neb.setThreePhasePicker(bit); });
+        return;
+    }
+    if (key == "acquisition.seedFullChain") {
+        setBool([&](bool bit) { neb.setSeedFullChain(bit); });
+        return;
+    }
+    if (key == "acquisition.evaluationsPerIteration") {
+        applyCount(value, [&](int32_t number) { neb.setOieEvals(number); });
+        return;
+    }
+    if (key == "acquisition.perImageMinimumTrainingRows") {
+        applyCount(value,
+                   [&](int32_t number) { neb.setPerImageMinTrain(number); });
+        return;
+    }
+    if (key == "acquisition.perImageKnn") {
+        applyCount(value, [&](int32_t number) { neb.setPerImageKnn(number); });
+        return;
+    }
+    if (key == "acquisition.imspeRefitSkipRelativeTolerance") {
+        setFloat(
+            [&](double number) { neb.setImspeRefitSkipRelativeTol(number); });
+        return;
+    }
+    if (key == "acquisition.thetaShiftSkipTolerance") {
+        setFloat([&](double number) { neb.setThetaShiftSkipTol(number); });
+        return;
+    }
+    if (key == "acquisition.thetaShiftSkipAutomatic") {
+        setBool([&](bool bit) { neb.setThetaShiftSkipAuto(bit); });
+        return;
+    }
+
+    auto trust = neb.getTrust();
+    if (key == "trust.metric") {
+        setText([&](const std::string& name) {
+            const auto legacy = legacyOf(name, {{"max1DLog", "max1dlog"}});
+            trust.setMetric(parseDistanceMetricToml(legacy));
+        });
+        return;
+    }
+    if (key == "trust.useAdaptive") {
+        setBool([&](bool bit) { trust.setUseAdaptive(bit); });
+        return;
+    }
+    if (key == "trust.radius") {
+        setFloat([&](double number) { trust.setRadius(number); });
+        return;
+    }
+    if (key == "trust.adaptiveA") {
+        setFloat([&](double number) { trust.setAdaptiveA(number); });
+        return;
+    }
+    if (key == "trust.adaptiveFloor") {
+        setFloat([&](double number) { trust.setAdaptiveFloor(number); });
+        return;
+    }
+    if (key == "trust.minimumRadius") {
+        setFloat([&](double number) { trust.setTMin(number); });
+        return;
+    }
+    if (key == "trust.explorationDelta") {
+        setFloat([&](double number) { trust.setDeltaExplore(number); });
+        return;
+    }
+    if (key == "trust.halfLifeRows") {
+        applyCount(value, [&](int32_t number) { trust.setHalfLife(number); });
+        return;
+    }
+    if (key == "trust.ratioAtLimit") {
+        setFloat([&](double number) { trust.setRatioAtLimit(number); });
+        return;
+    }
+    if (key == "trust.scaleFree") {
+        setBool([&](bool bit) { neb.setScalefreeTrust(bit); });
+        return;
+    }
+    if (key == "trust.scaleFreeTau") {
+        setFloat([&](double number) { neb.setScalefreeTau(number); });
+        return;
+    }
+
+    auto linalg = params.getLinearAlgebra();
+    if (key == "linearAlgebra.mode") {
+        setText([&](const std::string& name) {
+            if (name == "reproducible")
+                linalg.setMode(gpr::schema::LinalgMode::REPRODUCIBLE);
+            else if (name == "library")
+                linalg.setMode(gpr::schema::LinalgMode::LIBRARY);
+        });
+        return;
+    }
+    if (key == "linearAlgebra.threads") {
+        applyCount(value, [&](int32_t number) { linalg.setThreads(number); });
+        return;
+    }
+    if (key == "linearAlgebra.trainingProductLibrary") {
+        setText([&](const std::string& name) {
+            linalg.setTrainingProductLibrary(name.c_str());
+        });
+        return;
+    }
+    if (key == "linearAlgebra.scalapackBlockSize") {
+        applyCount(value, [&](int32_t number) {
+            linalg.setScalapackBlockSize(number);
+        });
+        return;
+    }
+    if (key == "linearAlgebra.scalapackNprow") {
+        applyCount(value,
+                   [&](int32_t number) { linalg.setScalapackNprow(number); });
+        return;
+    }
+
+    if (key == "conIo.reactantPath") {
+        setText(
+            [&](const std::string& name) { params.setReactant(name.c_str()); });
+        return;
+    }
+    if (key == "conIo.productPath") {
+        setText(
+            [&](const std::string& name) { params.setProduct(name.c_str()); });
+        return;
+    }
+    if (key == "gpridge.run.outputPath") {
+        setText(
+            [&](const std::string& name) { params.setOutput(name.c_str()); });
+        return;
+    }
+    if (key == "gpridge.run.gpInit") {
+        setText(
+            [&](const std::string& name) { params.setGpInit(name.c_str()); });
+        return;
+    }
+    if (key == "gpridge.run.conOutputPath") {
+        setText([&](const std::string& name) {
+            params.setConOutput(name.c_str());
+        });
+        return;
+    }
+    if (key == "gpridge.run.traceBandHistory") {
+        setBool([&](bool bit) { params.getTrace().setBandHistory(bit); });
+        return;
+    }
+    if (key == "gpridge.run.traceConOutputPath") {
+        setText([&](const std::string& name) {
+            auto trace = params.getTrace();
+            trace.setTraceConPath(name.c_str());
+            trace.setGeometriesConV2(!name.empty());
+        });
+        return;
+    }
+    if (key == "runtime.randomSeed") {
+        if (auto number = jsonInteger<std::uint32_t>(value))
+            params.setSeed(*number);
+        return;
+    }
+    if (key == "potential.metatomic.modelPath") {
+        setText(
+            [&](const std::string& name) { params.setModel(name.c_str()); });
+        return;
+    }
+    if (key == "potential.metatomic.device") {
+        setText(
+            [&](const std::string& name) { params.setDevice(name.c_str()); });
+        return;
+    }
+    if (key == "potential.metatomic.nSymmetryRotations") {
+        applyCount(value, [&](int32_t number) {
+            params.getMetatomic().setRotations(number);
+        });
+        return;
+    }
+    if (key == "potential.metatomic.so3ProbeScatter") {
+        setBool([&](bool bit) { params.getMetatomic().setSo3Probe(bit); });
+        return;
+    }
+    if (key == "potential.metatomic.uncertaintyThreshold") {
+        setFloat([&](double number) {
+            params.getMetatomic().setUncertaintyThreshold(number);
+        });
+    }
+}
+
+struct RgconfBuffer {
+    char* pointer = nullptr;
+    RgconfBuffer() = default;
+    ~RgconfBuffer()
+    {
+        if (pointer) rgconf_free(pointer);
+    }
+    RgconfBuffer(const RgconfBuffer&) = delete;
+    RgconfBuffer& operator=(const RgconfBuffer&) = delete;
+};
+
+void resolveWithRgconf(const toml::table& root, const std::string& path,
+                       gpr::schema::InputParameters::Builder params,
+                       gpr::schema::NebParams::Builder neb)
+{
+    toml::table sanitized = root;
+    sanitizeForRgconf(sanitized);
+    std::ostringstream formatted;
+    formatted << toml::toml_formatter{sanitized};
+    const std::string text = formatted.str();
+    RgconfBuffer buffer;
+    const int status = rgconf_resolve_toml_detailed_json(
+        "gpridgeLegacyToml", text.c_str(), path.c_str(), &buffer.pointer);
+    if (status != 0 || buffer.pointer == nullptr) {
+        const char* message = rgconf_last_error();
+        throw std::invalid_argument(std::string("rgconf: ") +
+                                    (message ? message : "resolve failed"));
+    }
+    const auto envelope = nlohmann::json::parse(buffer.pointer);
+    const auto fields = envelope.find("fields");
+    if (fields == envelope.end() || !fields->is_object()) {
+        throw std::invalid_argument(
+            "rgconf: detailed envelope has no fields object");
+    }
+    for (const auto& [key, slot]: fields->items()) {
+        if (!slot.is_object() || !slot.contains("status") ||
+            !slot["status"].is_string())
+            continue;
+        if (!userProvenance(slot["status"].get_ref<const std::string&>()))
+            continue;
+        if (!slot.contains("value") || slot["value"].is_null()) continue;
+        applyExplicitField(key, slot["value"], params, neb);
+    }
+}
+
+#endif  // GPRN_HAS_RGCONF
+
 }  // namespace
+
+bool rgconfBridgeActive()
+{
+#ifdef GPRN_HAS_RGCONF
+    return true;
+#else
+    return false;
+#endif
+}
 
 void loadInputParametersFromToml(const std::string& path,
                                  capnp::MallocMessageBuilder& message)
 {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw std::runtime_error("Could not parse TOML configuration '" + path +
+                                 "': cannot open file");
+    }
+    const std::string toml_text((std::istreambuf_iterator<char>(input)),
+                                std::istreambuf_iterator<char>());
     toml::table root;
     try {
-        root = toml::parse_file(path);
+        root = toml::parse(toml_text, path);
     } catch (const toml::parse_error& error) {
         throw std::runtime_error("Could not parse TOML configuration '" + path +
                                  "': " + std::string(error.description()));
@@ -1074,6 +2010,9 @@ void loadInputParametersFromToml(const std::string& path,
     populateTrust(root, neb);
     populateOracle(root, params);
     populateRun(root, params, neb);
+#ifdef GPRN_HAS_RGCONF
+    resolveWithRgconf(root, path, params, neb);
+#endif
 }
 
 }  // namespace gpr::io

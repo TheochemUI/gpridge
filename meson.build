@@ -3338,6 +3338,21 @@ if get_option('use_capnp')
     tomlplusplus_dep = subproject('tomlplusplus').get_variable(
         'tomlplusplus_dep',
     )
+    # rgconf v0.4.0 is the resolver. nlohmann_json_dep is the same wrap the tests use.
+    rgconf_dep = dependency('rgconf', fallback: ['rgconf', 'rgconf_dep'])
+    nlohmann_json_dep = dependency(
+        'nlohmann_json',
+        fallback: ['nlohmann_json', 'nlohmann_json_dep'],
+    )
+    # librgconf_c_abi.so is a cargo custom_target, so meson does not add its
+    # directory to DT_RUNPATH. The loader's own RUNPATH has to name it:
+    # DT_RUNPATH is not inherited from an executable into a dependency, and
+    # the project $ORIGIN entries do not cover subprojects/rgconf.
+    rgconf_build_rpath = ''
+    if rgconf_dep.type_name() == 'internal'
+        rgconf_shared = subproject('rgconf').get_variable('rgconf_cargo')[0]
+        rgconf_build_rpath = fs.parent(rgconf_shared.full_path())
+    endif
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
@@ -3349,8 +3364,11 @@ if get_option('use_capnp')
             capnp_rpc_dep,
             gpridge_dep,
             tomlplusplus_dep,
+            rgconf_dep,
+            nlohmann_json_dep,
         ],
-        cpp_args: gpridge_args,
+        cpp_args: gpridge_args + ['-DGPRN_HAS_RGCONF'],
+        build_rpath: rgconf_build_rpath,
         link_with: param_capnp,
         link_language: 'cpp',
         install: get_option('do_install'),

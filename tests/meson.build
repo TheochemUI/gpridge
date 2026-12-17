@@ -3582,7 +3582,7 @@ if get_option('use_capnp')
             ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpridge_incdirs,
-            link_with: [libgpridge, capnp_fileloader],
+            link_with: [libgpridge, capnp_fileloader, param_capnp],
             cpp_args: test_args,
             link_language: 'cpp',
         ),

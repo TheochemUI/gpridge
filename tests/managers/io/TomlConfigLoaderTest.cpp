@@ -1408,4 +1408,78 @@ TEST(TomlConfigLoader, NewtonAgreementRoundTrip)
     EXPECT_EQ(root.getMethod().getNeb().getNImages(), 9);
 }
 
+// rgconf profile gpridgeLegacyToml is on the load path. Explicit aliases are
+// applied from the detailed envelope. Profile defaults (hyperparameter
+// workflow scg, linalg threads 1, potential arm lj) stay off the message
+// when the job file omits them. Sentinels that rgconf stores as unset or
+// zero stay on the gpridge wire. [oracle.parameters] is not a catalog table.
+TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
+{
+    EXPECT_TRUE(gpr::io::rgconfBridgeActive());
+    const auto path = writeTempToml(
+        "[band]\n"
+        "nimages = 8\n"
+        "vibrational_stencil = \"vibrational\"\n"
+        "spring_constant_min = -1\n"
+        "reparam_tol = -1\n"
+        "max_iterations = 0\n"
+        "[band.lbfgs]\n"
+        "newton_agreement = 1.25\n"
+        "[uncertainty]\n"
+        "rff_features = 0\n"
+        "stable_posterior_variance = true\n"
+        "[acquisition]\n"
+        "three_phase_picker = false\n"
+        "[gp]\n"
+        "use_rigid_null_deflation = true\n"
+        "[run]\n"
+        "gp_init = \"seed.con\"\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    // Omitted oracle.potential keeps the schema default. The profile arm is
+    // the same name, so this checks we did not write a different selection.
+    EXPECT_EQ(std::string(reader.getPotential()), "lj");
+    EXPECT_EQ(std::string(reader.getGpInit()), "seed.con");
+    EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
+    EXPECT_EQ(reader.getOptimizer().getWorkflowMode(),
+              gpr::schema::HyperparameterWorkflowMode::INLA);
+    EXPECT_FALSE(reader.getOptimizer().getWorkflowModeExplicit());
+    const auto neb = reader.getMethod().getNeb();
+    EXPECT_EQ(neb.getNImages(), 8);
+    EXPECT_DOUBLE_EQ(neb.getSpringConstant(), 5.0);
+    EXPECT_DOUBLE_EQ(neb.getSpringConstantMin(), -1.0);
+    EXPECT_DOUBLE_EQ(neb.getReparamTol(), -1.0);
+    EXPECT_EQ(neb.getMaxIterations(), 0);
+    EXPECT_DOUBLE_EQ(neb.getLbfgs().getNewtonAgreement(), 1.25);
+    EXPECT_FALSE(neb.getThreePhasePicker());
+    EXPECT_EQ(neb.getVibrationalStencil(),
+              gpr::schema::VibrationalStencil::VIBRATIONAL);
+    EXPECT_EQ(reader.getUncertainty().getRffFeatures(), 0);
+    EXPECT_TRUE(reader.getUncertainty().getStablePosteriorVariance());
+    gpr::io::NebDriverConfig driver;
+    ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(reader, driver));
+    EXPECT_EQ(driver.linalg_threads, 0);
+
+#ifdef GPR_SCHEMA_HAS_MORSE_CONFIG
+    const auto morse_path = writeTempToml(
+        "[oracle]\npotential = 'morse'\n"
+        "[oracle.parameters.morse]\nde = 1.5\na = 2.0\nre = 1.1\ncutoff = "
+        "4.0\n");
+    capnp::MallocMessageBuilder morse_message;
+    ASSERT_NO_THROW(
+        gpr::io::loadInputParametersFromToml(morse_path, morse_message));
+    std::remove(morse_path.c_str());
+    const auto morse_reader =
+        morse_message.getRoot<gpr::schema::InputParameters>().asReader();
+    ASSERT_TRUE(morse_reader.hasPotentialConfig());
+    ASSERT_TRUE(morse_reader.getPotentialConfig().isMorse());
+    EXPECT_DOUBLE_EQ(morse_reader.getPotentialConfig().getMorse().getDe(), 1.5);
+    EXPECT_EQ(std::string(morse_reader.getPotential()), "morse");
+#endif
+}
+
 }  // namespace

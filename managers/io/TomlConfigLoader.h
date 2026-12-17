@@ -44,9 +44,15 @@ private:
  * overrides the file value when the driver applies this message as its
  * baseline. Invalid enum names and incompatible value types throw.
  * A number that an integer field cannot hold throws ConfigValueRangeError.
+ * When the loader is built with GPRN_HAS_RGCONF, rgconf profile
+ * gpridgeLegacyToml resolves the same file. Explicit canonical fields are
+ * written onto the message; profile defaults are not.
  */
 void loadInputParametersFromToml(const std::string& path,
                                  capnp::MallocMessageBuilder& message);
+
+/// True when this binary resolves TOML through rgconf.
+bool rgconfBridgeActive();
 
 }  // namespace gpr::io
 #endif
