@@ -1,8 +1,8 @@
 [wrap-file]
-directory = readcon-db-c838cc2e2239ac35c0571db771cdb8b7413e27c7
-source_url = https://github.com/lode-org/readcon-db/archive/c838cc2e2239ac35c0571db771cdb8b7413e27c7.tar.gz
-source_filename = readcon-db-c838cc2e2239ac35c0571db771cdb8b7413e27c7.tar.gz
-source_hash = d827feae6f7673bf6ca8db94f609b98ba186de52bd520cf0fd4c69cc6a8312c9
+directory = readcon-db-22ae096843e951dfd6a9d0009964d2fe6dd635a3
+source_url = https://github.com/lode-org/readcon-db/archive/22ae096843e951dfd6a9d0009964d2fe6dd635a3.tar.gz
+source_filename = readcon-db-22ae096843e951dfd6a9d0009964d2fe6dd635a3.tar.gz
+source_hash = 330f3897b92086602428f7805eac9e447d75c0cf8381ecc0c5baa47e87cd86da
 
 [provide]
 dependency_names = readcon-db
