@@ -352,6 +352,7 @@ name = "GP model"
 flags = [
   "--gp-nonperiodic",
   "--gp-active-posterior",
+  "--gp-max-observations",
   "--gp-atomic-environments",
   "--gp-environment-residuals",
   "--gp-additive-pair-residuals",

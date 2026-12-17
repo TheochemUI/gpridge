@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 149 options.
+The page lists 150 options.
 
 ## Build and invoke
 
@@ -96,6 +96,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--gp-nonperiodic <BOOL>` | bool | `false` | Use an isolated molecular GP and exclude rigid rotations independently of the CON vacuum box. |
 | `--gp-active-posterior <BOOL>` | bool | `false` | Fit active corrections to a retained full GP when minimum-mode predictions remain trusted. |
+| `--gp-max-observations <N>` | int | `128` | dimer: condition the GP on at most N configurations, chosen by FPS-EMD (the latest, then the farthest in EMD); 0 = every configuration. |
 | `--gp-atomic-environments <BOOL>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments, retaining all energy and force observations. |
 | `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO. |
 | `--gp-additive-pair-residuals <BOOL>` | bool | `false` | Compare an additive two-body correction, one squared exponential per pair type on the inverse distance summed over pairs, alone and on top of the pair correction. |

@@ -17,9 +17,10 @@ zenodo_records = [
 ]
 
 [antics]
-mode = "dashboard"
-share_token = ""
+mode = "share"
+share_token = "175ebca2-66a6-4b36-b80c-b06f0fe442b0"
 domain = "gpridge.rgoswami.me"
+dashboard_url = "https://antics.turtletech.us/share/175ebca2-66a6-4b36-b80c-b06f0fe442b0"
 period = "30d"
 embed = false
 

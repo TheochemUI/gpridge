@@ -42,10 +42,27 @@ _META_DESCRIPTION = (
 )
 
 
+_ROHIT_ORCID = "https://orcid.org/0000-0002-2393-8056"
+_ROHIT_SAME_AS = [
+    "https://rgoswami.me/",
+    "https://research.rgoswami.me/",
+    "https://orcid.org/0000-0002-2393-8056",
+    "https://github.com/HaoZeke",
+    "https://scholar.google.com/citations?user=36gIdJMAAAAJ",
+    "https://bsky.app/profile/rgoswami.me",
+]
+
+
 def _cff_person(entry: dict) -> dict:
     person: dict[str, object] = {"@type": "Person"}
-    if "orcid" in entry:
-        person["@id"] = entry["orcid"]
+    orcid = entry.get("orcid")
+    if orcid == _ROHIT_ORCID:
+        person["@id"] = "https://research.rgoswami.me/#person"
+        person["url"] = "https://research.rgoswami.me/"
+        person["identifier"] = _ROHIT_ORCID
+        person["sameAs"] = list(_ROHIT_SAME_AS)
+    elif orcid:
+        person["@id"] = orcid
     given = entry["given-names"]
     family = entry["family-names"]
     person["givenName"] = given
@@ -214,19 +231,64 @@ html_theme_options = {
             "title": "Ecosystem",
             "children": [
                 {
+                    "title": "Research Portal",
+                    "url": "https://research.rgoswami.me/software/",
+                    "summary": "Software portfolio, adoption stats, and papers",
+                    "external": True,
+                },
+                {
                     "title": "SciMap",
                     "url": "https://scimap.rgoswami.me/",
-                    "summary": "Research software and its dependencies",
+                    "summary": "Interactive research & software map",
+                    "external": True,
                 },
                 {
                     "title": "eOn",
-                    "url": "https://eondocs.org",
-                    "summary": "Saddle point finding on potential energy surfaces",
+                    "url": "https://eondocs.org/",
+                    "summary": "Long-timescale atomistic kinetics and saddle searches",
+                    "external": True,
                 },
                 {
                     "title": "rgpot",
-                    "url": "https://rgpot.rgoswami.me",
-                    "summary": "Universal RPC potential interface",
+                    "url": "https://rgpot.rgoswami.me/",
+                    "summary": "Potential-energy library and Cap'n Proto RPC server",
+                    "external": True,
+                },
+                {
+                    "title": "rgsafemath",
+                    "url": "https://rgsafemath.rgoswami.me/",
+                    "summary": "Certified IEEE-754 kernels & Q16.112 Ozaki-II GEMM",
+                    "external": True,
+                },
+                {
+                    "title": "d-SEAMS",
+                    "url": "https://docs.dseams.info/",
+                    "summary": "Deferred structural elucidation for molecular trajectories",
+                    "external": True,
+                },
+                {
+                    "title": "rgpycrumbs",
+                    "url": "https://rgpycrumbs.rgoswami.me/",
+                    "summary": "Reproducible scientific Python CLI & plotting helpers",
+                    "external": True,
+                },
+                {
+                    "title": "chemparseplot",
+                    "url": "https://chemparseplot.rgoswami.me/",
+                    "summary": "Publication plots for NEB, surfaces, and trajectories",
+                    "external": True,
+                },
+                {
+                    "title": "anneal",
+                    "url": "https://anneal.rgoswami.me/",
+                    "summary": "Bound-constrained global optimization and simulated annealing in Rust",
+                    "external": True,
+                },
+                {
+                    "title": "rsx-rs",
+                    "url": "https://rsx.rgoswami.me/",
+                    "summary": "Exact Gram and certified statistical genetics kernels",
+                    "external": True,
                 },
             ],
         },
@@ -452,6 +514,30 @@ def _augment_social_meta(app, pagename, templatename, context, doctree):
     extra.append(
         f'<meta name="twitter:description" content="{found["description"]}" />'
     )
+    # The index is the site root. sphinxext-opengraph otherwise emits
+    # /index.html, which is not the URL the sitemap publishes.
+    root = html_baseurl if str(html_baseurl).endswith("/") else str(html_baseurl) + "/"
+    master = getattr(app.config, "master_doc", "index")
+    if pagename == master:
+        public = root
+        context["pageurl"] = public
+        escaped_public = html.escape(public, quote=True)
+        if 'property="og:url"' in metatags:
+            metatags = re.sub(
+                r'(<meta property="og:url" content=")[^"]*(")',
+                lambda match: match.group(1) + escaped_public + match.group(2),
+                metatags,
+                count=1,
+            )
+        else:
+            extra.append(f'<meta property="og:url" content="{escaped_public}" />')
+        if 'rel="canonical"' in metatags:
+            metatags = re.sub(
+                r'(<link rel="canonical" href=")[^"]*(")',
+                lambda match: match.group(1) + escaped_public + match.group(2),
+                metatags,
+                count=1,
+            )
     context["metatags"] = metatags + "\n".join(extra) + "\n"
 
 
