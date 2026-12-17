@@ -2,52 +2,40 @@
 #+TITLE: Usage & Adoption Statistics
 #+AUTHOR: Rohit Goswami, Maxim Masterov, Satish Kamath
 
-Public, aggregate adoption and distribution metrics for ~GPRidge~ refreshed
-automatically each week from public registry and scholarly APIs. Machine-readable
-snapshot (including longitudinal history): [[https://gpridge.rgoswami.me/_static/stats.json][stats.json]].
+Public, aggregate adoption and distribution metrics for ~GPRidge~ are refreshed automatically each week from public registry and scholarly APIs.
+Machine-readable snapshot (including longitudinal history): [[https://gpridge.rgoswami.me/_static/stats.json][stats.json]].
 
 #+begin_export rst
 .. note::
 
    **Privacy guarantee**: ``gprd``, ``gprn``, ``libgpr_optim``, and ``gpr_optim`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public repositories, open bibliographic indexes, Zenodo, and cookieless Antics documentation aggregates.
 
-.. grid:: 1 2 4 4
-   :gutter: 2
+.. list-table:: Adoption Summary
+   :header-rows: 1
+   :widths: auto
 
-   .. grid-item-card:: Total Downloads
-      :text-align: center
-
-      **270**
-
-      GitHub + Zenodo
-
-   .. grid-item-card:: GitHub Community
-      :text-align: center
-
-      **2 stars | 0 forks**
-
-      1 releases (v0.5.2)
-
-   .. grid-item-card:: Scholarly Citations
-      :text-align: center
-
-      **20**
-
-      3 tracked DOI(s)
-
-   .. grid-item-card:: Distribution Channels
-      :text-align: center
-
-      **1 channels**
-
-      GitHub + Zenodo
+   * - Metric
+     - Value
+     - Scope
+   * - **Total Downloads**
+     - **281**
+     - GitHub + Zenodo
+   * - **GitHub Community**
+     - **2 stars | 0 forks**
+     - 1 releases (v0.5.2)
+   * - **Scholarly Citations**
+     - **23**
+     - 3 tracked DOI(s)
+   * - **Docs Traffic (30d)**
+     - **3,133 views**
+     - 1,243 visitor-days (Antics)
 
 .. figure:: /_static/adoption_summary.svg
    :alt: Bar chart of GPRidge cumulative downloads by distribution channel
    :align: center
    :width: 100%
 
-   Cumulative tracked downloads as of 2026-12-13 UTC (updated weekly via GitHub Actions).
+   Cumulative tracked downloads as of 2026-12-17 UTC (updated weekly via GitHub Actions).
 #+end_export
 
 * Package Registries & Releases
@@ -60,17 +48,29 @@ snapshot (including longitudinal history): [[https://gpridge.rgoswami.me/_static
 
 | Source | Identifier | Citations / Downloads | Views / Notes |
 |--------+------------+-----------------------+---------------|
-| GPRidge (2026) | [[https://doi.org/10.48550/arXiv.2611.20591][doi:10.48550/arXiv.2611.20591]] | 0 (Crossref) / 0 (OpenAlex) | paper |
-| GPR-Dimer (2025) | [[https://doi.org/10.1021/acs.jctc.5c00866][doi:10.1021/acs.jctc.5c00866]] | 8 (Crossref) / 12 (OpenAlex) | paper |
-| GPR Adaptive Pruning (2026) | [[https://doi.org/10.1002/cphc.202500730][doi:10.1002/cphc.202500730]] | 2 (Crossref) / 8 (OpenAlex) | paper |
-| Zenodo Reproducibility Dataset | [[https://doi.org/10.5281/zenodo.23776354][doi:10.5281/zenodo.23776354]] | 269 unique downloads | 89 unique views (2026.10.29) |
+| GPRidge (2026) | [[https://doi.org/10.48550/arXiv.2611.20591][doi:10.48550/arXiv.2611.20591]] | 0 (Crossref) / 1 (OpenAlex) | paper |
+| GPR-Dimer (2025) | [[https://doi.org/10.1021/acs.jctc.5c00866][doi:10.1021/acs.jctc.5c00866]] | 8 (Crossref) / 13 (OpenAlex) | paper |
+| GPR Adaptive Pruning (2026) | [[https://doi.org/10.1002/cphc.202500730][doi:10.1002/cphc.202500730]] | 2 (Crossref) / 9 (OpenAlex) | paper |
+| Zenodo Reproducibility Dataset | [[https://doi.org/10.5281/zenodo.23776354][doi:10.5281/zenodo.23776354]] | 280 unique downloads | 94 unique views (2026.10.29) |
 
 * Documentation Traffic
 
-Documentation pages on =gpridge.rgoswami.me= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics. View the live read-only public dashboard: [[https://antics.turtletech.us][Antics public dashboard]].
+Documentation pages on =gpridge.rgoswami.me= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics. View the live read-only public dashboard: [[https://antics.turtletech.us/share/175ebca2-66a6-4b36-b80c-b06f0fe442b0][Antics public dashboard]].
+
+| Metric (30d snapshot) | Count |
+|---+---|
+| Visitor-days | 1,243 |
+| Pageviews | 3,133 |
+
+| Top Documentation Pages | Visitor-days | Pageviews |
+|---+---+---|
+| =/autoapi/gpridge= | 36 | 121 |
+| =/= | 44 | 120 |
+| =/tutorials/first_gp_dimer= | 43 | 106 |
+| =/gpr/ml= | 85 | 86 |
+| =/explanation/verification= | 14 | 46 |
 
 * Updating These Statistics
 
-This page and =docs/source/_static/stats.json= are regenerated automatically
-each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-13T13:06:20Z*.
+This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
+Last updated: *2026-12-17T00:31:37Z*.

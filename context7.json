@@ -1,0 +1,11 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "GPRidge",
+  "description": "Gaussian-process regression surrogate engine for nudged elastic band, dimer, and instanton transition-state searches in atomistic simulations.",
+  "folders": ["docs/orgmode", "include", "gpr", "managers", "python", "rust", "fortran"],
+  "excludeFolders": ["build", "builddir", "target", "thirdparty", "docs/_build"],
+  "rules": [
+    "GPRidge accelerates saddle-point, NEB, and instanton searches using Gaussian-process regression with exact derivative observations.",
+    "Prefer the documented C++20/Meson build targets and Python/Rust/Fortran FFI surfaces under docs/orgmode/."
+  ]
+}
