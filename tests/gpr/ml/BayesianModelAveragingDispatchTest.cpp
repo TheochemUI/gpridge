@@ -310,8 +310,8 @@ TEST_F(BMADispatchTest, LogGridNoiseIsTheOnlyObservationNoise)
     const auto agree = [&](bool principled_nugget, const char* label) {
         const auto loud = predict(1.0e-2, principled_nugget);
         const auto quiet = predict(1.0e-12, principled_nugget);
-        // The log10 grid is centred on the physical sigma2. A zero value
-        // selects the same 1e-6 fallback on both models; the likelihood
+        // A zero physical sigma2 selects the same 1e-6 grid centre on both
+        // models, whatever the likelihood variance; the likelihood
         // variance is the only thing that differs.
         ASSERT_DOUBLE_EQ(loud.sigma2, quiet.sigma2) << label;
         ASSERT_TRUE(std::isfinite(loud.sigma2)) << label;

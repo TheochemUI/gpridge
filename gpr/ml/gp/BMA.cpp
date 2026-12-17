@@ -56,11 +56,11 @@ bool modelAveragingNoiseGridIsUsable(double centre)
 }
 
 // training_noise is sigma2 / y_scale^2. likelihood_noise is
-// lik->getSigma2(), the value both diagonals subtract. When the output
-// scale is restored without a rebuild that value is still the physical
-// variance, which is the centre develop uses. A non-positive physical
-// variance keeps the unscaled 1e-6 centre instead: develop already does,
-// and the grid does not follow a likelihood-only sigma2 in that case.
+// lik->getSigma2(), the value both diagonals subtract. Restoring the
+// output scale without a rebuild leaves that value in the units of the
+// last rebuild, so it is the physical variance only when that rebuild ran
+// at unit scale. A non-positive physical variance keeps the unscaled 1e-6
+// centre, and the grid does not follow a likelihood-only sigma2.
 double modelAveragingNoiseCentre(double physical_sigma2, double training_noise,
                                  bool have_likelihood, double likelihood_noise)
 {
