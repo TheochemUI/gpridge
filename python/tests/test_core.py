@@ -362,6 +362,40 @@ class TestInitializeAtomsConfig:
         gpridge.initialize_atoms_config(cfg, atom_types, R_init, 10.0, 2)
         assert cfg.count_moving_atoms() == 2
 
+    def test_nonpositive_distance_keeps_atoms_already_active(self):
+        # One moving atom at the origin. Frozen atoms at 1 and 8. A radius
+        # of 2 activates only the near atom, and nn_auto stays off so
+        # nn_frozen remains 0. The second call uses a nonpositive distance
+        # with that active atom still in place. nn_frozen is cleared and
+        # nn_auto turned on before it.
+        #
+        # atoms_froz_active is not a Python attribute. The seeded count is
+        # 3 while the near atom stays active and is also copied into the
+        # inactive set, and 2 if that set is cleared first. Replacing the
+        # active set with the inactive set is also 2, so the count cannot
+        # tell keep from replace without pinning the stale 3. The C++ test
+        # names the atoms. This call resets the pair matrix, then with
+        # nn_frozen still 0 records one pair for each frozen type.
+        distances = (0.0, -2.5)
+        for distance in distances:
+            cfg = gpridge.AtomsConfiguration()
+            cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 8.0, 0.0, 0.0]])
+            cfg.is_frozen = np.array([[0, 1, 1]], dtype=np.uint8)
+            cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+            cfg.atomic_nrs = np.array([[1, 1, 1]], dtype=np.int32)
+            cfg.nn_auto = False
+            atom_types = np.array([0, 1, 2], dtype=np.uint32)
+            moving = np.array([[0.0, 0.0, 0.0]])
+
+            gpridge.initialize_atoms_config(cfg, atom_types, moving, 2.0, 3)
+            assert cfg.nn_frozen == 0
+            assert cfg.n_pairtypes() == 1
+
+            cfg.nn_auto = True
+            cfg.nn_frozen = 0
+            gpridge.initialize_atoms_config(cfg, atom_types, moving, distance, 3)
+            assert cfg.n_pairtypes() == 2
+
     def test_wrong_types_length_raises(self):
         cfg = gpridge.AtomsConfiguration()
         cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])

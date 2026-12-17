@@ -53,7 +53,15 @@ public:
      * separation, and the site coincides when the rebuild lies within the
      * rounding. An open cell keeps the Cartesian check.
      *
-     * Pair-type indices are added when the active set introduces a new pair.
+     * A pair-type index is recorded only when the moving-frozen pair is
+     * still missing. When \c nn_frozen is 0, a positive distance records
+     * one for each newly activated frozen type, and a nonpositive
+     * distance records one pair index for each missing (moving type,
+     * frozen type) pair, so two moving types and one inactive frozen
+     * type record two indices. A positive
+     * \c nn_frozen returns from the nearest-neighbour path before the
+     * distance is read, and a changed set records one for every active
+     * frozen type.
      *
      * Frozen atoms that coincide with moving atoms are removed from the
      * frozen sets. The active set is rebuilt only when its membership changes,
