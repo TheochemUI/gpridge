@@ -54,14 +54,14 @@ public:
      * rounding. An open cell keeps the Cartesian check.
      *
      * A pair-type index is recorded only when the moving-frozen pair is
-     * still missing. When \c nn_frozen is 0, a positive distance records
-     * one for each newly activated frozen type, and a nonpositive
-     * distance records one pair index for each missing (moving type,
-     * frozen type) pair, so two moving types and one inactive frozen
-     * type record two indices. A positive
-     * \c nn_frozen returns from the nearest-neighbour path before the
-     * distance is read, and a changed set records one for every active
-     * frozen type.
+     * still missing, one for each missing (moving type, frozen type)
+     * pair. When \c nn_frozen is 0, a positive and a nonpositive distance
+     * both check the frozen types of the atoms moved out of the inactive
+     * set, so two moving types and one newly activated frozen type record
+     * two indices. A frozen type with no atom moved out of the inactive
+     * set is not checked. A positive \c nn_frozen returns from the
+     * nearest-neighbour path before the distance is read, and a changed
+     * set checks every active frozen type.
      *
      * Frozen atoms that coincide with moving atoms are removed from the
      * frozen sets. The active set is rebuilt only when its membership changes,
