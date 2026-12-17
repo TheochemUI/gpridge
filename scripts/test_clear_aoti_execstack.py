@@ -125,6 +125,10 @@ def main() -> int:
         # develop with FeHe virial stress, linkcell Apple thread fix, and
         # fp-contract-once, retains CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "a96be08d1a9e14813951bf5b35786ca885129401",
+        # develop at v3.9.0+ (2fb6bcdb -> aedccddb), retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "2fb6bcdbebe31d6a1be5504aa67cfe26ea167aef",
+        "aedccdbdda37173a7bb7dc34c6c27e602acf7e41",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

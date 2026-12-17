@@ -1,7 +1,7 @@
 [wrap-file]
-directory = readcon-core-596a57c42c18affadfcce877d2928b2775baf7e6
-# v0.27.0+ at 596a57c4 (CON spec v4, C ABI 2.0, layout revision 0).
+directory = readcon-core-b21f338e00f36b1f19686a62bf145c6f3da15924
+# v0.27.0+ at b21f338e (CON spec v4, C ABI 2.0, layout revision 0).
 # No diff_files patches.
-source_url = https://github.com/lode-org/readcon-core/archive/596a57c42c18affadfcce877d2928b2775baf7e6.tar.gz
-source_filename = readcon-core-596a57c42c18affadfcce877d2928b2775baf7e6.tar.gz
-source_hash = 742955437627083d688e11bd3c55a979a41d7cf236c934742ad6ec39e5eb3b4e
+source_url = https://github.com/lode-org/readcon-core/archive/b21f338e00f36b1f19686a62bf145c6f3da15924.tar.gz
+source_filename = readcon-core-b21f338e00f36b1f19686a62bf145c6f3da15924.tar.gz
+source_hash = dc17860e2b5c380bbc46791a1c4fdb15ada69901e88465636e6f045ea9d66cd7
