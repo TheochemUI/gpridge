@@ -238,9 +238,13 @@ def check_openmp(
             if str(target.get("name") or "").startswith("_core.")
             and target.get("subproject") in (None, "")
         ]
-        if enabled and core and not any(
-            any(_is_openmp_flag(arg) for arg in _link_parameters(target))
-            for target in core
+        if (
+            enabled
+            and core
+            and not any(
+                any(_is_openmp_flag(arg) for arg in _link_parameters(target))
+                for target in core
+            )
         ):
             missing.append("_core")
         if missing:
@@ -375,9 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--openmp-local-oracle", required=True, choices=("true", "false")
     )
-    parser.add_argument(
-        "--kokkos-openmp", default="false", choices=("true", "false")
-    )
+    parser.add_argument("--kokkos-openmp", default="false", choices=("true", "false"))
     parser.add_argument("--source-root", type=Path)
     parser.add_argument(
         "--quadmath-users",

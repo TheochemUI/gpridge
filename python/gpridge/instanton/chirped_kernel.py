@@ -53,7 +53,9 @@ class ChirpSchedule:
         return cls(kind="barrier_sinh", alpha=float(alpha), u0=float(u0))
 
     @classmethod
-    def barrier_sinh_matched(cls, half_period: float, omega_ref: float) -> "ChirpSchedule":
+    def barrier_sinh_matched(
+        cls, half_period: float, omega_ref: float
+    ) -> "ChirpSchedule":
         """Match the instanton barrier-core width :math:`\\tau_{\\mathrm{core}} = \\pi\\sqrt{3}/\\omega_{\\mathrm{ref}}` at :math:`u=0`."""
         if not (half_period > 0.0 and omega_ref > 0.0):
             raise ValueError("half_period and omega_ref must be positive")
@@ -79,7 +81,9 @@ class ChirpSchedule:
         delta2: float = 0.05,
     ) -> "ChirpSchedule":
         """Goswami deformed-cosine hyperbolic chirp schedule."""
-        if not (half_period > 0.0 and omega_ref > 0.0 and abs(delta1) + abs(delta2) <= 0.95):
+        if not (
+            half_period > 0.0 and omega_ref > 0.0 and abs(delta1) + abs(delta2) <= 0.95
+        ):
             raise ValueError("invalid goswami parameters")
         tau_core = math.pi * math.sqrt(3.0) / omega_ref
         theta_prime_0 = 1.0 - delta1 - delta2
@@ -253,7 +257,9 @@ class ChirpedPathHessianGP:
 
     def add_tau(self, taus: np.ndarray, hessians: np.ndarray) -> int:
         taus = np.asarray(taus, dtype=np.float64).reshape(-1)
-        hessians = np.asarray(hessians, dtype=np.float64).reshape(len(taus), self.d * self.d)
+        hessians = np.asarray(hessians, dtype=np.float64).reshape(
+            len(taus), self.d * self.d
+        )
         added = 0
         for tau, h_row in zip(taus, hessians):
             phi = self.warped_angle_from_tau(float(tau))
@@ -309,15 +315,23 @@ class ChirpedPathHessianGP:
         K = self._design(ell)
         self._chol = cho_factor(K, lower=True, check_finite=False)
         self._alpha = cho_solve(self._chol, Y, check_finite=False)
-        self._sigma2 = np.maximum(np.sum(Y * self._alpha, axis=0) / len(self._phis), 0.0)
+        self._sigma2 = np.maximum(
+            np.sum(Y * self._alpha, axis=0) / len(self._phis), 0.0
+        )
 
     def predict_tau(self, query_taus: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         if self._alpha is None:
             self.fit()
-        assert self._chol is not None and self._alpha is not None and self._sigma2 is not None
+        assert (
+            self._chol is not None
+            and self._alpha is not None
+            and self._sigma2 is not None
+        )
         q_taus = np.asarray(query_taus, dtype=np.float64).reshape(-1)
         train_phis = np.asarray(self._phis, dtype=np.float64)
-        q_phis = np.array([self.warped_angle_from_tau(float(t)) for t in q_taus], dtype=np.float64)
+        q_phis = np.array(
+            [self.warped_angle_from_tau(float(t)) for t in q_taus], dtype=np.float64
+        )
         for i, qp in enumerate(q_phis):
             close = np.abs(train_phis - qp) < 1e-8
             if np.any(close):
@@ -399,7 +413,9 @@ def goswami_factor_two_moment(
     one_minus_exp = 1.0 - math.exp(-2.0 * alpha_e)
     if alpha_e > 1e-12 and w_anh > 0.0 and one_minus_exp > 0.0:
         cosh_tail = 2.0 * math.log1p(math.exp(-d_eff))
-        delta_sigma = w_anh * (d_eff - 2.0 * b0 + cosh_tail - 2.0 * math.log(one_minus_exp))
+        delta_sigma = w_anh * (
+            d_eff - 2.0 * b0 + cosh_tail - 2.0 * math.log(one_minus_exp)
+        )
     else:
         delta_sigma = 0.0
 

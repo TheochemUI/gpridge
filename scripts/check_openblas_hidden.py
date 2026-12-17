@@ -120,7 +120,9 @@ def _mapped_ira(
     if ldd_text is None:
         proc = _run(["ldd", str(binary)])
         if proc.returncode != 0:
-            err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+            err = (
+                proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+            )
             return None, f"{binary}: ldd failed: {err}"
         ldd_text = proc.stdout
     return mapped_ira_from_ldd(ldd_text), None
@@ -165,7 +167,9 @@ def _check(binary: Path) -> list[str]:
         errors.append(f"{binary}: dynsym still exports cblas_sgemm_batch")
     # Inspect ldd mappings on drivers and libraries that can pull libopenblas
     # transitively (e.g., via libira.so or libscalapack.so -> libblas.so.3).
-    needs_ldd = binary.name.startswith(("gprn", "gprd", "libgpridge", "libscalapack", "libira"))
+    needs_ldd = binary.name.startswith(
+        ("gprn", "gprd", "libgpridge", "libscalapack", "libira")
+    )
     if needs_ldd:
         ldd_proc = _run(["ldd", str(binary)])
         if ldd_proc.returncode != 0:

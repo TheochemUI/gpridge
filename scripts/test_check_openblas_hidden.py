@@ -77,7 +77,9 @@ def test_ldd_parses_absolute_needed() -> None:
     assert chk.mapped_openblas_from_ldd(sc_ldd) == [
         "libblas.so.3 => /env/lib/libopenblasp-r0.3.33.so"
     ]
-    assert chk.mapped_openblas_from_ldd("\tlibm.so.6 => /usr/lib/libm.so.6 (0x1)\n") == []
+    assert (
+        chk.mapped_openblas_from_ldd("\tlibm.so.6 => /usr/lib/libm.so.6 (0x1)\n") == []
+    )
 
 
 def main() -> int:

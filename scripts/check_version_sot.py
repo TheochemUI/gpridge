@@ -187,7 +187,10 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
             or re.fullmatch(plain_heading, line) is not None
         )
     if name == "CITATION.cff":
-        return CITATION_VERSION.fullmatch(line) is not None
+        return (
+            CITATION_VERSION.fullmatch(line) is not None
+            or re.fullmatch(r"cff-version:\s*[0-9.]+", line.strip()) is not None
+        )
     if name == ".zenodo.json":
         return line.strip().rstrip(",") == f'"version": "{version}"'
     if name == "codemeta.json":

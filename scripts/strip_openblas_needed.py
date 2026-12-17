@@ -72,7 +72,9 @@ def _resolves_to_openblas(name: str, search_dirs: list[Path]) -> bool:
 
 
 def _openblas_needed(binary: Path, search_dirs: list[Path]) -> list[str]:
-    return [name for name in _needed(binary) if _resolves_to_openblas(name, search_dirs)]
+    return [
+        name for name in _needed(binary) if _resolves_to_openblas(name, search_dirs)
+    ]
 
 
 def _write_undef_rsp(src: Path, archive: Path, rsp_path: Path) -> int:

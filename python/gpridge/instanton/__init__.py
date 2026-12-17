@@ -23,4 +23,3 @@ __all__ = [
     "chirped_action_bayesian_quadrature",
     "goswami_factor_two_moment",
 ]
-

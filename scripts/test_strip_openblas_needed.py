@@ -101,9 +101,7 @@ def _exercise_blas_alias_and_rsp(donor: Path, root: Path) -> None:
         ],
         check=True,
     )
-    proc = _run(
-        [sys.executable, str(SCRIPT), str(source), str(target), str(env_lib)]
-    )
+    proc = _run([sys.executable, str(SCRIPT), str(source), str(target), str(env_lib)])
     assert proc.returncode == 0, proc
     deps = _run(["patchelf", "--print-needed", str(target)])
     assert deps.returncode == 0, deps

@@ -24,7 +24,9 @@ def _load_checker():
 class WorkflowPinsTest(unittest.TestCase):
     def test_repo_workflows_are_all_sha_pinned(self):
         checker = _load_checker()
-        self.assertEqual(checker.check_workflows_dir(ROOT / ".github" / "workflows"), [])
+        self.assertEqual(
+            checker.check_workflows_dir(ROOT / ".github" / "workflows"), []
+        )
 
     def test_floating_tag_is_rejected_and_local_or_sha_accepted(self):
         checker = _load_checker()

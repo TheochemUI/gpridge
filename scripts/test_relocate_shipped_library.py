@@ -20,7 +20,9 @@ SPEC.loader.exec_module(MOD)
 
 class RelocateShippedLibraryTest(unittest.TestCase):
     def test_install_run_path_drops_absolute_and_parent_entries(self) -> None:
-        current = "$ORIGIN:$ORIGIN/nested:$ORIGIN/../escape:/cvmfs/eessi/lib:/opt/capnp/lib"
+        current = (
+            "$ORIGIN:$ORIGIN/nested:$ORIGIN/../escape:/cvmfs/eessi/lib:/opt/capnp/lib"
+        )
         self.assertEqual(MOD.install_run_path(current), "$ORIGIN:$ORIGIN/nested")
 
     def test_preserve_external_run_path_keeps_prefix_drops_build_root(self) -> None:
@@ -46,7 +48,9 @@ class RelocateShippedLibraryTest(unittest.TestCase):
             got = MOD.preserve_external_run_path(current, str(build))
             self.assertEqual(
                 got,
-                ":".join(["$ORIGIN", "$ORIGIN/sub", str(ext1.resolve()), str(ext2.resolve())]),
+                ":".join(
+                    ["$ORIGIN", "$ORIGIN/sub", str(ext1.resolve()), str(ext2.resolve())]
+                ),
             )
 
 

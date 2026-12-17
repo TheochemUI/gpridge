@@ -32,6 +32,8 @@ VENDORED_PREFIXES = (
 # Upstream source kept in-tree, with that project's copyright alone.
 VENDORED_FILES = ("THIRD_PARTY_NOTICES", "gpr/neb/eon_relax_engine.h")
 SKIP_DIRS = {
+    ".asv",
+    ".cache",
     ".git",
     ".pixi",
     ".venv",
@@ -41,6 +43,8 @@ SKIP_DIRS = {
     "bbdir",
     "covdir",
     "bld",
+    "subprojects",
+    "thirdparty",
     # Generated API HTML. A docs build in this tree is not source.
     "doxygen-html",
     "doxyYoda",
@@ -76,7 +80,7 @@ def offenders(root: str) -> list[str]:
             name
             for name in dirnames
             if name not in SKIP_DIRS
-            and not name.startswith("build")
+            and not name.startswith(("build", ".bench-"))
             and not meson_build_dir(os.path.join(dirpath, name))
         ]
         for name in filenames:
