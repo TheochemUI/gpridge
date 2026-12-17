@@ -132,15 +132,14 @@ double SpectralMaternPullbackKernel::oasResidualVariance(
             ++active_rows;
         }
     }
-    const double rho =
-        oasShrinkage(tr_a, a.squaredNorm(), k_horiz, std::max<Eigen::Index>(1, active_rows));
+    const double rho = oasShrinkage(tr_a, a.squaredNorm(), k_horiz,
+                                    std::max<Eigen::Index>(1, active_rows));
     const double ratio = (rho >= 1.0 - kMachEps) ? 1.0 : (rho / (1.0 - rho));
     const double lambda_oas = ratio * mean_sv2;
     const double c_nu =
         (smoothness == Smoothness::Matern52) ? (5.0 / 3.0) : (7.0 / 5.0);
-    const double scale_ratio =
-        (residual_length_scale * residual_length_scale) /
-        (length_scale * length_scale * s_phi * s_phi);
+    const double scale_ratio = (residual_length_scale * residual_length_scale) /
+                               (length_scale * length_scale * s_phi * s_phi);
     return (3.0 * c_nu / 5.0) * magnitude_variance * scale_ratio * lambda_oas;
 }
 
@@ -337,9 +336,9 @@ SpectralMaternPullbackKernel::evaluatePairBlock(const ChartPoint& left,
             out.ee += -2.0 * q_iso * iso_jets.d1;
             out.eg.noalias() += (4.0 * inv_lp2 * ic1) * dx.transpose();
             out.ge.noalias() += (-4.0 * inv_lp2 * ic1) * dx;
-            out.gg.noalias() +=
-                (8.0 * inv_lp2 * inv_lp2 * (2.0 * iso_jets.d2 + iso_jets.q_d3)) *
-                outer_x;
+            out.gg.noalias() += (8.0 * inv_lp2 * inv_lp2 *
+                                 (2.0 * iso_jets.d2 + iso_jets.q_d3)) *
+                                outer_x;
             out.gg.diagonal().array() += 4.0 * inv_lp2 * ic1;
         }
     }
@@ -368,13 +367,14 @@ double SpectralMaternPullbackKernel::pairEntry(const ChartPoint& left,
         const double right_delta =
             right_channel < 0 ? 0.0
                               : right.jacobian.col(right_channel).dot(delta);
-        const double tangent = (left_channel < 0 || right_channel < 0)
-                                   ? 0.0
-                                   : left.jacobian.col(left_channel)
-                                         .dot(right.jacobian.col(right_channel));
-        result += radialChannelEntry(
-            jets, q, inv_l2, left_delta, right_delta, tangent, left_channel,
-            right_channel, derivative_ == Derivative::LogLengthScale);
+        const double tangent =
+            (left_channel < 0 || right_channel < 0)
+                ? 0.0
+                : left.jacobian.col(left_channel)
+                      .dot(right.jacobian.col(right_channel));
+        result += radialChannelEntry(jets, q, inv_l2, left_delta, right_delta,
+                                     tangent, left_channel, right_channel,
+                                     derivative_ == Derivative::LogLengthScale);
     }
 
     const bool want_residual =

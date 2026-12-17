@@ -297,8 +297,10 @@ public:
         std::vector<Eigen::Index> inducing_rows;
         bool exact_full = true;
         bool active = false;
-        std::vector<ConfigPairCache> cross_pairs;  // exact upper triangle OR (i, basis_j)
-        std::vector<ConfigPairCache> self_pairs;   // (i, i) for sparse FITC diagonal
+        std::vector<ConfigPairCache>
+            cross_pairs;  // exact upper triangle OR (i, basis_j)
+        std::vector<ConfigPairCache>
+            self_pairs;  // (i, i) for sparse FITC diagonal
     };
 
     /// @brief Precompute hyperparameter-independent geometric invariants once

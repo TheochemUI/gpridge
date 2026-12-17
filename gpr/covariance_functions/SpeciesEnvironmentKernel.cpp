@@ -749,8 +749,8 @@ std::size_t defaultPreparedCacheBudgetBytes() noexcept
     const long pages = ::sysconf(_SC_PHYS_PAGES);
     const long page_size = ::sysconf(_SC_PAGESIZE);
     if (pages > 0 && page_size > 0) {
-        const std::size_t total =
-            static_cast<std::size_t>(pages) * static_cast<std::size_t>(page_size);
+        const std::size_t total = static_cast<std::size_t>(pages) *
+                                  static_cast<std::size_t>(page_size);
         // Use at most 1/32 of physical host RAM for the fit-scoped cache.
         return std::max<std::size_t>(total / 32, 16ULL * 1024ULL * 1024ULL);
     }
@@ -769,7 +769,8 @@ buildConfigPairCache(const AtomicEnvironments& left,
     const Eigen::Index na = left.values.rows();
     const Eigen::Index nb = right.values.rows();
     const Eigen::Index dim = left.jacobians.front().rows();
-    std::map<int, std::pair<std::vector<Eigen::Index>, std::vector<Eigen::Index>>>
+    std::map<int,
+             std::pair<std::vector<Eigen::Index>, std::vector<Eigen::Index>>>
         groups;
     for (Eigen::Index a = 0; a < na; ++a)
         groups[left.atomic_numbers[a]].first.push_back(a);
@@ -931,7 +932,8 @@ SpeciesEnvironmentKernel::prepareSparseJoint(
     prepared.cross_pairs.resize(cross_pair_list.size());
     execution.forEach(cross_pair_list.size(), [&](std::size_t idx) {
         const auto [i, j] = cross_pair_list[idx];
-        const Eigen::Index r_env = exact_full ? j : rows[static_cast<std::size_t>(j)];
+        const Eigen::Index r_env =
+            exact_full ? j : rows[static_cast<std::size_t>(j)];
         prepared.cross_pairs[idx] =
             buildConfigPairCache(environments[i], environments[r_env], i, j);
     });
@@ -977,7 +979,8 @@ SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
 
     if (prepared.exact_full) {
         std::vector<Eigen::MatrixXd> result(
-            channel_count, Eigen::MatrixXd::Zero(count * blocks, count * blocks));
+            channel_count,
+            Eigen::MatrixXd::Zero(count * blocks, count * blocks));
         assembleCollectively(context, result, [&] {
             const std::size_t n_pairs = prepared.cross_pairs.size();
             const std::size_t workers = std::min(
@@ -1039,8 +1042,8 @@ SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
         channel_count, Eigen::MatrixXd::Zero(count * blocks, blocks));
     assembleCollectively(context, self, [&] {
         const std::size_t n_self = prepared.self_pairs.size();
-        const std::size_t workers = std::min(
-            n_self, static_cast<std::size_t>(execution.concurrency()));
+        const std::size_t workers =
+            std::min(n_self, static_cast<std::size_t>(execution.concurrency()));
         execution.forEach(workers, [&](std::size_t worker) {
             std::vector<Eigen::MatrixXd> local_blocks;
             for (std::size_t idx = worker; idx < n_self; idx += workers) {

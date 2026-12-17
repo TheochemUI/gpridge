@@ -258,12 +258,16 @@ private:
     std::vector<std::shared_ptr<const KernelOperator>> summands_;
 };
 
-/// @brief Scaled kernel operator K = scale * K_child with nonnegative finite scale.
+/// @brief Scaled kernel operator K = scale * K_child with nonnegative finite
+/// scale.
 class Scaled : public KernelOperator {
 public:
     Scaled(std::shared_ptr<const KernelOperator> child, double scale);
 
-    [[nodiscard]] double scale() const noexcept { return scale_; }
+    [[nodiscard]] double scale() const noexcept
+    {
+        return scale_;
+    }
 
     [[nodiscard]] const std::shared_ptr<const KernelOperator>& child()
         const noexcept

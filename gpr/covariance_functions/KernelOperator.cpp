@@ -1125,8 +1125,8 @@ KernelOperator::CrossCovarianceFunction Scaled::prepareCrossCovariance(
 {
     auto inner = makeKernelCrossCovariance(child_, training);
     const double s = scale_;
-    return [inner = std::move(inner), s](
-               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+    return [inner = std::move(inner),
+            s](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
         return s * inner(query);
     };
 }

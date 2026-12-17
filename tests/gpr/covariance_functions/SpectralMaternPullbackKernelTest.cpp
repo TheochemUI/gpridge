@@ -258,8 +258,8 @@ TEST(SpectralMaternPullbackKernelTest,
         EXPECT_TRUE(dk_dlogl.isApprox(fd_l, 1.0e-6));
 
         // 3. dK / d(log sigma_perp^2)
-        kernel.setDerivative(gpr::SpectralMaternPullbackKernel::Derivative::
-                                 LogResidualVariance);
+        kernel.setDerivative(
+            gpr::SpectralMaternPullbackKernel::Derivative::LogResidualVariance);
         const Eigen::MatrixXd dk_dlogrsf2 =
             kernel.jointEnergyGradientCovariance(pos);
 
@@ -286,10 +286,9 @@ TEST(SpectralMaternPullbackKernelTest,
         gpr::SpectralMaternPullbackKernel rlm(chart, cfg);
         rlp.setResidualLengthScale(cfg.residual_length_scale * std::exp(eps));
         rlm.setResidualLengthScale(cfg.residual_length_scale * std::exp(-eps));
-        const Eigen::MatrixXd fd_rl =
-            (rlp.jointEnergyGradientCovariance(pos) -
-             rlm.jointEnergyGradientCovariance(pos)) /
-            (2.0 * eps);
+        const Eigen::MatrixXd fd_rl = (rlp.jointEnergyGradientCovariance(pos) -
+                                       rlm.jointEnergyGradientCovariance(pos)) /
+                                      (2.0 * eps);
         EXPECT_TRUE(dk_dlogrl.isApprox(fd_rl, 1.0e-6));
         EXPECT_TRUE(kernel.energyDiagonal(pos).isZero(1.0e-12));
 
@@ -313,9 +312,8 @@ TEST(SpectralMaternPullbackKernelTest,
                 for (Eigen::Index rc = 0; rc < 4; ++rc) {
                     const Eigen::MatrixXd scalar =
                         kernel.covarianceBlock(left, right, lc - 1, rc - 1);
-                    EXPECT_TRUE(
-                        joint.block(lc * 2, rc * 2, 2, 2)
-                            .isApprox(scalar, 1.0e-12));
+                    EXPECT_TRUE(joint.block(lc * 2, rc * 2, 2, 2)
+                                    .isApprox(scalar, 1.0e-12));
                 }
             }
         }
@@ -333,10 +331,12 @@ TEST(SpectralMaternPullbackKernelTest, OasResidualVarianceIsPositiveAndFinite)
         gpr::SpectralMaternPullbackKernel::Smoothness::Matern72, 2);
     EXPECT_TRUE(std::isfinite(v52) && v52 > 0.0);
     EXPECT_TRUE(std::isfinite(v72) && v72 > 0.0);
-    // Scaling magnitude_variance by 3 scales OAS residual variance by 3 exactly.
-    const double v52_3x = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
-        *chart, 6.0, 0.8, 1.2,
-        gpr::SpectralMaternPullbackKernel::Smoothness::Matern52, 2);
+    // Scaling magnitude_variance by 3 scales OAS residual variance by 3
+    // exactly.
+    const double v52_3x =
+        gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+            *chart, 6.0, 0.8, 1.2,
+            gpr::SpectralMaternPullbackKernel::Smoothness::Matern52, 2);
     EXPECT_NEAR(v52_3x, 3.0 * v52, 1.0e-12 * v52_3x);
 }
 

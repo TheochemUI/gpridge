@@ -3371,15 +3371,17 @@ TEST(KernelOperatorTest, ScaledKernelScalesCovarianceMeanAndHessian)
               1e-14);
     const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(14, -1.0, 1.5);
     const gpr::Coord query = training.array() + 0.05;
-    EXPECT_LT((scaled.applyJointCrossCovariance(query, training, weights) -
-               factor * base->applyJointCrossCovariance(query, training, weights))
-                  .norm(),
-              1e-14);
+    EXPECT_LT(
+        (scaled.applyJointCrossCovariance(query, training, weights) -
+         factor * base->applyJointCrossCovariance(query, training, weights))
+            .norm(),
+        1e-14);
     const Eigen::VectorXd pos = training.row(0).transpose();
     const Eigen::VectorXd dir = Eigen::VectorXd::Unit(6, 2);
     Eigen::VectorXd base_h, scaled_h;
     ASSERT_TRUE(base->meanHessianVector(training, weights, pos, dir, base_h));
-    ASSERT_TRUE(scaled.meanHessianVector(training, weights, pos, dir, scaled_h));
+    ASSERT_TRUE(
+        scaled.meanHessianVector(training, weights, pos, dir, scaled_h));
     EXPECT_LT((scaled_h - factor * base_h).norm(), 1e-14);
 }
 

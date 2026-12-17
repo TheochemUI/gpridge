@@ -728,8 +728,7 @@ struct EnvironmentFitObjective {
     double pairScale(const Eigen::VectorXd& theta) const
     {
         if (!scale_pair_covariance) return 1.0;
-        const Eigen::Index idx =
-            1 + static_cast<Eigen::Index>(species.size());
+        const Eigen::Index idx = 1 + static_cast<Eigen::Index>(species.size());
         return std::exp(theta(idx));
     }
 
