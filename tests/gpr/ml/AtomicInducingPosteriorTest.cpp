@@ -1123,9 +1123,7 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
         workers.push_back(std::async(std::launch::async, [&]() {
             AtomicInducingPosterior local;
             local.prepare(data, sparse, inducing);
-            const auto out = local.evaluate(theta);
-            EXPECT_EQ(Eigen::nbThreads(), expected_threads);
-            return out;
+            return local.evaluate(theta);
         }));
     }
     for (auto& future: workers) {
@@ -1133,6 +1131,10 @@ TEST(AtomicInducingPosteriorTest, EigenThreadSettingsPreserveCompactArithmetic)
         EXPECT_EQ(std::memcmp(&single.value, &out.value, sizeof(double)), 0);
         expectIdentical(single.gradient, out.gradient);
     }
+    // Check process-wide Eigen thread restoration once every worker has
+    // released ScopedSerialEigenThreads; reading Eigen::nbThreads() inside a
+    // worker races with sibling workers still holding the serial guard.
+    EXPECT_EQ(Eigen::nbThreads(), expected_threads);
 }
 
 TEST(AtomicInducingPosteriorTest,
