@@ -133,8 +133,11 @@ def verify_archive(archive: Path, tree: dict, algorithm: str) -> str:
 
 
 def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 # The CUDA toolkit ships a stub of the driver library so that programs link
