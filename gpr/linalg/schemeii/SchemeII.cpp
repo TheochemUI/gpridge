@@ -988,7 +988,7 @@ private:
     std::chrono::steady_clock::time_point start_;
 };
 
-// True when [offset, offset + count) lies inside [0, extent].
+// True when 0 <= offset, 0 <= count and offset + count <= extent.
 // offset + count is not formed. A large offset and count wrap in int64
 // and in size_t, and the wrapped sum can pass a later compare.
 bool indexRangeFits(std::int64_t offset, std::int64_t count,
@@ -2171,16 +2171,20 @@ void Context::residues(const Task& task, std::vector<std::uint32_t>& out) const
         task.rows->data_->depth != task.cols->data_->depth)
         throw std::invalid_argument("mismatched Scheme II operands");
     // An empty factor returns no words, including a negative partner or
-    // an offset past the operand. A negative factor of a non-empty block
-    // is rejected before m * n sizes the residue vector, and the window
-    // is checked before blockResidues forms an operand pointer.
-    if (task.m != 0 && task.n != 0) {
-        if (task.m < 0 || task.n < 0)
-            throw std::invalid_argument("invalid Scheme II task");
-        if (!indexRangeFits(task.row0, task.m, task.rows->data_->extent) ||
-            !indexRangeFits(task.col0, task.n, task.cols->data_->extent))
-            throw std::invalid_argument("mismatched Scheme II operands");
+    // an offset past the operand. It returns here because blockResidues
+    // forms operand pointers from row0 and col0 and passes m and n to the
+    // residue product. A negative factor of a non-empty block is rejected
+    // before m * n sizes the residue vector, and the window is checked
+    // before blockResidues forms an operand pointer.
+    if (task.m == 0 || task.n == 0) {
+        out.clear();
+        return;
     }
+    if (task.m < 0 || task.n < 0)
+        throw std::invalid_argument("invalid Scheme II task");
+    if (!indexRangeFits(task.row0, task.m, task.rows->data_->extent) ||
+        !indexRangeFits(task.col0, task.n, task.cols->data_->extent))
+        throw std::invalid_argument("mismatched Scheme II operands");
     const auto table = impl_->table(task.rows->data_->plan_k);
     Impl::Workspace w;
     impl_->blockResidues(*table, *task.rows->data_, task.row0,

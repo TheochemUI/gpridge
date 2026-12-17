@@ -1222,23 +1222,30 @@ TEST(SchemeIIInterface, RejectsResidueWindowBeforeAPointer)
 
 TEST(SchemeIIInterface, EmptyResiduesStayEmpty)
 {
-    const s2::Context context(s2::parseOptions("scheme2:fp64:threads=1"));
-    const int k = 1;
-    const s2::Plan plan = context.plan(k);
-    const s2::Operand rows = preparedRows(context, 2, k, plan);
-    const s2::Operand cols = preparedCols(context, 2, k, plan);
-    const std::vector<s2::Task> tasks{
-        {&rows, 0, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
-        {&rows, 0, 2, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
-        {&rows, 100, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
-        {&rows, -1, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
-        {&rows, 0, -1, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
-        {&rows, 0, 0, &cols, 0, -2, 1.0, 0.0, nullptr, 1},
-    };
-    for (const s2::Task& task: tasks) {
-        std::vector<std::uint32_t> out(3, 9);
-        context.residues(task, out);
-        EXPECT_TRUE(out.empty());
+    for (const char* spec:
+         {"scheme2:fp64:threads=1", "scheme2:int8:threads=1"}) {
+        SCOPED_TRACE(spec);
+        const s2::Context context(s2::parseOptions(spec));
+        const int k = 1;
+        const s2::Plan plan = context.plan(k);
+        const s2::Operand rows = preparedRows(context, 2, k, plan);
+        const s2::Operand cols = preparedCols(context, 2, k, plan);
+        const std::int64_t huge = std::numeric_limits<std::int64_t>::max();
+        const std::vector<s2::Task> tasks{
+            {&rows, 0, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+            {&rows, huge, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+            {&rows, 0, 2, &cols, huge, 0, 1.0, 0.0, nullptr, 1},
+            {&rows, 0, 2, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
+            {&rows, 100, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+            {&rows, -1, 0, &cols, 0, 2, 1.0, 0.0, nullptr, 1},
+            {&rows, 0, -1, &cols, 0, 0, 1.0, 0.0, nullptr, 1},
+            {&rows, 0, 0, &cols, 0, -2, 1.0, 0.0, nullptr, 1},
+        };
+        for (const s2::Task& task: tasks) {
+            std::vector<std::uint32_t> out(3, 9);
+            context.residues(task, out);
+            EXPECT_TRUE(out.empty());
+        }
     }
 }
 
