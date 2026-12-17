@@ -1041,15 +1041,6 @@ std::size_t Operand::bytes() const noexcept
                  : 0;
 }
 
-namespace {
-
-bool productFits(std::int64_t a, std::int64_t b)
-{
-    return a <= 0 || b <= std::numeric_limits<std::int64_t>::max() / a;
-}
-
-}  // namespace
-
 struct Context::Impl {
     Options options;
     std::unique_ptr<Int8Gemm> int8;
