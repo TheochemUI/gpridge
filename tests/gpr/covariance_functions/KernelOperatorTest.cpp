@@ -3421,7 +3421,8 @@ TEST(KernelOperatorTest, PreparedSparseJointMatchesReferenceExactAndSparse)
     const std::vector<int> species{1, 8};
     const double variance = 1.4;
     const gpr::linalg::MpiContext mpi = gpr::linalg::MpiContext::local();
-    const gpr::linalg::LocalExecutor exec(2);
+    const gpr::linalg::LocalExecutor exec(
+        gpr::linalg::LocalExecutor::parallelAvailable() ? 2 : 1);
 
     for (const bool matern52: {false, true}) {
         for (const std::vector<Eigen::Index>& inducing:

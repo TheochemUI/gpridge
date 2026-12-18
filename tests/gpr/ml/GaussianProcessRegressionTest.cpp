@@ -21416,6 +21416,15 @@ TEST(ActivePosteriorTest, ExactRefusalDoesNotCrossCallsOrModels)
     };
     auto hold =
         std::make_shared<GaussianProcessRegression::MeanHessianAction>();
+    // Break the self-referential cycle (*hold -> residual lambda -> hold) on
+    // scope exit so LeakSanitizer does not report the test fixture as leaked.
+    struct ClearHold {
+        decltype(hold)& slot;
+        ~ClearHold()
+        {
+            if (slot) *slot = {};
+        }
+    } clear_hold{hold};
     bool nested_refused = false;
     ASSERT_TRUE(left.installActivePosteriorHessianActionsForTesting(
         plain_background, true,

@@ -43,7 +43,10 @@ CITATION_VERSION = re.compile(
 ZENODO = ROOT / ".zenodo.json"
 CODEMETA = ROOT / "codemeta.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/", "tests/integration/sbom-schemas/")
-LOCK_MANIFESTS = {"proofs/lean/lake-manifest.json"}
+LOCK_MANIFESTS = {
+    "formal/lean/lake-manifest.json",
+    "proofs/lean/lake-manifest.json",
+}
 UPSTREAM_NOTES = (
     "UPSTREAM.md",
     "packaging/spack/UPSTREAM_PR.md",
@@ -234,6 +237,8 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
                 continue
             first = text.rfind("\n", 0, pos) + 1
             if name.startswith("docs/") and text[first:pos].endswith("PET-MAD "):
+                continue
+            if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
                 continue
             last = text.find("\n", pos)
             line = text[first : last if last >= 0 else len(text)]

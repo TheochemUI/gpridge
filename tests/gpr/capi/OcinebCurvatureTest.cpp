@@ -18,8 +18,9 @@
 // acquiring after the physical posterior was already a small fraction of
 // the signal, and an accepted burst then stored curvature
 // -5.6279637831018423 at 63 calls. The cap is that fraction of the
-// physical signal, and this GCC 13.3.0 eigen build converges at 44 calls
-// with no accepted helped burst.
+// physical signal, and bounding stalled BestClimb restorations lets the
+// band descend off the 2.30 eV ridge to the 1.38 eV saddle, converging at
+// 83 calls on the eigen build with no accepted helped burst.
 
 #include <gtest/gtest.h>
 
@@ -137,10 +138,10 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
 #if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_GT(state.calls, 0);
-    EXPECT_LE(state.calls, 68);
+    EXPECT_LE(state.calls, 96);
     EXPECT_TRUE(std::isnan(curvature) || (curvature < 0.0 && curvature > -6.5));
 #else
-    EXPECT_EQ(state.calls, 44);
+    EXPECT_EQ(state.calls, 83);
     EXPECT_TRUE(std::isnan(curvature));
 #endif
 

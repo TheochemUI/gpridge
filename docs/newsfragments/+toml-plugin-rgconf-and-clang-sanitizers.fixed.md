@@ -1,0 +1,1 @@
+Sanitized `[oracle.plugin]` custom potential labels before `rgconf` TOML validation in `TomlConfigLoader`, and fixed Clang ASan+UBSan+LSan sanitizer preload and test cleanup so `libclang_rt.ubsan_standalone` is not dual-preloaded alongside `libclang_rt.asan`.

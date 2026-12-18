@@ -231,6 +231,13 @@ program neb_sidpp_test
   call check_close(linf, sidpp_vs_idpp_linf, 1.0d-9, 'gp sidpp vs idpp linf')
   call check_close(l2, sidpp_vs_idpp_l2, 1.0d-9, 'gp sidpp vs idpp l2')
 
+  ! Main-program allocatables have implicit SAVE in Fortran 2008+, so release
+  ! them explicitly before exit to keep LeakSanitizer clean.
+  if (allocated(lin_e)) deallocate(lin_e)
+  if (allocated(idpp_e)) deallocate(idpp_e)
+  if (allocated(sidpp_e)) deallocate(sidpp_e)
+  if (allocated(def_e)) deallocate(def_e)
+
   print '(a)', 'NebSidppTest: all checks passed'
 
 contains

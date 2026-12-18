@@ -3918,7 +3918,18 @@ if get_option('with_tests')
                     sanitizer_runtime_preload += asan_runtime
                 endif
             endif
-            if sanitizer.contains('undefined')
+            # Under Clang, libclang_rt.asan / tsan / msan already embed the
+            # UBSan runtime. Preloading libclang_rt.ubsan_standalone alongside
+            # another Clang sanitizer DSO initializes sanitizer_common twice
+            # and deadlocks at startup.
+            if sanitizer.contains('undefined') and not (
+                cpp_compiler.get_id() == 'clang'
+                and (
+                    sanitizer.contains('address')
+                    or sanitizer.contains('thread')
+                    or sanitizer.contains('memory')
+                )
+            )
                 ubsan_runtime = ''
                 if cpp_compiler.get_id() == 'clang'
                     foreach _rt : [
@@ -4280,6 +4291,10 @@ if get_option('with_tests')
             dependencies: [gpridge_dep],
             link_with: [libgpridge],
         )
+        # capi_shutdown.py launches uninstrumented `env true` with
+        # LD_PRELOAD=libcapi_shutdown_probe.so, so unlike test_gprn_shutdown
+        # (which runs an instrumented gprn executable), it needs
+        # GPR_SANITIZER_PRELOAD even on Clang.
         test(
             'test_capi_shutdown',
             find_program('python3'),
@@ -4288,7 +4303,7 @@ if get_option('with_tests')
                 '--probe',
                 capi_shutdown_probe,
             ],
-            env: shutdown_env,
+            env: doc_env,
             timeout: 60,
         )
         # Every shell, C, C++, Fortran and Rust block of the documentation

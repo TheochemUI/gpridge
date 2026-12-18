@@ -22,31 +22,30 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 43 or later. The in-tree rgmin
-wrap currently pins a revision that declares ABI 1.52 with layout revision
-5. That minor's changelog does not include =rgmin_bfgs_hessian_update= or
-=rgmin_sr1_hessian_update=. The build accepts each symbol when the header
-declares it. Once Saddle tags the minor that adds the export, the minor
-floor has to require it. A skipped update returns
-=RGMIN_HESSIAN_UPDATE_SKIPPED=. Callers compare that name. Upstream
-reserves 7 for =RGMIN_NOT_CONVERGED=, so the carried name is 8. BFGS skips
-when =y·s= or =|sᵀ B s|= is at most 1e-12. SR1 skips when an entry of =s=
-or =y= is non-finite, when =δ·s= is non-finite, when =|δᵀs|= is at most
-1e-12, or when =|δᵀs|= is below =1e-8 ‖δ‖ ‖s‖=. =δ·s= is the ndarray dot.
-A build with that wrap, readcon-core
-and readcon-db and without the Rust core of rgpot prints the stamps below.
+GPRidge accepts rgmin C ABI major 1, minor 43 or later, and readcon-db C ABI
+major 1, minor 4 or later (which provides trajectory metadata and in-memory
+CON string extension). The in-tree rgmin wrap declares ABI 1.78 with layout
+revision 7, including =rgmin_bfgs_hessian_update= and
+=rgmin_sr1_hessian_update=. A skipped update returns
+=RGMIN_HESSIAN_UPDATE_SKIPPED= (8; upstream reserves 7 for
+=RGMIN_NOT_CONVERGED=). BFGS skips when =y·s= or =|sᵀ B s|= is at most 1e-12.
+SR1 skips when an entry of =s= or =y= is non-finite, when =δ·s= is
+non-finite, when =|δᵀs|= is at most 1e-12, or when =|δᵀs|= is below
+=1e-8 ‖δ‖ ‖s‖=. =δ·s= is the ndarray dot.
+A build with the pinned rgmin, readcon-core and readcon-db wraps and without
+the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.77/7"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.78/7"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.77/7 loaded=1.77/7 status=verified
-[startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
-[startup] abi library=readcon-db header=1.3/1 loaded=1.3/1 status=verified
+[startup] abi library=rgmin header=1.78/7 loaded=1.78/7 status=verified
+[startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
+[startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
 [startup] abi library=gpridge header=2/920/1064 loaded=2/920/1064 status=verified
 #+end_example
@@ -77,9 +76,12 @@ gpridge.check_abi()
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
 | rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 43 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
-| readcon-db       | observation archive (LMDB-backed CON frames), dimer trace corpus | header and loaded stamps at start                                          |
+| readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 2, minor 71 or later; the library is linked at build time             |
+| rgsafemath       | certified binary64 math, superaccumulators, Givens/quadratic/QR kernels | version >= 0.6.0 via pkg-config / Meson subproject                         |
+| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.1.3 via pkg-config / Meson subproject                         |
+| linkcell         | periodic cell-list neighbour search and k-nearest queries       | version >= 0.3.11 via pkg-config / Meson subproject                        |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
@@ -153,8 +155,10 @@ corpus.
 
 The band itself is readcon output: =gprn --write-con= frames with energies
 and forces, the run summary on the first frame under =neb_summary=, the same
-frames in the =.corpus= beside it, and the training set in the observation
-archive. =gprn --output= holds the per-outer GP trace by default (root
+frames ingested in memory into the =.corpus= beside it through readcon-db
+C ABI 1.4 (=rkrdb_extend_trajectory_str= with logical source labels =band= and
+=band-trace=, plus =rkrdb_set_trajectory_metadata= for the band summary JSON),
+and the training set in the observation archive. =gprn --output= holds the per-outer GP trace by default (root
 attribute =schema= = =gprn-gp-trace/2=, =/trace/<outer>/= with band energies,
 measured mask, NEB force norms, acquisition variance, hyperparameters and
 oracle calls; =global_gp/= only with =--trace-band-history true=), no file

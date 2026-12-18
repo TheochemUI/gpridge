@@ -1080,7 +1080,7 @@ TEST_F(BMADispatchTest, NonFiniteTrainingQuotientUsesLikelihoodNoise)
             GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
         ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
         ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
-        data.model.restoreOutputTransform(0.0, y_scale, true);
+        data.model.setOutputScaleForTesting(y_scale);
         ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
         ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
         ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);
@@ -1168,7 +1168,7 @@ TEST_F(BMADispatchTest, FiniteQuotientWithNonFiniteGridUsesLikelihoodNoise)
         data.model.setLikelihoodNoiseVariance(physical, training),
         GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
     ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
-    data.model.restoreOutputTransform(0.0, y_scale, true);
+    data.model.setOutputScaleForTesting(y_scale);
     ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
     ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
     ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);

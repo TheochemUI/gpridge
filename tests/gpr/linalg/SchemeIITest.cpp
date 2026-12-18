@@ -6,6 +6,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -928,17 +929,26 @@ TEST(SchemeIIProviders, LoadingAProviderLeavesGlobalSymbolsAlone)
 {
     // A provider's symbols must stay out of the global scope, or MKL's
     // dgemm_ and LAPACK would answer later lookups from ScaLAPACK and LAPACKE.
+    // Record what the host process already exposes before loading any provider
+    // (nullptr on OpenBLAS/reference BLAS; unchanged if the host BLAS itself
+    // links MKL), so the test checks that provider loading adds nothing global.
+    constexpr std::array<const char*, 4> symbols = {
+        "MKL_Get_Version", "cblas_gemm_s8u8s32", "dnnl_gemm_s8s8s32",
+        "dnnl_version"};
+    std::array<void*, 4> before{};
+    for (std::size_t i = 0; i < symbols.size(); ++i)
+        before[i] = dlsym(RTLD_DEFAULT, symbols[i]);
     for (const auto& spec: engineSpecs()) {
         SCOPED_TRACE(spec);
         const s2::Context context(s2::parseOptions(spec));
-        for (const char* symbol: {"MKL_Get_Version", "cblas_gemm_s8u8s32",
-                                  "dnnl_gemm_s8s8s32", "dnnl_version"})
-            EXPECT_EQ(dlsym(RTLD_DEFAULT, symbol), nullptr) << symbol;
+        for (std::size_t i = 0; i < symbols.size(); ++i)
+            EXPECT_EQ(dlsym(RTLD_DEFAULT, symbols[i]), before[i]) << symbols[i];
     }
-    if (const char* mkl = std::getenv("GPR_SCHEME2_MKL"); mkl && *mkl)
+    if (const char* mkl = std::getenv("GPR_SCHEME2_MKL"); mkl && *mkl) {
         EXPECT_THROW(s2::Context(s2::parseOptions(
                          "scheme2:int8:provider=mkl:library=libmkl_rt.so")),
                      std::invalid_argument);
+    }
 }
 
 namespace {

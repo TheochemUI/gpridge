@@ -1253,22 +1253,30 @@ if host_machine.system() == 'linux'
         cpp_args: test_args,
     )
     test('test_likelihood_storage', likelihood_storage_test, env: test_env)
-    # Interposes the glibc malloc, so it is linked alone.
-    free_energy_train_guarantee_test = executable(
-        'test_free_energy_train_guarantee',
-        'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
-        dependencies: test_deps,
-        include_directories: gpridge_incdirs,
-        link_with: libgpridge,
-        cpp_args: test_args,
-        export_dynamic: true,
+    # Interposes the glibc malloc, so it is linked alone and skipped under
+    # sanitizer runtimes whose own allocators interpose malloc.
+    _sanitize_opt = get_option('b_sanitize')
+    if (
+        not _sanitize_opt.contains('address')
+        and not _sanitize_opt.contains('thread')
+        and not _sanitize_opt.contains('memory')
     )
-    test(
-        'test_free_energy_train_guarantee',
-        free_energy_train_guarantee_test,
-        env: test_env,
-        timeout: 300,
-    )
+        free_energy_train_guarantee_test = executable(
+            'test_free_energy_train_guarantee',
+            'gpr/bo/FreeEnergyTrainGuaranteeTest.cpp',
+            dependencies: test_deps,
+            include_directories: gpridge_incdirs,
+            link_with: libgpridge,
+            cpp_args: test_args,
+            export_dynamic: true,
+        )
+        test(
+            'test_free_energy_train_guarantee',
+            free_energy_train_guarantee_test,
+            env: test_env,
+            timeout: 300,
+        )
+    endif
     environment_runtime_fixture = shared_library(
         'environment_runtime_fixture',
         'gpr/linalg/EnvironmentRuntimeFixture.cpp',

@@ -1215,7 +1215,21 @@ TEST(EndpointConnectivity, VibrationalMinimumLargeSystemStaysCubic)
     EXPECT_GT(vibrational.lowest, vibrational.resolution);
     EXPECT_NEAR(vibrational.lowest, exact.lowest, 1e-6);
     EXPECT_NEAR(vibrational.lambda_max, exact.lambda_max, 1e-5);
-    EXPECT_LT(elapsed_s, 10.0)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || \
+    defined(__SANITIZE_UNDEFINED__)
+    constexpr double kMaxElapsedSeconds = 120.0;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
+    __has_feature(memory_sanitizer) ||                                     \
+    __has_feature(undefined_behavior_sanitizer)
+    constexpr double kMaxElapsedSeconds = 120.0;
+#else
+    constexpr double kMaxElapsedSeconds = 10.0;
+#endif
+#else
+    constexpr double kMaxElapsedSeconds = 10.0;
+#endif
+    EXPECT_LT(elapsed_s, kMaxElapsedSeconds)
         << "probeVibrationalMinimum on m=519 took " << elapsed_s << "s";
 }
 
@@ -1261,6 +1275,20 @@ TEST(EndpointConnectivity, VibrationalProbeLargeSystemFindsNegativeModeEarly)
     EXPECT_LT(vibrational.lowest, -vibrational.resolution);
     EXPECT_LT(vibrational.lowest, -2.0);
     EXPECT_LT(calls, 200) << "expected early exit well below 2*519=1038 calls";
-    EXPECT_LT(elapsed_s, 5.0)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || \
+    defined(__SANITIZE_UNDEFINED__)
+    constexpr double kMaxEarlyElapsedSeconds = 60.0;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
+    __has_feature(memory_sanitizer) ||                                     \
+    __has_feature(undefined_behavior_sanitizer)
+    constexpr double kMaxEarlyElapsedSeconds = 60.0;
+#else
+    constexpr double kMaxEarlyElapsedSeconds = 5.0;
+#endif
+#else
+    constexpr double kMaxEarlyElapsedSeconds = 5.0;
+#endif
+    EXPECT_LT(elapsed_s, kMaxEarlyElapsedSeconds)
         << "early negative-mode probe on m=519 took " << elapsed_s << "s";
 }
