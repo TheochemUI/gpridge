@@ -6,7 +6,10 @@
 #define GPR_SPECTRALMATERNPULLBACKKERNEL_H_
 
 #include <Eigen/Dense>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -52,10 +55,132 @@ public:
 
     enum class Derivative {
         Value = 0,
+        None = 0,
         LogMagnitudeVariance = 1,
         LogLengthScale = 2,
         LogResidualVariance = 3,
         LogResidualLengthScale = 4
+    };
+
+    /// @brief Fit-scoped geometry-only invariant cache for a fixed training
+    /// set of `n` configurations in R^dim.
+    ///
+    /// Evaluates `chart->coordinates(x)` and `chart->jacobian(x)` once per
+    /// configuration and precomputes all hyperparameter-independent pair
+    /// invariants over the upper triangle `0 <= i <= j < n`, eliminating
+    /// repeated chart evaluations and `O(n^2 * D * d^2)` Jacobian Gram
+    /// products across hyperparameter optimization iterations.
+    struct PreparedPullbackJoint {
+        struct PairInvariant {
+            Eigen::Index i = 0;
+            Eigen::Index j = 0;
+            double desc_dist2 = 0.0;     ///< ||z_i - z_j||_2^2
+            Eigen::VectorXd left_proj;   ///< J_tilde_i^T (z_i - z_j), length dim
+            Eigen::VectorXd right_proj;  ///< J_tilde_j^T (z_i - z_j), length dim
+            Eigen::MatrixXd jac_gram;    ///< J_tilde_i^T J_tilde_j, dim x dim
+            Eigen::VectorXd cart_dx;     ///< x_i - x_j, length dim
+            double cart_dist2 = 0.0;     ///< ||x_i - x_j||_2^2
+        };
+
+        Eigen::Index n = 0;
+        Eigen::Index dim = 0;
+        Eigen::Index chart_dim = 0;
+        double chart_scale = 1.0;
+        /// Precomputed parameter-free OAS residual ratio
+        /// `lambda_oas / chart_scale^2` from the anchor Jacobian `J_0`.
+        /// For any `(sf2, ell, l_perp)` and smoothness `nu`, the OAS-implied
+        /// residual variance is `(c_nu / (5/3)) * sf2 * (l_perp^2 / ell^2) *
+        /// anchor_oas_residual`.
+        double anchor_oas_residual = 0.0;
+        /// Upper-triangle pair invariants `(i, j)` with `0 <= i <= j < n`.
+        std::vector<PairInvariant> pairs;
+
+        [[nodiscard]] bool valid() const noexcept
+        {
+            if (n < 0 || dim <= 0 || chart_dim <= 0 || !(chart_scale > 0.0) ||
+                !std::isfinite(chart_scale)) {
+                return false;
+            }
+            const std::size_t expected = static_cast<std::size_t>(n) *
+                                         static_cast<std::size_t>(n + 1) / 2U;
+            return pairs.size() == expected;
+        }
+    };
+
+    /// @brief Fused joint [E; F] covariance and exact analytical derivatives
+    /// with respect to `(log sf2, log ell, log rsf2, log rell)`.
+    struct JointCovarianceAndDerivatives {
+        Eigen::MatrixXd value;
+        Eigen::MatrixXd d_log_sf2;
+        Eigen::MatrixXd d_log_ell;
+        Eigen::MatrixXd d_log_residual_sf2;
+        Eigen::MatrixXd d_log_residual_ell;
+    };
+
+    /// @brief Exact negative log marginal likelihood (NLML) and 4-parameter
+    /// analytical gradient wrt `(log sf2, log ell, log rsf2, log rell)`.
+    struct NlmlEvaluation {
+        double nlml = std::numeric_limits<double>::infinity();
+        Eigen::Vector4d grad = Eigen::Vector4d::Zero();
+        double log_det = std::numeric_limits<double>::quiet_NaN();
+        bool spd = false;
+    };
+
+    /// @brief Bundle of the 4 positive/non-negative kernel hyperparameters.
+    struct Hyperparameters {
+        double magnitude_variance = 1.0;
+        double length_scale = 1.0;
+        double residual_variance = 0.0;
+        double residual_length_scale = 1.0;
+    };
+
+    /// @brief Configuration for exact analytical L-BFGS hyperparameter
+    /// optimization in log-hyperparameter space.
+    struct HyperparameterOptimizationConfig {
+        int max_iterations = 60;
+        int lbfgs_memory = 8;
+        /// Infinity-norm gradient tolerance in log-hyperparameter space.
+        /// When <= 0.0, derived automatically as cbrt(epsilon).
+        double grad_inf_tol = 0.0;
+        /// Relative NLML step-change tolerance. When <= 0.0, derived
+        /// automatically as 16.0 * epsilon.
+        double relative_nlml_tol = 0.0;
+        /// When true, jointly optimize (log_sf2, log_ell, log_rsf2, log_rell).
+        /// When false, optimize (log_sf2, log_ell) with a fixed OAS residual.
+        bool optimize_residual = true;
+        /// When true, initialize length scales from median positive pairwise
+        /// distances in `PreparedPullbackJoint`, signal variance from target
+        /// variance (or trace-matched force variance), and residual variance
+        /// from closed-form `oasResidualVariance(...)`.
+        bool auto_initialize_from_data = true;
+    };
+
+    /// @brief Result of analytical log-space L-BFGS hyperparameter
+    /// optimization.
+    struct HyperparameterOptimizationResult {
+        Hyperparameters best_hyperparameters;
+        double initial_nlml = std::numeric_limits<double>::infinity();
+        double final_nlml = std::numeric_limits<double>::infinity();
+        double grad_inf_norm = std::numeric_limits<double>::infinity();
+        int iterations = 0;
+        int function_evaluations = 0;
+        bool converged = false;
+    };
+
+    /// @brief Exact closed-form leave-one-out (LOO) cross-validation
+    /// predictions, predictive variances, and summary diagnostics in physical
+    /// [E; F] observation order (Rasmussen & Williams Eq. 5.12).
+    struct LooEvaluationResult {
+        Eigen::VectorXd loo_mean;
+        Eigen::VectorXd loo_variance;
+        double energy_mae = std::numeric_limits<double>::quiet_NaN();
+        double energy_rmse = std::numeric_limits<double>::quiet_NaN();
+        double force_mae = std::numeric_limits<double>::quiet_NaN();
+        double force_rmse = std::numeric_limits<double>::quiet_NaN();
+        double loo_log_predictive_density =
+            std::numeric_limits<double>::quiet_NaN();
+        double nlml = std::numeric_limits<double>::infinity();
+        bool valid = false;
     };
 
     struct Config {
@@ -85,6 +210,31 @@ public:
         double length_scale, double residual_length_scale,
         Smoothness smoothness = Smoothness::Matern52,
         Eigen::Index horizontal_dim = 0);
+
+    /// @brief Evaluate the OAS-implied nullspace residual variance directly
+    /// from a prepared cache's `anchor_oas_residual` (zero chart evaluations).
+    [[nodiscard]] static double oasResidualVariance(
+        const PreparedPullbackJoint& prepared, double magnitude_variance,
+        double length_scale, double residual_length_scale,
+        Smoothness smoothness = Smoothness::Matern52);
+
+    /// @brief Return a kernel with updated hyperparameters reusing the exact
+    /// same chart and `chart_scale` (zero chart evaluations), so any
+    /// `PreparedPullbackJoint` created from `*this` remains valid.
+    [[nodiscard]] SpectralMaternPullbackKernel withHyperparameters(
+        double magnitude_variance, double length_scale,
+        double residual_variance, double residual_length_scale) const;
+
+    /// @brief Return a kernel with updated hyperparameters bundled in a
+    /// `Hyperparameters` struct (zero chart evaluations).
+    [[nodiscard]] SpectralMaternPullbackKernel withHyperparameters(
+        const Hyperparameters& hyperparameters) const;
+
+    /// @brief Precompute geometry-only invariants once for a fixed training
+    /// set (`n` chart coordinate + Jacobian evaluations and BLAS-3 GEMM
+    /// Jacobian Gram products).
+    [[nodiscard]] PreparedPullbackJoint prepareJoint(
+        const Eigen::MatrixXd& positions) const;
 
     [[nodiscard]] const geometry::CoordinateChart& chart() const
     {
@@ -158,6 +308,61 @@ public:
     [[nodiscard]] Eigen::MatrixXd jointEnergyForceCovariance(
         const Eigen::MatrixXd& positions) const;
 
+    /// @brief Cached joint [E; G] covariance or log-hyperparameter derivative
+    /// from a `PreparedPullbackJoint` (zero chart evaluations). Uses the
+    /// explicit `derivative` parameter independently of `setDerivative()`.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
+        const PreparedPullbackJoint& prepared,
+        Derivative derivative = Derivative::None) const;
+
+    /// @brief Cached joint [E; F] covariance or log-hyperparameter derivative
+    /// from a `PreparedPullbackJoint` (zero chart evaluations). Uses the
+    /// explicit `derivative` parameter independently of `setDerivative()`.
+    [[nodiscard]] Eigen::MatrixXd jointEnergyForceCovariance(
+        const PreparedPullbackJoint& prepared,
+        Derivative derivative = Derivative::None) const;
+
+    /// @brief Single-pass fused joint [E; F] covariance and all 4 analytical
+    /// log-hyperparameter derivatives (`d_log_sf2`, `d_log_ell`,
+    /// `d_log_residual_sf2`, `d_log_residual_ell`) in one sweep over prepared
+    /// upper-triangle pairs with one radial exponential per kernel term.
+    [[nodiscard]] JointCovarianceAndDerivatives
+    jointEnergyForceCovarianceAndDerivatives(
+        const PreparedPullbackJoint& prepared) const;
+
+    /// @brief Exact analytical negative log marginal likelihood (NLML) and
+    /// 4-parameter gradient wrt `(log sf2, log ell, log rsf2, log rell)` in
+    /// physical [E; F] observation order. Computes `L L^T = K + diag(noise)`,
+    /// `alpha = K^{-1} y`, and `W = K^{-1} - alpha alpha^T` once, then
+    /// inner-products `W` with each derivative matrix (zero redundant solves).
+    [[nodiscard]] NlmlEvaluation evaluateNlmlAndGradient(
+        const PreparedPullbackJoint& prepared,
+        const Eigen::VectorXd& targets_energy_force, double energy_noise_var,
+        double force_noise_var) const;
+
+    /// @brief Exact analytical hyperparameter optimization via two-loop L-BFGS
+    /// and safeguarded Armijo-Wolfe line search in log-hyperparameter space
+    /// using cached `PreparedPullbackJoint` invariants (zero chart evaluations,
+    /// zero finite differences).
+    [[nodiscard]] HyperparameterOptimizationResult optimizeHyperparameters(
+        const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
+        double energy_noise_var, double force_noise_var,
+        const HyperparameterOptimizationConfig& cfg) const;
+
+    /// @brief Overload of `optimizeHyperparameters` using default
+    /// `HyperparameterOptimizationConfig`.
+    [[nodiscard]] HyperparameterOptimizationResult optimizeHyperparameters(
+        const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
+        double energy_noise_var, double force_noise_var) const;
+
+    /// @brief Exact closed-form leave-one-out (LOO) cross-validation
+    /// predictions and variances from a single Cholesky factorization of the
+    /// noisy joint [E; F] covariance (Rasmussen & Williams Eq. 5.12; zero
+    /// chart evaluations).
+    [[nodiscard]] LooEvaluationResult evaluateLooPredictions(
+        const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
+        double energy_noise_var, double force_noise_var) const;
+
     /// Exact-gradient Bochner Student-t Random Fourier Feature matrix Psi in
     /// Observation [E; G_col0; ...; G_colD-1] row order.
     ///
@@ -171,6 +376,13 @@ public:
         std::uint64_t seed = 42) const;
 
 private:
+    SpectralMaternPullbackKernel(
+        std::shared_ptr<const geometry::CoordinateChart> chart,
+        double magnitude_variance, double length_scale, Smoothness smoothness,
+        double chart_scale, double residual_variance,
+        double residual_length_scale, double anchor_oas_residual,
+        Derivative derivative);
+
     struct ChartPoint {
         Eigen::VectorXd cartesian;
         Eigen::VectorXd coordinates;  ///< scale-normalized z(x) = Phi(x) / s
@@ -210,7 +422,12 @@ private:
                                    Eigen::Index left_channel,
                                    Eigen::Index right_channel) const;
 
+    [[nodiscard]] Eigen::MatrixXd assemblePreparedJoint(
+        const PreparedPullbackJoint& prepared, Derivative derivative,
+        double ef_sign) const;
+
     void validateChannel(Eigen::Index channel, Eigen::Index dimensions) const;
+    void validatePrepared(const PreparedPullbackJoint& prepared) const;
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;
     double magnitude_variance_ = 1.0;
@@ -219,6 +436,7 @@ private:
     double chart_scale_ = 1.0;
     double residual_variance_ = 0.0;
     double residual_length_scale_ = 1.0;
+    double anchor_oas_residual_ = 0.0;
     Derivative derivative_ = Derivative::Value;
 };
 
