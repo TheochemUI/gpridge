@@ -8,6 +8,26 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.3.0 - 2026-12-18
+
+### Added
+
+- Added `--no-cite` to both `gprn` and `gprd` (matching the citation banner's suppression hint alongside `GPRIDGE_NO_CITE=1`), upgraded trace corpus ingestion to `readcon-db` C ABI 1.4 (`rkrdb_extend_trajectory_str` and `rkrdb_set_trajectory_metadata`, removing `/tmp` staging files and recording band summaries and logical source labels directly in the corpus), and fixed narrow-viewport wrapping of long symbol titles in documentation page navigation.
+- Added `PreparedPullbackJoint` geometry-invariant caching, single-pass fused analytical covariance/derivative evaluation, log-space L-BFGS NLML optimization, exact closed-form LOO cross-validation, and `RgdescPullbackChart` (wrapping differentiable `rgdesc::Plan` descriptors) to `SpectralMaternPullbackKernel`, along with fast `energyDiagonal` overrides on `ConditionedKernel` and `SpeciesEnvironmentKernel`.
+
+### Changed
+
+- Expanded `gpr::safemath` (`gpr/linalg/SafeMath.h`) to wrap the full `rgsafemath` v0.6.0 certified binary64 surface (including exact superaccumulators, Ozaki II GEMM, certified special functions, Givens rotations, Kahan acute axis angles, and quadratic/QR/log-sum-exp helpers) with matching pure-C++ fallbacks and wired it across the GP, BO, dimer, NEB, linear-algebra, and quantum modules.
+
+### Fixed
+
+- A forced Krylov objective publishes its solver when the probe forecast exceeds the auto-dispatch cap and fits in the probe-matrix memory ceiling.
+- Bumped `rgconf` to v0.6.0 (delegating legacy INI/token resolution in `managers/io/TomlConfigLoader.cpp` and `schema/eon_ini_to_toml.py`), fixed `dimer_search_training` argument ordering in the R bindings documentation, aligned Python test dependencies on `readcon[chemfiles]>=0.26,<0.27` and `readcon-db>=0.3.2,<0.4` for CON spec v4 parity with C++ `readcon-core`, added `capnproto-devel` to manylinux wheel builds, generalized ABI struct-size output matching for macOS, and expanded C++ theory/how-to documentation for `SpectralMaternPullbackKernel`, `RgdescPullbackChart`, and `gpr::safemath`.
+- Configuring atoms again drops frozen atoms a previous call left active.
+- Fixed Python wheel and sdist packaging across Linux and macOS: installed `gpridge/instanton/chirped_kernel.py` in `python/meson.build`, built `linkcell` exception-handling statically (`eh_shared=false`) so repaired wheels do not miss `liblinkcell_eh.so`, added an RFC 8259 locale-independent double parser fallback in `managers/io/ConLatticeVectors.inl` for Apple libc++, hardened `scripts/cibuildwheel_manylinux.sh` `dnf` installs against transient EPEL mirror 404s, disabled unrelated Homebrew auto-upgrades in `scripts/cibuildwheel_macos.sh`, and removed the invalid `pp*` cibuildwheel skip selector.
+- Sanitized `[oracle.plugin]` custom potential labels before `rgconf` TOML validation in `TomlConfigLoader`, and fixed Clang ASan+UBSan+LSan sanitizer preload and test cleanup so `libclang_rt.ubsan_standalone` is not dual-preloaded alongside `libclang_rt.asan`.
+
+
 ## 1.2.0 - 2026-12-17
 
 ### Removed
