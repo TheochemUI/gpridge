@@ -33,6 +33,7 @@ dnf_install_with_retry \
     pkgconf-pkg-config \
     clang-devel \
     capnproto \
+    capnproto-devel \
     curl \
     ca-certificates \
     gcc-toolset-14-libtsan-devel

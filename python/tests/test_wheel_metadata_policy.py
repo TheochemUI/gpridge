@@ -139,25 +139,51 @@ def _removed(lines, old):
     return [line for line in lines if line != old]
 
 
+def _find_declared(lines, name, extra=None):
+    matches = []
+    for line in lines:
+        req = Requirement(line)
+        if canonicalize_name(req.name) != canonicalize_name(name):
+            continue
+        marker = str(req.marker) if req.marker is not None else None
+        expected_marker = f'extra == "{extra}"' if extra is not None else None
+        if marker == expected_marker:
+            matches.append(line)
+    assert len(matches) == 1, (name, extra, matches)
+    return matches[0]
+
+
 _REQUIRES_DIST_MISMATCHES = {
     "duplicate": lambda lines: [*lines, lines[0]],
-    "extras": lambda lines: _replaced(lines, "numpy", "numpy[dev]"),
+    "extras": lambda lines: _replaced(
+        lines, _find_declared(lines, "numpy"), "numpy[dev]"
+    ),
     "direct reference": lambda lines: _replaced(
-        lines, "numpy", "numpy @ https://example.invalid/numpy-2.0-py3-none-any.whl"
+        lines,
+        _find_declared(lines, "numpy"),
+        "numpy @ https://example.invalid/numpy-2.0-py3-none-any.whl",
     ),
     "always-true marker": lambda lines: _replaced(
-        lines, "numpy", 'numpy; python_version >= "3"'
+        lines,
+        _find_declared(lines, "numpy"),
+        f'{_find_declared(lines, "numpy")}; python_version >= "3"',
     ),
     "foreign-platform requirement": lambda lines: [
         *lines,
         'pywin32; sys_platform == "win32"',
     ],
-    "specifier": lambda lines: _replaced(lines, "scipy>=1.10", "scipy>=1.11"),
+    "specifier": lambda lines: _replaced(
+        lines, _find_declared(lines, "scipy"), "scipy>=1.11"
+    ),
     "moved to another extra": lambda lines: _replaced(
-        lines, 'pytest>=7; extra == "test"', 'pytest>=7; extra == "ase"'
+        lines,
+        _find_declared(lines, "pytest", extra="test"),
+        _find_declared(lines, "pytest", extra="test").replace(
+            'extra == "test"', 'extra == "ase"'
+        ),
     ),
     "missing optional requirement": lambda lines: _removed(
-        lines, 'pytest>=7; extra == "test"'
+        lines, _find_declared(lines, "pytest", extra="test")
     ),
 }
 

@@ -104,26 +104,42 @@ class TestStudentTProcess:
 
         alpha_before = np.asarray(tp.get_alpha()).copy()
         prefactor_before = tp.get_tp_prefactor()
-        mean_e_before, mean_g_before, _var_e_before, _var_g_before = _predict(tp)
+        mean_e_before, mean_g_before, var_e_before, var_g_before = _predict(tp)
 
         params_reinit = dict(params)
         params_reinit["magnSigma2"] = tp.get_magn_sigma2()
-        params_reinit["jitter_sigma2"] = 8.0e-4
+        params_reinit["sigma2"] = tp.get_noise_sigma2()
+        params_reinit["gp_sigma2"] = tp.get_sigma2()
+        params_reinit["jitter_sigma2"] = tp.get_jitter()
         params_reinit["max_iter"] = 25
         tp.initialize(params_reinit, cfg)
 
         assert type(tp) is gpridge.StudentTProcessRegression
         assert tp.get_hyperprior_a() == pytest.approx(3.5)
         assert tp.get_hyperprior_b() == pytest.approx(2.5)
-        assert tp.get_jitter() == pytest.approx(8.0e-4)
         assert tp.get_tp_prefactor() == prefactor_before
         np.testing.assert_array_equal(np.asarray(tp.get_alpha()), alpha_before)
 
         mean_e_after, mean_g_after, var_e_after, var_g_after = _predict(tp)
         np.testing.assert_array_equal(mean_e_after, mean_e_before)
         np.testing.assert_array_equal(mean_g_after, mean_g_before)
-        assert np.all(np.isfinite(var_e_after)) and np.all(var_e_after > 0.0)
-        assert np.all(np.isfinite(var_g_after)) and np.all(var_g_after > 0.0)
+        np.testing.assert_array_equal(var_e_after, var_e_before)
+        np.testing.assert_array_equal(var_g_after, var_g_before)
+
+        # Changing the diagonal jitter updates the live predictive operator,
+        # so the next prediction reconciles the factor rather than serving stale weights.
+        params_reinit["jitter_sigma2"] = 8.0e-4
+        tp.initialize(params_reinit, cfg)
+        assert type(tp) is gpridge.StudentTProcessRegression
+        assert tp.get_hyperprior_a() == pytest.approx(3.5)
+        assert tp.get_hyperprior_b() == pytest.approx(2.5)
+        assert tp.get_jitter() == pytest.approx(8.0e-4)
+        mean_e_jitter, mean_g_jitter, var_e_jitter, var_g_jitter = _predict(tp)
+        assert np.all(np.isfinite(mean_e_jitter))
+        assert np.all(np.isfinite(mean_g_jitter))
+        assert np.all(np.isfinite(var_e_jitter)) and np.all(var_e_jitter > 0.0)
+        assert np.all(np.isfinite(var_g_jitter)) and np.all(var_g_jitter > 0.0)
+        assert not np.array_equal(mean_e_jitter, mean_e_before)
 
     def test_reinit_restores_hyperpriors_and_marginal_likelihood_effect(self):
         cfg, obs, params = _make_lj_problem()

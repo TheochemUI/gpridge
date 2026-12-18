@@ -69,10 +69,11 @@ keywords = [
 [project.optional-dependencies]
 ase = ["ase>=3.23,<4"]
 test = [
-    "pytest>=7,<10", "hypothesis>=6,<7", "ase>=3.23,<4", "sympy>=1.12,<2", "readcon-chemfiles>=0.27.1,<0.28",
-    # readcon-db 0.2 pulls in the base readcon wheel, which shares the
-    # module with readcon-chemfiles and can mask its Chemfiles extension.
-    "readcon-db>=0.1.6,<0.2", "scipy>=1.10,<2",
+    "pytest>=7,<10", "hypothesis>=6,<7", "ase>=3.23,<4", "sympy>=1.12,<2",
+    # readcon 0.26.x + readcon-db 0.3.2 both speak CON spec v4 (matching the
+    # bundled C++ readcon-core in gprn) while keeping the Chemfiles extra.
+    "readcon[chemfiles]>=0.26,<0.27",
+    "readcon-db>=0.3.2,<0.4", "scipy>=1.10,<2",
     "PyYAML>=6,<7", "h5py>=3.15.1,<4", "click>=8.1,<9", "polars>=1,<2",
     "jsonschema>=4,<5", "spdx-tools>=0.8,<0.9",
     "license-expression>=30,<31",
@@ -125,7 +126,7 @@ dist = ['--include-subprojects']
 build = "cp311-* cp312-* cp313-*"
 skip = "*-musllinux_* *-win* *_i686"
 test-command = "python -m gpridge.wheel_smoke && pytest {project}/python/tests/test_wheel.py -q --tb=short && pytest {project}/python/tests -q --tb=line --ignore={project}/python/tests/test_adapters.py --ignore={project}/python/tests/test_wheel_metadata.py"
-test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon-chemfiles>=0.27.1,<0.28", "readcon-db>=0.1.6,<0.2", "PyYAML>=6,<7"]
+test-requires = ["pytest", "hypothesis", "numpy", "scipy", "sympy", "ase", "click", "pycapnp>=2.1.0", "readcon[chemfiles]>=0.26,<0.27", "readcon-db>=0.3.2,<0.4", "PyYAML>=6,<7"]
 
 [tool.cibuildwheel.config-settings]
 setup-args = "-Dsimd_baseline="

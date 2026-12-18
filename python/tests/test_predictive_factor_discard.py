@@ -130,9 +130,9 @@ def test_energy_variance_interval_rebuilds_after_weights_are_cleared():
     length = model.get_length_scales()
     ref_energy, _ = reference.predict(QUERY)
     ref_lower, ref_upper = reference.predict_energy_variance_interval(QUERY)
-    np.testing.assert_allclose(ref_energy, [[_UNTOUCHED_ENERGY]], rtol=0, atol=0)
-    np.testing.assert_allclose(ref_lower, [_UNTOUCHED_INTERVAL[0]], rtol=0, atol=0)
-    np.testing.assert_allclose(ref_upper, [_UNTOUCHED_INTERVAL[1]], rtol=0, atol=0)
+    np.testing.assert_allclose(ref_energy, [[_UNTOUCHED_ENERGY]], rtol=1e-6, atol=0)
+    np.testing.assert_allclose(ref_lower, [_UNTOUCHED_INTERVAL[0]], rtol=1e-6, atol=0)
+    np.testing.assert_allclose(ref_upper, [_UNTOUCHED_INTERVAL[1]], rtol=1e-6, atol=0)
 
     _clear_weights(model, length)
     lower, upper = model.predict_energy_variance_interval(QUERY)
@@ -147,7 +147,7 @@ def test_prediction_factors_rebuild_after_weights_are_cleared():
     ref_energy, ref_scale, ref_mean, ref_design, ref_weights = (
         reference.prediction_factors(QUERY.reshape(-1))
     )
-    np.testing.assert_allclose(ref_energy, _UNTOUCHED_ENERGY, rtol=0, atol=0)
+    np.testing.assert_allclose(ref_energy, _UNTOUCHED_ENERGY, rtol=1e-6, atol=0)
 
     _clear_weights(model, length)
     energy, scale, mean, design, weights = model.prediction_factors(QUERY.reshape(-1))

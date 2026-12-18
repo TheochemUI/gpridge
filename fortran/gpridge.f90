@@ -4981,7 +4981,7 @@ contains
     real(c_double), intent(inout), optional, target, contiguous :: &
         orient_out(:)
     type(c_ptr), intent(in), optional :: user_data
-    !> Training-set bound and user row selection (ABI 1.28).
+    ! Training-set bound and user row selection (ABI 1.28).
     type(TrainingConfig), intent(in), optional :: training
     type(TrainingConfig) :: bound
     type(c_ptr) :: ud, pot, orient

@@ -506,11 +506,11 @@ training_config_defaults <- function() {
 #' @param force R force function.
 #' @param atoms A `gpr_atoms` handle.
 #' @param positions,orientation Numeric vectors of equal length.
+#' @param max_observations Configurations kept by FPS-EMD. `0` keeps every
+#'   configuration.
 #' @param force_tol Force convergence threshold (`T_dimer`). `NULL` keeps
 #'   the library default.
 #' @param report_level `0` silent through `2` verbose, or `NULL`.
-#' @param max_observations Configurations kept by FPS-EMD. `0` keeps every
-#'   configuration.
 #' @return The same list as [dimer_search()].
 #' @export
 dimer_search_training <- function(force, atoms, positions, orientation,

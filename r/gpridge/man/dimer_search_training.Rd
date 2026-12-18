@@ -21,13 +21,13 @@ dimer_search_training(
 
 \item{positions, orientation}{Numeric vectors of equal length.}
 
+\item{max_observations}{Configurations kept by FPS-EMD. \code{0} keeps every
+configuration.}
+
 \item{force_tol}{Force convergence threshold (\code{T_dimer}). \code{NULL} keeps
 the library default.}
 
 \item{report_level}{\code{0} silent through \code{2} verbose, or \code{NULL}.}
-
-\item{max_observations}{Configurations kept by FPS-EMD. \code{0} keeps every
-configuration.}
 }
 \value{
 The same list as \code{\link{dimer_search}}.

@@ -57,14 +57,14 @@ def _stage(pc_text: str) -> tuple[Path, Path]:
     return tmp, pc_dir
 
 
-def _includedir(pc_dir: Path) -> Path:
+def _includedir(pc_dir: Path, pkg_config: str) -> Path:
     env = {
         "PATH": "/usr/bin:/bin",
         "PKG_CONFIG_PATH": str(pc_dir),
         "LANG": "C",
     }
     out = subprocess.run(
-        ["pkg-config", "--define-prefix", "--variable=includedir", "gpridge"],
+        [pkg_config, "--define-prefix", "--variable=includedir", "gpridge"],
         check=True,
         capture_output=True,
         text=True,
@@ -79,7 +79,7 @@ def test_define_prefix_misses_the_header_before_9af0ccf5_and_finds_it_after():
         pytest.skip("pkg-config is not on PATH")
     old_root, old_pc = _stage(_old_meson_pc())
     try:
-        old_header = _includedir(old_pc) / "gpr" / "capi" / "gpridge_c.h"
+        old_header = _includedir(old_pc, pkg) / "gpr" / "capi" / "gpridge_c.h"
         # The pre-fix file resolves includedir under lib/, so the header is missed.
         assert not old_header.is_file()
     finally:
@@ -90,7 +90,7 @@ def test_define_prefix_misses_the_header_before_9af0ccf5_and_finds_it_after():
         module.render("/usr/local", "lib/x86_64-linux-gnu", "include", "0.0.0", [])
     )
     try:
-        new_header = _includedir(new_pc) / "gpr" / "capi" / "gpridge_c.h"
+        new_header = _includedir(new_pc, pkg) / "gpr" / "capi" / "gpridge_c.h"
         assert new_header.is_file()
     finally:
         shutil.rmtree(new_root)
