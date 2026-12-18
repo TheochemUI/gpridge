@@ -1115,6 +1115,60 @@ TEST(ReadConLoaderTest, ConForceSeedMatchesAnalyticGradientTraining)
     std::filesystem::remove_all(dir);
 }
 
+// A second load with nn_frozen 0 rebuilds the frozen sets from the
+// current positions. Atoms the first load left active, including one
+// that has since moved, are not still active. The second load matches
+// a fresh load of the same frame: the same active set, the same pair
+// types, and the same nn_frozen.
+TEST(ReadConLoaderTest,
+     SecondLoadWithNnFrozenZeroMatchesFreshActiveSetPairsAndNnFrozen)
+{
+    const auto load = [](gpr::AtomsConfiguration& atoms,
+                         const gpr::Coord& frame) {
+        atoms.positions = frame;
+        atoms.is_frozen.resize(1, 3);
+        atoms.is_frozen << MOVING_ATOM, FROZEN_ATOM, FROZEN_ATOM;
+        atoms.type.resize(1, 3);
+        atoms.type << 0, 1, 2;
+        gpr::InputParameters parameters;
+        parameters.actdist_fro.value = 2.0;
+        parameters.nn_frozen.value = 0;
+        parameters.nn_auto.value = 1;
+        gpr::Coord moving(1, 3);
+        moving << 0.0, 0.0, 0.0;
+        const std::unordered_map<std::string, gpr::Index_t> types = {
+            {"M", 0}, {"A", 1}, {"B", 2}};
+        gpr::io::initializeAtomsConfiguration(moving, parameters, types, atoms);
+    };
+
+    gpr::Coord first(1, 9);
+    first << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0;
+    gpr::AtomsConfiguration reloaded;
+    load(reloaded, first);
+    ASSERT_EQ(reloaded.atoms_froz_active.type.size(), 1);
+    EXPECT_DOUBLE_EQ(reloaded.atoms_froz_active.positions(0, 0), 1.0);
+
+    gpr::Coord swapped(1, 9);
+    swapped << 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    load(reloaded, swapped);
+
+    gpr::AtomsConfiguration fresh;
+    load(fresh, swapped);
+
+    for (Eigen::Index i = 0; i < reloaded.atoms_froz_active.type.size(); ++i)
+        EXPECT_NE(reloaded.atoms_froz_active.positions(0, 3 * i), 1.0)
+            << "first-load atom stayed active";
+    ASSERT_EQ(reloaded.atoms_froz_active.type.size(),
+              fresh.atoms_froz_active.type.size());
+    EXPECT_EQ(reloaded.atoms_froz_active.positions,
+              fresh.atoms_froz_active.positions);
+    EXPECT_EQ(reloaded.atoms_froz_active.type, fresh.atoms_froz_active.type);
+    EXPECT_EQ(reloaded.n_pt, fresh.n_pt);
+    EXPECT_EQ(reloaded.pairtype, fresh.pairtype);
+    EXPECT_EQ(reloaded.nn_frozen, fresh.nn_frozen);
+    EXPECT_EQ(reloaded.atoms_froz_active.type.size(), 0);
+}
+
 #ifdef USE_READCON_DB
 TEST(ReadConLoaderTest, CorpusSelectsTheIngestedComposition)
 {

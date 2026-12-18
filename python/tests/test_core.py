@@ -362,26 +362,28 @@ class TestInitializeAtomsConfig:
         gpridge.initialize_atoms_config(cfg, atom_types, R_init, 10.0, 2)
         assert cfg.count_moving_atoms() == 2
 
-    def test_nonpositive_distance_keeps_atoms_already_active(self):
+    def test_nonpositive_reinit_matches_fresh_seed_pair_count_and_matrix(self):
         # Moving atoms of types 0 and 1 at the origin and at y=-1. A frozen
         # atom of type 2 at x=1 and one of type 1 at x=8. A radius of 2
         # activates only the near atom, and nn_auto stays off so nn_frozen
-        # remains 0. The second call uses a nonpositive distance with that
-        # active atom still in place. nn_frozen is cleared and nn_auto
-        # turned on before it.
+        # remains 0. The second call drops that active set, turns nn_auto
+        # on, sets nn_frozen back to 0, and uses a nonpositive distance.
         #
         # Each call resets the pair matrix and records the moving pair
         # (0, 1) first. The first call then records (0, 2) and (1, 2), so
         # 3. The second records (0, 2), (1, 1) and (1, 2) and finds (0, 1)
         # already present, so 4. One index per frozen type would give 2
-        # and 3, and skipping the missing check on the second call 5.
+        # and 3, and skipping the missing check on the second call 5. A
+        # duplicate active atom does not add a pair type, so 3 and 4 do
+        # not depend on clearing the active set.
         #
         # atoms_froz_active is not a Python attribute. The seeded count is
-        # 3 while the near atom stays active and is also copied into the
-        # inactive set, and 2 if that set is cleared first. Replacing the
-        # active set with the inactive set is also 2, so the count cannot
-        # tell keep from replace without pinning the stale 3. The C++ test
-        # names the atoms.
+        # nn_frozen. Clearing the active set first seeds 2, one per
+        # inactive frozen atom. Leaving the near atom active copies it
+        # into the inactive set as well and seeds 3. A fresh configuration
+        # with the same positions and flags is the oracle for the seed,
+        # the pair count, and the pair indices. The pair-distance matrix
+        # is that last comparison.
         distances = (0.0, -2.5)
         for distance in distances:
             cfg = gpridge.AtomsConfiguration()
@@ -402,7 +404,145 @@ class TestInitializeAtomsConfig:
             cfg.nn_auto = True
             cfg.nn_frozen = 0
             gpridge.initialize_atoms_config(cfg, atom_types, moving, distance, 3)
-            assert cfg.n_pairtypes() == 4
+
+            fresh = gpridge.AtomsConfiguration()
+            fresh.positions = cfg.positions.copy()
+            fresh.is_frozen = cfg.is_frozen.copy()
+            fresh.id = cfg.id.copy()
+            fresh.atomic_nrs = cfg.atomic_nrs.copy()
+            fresh.nn_auto = True
+            fresh.nn_frozen = 0
+            fresh.evict_frozen = cfg.evict_frozen
+            gpridge.initialize_atoms_config(fresh, atom_types, moving, distance, 3)
+
+            assert cfg.nn_frozen == fresh.nn_frozen == 2
+            assert cfg.n_pairtypes() == fresh.n_pairtypes() == 4
+            # Two frames of the two moving atoms. One frame against itself
+            # is all zeros even when the active frozen atoms differ.
+            rows = np.array(
+                [
+                    [0.0, 0.0, 0.0, 0.0, -1.0, 0.0],
+                    [0.4, 0.1, 0.0, 0.2, -0.8, 0.05],
+                ]
+            )
+            scales = np.ones(cfg.n_pairtypes())
+            got = gpridge.pair_distance_matrix(rows, rows, cfg, scales)
+            expect = gpridge.pair_distance_matrix(rows, rows, fresh, scales)
+            np.testing.assert_allclose(got, expect, rtol=0, atol=0)
+            assert not np.all(got == 0.0)
+
+    def test_swapped_reinit_matches_fresh_nn_frozen_one_pair_and_matrix(self):
+        # One moving atom at the origin, type 0. Frozen A, type 1, starts
+        # at x = 1. Frozen B, type 2, starts at x = 10. Distance 2.0 and
+        # the default nn_auto seed nn_frozen from the one atom inside the
+        # radius. A then moves to x = 100 and B to x = 3. The second call
+        # keeps that seeded count, so it takes the nearest-neighbour path
+        # before the distance is read. A fresh configuration given the
+        # swapped positions and those same flags is the oracle.
+        atom_types = np.array([0, 1, 2], dtype=np.uint32)
+        moving = np.array([[0.0, 0.0, 0.0]])
+        first = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0]
+        swapped = [0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 3.0, 0.0, 0.0]
+
+        def make(positions, nn_frozen, nn_auto, evict_frozen):
+            cfg = gpridge.AtomsConfiguration()
+            cfg.positions = np.array([positions], dtype=float)
+            cfg.is_frozen = np.array([[0, 1, 1]], dtype=np.uint8)
+            cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+            cfg.atomic_nrs = np.array([[1, 1, 1]], dtype=np.int32)
+            cfg.nn_frozen = nn_frozen
+            cfg.nn_auto = nn_auto
+            cfg.evict_frozen = evict_frozen
+            return cfg
+
+        cfg = make(first, 0, True, False)
+        gpridge.initialize_atoms_config(cfg, atom_types, moving, 2.0, 3)
+        assert cfg.nn_frozen == 1
+        assert cfg.n_pairtypes() == 1
+
+        cfg.positions = np.array([swapped], dtype=float)
+        fresh = make(swapped, cfg.nn_frozen, cfg.nn_auto, cfg.evict_frozen)
+        gpridge.initialize_atoms_config(cfg, atom_types, moving, 2.0, 3)
+        gpridge.initialize_atoms_config(fresh, atom_types, moving, 2.0, 3)
+
+        assert cfg.nn_frozen == fresh.nn_frozen
+        assert cfg.n_pairtypes() == fresh.n_pairtypes() == 1
+        rows = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        scales = np.ones(cfg.n_pairtypes())
+        got = gpridge.pair_distance_matrix(rows, rows, cfg, scales)
+        expect = gpridge.pair_distance_matrix(rows, rows, fresh, scales)
+        np.testing.assert_allclose(got, expect, rtol=0, atol=0)
+        assert not np.all(got == 0.0)
+
+    def test_all_moving_reinit_matches_fresh_pair_matrix_and_six_projected(self):
+        # The first call leaves the far frozen atom inactive. The second
+        # call marks every atom moving. A fresh configuration with those
+        # positions and flags has empty frozen sets, so a measured half
+        # projects rigid motion. A leftover inactive atom is an anchor and
+        # that projection is dropped. The pair-distance matrix reads the
+        # active set, which the second call also has to drop.
+        atom_types = np.array([0, 1, 2], dtype=np.uint32)
+        first = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 8.0, 0.0, 0.0]
+        moved = [0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.3, 0.15]
+
+        def blank(positions, frozen, nn_auto, nn_frozen):
+            cfg = gpridge.AtomsConfiguration()
+            cfg.positions = np.array([positions], dtype=float)
+            cfg.is_frozen = np.array([frozen], dtype=np.uint8)
+            cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+            cfg.atomic_nrs = np.array([[1, 1, 1]], dtype=np.int32)
+            cfg.nn_auto = nn_auto
+            cfg.nn_frozen = nn_frozen
+            return cfg
+
+        cfg = blank(first, [0, 1, 1], False, 0)
+        moving = np.array([[0.0, 0.0, 0.0]])
+        gpridge.initialize_atoms_config(cfg, atom_types, moving, 2.0, 3)
+        assert cfg.nn_frozen == 0
+        assert cfg.n_pairtypes() == 1
+
+        cfg.positions = np.array([moved], dtype=float)
+        cfg.is_frozen = np.array([[0, 0, 0]], dtype=np.uint8)
+        rows = np.array([moved], dtype=float)
+        fresh = blank(moved, [0, 0, 0], cfg.nn_auto, cfg.nn_frozen)
+        gpridge.initialize_atoms_config(cfg, atom_types, rows, 2.0, 3)
+        gpridge.initialize_atoms_config(fresh, atom_types, rows, 2.0, 3)
+
+        assert cfg.nn_frozen == fresh.nn_frozen
+        assert cfg.n_pairtypes() == fresh.n_pairtypes()
+        # Two distinct frames. A frame compared with itself is all zeros
+        # whether or not a stale active atom is still in the set.
+        other = np.array([[0.1, 0.2, 0.0, 1.0, 0.4, 0.1, 0.3, 1.1, 0.2]], dtype=float)
+        scales = np.ones(cfg.n_pairtypes())
+        got = gpridge.pair_distance_matrix(rows, other, cfg, scales)
+        expect = gpridge.pair_distance_matrix(rows, other, fresh, scales)
+        np.testing.assert_allclose(got, expect, rtol=0, atol=0)
+        assert not np.all(got == 0.0)
+
+        def half(config):
+            params = gpridge.default_gpr_parameters()
+            model = gpridge.GaussianProcessRegression()
+            model.initialize(params, config)
+
+            def bowl(x):
+                v = np.asarray(x, dtype=float)
+                return 0.5 * float(v @ v), v.copy()
+
+            options = gpridge.HtstOptions()
+            options.mode = gpridge.HtstMode.MEASURED
+            return gpridge.htst_half(
+                np.array(moved, dtype=float),
+                gpridge.HtstKind.MINIMUM,
+                model=model,
+                oracle=bowl,
+                options=options,
+            )
+
+        got_half = half(cfg)
+        fresh_half = half(fresh)
+        assert got_half.status == fresh_half.status == gpridge.HtstStatus.OK
+        assert got_half.n_projected == fresh_half.n_projected == 6
+        assert got_half.n_modes == fresh_half.n_modes
 
     def test_wrong_types_length_raises(self):
         cfg = gpridge.AtomsConfiguration()

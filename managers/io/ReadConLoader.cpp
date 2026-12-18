@@ -174,6 +174,9 @@ void initializeAtomsConfiguration(
     const bool use_legacy_cuh2_types =
         atomtypes.count("H2") && atomtypes.count("Cu");
 
+    // A later call rebuilds both frozen sets. Atoms an earlier call left
+    // active are dropped before the radius or nearest-neighbour rule.
+    atoms_config.atoms_froz_active.clear();
     atoms_config.atoms_mov.resize(number_of_mov_atoms);
     atoms_config.atoms_froz_inactive.resize(number_of_fro_atoms);
     atoms_config.atoms_mov.type.resize(1, number_of_mov_atoms);

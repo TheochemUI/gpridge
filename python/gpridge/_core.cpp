@@ -1203,10 +1203,18 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
   gpr::Index_t n_mov = atoms_config.countMovingAtoms();
   gpr::Index_t n_fro = static_cast<gpr::Index_t>(N) - n_mov;
 
-  // Resize sub-structures
+  // A later call rebuilds both frozen sets from the current positions.
+  // Atoms an earlier call left active are dropped first. With no frozen
+  // atoms the inactive set is cleared too: a non-empty one anchors rigid
+  // motion, so the call would not match a fresh configuration. A fresh
+  // object already holds that set empty, and clearing it does not change
+  // a first call. resize(0) is not used: it leaves a 1x0 matrix.
+  atoms_config.atoms_froz_active.clear();
   atoms_config.atoms_mov.resize(n_mov);
   if (n_fro > 0)
     atoms_config.atoms_froz_inactive.resize(n_fro);
+  else
+    atoms_config.atoms_froz_inactive.clear();
 
   // Distribute atoms into moving / frozen-inactive sets
   gpr::Index_t counter_m = 0, counter_f = 0;
