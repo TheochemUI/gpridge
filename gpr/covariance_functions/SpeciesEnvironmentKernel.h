@@ -130,6 +130,9 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    [[nodiscard]] Eigen::VectorXd energyDiagonal(
+        const Eigen::MatrixXd& positions) const override;
+
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;

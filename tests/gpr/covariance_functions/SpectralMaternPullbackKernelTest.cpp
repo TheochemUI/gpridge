@@ -14,6 +14,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/Matern52.h"
@@ -77,6 +78,97 @@ private:
     Eigen::MatrixXd basis_;
     Eigen::MatrixXd projector_;
 };
+
+/// Smooth nonlinear polynomial + trigonometric chart R^3 -> R^3 providing
+/// exact analytic directional Jacobians:
+///   Phi(x) = [x0^2 + 0.5*x1*x2,
+///             sin(x0) + cos(x1) + 0.3*x2^2,
+///             x0*x1 + sin(x2)].
+class AnalyticNonlinearChart final : public gpr::geometry::CoordinateChart {
+public:
+    AnalyticNonlinearChart()
+        : anchor_(Eigen::Vector3d(0.45, -0.35, 0.65)),
+          basis_(Eigen::MatrixXd::Identity(3, 3)),
+          projector_(Eigen::MatrixXd::Identity(3, 3))
+    {
+    }
+
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return 3;
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& cartesian) const override
+    {
+        Eigen::VectorXd z(3);
+        z(0) = cartesian(0) * cartesian(0) + 0.5 * cartesian(1) * cartesian(2);
+        z(1) = std::sin(cartesian(0)) + std::cos(cartesian(1)) +
+               0.3 * cartesian(2) * cartesian(2);
+        z(2) = cartesian(0) * cartesian(1) + std::sin(cartesian(2));
+        return z;
+    }
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& cartesian) const override
+    {
+        Eigen::MatrixXd j(3, 3);
+        j(0, 0) = 2.0 * cartesian(0);
+        j(0, 1) = 0.5 * cartesian(2);
+        j(0, 2) = 0.5 * cartesian(1);
+        j(1, 0) = std::cos(cartesian(0));
+        j(1, 1) = -std::sin(cartesian(1));
+        j(1, 2) = 0.6 * cartesian(2);
+        j(2, 0) = cartesian(1);
+        j(2, 1) = cartesian(0);
+        j(2, 2) = std::cos(cartesian(2));
+        return j;
+    }
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& cartesian,
+        const Eigen::VectorXd& direction) const override
+    {
+        Eigen::MatrixXd dj(3, 3);
+        dj(0, 0) = 2.0 * direction(0);
+        dj(0, 1) = 0.5 * direction(2);
+        dj(0, 2) = 0.5 * direction(1);
+        dj(1, 0) = -std::sin(cartesian(0)) * direction(0);
+        dj(1, 1) = -std::cos(cartesian(1)) * direction(1);
+        dj(1, 2) = 0.6 * direction(2);
+        dj(2, 0) = direction(1);
+        dj(2, 1) = direction(0);
+        dj(2, 2) = -std::sin(cartesian(2)) * direction(2);
+        return dj;
+    }
+
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
+};
+
+double adaptiveCentralFdStep(const Eigen::VectorXd& x,
+                             const Eigen::VectorXd& direction)
+{
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double x_scale = std::max(1.0, x.lpNorm<Eigen::Infinity>());
+    return std::cbrt(eps) * x_scale / direction.norm();
+}
 
 /// Instrumenting wrapper counting every coordinate and Jacobian evaluation.
 class CountingChart final : public gpr::geometry::CoordinateChart {
@@ -190,17 +282,17 @@ Eigen::VectorXd evaluateNonlinearConservativePes(
         const double phi0 = x0 * x0 + x1 * x1 + x2 * x2;
         const double phi1 = std::sin(x0) + 0.5 * x1 * x1;
 
-        const double e_val =
-            amplitude * (1.8 * std::cos(0.9 * phi0) +
-                         1.2 * std::sin(1.1 * phi1) + 0.25 * std::sin(1.4 * x2));
+        const double e_val = amplitude * (1.8 * std::cos(0.9 * phi0) +
+                                          1.2 * std::sin(1.1 * phi1) +
+                                          0.25 * std::sin(1.4 * x2));
         const double dphi0_coeff = -1.8 * 0.9 * std::sin(0.9 * phi0);
         const double dphi1_coeff = 1.2 * 1.1 * std::cos(1.1 * phi1);
         const double g0 =
             amplitude * (dphi0_coeff * 2.0 * x0 + dphi1_coeff * std::cos(x0));
         const double g1 =
             amplitude * (dphi0_coeff * 2.0 * x1 + dphi1_coeff * x1);
-        const double g2 =
-            amplitude * (dphi0_coeff * 2.0 * x2 + 0.25 * 1.4 * std::cos(1.4 * x2));
+        const double g2 = amplitude * (dphi0_coeff * 2.0 * x2 +
+                                       0.25 * 1.4 * std::cos(1.4 * x2));
 
         const double e_noise =
             energy_noise_amp * std::sin(3.7 * static_cast<double>(i + 1));
@@ -209,8 +301,7 @@ Eigen::VectorXd evaluateNonlinearConservativePes(
         for (Eigen::Index d = 0; d < dim; ++d) {
             const Eigen::Index row = (1 + d) * n + i;
             const double f_noise =
-                force_noise_amp *
-                std::cos(2.9 * static_cast<double>(row + 1));
+                force_noise_amp * std::cos(2.9 * static_cast<double>(row + 1));
             y(row) = -g_vec[d] + f_noise;
         }
     }
@@ -562,9 +653,9 @@ TEST(SpectralMaternPullbackKernelTest,
     EXPECT_EQ(prepared.chart_dim, base_chart->rank());
     EXPECT_DOUBLE_EQ(prepared.chart_scale, kernel.chartScale());
     EXPECT_GT(prepared.anchor_oas_residual, 0.0);
-    EXPECT_EQ(prepared.pairs.size(), static_cast<std::size_t>(pos.rows()) *
-                                         static_cast<std::size_t>(pos.rows() + 1) /
-                                         2U);
+    EXPECT_EQ(prepared.pairs.size(),
+              static_cast<std::size_t>(pos.rows()) *
+                  static_cast<std::size_t>(pos.rows() + 1) / 2U);
     // prepareJoint evaluates coordinates and jacobian exactly n times.
     EXPECT_EQ(counting_chart->coordinateCalls(),
               static_cast<std::size_t>(pos.rows()));
@@ -622,8 +713,9 @@ TEST(SpectralMaternPullbackKernelTest,
     mismatch_cfg.chart_scale = kernel.chartScale() * 2.0;
     const gpr::SpectralMaternPullbackKernel mismatched_kernel(base_chart,
                                                               mismatch_cfg);
-    EXPECT_THROW((void)mismatched_kernel.jointEnergyGradientCovariance(prepared),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        (void)mismatched_kernel.jointEnergyGradientCovariance(prepared),
+        std::invalid_argument);
     EXPECT_THROW((void)mismatched_kernel.jointEnergyForceCovariance(prepared),
                  std::invalid_argument);
     EXPECT_THROW(
@@ -704,10 +796,9 @@ TEST(SpectralMaternPullbackKernelTest,
                     uncached.jointEnergyForceCovariance(pos);
 
                 const Eigen::MatrixXd k_eg_cached =
-                    (k == 0U)
-                        ? kernel.jointEnergyGradientCovariance(prepared)
-                        : kernel.jointEnergyGradientCovariance(prepared,
-                                                               modes[k]);
+                    (k == 0U) ? kernel.jointEnergyGradientCovariance(prepared)
+                              : kernel.jointEnergyGradientCovariance(prepared,
+                                                                     modes[k]);
                 const Eigen::MatrixXd k_ef_cached =
                     (k == 0U)
                         ? kernel.jointEnergyForceCovariance(prepared)
@@ -717,15 +808,18 @@ TEST(SpectralMaternPullbackKernelTest,
                           1.0e-13);
                 EXPECT_LT((k_ef_cached - k_ef_uncached).cwiseAbs().maxCoeff(),
                           1.0e-13);
-                EXPECT_LT((*fused_ptrs[k] - k_ef_uncached).cwiseAbs().maxCoeff(),
-                          1.0e-13);
+                EXPECT_LT(
+                    (*fused_ptrs[k] - k_ef_uncached).cwiseAbs().maxCoeff(),
+                    1.0e-13);
 
-                EXPECT_LT(
-                    (k_eg_cached - k_eg_cached.transpose()).cwiseAbs().maxCoeff(),
-                    1.0e-14);
-                EXPECT_LT(
-                    (k_ef_cached - k_ef_cached.transpose()).cwiseAbs().maxCoeff(),
-                    1.0e-14);
+                EXPECT_LT((k_eg_cached - k_eg_cached.transpose())
+                              .cwiseAbs()
+                              .maxCoeff(),
+                          1.0e-14);
+                EXPECT_LT((k_ef_cached - k_ef_cached.transpose())
+                              .cwiseAbs()
+                              .maxCoeff(),
+                          1.0e-14);
                 EXPECT_LT((*fused_ptrs[k] - fused_ptrs[k]->transpose())
                               .cwiseAbs()
                               .maxCoeff(),
@@ -831,9 +925,9 @@ TEST(SpectralMaternPullbackKernelTest,
 
         // Zero-residual regime: residual gradients vanish identically and
         // pullback gradients still match Richardson central finite differences.
-        const auto no_res = kernel.withHyperparameters(
-            cfg.magnitude_variance, cfg.length_scale, 0.0,
-            cfg.residual_length_scale);
+        const auto no_res =
+            kernel.withHyperparameters(cfg.magnitude_variance, cfg.length_scale,
+                                       0.0, cfg.residual_length_scale);
         const auto eval_no_res = no_res.evaluateNlmlAndGradient(
             prepared, y, energy_noise_var, force_noise_var);
         ASSERT_TRUE(eval_no_res.spd);
@@ -868,11 +962,11 @@ TEST(SpectralMaternPullbackKernelTest,
     EXPECT_THROW((void)singular_kernel.evaluateNlmlAndGradient(
                      prepared_sing, Eigen::VectorXd::Zero(3), 1.0e-3, 1.0e-3),
                  std::invalid_argument);
-    EXPECT_THROW((void)singular_kernel.evaluateNlmlAndGradient(
-                     prepared_sing, y, -1.0e-3, 1.0e-3),
+    EXPECT_THROW((void)singular_kernel.evaluateNlmlAndGradient(prepared_sing, y,
+                                                               -1.0e-3, 1.0e-3),
                  std::invalid_argument);
-    EXPECT_THROW((void)singular_kernel.evaluateNlmlAndGradient(
-                     prepared_sing, y, 1.0e-3, -1.0e-3),
+    EXPECT_THROW((void)singular_kernel.evaluateNlmlAndGradient(prepared_sing, y,
+                                                               1.0e-3, -1.0e-3),
                  std::invalid_argument);
     Eigen::VectorXd bad_y = y;
     bad_y(0) = std::numeric_limits<double>::quiet_NaN();
@@ -976,8 +1070,7 @@ TEST(SpectralMaternPullbackKernelTest,
         const auto prepared = kernel.prepareJoint(pos);
         EXPECT_EQ(counting_chart->coordinateCalls(),
                   static_cast<std::size_t>(n));
-        EXPECT_EQ(counting_chart->jacobianCalls(),
-                  static_cast<std::size_t>(n));
+        EXPECT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
 
         const auto loo = kernel.evaluateLooPredictions(
             prepared, y, energy_noise_var, force_noise_var);
@@ -988,8 +1081,7 @@ TEST(SpectralMaternPullbackKernelTest,
         // Zero extra chart evaluations during closed-form LOO.
         EXPECT_EQ(counting_chart->coordinateCalls(),
                   static_cast<std::size_t>(n));
-        EXPECT_EQ(counting_chart->jacobianCalls(),
-                  static_cast<std::size_t>(n));
+        EXPECT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
 
         // Explicit brute-force leave-one-out GP conditioning for every single
         // energy (0..n-1) and force component (n..m-1).
@@ -1042,8 +1134,8 @@ TEST(SpectralMaternPullbackKernelTest,
         const double bf_e_rmse =
             std::sqrt(bf_err.head(n).squaredNorm() / static_cast<double>(n));
         const double bf_f_mae = bf_err.tail(m - n).cwiseAbs().mean();
-        const double bf_f_rmse = std::sqrt(
-            bf_err.tail(m - n).squaredNorm() / static_cast<double>(m - n));
+        const double bf_f_rmse = std::sqrt(bf_err.tail(m - n).squaredNorm() /
+                                           static_cast<double>(m - n));
 
         EXPECT_NEAR(loo.energy_mae, bf_e_mae, 1.0e-10);
         EXPECT_NEAR(loo.energy_rmse, bf_e_rmse, 1.0e-10);
@@ -1112,8 +1204,7 @@ TEST(SpectralMaternPullbackKernelTest,
         const auto prepared = kernel.prepareJoint(pos);
         ASSERT_EQ(counting_chart->coordinateCalls(),
                   static_cast<std::size_t>(n));
-        ASSERT_EQ(counting_chart->jacobianCalls(),
-                  static_cast<std::size_t>(n));
+        ASSERT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
 
         const auto loo_before = kernel.evaluateLooPredictions(
             prepared, y, energy_noise_var, force_noise_var);
@@ -1131,8 +1222,7 @@ TEST(SpectralMaternPullbackKernelTest,
         // Zero extra chart evaluations across the entire optimization loop.
         EXPECT_EQ(counting_chart->coordinateCalls(),
                   static_cast<std::size_t>(n));
-        EXPECT_EQ(counting_chart->jacobianCalls(),
-                  static_cast<std::size_t>(n));
+        EXPECT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
 
         EXPECT_TRUE(opt.converged);
         EXPECT_GT(opt.iterations, 0);
@@ -1171,8 +1261,7 @@ TEST(SpectralMaternPullbackKernelTest,
         // 2D opt.
         EXPECT_EQ(counting_chart->coordinateCalls(),
                   static_cast<std::size_t>(n));
-        EXPECT_EQ(counting_chart->jacobianCalls(),
-                  static_cast<std::size_t>(n));
+        EXPECT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
     }
 }
 
@@ -1235,6 +1324,311 @@ TEST(SpectralMaternPullbackKernelTest,
     EXPECT_GT(opt_degen.best_hyperparameters.magnitude_variance, 0.0);
 }
 
+TEST(SpectralMaternPullbackKernelTest,
+     AnalyticMeanHessianVectorMatchesFiniteDifferenceMatern52And72)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+    using MeanCurvature = gpr::KernelOperator::MeanCurvature;
+
+    const Eigen::MatrixXd train = samplePositions3D();
+    const Eigen::Index n = train.rows();
+    const Eigen::Index dim = train.cols();
+
+    // Non-trivial Observation [E; G] posterior weights.
+    Eigen::VectorXd alpha(n * (dim + 1));
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = std::sin(0.63 * static_cast<double>(i + 1)) +
+                   0.35 * std::cos(0.41 * static_cast<double>(i));
+    }
+
+    Eigen::VectorXd x_query(dim);
+    x_query << 0.28, -0.17, 0.52;
+    Eigen::VectorXd dir(dim);
+    dir << 0.55, -0.70, 0.45;
+
+    struct ChartCase {
+        std::shared_ptr<const gpr::geometry::CoordinateChart> chart;
+        MeanCurvature expected_curvature;
+    };
+    const std::vector<ChartCase> charts = {
+        {identityChart3D(), MeanCurvature::Exact},
+        {std::make_shared<AnalyticNonlinearChart>(), MeanCurvature::Exact},
+        {std::make_shared<NonlinearRankDeficientChart>(),
+         MeanCurvature::Unknown},
+    };
+
+    for (const auto& entry: charts) {
+        for (const auto smooth:
+             {Kernel::Smoothness::Matern52, Kernel::Smoothness::Matern72}) {
+            for (const double residual_var: {0.0, 0.18}) {
+                Kernel::Config cfg;
+                cfg.magnitude_variance = 1.65;
+                cfg.length_scale = 0.82;
+                cfg.smoothness = smooth;
+                cfg.residual_variance = residual_var;
+                cfg.residual_length_scale = 1.15;
+
+                const Kernel kernel(entry.chart, cfg);
+                EXPECT_EQ(kernel.meanCurvature(), entry.expected_curvature);
+
+                // Verify posteriorMeanGradient matches prepareMean,
+                // applyJointCrossCovariance, and explicit cross-covariance.
+                const Eigen::VectorXd grad =
+                    kernel.posteriorMeanGradient(x_query, train, alpha);
+                const Eigen::VectorXd pred_mean =
+                    kernel.prepareMean(train, alpha)(x_query.transpose());
+                const Eigen::VectorXd pred_apply =
+                    kernel.applyJointCrossCovariance(x_query.transpose(), train,
+                                                     alpha);
+                const Eigen::VectorXd pred_ref =
+                    kernel.jointEnergyGradientCrossCovariance(
+                        x_query.transpose(), train) *
+                    alpha;
+                EXPECT_LT((pred_mean - pred_ref).norm(),
+                          1.0e-12 * std::max(1.0, pred_ref.norm()));
+                EXPECT_LT((pred_apply - pred_mean).norm(),
+                          1.0e-13 * std::max(1.0, pred_mean.norm()));
+                EXPECT_LT((grad - pred_mean.tail(dim)).norm(),
+                          1.0e-12 * std::max(1.0, grad.norm()));
+
+                // Verify consistency across meanHessianVector,
+                // prepareMeanHessianVector, and prepareMeanHessian.
+                Eigen::VectorXd hvp_direct;
+                Eigen::VectorXd hvp_vec;
+                Eigen::VectorXd hvp_hess;
+                ASSERT_TRUE(kernel.meanHessianVector(train, alpha, x_query, dir,
+                                                     hvp_direct));
+                const auto prep_vec =
+                    kernel.prepareMeanHessianVector(train, alpha);
+                ASSERT_TRUE(static_cast<bool>(prep_vec));
+                ASSERT_TRUE(prep_vec(x_query, dir, hvp_vec));
+
+                const auto prep_hess = kernel.prepareMeanHessian(train, alpha);
+                ASSERT_TRUE(static_cast<bool>(prep_hess));
+                const auto at_pos = prep_hess(x_query);
+                ASSERT_TRUE(static_cast<bool>(at_pos));
+                ASSERT_TRUE(at_pos(dir, hvp_hess));
+
+                const double hvp_scale = std::max(1.0, hvp_direct.norm());
+                EXPECT_LT((hvp_direct - hvp_vec).norm(), 1.0e-13 * hvp_scale);
+                EXPECT_LT((hvp_direct - hvp_hess).norm(), 1.0e-13 * hvp_scale);
+
+                // Central finite difference of exact posterior gradient.
+                const double h = adaptiveCentralFdStep(x_query, dir);
+                const Eigen::VectorXd fd =
+                    (kernel.posteriorMeanGradient(x_query + h * dir, train,
+                                                  alpha) -
+                     kernel.posteriorMeanGradient(x_query - h * dir, train,
+                                                  alpha)) /
+                    (2.0 * h);
+                EXPECT_LT((hvp_direct - fd).norm(),
+                          1.0e-7 * std::max(1.0, fd.norm()));
+
+                // Zero tangent yields exact zero action.
+                Eigen::VectorXd zero_hvp;
+                ASSERT_TRUE(at_pos(Eigen::VectorXd::Zero(dim), zero_hvp));
+                EXPECT_TRUE(zero_hvp.isZero(0.0));
+
+                // Derivative modes refuse mean curvature cleanly.
+                Kernel deriv_kernel = kernel;
+                deriv_kernel.setDerivative(Kernel::Derivative::LogLengthScale);
+                EXPECT_EQ(deriv_kernel.meanCurvature(), MeanCurvature::Refused);
+                EXPECT_FALSE(static_cast<bool>(
+                    deriv_kernel.prepareMeanHessian(train, alpha)));
+                EXPECT_FALSE(deriv_kernel.meanHessianVector(
+                    train, alpha, x_query, dir, hvp_vec));
+            }
+        }
+    }
+
+    // Cross-check unscaled pure Matern52 HVP against gpr::Matern52 reference.
+    const auto analytic_chart = std::make_shared<AnalyticNonlinearChart>();
+    Kernel::Config m52_cfg;
+    m52_cfg.magnitude_variance = 1.9;
+    m52_cfg.length_scale = 0.85;
+    m52_cfg.smoothness = Kernel::Smoothness::Matern52;
+    m52_cfg.chart_scale = 1.0;
+    m52_cfg.residual_variance = 0.0;
+    const Kernel spec_m52(analytic_chart, m52_cfg);
+    const gpr::Matern52 ref_m52(analytic_chart, m52_cfg.magnitude_variance,
+                                m52_cfg.length_scale);
+    Eigen::VectorXd hvp_spec;
+    Eigen::VectorXd hvp_ref;
+    ASSERT_TRUE(
+        spec_m52.meanHessianVector(train, alpha, x_query, dir, hvp_spec));
+    ASSERT_TRUE(ref_m52.meanHessianVector(train, alpha, x_query, dir, hvp_ref));
+    EXPECT_LT((hvp_spec - hvp_ref).norm(),
+              1.0e-12 * std::max(1.0, hvp_ref.norm()));
+}
+
+TEST(SpectralMaternPullbackKernelTest,
+     Matern72MeanHessianIsSmoothAtTrainingPoint)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+
+    const Eigen::MatrixXd train = samplePositions3D();
+    const Eigen::Index n = train.rows();
+    const Eigen::Index dim = train.cols();
+
+    Eigen::VectorXd alpha(n * (dim + 1));
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = std::cos(0.57 * static_cast<double>(i + 1)) -
+                   0.4 * std::sin(0.31 * static_cast<double>(i));
+    }
+
+    // Exact training point x = x_0 where q = 0 (delta_0 = 0).
+    const Eigen::VectorXd x0 = train.row(0).transpose();
+    Eigen::VectorXd u(dim);
+    u << 0.42, -0.63, 0.58;
+    Eigen::VectorXd v(dim);
+    v << -0.51, 0.29, 0.74;
+
+    const std::vector<std::shared_ptr<const gpr::geometry::CoordinateChart>>
+        charts = {
+            identityChart3D(),
+            std::make_shared<AnalyticNonlinearChart>(),
+        };
+
+    for (const auto& chart: charts) {
+        // Pure Matern-7/2 is globally C^3 even at q = 0.
+        Kernel::Config cfg;
+        cfg.magnitude_variance = 1.75;
+        cfg.length_scale = 0.85;
+        cfg.smoothness = Kernel::Smoothness::Matern72;
+        cfg.residual_variance = 0.0;
+
+        const Kernel kernel(chart, cfg);
+        Eigen::VectorXd hu;
+        Eigen::VectorXd hv;
+        ASSERT_TRUE(kernel.meanHessianVector(train, alpha, x0, u, hu));
+        ASSERT_TRUE(kernel.meanHessianVector(train, alpha, x0, v, hv));
+        EXPECT_TRUE(hu.allFinite());
+        EXPECT_TRUE(hv.allFinite());
+
+        const double hu_step = adaptiveCentralFdStep(x0, u);
+        const Eigen::VectorXd fd_u =
+            (kernel.posteriorMeanGradient(x0 + hu_step * u, train, alpha) -
+             kernel.posteriorMeanGradient(x0 - hu_step * u, train, alpha)) /
+            (2.0 * hu_step);
+        EXPECT_LT((hu - fd_u).norm(), 1.0e-7 * std::max(1.0, fd_u.norm()));
+
+        const double hv_step = adaptiveCentralFdStep(x0, v);
+        const Eigen::VectorXd fd_v =
+            (kernel.posteriorMeanGradient(x0 + hv_step * v, train, alpha) -
+             kernel.posteriorMeanGradient(x0 - hv_step * v, train, alpha)) /
+            (2.0 * hv_step);
+        EXPECT_LT((hv - fd_v).norm(), 1.0e-7 * std::max(1.0, fd_v.norm()));
+
+        const double sym_scale =
+            std::max(1.0, std::abs(u.dot(hv)) + std::abs(v.dot(hu)));
+        EXPECT_LT(std::abs(u.dot(hv) - v.dot(hu)), 1.0e-13 * sym_scale);
+
+        // Continuity across q = 0 (no 1/r singularity).
+        const double tiny = std::sqrt(std::numeric_limits<double>::epsilon());
+        Eigen::VectorXd hu_near;
+        ASSERT_TRUE(
+            kernel.meanHessianVector(train, alpha, x0 + tiny * v, u, hu_near));
+        EXPECT_TRUE(hu_near.allFinite());
+        EXPECT_LT((hu_near - hu).norm(), 1.0e-6 * std::max(1.0, hu.norm()));
+
+        // Verify Matern-7/2 with isotropic Matern-5/2 residual and pure
+        // Matern-5/2 stay finite and symmetric at q = 0 (cusp guard active).
+        for (const auto smooth:
+             {Kernel::Smoothness::Matern52, Kernel::Smoothness::Matern72}) {
+            Kernel::Config guarded_cfg = cfg;
+            guarded_cfg.smoothness = smooth;
+            guarded_cfg.residual_variance = 0.15;
+            guarded_cfg.residual_length_scale = 1.1;
+            const Kernel guarded_kernel(chart, guarded_cfg);
+            Eigen::VectorXd gu;
+            Eigen::VectorXd gv;
+            ASSERT_TRUE(
+                guarded_kernel.meanHessianVector(train, alpha, x0, u, gu));
+            ASSERT_TRUE(
+                guarded_kernel.meanHessianVector(train, alpha, x0, v, gv));
+            EXPECT_TRUE(gu.allFinite());
+            EXPECT_TRUE(gv.allFinite());
+            const double g_scale =
+                std::max(1.0, std::abs(u.dot(gv)) + std::abs(v.dot(gu)));
+            EXPECT_LT(std::abs(u.dot(gv) - v.dot(gu)), 1.0e-13 * g_scale);
+        }
+    }
+}
+
+TEST(SpectralMaternPullbackKernelTest, MeanHessianIsSymmetric)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+
+    const Eigen::MatrixXd train = samplePositions3D();
+    const Eigen::Index n = train.rows();
+    const Eigen::Index dim = train.cols();
+
+    Eigen::VectorXd alpha(n * (dim + 1));
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = std::sin(0.71 * static_cast<double>(i + 1)) -
+                   0.28 * std::cos(0.37 * static_cast<double>(i));
+    }
+
+    Eigen::VectorXd x_query(dim);
+    x_query << -0.12, 0.37, 0.44;
+    Eigen::VectorXd u(dim);
+    u << 0.65, -0.40, 0.72;
+    Eigen::VectorXd v(dim);
+    v << -0.33, 0.88, -0.25;
+
+    struct SymCase {
+        std::shared_ptr<const gpr::geometry::CoordinateChart> chart;
+        double tol;
+    };
+    const std::vector<SymCase> cases = {
+        {identityChart3D(), 1.0e-13},
+        {std::make_shared<AnalyticNonlinearChart>(), 1.0e-13},
+        {std::make_shared<NonlinearRankDeficientChart>(), 1.0e-9},
+    };
+
+    for (const auto& entry: cases) {
+        for (const auto smooth:
+             {Kernel::Smoothness::Matern52, Kernel::Smoothness::Matern72}) {
+            for (const double residual_var: {0.0, 0.21}) {
+                Kernel::Config cfg;
+                cfg.magnitude_variance = 1.8;
+                cfg.length_scale = 0.78;
+                cfg.smoothness = smooth;
+                cfg.residual_variance = residual_var;
+                cfg.residual_length_scale = 1.05;
+
+                const Kernel kernel(entry.chart, cfg);
+                const auto prep = kernel.prepareMeanHessian(train, alpha);
+                ASSERT_TRUE(static_cast<bool>(prep));
+                const auto at_pos = prep(x_query);
+                ASSERT_TRUE(static_cast<bool>(at_pos));
+
+                Eigen::VectorXd hu;
+                Eigen::VectorXd hv;
+                ASSERT_TRUE(at_pos(u, hu));
+                ASSERT_TRUE(at_pos(v, hv));
+
+                const double pair_scale =
+                    std::max(1.0, std::abs(u.dot(hv)) + std::abs(v.dot(hu)));
+                EXPECT_LT(std::abs(u.dot(hv) - v.dot(hu)),
+                          entry.tol * pair_scale);
+
+                // Assemble full Hessian matrix via coordinate basis actions.
+                Eigen::MatrixXd hess(dim, dim);
+                Eigen::VectorXd col;
+                for (Eigen::Index d = 0; d < dim; ++d) {
+                    ASSERT_TRUE(at_pos(Eigen::VectorXd::Unit(dim, d), col));
+                    hess.col(d) = col;
+                }
+                const double mat_scale =
+                    std::max(1.0, hess.cwiseAbs().maxCoeff());
+                EXPECT_LT((hess - hess.transpose()).cwiseAbs().maxCoeff(),
+                          entry.tol * mat_scale);
+            }
+        }
+    }
+}
+
 #ifdef GPR_HAS_RGDESC
 namespace {
 
@@ -1255,7 +1649,7 @@ TEST(SpectralMaternPullbackKernelTest,
 
     // 8 distinct internal water geometries with small rigid 3D tilts.
     const double geom_specs[8][4] = {
-        {0.96, 0.96, 104.5, 0.00}, {1.04, 0.94, 108.0, 0.12},
+        {0.96, 0.96, 104.5, 0.00},  {1.04, 0.94, 108.0, 0.12},
         {0.89, 1.03, 101.0, -0.15}, {1.08, 1.06, 98.0, 0.22},
         {0.92, 0.91, 112.0, -0.20}, {1.01, 0.98, 95.0, 0.18},
         {0.95, 1.09, 106.5, -0.10}, {1.12, 0.92, 115.0, 0.25},
@@ -1348,13 +1742,14 @@ TEST(SpectralMaternPullbackKernelTest,
     verify_chart_fd(*morse_chart, positions.row(1).transpose(), 1.0e-6);
 
     // Exact analytic second-order directional Jacobian matches central FD
-    // when compiled against rgdesc with second-order support (v0.1.3+).
+    // when compiled against rgdesc with second-order support (v0.2.0+).
     if constexpr (RgdescPlanHasSecondOrder<rgdesc::Plan>) {
         ASSERT_TRUE(morse_chart->providesDirectionalJacobian());
         const Eigen::VectorXd x_eval = positions.row(1).transpose();
         Eigen::VectorXd dir(dim);
         dir << 0.11, -0.07, 0.05, -0.08, 0.13, -0.04, 0.06, -0.09, 0.12;
-        const Eigen::MatrixXd dj = morse_chart->directionalJacobian(x_eval, dir);
+        const Eigen::MatrixXd dj =
+            morse_chart->directionalJacobian(x_eval, dir);
         ASSERT_EQ(dj.rows(), morse_chart->rank());
         ASSERT_EQ(dj.cols(), dim);
         const double h_d = 1.0e-6;
@@ -1452,5 +1847,520 @@ TEST(SpectralMaternPullbackKernelTest,
     ASSERT_TRUE(inv_chart->valid());
     EXPECT_EQ(inv_chart->anchor().size(), 6);
     verify_chart_fd(*inv_chart, inv_chart->anchor(), 1.0e-6);
+}
+
+TEST(SpectralMaternPullbackKernelTest,
+     RgdescPullbackChartSecondOrderMatchesFiniteDifference)
+{
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 0.96, 0.0, 0.0, -0.24, 0.93, 0.0;
+
+    // Non-anchor, non-planar 3-atom H2O query configuration well inside cutoff.
+    Eigen::VectorXd x_full(9);
+    x_full << 0.05, -0.04, 0.03, 1.05, 0.08, -0.06, -0.29, 0.97, 0.11;
+
+    gpr::RgdescPullbackChart::SystemSpec full_spec;
+    full_spec.anchor_positions = anchor;
+    full_spec.atomic_numbers = {8, 1, 1};
+
+    const auto morse_chart = gpr::RgdescPullbackChart::morse(full_spec);
+
+    rgdesc_soap_config_t soap_cfg = rgdesc_soap_config_default();
+    soap_cfg.cutoff = 4.0;
+    soap_cfg.max_radial = 4u;
+    soap_cfg.max_angular = 3u;
+    soap_cfg.aggregation = RGDESC_AGG_PER_ATOM;
+    soap_cfg.normalization = RGDESC_NORM_CONTRACTIVE_L2;
+    const auto soap_chart = gpr::RgdescPullbackChart::soap(full_spec, soap_cfg);
+
+    // Frozen-atom spec (oxygen frozen, both hydrogens mobile: 6 active DOFs).
+    gpr::RgdescPullbackChart::SystemSpec frozen_spec = full_spec;
+    frozen_spec.moving_mask = {0u, 1u, 1u};
+    const auto frozen_morse_chart =
+        gpr::RgdescPullbackChart::morse(frozen_spec);
+    Eigen::VectorXd x_frozen = x_full.tail(6);
+
+    auto verify_chart = [](const gpr::RgdescPullbackChart& chart,
+                           const Eigen::VectorXd& x) {
+        const Eigen::Index dof = chart.anchor().size();
+        const Eigen::Index rank = chart.rank();
+        ASSERT_EQ(x.size(), dof);
+
+        // Zero-overhead evaluateWithJacobian matches coordinates() &
+        // jacobian().
+        Eigen::VectorXd coords_fused;
+        Eigen::MatrixXd jac_fused;
+        chart.evaluateWithJacobian(x, coords_fused, jac_fused);
+        const Eigen::VectorXd coords_ref = chart.coordinates(x);
+        const Eigen::MatrixXd jac_ref = chart.jacobian(x);
+        EXPECT_LT((coords_fused - coords_ref).norm(),
+                  1.0e-14 * std::max(1.0, coords_ref.norm()));
+        EXPECT_LT((jac_fused - jac_ref).norm(),
+                  1.0e-14 * std::max(1.0, jac_ref.norm()));
+
+        if constexpr (gpr::RgdescPullbackChart::kHasSecondOrderApi) {
+            ASSERT_TRUE(chart.supportsSecondOrder());
+            ASSERT_TRUE(chart.providesDirectionalJacobian());
+
+            Eigen::VectorXd u(dof);
+            Eigen::VectorXd v(dof);
+            for (Eigen::Index i = 0; i < dof; ++i) {
+                u(i) = std::sin(0.83 * static_cast<double>(i + 1)) - 0.15;
+                v(i) = std::cos(0.67 * static_cast<double>(i + 1)) + 0.12;
+            }
+            Eigen::VectorXd w(rank);
+            for (Eigen::Index mu = 0; mu < rank; ++mu) {
+                w(mu) = std::sin(0.47 * static_cast<double>(mu + 1)) +
+                        0.25 * std::cos(0.29 * static_cast<double>(mu));
+            }
+
+            // 1. Exact directionalSecondDerivative symmetry and FD match.
+            const Eigen::VectorXd d2_uv =
+                chart.directionalSecondDerivative(x, u, v);
+            const Eigen::VectorXd d2_vu =
+                chart.directionalSecondDerivative(x, v, u);
+            ASSERT_EQ(d2_uv.size(), rank);
+            EXPECT_LT((d2_uv - d2_vu).norm(),
+                      1.0e-12 * std::max(1.0, d2_uv.norm()));
+
+            const double h = adaptiveCentralFdStep(x, v);
+            const Eigen::MatrixXd j_plus = chart.jacobian(x + h * v);
+            const Eigen::MatrixXd j_minus = chart.jacobian(x - h * v);
+            const Eigen::VectorXd fd_d2 =
+                (j_plus * u - j_minus * u) / (2.0 * h);
+            EXPECT_LT((d2_uv - fd_d2).norm(),
+                      1.0e-7 * std::max(1.0, fd_d2.norm()));
+
+            // 2. Exact O(1) matrix-free weightedHessianVector FD match.
+            const Eigen::VectorXd whv = chart.weightedHessianVector(x, v, w);
+            ASSERT_EQ(whv.size(), dof);
+            const Eigen::VectorXd fd_whv =
+                (j_plus.transpose() * w - j_minus.transpose() * w) / (2.0 * h);
+            EXPECT_LT((whv - fd_whv).norm(),
+                      1.0e-7 * std::max(1.0, fd_whv.norm()));
+
+            // 3. Exact adjoint identity <w, D^2 p(x)[u, v]> = <u, (D_v J)^T w>.
+            const double lhs_adj = w.dot(d2_uv);
+            const double rhs_adj = u.dot(whv);
+            EXPECT_LT(
+                std::abs(lhs_adj - rhs_adj),
+                1.0e-12 * std::max(1.0, std::abs(lhs_adj) + std::abs(rhs_adj)));
+
+            // 4. Consistency with dense directionalJacobian(x, v)^T * w.
+            const Eigen::VectorXd dj_whv =
+                chart.directionalJacobian(x, v).transpose() * w;
+            EXPECT_LT((whv - dj_whv).norm(),
+                      1.0e-12 * std::max(1.0, whv.norm()));
+
+            // 5. Zero-input fast paths.
+            EXPECT_TRUE(chart
+                            .directionalSecondDerivative(
+                                x, Eigen::VectorXd::Zero(dof), v)
+                            .isZero(0.0));
+            EXPECT_TRUE(
+                chart.weightedHessianVector(x, Eigen::VectorXd::Zero(dof), w)
+                    .isZero(0.0));
+            EXPECT_TRUE(
+                chart.weightedHessianVector(x, v, Eigen::VectorXd::Zero(rank))
+                    .isZero(0.0));
+
+            // 6. Pullback metric inner product, Christoffel symmetry, and
+            //    normal curvature diagnostics under OAS and explicit damping.
+            for (const double damping: {0.0, 0.05}) {
+                const double g_uv = chart.metricInner(x, u, v, damping);
+                const double g_vu = chart.metricInner(x, v, u, damping);
+                const double g_uu = chart.metricInner(x, u, u, damping);
+                EXPECT_GT(g_uu, 0.0);
+                EXPECT_LT(
+                    std::abs(g_uv - g_vu),
+                    1.0e-13 * std::max(1.0, std::abs(g_uv) + std::abs(g_vu)));
+
+                const Eigen::VectorXd gam_uv =
+                    chart.christoffel(x, u, v, damping);
+                const Eigen::VectorXd gam_vu =
+                    chart.christoffel(x, v, u, damping);
+                EXPECT_TRUE(gam_uv.allFinite());
+                EXPECT_LT((gam_uv - gam_vu).norm(),
+                          1.0e-12 * std::max(1.0, gam_uv.norm()));
+
+                const auto nc = chart.normalCurvature(x, v, damping);
+                EXPECT_TRUE(std::isfinite(nc.kappa_normal) &&
+                            nc.kappa_normal >= 0.0);
+                EXPECT_TRUE(std::isfinite(nc.acceleration_ratio) &&
+                            nc.acceleration_ratio >= 0.0);
+            }
+
+            // 7. Explicit translation-removal horizontal subspace contract.
+            if (!chart.hasFrozenAtoms()) {
+                EXPECT_TRUE(chart.supportsTranslationRemoval());
+                const Eigen::Index n_moving_atoms = dof / 3;
+                Eigen::VectorXd t_rigid(dof);
+                const Eigen::Vector3d shift(0.37, -0.52, 0.29);
+                for (Eigen::Index a = 0; a < n_moving_atoms; ++a) {
+                    t_rigid.segment<3>(3 * a) = shift;
+                }
+                EXPECT_LT(chart.projectHorizontal(t_rigid, true).norm(),
+                          1.0e-14);
+                const Eigen::VectorXd u_h = chart.projectHorizontal(u, true);
+                EXPECT_LT(
+                    (chart.projectHorizontal(u + t_rigid, true) - u_h).norm(),
+                    1.0e-14 * std::max(1.0, u_h.norm()));
+
+                for (const double damping: {0.0, 0.05}) {
+                    EXPECT_NEAR(
+                        chart.metricInner(x, t_rigid, t_rigid, damping, true),
+                        0.0, 1.0e-13);
+                    const double gh_uv =
+                        chart.metricInner(x, u, v, damping, true);
+                    const double gh_vu =
+                        chart.metricInner(x, v, u, damping, true);
+                    const double gh_uv_shift =
+                        chart.metricInner(x, u + t_rigid, v, damping, true);
+                    EXPECT_LT(std::abs(gh_uv - gh_vu),
+                              1.0e-13 * std::max(1.0, std::abs(gh_uv) +
+                                                          std::abs(gh_vu)));
+                    EXPECT_LT(
+                        std::abs(gh_uv - gh_uv_shift),
+                        1.0e-12 * std::max(1.0, std::abs(gh_uv) +
+                                                    std::abs(gh_uv_shift)));
+
+                    const Eigen::VectorXd gam_h_uv =
+                        chart.christoffel(x, u, v, damping, true);
+                    const Eigen::VectorXd gam_h_vu =
+                        chart.christoffel(x, v, u, damping, true);
+                    EXPECT_LT((gam_h_uv - gam_h_vu).norm(),
+                              1.0e-12 * std::max(1.0, gam_h_uv.norm()));
+                    Eigen::Vector3d gam_sum = Eigen::Vector3d::Zero();
+                    for (Eigen::Index a = 0; a < n_moving_atoms; ++a) {
+                        gam_sum += gam_h_uv.segment<3>(3 * a);
+                    }
+                    EXPECT_LT(gam_sum.norm(),
+                              1.0e-12 * std::max(1.0, gam_h_uv.norm()));
+
+                    const auto nc_h =
+                        chart.normalCurvature(x, v, damping, true);
+                    EXPECT_TRUE(std::isfinite(nc_h.kappa_normal) &&
+                                nc_h.kappa_normal >= 0.0);
+                    EXPECT_TRUE(std::isfinite(nc_h.acceleration_ratio) &&
+                                nc_h.acceleration_ratio >= 0.0);
+                }
+            } else {
+                EXPECT_FALSE(chart.supportsTranslationRemoval());
+                EXPECT_THROW((void)chart.projectHorizontal(u, true),
+                             std::invalid_argument);
+                EXPECT_THROW((void)chart.metricInner(x, u, v, 0.0, true),
+                             std::invalid_argument);
+                EXPECT_THROW((void)chart.riemannianGradient(x, u, 0.0, true),
+                             std::invalid_argument);
+                EXPECT_THROW((void)chart.christoffel(x, u, v, 0.0, true),
+                             std::invalid_argument);
+                EXPECT_THROW((void)chart.normalCurvature(x, v, 0.0, true),
+                             std::invalid_argument);
+                EXPECT_THROW(
+                    (void)chart.riemannianHessianVector(x, u, u, v, 0.0, true),
+                    std::invalid_argument);
+            }
+        }
+    };
+
+    verify_chart(*morse_chart, x_full);
+    verify_chart(*soap_chart, x_full);
+    verify_chart(*frozen_morse_chart, x_frozen);
+}
+
+TEST(SpectralMaternPullbackKernelTest,
+     RgdescPullbackKernelAnalyticAndRiemannianHvpMatchesFdAndIsMetricSymmetric)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+
+    // 3-atom H2O anchor and 4 distinct training configurations (9 DOFs).
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 0.96, 0.0, 0.0, -0.24, 0.93, 0.0;
+
+    const double train_specs[4][4] = {
+        {0.96, 0.96, 104.5, 0.00},
+        {1.05, 0.93, 109.0, 0.14},
+        {0.89, 1.04, 100.5, -0.16},
+        {1.09, 1.02, 113.5, 0.21},
+    };
+    const Eigen::Index n = 4;
+    const Eigen::Index dim = 9;
+    Eigen::MatrixXd train(n, dim);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double r1 = train_specs[i][0];
+        const double r2 = train_specs[i][1];
+        const double theta =
+            train_specs[i][2] * std::numbers::pi_v<double> / 180.0;
+        const double tilt = train_specs[i][3];
+        Eigen::VectorXd x(dim);
+        x << 0.0, 0.0, 0.0, r1, 0.0, 0.0, r2 * std::cos(theta),
+            r2 * std::sin(theta) * std::cos(tilt),
+            r2 * std::sin(theta) * std::sin(tilt);
+        train.row(i) = x.transpose();
+    }
+
+    // Non-training 3D distorted query configuration (all distances well inside
+    // SOAP cutoff - smoothing_width = 3.5 A).
+    Eigen::VectorXd x_q(dim);
+    x_q << 0.04, -0.03, 0.02, 1.02, 0.06, -0.05, -0.26, 0.95, 0.10;
+
+    Eigen::VectorXd alpha(n * (dim + 1));
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = std::sin(0.53 * static_cast<double>(i + 1)) +
+                   0.30 * std::cos(0.37 * static_cast<double>(i));
+    }
+
+    Eigen::VectorXd u(dim);
+    Eigen::VectorXd v(dim);
+    u << 0.31, -0.22, 0.19, -0.27, 0.41, -0.18, 0.14, -0.35, 0.28;
+    v << -0.19, 0.34, -0.25, 0.29, -0.16, 0.37, -0.23, 0.17, -0.31;
+
+    // Exact SO(3) Rodrigues rotation matrix + nonzero 3D translation for E(3)
+    // equivariance verification.
+    const Eigen::Vector3d axis = Eigen::Vector3d(1.0, 2.0, -1.0).normalized();
+    const double angle = 0.73;
+    Eigen::Matrix3d k_skew;
+    k_skew << 0.0, -axis.z(), axis.y(), axis.z(), 0.0, -axis.x(), -axis.y(),
+        axis.x(), 0.0;
+    const Eigen::Matrix3d rot =
+        std::cos(angle) * Eigen::Matrix3d::Identity() +
+        std::sin(angle) * k_skew +
+        (1.0 - std::cos(angle)) * (axis * axis.transpose());
+    ASSERT_TRUE(
+        (rot.transpose() * rot).isApprox(Eigen::Matrix3d::Identity(), 1.0e-14));
+    ASSERT_NEAR(rot.determinant(), 1.0, 1.0e-14);
+    const Eigen::Vector3d trans(1.3, -0.8, 2.1);
+
+    auto rotate_dof = [&](const Eigen::VectorXd& vec) {
+        Eigen::VectorXd out(dim);
+        for (Eigen::Index a = 0; a < 3; ++a) {
+            out.segment<3>(3 * a) = rot * vec.segment<3>(3 * a);
+        }
+        return out;
+    };
+    auto rigid_transform = [&](const Eigen::VectorXd& pos) {
+        Eigen::VectorXd out(dim);
+        for (Eigen::Index a = 0; a < 3; ++a) {
+            out.segment<3>(3 * a) = rot * pos.segment<3>(3 * a) + trans;
+        }
+        return out;
+    };
+
+    Eigen::MatrixXd train_rot(n, dim);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        train_rot.row(row) =
+            rigid_transform(train.row(row).transpose()).transpose();
+    }
+    Eigen::VectorXd alpha_rot = alpha;
+    for (Eigen::Index row = 0; row < n; ++row) {
+        for (Eigen::Index a = 0; a < 3; ++a) {
+            Eigen::Vector3d wg_atom;
+            for (Eigen::Index c = 0; c < 3; ++c) {
+                wg_atom(c) = alpha((1 + 3 * a + c) * n + row);
+            }
+            const Eigen::Vector3d wg_rot = rot * wg_atom;
+            for (Eigen::Index c = 0; c < 3; ++c) {
+                alpha_rot((1 + 3 * a + c) * n + row) = wg_rot(c);
+            }
+        }
+    }
+    const Eigen::VectorXd x_q_rot = rigid_transform(x_q);
+    const Eigen::VectorXd v_rot = rotate_dof(v);
+
+    gpr::RgdescPullbackChart::SystemSpec spec;
+    spec.anchor_positions = anchor;
+    spec.atomic_numbers = {8, 1, 1};
+
+    const auto morse_chart = gpr::RgdescPullbackChart::morse(spec);
+
+    rgdesc_soap_config_t soap_cfg = rgdesc_soap_config_default();
+    soap_cfg.cutoff = 4.0;
+    soap_cfg.max_radial = 4u;
+    soap_cfg.max_angular = 3u;
+    soap_cfg.aggregation = RGDESC_AGG_PER_ATOM;
+    soap_cfg.normalization = RGDESC_NORM_CONTRACTIVE_L2;
+    const auto soap_chart = gpr::RgdescPullbackChart::soap(spec, soap_cfg);
+
+    const std::vector<std::shared_ptr<const gpr::RgdescPullbackChart>> charts =
+        {morse_chart, soap_chart};
+
+    for (const auto& chart: charts) {
+        for (const auto smooth:
+             {Kernel::Smoothness::Matern52, Kernel::Smoothness::Matern72}) {
+            for (const double residual_var: {0.0, 0.12}) {
+                Kernel::Config cfg;
+                cfg.magnitude_variance = 1.6;
+                cfg.length_scale = 0.85;
+                cfg.smoothness = smooth;
+                cfg.residual_variance = residual_var;
+                cfg.residual_length_scale = 1.1;
+
+                const Kernel kernel(chart, cfg);
+                if constexpr (gpr::RgdescPullbackChart::kHasSecondOrderApi) {
+                    EXPECT_EQ(kernel.meanCurvature(),
+                              gpr::KernelOperator::MeanCurvature::Exact);
+                }
+
+                // 1. Exact Cartesian GP HVP matches central FD of exact
+                //    posterior gradient, is symmetric, and is E(3)-equivariant.
+                Eigen::VectorXd hvp_v;
+                Eigen::VectorXd hvp_u;
+                ASSERT_TRUE(
+                    kernel.meanHessianVector(train, alpha, x_q, v, hvp_v));
+                ASSERT_TRUE(
+                    kernel.meanHessianVector(train, alpha, x_q, u, hvp_u));
+
+                const auto prep = kernel.prepareMeanHessian(train, alpha);
+                ASSERT_TRUE(static_cast<bool>(prep));
+                const auto at_pos = prep(x_q);
+                ASSERT_TRUE(static_cast<bool>(at_pos));
+                Eigen::VectorXd hvp_v_prep;
+                ASSERT_TRUE(at_pos(v, hvp_v_prep));
+                EXPECT_LT((hvp_v - hvp_v_prep).norm(),
+                          1.0e-13 * std::max(1.0, hvp_v.norm()));
+
+                const double h = adaptiveCentralFdStep(x_q, v);
+                const Eigen::VectorXd fd_hvp =
+                    (kernel.posteriorMeanGradient(x_q + h * v, train, alpha) -
+                     kernel.posteriorMeanGradient(x_q - h * v, train, alpha)) /
+                    (2.0 * h);
+                EXPECT_LT((hvp_v - fd_hvp).norm(),
+                          1.0e-7 * std::max(1.0, fd_hvp.norm()));
+
+                const double euc_sym_tol =
+                    chart->supportsSecondOrder() ? 1.0e-12 : 1.0e-9;
+                const double euc_equiv_tol =
+                    chart->supportsSecondOrder() ? 1.0e-11 : 1.0e-9;
+                const double euc_sym_scale = std::max(
+                    1.0, std::abs(u.dot(hvp_v)) + std::abs(v.dot(hvp_u)));
+                EXPECT_LT(std::abs(u.dot(hvp_v) - v.dot(hvp_u)),
+                          euc_sym_tol * euc_sym_scale);
+
+                if (residual_var == 0.0) {
+                    const Eigen::VectorXd grad_q =
+                        kernel.posteriorMeanGradient(x_q, train, alpha);
+                    const Eigen::VectorXd grad_q_rot =
+                        kernel.posteriorMeanGradient(x_q_rot, train, alpha);
+                    EXPECT_LT((grad_q_rot - rotate_dof(grad_q)).norm(),
+                              1.0e-11 * std::max(1.0, grad_q.norm()));
+
+                    Eigen::VectorXd hvp_v_rot;
+                    ASSERT_TRUE(kernel.meanHessianVector(train, alpha, x_q_rot,
+                                                         v_rot, hvp_v_rot));
+                    EXPECT_LT((hvp_v_rot - rotate_dof(hvp_v)).norm(),
+                              euc_equiv_tol * std::max(1.0, hvp_v.norm()));
+                } else {
+                    Eigen::VectorXd hvp_v_rot;
+                    ASSERT_TRUE(kernel.meanHessianVector(
+                        train_rot, alpha_rot, x_q_rot, v_rot, hvp_v_rot));
+                    EXPECT_LT((hvp_v_rot - rotate_dof(hvp_v)).norm(),
+                              euc_equiv_tol * std::max(1.0, hvp_v.norm()));
+                }
+
+                // 2. Exact Levi-Civita Riemannian GP HVP: metric symmetry,
+                //    E(3) equivariance, translation-removal horizontal
+                //    contract, and covariant derivative identity.
+                if constexpr (gpr::RgdescPullbackChart::kHasSecondOrderApi) {
+                    Eigen::VectorXd t_rigid(dim);
+                    const Eigen::Vector3d t_shift(0.41, -0.33, 0.27);
+                    for (Eigen::Index a = 0; a < 3; ++a) {
+                        t_rigid.segment<3>(3 * a) = t_shift;
+                    }
+
+                    for (const bool remove_translation: {false, true}) {
+                        for (const double damping: {0.0, 0.05}) {
+                            const Eigen::VectorXd rhvp_v =
+                                kernel.riemannianMeanHessianVector(
+                                    x_q, v, train, alpha, damping,
+                                    remove_translation);
+                            const Eigen::VectorXd rhvp_u =
+                                kernel.riemannianMeanHessianVector(
+                                    x_q, u, train, alpha, damping,
+                                    remove_translation);
+                            ASSERT_EQ(rhvp_v.size(), dim);
+                            ASSERT_EQ(rhvp_u.size(), dim);
+                            EXPECT_TRUE(rhvp_v.allFinite());
+                            EXPECT_TRUE(rhvp_u.allFinite());
+
+                            const double lhs = chart->metricInner(
+                                x_q, u, rhvp_v, damping, remove_translation);
+                            const double rhs = chart->metricInner(
+                                x_q, v, rhvp_u, damping, remove_translation);
+                            EXPECT_LT(
+                                std::abs(lhs - rhs),
+                                1.0e-11 * std::max(1.0, std::abs(lhs) +
+                                                            std::abs(rhs)));
+
+                            const Eigen::VectorXd rhvp_v_rot =
+                                (residual_var == 0.0)
+                                    ? kernel.riemannianMeanHessianVector(
+                                          x_q_rot, v_rot, train, alpha, damping,
+                                          remove_translation)
+                                    : kernel.riemannianMeanHessianVector(
+                                          x_q_rot, v_rot, train_rot, alpha_rot,
+                                          damping, remove_translation);
+                            EXPECT_LT((rhvp_v_rot - rotate_dof(rhvp_v)).norm(),
+                                      1.0e-10 * std::max(1.0, rhvp_v.norm()));
+
+                            if (remove_translation) {
+                                Eigen::Vector3d net_trans =
+                                    Eigen::Vector3d::Zero();
+                                for (Eigen::Index a = 0; a < 3; ++a) {
+                                    net_trans += rhvp_v.segment<3>(3 * a);
+                                }
+                                EXPECT_LT(
+                                    net_trans.norm(),
+                                    1.0e-11 * std::max(1.0, rhvp_v.norm()));
+
+                                const Eigen::VectorXd rhvp_t =
+                                    kernel.riemannianMeanHessianVector(
+                                        x_q, t_rigid, train, alpha, damping,
+                                        true);
+                                EXPECT_LT(rhvp_t.norm(), 1.0e-12);
+
+                                const Eigen::VectorXd rhvp_v_shift =
+                                    kernel.riemannianMeanHessianVector(
+                                        x_q, v + t_rigid, train, alpha, damping,
+                                        true);
+                                EXPECT_LT(
+                                    (rhvp_v_shift - rhvp_v).norm(),
+                                    1.0e-11 * std::max(1.0, rhvp_v.norm()));
+                            }
+                        }
+
+                        // Independent covariant derivative verification at
+                        // fixed damping:
+                        // Hess_{G_lambda} E[v_H] = D_{v_H} g_R + Gamma[v_H,
+                        // g_R].
+                        constexpr double kFixedDamping = 0.05;
+                        auto rgrad_at = [&](const Eigen::VectorXd& pos) {
+                            return chart->riemannianGradient(
+                                pos,
+                                kernel.posteriorMeanGradient(pos, train, alpha),
+                                kFixedDamping, remove_translation);
+                        };
+                        const Eigen::VectorXd v_h =
+                            chart->projectHorizontal(v, remove_translation);
+                        const double h_r = adaptiveCentralFdStep(x_q, v_h);
+                        const Eigen::VectorXd g_r = rgrad_at(x_q);
+                        const Eigen::VectorXd dg_r_v =
+                            (rgrad_at(x_q + h_r * v_h) -
+                             rgrad_at(x_q - h_r * v_h)) /
+                            (2.0 * h_r);
+                        const Eigen::VectorXd cov_deriv =
+                            dg_r_v + chart->christoffel(x_q, v_h, g_r,
+                                                        kFixedDamping,
+                                                        remove_translation);
+                        const Eigen::VectorXd rhvp_fixed =
+                            kernel.riemannianMeanHessianVector(
+                                x_q, v, train, alpha, kFixedDamping,
+                                remove_translation);
+                        EXPECT_LT((rhvp_fixed - cov_deriv).norm(),
+                                  1.0e-6 * std::max(1.0, rhvp_fixed.norm()));
+                    }
+                }
+            }
+        }
+    }
 }
 #endif  // GPR_HAS_RGDESC

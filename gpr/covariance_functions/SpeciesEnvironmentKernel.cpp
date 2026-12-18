@@ -1314,6 +1314,46 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
     return result;
 }
 
+Eigen::VectorXd SpeciesEnvironmentKernel::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "atomic covariance positions have invalid shape or values");
+    const Eigen::Index n = positions.rows();
+    Eigen::VectorXd result = Eigen::VectorXd::Zero(n);
+    if (n == 0) return result;
+    const auto environments = evaluate(positions);
+    const bool matern52 = matern52_;
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto& env = environments[static_cast<std::size_t>(row)];
+        const Eigen::Index atoms = env.values.rows();
+        double sum = 0.0;
+        for (Eigen::Index a = 0; a < atoms; ++a) {
+            const int species = env.atomic_numbers[static_cast<std::size_t>(a)];
+            const auto found = length_scales_.find(species);
+            const double length =
+                found == length_scales_.end() ? 1.0 : found->second;
+            const double inverse_variance = 1.0 / (length * length);
+            sum += magnitude_variance_;
+            for (Eigen::Index b = a + 1; b < atoms; ++b) {
+                if (species != env.atomic_numbers[static_cast<std::size_t>(b)])
+                    continue;
+                const double dist =
+                    inverse_variance *
+                    (env.values.row(a) - env.values.row(b)).squaredNorm();
+                const double k = detail::GaussianEnvironmentWeights::baseKernel(
+                    magnitude_variance_, dist, matern52);
+                const detail::GaussianEnvironmentWeights weights{dist, k,
+                                                                 matern52};
+                sum += 2.0 * k * weights.energy(false);
+            }
+        }
+        result(row) = sum;
+    }
+    return result;
+}
+
 Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,

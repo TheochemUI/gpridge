@@ -184,6 +184,26 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
         weights);
 }
 
+Eigen::VectorXd ConditionedKernel::energyDiagonal(
+    const Eigen::MatrixXd& positions) const
+{
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "conditioned kernel positions have invalid shape or values");
+    if (positions.rows() == 0) return Eigen::VectorXd(0);
+    const auto& state = *state_;
+    const Eigen::MatrixXd anchor_energy = state.anchor_covariance(positions)
+                                              .topRows(positions.rows())
+                                              .transpose();
+    const Eigen::MatrixXd weights = state.solve(anchor_energy);
+    return state.kernel->energyDiagonal(positions) -
+           (anchor_energy.array() * weights.array())
+               .colwise()
+               .sum()
+               .transpose()
+               .matrix();
+}
+
 Eigen::VectorXd ConditionedKernel::jointEnergyGradientDiagonal(
     const Eigen::MatrixXd& positions) const
 {

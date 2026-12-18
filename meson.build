@@ -4579,6 +4579,7 @@ if get_option('do_install')
             'EnvironmentKernelWork.h',
             'FeatomicEnvironmentDescriptor.h',
             'RgdescEnvironmentDescriptor.h',
+            'RgdescPullbackChart.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
             'KernelOperator.h',

@@ -15,9 +15,13 @@
 #include <utility>
 #include <vector>
 
+#include "RgdescPullbackChart.h"
+
 namespace gpr {
 
 namespace {
+
+using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
 
 // Exact machine-precision threshold (no ad-hoc tolerances).
 constexpr double kMachEps = std::numeric_limits<double>::epsilon();
@@ -33,26 +37,107 @@ constexpr double kMatern72ScaleFactor = 7.0;  // 2 * nu for nu = 7/2
 constexpr double kMatern52MetricCoeff = 5.0 / 3.0;
 constexpr double kMatern72MetricCoeff = 7.0 / 5.0;
 
-// Exact Matern-5/2 radial jet coefficients for r = sqrt(5 * q):
+// Exact Matern-5/2 radial jet coefficients for q = ||delta||^2 / l^2 and
+// r = sqrt(5 * q):
 //   rho(q)        = sf2 * (1 + r + (1 / 3) * r^2) * exp(-r)
 //   rho'(q)       = -(5 / 6) * sf2 * (1 + r) * exp(-r)
 //   rho''(q)      =  (25 / 12) * sf2 * exp(-r)
+//   rho'''(q)     = -(125 / 24) * sf2 * exp(-r) / r  (for r > sqrt(eps))
 //   q * rho'''(q) = -(25 / 24) * sf2 * r * exp(-r)
 constexpr double kMatern52QuadCoeff = 1.0 / 3.0;
 constexpr double kMatern52D1Coeff = -5.0 / 6.0;
 constexpr double kMatern52D2Coeff = 25.0 / 12.0;
+constexpr double kMatern52D3Coeff = -125.0 / 24.0;
 constexpr double kMatern52QD3Coeff = -25.0 / 24.0;
 
-// Exact Matern-7/2 radial jet coefficients for r = sqrt(7 * q):
+// Exact Matern-7/2 radial jet coefficients for q = ||delta||^2 / l^2 and
+// r = sqrt(7 * q):
 //   rho(q)        = sf2 * (1 + r + (2 / 5) * r^2 + (1 / 15) * r^3) * exp(-r)
 //   rho'(q)       = -(7 / 30) * sf2 * (3 + 3 * r + r^2) * exp(-r)
 //   rho''(q)      =  (49 / 60) * sf2 * (1 + r) * exp(-r)
-//   q * rho'''(q) = -(49 / 120) * sf2 * r^2 * exp(-r)
+//   rho'''(q)     = -(343 / 120) * sf2 * exp(-r)  (globally finite & C^3 at
+//   q=0) q * rho'''(q) = -(49 / 120) * sf2 * r^2 * exp(-r)
 constexpr double kMatern72QuadCoeff = 2.0 / 5.0;
 constexpr double kMatern72CubicCoeff = 1.0 / 15.0;
 constexpr double kMatern72D1Coeff = -7.0 / 30.0;
 constexpr double kMatern72D2Coeff = 49.0 / 60.0;
+constexpr double kMatern72D3Coeff = -343.0 / 120.0;
 constexpr double kMatern72QD3Coeff = -49.0 / 120.0;
+
+struct RadialJetsLD {
+    long double value = 0.0L;
+    long double d1 = 0.0L;
+    long double d2 = 0.0L;
+    long double d3 = 0.0L;
+};
+
+// Extended-precision radial jets with exact rational coefficients.
+RadialJetsLD evaluateRadialLD(
+    long double q, long double variance,
+    SpectralMaternPullbackKernel::Smoothness smoothness)
+{
+    const long double q_clamped = std::max(0.0L, q);
+    if (smoothness == SpectralMaternPullbackKernel::Smoothness::Matern52) {
+        if (q_clamped == 0.0L) {
+            return RadialJetsLD{
+                variance,
+                (-5.0L / 6.0L) * variance,
+                (25.0L / 12.0L) * variance,
+                0.0L,
+            };
+        }
+        const long double r = std::sqrt(5.0L * q_clamped);
+        const long double e = std::exp(-r);
+        // Matern-5/2 is C^2 at r = 0 with a 1/r integrable cusp in rho'''(q).
+        // Guard r <= sqrt(eps_double) cleanly as 0 so training-point queries
+        // never emit NaN/Inf while the omitted O(r^2) term is O(eps).
+        const long double r_guard =
+            std::sqrt(static_cast<long double>(kMachEps));
+        const long double d3 =
+            (r > r_guard) ? ((-125.0L / 24.0L) * variance * e / r) : 0.0L;
+        return RadialJetsLD{
+            variance * (1.0L + r + (1.0L / 3.0L) * r * r) * e,
+            (-5.0L / 6.0L) * variance * (1.0L + r) * e,
+            (25.0L / 12.0L) * variance * e,
+            d3,
+        };
+    }
+    // Smoothness::Matern72 (nu = 7/2, globally C^3 smooth even at q = 0).
+    if (q_clamped == 0.0L) {
+        return RadialJetsLD{
+            variance,
+            (-7.0L / 10.0L) * variance,
+            (49.0L / 60.0L) * variance,
+            (-343.0L / 120.0L) * variance,
+        };
+    }
+    const long double r = std::sqrt(7.0L * q_clamped);
+    const long double r2 = r * r;
+    const long double e = std::exp(-r);
+    return RadialJetsLD{
+        variance * (1.0L + r + (2.0L / 5.0L) * r2 + (1.0L / 15.0L) * r2 * r) *
+            e,
+        (-7.0L / 30.0L) * variance * (3.0L + 3.0L * r + r2) * e,
+        (49.0L / 60.0L) * variance * (1.0L + r) * e,
+        (-343.0L / 120.0L) * variance * e,
+    };
+}
+
+struct PullbackTrainingSite {
+    Eigen::VectorXd cartesian;
+    Eigen::VectorXd scaled_coords;  ///< z_j = Phi(x_j) / s
+    ExtendedVector chart_u;         ///< u_j = J_z(x_j) * w_{G,j}
+    ExtendedVector cart_wg;         ///< w_{G,j} in R^d
+    long double weight_e = 0.0L;
+};
+
+struct QuerySiteJet {
+    ExtendedVector delta;
+    ExtendedVector u;
+    long double a2 = 0.0L;
+    long double s1 = 0.0L;
+    long double s2 = 0.0L;
+};
 
 constexpr double kGradientSign = 1.0;
 constexpr double kForceSign = -1.0;
@@ -107,10 +192,9 @@ SpectralMaternPullbackKernel::Hyperparameters dataDrivenInitialHyperparameters(
     std::vector<double> desc_dists;
     std::vector<double> cart_dists;
     const std::size_t off_diag_cap =
-        (prepared.n > 1)
-            ? (static_cast<std::size_t>(prepared.n) *
-               static_cast<std::size_t>(prepared.n - 1) / 2U)
-            : 0U;
+        (prepared.n > 1) ? (static_cast<std::size_t>(prepared.n) *
+                            static_cast<std::size_t>(prepared.n - 1) / 2U)
+                         : 0U;
     desc_dists.reserve(off_diag_cap);
     cart_dists.reserve(off_diag_cap);
 
@@ -140,12 +224,14 @@ SpectralMaternPullbackKernel::Hyperparameters dataDrivenInitialHyperparameters(
     double var_e = 0.0;
     if (n >= 2) {
         const double mean_e = y_e.mean();
-        var_e = (y_e.array() - mean_e).square().sum() /
-                static_cast<double>(n - 1);
+        var_e =
+            (y_e.array() - mean_e).square().sum() / static_cast<double>(n - 1);
     }
 
     const double min_normal = std::numeric_limits<double>::min();
     const double mean_round = static_cast<double>(n) * kMachEps;
+    // Exact 4^2 dyadic margin above floating-point mean-subtraction variance
+    // rounding floor O((n * eps)^2 * RMS^2).
     const double energy_degen_thresh =
         std::max(min_normal, 16.0 * mean_round * mean_round * energy_rms2);
     if (n >= 2 && std::isfinite(var_e) && var_e > energy_degen_thresh) {
@@ -174,18 +260,18 @@ SpectralMaternPullbackKernel::Hyperparameters dataDrivenInitialHyperparameters(
             hp.magnitude_variance = fallback.magnitude_variance;
         }
     }
-    if (!(hp.magnitude_variance > 0.0) || !std::isfinite(hp.magnitude_variance)) {
+    if (!(hp.magnitude_variance > 0.0) ||
+        !std::isfinite(hp.magnitude_variance)) {
         hp.magnitude_variance = fallback.magnitude_variance;
     }
 
     const double oas_var = SpectralMaternPullbackKernel::oasResidualVariance(
         prepared, hp.magnitude_variance, hp.length_scale,
         hp.residual_length_scale, smoothness);
-    hp.residual_variance =
-        (oas_var > 0.0 && std::isfinite(oas_var))
-            ? oas_var
-            : std::max(fallback.residual_variance,
-                       kMachEps * hp.magnitude_variance);
+    hp.residual_variance = (oas_var > 0.0 && std::isfinite(oas_var))
+                               ? oas_var
+                               : std::max(fallback.residual_variance,
+                                          kMachEps * hp.magnitude_variance);
     return hp;
 }
 
@@ -535,23 +621,29 @@ SpectralMaternPullbackKernel::evaluateRadial(double q, double variance,
                 kMatern52D1Coeff * variance,
                 kMatern52D2Coeff * variance,
                 0.0,
+                0.0,
             };
         }
         const double r = std::sqrt(kMatern52ScaleFactor * q_clamped);
         const double e = std::exp(-r);
+        const double r_guard = std::sqrt(kMachEps);
+        const double d3 =
+            (r > r_guard) ? (kMatern52D3Coeff * variance * e / r) : 0.0;
         return RadialJets{
             variance * (1.0 + r + kMatern52QuadCoeff * r * r) * e,
             kMatern52D1Coeff * variance * (1.0 + r) * e,
             kMatern52D2Coeff * variance * e,
+            d3,
             kMatern52QD3Coeff * variance * r * e,
         };
     }
-    // Smoothness::Matern72 (nu = 7/2, C^3)
+    // Smoothness::Matern72 (nu = 7/2, globally C^3 even at q = 0)
     if (q_clamped == 0.0) {
         return RadialJets{
             variance,
             3.0 * kMatern72D1Coeff * variance,
             kMatern72D2Coeff * variance,
+            kMatern72D3Coeff * variance,
             0.0,
         };
     }
@@ -564,6 +656,7 @@ SpectralMaternPullbackKernel::evaluateRadial(double q, double variance,
             e,
         kMatern72D1Coeff * variance * (3.0 + 3.0 * r + r2) * e,
         kMatern72D2Coeff * variance * (1.0 + r) * e,
+        kMatern72D3Coeff * variance * e,
         kMatern72QD3Coeff * variance * r2 * e,
     };
 }
@@ -632,6 +725,145 @@ void SpectralMaternPullbackKernel::validatePrepared(
     }
 }
 
+void SpectralMaternPullbackKernel::evaluateSinglePoint(
+    const Eigen::VectorXd& x, Eigen::VectorXd& scaled_coords,
+    Eigen::MatrixXd& scaled_jac) const
+{
+    const Eigen::Index dimensions = chart_->anchor().size();
+    if (x.size() != dimensions || !x.allFinite()) {
+        throw std::invalid_argument(
+            "SpectralMaternPullbackKernel position has invalid shape or "
+            "values");
+    }
+    Eigen::VectorXd coords;
+    Eigen::MatrixXd jac;
+#ifdef GPR_HAS_RGDESC
+    if (const auto* rgdesc_chart =
+            dynamic_cast<const RgdescPullbackChart*>(chart_.get());
+        rgdesc_chart != nullptr) {
+        rgdesc_chart->evaluateWithJacobian(x, coords, jac);
+    } else {
+        coords = chart_->coordinates(x);
+        jac = chart_->jacobian(x);
+    }
+#else
+    coords = chart_->coordinates(x);
+    jac = chart_->jacobian(x);
+#endif
+    if (coords.size() != chart_->rank() || jac.rows() != chart_->rank() ||
+        jac.cols() != dimensions || !coords.allFinite() || !jac.allFinite()) {
+        throw std::runtime_error(
+            "SpectralMaternPullbackKernel chart evaluation is invalid");
+    }
+    const double inv_scale = 1.0 / chart_scale_;
+    scaled_coords = coords * inv_scale;
+    scaled_jac = jac * inv_scale;
+}
+
+bool SpectralMaternPullbackKernel::computeChartCurvatureTerm(
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    const Eigen::VectorXd& scaled_chart_gradient,
+    Eigen::VectorXd& curvature_out) const
+{
+    const Eigen::Index dof = position.size();
+    const double v_norm = direction.norm();
+    if (v_norm == 0.0 || scaled_chart_gradient.isZero(0.0)) {
+        curvature_out = Eigen::VectorXd::Zero(dof);
+        return true;
+    }
+
+    // J_z(x) = J_Phi(x) / s  ==>  (D_v J_z(x))^T g_z = (D_v J_Phi(x))^T (g_z /
+    // s).
+    const Eigen::VectorXd raw_weight = scaled_chart_gradient / chart_scale_;
+    if (!raw_weight.allFinite()) {
+        curvature_out.resize(0);
+        return false;
+    }
+
+    // Path 1: Linear affine charts have identically zero second derivatives.
+    if (dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get()) !=
+        nullptr) {
+        curvature_out = Eigen::VectorXd::Zero(dof);
+        return true;
+    }
+
+    // Path 2: O(1) matrix-free exact weighted Hessian-vector product on
+    // RgdescPullbackChart (rgdesc v0.2.0+).
+#ifdef GPR_HAS_RGDESC
+    if (const auto* rgdesc_chart =
+            dynamic_cast<const RgdescPullbackChart*>(chart_.get());
+        rgdesc_chart != nullptr && rgdesc_chart->supportsSecondOrder()) {
+        try {
+            curvature_out = rgdesc_chart->weightedHessianVector(
+                position, direction, raw_weight);
+        } catch (const rgdesc::Error&) {
+            curvature_out.resize(0);
+            return false;
+        }
+        return curvature_out.size() == dof && curvature_out.allFinite();
+    }
+#endif
+
+    // Path 3: Any CoordinateChart exposing an analytic directional Jacobian.
+    if (chart_->providesDirectionalJacobian()) {
+        Eigen::MatrixXd dj;
+        try {
+            dj = chart_->directionalJacobian(position, direction);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            curvature_out.resize(0);
+            return false;
+        }
+        if (dj.rows() != raw_weight.size() || dj.cols() != dof ||
+            !dj.allFinite()) {
+            curvature_out.resize(0);
+            return false;
+        }
+        curvature_out = (dj.transpose().cast<long double>() *
+                         raw_weight.cast<long double>())
+                            .cast<double>();
+        return curvature_out.allFinite();
+    }
+
+    // Path 4: Generic nonlinear CoordinateChart fallback using adaptive
+    // central-difference JVP of J(x)^T w along the unit tangent v_hat with
+    // step delta = eps^{1/3} * max(1, ||x||_inf), equivalent to
+    // h = eps^{1/3} * max(1, ||x||_inf) / ||v||_2 without overflow for tiny
+    // ||v||_2, balancing O(delta^2) truncation against O(eps / delta) roundoff.
+    const double x_scale = std::max(1.0, position.lpNorm<Eigen::Infinity>());
+    const double step = std::cbrt(kMachEps) * x_scale;
+    if (!(step > 0.0) || !std::isfinite(step)) {
+        curvature_out.resize(0);
+        return false;
+    }
+    const Eigen::VectorXd unit_dir = direction / v_norm;
+    if (!unit_dir.allFinite()) {
+        curvature_out.resize(0);
+        return false;
+    }
+    Eigen::MatrixXd j_plus;
+    Eigen::MatrixXd j_minus;
+    try {
+        j_plus = chart_->jacobian(position + step * unit_dir);
+        j_minus = chart_->jacobian(position - step * unit_dir);
+    } catch (const geometry::UndefinedInternalCoordinate&) {
+        curvature_out.resize(0);
+        return false;
+    }
+    if (j_plus.rows() != raw_weight.size() || j_plus.cols() != dof ||
+        j_minus.rows() != raw_weight.size() || j_minus.cols() != dof ||
+        !j_plus.allFinite() || !j_minus.allFinite()) {
+        curvature_out.resize(0);
+        return false;
+    }
+    const ExtendedVector w_ld = raw_weight.cast<long double>();
+    const ExtendedVector gp = j_plus.transpose().cast<long double>() * w_ld;
+    const ExtendedVector gm = j_minus.transpose().cast<long double>() * w_ld;
+    const long double scale = static_cast<long double>(v_norm) /
+                              (2.0L * static_cast<long double>(step));
+    curvature_out = ((gp - gm) * scale).cast<double>();
+    return curvature_out.allFinite();
+}
+
 std::vector<SpectralMaternPullbackKernel::ChartPoint>
 SpectralMaternPullbackKernel::evaluatePoints(
     const Eigen::MatrixXd& positions) const
@@ -642,20 +874,15 @@ SpectralMaternPullbackKernel::evaluatePoints(
             "SpectralMaternPullbackKernel positions have invalid shape or "
             "values");
     }
-    const double inv_scale = 1.0 / chart_scale_;
     std::vector<ChartPoint> points;
     points.reserve(static_cast<std::size_t>(positions.rows()));
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
         const Eigen::VectorXd x = positions.row(row).transpose();
-        Eigen::VectorXd coords = chart_->coordinates(x);
-        Eigen::MatrixXd jac = chart_->jacobian(x);
-        if (coords.size() != chart_->rank() || jac.rows() != chart_->rank() ||
-            jac.cols() != dimensions || !coords.allFinite() ||
-            !jac.allFinite()) {
-            throw std::runtime_error(
-                "SpectralMaternPullbackKernel chart evaluation is invalid");
-        }
-        points.push_back(ChartPoint{x, coords * inv_scale, jac * inv_scale});
+        Eigen::VectorXd scaled_coords;
+        Eigen::MatrixXd scaled_jac;
+        evaluateSinglePoint(x, scaled_coords, scaled_jac);
+        points.push_back(
+            ChartPoint{x, std::move(scaled_coords), std::move(scaled_jac)});
     }
     return points;
 }
@@ -927,6 +1154,557 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::jointEnergyGradientCovariance(
     return cov;
 }
 
+KernelOperator::MeanFunction SpectralMaternPullbackKernel::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    if (derivative_ != Derivative::Value) {
+        return {};
+    }
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart_->anchor().size();
+    if (training.cols() != dof || !training.allFinite() ||
+        weights.size() != n * (dof + 1) || !weights.allFinite()) {
+        throw std::invalid_argument(
+            "SpectralMaternPullbackKernel prepareMean inputs have invalid "
+            "shape or values");
+    }
+    if (n == 0) {
+        return [dof](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+            if (query.cols() != dof || !query.allFinite()) {
+                throw std::invalid_argument(
+                    "SpectralMaternPullbackKernel query positions have invalid "
+                    "shape or values");
+            }
+            return Eigen::VectorXd::Zero(query.rows() * (dof + 1));
+        };
+    }
+
+    const auto points = evaluatePoints(training);
+    std::vector<PullbackTrainingSite> training_sites;
+    training_sites.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto& pt = points[static_cast<std::size_t>(row)];
+        Eigen::VectorXd w_g(dof);
+        for (Eigen::Index d = 0; d < dof; ++d) {
+            w_g(d) = weights((d + 1) * n + row);
+        }
+        training_sites.push_back(PullbackTrainingSite{
+            pt.cartesian,
+            pt.coordinates,
+            (pt.jacobian * w_g).cast<long double>(),
+            w_g.cast<long double>(),
+            static_cast<long double>(weights(row)),
+        });
+    }
+
+    const long double sf2 = static_cast<long double>(magnitude_variance_);
+    const long double inv_l2 = 1.0L / (static_cast<long double>(length_scale_) *
+                                       static_cast<long double>(length_scale_));
+    const Smoothness smooth = smoothness_;
+    const bool has_residual = (residual_variance_ > 0.0);
+    const long double rsf2 = static_cast<long double>(residual_variance_);
+    const long double inv_lp2 =
+        has_residual
+            ? (1.0L / (static_cast<long double>(residual_length_scale_) *
+                       static_cast<long double>(residual_length_scale_)))
+            : 0.0L;
+    auto sites_ptr = std::make_shared<const std::vector<PullbackTrainingSite>>(
+        std::move(training_sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, sf2, inv_l2,
+            smooth, has_residual, rsf2,
+            inv_lp2](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        if (query.cols() != dof || !query.allFinite()) {
+            throw std::invalid_argument(
+                "SpectralMaternPullbackKernel query positions have invalid "
+                "shape or values");
+        }
+        const Eigen::Index m = query.rows();
+        const Eigen::Index rank = kernel.chart().rank();
+        Eigen::VectorXd prediction = Eigen::VectorXd::Zero(m * (dof + 1));
+        Eigen::VectorXd z_q;
+        Eigen::MatrixXd j_q;
+        for (Eigen::Index q_idx = 0; q_idx < m; ++q_idx) {
+            const Eigen::VectorXd x_q = query.row(q_idx).transpose();
+            kernel.evaluateSinglePoint(x_q, z_q, j_q);
+            long double energy = 0.0L;
+            ExtendedVector chart_grad = ExtendedVector::Zero(rank);
+            ExtendedVector res_grad = ExtendedVector::Zero(dof);
+            for (const auto& site: *sites) {
+                const ExtendedVector delta =
+                    (z_q - site.scaled_coords).cast<long double>();
+                const long double q = inv_l2 * delta.squaredNorm();
+                const RadialJetsLD jets = evaluateRadialLD(q, sf2, smooth);
+                const long double a1 = -2.0L * inv_l2 * jets.d1;
+                const long double a2 = 4.0L * inv_l2 * inv_l2 * jets.d2;
+                const long double delta_dot_u = delta.dot(site.chart_u);
+                energy += site.weight_e * jets.value + a1 * delta_dot_u;
+                const long double s1 = site.weight_e * a1 + a2 * delta_dot_u;
+                chart_grad += -s1 * delta + a1 * site.chart_u;
+
+                if (has_residual) {
+                    const ExtendedVector dx =
+                        (x_q - site.cartesian).cast<long double>();
+                    const long double q_iso = inv_lp2 * dx.squaredNorm();
+                    const RadialJetsLD iso =
+                        evaluateRadialLD(q_iso, rsf2, Smoothness::Matern52);
+                    const long double b1 = -2.0L * inv_lp2 * iso.d1;
+                    const long double b2 = 4.0L * inv_lp2 * inv_lp2 * iso.d2;
+                    const long double dx_dot_wg = dx.dot(site.cart_wg);
+                    energy += site.weight_e * iso.value + b1 * dx_dot_wg;
+                    const long double t1 = site.weight_e * b1 + b2 * dx_dot_wg;
+                    res_grad += -t1 * dx + b1 * site.cart_wg;
+                }
+            }
+            prediction(q_idx) = static_cast<double>(energy);
+            const ExtendedVector cart_grad =
+                j_q.transpose().cast<long double>() * chart_grad + res_grad;
+            for (Eigen::Index d = 0; d < dof; ++d) {
+                prediction((d + 1) * m + q_idx) =
+                    static_cast<double>(cart_grad(d));
+            }
+        }
+        return prediction;
+    };
+}
+
+Eigen::VectorXd SpectralMaternPullbackKernel::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    if (derivative_ != Derivative::Value) {
+        return KernelOperator::applyJointCrossCovariance(
+            left_positions, right_positions, weights);
+    }
+    return prepareMean(right_positions, weights)(left_positions);
+}
+
+KernelOperator::MeanHessianPreparation
+SpectralMaternPullbackKernel::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    if (derivative_ != Derivative::Value) {
+        return {};
+    }
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart_->anchor().size();
+    const Eigen::Index rank = chart_->rank();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || !training.allFinite() ||
+        !weights.allFinite()) {
+        return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+    }
+
+    std::vector<PullbackTrainingSite> training_sites;
+    try {
+        const auto points = evaluatePoints(training);
+        training_sites.reserve(static_cast<std::size_t>(n));
+        for (Eigen::Index row = 0; row < n; ++row) {
+            const auto& pt = points[static_cast<std::size_t>(row)];
+            Eigen::VectorXd w_g(dof);
+            for (Eigen::Index d = 0; d < dof; ++d) {
+                w_g(d) = weights((d + 1) * n + row);
+            }
+            training_sites.push_back(PullbackTrainingSite{
+                pt.cartesian,
+                pt.coordinates,
+                (pt.jacobian * w_g).cast<long double>(),
+                w_g.cast<long double>(),
+                static_cast<long double>(weights(row)),
+            });
+        }
+    } catch (...) {
+        return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+    }
+
+    const long double sf2 = static_cast<long double>(magnitude_variance_);
+    const long double inv_l2 = 1.0L / (static_cast<long double>(length_scale_) *
+                                       static_cast<long double>(length_scale_));
+    const long double inv_l4 = inv_l2 * inv_l2;
+    const long double inv_l6 = inv_l4 * inv_l2;
+    const Smoothness smooth = smoothness_;
+    const bool has_residual = (residual_variance_ > 0.0);
+    const long double rsf2 = static_cast<long double>(residual_variance_);
+    const long double inv_lp2 =
+        has_residual
+            ? (1.0L / (static_cast<long double>(residual_length_scale_) *
+                       static_cast<long double>(residual_length_scale_)))
+            : 0.0L;
+    const long double inv_lp4 = inv_lp2 * inv_lp2;
+    const long double inv_lp6 = inv_lp4 * inv_lp2;
+    auto sites_ptr = std::make_shared<const std::vector<PullbackTrainingSite>>(
+        std::move(training_sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, rank, sf2,
+            inv_l2, inv_l4, inv_l6, smooth, has_residual, rsf2, inv_lp2,
+            inv_lp4,
+            inv_lp6](const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != dof || !position.allFinite()) {
+            return {};
+        }
+        Eigen::VectorXd z_q;
+        Eigen::MatrixXd j_q;
+        try {
+            kernel.evaluateSinglePoint(position, z_q, j_q);
+        } catch (...) {
+            return {};
+        }
+
+        // Precompute query-point radial jets and chart gradient once per
+        // position so repeated directional HVPs at this geometry perform zero
+        // descriptor evaluations and zero radial exponentials.
+        std::vector<QuerySiteJet> pullback_jets;
+        pullback_jets.reserve(sites->size());
+        std::vector<QuerySiteJet> residual_jets;
+        if (has_residual) {
+            residual_jets.reserve(sites->size());
+        }
+
+        ExtendedVector chart_grad = ExtendedVector::Zero(rank);
+        for (const auto& site: *sites) {
+            const ExtendedVector delta =
+                (z_q - site.scaled_coords).cast<long double>();
+            const long double q = inv_l2 * delta.squaredNorm();
+            const RadialJetsLD jets = evaluateRadialLD(q, sf2, smooth);
+            const long double a1 = -2.0L * inv_l2 * jets.d1;
+            const long double a2 = 4.0L * inv_l4 * jets.d2;
+            const long double a3 = -8.0L * inv_l6 * jets.d3;
+            const long double delta_dot_u = delta.dot(site.chart_u);
+            const long double s1 = site.weight_e * a1 + a2 * delta_dot_u;
+            const long double s2 = site.weight_e * a2 + a3 * delta_dot_u;
+            chart_grad += -s1 * delta + a1 * site.chart_u;
+            pullback_jets.push_back(
+                QuerySiteJet{delta, site.chart_u, a2, s1, s2});
+
+            if (has_residual) {
+                const ExtendedVector dx =
+                    (position - site.cartesian).cast<long double>();
+                const long double q_iso = inv_lp2 * dx.squaredNorm();
+                const RadialJetsLD iso =
+                    evaluateRadialLD(q_iso, rsf2, Smoothness::Matern52);
+                const long double b1 = -2.0L * inv_lp2 * iso.d1;
+                const long double b2 = 4.0L * inv_lp4 * iso.d2;
+                const long double b3 = -8.0L * inv_lp6 * iso.d3;
+                const long double dx_dot_wg = dx.dot(site.cart_wg);
+                const long double t1 = site.weight_e * b1 + b2 * dx_dot_wg;
+                const long double t2 = site.weight_e * b2 + b3 * dx_dot_wg;
+                residual_jets.push_back(
+                    QuerySiteJet{dx, site.cart_wg, b2, t1, t2});
+            }
+        }
+
+        const Eigen::VectorXd chart_grad_d = chart_grad.cast<double>();
+        if (!chart_grad_d.allFinite()) {
+            return {};
+        }
+
+        return [kernel, position, j_q = std::move(j_q),
+                pullback_jets = std::move(pullback_jets),
+                residual_jets = std::move(residual_jets), chart_grad_d, dof,
+                rank, has_residual](const Eigen::VectorXd& direction,
+                                    Eigen::VectorXd& action) -> bool {
+            if (direction.size() != dof || !direction.allFinite()) {
+                return false;
+            }
+            if (direction.isZero(0.0)) {
+                action = Eigen::VectorXd::Zero(dof);
+                return true;
+            }
+
+            const ExtendedVector dz = (j_q * direction).cast<long double>();
+            ExtendedVector h_z = ExtendedVector::Zero(rank);
+            for (const auto& site: pullback_jets) {
+                const long double delta_dot_dz = site.delta.dot(dz);
+                const long double u_dot_dz = site.u.dot(dz);
+                h_z +=
+                    -site.s1 * dz +
+                    (site.s2 * delta_dot_dz - site.a2 * u_dot_dz) * site.delta -
+                    (site.a2 * delta_dot_dz) * site.u;
+            }
+
+            ExtendedVector result = j_q.transpose().cast<long double>() * h_z;
+            Eigen::VectorXd curvature;
+            if (!kernel.computeChartCurvatureTerm(position, direction,
+                                                  chart_grad_d, curvature)) {
+                action.resize(0);
+                return false;
+            }
+            result += curvature.cast<long double>();
+
+            if (has_residual) {
+                const ExtendedVector v_ld = direction.cast<long double>();
+                for (const auto& rsite: residual_jets) {
+                    const long double dx_dot_v = rsite.delta.dot(v_ld);
+                    const long double wg_dot_v = rsite.u.dot(v_ld);
+                    result += -rsite.s1 * v_ld +
+                              (rsite.s2 * dx_dot_v - rsite.a2 * wg_dot_v) *
+                                  rsite.delta -
+                              (rsite.a2 * dx_dot_v) * rsite.u;
+                }
+            }
+
+            action = result.cast<double>();
+            return action.allFinite();
+        };
+    };
+}
+
+KernelOperator::MeanHessianFunction
+SpectralMaternPullbackKernel::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) {
+        return {};
+    }
+    return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) -> bool {
+        const auto apply = prepare(position);
+        return static_cast<bool>(apply) && apply(direction, action);
+    };
+}
+
+bool SpectralMaternPullbackKernel::meanHessianVector(
+    const Coord& training, const Eigen::VectorXd& weights,
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    const Eigen::Index dof = chart_->anchor().size();
+    if (derivative_ != Derivative::Value || position.size() != dof ||
+        direction.size() != dof || !position.allFinite() ||
+        !direction.allFinite()) {
+        return false;
+    }
+    const auto prepare = prepareMeanHessian(training, weights);
+    if (!prepare) {
+        return false;
+    }
+    const auto apply = prepare(position);
+    return static_cast<bool>(apply) && apply(direction, action);
+}
+
+Eigen::VectorXd SpectralMaternPullbackKernel::posteriorMeanGradient(
+    const Eigen::VectorXd& position, const Eigen::MatrixXd& train_positions,
+    const Eigen::VectorXd& alpha) const
+{
+    if (derivative_ != Derivative::Value) {
+        throw std::logic_error(
+            "posteriorMeanGradient requires Derivative::Value");
+    }
+    const Eigen::Index dof = chart_->anchor().size();
+    const Eigen::Index n = train_positions.rows();
+    if (position.size() != dof || !position.allFinite()) {
+        throw std::invalid_argument(
+            "posteriorMeanGradient position has invalid shape or values");
+    }
+    if (train_positions.cols() != dof || !train_positions.allFinite() ||
+        alpha.size() != n * (dof + 1) || !alpha.allFinite()) {
+        throw std::invalid_argument(
+            "posteriorMeanGradient training positions or alpha have invalid "
+            "shape or values");
+    }
+    if (n == 0) {
+        return Eigen::VectorXd::Zero(dof);
+    }
+
+    Eigen::VectorXd z_q;
+    Eigen::MatrixXd j_q;
+    evaluateSinglePoint(position, z_q, j_q);
+
+    const auto points = evaluatePoints(train_positions);
+    const long double sf2 = static_cast<long double>(magnitude_variance_);
+    const long double inv_l2 = 1.0L / (static_cast<long double>(length_scale_) *
+                                       static_cast<long double>(length_scale_));
+    const long double inv_l4 = inv_l2 * inv_l2;
+    const bool has_residual = (residual_variance_ > 0.0);
+    const long double rsf2 = static_cast<long double>(residual_variance_);
+    const long double inv_lp2 =
+        has_residual
+            ? (1.0L / (static_cast<long double>(residual_length_scale_) *
+                       static_cast<long double>(residual_length_scale_)))
+            : 0.0L;
+    const long double inv_lp4 = inv_lp2 * inv_lp2;
+
+    ExtendedVector chart_grad = ExtendedVector::Zero(chart_->rank());
+    ExtendedVector res_grad = ExtendedVector::Zero(dof);
+    Eigen::VectorXd w_g(dof);
+
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto& pt = points[static_cast<std::size_t>(row)];
+        const long double w_e = static_cast<long double>(alpha(row));
+        for (Eigen::Index d = 0; d < dof; ++d) {
+            w_g(d) = alpha((d + 1) * n + row);
+        }
+        const ExtendedVector u_j = (pt.jacobian * w_g).cast<long double>();
+        const ExtendedVector delta = (z_q - pt.coordinates).cast<long double>();
+        const long double q = inv_l2 * delta.squaredNorm();
+        const RadialJetsLD jets = evaluateRadialLD(q, sf2, smoothness_);
+        const long double a1 = -2.0L * inv_l2 * jets.d1;
+        const long double a2 = 4.0L * inv_l4 * jets.d2;
+        const long double s1 = w_e * a1 + a2 * delta.dot(u_j);
+        chart_grad += -s1 * delta + a1 * u_j;
+
+        if (has_residual) {
+            const ExtendedVector wg_ld = w_g.cast<long double>();
+            const ExtendedVector dx =
+                (position - pt.cartesian).cast<long double>();
+            const long double q_iso = inv_lp2 * dx.squaredNorm();
+            const RadialJetsLD iso =
+                evaluateRadialLD(q_iso, rsf2, Smoothness::Matern52);
+            const long double b1 = -2.0L * inv_lp2 * iso.d1;
+            const long double b2 = 4.0L * inv_lp4 * iso.d2;
+            const long double t1 = w_e * b1 + b2 * dx.dot(wg_ld);
+            res_grad += -t1 * dx + b1 * wg_ld;
+        }
+    }
+
+    const ExtendedVector cart_grad =
+        j_q.transpose().cast<long double>() * chart_grad + res_grad;
+    return cart_grad.cast<double>();
+}
+
+Eigen::VectorXd SpectralMaternPullbackKernel::riemannianMeanHessianVector(
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    const Eigen::MatrixXd& train_positions, const Eigen::VectorXd& alpha,
+    double damping, bool remove_translation) const
+{
+    if (derivative_ != Derivative::Value) {
+        throw std::logic_error(
+            "riemannianMeanHessianVector requires Derivative::Value");
+    }
+    const Eigen::Index dof = chart_->anchor().size();
+    const Eigen::Index n = train_positions.rows();
+    if (position.size() != dof || !position.allFinite() ||
+        direction.size() != dof || !direction.allFinite()) {
+        throw std::invalid_argument(
+            "riemannianMeanHessianVector position or direction has invalid "
+            "shape or values");
+    }
+    if (train_positions.cols() != dof || !train_positions.allFinite() ||
+        alpha.size() != n * (dof + 1) || !alpha.allFinite()) {
+        throw std::invalid_argument(
+            "riemannianMeanHessianVector training positions or alpha have "
+            "invalid shape or values");
+    }
+    requireNonNegativeFinite(damping, "riemannian pullback metric damping");
+
+#ifdef GPR_HAS_RGDESC
+    const auto* rgdesc_chart =
+        dynamic_cast<const RgdescPullbackChart*>(chart_.get());
+    if (rgdesc_chart == nullptr || !rgdesc_chart->supportsSecondOrder()) {
+        throw std::runtime_error(
+            "riemannianMeanHessianVector requires an RgdescPullbackChart with "
+            "second-order rgdesc support");
+    }
+    const Eigen::VectorXd v_horiz =
+        rgdesc_chart->projectHorizontal(direction, remove_translation);
+    if (n == 0 || v_horiz.isZero(0.0)) {
+        return Eigen::VectorXd::Zero(dof);
+    }
+
+    // Single fused pass over training sites to compute both exact Euclidean
+    // posterior gradient and exact Euclidean posterior HVP along `v_horiz` at
+    // `position`.
+    Eigen::VectorXd z_q;
+    Eigen::MatrixXd j_q;
+    evaluateSinglePoint(position, z_q, j_q);
+
+    const auto points = evaluatePoints(train_positions);
+    const Eigen::Index rank = chart_->rank();
+    const long double sf2 = static_cast<long double>(magnitude_variance_);
+    const long double inv_l2 = 1.0L / (static_cast<long double>(length_scale_) *
+                                       static_cast<long double>(length_scale_));
+    const long double inv_l4 = inv_l2 * inv_l2;
+    const long double inv_l6 = inv_l4 * inv_l2;
+    const bool has_residual = (residual_variance_ > 0.0);
+    const long double rsf2 = static_cast<long double>(residual_variance_);
+    const long double inv_lp2 =
+        has_residual
+            ? (1.0L / (static_cast<long double>(residual_length_scale_) *
+                       static_cast<long double>(residual_length_scale_)))
+            : 0.0L;
+    const long double inv_lp4 = inv_lp2 * inv_lp2;
+    const long double inv_lp6 = inv_lp4 * inv_lp2;
+
+    const ExtendedVector dz = (j_q * v_horiz).cast<long double>();
+    const ExtendedVector v_ld = v_horiz.cast<long double>();
+    ExtendedVector chart_grad = ExtendedVector::Zero(rank);
+    ExtendedVector chart_hvp = ExtendedVector::Zero(rank);
+    ExtendedVector res_grad = ExtendedVector::Zero(dof);
+    ExtendedVector res_hvp = ExtendedVector::Zero(dof);
+    Eigen::VectorXd w_g(dof);
+
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const auto& pt = points[static_cast<std::size_t>(row)];
+        const long double w_e = static_cast<long double>(alpha(row));
+        for (Eigen::Index d = 0; d < dof; ++d) {
+            w_g(d) = alpha((d + 1) * n + row);
+        }
+
+        const ExtendedVector u_j = (pt.jacobian * w_g).cast<long double>();
+        const ExtendedVector delta = (z_q - pt.coordinates).cast<long double>();
+        const long double q = inv_l2 * delta.squaredNorm();
+        const RadialJetsLD jets = evaluateRadialLD(q, sf2, smoothness_);
+        const long double a1 = -2.0L * inv_l2 * jets.d1;
+        const long double a2 = 4.0L * inv_l4 * jets.d2;
+        const long double a3 = -8.0L * inv_l6 * jets.d3;
+        const long double delta_dot_u = delta.dot(u_j);
+        const long double s1 = w_e * a1 + a2 * delta_dot_u;
+        const long double s2 = w_e * a2 + a3 * delta_dot_u;
+        const long double delta_dot_dz = delta.dot(dz);
+        const long double u_dot_dz = u_j.dot(dz);
+
+        chart_grad += -s1 * delta + a1 * u_j;
+        chart_hvp += -s1 * dz + (s2 * delta_dot_dz - a2 * u_dot_dz) * delta -
+                     (a2 * delta_dot_dz) * u_j;
+
+        if (has_residual) {
+            const ExtendedVector wg_ld = w_g.cast<long double>();
+            const ExtendedVector dx =
+                (position - pt.cartesian).cast<long double>();
+            const long double q_iso = inv_lp2 * dx.squaredNorm();
+            const RadialJetsLD iso =
+                evaluateRadialLD(q_iso, rsf2, Smoothness::Matern52);
+            const long double b1 = -2.0L * inv_lp2 * iso.d1;
+            const long double b2 = 4.0L * inv_lp4 * iso.d2;
+            const long double b3 = -8.0L * inv_lp6 * iso.d3;
+            const long double dx_dot_wg = dx.dot(wg_ld);
+            const long double t1 = w_e * b1 + b2 * dx_dot_wg;
+            const long double t2 = w_e * b2 + b3 * dx_dot_wg;
+            const long double dx_dot_v = dx.dot(v_ld);
+            const long double wg_dot_v = wg_ld.dot(v_ld);
+
+            res_grad += -t1 * dx + b1 * wg_ld;
+            res_hvp += -t1 * v_ld + (t2 * dx_dot_v - b2 * wg_dot_v) * dx -
+                       (b2 * dx_dot_v) * wg_ld;
+        }
+    }
+
+    const Eigen::VectorXd chart_grad_d = chart_grad.cast<double>();
+    const Eigen::VectorXd euclid_grad =
+        (j_q.transpose().cast<long double>() * chart_grad + res_grad)
+            .cast<double>();
+    const Eigen::VectorXd raw_weight = chart_grad_d / chart_scale_;
+    const Eigen::VectorXd curvature =
+        rgdesc_chart->weightedHessianVector(position, v_horiz, raw_weight);
+    const Eigen::VectorXd euclid_hvp =
+        (j_q.transpose().cast<long double>() * chart_hvp +
+         curvature.cast<long double>() + res_hvp)
+            .cast<double>();
+
+    return rgdesc_chart->riemannianHessianVector(position, euclid_grad,
+                                                 euclid_hvp, v_horiz, damping,
+                                                 remove_translation);
+#else
+    (void)remove_translation;
+    throw std::runtime_error(
+        "riemannianMeanHessianVector requires gpridge built with "
+        "GPR_HAS_RGDESC (rgdesc >= 0.2.0)");
+#endif
+}
+
 Eigen::MatrixXd SpectralMaternPullbackKernel::jointEnergyForceCovariance(
     const Eigen::MatrixXd& positions) const
 {
@@ -999,8 +1777,8 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::assemblePreparedJoint(
                 if (!is_diag) {
                     outer_buf.noalias() =
                         pair.left_proj * pair.right_proj.transpose();
-                    eg += (-2.0 * inv_l2 * jets.d1) *
-                          pair.right_proj.transpose();
+                    eg +=
+                        (-2.0 * inv_l2 * jets.d1) * pair.right_proj.transpose();
                     ge += (2.0 * inv_l2 * jets.d1) * pair.left_proj;
                     gg += (-4.0 * inv_l4 * jets.d2) * outer_buf;
                 }
@@ -1043,8 +1821,9 @@ Eigen::MatrixXd SpectralMaternPullbackKernel::assemblePreparedJoint(
                         pair.cart_dx * pair.cart_dx.transpose();
                     eg += (4.0 * inv_lp2 * ic1) * pair.cart_dx.transpose();
                     ge += (-4.0 * inv_lp2 * ic1) * pair.cart_dx;
-                    gg += (8.0 * inv_lp4 * (2.0 * iso_jets.d2 + iso_jets.q_d3)) *
-                          outer_buf;
+                    gg +=
+                        (8.0 * inv_lp4 * (2.0 * iso_jets.d2 + iso_jets.q_d3)) *
+                        outer_buf;
                 }
                 gg.diagonal().array() += 4.0 * inv_lp2 * ic1;
             }
@@ -1091,9 +1870,8 @@ SpectralMaternPullbackKernel::jointEnergyForceCovarianceAndDerivatives(
     const double inv_l4 = inv_l2 * inv_l2;
     const bool has_residual = (residual_variance_ > 0.0);
     const double inv_lp2 =
-        has_residual
-            ? (1.0 / (residual_length_scale_ * residual_length_scale_))
-            : 0.0;
+        has_residual ? (1.0 / (residual_length_scale_ * residual_length_scale_))
+                     : 0.0;
     const double inv_lp4 = inv_lp2 * inv_lp2;
 
     // Pre-allocate pair scratch buffers outside the loop (zero inner-loop heap
@@ -1137,7 +1915,8 @@ SpectralMaternPullbackKernel::jointEnergyForceCovarianceAndDerivatives(
         const double dl_ee = -2.0 * q * jets.d1;
         const double dl_eg_coeff = 4.0 * inv_l2 * c1;
         const double dl_ge_coeff = -4.0 * inv_l2 * c1;
-        const double dl_outer_coeff = 8.0 * inv_l4 * (2.0 * jets.d2 + jets.q_d3);
+        const double dl_outer_coeff =
+            8.0 * inv_l4 * (2.0 * jets.d2 + jets.q_d3);
         const double dl_gram_coeff = 4.0 * inv_l2 * c1;
 
         if (is_diag) {
@@ -1473,11 +2252,11 @@ SpectralMaternPullbackKernel::optimizeHyperparameters(
 
     // Safeguarded Armijo-Wolfe zoom (Nocedal & Wright Algorithm 3.6) with
     // clean rejection of non-SPD / out-of-range trial steps.
-    auto zoom_bracket = [&](const Eigen::VectorXd& dir, double f0, double dg0,
-                            double a_lo, double f_lo, double dg_lo, double a_hi,
-                            double f_hi, double dg_hi, bool hi_valid,
-                            LinePoint& best_armijo,
-                            bool& has_best_armijo) -> std::pair<bool, LinePoint> {
+    auto zoom_bracket =
+        [&](const Eigen::VectorXd& dir, double f0, double dg0, double a_lo,
+            double f_lo, double dg_lo, double a_hi, double f_hi, double dg_hi,
+            bool hi_valid, LinePoint& best_armijo,
+            bool& has_best_armijo) -> std::pair<bool, LinePoint> {
         for (int z = 0; z < kBinary64Digits; ++z) {
             const double width = std::abs(a_hi - a_lo);
             const double scale =
@@ -1720,7 +2499,7 @@ SpectralMaternPullbackKernel::optimizeHyperparameters(
     }
 
     return HyperparameterOptimizationResult{
-        cur.hp,     initial_nlml, cur.nlml,  cur.grad.lpNorm<Eigen::Infinity>(),
+        cur.hp,     initial_nlml, cur.nlml, cur.grad.lpNorm<Eigen::Infinity>(),
         iterations, func_evals,   converged};
 }
 
@@ -1798,8 +2577,8 @@ SpectralMaternPullbackKernel::evaluateLooPredictions(
 
     // Rasmussen & Williams Eq. (5.12):
     //   sigma^2_{LOO,i} = 1 / [K_y^{-1}]_{ii},
-    //   y_i - mu_{LOO,i} = alpha_i / [K_y^{-1}]_{ii} = alpha_i * sigma^2_{LOO,i},
-    //   mu_{LOO,i} = y_i - (y_i - mu_{LOO,i}).
+    //   y_i - mu_{LOO,i} = alpha_i / [K_y^{-1}]_{ii} = alpha_i *
+    //   sigma^2_{LOO,i}, mu_{LOO,i} = y_i - (y_i - mu_{LOO,i}).
     LooEvaluationResult out;
     out.loo_variance = k_inv_diag.cwiseInverse();
     const Eigen::VectorXd resid = alpha.cwiseProduct(out.loo_variance);

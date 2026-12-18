@@ -17,8 +17,8 @@
 
 namespace gpr {
 
-/// Bochner-spectral Matern pullback kernel for descriptor-space Jacobians
-/// with scale normalization, exact log-hyperparameter derivatives,
+/// @brief Bochner-spectral Matern pullback kernel for descriptor-space
+/// Jacobians with scale normalization, exact log-hyperparameter derivatives,
 /// nullspace-completing isotropic Matern-5/2 residual, and exact-gradient
 /// Student-t Random Fourier Features (RFF).
 ///
@@ -74,12 +74,13 @@ public:
         struct PairInvariant {
             Eigen::Index i = 0;
             Eigen::Index j = 0;
-            double desc_dist2 = 0.0;     ///< ||z_i - z_j||_2^2
-            Eigen::VectorXd left_proj;   ///< J_tilde_i^T (z_i - z_j), length dim
-            Eigen::VectorXd right_proj;  ///< J_tilde_j^T (z_i - z_j), length dim
-            Eigen::MatrixXd jac_gram;    ///< J_tilde_i^T J_tilde_j, dim x dim
-            Eigen::VectorXd cart_dx;     ///< x_i - x_j, length dim
-            double cart_dist2 = 0.0;     ///< ||x_i - x_j||_2^2
+            double desc_dist2 = 0.0;    ///< ||z_i - z_j||_2^2
+            Eigen::VectorXd left_proj;  ///< J_tilde_i^T (z_i - z_j), length dim
+            Eigen::VectorXd
+                right_proj;            ///< J_tilde_j^T (z_i - z_j), length dim
+            Eigen::MatrixXd jac_gram;  ///< J_tilde_i^T J_tilde_j, dim x dim
+            Eigen::VectorXd cart_dx;   ///< x_i - x_j, length dim
+            double cart_dist2 = 0.0;   ///< ||x_i - x_j||_2^2
         };
 
         Eigen::Index n = 0;
@@ -279,13 +280,14 @@ public:
         return derivative_;
     }
 
-    /// Exact local prior Cartesian gradient covariance at a single geometry x:
-    /// Cov[grad E(x), grad E(x)] = c_nu (sf2 / (l^2 s^2)) J(x)^T J(x)
+    /// @brief Exact local prior Cartesian gradient covariance at a single
+    /// geometry x: Cov[grad E(x), grad E(x)] = c_nu (sf2 / (l^2 s^2)) J(x)^T
+    /// J(x)
     ///                           + (5 sigma_perp^2 / (3 l_perp^2)) I.
     [[nodiscard]] Eigen::MatrixXd localGradientMetric(
         const Eigen::VectorXd& position) const;
 
-    /// Effective Riemannian regularization ratio lambda_GP such that
+    /// @brief Effective Riemannian regularization ratio lambda_GP such that
     /// Cov[grad E(x), grad E(x)] = alpha * (J(x)^T J(x) + lambda_GP * I).
     [[nodiscard]] double effectiveMetricRegularization() const noexcept;
 
@@ -304,7 +306,85 @@ public:
     [[nodiscard]] Eigen::MatrixXd jointEnergyGradientCovariance(
         const Eigen::MatrixXd& positions) const override;
 
-    /// Joint covariance in physical [E; F] order where F = -G.
+    [[nodiscard]] MeanFunction prepareMean(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] Eigen::VectorXd applyJointCrossCovariance(
+        const Eigen::MatrixXd& left_positions,
+        const Eigen::MatrixXd& right_positions,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        if (derivative_ != Derivative::Value) {
+            return MeanCurvature::Refused;
+        }
+        return chart_->providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Unknown;
+    }
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+    /// @brief Exact O(n * (M + d)) Cartesian GP posterior mean gradient
+    /// `nabla_x E_bar(x)`.
+    ///
+    /// @param position        Query Cartesian coordinates in R^d.
+    /// @param train_positions Training Cartesian coordinates `[n, d]`.
+    /// @param alpha           Posterior weights in Observation `[E; G]` layout
+    ///                        (`size == n * (d + 1)`; for physical `[E; F]`
+    ///                        weights with `F = -G`, negate the tail block).
+    [[nodiscard]] Eigen::VectorXd posteriorMeanGradient(
+        const Eigen::VectorXd& position, const Eigen::MatrixXd& train_positions,
+        const Eigen::VectorXd& alpha) const;
+
+    /// @brief Exact matrix-free Levi-Civita Riemannian GP posterior mean
+    /// Hessian-vector product `Hess_{G_lambda} E_bar(x)[v_H]` on an
+    /// `RgdescPullbackChart` with second-order `rgdesc` support.
+    ///
+    /// Computes the exact Euclidean posterior gradient and Hessian-vector
+    /// product along the horizontal tangent `v_H` in a single pass using exact
+    /// radial third derivatives and O(1) `rgdesc_weighted_hessian_vec`, then
+    /// applies the isometric-graph pullback metric connection (`damping == 0.0`
+    /// selects closed-form OAS damping).
+    ///
+    /// When `remove_translation == false` (default), `v_H = direction` and
+    /// `lambda I` regularizes all moving Cartesian DOFs (valid for free,
+    /// periodic, and frozen-atom systems as well as nonzero Cartesian
+    /// residuals). When `remove_translation == true` (requires
+    /// `!chart.hasFrozenAtoms()`), global 3D rigid translations are projected
+    /// into the constraint nullspace before forming both the Euclidean HVP and
+    /// the pullback metric, preserving exact metric symmetry and the
+    /// Levi-Civita covariant-derivative identity even with nonzero Cartesian
+    /// residuals.
+    ///
+    /// @param position           Query Cartesian coordinates in R^d.
+    /// @param direction          Tangent vector `v` in R^d.
+    /// @param train_positions    Training Cartesian coordinates `[n, d]`.
+    /// @param alpha              Posterior weights in Observation `[E; G]`
+    ///                           layout.
+    /// @param damping            Metric Tikhonov damping `>= 0.0` (`0.0` =
+    ///                           OAS).
+    /// @param remove_translation Project global 3D translations into the
+    ///                           constraint nullspace (requires no frozen
+    ///                           atoms).
+    [[nodiscard]] Eigen::VectorXd riemannianMeanHessianVector(
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        const Eigen::MatrixXd& train_positions, const Eigen::VectorXd& alpha,
+        double damping = 0.0, bool remove_translation = false) const;
+
+    /// @brief Joint covariance in physical [E; F] order where F = -G.
     [[nodiscard]] Eigen::MatrixXd jointEnergyForceCovariance(
         const Eigen::MatrixXd& positions) const;
 
@@ -363,8 +443,8 @@ public:
         const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
         double energy_noise_var, double force_noise_var) const;
 
-    /// Exact-gradient Bochner Student-t Random Fourier Feature matrix Psi in
-    /// Observation [E; G_col0; ...; G_colD-1] row order.
+    /// @brief Exact-gradient Bochner Student-t Random Fourier Feature matrix
+    /// Psi in Observation [E; G_col0; ...; G_colD-1] row order.
     ///
     /// Samples omega_m ~ p_nu(omega) via Gaussian / Gamma(nu, 1) scale mixture
     /// and b_m ~ Uniform(0, 2*pi), returning Psi such that E[Psi * Psi^T]
@@ -390,10 +470,12 @@ private:
     };
 
     struct RadialJets {
-        double value;  ///< rho(q)
-        double d1;     ///< rho'(q)
-        double d2;     ///< rho''(q)
-        double q_d3;   ///< q * rho'''(q), smooth and 0 at q = 0
+        double value = 0.0;  ///< rho(q)
+        double d1 = 0.0;     ///< rho'(q)
+        double d2 = 0.0;     ///< rho''(q)
+        double d3 = 0.0;  ///< rho'''(q); globally finite for Matern72, guarded
+                          ///< 0 for Matern52 when r <= sqrt(eps)
+        double q_d3 = 0.0;  ///< q * rho'''(q), smooth and 0 at q = 0
     };
 
     struct PairBlock {
@@ -413,6 +495,15 @@ private:
 
     [[nodiscard]] PairBlock evaluatePairBlock(const ChartPoint& left,
                                               const ChartPoint& right) const;
+
+    void evaluateSinglePoint(const Eigen::VectorXd& x,
+                             Eigen::VectorXd& scaled_coords,
+                             Eigen::MatrixXd& scaled_jac) const;
+
+    [[nodiscard]] bool computeChartCurvatureTerm(
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        const Eigen::VectorXd& scaled_chart_gradient,
+        Eigen::VectorXd& curvature_out) const;
 
     [[nodiscard]] std::vector<ChartPoint> evaluatePoints(
         const Eigen::MatrixXd& positions) const;
