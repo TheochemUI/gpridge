@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr {
 namespace neb {
 namespace oie {
@@ -255,7 +257,7 @@ double gaussianExceedanceProbability(double reference_mean,
     }
     const double z =
         (reference_mean - challenger_mean) / std::sqrt(difference_variance);
-    return 0.5 * std::erfc(z / std::sqrt(2.0));
+    return 0.5 * gpr::safemath::erfcCertified(z / std::sqrt(2.0));
 }
 
 bool saddleExists(const std::vector<double>& energies)

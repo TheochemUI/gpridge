@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/quantum/HarmonicBathResponse.h"
 #include "gpr/quantum/InstantonRatePosterior.h"
 
@@ -50,8 +51,10 @@ inline Vector matsubaraShifts(Eigen::Index beads, double betaN, double hbar = 1)
             "At least two beads and positive beta_N and hbar required");
     Vector shifts(beads / 2 + 1);
     for (Eigen::Index k = 0; k < shifts.size(); ++k) {
-        const double s =
-            2 * std::sin(std::numbers::pi * k / beads) / (betaN * hbar);
+        const double s = 2 *
+                         gpr::safemath::sinpi(static_cast<double>(k) /
+                                              static_cast<double>(beads)) /
+                         (betaN * hbar);
         shifts(k) = s * s;
     }
     return shifts;
@@ -110,8 +113,8 @@ inline Kernel boundKernel(Potential potential, const Matrix& C, const Matrix& Q,
 inline double modeWeight(Eigen::Index k, Eigen::Index separation,
                          Eigen::Index beads)
 {
-    const double c = std::cos(2 * std::numbers::pi *
-                              static_cast<double>(k * separation) / beads);
+    const double c = gpr::safemath::cospi(
+        2.0 * static_cast<double>(k * separation) / static_cast<double>(beads));
     return (k == 0 || 2 * k == beads ? 1. : 2.) * c / beads;
 }
 

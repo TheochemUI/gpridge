@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "ThermalJacobiPeriod.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr::quantum {
 // Coordinates sample a harmonic dwell joined to the measured spatial arc.
@@ -24,7 +25,7 @@ class ThermalGeodesicSeed {
 
     static double logCosh(double x)
     {
-        return x + std::log1p(std::exp(-2 * x)) - std::log(2.);
+        return gpr::safemath::logAddExp(x, -x) - std::log(2.);
     }
 
 public:

@@ -6,6 +6,8 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+
+#include "gpr/linalg/SafeMath.h"
 namespace gpr::quantum {
 gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,
                                          double h)
@@ -38,7 +40,7 @@ gaussian::Segment frequencyFittedKinetic(const Eigen::MatrixXd& curvature,
             if (x > 0) ratio = x / std::sin(x);
             caustic = std::min(caustic, std::numbers::pi - 2 * x);
         } else if (x > 0) {
-            ratio = x < 20 ? x / std::sinh(x)
+            ratio = x < 20 ? 1.0 / gpr::safemath::sinhcPair(x).first
                            : 2 * x * std::exp(-x) / (-std::expm1(-2 * x));
         }
         coupling[i] = ratio * ratio / h;

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "../linalg/SafeMath.h"
 #include "../prior/ZBLPriorMean.h"
 #include "PairDistanceDomain.h"
 
@@ -270,17 +271,16 @@ public:
                 const double linear = 2.0 * relative.dot(relative_step);
                 const double constant =
                     std::max(0.0, relative.squaredNorm() - bound * bound);
-                const double discriminant =
-                    linear * linear - 4.0 * quadratic * constant;
-                if (!(discriminant >= 0.0) || !std::isfinite(discriminant))
-                    continue;
                 double entry = std::numeric_limits<double>::infinity();
                 if (constant == 0.0) {
                     if (linear < 0.0) entry = 0.0;
-                } else {
-                    const double denominator =
-                        -linear + std::sqrt(discriminant);
-                    if (denominator > 0.0) entry = 2.0 * constant / denominator;
+                } else if (linear < 0.0) {
+                    const auto roots = gpr::safemath::solveQuadraticReal(
+                        quadratic, linear, constant);
+                    if (roots.has_value() && std::isfinite(roots->first) &&
+                        roots->first >= 0.0) {
+                        entry = roots->first;
+                    }
                 }
                 if (entry >= 0.0 && entry < first_contact)
                     first_contact = std::nextafter(entry, 0.0);

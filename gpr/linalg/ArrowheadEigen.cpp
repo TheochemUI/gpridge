@@ -11,6 +11,8 @@
 #include <numeric>
 #include <vector>
 
+#include "SafeMath.h"
+
 namespace gpr::linalg {
 
 namespace {
@@ -167,12 +169,11 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
             if (close(d(i), d(j))) {
                 // Rotate (j, i) so the coupling concentrates on one of
                 // them; the other deflates at the shared diagonal value.
-                const double r = std::hypot(z(j), z(i));
-                const double c = z(j) / r, s = z(i) / r;
+                const auto gvn = gpr::safemath::safeGivens(z(j), z(i));
                 rotations.push_back({j, i});
-                rot_c.push_back(c);
-                rot_s.push_back(s);
-                z(j) = r;
+                rot_c.push_back(gvn.c);
+                rot_s.push_back(gvn.s);
+                z(j) = gvn.r;
                 z(i) = 0.0;
                 deflated.emplace_back(i, d(i));
                 continue;

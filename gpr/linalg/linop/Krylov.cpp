@@ -13,6 +13,8 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr::linalg::linop {
 
 namespace {
@@ -282,10 +284,7 @@ Eigen::Index probesForStandardError(double sample_variance, double target,
 
 double sampleVariance(const Eigen::VectorXd& draws)
 {
-    const Eigen::Index m = draws.size();
-    if (m < 2) return std::numeric_limits<double>::infinity();
-    const double mean = draws.mean();
-    return (draws.array() - mean).square().sum() / static_cast<double>(m - 1);
+    return gpr::safemath::welfordSampleVariance(draws);
 }
 
 double conjugateGradientIterations(double kappa, double tolerance)
@@ -501,7 +500,7 @@ LanczosVarianceCache::LanczosVarianceCache(const SymmetricOperator& K,
 {
     if (start.size() != K.order())
         throw std::invalid_argument("Lanczos start vector has the wrong order");
-    next_norm_ = start.norm();
+    next_norm_ = gpr::safemath::blueNorm2(start);
     if (!(next_norm_ > 0.0) || !std::isfinite(next_norm_))
         throw std::invalid_argument("Lanczos start vector must be nonzero");
     next_ = start / next_norm_;
@@ -516,12 +515,13 @@ bool LanczosVarianceCache::extend()
     Q_.col(k) = next_;
     Eigen::MatrixXd w;
     K_.apply(Q_.col(k), w);
-    const double a = Q_.col(k).dot(w.col(0));
+    const double a = gpr::safemath::dot2(Q_.col(k).data(), w.col(0).data(),
+                                         static_cast<std::size_t>(n));
     alpha_.push_back(a);
     Eigen::VectorXd v = w.col(0);
     for (int pass = 0; pass < 2; ++pass)
         v.noalias() -= Q_ * (Q_.transpose() * v);
-    const double b = v.norm();
+    const double b = gpr::safemath::blueNorm2(v);
     beta_.push_back(b);
     flops_ += K_.applyFlops(1) + 8.0 * static_cast<double>(n * (k + 1));
     if (!(b > std::numeric_limits<double>::epsilon() * std::abs(a))) {

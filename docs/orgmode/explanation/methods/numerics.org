@@ -197,7 +197,14 @@ mean^2) gives z 1.29/1.01" and later "descriptor-blind = develop (no gain)"
 (=CompensatedSum.h=). The classic Sexpat energy and force prefactor use the
 exact Kulisch accumulator when the pair cutoff is 0 (=ExactSum.h=,
 =8c77198a8=). =tryCertifiedProduct= accepts a rounded dot product only when
-it lies within one binary64 rounding cell (=227cd7caa=).
+it lies within one binary64 rounding cell (=227cd7caa=). Certified binary64
+numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=), backed
+by =rgsafemath= v0.6.0 with matching pure-C++ fallbacks: exact
+=ReproAccumulator= superaccumulators, Ozaki II dot and GEMM products, certified
+Sollya elementary and special functions (=erfc=, =erfcx=, =sinpi=, =cospi=,
+=ln1mexp=, =log1p=, =expm1=, =exp=, =ln=, =atan=), Blue's overflow-free norm,
+Kahan acute axis angles, safe Givens rotations, Kahan-scaled real quadratic
+roots, MGS2 QR reorthogonalization and log-sum-exp reductions.
 
 *On develop, opt-in.* =--predict-sum scheme1|scheme2|kernel_float= selects an
 Ozaki Scheme I or II product. =--training-product-library scheme2:fp64|scheme2:int8|PATH=

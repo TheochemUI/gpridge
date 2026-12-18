@@ -14,6 +14,8 @@
 #include <cmath>
 #include <limits>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr {
 namespace bo {
 
@@ -32,7 +34,7 @@ inline double expectedImprovementScore(double mu, double mu_best, double sigma)
     }
     const double z = (mu - mu_best) / sigma;
     const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-    const double Phi = 0.5 * std::erfc(-z / std::sqrt(2.0));
+    const double Phi = 0.5 * gpr::safemath::erfcCertified(-z / std::sqrt(2.0));
     const double ei = (mu - mu_best) * Phi + sigma * phi;
     return (std::isfinite(ei) && ei > 0.0) ? ei : 0.0;
 }
@@ -65,7 +67,8 @@ inline double probabilityOfFeasibility(double mu, double sigma,
         return 0.0;
     }
     if (sigma == 0.0) return mu <= threshold ? 1.0 : 0.0;
-    return 0.5 * std::erfc(-(threshold - mu) / (sigma * std::sqrt(2.0)));
+    return 0.5 * gpr::safemath::erfcCertified(-(threshold - mu) /
+                                              (sigma * std::sqrt(2.0)));
 }
 
 /**

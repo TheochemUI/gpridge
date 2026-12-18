@@ -16,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/quantum/GaussianTwistedRestriction.h"
 #include "gpr/quantum/GaussianTwistedTrace.h"
 
@@ -330,7 +331,8 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
     std::vector<Matrix> memory;
     memory.reserve(static_cast<std::size_t>(beads));
     for (Eigen::Index mode = 0; mode < beads; ++mode) {
-        const double sine = std::sin(std::acos(-1.) * mode / beads);
+        const double sine = gpr::safemath::sinpi(static_cast<double>(mode) /
+                                                 static_cast<double>(beads));
         const double lambda = 4. * sine * sine / (step * step);
         Eigen::VectorXd weights(bath);
         for (Eigen::Index k = 0; k < bath; ++k)
@@ -347,7 +349,9 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
             Matrix kernel = Matrix::Zero(active, active);
             for (Eigen::Index mode = 0; mode < beads; ++mode)
                 kernel.noalias() +=
-                    std::cos(2. * std::acos(-1.) * mode * separation / beads) *
+                    gpr::safemath::cospi(
+                        2. * static_cast<double>(mode * separation) /
+                        static_cast<double>(beads)) *
                     memory[mode];
             kernel /= static_cast<double>(beads);
             effective.block(i * active, j * active, active, active) =
@@ -390,7 +394,8 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
     double bathLogAbs = 0.;
     Eigen::Index bathNegative = 0, bathUnresolved = 0;
     for (Eigen::Index mode = 0; mode < beads; ++mode) {
-        const double sine = std::sin(std::acos(-1.) * mode / beads);
+        const double sine = gpr::safemath::sinpi(static_cast<double>(mode) /
+                                                 static_cast<double>(beads));
         const double lambda = 4. * sine * sine / (step * step);
         for (Eigen::Index k = 0; k < bath; ++k) {
             const double value = step * (frequencies[k] + lambda);
@@ -461,8 +466,9 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
     schurModes.reserve(static_cast<std::size_t>(beads));
     double bathLogAbs = 0.;
     for (Index mode = 0; mode < beads; ++mode) {
-        const double angle = 2. * std::acos(-1.) * mode / beads;
-        const double ell = 2. * (1. - std::cos(angle));
+        const double sine = gpr::safemath::sinpi(static_cast<double>(mode) /
+                                                 static_cast<double>(beads));
+        const double ell = 4. * sine * sine;
         const Matrix bathBlock = step * bathCurvature + ell * bathKineticLink;
         Eigen::LLT<Matrix> factor(bathBlock);
         if (factor.info() != Eigen::Success)
@@ -500,7 +506,9 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
             Matrix block = Matrix::Zero(active, active);
             for (Index mode = 0; mode < beads; ++mode)
                 block.noalias() +=
-                    std::cos(2. * std::acos(-1.) * mode * separation / beads) *
+                    gpr::safemath::cospi(
+                        2. * static_cast<double>(mode * separation) /
+                        static_cast<double>(beads)) *
                     schurModes[static_cast<std::size_t>(mode)];
             effective.block(i * active, j * active, active, active) -=
                 block / static_cast<double>(beads);

@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 
 #include "FactorizedLikelihood.h"
+#include "gpr/linalg/SafeMath.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -118,15 +120,26 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
 
     if (failure) std::rethrow_exception(failure);
 
-    // Convert to posterior weights via log-sum-exp
-    double max_ll =
-        *std::min_element(log_likelihoods.begin(), log_likelihoods.end());
+    // Convert to posterior weights via shifted compensated sum
+    double min_nlml = std::numeric_limits<double>::infinity();
+    for (const double ll: log_likelihoods) {
+        if (std::isfinite(ll) && ll < min_nlml) min_nlml = ll;
+    }
+    if (!std::isfinite(min_nlml)) {
+        throw std::runtime_error(
+            "model averaging produced no finite log marginal likelihood");
+    }
     weights_.resize(grid_params_.size());
-    double sum_w = 0.0;
     for (size_t i = 0; i < weights_.size(); ++i) {
         // NLML: lower is better, so weight = exp(-NLML)
-        weights_[i] = std::exp(-(log_likelihoods[i] - max_ll));
-        sum_w += weights_[i];
+        weights_[i] = std::isfinite(log_likelihoods[i])
+                          ? std::exp(-(log_likelihoods[i] - min_nlml))
+                          : 0.0;
+    }
+    const double sum_w = gpr::safemath::sum2(weights_.data(), weights_.size());
+    if (!std::isfinite(sum_w) || !(sum_w > 0.0)) {
+        throw std::runtime_error(
+            "model averaging posterior weights failed to normalize");
     }
     for (auto& w: weights_) {
         w /= sum_w;

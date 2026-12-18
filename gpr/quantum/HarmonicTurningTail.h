@@ -9,6 +9,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr::quantum {
 struct HarmonicTail {
     double action{}, abbreviatedAction{}, energy{}, logEnergy{};
@@ -56,7 +58,7 @@ public:
                 throw std::invalid_argument(
                     "Unresolved harmonic tail duration");
             const double tangent = std::tanh(x),
-                         logSech = logTwo - x - std::log1p(std::exp(-2 * x));
+                         logSech = logTwo - gpr::safemath::logAddExp(x, -x);
             momentum[i] = omega * tangent * modal[i];
             turn[i] = std::exp(logSech) * modal[i];
             result.action += modal[i] * momentum[i];
@@ -73,8 +75,7 @@ public:
                     : tangent - std::exp(std::log(x) + 2 * logSech);
             result.abbreviatedAction +=
                 omega * modal[i] * modal[i] * abbreviated;
-            const double logSinh =
-                2 * x + std::log(-std::expm1(-4 * x)) - logTwo;
+            const double logSinh = gpr::safemath::logSinhPositive(2.0 * x);
             result.logDiagonalKernel +=
                 .5 * (std::log(omega) - logTwo - std::log(pi) - std::log(hbar) -
                       logSinh);
@@ -118,18 +119,13 @@ public:
                 "A nonzero matching point and finite log energy are required");
         const Eigen::VectorXd modal = modes_.transpose() * q;
         Eigen::VectorXd terms(q.size());
-        double largest = -std::numeric_limits<double>::infinity();
         for (Eigen::Index i = 0; i < q.size(); ++i) {
             terms[i] = modal[i] == 0
                            ? -std::numeric_limits<double>::infinity()
                            : -std::log(2.) + 2 * std::log(frequencies_[i]) +
                                  2 * std::log(std::abs(modal[i]));
-            largest = std::max(largest, terms[i]);
         }
-        double sum = 0;
-        for (double term: terms)
-            sum += std::exp(term - largest);
-        const double initialLog = largest + std::log(sum);
+        const double initialLog = gpr::safemath::logSumExp(terms);
         if (!std::isfinite(initialLog) || !(logEnergy < initialLog))
             throw std::invalid_argument(
                 "Tail energy must lie below the matching potential");

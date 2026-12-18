@@ -23,6 +23,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/LaplaceINLA.h"
 #include "gpr/ml/RgminOpt.h"
 #include "gpr/ml/laplace/PsisLaplace.h"
@@ -128,7 +129,7 @@ double product(const Eigen::Ref<const Eigen::VectorXd>& values)
 
 double normalCdf(double value)
 {
-    return 0.5 * std::erfc(-value / std::sqrt(2.0));
+    return 0.5 * gpr::safemath::erfcCertified(-value / std::sqrt(2.0));
 }
 
 double centralNormalQuantile(double probability)
@@ -1515,21 +1516,19 @@ public:
                     std::string("ARD length-scale marginalization failed: ") +
                     error.what());
             }
-            const double maximum =
-                std::max_element(
-                    composite.begin(), composite.end(),
-                    [](const Posterior& left, const Posterior& right) {
-                        return left.log_weight < right.log_weight;
-                    })
-                    ->log_weight;
-            long double total = 0.0L;
-            for (Posterior& posterior: composite) {
-                posterior.weight = std::exp(posterior.log_weight - maximum);
-                total += posterior.weight;
+            std::vector<double> log_weights;
+            log_weights.reserve(composite.size());
+            for (const Posterior& posterior: composite) {
+                log_weights.push_back(posterior.log_weight);
             }
-            for (Posterior& posterior: composite) {
-                posterior.weight =
-                    static_cast<double>(posterior.weight / total);
+            std::vector<double> weights(composite.size(), 0.0);
+            if (!gpr::safemath::softmaxWeights(
+                    log_weights.data(), log_weights.size(), weights.data())) {
+                throw BayesianQuadratureInferenceError(
+                    "hyperparameter posterior has no finite weight");
+            }
+            for (std::size_t i = 0; i < composite.size(); ++i) {
+                composite[i].weight = weights[i];
             }
             return composite;
         }
@@ -1548,23 +1547,19 @@ public:
             candidates.front().weight = 1.0;
             return candidates;
         }
-        const double maximum =
-            std::max_element(candidates.begin(), candidates.end(),
-                             [](const Posterior& left, const Posterior& right) {
-                                 return left.log_weight < right.log_weight;
-                             })
-                ->log_weight;
-        long double total = 0.0L;
-        for (Posterior& posterior: candidates) {
-            posterior.weight = std::exp(posterior.log_weight - maximum);
-            total += posterior.weight;
+        std::vector<double> log_weights;
+        log_weights.reserve(candidates.size());
+        for (const Posterior& posterior: candidates) {
+            log_weights.push_back(posterior.log_weight);
         }
-        if (!std::isfinite(static_cast<double>(total)) || !(total > 0.0L)) {
+        std::vector<double> weights(candidates.size(), 0.0);
+        if (!gpr::safemath::softmaxWeights(
+                log_weights.data(), log_weights.size(), weights.data())) {
             throw BayesianQuadratureInferenceError(
                 "hyperparameter posterior has no finite weight");
         }
-        for (Posterior& posterior: candidates) {
-            posterior.weight = static_cast<double>(posterior.weight / total);
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            candidates[i].weight = weights[i];
         }
         return candidates;
     }
@@ -2617,8 +2612,6 @@ public:
                 node_variances.reserve(posteriors_.size());
                 log_predictive_densities.reserve(posteriors_.size());
                 log_leave_one_out_weights.reserve(posteriors_.size());
-                double maximum_log_weight =
-                    -std::numeric_limits<double>::infinity();
                 for (const Posterior& posterior: posteriors_) {
                     const Eigen::Index posterior_observation =
                         posterior.original_to_merged.empty()
@@ -2679,19 +2672,16 @@ public:
                     node_variances.push_back(node_variance);
                     log_predictive_densities.push_back(node_log_density);
                     log_leave_one_out_weights.push_back(node_log_weight);
-                    maximum_log_weight =
-                        std::max(maximum_log_weight, node_log_weight);
                 }
-                long double weight_total = 0.0L;
-                for (const double log_weight: log_leave_one_out_weights) {
-                    weight_total += std::exp(log_weight - maximum_log_weight);
-                }
+                std::vector<double> leave_one_out_weights(
+                    log_leave_one_out_weights.size(), 0.0);
+                (void)gpr::safemath::softmaxWeights(
+                    log_leave_one_out_weights.data(),
+                    log_leave_one_out_weights.size(),
+                    leave_one_out_weights.data());
                 long double second = 0.0L;
                 for (std::size_t node = 0; node < node_means.size(); ++node) {
-                    const double weight = static_cast<double>(
-                        std::exp(log_leave_one_out_weights[node] -
-                                 maximum_log_weight) /
-                        weight_total);
+                    const double weight = leave_one_out_weights[node];
                     mean += weight * node_means[node];
                     second += weight * (node_variances[node] +
                                         node_means[node] * node_means[node]);

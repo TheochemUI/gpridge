@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "gpr/bo/ComposableKernel.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr {
 namespace bo {
@@ -631,10 +632,9 @@ inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
     weights.resize(n);
     nodes[0] = -1.0;
     nodes[n - 1] = 1.0;
-    const double pi = std::acos(-1.0);
     for (int i = 1; i < n - 1; ++i) {
-        double x =
-            -std::cos(pi * static_cast<double>(i) / static_cast<double>(p));
+        double x = -gpr::safemath::cospi(static_cast<double>(i) /
+                                         static_cast<double>(p));
         for (int it = 0; it < 30; ++it) {
             const auto [pn, dpn] = legendreAndDeriv(p, x);
             const double d2pn =

@@ -38,11 +38,8 @@ inline Correction harmonic(double u, int beads)
     Correction c;
     const double phase = N * std::asinh(u / (2 * N));
     c.phaseDeficit = gpr::safemath::harmonicPhaseDeficit(u, beads);
-    // ln sinh(a) = a + log1mexp(2a) - ln 2, stable for both small and large a.
-    const auto logSinh = [](double a) {
-        return a + gpr::safemath::machlerLog1mexp(2.0 * a) - std::log(2.);
-    };
-    c.logPartitionCorrection = logSinh(phase) - logSinh(u / 2);
+    c.logPartitionCorrection = gpr::safemath::logSinhPositive(phase) -
+                               gpr::safemath::logSinhPositive(u / 2);
     c.certifiedRegime = u / N <= .5;
     if (c.certifiedRegime) {
         c.deficitUpper = u * u * u / (48 * N * N);

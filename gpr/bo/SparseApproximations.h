@@ -44,6 +44,7 @@
 
 #include "gpr/bo/ComposableKernel.h"
 #include "gpr/bo/StationaryKernel.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr {
 namespace bo {
@@ -940,10 +941,9 @@ private:
         if (lv <= 1) return {0.0};
         const int m = (1 << (lv - 1)) + 1;
         std::vector<double> pts(static_cast<std::size_t>(m));
-        const double pi = std::acos(-1.0);
         for (int i = 0; i < m; ++i) {
-            pts[static_cast<std::size_t>(i)] = -std::cos(
-                pi * static_cast<double>(i) / static_cast<double>(m - 1));
+            pts[static_cast<std::size_t>(i)] = -gpr::safemath::cospi(
+                static_cast<double>(i) / static_cast<double>(m - 1));
             if (std::abs(pts[static_cast<std::size_t>(i)]) < 1e-15) {
                 pts[static_cast<std::size_t>(i)] = 0.0;
             }

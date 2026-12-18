@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "gpr/bo/StationaryKernel.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr {
 namespace bo {
@@ -225,14 +226,13 @@ public:
             throw std::invalid_argument(
                 "length scales do not match the vector");
         }
-        const double pi = std::acos(-1.0);
         double exponent = 0.0;
         for (Eigen::Index d = 0; d < count; ++d) {
             const double p = periods_.size() == 1 ? periods_[0] : periods_[d];
             const double l = length_scales_.size() == 1 ? length_scales_[0]
                                                         : length_scales_[d];
             const double s =
-                std::sin(pi * (left.coeff(d) - right.coeff(d)) / p) / l;
+                gpr::safemath::sinpi((left.coeff(d) - right.coeff(d)) / p) / l;
             exponent += 2.0 * s * s;
         }
         return variance_ * std::exp(-exponent);
@@ -312,7 +312,7 @@ public:
                 const double v =
                     c.variance.size() == 1 ? c.variance[0] : c.variance[d];
                 exp_arg += two_pi2 * tau * tau * v;
-                cos_prod *= std::cos(two_pi * tau * mu);
+                cos_prod *= gpr::safemath::cospi(2.0 * tau * mu);
             }
             sum += c.weight * std::exp(-exp_arg) * cos_prod;
         }

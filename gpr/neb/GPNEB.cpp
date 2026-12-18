@@ -64,6 +64,7 @@
 #include "LocalGP.h"
 #include "PairSplineModel.h"
 #include "gpr/bo/ExpectedImprovement.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/ObservationAcquisition.h"
 #include "gpr/ml/ScaleFreeTrustRegion.h"
@@ -2312,9 +2313,8 @@ double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
     // Using the along-chord component (not |F|) keeps an off-path image from
     // inflating its own allowance: its extra perpendicular force does not
     // enter the tangential projection.
-    const double cos_phi =
-        std::clamp(forward.dot(backward) / (nf * nb), -1.0, 1.0);
-    const double phi = std::acos(cos_phi);
+    const double phi = gpr::safemath::kahanAngle(forward, backward);
+    if (!std::isfinite(phi)) return 0.0;
     return std::abs(tangential_force) * std::tan(0.5 * phi);
 }
 
@@ -6981,10 +6981,9 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     const double proposed_norm = proposed.norm();
     const double force_norm = force.norm();
     if (proposed_norm > 0.0 && force_norm > 0.0 && options_.angle_reset) {
-        double cos_angle = proposed.dot(force) / (proposed_norm * force_norm);
-        cos_angle = std::clamp(cos_angle, -1.0, 1.0);
         constexpr double pi = 3.14159265358979323846;
-        const double angle = std::acos(cos_angle) * 180.0 / pi;
+        const double angle =
+            gpr::safemath::kahanAngle(proposed, force) * 180.0 / pi;
         if (angle > 90.0) {
             clearHistory();
             return objective.limitMotion(H0 * force, max_move);

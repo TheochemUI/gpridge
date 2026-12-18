@@ -383,6 +383,7 @@ struct ChartFitObjective {
     const ResidualFitConditioning& conditioning;
     const EigenMatrix& positions;
     std::shared_ptr<const KernelOperator> fixed_kernel;
+    const EigenMatrix* fixed_covariance = nullptr;
     std::shared_ptr<const geometry::CoordinateChart> chart;
     double log_output_variance;
     linalg::MpiContext communication;
@@ -437,19 +438,28 @@ struct ChartFitObjective {
             return;
         auto kernel = std::make_shared<ManifoldEnergyForceKernel>(
             chart, magnitude, length);
-        std::shared_ptr<const KernelOperator> covariance_kernel =
-            std::make_shared<Pullback>(kernel);
-        if (fixed_kernel)
-            covariance_kernel = std::make_shared<Sum>(
-                std::vector<std::shared_ptr<const KernelOperator>>{
-                    fixed_kernel, covariance_kernel});
-        const Coord added = positions.bottomRows(positions.rows() -
-                                                 conditioning.fitAnchorCount());
         EigenMatrix covariance;
-        if (!conditioning.prepareKernel(*covariance_kernel, added, projection,
-                                        covariance) ||
-            !conditioning.condition(posterior, covariance))
-            return;
+        if (fixed_covariance && fixed_covariance->size() > 0) {
+            const EigenMatrix chart_joint =
+                kernel->jointEnergyGradientCovariance(positions);
+            if (!conditioning.prepare(chart_joint, projection, covariance,
+                                      *fixed_covariance) ||
+                !conditioning.condition(posterior, covariance))
+                return;
+        } else {
+            std::shared_ptr<const KernelOperator> covariance_kernel =
+                std::make_shared<Pullback>(kernel);
+            if (fixed_kernel)
+                covariance_kernel = std::make_shared<Sum>(
+                    std::vector<std::shared_ptr<const KernelOperator>>{
+                        fixed_kernel, covariance_kernel});
+            const Coord added = positions.bottomRows(
+                positions.rows() - conditioning.fitAnchorCount());
+            if (!conditioning.prepareKernel(*covariance_kernel, added,
+                                            projection, covariance) ||
+                !conditioning.condition(posterior, covariance))
+                return;
+        }
         result.energy = posterior.negativeLogLikelihood();
         covariance.resize(0, 0);
         ScopedPhaseTimer timer(PhaseTimers::gradient_seconds);
@@ -887,6 +897,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     std::shared_ptr<const AdditivePairKernel> additive_kernel;
     bool includes_pair = true;
+    double pair_scale = 1.0;
     std::string kernel_name = "pair";
     ConditionalPosterior posterior;
     ResidualFitConditioning conditioning;
@@ -1549,9 +1560,14 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 // keeping every other fitted component fixed. A trusted
                 // pair update retains all other component parameters.
                 std::vector<std::shared_ptr<const KernelOperator>> fixed;
-                if (state->includes_pair)
-                    fixed.push_back(makeActiveCovarianceOperator(
-                        state->fitted_theta, active_lengths));
+                if (state->includes_pair) {
+                    auto pair_op = makeActiveCovarianceOperator(
+                        state->fitted_theta, active_lengths);
+                    if (state->pair_scale != 1.0)
+                        pair_op = std::make_shared<Scaled>(std::move(pair_op),
+                                                           state->pair_scale);
+                    fixed.push_back(std::move(pair_op));
+                }
                 if (state->environment_kernel)
                     fixed.push_back(state->environment_kernel);
                 if (state->additive_kernel)
@@ -1711,6 +1727,7 @@ void GaussianProcessRegression::selectCartesianResidual(
     const auto retained_additive = state.additive_kernel;
     const auto retained_cartesian = state.cartesian_kernel;
     const bool retained_pair = state.includes_pair;
+    const double retained_pair_scale = state.pair_scale;
     std::string retained_name = "pair";
     for (const auto& evidence: active_kernel_evidence_)
         if (evidence.selected) retained_name = evidence.kernel;
@@ -1720,15 +1737,26 @@ void GaussianProcessRegression::selectCartesianResidual(
     const double log_output_variance = std::log(outputVarianceScaleSquared());
     Eigen::VectorXd standalone_start;
     bool selected_projection = false;
+    const EigenMatrix fixed_pair_covariance =
+        (!state.conditioning.factor_execution && pair_kernel)
+            ? pair_kernel->jointEnergyGradientCovariance(fit_positions)
+            : EigenMatrix{};
     for (const bool include_pairs: {false, true}) {
         if (selected_component_only && include_pairs != bool(pair_kernel))
             continue;
         ConditionalPosterior posterior = background;
         ChartFitObjective objective{
-            posterior,       state.conditioning,
-            fit_positions,   include_pairs ? pair_kernel : nullptr,
-            chart,           log_output_variance,
-            backend().mpi(), backend().local()};
+            posterior,
+            state.conditioning,
+            fit_positions,
+            include_pairs ? pair_kernel : nullptr,
+            include_pairs && fixed_pair_covariance.size() > 0
+                ? &fixed_pair_covariance
+                : nullptr,
+            chart,
+            log_output_variance,
+            backend().mpi(),
+            backend().local()};
         // A component refit retains the baseline parameters and posterior.
         // Its trial owns the factor workspace; a rejected trial reconstructs
         // the baseline projection once, without overlapping two anchor factors.
@@ -1846,6 +1874,7 @@ void GaussianProcessRegression::selectCartesianResidual(
                 include_pairs ? retained_environment : nullptr;
             state.additive_kernel = include_pairs ? retained_additive : nullptr;
             state.includes_pair = include_pairs && retained_pair;
+            state.pair_scale = state.includes_pair ? retained_pair_scale : 1.0;
             state.kernel_name =
                 selected_component_only
                     ? retained_name
@@ -2165,6 +2194,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                     backend().local(), backend().environmentGpu(),
                     use_matern52);
             const double chosen_pair_scale = objective.pairScale(theta);
+            state.pair_scale = include_pairs ? chosen_pair_scale : 1.0;
             const std::shared_ptr<const KernelOperator> scaled_pair =
                 include_pairs
                     ? std::make_shared<Scaled>(pair_kernel, chosen_pair_scale)
@@ -2227,6 +2257,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
     if (pairs.empty()) return;
     const auto retained_kernel = state.kernel;
     const bool retained_pair = state.includes_pair;
+    const double retained_pair_scale = state.pair_scale;
     std::string retained_name = "pair";
     for (const auto& evidence: active_kernel_evidence_)
         if (evidence.selected) retained_name = evidence.kernel;
@@ -2420,6 +2451,7 @@ void GaussianProcessRegression::selectAdditivePairResidual(
                 state.cartesian_kernel = nullptr;
             }
             state.includes_pair = include_pairs && retained_pair;
+            state.pair_scale = state.includes_pair ? retained_pair_scale : 1.0;
             state.kernel_name = name;
             state.kernel =
                 include_pairs
@@ -2472,6 +2504,7 @@ bool GaussianProcessRegression::reconditionActivePosterior(
     state->cartesian_kernel = retained.cartesian_kernel;
     state->additive_kernel = retained.additive_kernel;
     state->includes_pair = retained.includes_pair;
+    state->pair_scale = retained.pair_scale;
     state->kernel_name = retained.kernel_name;
     state->fitted_lengths = retained.fitted_lengths;
     state->fitted_theta = retained.fitted_theta;

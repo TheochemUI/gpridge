@@ -342,6 +342,7 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 
 void GaussianProcessRegression::restandardizeFittedTargets()
 {
+    if (!outputScaleConvertsUnits()) return;
     const Eigen::Index n = full_fit_observations_.R.rows();
     const Eigen::Index dof = full_fit_observations_.R.cols();
     if (n <= 0 || dof <= 0 || full_fit_observations_.E.size() != n ||

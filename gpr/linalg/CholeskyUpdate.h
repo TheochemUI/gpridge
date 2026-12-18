@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "../../backend/Macros.h"
+#include "SafeMath.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "DistributedState.h"
 #endif
@@ -27,10 +28,12 @@ inline bool rank_one_update_lower(EigenMatrix& lower,
     Eigen::VectorXd update = vector;
     for (Eigen::Index j = 0; j < n; ++j) {
         const double diagonal = lower(j, j);
-        const double radius = std::hypot(diagonal, update(j));
-        if (!(diagonal > 0.0) || !std::isfinite(radius)) return false;
-        const double cosine = diagonal / radius;
-        const double sine = update(j) / radius;
+        if (!(diagonal > 0.0)) return false;
+        const auto givens = gpr::safemath::safeGivens(diagonal, update(j));
+        const double radius = givens.r;
+        if (!(radius > 0.0) || !std::isfinite(radius)) return false;
+        const double cosine = givens.c;
+        const double sine = givens.s;
         lower(j, j) = radius;
         for (Eigen::Index i = j + 1; i < n; ++i) {
             const double value = lower(i, j);
@@ -99,13 +102,19 @@ inline bool cholesky_rank_update(
                     factor +
                     static_cast<std::size_t>(local_first_col + offset) * rows;
                 const double diagonal = column[local_first_row + offset];
-                const double radius = std::hypot(diagonal, update(j));
-                if (!(diagonal > 0.0) || !std::isfinite(radius)) {
+                if (!(diagonal > 0.0)) {
                     rotations[0] = 0.0;
                     break;
                 }
-                const double cosine = diagonal / radius;
-                const double sine = update(j) / radius;
+                const auto givens =
+                    gpr::safemath::safeGivens(diagonal, update(j));
+                const double radius = givens.r;
+                if (!(radius > 0.0) || !std::isfinite(radius)) {
+                    rotations[0] = 0.0;
+                    break;
+                }
+                const double cosine = givens.c;
+                const double sine = givens.s;
                 rotations[1 + 2 * offset] = cosine;
                 rotations[2 + 2 * offset] = sine;
                 column[local_first_row + offset] = radius;

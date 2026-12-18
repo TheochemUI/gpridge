@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "gpr/bo/StationaryKernel.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr::bo {
 
@@ -114,10 +115,9 @@ inline void gaussLegendreInterval(int order, std::vector<double>& nodes,
 {
     nodes.resize(static_cast<std::size_t>(order));
     weights.resize(static_cast<std::size_t>(order));
-    const double pi = std::acos(-1.0);
     for (int index = 0; index < (order + 1) / 2; ++index) {
-        double root =
-            std::cos(pi * (index + 0.75) / (static_cast<double>(order) + 0.5));
+        double root = gpr::safemath::cospi((static_cast<double>(index) + 0.75) /
+                                           (static_cast<double>(order) + 0.5));
         for (int iteration = 0; iteration < 40; ++iteration) {
             double previous = 1.0;
             double current = root;

@@ -75,12 +75,9 @@ bool frameHasNearLinearBondedTriplet(const Eigen::VectorXd& positions,
                                           adaptiveSo3PositionAt(positions, j);
                 const Eigen::Vector3d v = adaptiveSo3PositionAt(positions, k) -
                                           adaptiveSo3PositionAt(positions, j);
-                const double denom = u.norm() * v.norm();
-                if (!(denom > 0.0) || !std::isfinite(denom)) continue;
-                const double cos_angle =
-                    std::clamp(u.dot(v) / denom, -1.0, 1.0);
-                const double angle_degrees =
-                    std::acos(cos_angle) * radians_to_degrees;
+                const double angle_rad = gpr::safemath::kahanAngle(u, v);
+                if (!std::isfinite(angle_rad)) continue;
+                const double angle_degrees = angle_rad * radians_to_degrees;
                 if (angle_degrees >= min_angle_degrees) return true;
             }
         }

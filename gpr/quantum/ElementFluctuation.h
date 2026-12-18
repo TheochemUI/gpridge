@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/SafeMath.h"
+
 // Spectral-element discretisation of the periodic fluctuation operator
 //
 //   J = -d^2/dtau^2 + H(tau)   on [0, period),  mass-weighted, hbar = 1,
@@ -77,7 +79,8 @@ inline Lobatto lobatto(int order)
     for (int i = 1; i < order; ++i) {
         // Interior nodes are the roots of P_order'; Newton from the Chebyshev
         // guess with P'' from the Legendre equation.
-        double x = -std::cos(std::numbers::pi * i / order);
+        double x = -gpr::safemath::cospi(static_cast<double>(i) /
+                                         static_cast<double>(order));
         for (int it = 0; it < 100; ++it) {
             double p, dp;
             legendre(order, x, p, dp);

@@ -12,6 +12,10 @@
 \brief Dense and structured linear algebra behind the GP: Cholesky and eigen solvers, linear operators, backend selection.
 */
 
+/*! \namespace gpr::safemath
+\brief Certified binary64 numerical primitives backed by rgsafemath v0.6.0 with exact pure-C++ fallbacks.
+*/
+
 /*! \namespace gpr::quantum
 \brief Models for quantum-path (instanton) searches: arc and tail actions, amplitude continuation.
 \warning Experimental instanton and quantum-path work in progress. These interfaces may change.

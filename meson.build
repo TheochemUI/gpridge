@@ -559,7 +559,7 @@ endif
 
 rgsafemath_dep = dependency(
     'rgsafemath',
-    version: '>=0.4.0',
+    version: '>=0.6.0',
     fallback: ['rgsafemath', 'rgsafemath_dep'],
     default_options: [
         'build_tests=false',

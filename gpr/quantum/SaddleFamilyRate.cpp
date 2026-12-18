@@ -7,6 +7,8 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr::quantum {
 double phasePlaneJacobian(const Eigen::VectorXd& normal,
                           const Eigen::VectorXd& derivative,
@@ -75,14 +77,10 @@ double logImFSaddleFamilyRate(double referenceAction,
                 "Unrepresentable saddle-family logarithm");
         logarithms.push_back(value);
     }
-    const double largest =
-        *std::max_element(logarithms.begin(), logarithms.end());
-    long double sum = 0;
-    for (double value: logarithms)
-        sum += std::exp(static_cast<long double>(value - largest));
+    const double log_total =
+        gpr::safemath::logSumExp(logarithms.data(), logarithms.size());
     const double result =
-        largest + static_cast<double>(std::log(sum)) +
-        std::log(symmetryFactor) - std::log(reference.duration) -
+        log_total + std::log(symmetryFactor) - std::log(reference.duration) -
         .5 * (std::log(2 * std::numbers::pi) + std::log(hbar));
     if (!std::isfinite(result))
         throw std::overflow_error(

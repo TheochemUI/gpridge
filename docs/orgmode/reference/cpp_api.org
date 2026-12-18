@@ -82,12 +82,21 @@ Programs built against the earlier C++ declarations must be rebuilt.
    * - Use a Student-t process instead of a GP
      - :doc:`../api/class_gpr_StudentTProcessRegression`
      - ``gpridge/StudentTProcessRegression.h``
+   * - Build a descriptor pullback kernel with cached L-BFGS NLML and LOO
+     - :doc:`../api/class_gpr_SpectralMaternPullbackKernel`
+     - ``gpridge/SpectralMaternPullbackKernel.h``
+   * - Wrap a differentiable ``rgdesc::Plan`` as a pullback coordinate chart
+     - :doc:`../api/class_gpr_RgdescPullbackChart`
+     - ``gpridge/RgdescPullbackChart.h``
+   * - Call certified numerical primitives (``rgsafemath`` v0.6.0)
+     - :doc:`../api/namespace_gpr_safemath`
+     - ``gpridge/SafeMath.h``
    * - Everything, by namespace
      - :doc:`../api/global`
      - ``include/gpridge/*.h``
 #+end_export
 
-The namespaces a reader meets first: =gpr= (the GP, kernels, priors and the surrogate-driven searches), =gpr::neb= (path, driver, acquisition), =atmd= (the dimer), =pot= (potential wrappers) and =gpr::linalg= (solver and backend selection).
+The namespaces a reader meets first: =gpr= (the GP, kernels, priors and the surrogate-driven searches), =gpr::neb= (path, driver, acquisition), =atmd= (the dimer), =pot= (potential wrappers), =gpr::linalg= (solver and backend selection) and =gpr::safemath= (certified binary64 numerical primitives).
 The index page lists the rest.
 
 * The standalone tree

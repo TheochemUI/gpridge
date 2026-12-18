@@ -508,7 +508,7 @@ void dimerTraceConCell(const gpr::vector3_reg (&lattice)[3], double cell[3],
         const double y = box[3 * axis + 1];
         const double z = box[3 * axis + 2];
         if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
-            const double norm = std::hypot(x, y, z);
+            const double norm = gpr::safemath::blueNorm2(box + 3 * axis, 3);
             if (std::isfinite(norm) && norm > 0.0) {
                 const double ux = x / norm;
                 const double uy = y / norm;
@@ -527,16 +527,11 @@ void dimerTraceConCell(const gpr::vector3_reg (&lattice)[3], double cell[3],
         cell[axis] = 25.0;
     }
 
-    // Use atan2(|u x v|, u . v) on unit vectors so near-collinear and
-    // extreme-scale cells retain precision without overflow or underflow.
+    // Use Kahan Sec. 12 angle on unit vectors so near-collinear, antiparallel,
+    // and extreme-scale cells retain full 53-bit precision.
     const auto degrees = [](const double u[3], const double v[3]) {
-        const double dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
-        if (dot == 0.0) return 90.0;
-        const double cx = u[1] * v[2] - u[2] * v[1];
-        const double cy = u[2] * v[0] - u[0] * v[2];
-        const double cz = u[0] * v[1] - u[1] * v[0];
-        const double angle = std::atan2(std::hypot(cx, cy, cz), dot) *
-                             (180.0 / std::numbers::pi);
+        const double angle =
+            gpr::safemath::kahanAngle(u, v, 3) * (180.0 / std::numbers::pi);
         return std::isfinite(angle) ? angle : 90.0;
     };
     // alpha is the angle between b and c, beta between a and c, gamma

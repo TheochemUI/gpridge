@@ -9,6 +9,7 @@
 #include <numbers>
 
 #include "MolecularGeometry.h"
+#include "gpr/linalg/SafeMath.h"
 namespace gpr::quantum {
 struct MolecularRingFluctuations {
     double logVibrationalPartition{}, logRotationalInertiaDeterminant{};
@@ -160,7 +161,7 @@ inline double molecularLogTstVibrationalPartition(
             if (!(curvature > 0))
                 throw std::domain_error("Unresolved molecular TST vibration");
             const double x = .5 * beta * hbar * std::sqrt(curvature);
-            value -= x + std::log(-std::expm1(-2 * x));
+            value -= x + gpr::safemath::machlerLog1mexp(2.0 * x);
         }
     return value;
 }
@@ -180,7 +181,7 @@ inline double molecularLogHarmonicRingPartition(
     for (double curvature: curvatures) {
         const double x = nodes * std::asinh(beta * hbar * std::sqrt(curvature) /
                                             (2 * nodes));
-        value -= x + std::log(-std::expm1(-2 * x));
+        value -= x + gpr::safemath::machlerLog1mexp(2.0 * x);
     }
     return value;
 }

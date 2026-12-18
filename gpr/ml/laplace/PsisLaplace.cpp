@@ -11,6 +11,8 @@
 #include <limits>
 #include <numeric>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr {
 namespace laplace {
 
@@ -44,13 +46,12 @@ std::vector<double> selfNormalisedWeights(const std::vector<double>& log_w)
     const double max_lw = *std::max_element(log_w.begin(), log_w.end());
     if (!std::isfinite(max_lw)) return std::vector<double>(K, 0.0);
     std::vector<double> w(K);
-    double sum = 0.0;
     for (std::size_t k = 0; k < K; ++k) {
         const double v = std::exp(log_w[k] - max_lw);
         w[k] = std::isfinite(v) ? v : 0.0;
-        sum += w[k];
     }
-    if (sum <= 0.0) return std::vector<double>(K, 0.0);
+    const double sum = gpr::safemath::sum2(w.data(), K);
+    if (!(sum > 0.0) || !std::isfinite(sum)) return std::vector<double>(K, 0.0);
     for (std::size_t k = 0; k < K; ++k)
         w[k] /= sum;
     return w;

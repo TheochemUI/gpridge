@@ -20,6 +20,7 @@
 
 #include "../../managers/io/ErrorManager.h"
 #include "../../managers/io/LogManager.h"
+#include "../linalg/SafeMath.h"
 #include "../ml/PhaseTimers.h"
 #include "SphereRotation.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
@@ -99,10 +100,11 @@ Eigen::MatrixXd rigid_motion_basis(const gpr::Coord& R, bool rotations)
         Eigen::VectorXd u = v;
         for (int pass = 0; pass < 2; ++pass)
             for (const auto& ou: ortho_basis) {
-                u -= u.dot(ou) * ou;
+                u -= gpr::safemath::dot2(u, ou) * ou;
             }
-        if (u.norm() > resolution) {
-            u.normalize();
+        const double unorm = gpr::safemath::blueNorm2(u);
+        if (unorm > resolution) {
+            u /= unorm;
             ortho_basis.push_back(u);
         }
     }

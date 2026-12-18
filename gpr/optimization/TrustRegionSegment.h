@@ -28,6 +28,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/linalg/SafeMath.h"
+
 namespace gpr {
 namespace optim {
 namespace detail {
@@ -75,16 +77,12 @@ inline bool segmentBallInterval(const Eigen::VectorXd& from,
             if (c > 0.0) return false;
             continue;
         }
-        const double disc = b * b - a * c;
-        if (disc < 0.0) return false;
-        // The two roots of a s^2 + 2 b s + c, without the cancellation of the
-        // textbook form when b dominates the discriminant.
-        const double q = -(b + std::copysign(std::sqrt(disc), b));
-        double r0 = q / a;
-        double r1 = (q != 0.0) ? c / q : r0;
-        if (r0 > r1) std::swap(r0, r1);
-        lo = std::max(lo, r0);
-        hi = std::min(hi, r1);
+        // Solve a s^2 + 2 b s + c = 0 using Kahan's FMA discriminant and
+        // cancellation-free Citardauq roots.
+        const auto roots = gpr::safemath::solveQuadraticReal(a, 2.0 * b, c);
+        if (!roots.has_value()) return false;
+        lo = std::max(lo, roots->first);
+        hi = std::min(hi, roots->second);
         if (lo > hi) return false;
     }
     return true;
