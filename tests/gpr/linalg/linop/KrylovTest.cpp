@@ -367,6 +367,28 @@ TEST(LinopKrylovTest, ForcedPrepareDeclinesAboveTheProbeCeiling)
     EXPECT_EQ(solver.probes(), 2);
 }
 
+TEST(LinopKrylovTest, ForcedPrepareKeepsAForecastPastTheAutoDispatchCap)
+{
+    // Order 60: the auto-dispatch cap is 4096 probes and the forced
+    // ceiling is 4096 * 4096 / 60 = 279620. This tolerance asks for a
+    // forecast between the two. The largest finite budget still declines
+    // after the first batch; an infinite budget keeps it.
+    const Eigen::Index n = 60;
+    const Problem p = makeProblem(n, 0.9, 1e-2, 47);
+    auto K = std::make_shared<linop::DenseOperator>(p.full);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-1;
+    linop::KrylovCovarianceSolver capped(K, p.noise);
+    EXPECT_FALSE(capped.prepare(Eigen::VectorXd::Ones(n), 8, tol,
+                                std::numeric_limits<double>::max(), 1));
+    EXPECT_EQ(capped.probes(), 2);
+    linop::KrylovCovarianceSolver forced(K, p.noise);
+    ASSERT_TRUE(forced.prepare(Eigen::VectorXd::Ones(n), 8, tol,
+                               std::numeric_limits<double>::infinity(), 1));
+    EXPECT_GT(forced.probes(), 4096);
+    EXPECT_LE(forced.probes(), 279620);
+}
+
 TEST(LinopKrylovTest, CostModelFollowsTheSpectrumNotTheOrder)
 {
     // The 16_oxirane refit Gram (order 820): pivot residual traces 1.2e5,
