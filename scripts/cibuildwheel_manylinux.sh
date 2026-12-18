@@ -5,9 +5,27 @@
 # and libgfortran into the wheel.
 set -euo pipefail
 
-dnf install -y dnf-plugins-core epel-release
+dnf_install_with_retry() {
+    local attempt
+    for attempt in 1 2 3 4; do
+        if dnf install -y \
+            --setopt=retries=5 \
+            --setopt=timeout=60 \
+            --setopt=minrate=100 \
+            "$@"; then
+            return 0
+        fi
+        echo "dnf install failed on attempt ${attempt}; refreshing repo metadata..." >&2
+        dnf clean expire-cache || true
+        dnf clean metadata || true
+        sleep $((attempt * 5))
+    done
+    return 1
+}
+
+dnf_install_with_retry dnf-plugins-core epel-release
 dnf config-manager --set-enabled powertools
-dnf install -y \
+dnf_install_with_retry \
     openblas-devel \
     gcc-gfortran \
     cmake \

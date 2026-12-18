@@ -241,7 +241,7 @@ The block below reads the energy of every frame of a band file, prints the barri
 cat > barrier.py <<'EOF'
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["readcon-chemfiles>=0.23.2,<0.24"]
+# dependencies = ["readcon-chemfiles>=0.27.1,<0.28"]
 # ///
 import sys
 

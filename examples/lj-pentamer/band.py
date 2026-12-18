@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["ase", "gpridge", "numpy", "readcon-chemfiles>=0.23.2,<0.24"]
+# dependencies = ["ase", "gpridge", "numpy", "readcon-chemfiles>=0.27.1,<0.28"]
 # ///
 """Run the LJ pentamer GP and standard bands from two CON files."""
 

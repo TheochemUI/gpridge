@@ -4,6 +4,12 @@
 # subprojects/cargo-home, so the fetch does not touch the network.
 set -euo pipefail
 
+# Avoid source-rebuilding preinstalled Tier-3 formulas (e.g. openssl/llvm on
+# macos-15-intel) and lockfile races when installing build prerequisites.
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_INSTALL_UPGRADE=1
+export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+
 brew install openblas libomp llvm zstd capnp
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- -y --default-toolchain 1.89.0 --profile minimal

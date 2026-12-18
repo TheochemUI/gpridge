@@ -608,6 +608,10 @@ linkcell_dep = dependency(
         'with_tests=false',
         'with_examples=false',
         'with_gpulite=disabled',
+        # linkcell::Error is thrown and caught only inside CutoffNeighbors.cpp
+        # (never across DSO boundaries). Linking linkcell_eh statically avoids
+        # an uninstalled DT_NEEDED liblinkcell_eh.so in Python wheels and sdists.
+        'eh_shared=false',
         # The fused k-nearest region links the compiler OpenMP runtime.
         # Pass this project's switch so a use_openmp=false build does not
         # inherit -fopenmp from libgomp. The oracle flag is a different

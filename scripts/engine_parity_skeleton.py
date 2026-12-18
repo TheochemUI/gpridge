@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["readcon-chemfiles>=0.23.2,<0.24"]
+# dependencies = ["readcon-chemfiles>=0.27.1,<0.28"]
 # ///
 """Write an engine-parity reference skeleton (geometry, no energies) from
 a .con reactant/product and an optional .xyz saddle.

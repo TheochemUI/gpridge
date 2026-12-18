@@ -253,7 +253,7 @@ Install with =python -m pip install 'gpridge>=1.0.0'= to exclude the =0.0.0= nam
 * Conda recipe
 
 =packaging/conda/recipe.yaml= is a =rattler-build= recipe with a local source path.
-It builds the library, its pkg-config and CMake packages and the Python module with the drivers, HDF5, Cap'n Proto, rgmin, anneal, Highway and readcon turned off (=packaging/conda/build.sh=).
+It builds the library, its pkg-config and CMake packages and the Python module with OpenBLAS and the required native dependencies (=rgmin=, =rgsafemath=, =rgdesc=, =rgsaddle=, =readcon=) enabled, while turning off the drivers, HDF5, Cap'n Proto, =anneal=, Highway, =readcon-db=, =chemfiles=, HiGHS, Ceres, OpenMP, MPI, =featomic= and =stdpar= (=packaging/conda/build.sh=).
 It is for local builds; the file header says it is never uploaded.
 
 #+begin_src bash :eval no :why needs-rattler-build-and-a-long-build

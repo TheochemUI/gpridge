@@ -246,7 +246,7 @@ pydseamslib = ">=2.11.1"
 # so both come from PyPI.
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
-readcon-chemfiles = ">=0.23.2, <0.24"
+readcon-chemfiles = ">=0.27.1, <0.28"
 readcon-db = ">=0.1.6,<0.2"
 
 [feature.jcim.dependencies]
@@ -538,7 +538,7 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
-readcon-chemfiles = ">=0.23.2, <0.24"
+readcon-chemfiles = ">=0.27.1, <0.28"
 pycapnp = ">=2.2.4,<3"
 # Workflow driver and dataset fetch live in the same env so a campaign
 # worker runs natively in scalapack (no nested pixi run when a task

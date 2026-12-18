@@ -7,7 +7,7 @@
 #     "jax[cpu]",
 #     "numpy",
 #     "polars",
-#     "readcon-chemfiles>=0.23.2,<0.24",
+#     "readcon-chemfiles>=0.27.1,<0.28",
 #     "rgpycrumbs>=1.14,<2",
 #     "scipy",
 #     "xyzrender",

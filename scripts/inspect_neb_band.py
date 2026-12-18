@@ -5,7 +5,7 @@
 #     "click>=8.1",
 #     "h5py>=3.10",
 #     "numpy>=1.26",
-#     "readcon-chemfiles>=0.23.2,<0.24",
+#     "readcon-chemfiles>=0.27.1,<0.28",
 #     "scipy>=1.10",
 # ]
 # ///

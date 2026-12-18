@@ -172,6 +172,7 @@ py.install_sources(
 
 py.install_sources(
     'gpridge/instanton/__init__.py',
+    'gpridge/instanton/chirped_kernel.py',
     'gpridge/instanton/circle_hess.py',
     'gpridge/instanton/cokriging.py',
     'gpridge/instanton/gate.py',

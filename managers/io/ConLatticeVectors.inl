@@ -13,7 +13,10 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 
 namespace gpr::io {
@@ -43,11 +46,50 @@ const char* parseJsonNumber(const char* p, const char* end, double& out)
 {
     p = skipJsonSpace(p, end);
     if (p >= end) return nullptr;
+    // Validate RFC 8259 JSON number grammar so NaN, Inf, leading '+', and hex
+    // literals are rejected uniformly across all standard libraries (including
+    // Apple libc++ where floating-point std::from_chars may be unavailable).
+    const char* const start = p;
+    if (*p == '-') {
+        ++p;
+        if (p >= end) return nullptr;
+    }
+    if (*p == '0') {
+        ++p;
+    } else if (*p >= '1' && *p <= '9') {
+        while (p < end && *p >= '0' && *p <= '9')
+            ++p;
+    } else {
+        return nullptr;
+    }
+    if (p < end && *p == '.') {
+        ++p;
+        if (p >= end || *p < '0' || *p > '9') return nullptr;
+        while (p < end && *p >= '0' && *p <= '9')
+            ++p;
+    }
+    if (p < end && (*p == 'e' || *p == 'E')) {
+        ++p;
+        if (p < end && (*p == '+' || *p == '-')) ++p;
+        if (p >= end || *p < '0' || *p > '9') return nullptr;
+        while (p < end && *p >= '0' && *p <= '9')
+            ++p;
+    }
     double value = 0.0;
-    const auto parsed = std::from_chars(p, end, value);
-    if (parsed.ec != std::errc{} || !std::isfinite(value)) return nullptr;
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L && \
+    !defined(__APPLE__)
+    const auto parsed = std::from_chars(start, p, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != p || !std::isfinite(value))
+        return nullptr;
+#else
+    std::istringstream stream(
+        std::string(start, static_cast<std::size_t>(p - start)));
+    stream.imbue(std::locale::classic());
+    if (!(stream >> value) || !stream.eof() || !std::isfinite(value))
+        return nullptr;
+#endif
     out = value;
-    return parsed.ptr;
+    return p;
 }
 
 const char* skipJsonString(const char* p, const char* end)

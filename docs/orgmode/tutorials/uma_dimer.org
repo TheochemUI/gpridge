@@ -38,7 +38,7 @@ The block therefore starts at the image before the highest, so the dimer has a s
 uv run --script - "${BAND:-$GPRIDGE_ROOT/paper/jcim/records/band/hcn/band.con}" <<'PY'
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "readcon-chemfiles>=0.23.2,<0.24"]
+# dependencies = ["numpy", "readcon-chemfiles>=0.27.1,<0.28"]
 # ///
 import sys
 
@@ -127,7 +127,7 @@ It also converts the =Final midpoint coordinates= of a =gprd.log= into bond leng
 cat > saddle_bonds.py <<'EOF'
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["ase", "numpy", "readcon-chemfiles>=0.23.2,<0.24"]
+# dependencies = ["ase", "numpy", "readcon-chemfiles>=0.27.1,<0.28"]
 # ///
 import sys
 from pathlib import Path
