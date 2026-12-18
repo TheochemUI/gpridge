@@ -200,7 +200,7 @@ def parse_set_if_present(text: str, structs) -> list[Key]:
         r"|(?:const auto\*|if \(const auto\*)\s*(?P<tvar>\w+)\s*=\s*"
         r"tableAt\(\*?(?P<tparent>\w+),\s*\"(?P<tkey>\w+)\"\)"
         r"|auto (?P<bvar>\w+)\s*=\s*(?P<bparent>\w+)\.get(?P<bfield>\w+)\(\);"
-        r"|setIfPresent<(?P<type>[\w:]+)>\(\s*\*(?P<svar>\w+),\s*"
+        r"|setIfPresent<\s*(?P<type>[\w:]+)\s*>\(\s*\*(?P<svar>\w+),\s*"
         r"\"(?P<skey>\w+)\",(?P<body>.*?)\}\);",
         re.S,
     )

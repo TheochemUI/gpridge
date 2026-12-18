@@ -164,6 +164,22 @@ void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
     setter(*value);
 }
 
+// rgconf v0.6.0 writes this wire field from the detailed envelope. The
+// assignment repeats that write. Domain checks stay on the caller side:
+// unknown keys, ConfigValueRangeError, and exact invalid_argument text.
+#ifdef GPRN_HAS_RGCONF
+template <class Store>
+void storeUnlessRgconf(Store&&)
+{
+}
+#else
+template <class Store>
+void storeUnlessRgconf(Store&& store)
+{
+    std::forward<Store>(store)();
+}
+#endif
+
 gpr::schema::VibrationalStencil parseVibrationalStencilToml(
     const std::string& value)
 {
@@ -301,37 +317,49 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                        "lbfgs",
                        "mmf"},
                       "band");
-    setIfPresent<int32_t>(*band, "nimages",
-                          [&](const auto& value) { neb.setNImages(value); });
+    setIfPresent<int32_t>(*band, "nimages", [&](const auto& value) {
+    // imageCount = nimages + 2, catalog [3, 1000]. Outside that, sanitize
+    // drops the key and this int32 wire value has to stay.
+#ifdef GPRN_HAS_RGCONF
+        if (value < 1 || value > 998) neb.setNImages(value);
+#else
+        neb.setNImages(value);
+#endif
+    });
     setIfPresent<std::string>(*band, "mode", [&](const auto& value) {
-        neb.setMode(parseNebModeToml(value));
+        const auto parsed = parseNebModeToml(value);
+        storeUnlessRgconf([&] { neb.setMode(parsed); });
     });
     setIfPresent<std::string>(
         *band, "irc_saddle_hessian", [&](const auto& value) {
+            auto parsed = gpr::schema::IrcSaddleHessian::MEASURED;
             if (value == "measured")
-                neb.setIrcSaddleHessian(
-                    gpr::schema::IrcSaddleHessian::MEASURED);
+                parsed = gpr::schema::IrcSaddleHessian::MEASURED;
             else if (value == "model")
-                neb.setIrcSaddleHessian(gpr::schema::IrcSaddleHessian::MODEL);
+                parsed = gpr::schema::IrcSaddleHessian::MODEL;
             else
                 throw std::invalid_argument(
                     "Unknown band.irc_saddle_hessian: " + value);
+            storeUnlessRgconf([&] { neb.setIrcSaddleHessian(parsed); });
         });
     setIfPresent<std::string>(
         *band, "vibrational_stencil", [&](const auto& value) {
-            neb.setVibrationalStencil(parseVibrationalStencilToml(value));
+            const auto parsed = parseVibrationalStencilToml(value);
+            storeUnlessRgconf([&] { neb.setVibrationalStencil(parsed); });
         });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
-        neb.setConvergedForce(value);
+        storeUnlessRgconf([&] { neb.setConvergedForce(value); });
     });
-    setIfPresent<std::string>(
-        *band, "convergence_force_norm", [&](const auto& value) {
-            const auto norm = gpr::parseForceNorm(value);
+    setIfPresent<
+        std::string>(*band, "convergence_force_norm", [&](const auto& value) {
+        const auto norm = gpr::parseForceNorm(value);
+        // "auto" is auto_as_unset, so the envelope does not write it.
+        if (!norm) {
+            neb.initForceNorm().setAutomatic();
+            return;
+        }
+        storeUnlessRgconf([&] {
             auto field = neb.initForceNorm();
-            if (!norm) {
-                field.setAutomatic();
-                return;
-            }
             switch (*norm) {
                 case ConvergenceNormType::L2_NORM:
                     field.setSelected(
@@ -347,40 +375,51 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
                     break;
             }
         });
+    });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
-        neb.setMaxIterations(value);
+        storeUnlessRgconf([&] { neb.setMaxIterations(value); });
     });
     setIfPresent<int32_t>(*band, "max_inner_iter", [&](const auto& value) {
-        neb.setMaxInnerIter(value);
+        storeUnlessRgconf([&] { neb.setMaxInnerIter(value); });
     });
     setIfPresent<double>(*band, "spring_constant", [&](const auto& value) {
-        neb.setSpringConstant(value);
+        storeUnlessRgconf([&] { neb.setSpringConstant(value); });
     });
     setIfPresent<double>(*band, "spring_constant_min", [&](const auto& value) {
+    // negative_as_unset. A negative sentinel stays on the wire.
+#ifdef GPRN_HAS_RGCONF
+        if (value < 0.0) neb.setSpringConstantMin(value);
+#else
         neb.setSpringConstantMin(value);
+#endif
     });
     setIfPresent<bool>(*band, "geometric_spring", [&](const auto& value) {
-        neb.setGeometricSpring(value);
+        storeUnlessRgconf([&] { neb.setGeometricSpring(value); });
     });
-    setIfPresent<bool>(*band, "climbing_image",
-                       [&](const auto& value) { neb.setClimbingImage(value); });
+    setIfPresent<bool>(*band, "climbing_image", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setClimbingImage(value); });
+    });
     setIfPresent<bool>(
-        *band, "climbing_image_converged_only",
-        [&](const auto& value) { neb.setClimbingImageConvergedOnly(value); });
+        *band, "climbing_image_converged_only", [&](const auto& value) {
+            storeUnlessRgconf(
+                [&] { neb.setClimbingImageConvergedOnly(value); });
+        });
     setIfPresent<double>(*band, "ci_activation_tol", [&](const auto& value) {
-        neb.setCiActivationTol(value);
+        storeUnlessRgconf([&] { neb.setCiActivationTol(value); });
     });
     setIfPresent<double>(*band, "ci_activation_factor", [&](const auto& value) {
-        neb.setCiActivationFactor(value);
+        storeUnlessRgconf([&] { neb.setCiActivationFactor(value); });
     });
     setIfPresent<bool>(*band, "idpp",
                        [&](const auto& value) { neb.setIdpp(value); });
     setIfPresent<bool>(*band, "sidpp",
                        [&](const auto& value) { neb.setSidpp(value); });
-    setIfPresent<double>(*band, "sidpp_alpha",
-                         [&](const auto& value) { neb.setSidppAlpha(value); });
-    setIfPresent<bool>(*band, "sidpp_geodesic",
-                       [&](const auto& value) { neb.setSidppGeodesic(value); });
+    setIfPresent<double>(*band, "sidpp_alpha", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setSidppAlpha(value); });
+    });
+    setIfPresent<bool>(*band, "sidpp_geodesic", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setSidppGeodesic(value); });
+    });
     // Each seeding key selects its initializer on its own: sidpp = true
     // and sidpp_geodesic = true turn on the IDPP gate the band builder
     // reads, and the geodesic key also selects the sequential variant.
@@ -394,23 +433,26 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         }
     });
     setIfPresent<bool>(*band, "geodesic_image_prior", [&](const auto& value) {
-        neb.setGeodesicImagePrior(value);
+        storeUnlessRgconf([&] { neb.setGeodesicImagePrior(value); });
     });
     setIfPresent<bool>(*band, "endpoint_assign", [&](const auto& value) {
-        neb.setEndpointAssign(value);
+        storeUnlessRgconf([&] { neb.setEndpointAssign(value); });
     });
     setIfPresent<double>(*band, "endpoint_assign_kmax", [&](const auto& value) {
-        neb.setEndpointAssignKmax(value);
+        storeUnlessRgconf([&] { neb.setEndpointAssignKmax(value); });
     });
-    setIfPresent<bool>(*band, "midrun_realign",
-                       [&](const auto& value) { neb.setMidrunRealign(value); });
+    setIfPresent<bool>(*band, "midrun_realign", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setMidrunRealign(value); });
+    });
     setIfPresent<int32_t>(*band, "reparam_period", [&](const auto& value) {
-        neb.setReparamPeriod(value);
+        storeUnlessRgconf([&] { neb.setReparamPeriod(value); });
     });
-    setIfPresent<double>(*band, "reparam_tol",
-                         [&](const auto& value) { neb.setReparamTol(value); });
-    setIfPresent<bool>(*band, "eon_inner_mode",
-                       [&](const auto& value) { neb.setEonInnerMode(value); });
+    setIfPresent<double>(*band, "reparam_tol", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setReparamTol(value); });
+    });
+    setIfPresent<bool>(*band, "eon_inner_mode", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setEonInnerMode(value); });
+    });
     if (const auto* table = tableAt(*band, "lbfgs")) {
         rejectUnknownKeys(
             *table,
@@ -421,42 +463,49 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             "band.lbfgs");
         auto options = neb.getLbfgs();
         setIfPresent<double>(*table, "max_move", [&](const auto& value) {
-            options.setMaxMove(value);
+            storeUnlessRgconf([&] { options.setMaxMove(value); });
         });
         setIfPresent<int32_t>(*table, "memory", [&](const auto& value) {
-            options.setMemory(value);
+            storeUnlessRgconf([&] { options.setMemory(value); });
         });
         setIfPresent<double>(
-            *table, "inverse_curvature",
-            [&](const auto& value) { options.setInverseCurvature(value); });
+            *table, "inverse_curvature", [&](const auto& value) {
+                storeUnlessRgconf([&] { options.setInverseCurvature(value); });
+            });
         setIfPresent<double>(
-            *table, "finite_difference",
-            [&](const auto& value) { options.setFiniteDifference(value); });
+            *table, "finite_difference", [&](const auto& value) {
+                storeUnlessRgconf([&] { options.setFiniteDifference(value); });
+            });
         setIfPresent<bool>(*table, "auto_scale", [&](const auto& value) {
-            options.setAutoScale(value);
+            storeUnlessRgconf([&] { options.setAutoScale(value); });
         });
         setIfPresent<bool>(*table, "angle_reset", [&](const auto& value) {
-            options.setAngleReset(value);
+            storeUnlessRgconf([&] { options.setAngleReset(value); });
         });
         setIfPresent<bool>(*table, "distance_reset", [&](const auto& value) {
-            options.setDistanceReset(value);
+            storeUnlessRgconf([&] { options.setDistanceReset(value); });
         });
         setIfPresent<int32_t>(*table, "sketch_history", [&](const auto& value) {
-            options.setSketchHistory(value);
+            storeUnlessRgconf([&] { options.setSketchHistory(value); });
         });
         setIfPresent<uint64_t>(*table, "sketch_seed", [&](const auto& value) {
+        // Whole floats above 2^53 are erased before resolve.
+#ifdef GPRN_HAS_RGCONF
+            if (value > 9007199254740992ull) options.setSketchSeed(value);
+#else
             options.setSketchSeed(value);
+#endif
         });
         setIfPresent<int32_t>(*table, "sketch_h0_rank", [&](const auto& value) {
-            options.setSketchH0Rank(value);
+            storeUnlessRgconf([&] { options.setSketchH0Rank(value); });
         });
         setIfPresent<double>(*table, "sketch_h0_eps", [&](const auto& value) {
-            options.setSketchH0Eps(value);
+            storeUnlessRgconf([&] { options.setSketchH0Eps(value); });
         });
         setIfPresent<double>(
             *table, "newton_agreement", [&](const auto& value) {
                 gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(value);
-                options.setNewtonAgreement(value);
+                storeUnlessRgconf([&] { options.setNewtonAgreement(value); });
             });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
@@ -469,47 +518,58 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             "band.mmf");
         auto options = neb.getMmf();
         setIfPresent<bool>(*table, "use_mmf", [&](const auto& value) {
-            options.setUseMmf(value);
+            storeUnlessRgconf([&] { options.setUseMmf(value); });
         });
         setIfPresent<bool>(*table, "rg_minmode_dimer", [&](const auto& value) {
-            options.setRgMinmodeDimer(value);
+            storeUnlessRgconf([&] { options.setRgMinmodeDimer(value); });
         });
         setIfPresent<double>(*table, "trigger_force", [&](const auto& value) {
-            options.setTriggerForce(value);
+            storeUnlessRgconf([&] { options.setTriggerForce(value); });
         });
         setIfPresent<double>(*table, "trigger_factor", [&](const auto& value) {
-            options.setTriggerFactor(value);
+            storeUnlessRgconf([&] { options.setTriggerFactor(value); });
         });
         setIfPresent<int64_t>(*table, "max_steps", [&](const auto& value) {
+        // applyCount stores an int32. Negatives and values above uint32
+        // are erased before resolve; anything above int32 stays here.
+#ifdef GPRN_HAS_RGCONF
+            constexpr auto kInt32Max =
+                static_cast<int64_t>(std::numeric_limits<int32_t>::max());
+            if (value < 0 || value > kInt32Max) options.setMaxSteps(value);
+#else
             options.setMaxSteps(value);
+#endif
         });
+        // Deprecated alias: the envelope status is not user provenance.
         setIfPresent<int64_t>(
             *table, "ci_stability_count",
             [&](const auto& value) { options.setCiStabilityCount(value); });
         setIfPresent<double>(*table, "angle_tol", [&](const auto& value) {
-            options.setAngleTol(value);
+            storeUnlessRgconf([&] { options.setAngleTol(value); });
         });
         setIfPresent<int32_t>(*table, "max_phases", [&](const auto& value) {
-            options.setMaxPhases(value);
+            storeUnlessRgconf([&] { options.setMaxPhases(value); });
         });
         setIfPresent<int32_t>(*table, "max_inner_iter", [&](const auto& value) {
-            options.setMaxInnerIter(value);
+            storeUnlessRgconf([&] { options.setMaxInnerIter(value); });
         });
         setIfPresent<int32_t>(*table, "max_rot_iter", [&](const auto& value) {
-            options.setMaxRotIter(value);
+            storeUnlessRgconf([&] { options.setMaxRotIter(value); });
         });
         setIfPresent<bool>(*table, "eval_image1", [&](const auto& value) {
-            options.setEvalImage1(value);
+            storeUnlessRgconf([&] { options.setEvalImage1(value); });
         });
         setIfPresent<double>(*table, "perturb", [&](const auto& value) {
-            options.setPerturb(value);
+            storeUnlessRgconf([&] { options.setPerturb(value); });
         });
         setIfPresent<bool>(*table, "keep_improving", [&](const auto& value) {
-            options.setKeepImproving(value);
+            storeUnlessRgconf([&] { options.setKeepImproving(value); });
         });
         setIfPresent<double>(
-            *table, "imspe_soft_threshold",
-            [&](const auto& value) { options.setImspeSoftThreshold(value); });
+            *table, "imspe_soft_threshold", [&](const auto& value) {
+                storeUnlessRgconf(
+                    [&] { options.setImspeSoftThreshold(value); });
+            });
     }
 }
 
@@ -541,62 +601,70 @@ void populateGp(const toml::table& root,
                        "scalapack_nprow"},
                       "gp");
     auto model = params.getGpr();
-    setIfPresent<double>(*table, "gp_sigma2",
-                         [&](const auto& value) { model.setGpSigma2(value); });
+    setIfPresent<double>(*table, "gp_sigma2", [&](const auto& value) {
+        storeUnlessRgconf([&] { model.setGpSigma2(value); });
+    });
     setIfPresent<double>(*table, "jitter_sigma2", [&](const auto& value) {
-        model.setJitterSigma2(value);
+        storeUnlessRgconf([&] { model.setJitterSigma2(value); });
     });
     setIfPresent<double>(*table, "noise_sigma2", [&](const auto& value) {
-        model.setNoiseSigma2(value);
+        storeUnlessRgconf([&] { model.setNoiseSigma2(value); });
     });
     setIfPresent<bool>(*table, "no_output_norm", [&](const auto& value) {
-        model.setDisableOutputNormalization(value);
+        storeUnlessRgconf([&] { model.setDisableOutputNormalization(value); });
     });
     setIfPresent<bool>(*table, "zbl_prior_mean", [&](const auto& value) {
-        model.setUseZblPriorMean(value);
+        storeUnlessRgconf([&] { model.setUseZblPriorMean(value); });
     });
     setIfPresent<bool>(
-        *table, "use_rigid_null_deflation",
-        [&](const auto& value) { model.setUseRigidNullDeflation(value); });
+        *table, "use_rigid_null_deflation", [&](const auto& value) {
+            storeUnlessRgconf([&] { model.setUseRigidNullDeflation(value); });
+        });
     setIfPresent<bool>(*table, "profile_predict_mean", [&](const auto& value) {
-        model.setProfilePredictMean(value);
+        storeUnlessRgconf([&] { model.setProfilePredictMean(value); });
     });
     setIfPresent<bool>(*table, "profile_energy_split", [&](const auto& value) {
-        model.setProfileEnergySplit(value);
+        storeUnlessRgconf([&] { model.setProfileEnergySplit(value); });
     });
     setIfPresent<bool>(
-        *table, "profile_gradient_split",
-        [&](const auto& value) { model.setProfileGradientSplit(value); });
+        *table, "profile_gradient_split", [&](const auto& value) {
+            storeUnlessRgconf([&] { model.setProfileGradientSplit(value); });
+        });
     auto optimizer = params.getOptimizer();
+    // Omitted keys leave the caller's profile choice. The envelope does not
+    // carry these presence bits.
     optimizer.setWorkflowModeExplicit(!!(*table)["hyperparameter_mode"]);
     optimizer.setObjectiveExplicit(!!(*table)["hyperparameter_objective"]);
     setIfPresent<std::string>(
         *table, "hyperparameter_mode", [&](const auto& value) {
-            optimizer.setWorkflowMode(parseHyperparameterModeToml(value));
+            const auto parsed = parseHyperparameterModeToml(value);
+            storeUnlessRgconf([&] { optimizer.setWorkflowMode(parsed); });
         });
     setIfPresent<std::string>(
         *table, "hyperparameter_objective", [&](const auto& value) {
-            optimizer.setObjective(parseHyperparameterObjectiveToml(value));
+            const auto parsed = parseHyperparameterObjectiveToml(value);
+            storeUnlessRgconf([&] { optimizer.setObjective(parsed); });
         });
     setIfPresent<int32_t>(*table, "max_iter", [&](const auto& value) {
-        optimizer.setMaxIter(value);
+        storeUnlessRgconf([&] { optimizer.setMaxIter(value); });
     });
     setIfPresent<double>(*table, "tol_func", [&](const auto& value) {
-        optimizer.setTolFunc(value);
+        storeUnlessRgconf([&] { optimizer.setTolFunc(value); });
     });
     setIfPresent<double>(*table, "tol_sol", [&](const auto& value) {
-        optimizer.setTolSol(value);
+        storeUnlessRgconf([&] { optimizer.setTolSol(value); });
     });
     auto priors = optimizer.getLengthScalePriors();
     setIfPresent<bool>(*table, "ls_prior", [&](const auto& value) {
-        priors.setLengthScalePrior(value);
+        storeUnlessRgconf([&] { priors.setLengthScalePrior(value); });
     });
     auto hssvd = params.getHsSvd();
     setIfPresent<bool>(*table, "principled_nugget", [&](const auto& value) {
-        hssvd.setPrincipledNugget(value);
+        storeUnlessRgconf([&] { hssvd.setPrincipledNugget(value); });
     });
-    setIfPresent<double>(*table, "kappa_max",
-                         [&](const auto& value) { hssvd.setKappaMax(value); });
+    setIfPresent<double>(*table, "kappa_max", [&](const auto& value) {
+        storeUnlessRgconf([&] { hssvd.setKappaMax(value); });
+    });
     if (const auto* options = tableAt(*table, "hssvd")) {
         rejectUnknownKeys(
             *options,
@@ -605,28 +673,34 @@ void populateGp(const toml::table& root,
              "local_active_set_size", "local_posterior_active_set_size"},
             "gp.hssvd");
         setIfPresent<bool>(*options, "use_solver", [&](const auto& value) {
-            hssvd.setUseSolver(value);
+            storeUnlessRgconf([&] { hssvd.setUseSolver(value); });
         });
-        setIfPresent<bool>(*options, "use_objective_contractions",
-                           [&](const auto& value) {
-                               hssvd.setUseObjectiveContractions(value);
-                           });
+        setIfPresent<bool>(
+            *options, "use_objective_contractions", [&](const auto& value) {
+                storeUnlessRgconf(
+                    [&] { hssvd.setUseObjectiveContractions(value); });
+            });
         setIfPresent<double>(*options, "dual_chop_tol", [&](const auto& value) {
-            hssvd.setDualChopTol(value);
+            storeUnlessRgconf([&] { hssvd.setDualChopTol(value); });
         });
         setIfPresent<int32_t>(
-            *options, "dual_randomized_sketch",
-            [&](const auto& value) { hssvd.setDualRandomizedSketch(value); });
+            *options, "dual_randomized_sketch", [&](const auto& value) {
+                storeUnlessRgconf(
+                    [&] { hssvd.setDualRandomizedSketch(value); });
+            });
         setIfPresent<bool>(*options, "dual_lapack_rrr", [&](const auto& value) {
-            hssvd.setDualLapackRrr(value);
+            storeUnlessRgconf([&] { hssvd.setDualLapackRrr(value); });
         });
         setIfPresent<int32_t>(
-            *options, "local_active_set_size",
-            [&](const auto& value) { hssvd.setLocalActiveSetSize(value); });
-        setIfPresent<int32_t>(*options, "local_posterior_active_set_size",
-                              [&](const auto& value) {
-                                  hssvd.setLocalPosteriorActiveSetSize(value);
-                              });
+            *options, "local_active_set_size", [&](const auto& value) {
+                storeUnlessRgconf([&] { hssvd.setLocalActiveSetSize(value); });
+            });
+        setIfPresent<int32_t>(
+            *options, "local_posterior_active_set_size",
+            [&](const auto& value) {
+                storeUnlessRgconf(
+                    [&] { hssvd.setLocalPosteriorActiveSetSize(value); });
+            });
     }
     using Field = gpr::schema::GpInitializationField;
     std::vector<Field> configured_fields;
@@ -644,10 +718,11 @@ void populateGp(const toml::table& root,
 
     auto linalg = params.getLinearAlgebra();
     setIfPresent<int32_t>(
-        *table, "scalapack_block_size",
-        [&](const auto& value) { linalg.setScalapackBlockSize(value); });
+        *table, "scalapack_block_size", [&](const auto& value) {
+            storeUnlessRgconf([&] { linalg.setScalapackBlockSize(value); });
+        });
     setIfPresent<int32_t>(*table, "scalapack_nprow", [&](const auto& value) {
-        linalg.setScalapackNprow(value);
+        storeUnlessRgconf([&] { linalg.setScalapackNprow(value); });
     });
 }
 
@@ -664,10 +739,12 @@ void populateUncertainty(const toml::table& root,
         "uncertainty");
     auto options = params.getUncertainty();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
-        options.setMode(parseUncertaintyModeToml(value));
+        const auto parsed = parseUncertaintyModeToml(value);
+        storeUnlessRgconf([&] { options.setMode(parsed); });
     });
     setIfPresent<std::string>(*table, "variance_arm", [&](const auto& value) {
-        options.setVarianceArm(parseVarianceArmToml(value));
+        const auto parsed = parseVarianceArmToml(value);
+        storeUnlessRgconf([&] { options.setVarianceArm(parsed); });
     });
     if (const auto node = (*table)["rff_features"]) {
         if (const auto* text = node.as_string()) {
@@ -676,7 +753,7 @@ void populateUncertainty(const toml::table& root,
                     "uncertainty.rff_features must be a non-negative integer "
                     "or \"auto\"");
             }
-            options.setRffFeatures(-1);
+            storeUnlessRgconf([&] { options.setRffFeatures(-1); });
         } else {
             setIfPresent<int32_t>(
                 *table, "rff_features", [&](const auto& value) {
@@ -685,7 +762,7 @@ void populateUncertainty(const toml::table& root,
                             "uncertainty.rff_features must be a non-negative "
                             "integer or \"auto\"");
                     }
-                    options.setRffFeatures(value);
+                    storeUnlessRgconf([&] { options.setRffFeatures(value); });
                 });
         }
     }
@@ -695,20 +772,27 @@ void populateUncertainty(const toml::table& root,
                 throw std::invalid_argument(
                     "uncertainty.rff_force_tol_fraction must be in [0, 1)");
             }
-            options.setRffForceTolFraction(value);
+            storeUnlessRgconf([&] { options.setRffForceTolFraction(value); });
         });
     setIfPresent<double>(*table, "accept_tau", [&](const auto& value) {
-        options.setAcceptTau(value);
+        storeUnlessRgconf([&] { options.setAcceptTau(value); });
     });
     setIfPresent<double>(*table, "accept_tau_relative", [&](const auto& value) {
+    // negative_as_unset. A negative sentinel stays on the wire.
+#ifdef GPRN_HAS_RGCONF
+        if (value < 0.0) options.setAcceptTauRelative(value);
+#else
         options.setAcceptTauRelative(value);
+#endif
     });
     setIfPresent<double>(*table, "inner_unc_relative", [&](const auto& value) {
-        options.setInnerUncRelative(value);
+        storeUnlessRgconf([&] { options.setInnerUncRelative(value); });
     });
     setIfPresent<bool>(
-        *table, "stable_posterior_variance",
-        [&](const auto& value) { options.setStablePosteriorVariance(value); });
+        *table, "stable_posterior_variance", [&](const auto& value) {
+            storeUnlessRgconf(
+                [&] { options.setStablePosteriorVariance(value); });
+        });
 }
 
 void populateAcquisition(const toml::table& root,
@@ -723,29 +807,35 @@ void populateAcquisition(const toml::table& root,
                        "theta_shift_skip_auto"},
                       "acquisition");
     setIfPresent<std::string>(*table, "kind", [&](const auto& value) {
-        neb.setAcquisition(parseAcquisitionToml(value));
+        const auto parsed = parseAcquisitionToml(value);
+        storeUnlessRgconf([&] { neb.setAcquisition(parsed); });
     });
     setIfPresent<bool>(*table, "three_phase_picker", [&](const auto& value) {
-        neb.setThreePhasePicker(value);
+        storeUnlessRgconf([&] { neb.setThreePhasePicker(value); });
     });
-    setIfPresent<bool>(*table, "seed_full_chain",
-                       [&](const auto& value) { neb.setSeedFullChain(value); });
-    setIfPresent<int32_t>(*table, "oie_evals",
-                          [&](const auto& value) { neb.setOieEvals(value); });
+    setIfPresent<bool>(*table, "seed_full_chain", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setSeedFullChain(value); });
+    });
+    setIfPresent<int32_t>(*table, "oie_evals", [&](const auto& value) {
+        storeUnlessRgconf([&] { neb.setOieEvals(value); });
+    });
     setIfPresent<int32_t>(
-        *table, "per_image_min_train",
-        [&](const auto& value) { neb.setPerImageMinTrain(value); });
+        *table, "per_image_min_train", [&](const auto& value) {
+            storeUnlessRgconf([&] { neb.setPerImageMinTrain(value); });
+        });
     setIfPresent<int32_t>(*table, "per_image_knn", [&](const auto& value) {
-        neb.setPerImageKnn(value);
+        storeUnlessRgconf([&] { neb.setPerImageKnn(value); });
     });
     setIfPresent<double>(
-        *table, "imspe_refit_skip_relative_tol",
-        [&](const auto& value) { neb.setImspeRefitSkipRelativeTol(value); });
+        *table, "imspe_refit_skip_relative_tol", [&](const auto& value) {
+            storeUnlessRgconf([&] { neb.setImspeRefitSkipRelativeTol(value); });
+        });
     setIfPresent<double>(
-        *table, "theta_shift_skip_tol",
-        [&](const auto& value) { neb.setThetaShiftSkipTol(value); });
+        *table, "theta_shift_skip_tol", [&](const auto& value) {
+            storeUnlessRgconf([&] { neb.setThetaShiftSkipTol(value); });
+        });
     setIfPresent<bool>(*table, "theta_shift_skip_auto", [&](const auto& value) {
-        neb.setThetaShiftSkipAuto(value);
+        storeUnlessRgconf([&] { neb.setThetaShiftSkipAuto(value); });
     });
 }
 
@@ -760,35 +850,38 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
                       "trust");
     auto options = neb.getTrust();
     setIfPresent<std::string>(*table, "metric", [&](const auto& value) {
-        options.setMetric(parseDistanceMetricToml(value));
+        const auto parsed = parseDistanceMetricToml(value);
+        storeUnlessRgconf([&] { options.setMetric(parsed); });
     });
     setIfPresent<bool>(*table, "use_adaptive", [&](const auto& value) {
-        options.setUseAdaptive(value);
+        storeUnlessRgconf([&] { options.setUseAdaptive(value); });
     });
-    setIfPresent<double>(*table, "radius",
-                         [&](const auto& value) { options.setRadius(value); });
+    setIfPresent<double>(*table, "radius", [&](const auto& value) {
+        storeUnlessRgconf([&] { options.setRadius(value); });
+    });
     setIfPresent<double>(*table, "adaptive_A", [&](const auto& value) {
-        options.setAdaptiveA(value);
+        storeUnlessRgconf([&] { options.setAdaptiveA(value); });
     });
     setIfPresent<double>(*table, "adaptive_floor", [&](const auto& value) {
-        options.setAdaptiveFloor(value);
+        storeUnlessRgconf([&] { options.setAdaptiveFloor(value); });
     });
-    setIfPresent<double>(*table, "t_min",
-                         [&](const auto& value) { options.setTMin(value); });
+    setIfPresent<double>(*table, "t_min", [&](const auto& value) {
+        storeUnlessRgconf([&] { options.setTMin(value); });
+    });
     setIfPresent<double>(*table, "delta_explore", [&](const auto& value) {
-        options.setDeltaExplore(value);
+        storeUnlessRgconf([&] { options.setDeltaExplore(value); });
     });
     setIfPresent<int32_t>(*table, "half_life", [&](const auto& value) {
-        options.setHalfLife(value);
+        storeUnlessRgconf([&] { options.setHalfLife(value); });
     });
     setIfPresent<double>(*table, "ratio_at_limit", [&](const auto& value) {
-        options.setRatioAtLimit(value);
+        storeUnlessRgconf([&] { options.setRatioAtLimit(value); });
     });
     setIfPresent<bool>(*table, "scalefree_trust", [&](const auto& value) {
-        neb.setScalefreeTrust(value);
+        storeUnlessRgconf([&] { neb.setScalefreeTrust(value); });
     });
     setIfPresent<double>(*table, "scalefree_tau", [&](const auto& value) {
-        neb.setScalefreeTau(value);
+        storeUnlessRgconf([&] { neb.setScalefreeTau(value); });
     });
 }
 
@@ -926,6 +1019,8 @@ void populateOracle(const toml::table& root,
     if (!oracle) return;
     rejectUnknownKeys(
         *oracle, {"potential", "parameters", "metatomic", "plugin"}, "oracle");
+    // potential.arm is not copied onto the job-file string. Plugin labels
+    // stay verbatim; sanitize rewrites only the rgconf copy.
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
@@ -956,23 +1051,26 @@ void populateOracle(const toml::table& root,
                        "so3_policy", "uncertainty_threshold"},
                       "oracle.metatomic");
     setIfPresent<std::string>(*table, "model", [&](const auto& value) {
-        params.setModel(value.c_str());
+        storeUnlessRgconf([&] { params.setModel(value.c_str()); });
     });
     setIfPresent<std::string>(*table, "device", [&](const auto& value) {
-        params.setDevice(value.c_str());
+        storeUnlessRgconf([&] { params.setDevice(value.c_str()); });
     });
     auto options = params.getMetatomic();
     setIfPresent<int32_t>(*table, "rotations", [&](const auto& value) {
-        options.setRotations(value);
+        storeUnlessRgconf([&] { options.setRotations(value); });
     });
-    setIfPresent<bool>(*table, "so3_probe",
-                       [&](const auto& value) { options.setSo3Probe(value); });
+    setIfPresent<bool>(*table, "so3_probe", [&](const auto& value) {
+        storeUnlessRgconf([&] { options.setSo3Probe(value); });
+    });
     setIfPresent<std::string>(*table, "so3_policy", [&](const auto& value) {
-        options.setSo3Policy(parseSo3PolicyToml(value));
+        const auto parsed = parseSo3PolicyToml(value);
+        storeUnlessRgconf([&] { options.setSo3Policy(parsed); });
     });
     setIfPresent<double>(
-        *table, "uncertainty_threshold",
-        [&](const auto& value) { options.setUncertaintyThreshold(value); });
+        *table, "uncertainty_threshold", [&](const auto& value) {
+            storeUnlessRgconf([&] { options.setUncertaintyThreshold(value); });
+        });
 }
 
 void populateRun(const toml::table& root,
@@ -988,35 +1086,39 @@ void populateRun(const toml::table& root,
          "trace_con_output", "use_prune", "gp_init"},
         "run");
     setIfPresent<std::string>(*table, "reactant", [&](const auto& value) {
-        params.setReactant(value.c_str());
+        storeUnlessRgconf([&] { params.setReactant(value.c_str()); });
     });
     setIfPresent<std::string>(*table, "product", [&](const auto& value) {
-        params.setProduct(value.c_str());
+        storeUnlessRgconf([&] { params.setProduct(value.c_str()); });
     });
     setIfPresent<std::string>(*table, "output", [&](const auto& value) {
-        params.setOutput(value.c_str());
+        storeUnlessRgconf([&] { params.setOutput(value.c_str()); });
     });
     setIfPresent<std::string>(*table, "gp_init", [&](const auto& value) {
-        params.setGpInit(value.c_str());
+        storeUnlessRgconf([&] { params.setGpInit(value.c_str()); });
     });
     setIfPresent<std::string>(*table, "con_output", [&](const auto& value) {
-        params.setConOutput(value.c_str());
+        storeUnlessRgconf([&] { params.setConOutput(value.c_str()); });
     });
-    setIfPresent<uint32_t>(*table, "seed",
-                           [&](const auto& value) { params.setSeed(value); });
+    setIfPresent<uint32_t>(*table, "seed", [&](const auto& value) {
+        storeUnlessRgconf([&] { params.setSeed(value); });
+    });
     setIfPresent<int32_t>(*table, "max_iterations", [&](const auto& value) {
-        neb.setMaxIterations(value);
+        storeUnlessRgconf([&] { neb.setMaxIterations(value); });
     });
     setIfPresent<double>(*table, "converged_force", [&](const auto& value) {
-        neb.setConvergedForce(value);
+        storeUnlessRgconf([&] { neb.setConvergedForce(value); });
     });
     auto trace = params.getTrace();
-    setIfPresent<bool>(*table, "trace_band_history",
-                       [&](const auto& value) { trace.setBandHistory(value); });
+    setIfPresent<bool>(*table, "trace_band_history", [&](const auto& value) {
+        storeUnlessRgconf([&] { trace.setBandHistory(value); });
+    });
     setIfPresent<std::string>(*table, "trace_con_output",
                               [&](const auto& value) {
-                                  trace.setTraceConPath(value.c_str());
-                                  trace.setGeometriesConV2(!value.empty());
+                                  storeUnlessRgconf([&] {
+                                      trace.setTraceConPath(value.c_str());
+                                      trace.setGeometriesConV2(!value.empty());
+                                  });
                               });
     setIfPresent<bool>(*table, "use_prune", [&](bool value) {
         (void)value;
@@ -1037,21 +1139,24 @@ void populateLinalg(const toml::table& root,
                       "linalg");
     auto linalg = params.getLinearAlgebra();
     setIfPresent<std::string>(*table, "mode", [&](const auto& value) {
+        auto parsed = gpr::schema::LinalgMode::REPRODUCIBLE;
         if (value == "reproducible")
-            linalg.setMode(gpr::schema::LinalgMode::REPRODUCIBLE);
+            parsed = gpr::schema::LinalgMode::REPRODUCIBLE;
         else if (value == "library")
-            linalg.setMode(gpr::schema::LinalgMode::LIBRARY);
+            parsed = gpr::schema::LinalgMode::LIBRARY;
         else
             throw std::invalid_argument("Unknown linalg.mode: " + value);
+        storeUnlessRgconf([&] { linalg.setMode(parsed); });
     });
     setIfPresent<int32_t>(*table, "threads", [&](const auto& value) {
         if (value < 1)
             throw std::invalid_argument("linalg.threads must be at least 1");
-        linalg.setThreads(value);
+        storeUnlessRgconf([&] { linalg.setThreads(value); });
     });
     setIfPresent<std::string>(
         *table, "training_product", [&](const auto& value) {
-            linalg.setTrainingProductLibrary(value.c_str());
+            storeUnlessRgconf(
+                [&] { linalg.setTrainingProductLibrary(value.c_str()); });
         });
 }
 
@@ -1063,17 +1168,10 @@ toml::table* childTable(toml::table& parent, std::string_view key)
     return nullptr;
 }
 
-// rgconf's enum vocabulary is the Cap'n Proto identifier. gpridge job files
-// still use the historical tokens. Rewrite only the tokens rgconf rejects;
-// the gpridge message is filled from the original table before this copy.
-void rewriteLegacyToken(toml::table& table, std::string_view key,
-                        const std::string& from, const std::string& to)
-{
-    if (auto* text = table.get_as<std::string>(key)) {
-        if (text->get() == from) text->get() = to;
-    }
-}
-
+// rgconf v0.6.0 accepts the historical enum tokens, bool use_mmf, and
+// convergence_force_norm = "auto". This copy only hides tables and wire
+// sentinels that are outside the physical schema. The gpridge message is
+// filled from the original table before this copy.
 void sanitizeForRgconf(toml::table& root)
 {
     auto numericValue = [](const toml::table& tbl,
@@ -1106,26 +1204,7 @@ void sanitizeForRgconf(toml::table& root)
         if (auto images = numericValue(*band, "nimages")) {
             if (*images < 1.0 || *images > 998.0) band->erase("nimages");
         }
-        if (auto* text = band->get_as<std::string>("convergence_force_norm")) {
-            const std::string& name = text->get();
-            if (name == "auto") {
-                band->erase("convergence_force_norm");
-            } else if (name == "l2" || name == "l2_norm" || name == "l2Norm") {
-                text->get() = "l2Euclidean";
-            } else if (name == "linf" || name == "linf_norm" ||
-                       name == "linfNorm") {
-                text->get() = "maxComponentLinf";
-            } else if (name == "max_force_on_atom" ||
-                       name == "maxForceOnAtom") {
-                text->get() = "maxAtomL2";
-            }
-        }
         if (auto* mmf = childTable(*band, "mmf")) {
-            if (auto* enabled = mmf->get_as<bool>("use_mmf")) {
-                const bool on = enabled->get();
-                mmf->erase("use_mmf");
-                mmf->insert("use_mmf", on ? "inlinePeakImage" : "disabled");
-            }
             const double u32Max =
                 static_cast<double>(std::numeric_limits<std::uint32_t>::max());
             if (auto steps = numericValue(*mmf, "max_steps")) {
@@ -1156,49 +1235,6 @@ void sanitizeForRgconf(toml::table& root)
                 run->insert("seed", static_cast<std::int64_t>(val));
             }
         }
-    }
-    if (auto* gp = childTable(root, "gp")) {
-        rewriteLegacyToken(*gp, "hyperparameter_mode", "lbfgs", "mapLbfgs");
-        rewriteLegacyToken(*gp, "hyperparameter_mode", "bb", "mapLbfgs");
-        rewriteLegacyToken(*gp, "hyperparameter_mode", "map_lbfgs", "mapLbfgs");
-        rewriteLegacyToken(*gp, "hyperparameter_objective", "loocv", "loo");
-        rewriteLegacyToken(*gp, "hyperparameter_objective", "loo_cv", "loo");
-        rewriteLegacyToken(*gp, "hyperparameter_objective", "local-loo",
-                           "blockLoo");
-        rewriteLegacyToken(*gp, "hyperparameter_objective", "local_loo",
-                           "blockLoo");
-        rewriteLegacyToken(*gp, "hyperparameter_objective", "block_loo",
-                           "blockLoo");
-    }
-    if (auto* acquisition = childTable(root, "acquisition")) {
-        rewriteLegacyToken(*acquisition, "kind", "ei", "expectedImprovement");
-        rewriteLegacyToken(*acquisition, "kind", "thompson",
-                           "thompsonSampling");
-        rewriteLegacyToken(*acquisition, "kind", "max_variance", "maxVariance");
-        rewriteLegacyToken(*acquisition, "kind", "max_force", "maxForce");
-        rewriteLegacyToken(*acquisition, "kind", "priority_cascade",
-                           "priorityCascade");
-    }
-    if (auto* uncertainty = childTable(root, "uncertainty")) {
-        rewriteLegacyToken(*uncertainty, "variance_arm", "psis", "psisRandom");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "psis-random",
-                           "psisRandom");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "psis_random",
-                           "psisRandom");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "delta",
-                           "deltaMethod");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "delta-method",
-                           "deltaMethod");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "delta_method",
-                           "deltaMethod");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "psis-deterministic",
-                           "psisDeterministic");
-        rewriteLegacyToken(*uncertainty, "variance_arm", "psis_deterministic",
-                           "psisDeterministic");
-        rewriteLegacyToken(*uncertainty, "mode", "laplace-slice",
-                           "laplaceSlice");
-        rewriteLegacyToken(*uncertainty, "mode", "laplace_slice",
-                           "laplaceSlice");
     }
 }
 
@@ -2016,6 +2052,11 @@ void loadInputParametersFromToml(const std::string& path,
     auto params = message.initRoot<gpr::schema::InputParameters>();
     params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
     auto neb = params.getMethod().initNeb();
+    // Unknown-key text, ConfigValueRangeError, oracle.parameters,
+    // oracle.plugin, idpp/sidpp side effects, explicit-optimizer bits, the
+    // gp initialization list, use_prune, and wire sentinels stay in this
+    // walk. Scalar stores the detailed envelope repeats are skipped when
+    // rgconf is linked.
     populateLinalg(root, params);
     populateBand(root, neb);
     populateGp(root, params);

@@ -1,23 +1,159 @@
 #!/usr/bin/env python3
-"""Convert eOn config.ini [GPR Dimer] section to gpridge config.toml."""
+"""Convert eOn config.ini [GPR Dimer] and [Optimizer] into gpridge config.toml.
+
+When the ``rgconf`` Python package is installed, values come from
+``rgconf.resolve_ini_detailed`` on the ``eonLegacyIni`` profile. Otherwise
+a standard-library ``configparser`` fallback resolves the same keys. Keys
+the job file omits keep the historical gpridge dimer defaults this script
+has always emitted, which are not the schema defaults.
+"""
 
 import argparse
 import configparser
+import math
 import sys
+from pathlib import Path
+
+try:
+    import rgconf
+except ImportError:
+    rgconf = None
+
+_USER = {"explicitlySet", "layeredOverride", "mutatedMidRun"}
+
+_LEGACY_DIMER_KEYS = {
+    "active_radius": "saddleSearch.gprDimer.activeRadiusAngstrom",
+    "dimer_separation": "saddleSearch.gprDimer.dimerSepAngstrom",
+    "rotation_opt_method": "saddleSearch.gprDimer.rotationOptMethod",
+    "translation_opt_method": "saddleSearch.gprDimer.translationOptMethod",
+    "divisor_t_dimer": "saddleSearch.gprDimer.divisorT",
+    "max_midpoint_displacement": "saddleSearch.gprDimer.midpointMaxDispAngstrom",
+    "ratio_at_limit": "saddleSearch.gprDimer.ratioAtLimit",
+    "convex_region_step_size": "saddleSearch.gprDimer.convStepAngstrom",
+    "max_step_size": "saddleSearch.gprDimer.maxStepAngstrom",
+    "rotation_removal_projection_threshold": "saddleSearch.gprDimer.rotremThreshold",
+    "max_initial_rotation_iterations": "saddleSearch.gprDimer.initialRotationMaxIterations",
+    "nogp_initial_rotations": "saddleSearch.gprDimer.nogpInitialRotations",
+    "converged_angle": "saddleSearch.gprDimer.initialRotationConvergenceAngleRad",
+    "max_outer_iterations": "saddleSearch.gprDimer.maxOuterIterations",
+    "max_inner_iterations": "saddleSearch.gprDimer.maxInnerIterations",
+    "max_relaxation_rotation_iterations": "saddleSearch.gprDimer.relaxationMaxRotationIterations",
+    "has_many_iterations": "saddleSearch.gprDimer.hasManyIterations",
+    "relaxation_converged_angle": "saddleSearch.gprDimer.relaxationConvergedAngleRad",
+    "gpr_noise_variance": "saddleSearch.gprDimer.gp.likelihoodNoiseVariance",
+    "gpr_jitter_variance": "saddleSearch.gprDimer.gp.jitterVariance",
+    "gpr_variance": "saddleSearch.gprDimer.gp.covarianceNoiseVariance",
+    "prior_mean": "saddleSearch.gprDimer.gp.priorMean",
+    "prior_degrees_of_freedom": "saddleSearch.gprDimer.gp.priorNu",
+    "prior_variance": "saddleSearch.gprDimer.gp.priorVariance",
+    "opt_max_iterations": "saddleSearch.gprDimer.gp.maxIterations",
+    "opt_tol_func": "saddleSearch.gprDimer.gp.functionTolerance",
+    "opt_tol_sol": "saddleSearch.gprDimer.gp.solutionTolerance",
+    "scg_lambda_limit": "saddleSearch.gprDimer.gp.lambdaLimit",
+    "scg_lambda_init": "saddleSearch.gprDimer.scgLambdaInit",
+    "es_dist_metric": "saddleSearch.gprDimer.esDistMetric",
+    "es_threshold": "saddleSearch.gprDimer.esThreshold",
+    "use_prune": "saddleSearch.gprDimer.usePrune",
+    "start_prune_at": "saddleSearch.gprDimer.pruneBegin",
+    "nprune_vals": "saddleSearch.gprDimer.pruneMaxVals",
+    "prune_threshold": "saddleSearch.gprDimer.pruneThreshold",
+    "report_level": "saddleSearch.gprDimer.reportLevel",
+    "debug_level": "saddleSearch.gprDimer.debugLevel",
+}
+
+
+def _resolve_fields_stdlib(text: str) -> dict:
+    cp = configparser.ConfigParser()
+    cp.read_string(text)
+    fields: dict = {}
+    if "GPR Dimer" in cp:
+        for key, raw in cp["GPR Dimer"].items():
+            canonical = _LEGACY_DIMER_KEYS.get(key.lower())
+            if canonical is not None:
+                val: object = raw
+                if key.lower() == "nogp_initial_rotations":
+                    val = raw.strip().lower() in {"1", "true", "yes", "on"}
+                fields[canonical] = {"status": "explicitlySet", "value": val}
+    if "Optimizer" in cp and "converged_force" in cp["Optimizer"]:
+        fields["optimizer.convergence.forceToleranceEvPerAngstrom"] = {
+            "status": "explicitlySet",
+            "value": cp["Optimizer"]["converged_force"],
+        }
+    return fields
+
+
+def _explicit(fields: dict, *keys: str):
+    for key in keys:
+        slot = fields.get(key)
+        if not isinstance(slot, dict):
+            continue
+        if slot.get("status") not in _USER:
+            continue
+        value = slot.get("value")
+        if value is None:
+            continue
+        return value
+    return None
+
+
+def _number(value, default: str) -> str:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        if math.isnan(value):
+            return "nan"
+        if value.is_integer() and abs(value) < 2**53:
+            return str(int(value))
+        return format(value, ".12g")
+    return str(value)
+
+
+def _bool(value, default: str) -> str:
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return "true" if value.lower() in {"1", "true", "yes", "on"} else "false"
+    return "true" if value else "false"
+
+
+def _quote(value, default: str) -> str:
+    text = default if value is None else str(value)
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _dimer(fields: dict, name: str):
+    return _explicit(fields, f"saddleSearch.gprDimer.{name}")
+
+
+def _gp(fields: dict, name: str):
+    return _explicit(
+        fields,
+        f"saddleSearch.gprDimer.gp.{name}",
+        f"surrogateGp.{name}",
+    )
 
 
 def convert(ini_path: str, con_path: str | None = None) -> str:
-    cp = configparser.ConfigParser()
-    cp.read(ini_path)
-    g = dict(cp["GPR Dimer"]) if "GPR Dimer" in cp else {}
-    o = dict(cp["Optimizer"]) if "Optimizer" in cp else {}
+    text = Path(ini_path).read_text(encoding="utf-8")
+    if rgconf is not None:
+        detailed = rgconf.resolve_ini_detailed("eonLegacyIni", text, ini_path)
+        fields = detailed.get("fields")
+        if not isinstance(fields, dict):
+            raise RuntimeError("rgconf detailed envelope has no fields object")
+    else:
+        fields = _resolve_fields_stdlib(text)
 
-    # Cell dimensions from .con file if provided
     cell = [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
     if con_path:
-        with open(con_path) as f:
-            lines = f.readlines()
-            # Line 3 (0-indexed line 2) has box dimensions
+        with open(con_path) as handle:
+            lines = handle.readlines()
             parts = lines[2].split()
             if len(parts) >= 3:
                 cell = [
@@ -34,6 +170,20 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
 
     cell_str = "[" + ", ".join(f"{v}" for v in cell) + "]"
 
+    # gpr_noise_variance is likelihood noise and gpr_variance is covariance
+    # noise. This dimer file stores them crossed: gpSigma2 gets the noise
+    # variance and noiseSigma2 gets the covariance variance.
+    nogp = _dimer(fields, "nogpInitialRotations")
+    if nogp is None:
+        use_gpr = "false"
+    else:
+        use_gpr = "false" if nogp else "true"
+
+    # methodRot / methodTrans stay "lbfgs" unless the dimer keys are set.
+    # optimizer.method is the eOn minimizer, not those two dimer axes.
+    rotation = _dimer(fields, "rotationOptMethod")
+    translation = _dimer(fields, "translationOptMethod")
+
     lines = []
     lines.append("# Generated from eOn config.ini")
     lines.append(f"cellDimensions = {cell_str}")
@@ -44,81 +194,107 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
     lines.append("sepDists = [0.02, 0.3, 1.0, 3.0]")
     lines.append("")
     lines.append("[problem]")
-    lines.append(f"actdistFro = {g.get('active_radius', '30.3')}")
-    lines.append(f"dimerSep = {g.get('dimer_separation', '0.01')}")
-    lines.append('methodRot = "lbfgs"')
-    lines.append('methodTrans = "lbfgs"')
-    lines.append(f"finalConvergenceForce = {o.get('converged_force', '0.01')}")
-    lines.append(f"divisorTdimerGP = {g.get('divisor_t_dimer', '10')}")
-    lines.append(f"midpointMaxDisp = {g.get('max_midpoint_displacement', '0.5')}")
-    lines.append(f"ratioAtLimit = {g.get('ratio_at_limit', '0.666666666667')}")
+    lines.append(
+        f"actdistFro = {_number(_dimer(fields, 'activeRadiusAngstrom'), '30.3')}"
+    )
+    lines.append(f"dimerSep = {_number(_dimer(fields, 'dimerSepAngstrom'), '0.01')}")
+    lines.append(f"methodRot = {_quote(rotation, 'lbfgs')}")
+    lines.append(f"methodTrans = {_quote(translation, 'lbfgs')}")
+    lines.append(
+        "finalConvergenceForce = "
+        + _number(
+            _explicit(fields, "optimizer.convergence.forceToleranceEvPerAngstrom"),
+            "0.01",
+        )
+    )
+    lines.append(f"divisorTdimerGP = {_number(_dimer(fields, 'divisorT'), '10')}")
+    lines.append(
+        "midpointMaxDisp = " + _number(_dimer(fields, "midpointMaxDispAngstrom"), "0.5")
+    )
+    lines.append(
+        f"ratioAtLimit = {_number(_dimer(fields, 'ratioAtLimit'), '0.666666666667')}"
+    )
     lines.append("")
     lines.append("[problem.paramTrans]")
-    lines.append(f"stepLength = {g.get('convex_region_step_size', '0.1')}")
-    lines.append(f"maxStepLength = {g.get('max_step_size', '0.05')}")
-    rr = g.get("rotation_removal_projection_threshold", "inf")
-    lines.append(f"rotremThresh = {rr}")
+    lines.append(f"stepLength = {_number(_dimer(fields, 'convStepAngstrom'), '0.1')}")
+    lines.append(
+        f"maxStepLength = {_number(_dimer(fields, 'maxStepAngstrom'), '0.05')}"
+    )
+    lines.append(f"rotremThresh = {_number(_dimer(fields, 'rotremThreshold'), 'inf')}")
     lines.append("")
     lines.append("[problem.initialRotations]")
-    lines.append(f"maxIterations = {g.get('max_initial_rotation_iterations', '6')}")
-    nogp = g.get("nogp_initial_rotations", "true").lower()
-    use_gpr = "false" if nogp == "true" else "true"
+    lines.append(
+        "maxIterations = "
+        + _number(_dimer(fields, "initialRotationMaxIterations"), "6")
+    )
     lines.append(f"useGpr = {use_gpr}")
-    lines.append(f"convergenceAngle = {g.get('converged_angle', '0.0873')}")
+    lines.append(
+        "convergenceAngle = "
+        + _number(_dimer(fields, "initialRotationConvergenceAngleRad"), "0.0873")
+    )
     lines.append("")
     lines.append("[problem.relaxation]")
-    lines.append(f"maxOuterIterations = {g.get('max_outer_iterations', '300')}")
-    lines.append(f"maxInnerIterations = {g.get('max_inner_iterations', '200')}")
     lines.append(
-        f"maxRotationIterations = {g.get('max_relaxation_rotation_iterations', '10')}"
+        "maxOuterIterations = " + _number(_dimer(fields, "maxOuterIterations"), "300")
     )
-    hmi = g.get("has_many_iterations", "true").lower()
-    lines.append(f"assumeManyIterations = {hmi}")
+    lines.append(
+        "maxInnerIterations = " + _number(_dimer(fields, "maxInnerIterations"), "200")
+    )
+    lines.append(
+        "maxRotationIterations = "
+        + _number(_dimer(fields, "relaxationMaxRotationIterations"), "10")
+    )
+    lines.append(
+        "assumeManyIterations = " + _bool(_dimer(fields, "hasManyIterations"), "true")
+    )
     lines.append("useGprForInitialTranslation = true")
     lines.append("")
     lines.append("[problem.relaxation.convergence]")
-    lines.append(f"angle = {g.get('relaxation_converged_angle', '0.01')}")
+    lines.append(
+        "angle = " + _number(_dimer(fields, "relaxationConvergedAngleRad"), "0.01")
+    )
     lines.append("force = 0.001")
     lines.append("")
     lines.append("[gpr]")
-    lines.append(f"gpSigma2 = {g.get('gpr_noise_variance', '1e-5')}")
-    lines.append(f"jitterSigma2 = {g.get('gpr_jitter_variance', '0')}")
-    lines.append(f"noiseSigma2 = {g.get('gpr_variance', '1e-7')}")
+    lines.append(
+        "gpSigma2 = " + _number(_gp(fields, "likelihoodNoiseVariance"), "1e-5")
+    )
+    lines.append("jitterSigma2 = " + _number(_gp(fields, "jitterVariance"), "0"))
+    lines.append(
+        "noiseSigma2 = " + _number(_gp(fields, "covarianceNoiseVariance"), "1e-7")
+    )
     lines.append("")
     lines.append("[gpr.prior]")
-    lines.append(f"mu = {g.get('prior_mean', '0.0')}")
-    lines.append(f"nu = {g.get('prior_degrees_of_freedom', '20.0')}")
-    lines.append(f"s2 = {g.get('prior_variance', '1.0')}")
+    lines.append(f"mu = {_number(_gp(fields, 'priorMean'), '0.0')}")
+    lines.append(f"nu = {_number(_gp(fields, 'priorNu'), '20.0')}")
+    lines.append(f"s2 = {_number(_gp(fields, 'priorVariance'), '1.0')}")
     lines.append("")
     lines.append("[optimizer]")
-    opt_method = g.get("hyperparameter_opt_method", "SCG_opt").lower()
-    if "scg" in opt_method:
-        lines.append('algorithm = "scg"')
-    else:
-        lines.append('algorithm = "scg"')
+    # Both historical branches emitted scg, including a non-scg method name.
+    lines.append('algorithm = "scg"')
     lines.append("checkDerivative = false")
-    lines.append(f"maxIter = {g.get('opt_max_iterations', '400')}")
-    lines.append(f"tolFunc = {g.get('opt_tol_func', '1e-3')}")
-    lines.append(f"tolSol = {g.get('opt_tol_sol', '1e-3')}")
+    lines.append(f"maxIter = {_number(_gp(fields, 'maxIterations'), '400')}")
+    lines.append(f"tolFunc = {_number(_gp(fields, 'functionTolerance'), '1e-3')}")
+    lines.append(f"tolSol = {_number(_gp(fields, 'solutionTolerance'), '1e-3')}")
     lines.append("")
     lines.append("[optimizer.scg]")
-    lines.append(f"lambdaLimit = {g.get('scg_lambda_limit', '1e16')}")
-    lines.append(f"lambda = {g.get('scg_lambda_init', '100')}")
+    lines.append(f"lambdaLimit = {_number(_gp(fields, 'lambdaLimit'), '1e16')}")
+    lines.append(f"lambda = {_number(_dimer(fields, 'scgLambdaInit'), '100')}")
     lines.append('curvatureMode = "exact"')
     lines.append("")
     lines.append("[early_stopping]")
-    lines.append(f'dist_metric = "{g.get("es_dist_metric", "emd")}"')
-    lines.append(f"threshold = {g.get('es_threshold', '1.2')}")
+    lines.append(f"dist_metric = {_quote(_dimer(fields, 'esDistMetric'), 'emd')}")
+    lines.append(f"threshold = {_number(_dimer(fields, 'esThreshold'), '1.2')}")
     lines.append("")
     lines.append("[pruning]")
-    lines.append(f"usePrune = {g.get('use_prune', 'false')}")
-    lines.append(f"pruneBegin = {g.get('start_prune_at', '10')}")
-    lines.append(f"pruneNVals = {g.get('nprune_vals', '4')}")
-    lines.append(f"pruneThreshold = {g.get('prune_threshold', '0.5')}")
+    lines.append(f"usePrune = {_bool(_dimer(fields, 'usePrune'), 'false')}")
+    lines.append(f"pruneBegin = {_number(_dimer(fields, 'pruneBegin'), '10')}")
+    lines.append(f"pruneNVals = {_number(_dimer(fields, 'pruneMaxVals'), '4')}")
+    lines.append(f"pruneThreshold = {_number(_dimer(fields, 'pruneThreshold'), '0.5')}")
     lines.append("")
     lines.append("[debug]")
-    lines.append(f"reportLevel = {g.get('report_level', '2')}")
-    lines.append(f"debugLevel = {g.get('debug_level', '0')}")
+    lines.append(f"reportLevel = {_number(_dimer(fields, 'reportLevel'), '2')}")
+    lines.append(f"debugLevel = {_number(_dimer(fields, 'debugLevel'), '0')}")
     lines.append('debugOutDir = "output"')
     lines.append('debugPosFile = "position"')
     lines.append('debugEnergyFile = "energy"')
@@ -144,5 +320,5 @@ if __name__ == "__main__":
     if args.output == "-":
         sys.stdout.write(toml_str)
     else:
-        with open(args.output, "w") as f:
-            f.write(toml_str)
+        with open(args.output, "w") as handle:
+            handle.write(toml_str)
