@@ -26,12 +26,25 @@ GPRidge accepts rgmin C ABI major 1, minor 43 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
 CON string extension). The in-tree rgmin wrap declares ABI 1.78 with layout
 revision 7, including =rgmin_bfgs_hessian_update= and
-=rgmin_sr1_hessian_update=. A skipped update returns
-=RGMIN_HESSIAN_UPDATE_SKIPPED= (8; upstream reserves 7 for
-=RGMIN_NOT_CONVERGED=). BFGS skips when =y·s= or =|sᵀ B s|= is at most 1e-12.
-SR1 skips when an entry of =s= or =y= is non-finite, when =δ·s= is
-non-finite, when =|δᵀs|= is at most 1e-12, or when =|δᵀs|= is below
-=1e-8 ‖δ‖ ‖s‖=. =δ·s= is the ndarray dot.
+=rgmin_sr1_hessian_update=. A curvature-floor refusal returns
+=RGMIN_HESSIAN_CURVATURE_REFUSED= (9). =RGMIN_HESSIAN_CURVATURE_FLOOR=
+is 1e-12 and =RGMIN_SR1_DENOMINATOR_SKIP= is 1e-8. BFGS returns that
+status when =y·s=, or the absolute value of =sᵀ B s=, is at most
+=RGMIN_HESSIAN_CURVATURE_FLOOR=. A negative =y·s= is that refusal. A
+negative =sᵀ B s= whose absolute value is above the floor is applied.
+=y·s= is tested first. Both products are =vecops::dot=, the same
+product =bfgs_hessian_update= uses. SR1 returns that status when the
+absolute value of =δᵀs= is at most =RGMIN_HESSIAN_CURVATURE_FLOOR=, or
+when that absolute value is below =RGMIN_SR1_DENOMINATOR_SKIP= times
+the Euclidean length of =δ= times the Euclidean length of =s=. The
+absolute comparison is tested first. Those lengths are =vecops::nrm2=.
+=δ= is =y= minus =B s=, and =δ·s= is the ndarray dot the SR1 update
+forms. =RGMIN_HESSIAN_UPDATE_SKIPPED= (8; upstream reserves 7 for
+=RGMIN_NOT_CONVERGED=) is the no-op in which the formula stores the
+same bits. For SR1 that status is also a non-finite entry of =s= or
+=y=, or a non-finite =δ·s=. =rgmin_last_error= is set on the refusal
+and is not set on the skip. Before ABI minor 77 the floor returned
+code 8.
 A build with the pinned rgmin, readcon-core and readcon-db wraps and without
 the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
