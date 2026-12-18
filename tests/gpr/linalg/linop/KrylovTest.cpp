@@ -349,6 +349,24 @@ TEST(LinopKrylovTest, KrylovSolverGivesUpWithinItsBudget)
     EXPECT_LE(solver.flops(), budget);
 }
 
+TEST(LinopKrylovTest, ForcedPrepareDeclinesAboveTheProbeCeiling)
+{
+    // Infinite flop budget is the forced signal. It is exempt from
+    // max(4 n, 4096) and still refuses a forecast whose two probe matrices
+    // would pass the memory ceiling, 4096 * 4096 / n columns. This Gram's
+    // quadrature spread at this tolerance asks for more than that, after
+    // the first certified batch of two probes.
+    const Eigen::Index n = 60;
+    const Problem p = makeProblem(n, 0.9, 1e-2, 47);
+    auto K = std::make_shared<linop::DenseOperator>(p.full);
+    linop::KrylovCovarianceSolver solver(K, p.noise);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-4;
+    EXPECT_FALSE(solver.prepare(Eigen::VectorXd::Ones(n), 8, tol,
+                                std::numeric_limits<double>::infinity(), 1));
+    EXPECT_EQ(solver.probes(), 2);
+}
+
 TEST(LinopKrylovTest, CostModelFollowsTheSpectrumNotTheOrder)
 {
     // The 16_oxirane refit Gram (order 820): pivot residual traces 1.2e5,

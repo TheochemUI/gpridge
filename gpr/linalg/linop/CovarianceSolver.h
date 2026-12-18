@@ -180,7 +180,12 @@ public:
 
     /// Pivot to `rank`, solve for y and enough probes that the log det and
     /// trace estimates meet `tolerances`, within `flop_budget`. False when
-    /// the budget runs out first; the dense backend should answer then.
+    /// the budget runs out, when the forecast does not fit in an index,
+    /// when a finite budget asks for more probes than max(4 n, 4096), or
+    /// when an infinite budget asks for more probes than the probe-matrix
+    /// memory ceiling. An infinite budget keeps a smaller finite forecast
+    /// and still publishes the solver. The dense backend should answer a
+    /// false result.
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
                                double flop_budget, std::uint64_t seed);

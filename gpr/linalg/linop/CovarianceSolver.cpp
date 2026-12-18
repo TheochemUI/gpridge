@@ -5,6 +5,7 @@
 #include "CovarianceSolver.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -22,6 +23,26 @@ bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
            (a.size() == 0 || std::memcmp(a.data(), b.data(),
                                          static_cast<std::size_t>(a.size()) *
                                              sizeof(double)) == 0);
+}
+
+// Two published probe matrices, each n by probes doubles, are 16 n bytes
+// per probe. A forced solve may keep a forecast only while that storage
+// stays within two dense factors of order 4096, the auto-dispatch floor:
+// 2 * 4096 * 4096 * 8 bytes, which is 256 MiB. The ceiling is therefore
+// 4096 * 4096 / n probes. At order 60 that is 279620 columns.
+// The objective tests at tolerance 1e-2 ask for 24630 probes on the first
+// certified batch and refine that forecast to 244888, which still fits.
+// A tolerance of 1e-3 shrinks the standard-error target by ten. The same
+// first-batch quadrature spread then asks for 2463677 probes, one hundred
+// times the first 1e-2 forecast. That is past the ceiling, so prepare
+// declines and the dense factor answers.
+Eigen::Index forcedProbeCeiling(Eigen::Index order)
+{
+    constexpr std::int64_t kAutoDispatchOrder = 4096;
+    if (order <= 0) return 0;
+    const std::int64_t probes = (kAutoDispatchOrder * kAutoDispatchOrder) /
+                                static_cast<std::int64_t>(order);
+    return static_cast<Eigen::Index>(probes);
 }
 
 }  // namespace
@@ -344,10 +365,20 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
                                           tolerances.gradient /
                                               tolerances.inverse_trace_weight,
                                           probes()));
-        if (needed == std::numeric_limits<Eigen::Index>::max() ||
-            needed > std::max<Eigen::Index>(n * 4, 4096)) {
+        // Index::max means the variance is not finite or the count does not
+        // fit. That forecast cannot be stored, so every caller declines.
+        if (needed == std::numeric_limits<Eigen::Index>::max()) return false;
+        // A finite budget above max(4 n, 4096) is the auto-dispatch
+        // fallback: the dense factor answers. A forced Krylov solve passes
+        // +infinity and keeps a finite forecast past that cap.
+        if (needed > std::max<Eigen::Index>(n * 4, 4096) &&
+            flop_budget != std::numeric_limits<double>::infinity())
             return false;
-        }
+        // The forced path still refuses a forecast whose two probe matrices
+        // would exceed forcedProbeCeiling (256 MiB).
+        if (flop_budget == std::numeric_limits<double>::infinity() &&
+            needed > forcedProbeCeiling(n))
+            return false;
         if (needed > probes()) {
             const double per_probe =
                 solved.flops / static_cast<double>(B.cols());
