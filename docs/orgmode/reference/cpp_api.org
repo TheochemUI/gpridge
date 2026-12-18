@@ -98,6 +98,10 @@ Programs built against the earlier C++ declarations must be rebuilt.
 
 The namespaces a reader meets first: =gpr= (the GP, kernels, priors and the surrogate-driven searches), =gpr::neb= (path, driver, acquisition), =atmd= (the dimer), =pot= (potential wrappers), =gpr::linalg= (solver and backend selection) and =gpr::safemath= (certified binary64 numerical primitives).
 The index page lists the rest.
+For guided C++ recipes covering the newer model and numeric layers, see
+[[file:../howto/pullback_kernel.org][Use SpectralMaternPullbackKernel and RgdescPullbackChart]],
+[[file:../explanation/theory/spectral_matern_pullback.org][the pullback kernel theory page]],
+and [[file:../explanation/methods/numerics.org][Methods: numerics and gpr::safemath]].
 
 * The standalone tree
 

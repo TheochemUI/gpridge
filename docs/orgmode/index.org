@@ -204,6 +204,7 @@ Recipes for one task each.
 
    howto/choose_solver
    howto/operator_layer
+   howto/pullback_kernel
    howto/rff_auto
    howto/atomic_inducing
    howto/hssvd

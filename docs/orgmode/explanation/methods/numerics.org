@@ -198,13 +198,57 @@ mean^2) gives z 1.29/1.01" and later "descriptor-blind = develop (no gain)"
 exact Kulisch accumulator when the pair cutoff is 0 (=ExactSum.h=,
 =8c77198a8=). =tryCertifiedProduct= accepts a rounded dot product only when
 it lies within one binary64 rounding cell (=227cd7caa=). Certified binary64
-numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=), backed
-by =rgsafemath= v0.6.0 with matching pure-C++ fallbacks: exact
-=ReproAccumulator= superaccumulators, Ozaki II dot and GEMM products, certified
-Sollya elementary and special functions (=erfc=, =erfcx=, =sinpi=, =cospi=,
-=ln1mexp=, =log1p=, =expm1=, =exp=, =ln=, =atan=), Blue's overflow-free norm,
-Kahan acute axis angles, safe Givens rotations, Kahan-scaled real quadratic
-roots, MGS2 QR reorthogonalization and log-sum-exp reductions.
+numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=,
+installed as =include/gpridge/SafeMath.h=), backed by =rgsafemath= v0.6.0 with
+matching pure-C++ fallbacks when =GPR_HAS_RGSAFEMATH= is unset:
+
+| Primitive family | Functions in =gpr::safemath= | Primary GPRidge consumers |
+|------------------+------------------------------+---------------------------|
+| Exact & compensated sums | =ReproAccumulator=, =reproSum=, =reproDot=, =fastAccSum=, =exactSumSign=, =fabSum=, =sum2=, =dot2=, =sumK=, =dotK=, =gemvDot2=, =gemmDot2=, =oneMinusSum= | GP/BO weights, Krylov inner products, BMA & PSIS normalization |
+| Ozaki II high-precision products | =ozaki2Dot=, =ozaki2Gemm= | Ill-conditioned Gram and projection contractions |
+| Certified special functions (Sollya) | =erfcCertified=, =erfcxCertified=, =erfCertified=, =sinpi=, =cospi=, =sincospi=, =lnCertified=, =ln1pCertified=, =expCertified=, =expm1Certified=, =atanCertified=, =halfMinusAtanOverPi=, =phi1Certified=, =phi2Certified=, =lambertW0Certified=, =lambertWm1Certified=, =asincCertified=, =asincDerivCertified=, =sinhcPair=, =harmonicPhaseDeficit= | Expected improvement, Bayesian quadrature, quantum ring-polymer & instanton rates |
+| Log-space reductions | =machlerLog1mexp=, =logSinhPositive=, =logAddExp=, =logSumExp=, =softmaxWeights=, =welfordVariancePop=, =welfordSampleVariance= | BMA model weights, PSIS-Laplace importance weights, spectral/sparse BO, GP posterior updates |
+| Geometry, roots & orthogonalization | =blueNorm2=, =kahanAngle=, =kahanAcuteAxisAngle=, =kahanTriangleArea=, =safeGivens=, =solveQuadraticReal=, =mgs2Reorthogonalize=, =ruizEquilibrate=, =subspaceAngles=, =robustComplexDiv=, =compHorner=, =compClenshaw= | Dimer rotation & angle checks, NEB SO(3) tangents & trust regions, arrowhead eigenpairs, Cholesky/Krylov updates |
+
+The snippet below exercises the header-only =gpr::safemath= interface directly:
+
+#+begin_src cpp :expect "safemath checks ok"
+#include <Eigen/Dense>
+#include <cmath>
+#include <cstdio>
+
+#include "gpr/linalg/SafeMath.h"
+
+int main()
+{
+    // Exact order-independent superaccumulator under heavy cancellation.
+    gpr::safemath::ReproAccumulator acc;
+    acc.add(1e16);
+    acc.add(1.0);
+    acc.add(-1e16);
+    acc.add(2.0);
+    if (std::abs(acc.finalize() - 3.0) > 0.0) return 1;
+
+    // Overflow-free Blue norm and Kahan acute axis angle.
+    const Eigen::Vector3d a(1e200, 0.0, 0.0);
+    const Eigen::Vector3d b(-1.0, 1e-8, 0.0);
+    if (!std::isfinite(gpr::safemath::blueNorm2(a))) return 2;
+    const double acute = gpr::safemath::kahanAcuteAxisAngle(
+        Eigen::Vector3d(1.0, 0.0, 0.0), b);
+    if (std::abs(acute - 1e-8) > 1e-15) return 3;
+
+    // Safe Givens rotation, certified erfc, Maechler log1mexp, and Kahan roots.
+    const auto g = gpr::safemath::safeGivens(3e200, 4e200);
+    if (!std::isfinite(g.r) || std::abs(g.c - 0.6) > 1e-15) return 4;
+    if (!std::isfinite(gpr::safemath::erfcCertified(2.0))) return 5;
+    if (!std::isfinite(gpr::safemath::machlerLog1mexp(1e-12))) return 6;
+    const auto roots = gpr::safemath::solveQuadraticReal(1.0, -1e8, 1.0);
+    if (!roots || std::abs(roots->first - 1e-8) > 1e-20) return 7;
+
+    std::printf("safemath checks ok\n");
+    return 0;
+}
+#+end_src
 
 *On develop, opt-in.* =--predict-sum scheme1|scheme2|kernel_float= selects an
 Ozaki Scheme I or II product. =--training-product-library scheme2:fp64|scheme2:int8|PATH=

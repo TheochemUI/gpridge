@@ -1,0 +1,212 @@
+#+TITLE: Use SpectralMaternPullbackKernel and RgdescPullbackChart
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+=gpr::SpectralMaternPullbackKernel= builds a conservative energy-force GP
+kernel over any differentiable =gpr::geometry::CoordinateChart= with
+automatic scale normalization, OAS nullspace completion, cached analytical
+L-BFGS hyperparameter fitting, and closed-form leave-one-out diagnostics.
+When =libgpridge= is built with =rgdesc=, =gpr::RgdescPullbackChart= wraps any
+=rgdesc::Plan= (SOAP, ACE, Morse, InvDist, or Steinhardt) directly as a chart.
+
+*Status:* implemented, C++ API only. See
+[[file:../explanation/theory/spectral_matern_pullback.org][the pullback kernel theory page]]
+for the derivations and metric formulas.
+
+* Headers
+
+| Header                                               | Contents                                                                 |
+|------------------------------------------------------+--------------------------------------------------------------------------|
+| =gpr/covariance_functions/SpectralMaternPullbackKernel.h= | =SpectralMaternPullbackKernel=, =PreparedPullbackJoint=, L-BFGS & LOO    |
+| =gpr/covariance_functions/RgdescPullbackChart.h=          | =RgdescPullbackChart= (header-only adapter over =rgdesc::Plan=)          |
+| =gpr/auxiliary/InternalCoordinates.h=                     | =gpr::geometry::CoordinateChart=, =AffineCoordinateChart=                |
+
+From an installed prefix, include =<gpridge/SpectralMaternPullbackKernel.h>=
+and =<gpridge/RgdescPullbackChart.h>=.
+
+* Fit, optimize, and cross-validate with PreparedPullbackJoint
+
+The program below defines a smooth rank-deficient nonlinear chart
+\(\Phi : \mathbb{R}^3 \to \mathbb{R}^2\) so \(\ker J(x) \neq \{0\}\) everywhere,
+calibrates the OAS nullspace residual variance, prepares the geometry-invariant
+cache once, runs exact analytical L-BFGS NLML optimization, and evaluates
+closed-form LOO cross-validation plus the fast =energyDiagonal= path.
+
+#+begin_src cpp :expect "pullback kernel workflow ok"
+#include <Eigen/Dense>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+
+#include "gpr/auxiliary/InternalCoordinates.h"
+#include "gpr/covariance_functions/SpectralMaternPullbackKernel.h"
+
+namespace {
+
+class ToyDescriptorChart final : public gpr::geometry::CoordinateChart {
+public:
+    ToyDescriptorChart()
+        : anchor_(Eigen::Vector3d(0.4, -0.3, 0.7)),
+          basis_(Eigen::MatrixXd::Identity(3, 2)),
+          projector_(basis_ * basis_.transpose())
+    {
+    }
+
+    Eigen::Index rank() const noexcept override { return 2; }
+    const Eigen::VectorXd& anchor() const noexcept override { return anchor_; }
+    const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    const Eigen::MatrixXd& tangentProjector() const noexcept override
+    {
+        return projector_;
+    }
+    Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+    {
+        Eigen::VectorXd z(2);
+        z(0) = x.squaredNorm();
+        z(1) = std::sin(x(0)) + 0.5 * x(1) * x(1);
+        return z;
+    }
+    Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+    {
+        Eigen::MatrixXd j(2, 3);
+        j(0, 0) = 2.0 * x(0);
+        j(0, 1) = 2.0 * x(1);
+        j(0, 2) = 2.0 * x(2);
+        j(1, 0) = std::cos(x(0));
+        j(1, 1) = x(1);
+        j(1, 2) = 0.0;
+        return j;
+    }
+
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
+};
+
+}  // namespace
+
+int main()
+{
+    auto chart = std::make_shared<ToyDescriptorChart>();
+
+    // Configure a Matern-7/2 pullback kernel with automatic anchor scaling
+    // and parameter-free OAS nullspace completion.
+    gpr::SpectralMaternPullbackKernel::Config cfg;
+    cfg.magnitude_variance = 1.0;
+    cfg.length_scale = 1.2;
+    cfg.smoothness = gpr::SpectralMaternPullbackKernel::Smoothness::Matern72;
+    cfg.residual_length_scale = 1.2;
+    cfg.residual_variance = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+        *chart, cfg.magnitude_variance, cfg.length_scale,
+        cfg.residual_length_scale, cfg.smoothness);
+
+    gpr::SpectralMaternPullbackKernel kernel(chart, cfg);
+
+    // Build 5 training configurations in R^3 and synthetic physical [E; F] targets.
+    Eigen::MatrixXd X(5, 3);
+    X << 0.40, -0.30,  0.70,
+         0.55, -0.20,  0.65,
+         0.30, -0.45,  0.80,
+         0.60, -0.10,  0.50,
+         0.25, -0.35,  0.60;
+
+    const Eigen::Index n = X.rows();
+    const Eigen::Index d = X.cols();
+    Eigen::VectorXd y(n * (d + 1));
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const Eigen::Vector3d p = X.row(i).transpose();
+        y(i) = 0.5 * p.squaredNorm() + 0.2 * std::sin(p(0));
+        // Physical force F = -grad E, stored column-major by coordinate.
+        const Eigen::Vector3d f =
+            -(p + Eigen::Vector3d(0.2 * std::cos(p(0)), 0.0, 0.0));
+        for (Eigen::Index c = 0; c < d; ++c) {
+            y(n + c * n + i) = f(c);
+        }
+    }
+
+    // 1. Precompute geometry-invariant pair data once.
+    const auto prepared = kernel.prepareJoint(X);
+    if (!prepared.valid()) return 1;
+
+    // 2. Optimize hyperparameters analytically in log space (zero chart calls).
+    gpr::SpectralMaternPullbackKernel::HyperparameterOptimizationConfig opt_cfg;
+    opt_cfg.max_iterations = 40;
+    const auto opt = kernel.optimizeHyperparameters(prepared, y, 1e-6, 1e-6, opt_cfg);
+    if (!std::isfinite(opt.final_nlml) || opt.final_nlml > opt.initial_nlml + 1e-9) {
+        return 2;
+    }
+
+    // 3. Reuse the same PreparedPullbackJoint at the fitted hyperparameters for LOO.
+    const auto fitted = kernel.withHyperparameters(opt.best_hyperparameters);
+    const auto loo = fitted.evaluateLooPredictions(prepared, y, 1e-6, 1e-6);
+    if (!loo.valid || !std::isfinite(loo.energy_rmse) || !std::isfinite(loo.force_rmse)) {
+        return 3;
+    }
+
+    // 4. Verify the O(n) energyDiagonal override matches the prior variance sum.
+    const Eigen::VectorXd diag = fitted.energyDiagonal(X);
+    const double expected_diag =
+        fitted.magnitudeVariance() + fitted.residualVariance();
+    if ((diag.array() - expected_diag).abs().maxCoeff() > 1e-12) {
+        return 4;
+    }
+
+    std::printf("pullback kernel workflow ok (iters=%d, force_rmse=%.4f)\n",
+                opt.iterations, loo.force_rmse);
+    return 0;
+}
+#+end_src
+
+* Wrap an rgdesc::Plan with RgdescPullbackChart
+
+When GPRidge is configured with =rgdesc= (=GPR_HAS_RGDESC=),
+=RgdescPullbackChart= wraps any differentiable descriptor plan directly as a
+=CoordinateChart=, handling species vocabularies, frozen-atom masks, periodic
+cells, and second-order directional Jacobians for Levi-Civita Riemannian
+Hessian-vector products:
+
+#+begin_src cpp :eval no :why requires-rgdesc-headers-and-optional-link-target
+#include <Eigen/Dense>
+#include <gpridge/RgdescPullbackChart.h>
+#include <gpridge/SpectralMaternPullbackKernel.h>
+
+// Construct a SOAP pullback chart for a 3-atom system with atom 0 frozen.
+gpr::RgdescPullbackChart::SystemSpec spec;
+spec.anchor_positions = (Eigen::VectorXd(9) <<
+    0.0, 0.0, 0.0,
+    1.1, 0.0, 0.0,
+    0.5, 0.9, 0.0).finished();
+spec.atomic_numbers = {8, 1, 1};
+spec.moving_mask = {0, 1, 1};  // atom 0 frozen; 6 active Cartesian DOFs
+
+auto soap_chart = gpr::RgdescPullbackChart::soap(spec);
+
+gpr::SpectralMaternPullbackKernel::Config cfg;
+cfg.smoothness = gpr::SpectralMaternPullbackKernel::Smoothness::Matern72;
+cfg.residual_variance = gpr::SpectralMaternPullbackKernel::oasResidualVariance(
+    *soap_chart, cfg.magnitude_variance, cfg.length_scale,
+    cfg.residual_length_scale, cfg.smoothness);
+
+gpr::SpectralMaternPullbackKernel kernel(soap_chart, cfg);
+
+// Exact-gradient Student-t RFF matrix (E[Psi * Psi^T] == K_{[E; G]}):
+// Eigen::MatrixXd psi = kernel.spectralFeatureMatrix(active_X, 256, /*seed=*/42);
+
+// Matrix-free Levi-Civita Riemannian posterior mean HVP (damping=0 -> OAS):
+// Eigen::VectorXd hvp = kernel.riemannianMeanHessianVector(
+//     x_query, tangent_v, active_X, alpha_eg, /*damping=*/0.0,
+//     /*remove_translation=*/false);
+#+end_src
+
+Available convenience factories on =RgdescPullbackChart= are =soap(...)=,
+=ace(...)=, =morse(...)=, =invdist(...)=, =steinhardt(...)=, and
+=fromPlan(plan, spec)= for any custom =rgdesc::Plan=.
+
+* Related
+
+- Theory: [[file:../explanation/theory/spectral_matern_pullback.org][The Bochner-spectral Matern pullback kernel]]
+- How-to: [[file:operator_layer.org][Use the covariance operator layer and the Krylov solvers]]
+- Reference: [[file:../reference/cpp_api.org][C++ API]]

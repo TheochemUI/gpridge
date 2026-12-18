@@ -414,7 +414,9 @@ This page did not run eOn against the library.
 
 =schema/eon_ini_to_toml.py= reads the =[GPR Dimer]= and =[Optimizer]=
 sections of an eOn =config.ini= and prints the TOML tables of the dimer
-parameter schema. It needs only the Python standard library (3.10 or
+parameter schema. When the =rgconf= Python package is installed it resolves
+those keys through =rgconf.resolve_ini_detailed("eonLegacyIni", ...)=;
+otherwise it falls back to Python's standard-library =configparser= (3.10 or
 newer, from its type hints). Four things to know before using it:
 
 - It reads a fixed list of keys from =[GPR Dimer]= (the =g.get= calls in the

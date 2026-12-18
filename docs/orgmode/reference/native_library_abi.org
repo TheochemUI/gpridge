@@ -163,7 +163,7 @@ An installed dependency can report a different compatible version.
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
-[startup] abi library=gpridge header=2/920/1064 loaded=2/920/1064 status=verified
+[startup] abi library=gpridge header=2/<n>/<n> loaded=2/<n>/<n> status=verified
 #+end_example
 
 * Mismatch messages
