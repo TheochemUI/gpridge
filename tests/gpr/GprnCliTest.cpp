@@ -1550,3 +1550,45 @@ TEST(GprnCliTest, TomlAndCliRigidNullDeflationOverridePrecedence)
                  std::invalid_argument);
 }
 #endif
+
+TEST(GprnCliTest, NoCiteFlagIsParsedReportedAndSuppressesCitations)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--no-cite"),
+    };
+    const auto default_cli = parseCli(5, argv.data());
+    EXPECT_FALSE(default_cli.no_cite);
+
+    const auto silent_cli = parseCli(6, argv.data());
+    EXPECT_TRUE(silent_cli.no_cite);
+
+    const auto lines = cliArgLines(silent_cli);
+    EXPECT_NE(std::find(lines.begin(), lines.end(), "no_cite=true"),
+              lines.end());
+
+    // Ensure the flag appears in gprn --help output.
+    bool documented = false;
+    for (const FlagDoc& doc: kFlagDocs) {
+        if (std::string_view(doc.spec) == "--no-cite") {
+            documented = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(documented);
+
+    // Ensure the suppression contract matches gpr::cite::emit_citations.
+    gpr::cite::please_cite(gpr::cite::CiteKey::CiNeb);
+    std::ostringstream suppressed;
+    gpr::cite::emit_citations(suppressed, {}, silent_cli.no_cite);
+    EXPECT_TRUE(suppressed.str().empty());
+
+    // When neither --no-cite nor suppression env vars are set, citations emit.
+    if (!gpr::cite::Registry::is_suppressed(false)) {
+        std::ostringstream emitted;
+        gpr::cite::emit_citations(emitted, {}, default_cli.no_cite);
+        EXPECT_NE(emitted.str().find("--no-cite"), std::string::npos);
+        EXPECT_NE(emitted.str().find("GPRIDGE_NO_CITE=1"), std::string::npos);
+    }
+}

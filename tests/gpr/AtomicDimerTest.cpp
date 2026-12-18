@@ -12255,14 +12255,13 @@ TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 // limit. The soft mode moves more than one atom, so the radius grows past
 // 0.1. The surface is the quadratic the model holds, so every step on the
 // bound reproduces the measured gradient and the bound itself doubles.
-// rgsaddle_hessian_bofill (pin e75745f7) leaves that stencil unchanged
-// and still returns OK when step·step is below 1e-30, and again when
-// the squared secant residual is below 1e-30. The floor is then crossed
-// on the fifth call.
+// Treating a radius within 1e-12 of radius_cap as already on the bound
+// eliminates the 1-ULP platform split between four and five calls, so the
+// floor is crossed deterministically on the fourth call.
 // The walk still abandons before index one.
 TEST_F(AtomicDimerTest, CompleteStencilRefinementBoundsTheAtomicDisplacement)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 5, 0.1, true);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 4, 0.1, true);
 }
 
 // The stencil reports a soft negative second mode where the surface rises

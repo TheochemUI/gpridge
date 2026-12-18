@@ -25,6 +25,9 @@
 #ifdef WITH_HDF5
 #include <hdf5.h>
 #endif
+#ifdef USE_READCON_DB
+#include <readcon-db.h>
+#endif
 
 namespace {
 
@@ -451,6 +454,71 @@ TEST(GprnLennardJones, BandSummaryInConAndHdf5Layouts)
     EXPECT_GT(records[0], 0.0);
     H5Fclose(file);
 #endif
+#ifdef USE_READCON_DB
+    const auto corpus_dir = run.dir / "band.con.corpus";
+    ASSERT_TRUE(std::filesystem::exists(corpus_dir));
+    readcon_db::Corpus corpus(corpus_dir.c_str(), /*readonly=*/true);
+    std::uint32_t nframes = 0;
+    std::uint32_t natoms = 0;
+    ASSERT_EQ(rkrdb_h5md_shape(corpus.id(), 1, &nframes, &natoms), RKRDB_OK);
+    EXPECT_EQ(nframes, 9u);
+    EXPECT_EQ(natoms, 21u);
+    const std::string traj_meta = corpus.trajectory_metadata(1);
+    EXPECT_NE(traj_meta.find("\"gprn-neb-summary/1\""), std::string::npos);
+    EXPECT_NEAR(jsonNumber(traj_meta, "barrier_eV"), run.barrier, 1e-5);
+    EXPECT_EQ(jsonNumber(traj_meta, "oracle_calls_to_convergence"),
+              run.oracle_calls);
+    EXPECT_TRUE(
+        std::regex_search(traj_meta, std::regex("\"converged\":\\s*true")))
+        << traj_meta;
+    // In-memory CON text ingest records the logical "band" source label and
+    // never writes a /tmp/gpr-neb-trace-* staging path into the corpus.
+    std::ifstream mdb(corpus_dir / "data.mdb", std::ios::binary);
+    std::ostringstream mdb_bytes;
+    mdb_bytes << mdb.rdbuf();
+    const std::string mdb_text = mdb_bytes.str();
+    EXPECT_EQ(mdb_text.find("gpr-neb-trace-"), std::string::npos);
+    EXPECT_NE(mdb_text.find("band"), std::string::npos);
+#endif
+}
+
+TEST(GprnLennardJones, NoCiteFlagAndEnvSuppressEndOfRunCitations)
+{
+    const char* binary = std::getenv("GPRN_BIN");
+    ASSERT_NE(binary, nullptr);
+    const auto dir = freshDirectory("no-cite");
+    const auto [reactant, product] = pentamerEndpoints();
+    std::ofstream(dir / "reactant.con") << conText(reactant, "20.180", "Ne");
+    std::ofstream(dir / "product.con") << conText(product, "20.180", "Ne");
+
+    auto run_stderr = [&](const std::string& env_prefix,
+                          const std::string& extra_args) {
+        const std::string cmd =
+            "cd '" + dir.string() +
+            "' && env -u NO_CITE -u RG_NO_CITE -u GPRIDGE_NO_CITE " +
+            env_prefix + " '" + binary +
+            "' --reactant reactant.con --product product.con --potential lj "
+            "--nimages 3 --max-iterations 0 --gp-observation-archive off " +
+            extra_args + " >/dev/null 2>stderr.txt";
+        const int rc = std::system(cmd.c_str());
+        EXPECT_EQ(rc, 0) << cmd;
+        std::ifstream in(dir / "stderr.txt");
+        std::ostringstream buf;
+        buf << in.rdbuf();
+        return buf.str();
+    };
+
+    const std::string default_err = run_stderr("", "");
+    EXPECT_NE(default_err.find("GPRidge"), std::string::npos) << default_err;
+    EXPECT_NE(default_err.find("--no-cite"), std::string::npos) << default_err;
+
+    const std::string flag_err = run_stderr("", "--no-cite");
+    EXPECT_EQ(flag_err.find("--no-cite"), std::string::npos) << flag_err;
+    EXPECT_EQ(flag_err.find("please cite"), std::string::npos) << flag_err;
+
+    const std::string env_err = run_stderr("GPRIDGE_NO_CITE=1", "");
+    EXPECT_EQ(env_err.find("--no-cite"), std::string::npos) << env_err;
+    EXPECT_EQ(env_err.find("please cite"), std::string::npos) << env_err;
 }
 
 TEST(GprnLennardJones, DocumentationPentamerCertifiesReferenceTrajectory)
@@ -737,11 +805,10 @@ TEST(GprnLennardJones, SecantCurvatureReachesBandWithoutCrossImageMean)
 // form at most N - 1 pairs. The configured outer budget is an upper bound,
 // while the consistency and HVP budgets can only decrease down the pipeline.
 // Under the Annealed MAP-prior default this deterministic run spends two
-// endpoint calls, nine outer-band calls, and 45 dimer calls over two bursts.
-// The burst dimer keeps the climbing image's own mode, so the second burst
-// reaches the saddle in 37 calls. Two calls initialize independent
-// force-history streams; the remaining 54 measurements each close one
-// accepted secant.
+// endpoint calls, nine outer-band calls, and 42 dimer calls over three bursts
+// (8, 16, and 18 calls), reaching the saddle in 53 total calls. Two calls
+// initialize independent force-history streams; the remaining 51 measurements
+// each close one accepted secant.
 TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -763,15 +830,15 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
         << "a measurement adds at most one pair\n"
         << run.output;
     EXPECT_GT(accepted, 0) << run.output;
-    // Annealed MAP prior and the rgmin stepper. Measured 56 calls, of
-    // which 54 close an accepted secant.
+    // Annealed MAP prior and the rgmin stepper. Measured 53 calls, of
+    // which 51 close an accepted secant.
     EXPECT_LE(run.oracle_calls, 70) << run.output;
 #if defined(GPR_LINALG_CUSOLVER) || defined(GPR_LINALG_KOKKOS) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_EQ(accepted, run.oracle_calls - 2) << run.output;
 #else
-    EXPECT_EQ(run.oracle_calls, 56) << run.output;
-    EXPECT_EQ(accepted, 54) << run.output;
+    EXPECT_EQ(run.oracle_calls, 53) << run.output;
+    EXPECT_EQ(accepted, 51) << run.output;
 #endif
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");

@@ -35,3 +35,30 @@ code a { color: var(--sy-color-text-link) !important }
     25%  { box-shadow: 0 0 8px 8px var(--sy-color-text-link), 0 0 8px 8px var(--sy-color-text-link) inset; }
     100% { box-shadow: none; }
 }
+
+/* Keep long C/C++ symbol names in prev/next page navigation links inside
+ * narrow viewports without changing desktop (>= 32rem) layout. */
+.navigation > div {
+    min-width: 0;
+}
+
+.navigation a {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.navigation .page-info {
+    min-width: 0;
+}
+
+.navigation .page-info .title {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+@media (max-width: 32rem) {
+    .navigation {
+        flex-direction: column;
+        gap: 1rem;
+    }
+}

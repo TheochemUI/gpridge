@@ -4174,11 +4174,15 @@ if get_option('with_tests')
     # The searches hand gprn .con endpoints, which it reads through readcon.
     gprn_lj_env = test_env
     gprn_lj_env.set('GPRN_BIN', gprn.full_path())
+    gprn_lj_deps = [test_deps]
+    if use_readcon_db
+        gprn_lj_deps += [readcon_db_dep]
+    endif
     gprn_lj_test = executable(
         'test_gprn_lennard_jones',
         files('tests/gpr/GprnLennardJonesTest.cpp'),
         cpp_args: gpridge_args,
-        dependencies: [test_deps],
+        dependencies: gprn_lj_deps,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
     )

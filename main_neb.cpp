@@ -657,6 +657,7 @@ struct CliArgs {
     // listing, then exit 0. Parity harness for the argum CLI port: the
     // listing must be byte-identical before and after the parser rewrite.
     bool dump_cli_args = false;  // --dump-cli-args
+    bool no_cite = false;        // --no-cite
     bool quiet = false;          // --quiet (GPNEBConfig::verbose = false)
     bool verbose = true;         // --verbose (default; cancels --quiet)
     // ---- Tracking (MLflow) ----
@@ -1760,6 +1761,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
+    {"Diagnostics", "--no-cite",
+     "Suppress end-of-run citation banner on standard error. Default off. "
+     "GPRIDGE_NO_CITE=1 also suppresses it."},
 };
 
 void printGroupedHelp(const char* progname)
@@ -2178,6 +2182,7 @@ CliArgs parseCli(int argc, char** argv)
     }));
     parser.add(
         Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
+    parser.add(Option("--no-cite").handler([&] { a.no_cite = true; }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
@@ -3009,6 +3014,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("nwchem_charge", std::to_string(a.nwchem_charge));
     add("nwchem_multiplicity", std::to_string(a.nwchem_multiplicity));
     add("dump_cli_args", bstr(a.dump_cli_args));
+    add("no_cite", bstr(a.no_cite));
     add("quiet", bstr(a.quiet));
     add("verbose", bstr(a.verbose));
     add("mlflow_store", a.mlflow_store);
@@ -3901,31 +3907,22 @@ void appendTraceFrame(readcon_db::Corpus* corpus, std::uint64_t traj,
                       readcon::RKRConFrame* frame, const char* source)
 {
     if (!corpus || !frame) return;
-    (void)source;
-    // The corpus parses the CON text. Passing the live frame handle
-    // across the two readcon-core copies aborts in the hash table.
-    const auto staging =
-        std::filesystem::temp_directory_path() /
-        ("gpr-neb-trace-" + std::to_string(traj) + "-" +
-         std::to_string(reinterpret_cast<std::uintptr_t>(frame)) + ".con");
-    const std::string staging_path = staging.string();
-    readcon::RKRConFrameWriter* writer =
-        readcon::create_writer_from_path_c(staging_path.c_str());
+    // Serialize the frame via libreadcon_core and ingest the UTF-8 CON text
+    // directly into libreadcon_db (C ABI 1.4) so the corpus records the
+    // logical `source` label ("band" / "band-trace") without any temporary
+    // staging file or cross-cdylib frame-handle cast.
+    const readcon::RKRConFrame* frames[] = {frame};
+    char* con_text = nullptr;
+    std::uintptr_t con_len = 0;
     int st = RKRDB_ERR;
-    if (writer) {
-        const readcon::RKRConFrame* frames[] = {frame};
-        const bool wrote = readcon::rkr_writer_extend(writer, frames, 1) ==
-                           readcon::RKR_STATUS_SUCCESS;
-        // Close before the corpus reads the path. The writer flushes on free.
-        readcon::free_rkr_writer(writer);
-        if (wrote) {
-            std::uint32_t count = 0;
-            st = rkrdb_extend_trajectory(corpus->id(), traj,
-                                         staging_path.c_str(), &count);
-        }
+    if (readcon::rkr_write_frames_to_string(frames, 1, &con_text, &con_len) ==
+            readcon::RKR_STATUS_SUCCESS &&
+        con_text != nullptr) {
+        std::uint32_t count = 0;
+        st = rkrdb_extend_trajectory_str(corpus->id(), traj, con_text, source,
+                                         &count);
     }
-    std::error_code remove_ec;
-    std::filesystem::remove(staging, remove_ec);
+    readcon::rkr_free_string(con_text);
     if (st != RKRDB_OK) std::cerr << "trace corpus extend skipped\n";
 }
 #endif
@@ -4087,6 +4084,14 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
 #endif
         readcon::free_rkr_frame(frame);
     }
+#ifdef USE_READCON_DB
+    if (ok && corpus && !summary_json.empty()) {
+        if (rkrdb_set_trajectory_metadata(corpus->id(), 1,
+                                          summary_json.c_str()) != RKRDB_OK) {
+            std::cerr << "trace corpus trajectory metadata skipped\n";
+        }
+    }
+#endif
     if (!ok) std::cerr << "write-con: failed writing " << path << "\n";
 
     readcon::free_rkr_writer(writer);
@@ -6924,7 +6929,7 @@ static int runGprn(int argc, char** argv)
         if (!setup_only && config.use_adaptive_prune) {
             gpr::cite::please_cite(gpr::cite::CiteKey::GprPruning);
         }
-        gpr::cite::emit_citations(std::cerr);
+        gpr::cite::emit_citations(std::cerr, {}, cli.no_cite);
     }
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases

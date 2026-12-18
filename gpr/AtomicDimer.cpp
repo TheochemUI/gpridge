@@ -3726,7 +3726,11 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (clamped && ratio > trust_config.rho_grow) {
             const double next_radius =
                 std::min(radius_cap, trust_config.grow_factor * radius);
-            if (next_radius > radius) {
+            // Treat a radius already within rounding of radius_cap as on the
+            // atomic bound so a 1-ULP upward jitter in the recomputed cap does
+            // not burn an extra oracle step before growing cap_scale.
+            constexpr double kRadiusBoundTolerance = 1.0e-12;
+            if (next_radius > radius * (1.0 + kRadiusBoundTolerance)) {
                 radius = next_radius;
                 ++expansions;
             } else if (complete_stencil && std::isfinite(gradient_defect) &&
@@ -6211,42 +6215,29 @@ void AtomicDimer::writeTraceFrame(const gpr::Observation& obs,
             readcon::RKRConFrame* frame = buildDimerTraceFrame(
                 obs, phase, idx, atoms_config, cell_dimensions);
             if (!frame) return;
-            // readcon-db's frame ingest casts this handle to its own
-            // copy of ConFrame. That copy does not share the cdylib's
-            // column arena, and the cast aborts in the hash table.
-            // A one-frame file is parsed inside the corpus instead.
+            // Serialize the frame via libreadcon_core and ingest the UTF-8 CON
+            // text directly into libreadcon_db (C ABI 1.4) so the corpus keeps
+            // the logical phase label without a temporary staging file or
+            // cross-cdylib frame-handle cast.
             uint32_t n_frames = 0;
             int st = RKRDB_ERR;
-            const auto staging =
-                std::filesystem::temp_directory_path() /
-                ("gpr-dimer-trace-" + std::to_string(traj) + "-" +
-                 std::to_string(idx) + "-" +
-                 std::to_string(reinterpret_cast<uintptr_t>(frame)) + ".con");
-            const std::string staging_path = staging.string();
-            readcon::RKRConFrameWriter* staging_writer =
-                readcon::create_writer_from_path_c(staging_path.c_str());
-            if (staging_writer) {
-                const readcon::RKRConFrame* frames[] = {frame};
-                const bool wrote =
-                    readcon::rkr_writer_extend(staging_writer, frames, 1) ==
-                    readcon::RKR_STATUS_SUCCESS;
-                // Close before the corpus reads the path. The writer
-                // flushes on free.
-                readcon::free_rkr_writer(staging_writer);
-                if (wrote) {
-                    st = rkrdb_extend_trajectory(trace_corpus_->id(), traj,
-                                                 staging_path.c_str(),
+            const readcon::RKRConFrame* frames[] = {frame};
+            char* con_text = nullptr;
+            std::uintptr_t con_len = 0;
+            if (readcon::rkr_write_frames_to_string(frames, 1, &con_text,
+                                                    &con_len) ==
+                    readcon::RKR_STATUS_SUCCESS &&
+                con_text != nullptr) {
+                st = rkrdb_extend_trajectory_str(trace_corpus_->id(), traj,
+                                                 con_text, phase.c_str(),
                                                  &n_frames);
-                }
             }
-            std::error_code remove_ec;
-            std::filesystem::remove(staging, remove_ec);
+            readcon::rkr_free_string(con_text);
             if (!trace_con_path_.empty()) {
                 readcon::RKRConFrameWriter* writer =
                     readcon::create_writer_from_path_append_c(
                         trace_con_path_.c_str());
                 if (writer) {
-                    const readcon::RKRConFrame* frames[] = {frame};
                     (void)readcon::rkr_writer_extend(writer, frames, 1);
                     readcon::free_rkr_writer(writer);
                 }

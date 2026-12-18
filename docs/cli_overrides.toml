@@ -468,6 +468,7 @@ name = "Reporting and tracking"
 flags = [
   "--help",
   "--version",
+  "--no-cite",
   "--report-level",
   "--profile-dimer-times",
   "--max-outer-iterations",

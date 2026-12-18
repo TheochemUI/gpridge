@@ -1084,7 +1084,21 @@ void sanitizeForRgconf(toml::table& root)
         return std::nullopt;
     };
 
-    if (auto* oracle = childTable(root, "oracle")) oracle->erase("parameters");
+    if (auto* oracle = childTable(root, "oracle")) {
+        oracle->erase("parameters");
+        if (childTable(*oracle, "plugin")) {
+            // [oracle.plugin] selects an external shared-library engine whose
+            // [oracle].potential label is caller-defined (e.g. "harmonic" or
+            // "lj-plugin"), not an rgconf PotentialKind enumerant.
+            // populateOracle() already captured the exact potential string and
+            // plugin metadata; present "plugin" to rgconf so schema validation
+            // accepts custom plugin names.
+            if (auto* pot = oracle->get_as<std::string>("potential")) {
+                pot->get() = "plugin";
+            }
+            oracle->erase("plugin");
+        }
+    }
     if (auto* band = childTable(root, "band")) {
         // imageCount = nimages + 2, and the catalog bounds it to [3, 1000].
         // Out-of-band wire values (already checked against int32_t) stay on

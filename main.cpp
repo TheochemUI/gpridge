@@ -901,6 +901,7 @@ struct CliArgs {
     std::string mlflow_run_name;
     std::vector<std::string> mlflow_tags;
     double mlflow_timeout_seconds = 10.0;
+    bool no_cite = false;  // --no-cite
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -953,6 +954,11 @@ CliArgs parseCli(int argc, char** argv)
             std::cout << colorizer.heading("gprd") << " (gpridge)\n";
             std::exit(0);
         }));
+    parser.add(
+        Option("--no-cite")
+            .help("suppress end-of-run citation banner on standard error "
+                  "(GPRIDGE_NO_CITE=1 also suppresses it)")
+            .handler([&]() { args.no_cite = true; }));
 
     parser.add(
         Option("--pos")
@@ -4316,7 +4322,7 @@ static int runGprd(int argc, char** argv)
 #undef GPR_DEVICE_STRINGIFY_
 #endif
         gpr::cite::please_cite(gpr::cite::CiteKey::GprDimer);
-        gpr::cite::emit_citations(std::cerr);
+        gpr::cite::emit_citations(std::cerr, {}, cli.no_cite);
     }
     mpi_lifetime.finalize();
     if (gp_state_write_failed && exit_code == EXIT_SUCCESS) return EXIT_FAILURE;

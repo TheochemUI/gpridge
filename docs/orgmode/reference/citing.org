@@ -113,6 +113,8 @@ To cite a release of the code itself, name the version:
 * Find a method
 
 The drivers print the citations for the selected methods on standard error.
+Pass =--no-cite= to =gprn= or =gprd=, or set =GPRIDGE_NO_CITE=1= (for drivers
+and library callers alike), to suppress that end-of-run banner.
 For a dimer run, start with the dimer paper. For a path, check whether you
 enabled the climbing image and adaptive pruning. The collection includes
 related work, so choose the entries that describe the calculation.

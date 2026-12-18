@@ -2783,3 +2783,30 @@ TEST(GprdCliTest, FullFrameDimerSeedSlicesToMovingColumns)
     moving_nan.R(0, 0) = nan;
     refuses(moving_nan, "moving-nan.npz", "non-finite");
 }
+
+TEST(GprdCliTest, NoCiteFlagIsParsedAndSuppressesCitations)
+{
+    std::array<char*, 4> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--no-cite"),
+    };
+    const auto default_cli = parseCli(3, argv.data());
+    EXPECT_FALSE(default_cli.no_cite);
+
+    const auto silent_cli = parseCli(4, argv.data());
+    EXPECT_TRUE(silent_cli.no_cite);
+
+    gpr::cite::please_cite(gpr::cite::CiteKey::GprDimer);
+    std::ostringstream suppressed;
+    gpr::cite::emit_citations(suppressed, {}, silent_cli.no_cite);
+    EXPECT_TRUE(suppressed.str().empty());
+
+    if (!gpr::cite::Registry::is_suppressed(false)) {
+        std::ostringstream emitted;
+        gpr::cite::emit_citations(emitted, {}, default_cli.no_cite);
+        EXPECT_NE(emitted.str().find("--no-cite"), std::string::npos);
+        EXPECT_NE(emitted.str().find("GPRIDGE_NO_CITE=1"), std::string::npos);
+    }
+}

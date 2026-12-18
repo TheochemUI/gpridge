@@ -18,9 +18,9 @@
 
 /// Major of the readcon-db C ABI gpridge is written against.
 #define GPR_READCON_DB_ABI_MAJOR 1
-/// Lowest minor: the stamp (RKRDB_ABI_VERSION_*, rkrdb_abi_*) first appears
-/// at minor 0 together with the archive calls.
-#define GPR_READCON_DB_ABI_MIN_MINOR 0
+/// Lowest minor: trajectory metadata (`rkrdb_set_trajectory_metadata`) and
+/// in-memory string extension (`rkrdb_extend_trajectory_str`) require minor 4.
+#define GPR_READCON_DB_ABI_MIN_MINOR 4
 
 static_assert(RKRDB_ABI_VERSION_MAJOR == GPR_READCON_DB_ABI_MAJOR,
               "gpridge is written against readcon-db C ABI major "
