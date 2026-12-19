@@ -468,7 +468,7 @@ if not is_sphinx_tab_aware:
 
 
 def on_builder_inited(app):
-    app.config.html_static_path += [this_dir + "/js/target-highlight.js"]
+    # The manual supplies a native fragment handler in its static directory.
     add_js_file(app, "target-highlight.js")
 
     # Shibuya supplies syntax colors for both light and dark code blocks.

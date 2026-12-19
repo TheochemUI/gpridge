@@ -2,7 +2,8 @@
 <script defer src="https://antics-api.turtletech.us/antics.js" data-token="b6c68fc857624a399bf322ba183d3e59" data-errors="true"></script>
 <script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
 <!-- Snapper semantic line breaks reader toggle (TurtleTech ehf) -->
-<script defer src="https://snapper.turtletech.us/sembr.js"></script>
+<link rel="stylesheet" href="{{ pathto('_static/reading.css', 1) }}">
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
 {%- if pagename == root_doc and software_jsonld -%}
   <script type="application/ld+json">
 {{ software_jsonld }}
