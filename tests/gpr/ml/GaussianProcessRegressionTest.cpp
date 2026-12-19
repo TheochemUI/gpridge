@@ -19596,6 +19596,83 @@ TEST(ActivePosteriorTest, CartesianResidualFitsAllowedNormalForces)
     EXPECT_LT((action - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
 }
 
+#if defined(GPR_HAS_RGDESC)
+// The Morse chart of a diatomic has one coordinate, so the descriptor part
+// of the metric kernel cannot carry a force normal to the bond; the Cartesian
+// ridge of the kernel does.
+TEST(ActivePosteriorTest, MetricKernelInterpolatesEnergiesAndNormalForces)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.setMetricKernel(GaussianProcessRegression::MetricKernelChart::Morse,
+                          true);
+    Observation full = activePosteriorTraining();
+    full.E.setZero();
+    full.G.setZero();
+    for (Eigen::Index row = 0; row < full.R.rows(); ++row) {
+        const double normal = full.R(row, 3) - full.R(row, 0) - 0.9;
+        full.G(row, 1) = -normal;
+        full.G(row, 4) = normal;
+    }
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 2);
+    EXPECT_EQ(evidence.back().kernel, "metric-morse");
+    EXPECT_TRUE(evidence.back().selected);
+    EXPECT_FALSE(evidence.front().selected);
+    EXPECT_TRUE(std::isfinite(evidence.back().nlml));
+    EXPECT_LE(evidence.back().final_map, evidence.back().initial_map);
+    Observation predicted;
+    predicted.R = full.R;
+    model.calculatePotentialDispatched(predicted);
+    EXPECT_LT((predicted.G - full.G).norm(), 5e-3);
+    EXPECT_LT((predicted.E - full.E).norm(), 5e-3);
+    Observation query, plus, minus;
+    query.R = h2ZblPositions(1.2);
+    plus.R = minus.R = query.R;
+    plus.R(0, 4) += 1e-5;
+    minus.R(0, 4) -= 1e-5;
+    model.calculatePotentialDispatched(query);
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 4), 2e-6);
+}
+
+TEST(ActivePosteriorTest, MetricKernelIsComparedByEvidence)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.setMetricKernel(GaussianProcessRegression::MetricKernelChart::Morse);
+    Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 3);
+    EXPECT_EQ(evidence[1].kernel, "metric-morse");
+    EXPECT_EQ(evidence[2].kernel, "pair+metric-morse");
+    Eigen::Index selected = 0;
+    for (const auto& score: evidence) {
+        if (!score.selected) continue;
+        ++selected;
+        EXPECT_LE(score.nlml, evidence.front().nlml);
+    }
+    EXPECT_EQ(selected, 1);
+}
+#endif
+
 // On the boards every candidate objective evaluation factorised the whole
 // anchor set (100 configurations, 2500 rows: 43 s on one ethane outer).
 // The fit conditions on the background's own subset of anchors, and the

@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 302 flags.
+The page lists 304 flags.
 
 ## Build and invoke
 
@@ -314,6 +314,8 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-environment-types <file>` | path | unset | Fixed atom environment types: one index, atomic number, and type per row. Preserves atomic numbers and selects the Cartesian pair kernel. |
 | `--gp-active-posterior <bool>` | bool | `false` | Fit active corrections to the retained full GP when minimum-mode predictions remain trusted. |
 | `--gp-environment-residuals <bool>` | bool | `false` | Enable active corrections and compare pair, SOAP and pair+SOAP using conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). |
+| `--gp-metric-kernel <off\|soap\|ace\|morse>` | choice | `off` | Enable active corrections and add the Matern pullback kernel of the named descriptor chart, whose gradient covariance is the ridge pullback metric, alone and on top of the selected correction. Selected by conditional NLML and whole-geometry LOO. Uses rgdesc. |
+| `--gp-metric-kernel-only <bool>` | bool | `false` | Use the pullback-metric kernel alone as the active correction whenever it conditions, without the evidence comparison. |
 | `--gp-atomic-environments <bool>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments. Retains every measured energy and moving-atom force. |
 | `--gp-prior-mean-statistic <mean\|max>` | choice | `mean` | Statistic of the residual training energies the GP reverts to away from its data. mean lets a surrogate relaxation find lower energy along every coordinate the rows never varied; max makes such extrapolation uphill so the band relaxes where the data supports it. |
 | `--gp-additive-pair-residuals <bool>` | bool | `false` | Compare an additive two-body correction (one squared exponential per pair type on the inverse distance, summed over pairs) alone and on top of the pair correction in every active refit. One measured row then moves every pair of its type. |

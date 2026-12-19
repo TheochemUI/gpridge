@@ -598,6 +598,23 @@ public:
     {
         return additive_pair_residuals_;
     }
+    /// Descriptor chart of the pullback-metric correction kernel.
+    enum class MetricKernelChart { Off, Soap, Ace, Morse };
+    /// Add the Matern pullback kernel of a descriptor chart to the active
+    /// correction candidates. Its zero-separation gradient covariance is the
+    /// ridge-regularized pullback metric J^T J + lambda I of that chart. The
+    /// candidate is compared alone and on top of the selected correction,
+    /// and is selected only if NLML and geometry LOO improve. With `only`,
+    /// the kernel alone is the correction whenever it conditions.
+    void setMetricKernel(MetricKernelChart chart, bool only = false);
+    [[nodiscard]] MetricKernelChart metricKernelChart() const noexcept
+    {
+        return metric_kernel_chart_;
+    }
+    [[nodiscard]] bool metricKernelOnly() const noexcept
+    {
+        return metric_kernel_only_;
+    }
     struct ActiveKernelEvidence {
         std::string kernel;
         double nlml;
@@ -4449,6 +4466,8 @@ private:
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
     bool additive_pair_residuals_ = false;
+    MetricKernelChart metric_kernel_chart_ = MetricKernelChart::Off;
+    bool metric_kernel_only_ = false;
     std::vector<ActiveKernelEvidence> active_kernel_evidence_;
     double active_fit_start_for_testing_ =
         std::numeric_limits<double>::quiet_NaN();
@@ -4492,6 +4511,7 @@ private:
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void selectEnvironmentResidual(ActivePosteriorState& state);
     void selectAdditivePairResidual(ActivePosteriorState& state);
+    void selectMetricKernel(ActivePosteriorState& state);
     void selectCartesianResidual(
         ActivePosteriorState& state,
         const std::shared_ptr<const KernelOperator>& pair_kernel,

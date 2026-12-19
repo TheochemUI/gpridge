@@ -17,10 +17,12 @@
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../covariance_functions/SpectralMaternPullbackKernel.h"
 #include "../../linalg/ExactSchur.h"
 #include "../../linalg/ExactSum.h"
 #if defined(GPR_HAS_RGDESC)
 #include "../../covariance_functions/RgdescEnvironmentDescriptor.h"
+#include "../../covariance_functions/RgdescPullbackChart.h"
 #define GPR_HAS_ENVIRONMENT_DESCRIPTOR 1
 namespace gpr {
 using ActiveEnvironmentDescriptor = RgdescEnvironmentDescriptor;
@@ -896,6 +898,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     std::shared_ptr<const SpeciesEnvironmentKernel> environment_kernel;
     std::shared_ptr<const ManifoldEnergyForceKernel> cartesian_kernel;
     std::shared_ptr<const AdditivePairKernel> additive_kernel;
+    std::shared_ptr<const SpectralMaternPullbackKernel> metric_kernel;
     bool includes_pair = true;
     double pair_scale = 1.0;
     std::string kernel_name = "pair";
@@ -1013,6 +1016,24 @@ void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
     }
     environment_residuals_ = enabled;
     if (enabled) active_posterior_refits_ = true;
+}
+
+void GaussianProcessRegression::setMetricKernel(MetricKernelChart chart,
+                                                bool only)
+{
+#if !defined(GPR_HAS_RGDESC)
+    if (chart != MetricKernelChart::Off)
+        throw std::invalid_argument(
+            "the pullback-metric kernel requires rgdesc support");
+#endif
+    if (chart != metric_kernel_chart_ || only != metric_kernel_only_) {
+        active_posterior_.reset();
+        active_kernel_evidence_.clear();
+        ++factor_epoch_;
+    }
+    metric_kernel_chart_ = chart;
+    metric_kernel_only_ = chart != MetricKernelChart::Off && only;
+    if (chart != MetricKernelChart::Off) active_posterior_refits_ = true;
 }
 
 Eigen::Index GaussianProcessRegression::activePosteriorObservationCount()
@@ -1344,6 +1365,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         state->environment_kernel = active_posterior_->environment_kernel;
         state->cartesian_kernel = active_posterior_->cartesian_kernel;
         state->additive_kernel = active_posterior_->additive_kernel;
+        state->metric_kernel = active_posterior_->metric_kernel;
         state->kernel_name = active_posterior_->kernel_name;
         if (state->environment_kernel)
             retained_components.push_back(state->environment_kernel);
@@ -1352,6 +1374,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                 std::make_shared<Pullback>(state->cartesian_kernel));
         if (state->additive_kernel)
             retained_components.push_back(state->additive_kernel);
+        if (state->metric_kernel)
+            retained_components.push_back(state->metric_kernel);
         if (!retained_components.empty()) {
             ScopedPhaseTimer timer(PhaseTimers::assembly_seconds);
             fixed_covariance =
@@ -1520,6 +1544,8 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         }
         if (select_components && additive_pair_residuals_)
             selectAdditivePairResidual(*state);
+        if (select_components && metric_kernel_chart_ != MetricKernelChart::Off)
+            selectMetricKernel(*state);
     }
     if (std::none_of(active_kernel_evidence_.begin(),
                      active_kernel_evidence_.end(),
@@ -1572,6 +1598,7 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                     fixed.push_back(state->environment_kernel);
                 if (state->additive_kernel)
                     fixed.push_back(state->additive_kernel);
+                if (state->metric_kernel) fixed.push_back(state->metric_kernel);
                 const std::shared_ptr<const KernelOperator> other =
                     fixed.empty() ? nullptr
                                   : std::make_shared<Sum>(std::move(fixed));
@@ -2479,6 +2506,237 @@ void GaussianProcessRegression::selectAdditivePairResidual(
                     << evidence.objective_evaluations << "\n";
 }
 
+#if defined(GPR_HAS_RGDESC)
+namespace {
+
+/// Descriptor chart of the moving atoms for the pullback-metric kernel.
+/// Frozen atoms stay at their configured positions and remain in every
+/// neighbourhood. The SOAP settings are those of the environment residual.
+std::shared_ptr<const geometry::CoordinateChart> makeMetricKernelChart(
+    const AtomsConfiguration& configuration,
+    GaussianProcessRegression::MetricKernelChart kind,
+    const Eigen::VectorXd& moving_positions)
+{
+    using Chart = GaussianProcessRegression::MetricKernelChart;
+    const Eigen::Index atoms = configuration.atomicNrs.size();
+    const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
+                            configuration.is_frozen.size() == 0;
+    if (atoms == 0 ||
+        (!all_moving && (configuration.positions.size() != 3 * atoms ||
+                         configuration.is_frozen.size() != atoms)))
+        throw std::invalid_argument(
+            "the pullback-metric kernel requires "
+            "atomic numbers and frozen-atom flags");
+    RgdescPullbackChart::SystemSpec spec;
+    spec.atomic_numbers.resize(static_cast<std::size_t>(atoms));
+    std::vector<Eigen::Index> moving;
+    for (Eigen::Index atom = 0; atom < atoms; ++atom) {
+        spec.atomic_numbers[static_cast<std::size_t>(atom)] =
+            configuration.atomicNrs.data()[atom];
+        if (all_moving || configuration.is_frozen.data()[atom] == MOVING_ATOM)
+            moving.push_back(atom);
+    }
+    if (moving.empty() ||
+        moving.size() !=
+            static_cast<std::size_t>(configuration.atoms_mov.type.size()) ||
+        moving_positions.size() != 3 * static_cast<Eigen::Index>(moving.size()))
+        throw std::invalid_argument(
+            "the pullback-metric chart does not match the moving atoms");
+    spec.anchor_positions = Eigen::VectorXd::Zero(3 * atoms);
+    if (configuration.positions.size() == 3 * atoms)
+        spec.anchor_positions = Eigen::Map<const Eigen::VectorXd>(
+            configuration.positions.data(), configuration.positions.size());
+    for (std::size_t atom = 0; atom < moving.size(); ++atom)
+        spec.anchor_positions.segment<3>(3 * moving[atom]) =
+            moving_positions.segment<3>(3 * static_cast<Eigen::Index>(atom));
+    if (!all_moving) {
+        spec.moving_mask.assign(static_cast<std::size_t>(atoms), 0u);
+        for (const Eigen::Index atom: moving)
+            spec.moving_mask[static_cast<std::size_t>(atom)] = 1u;
+    }
+    if (geometry::cellIsMicLattice(configuration.cell)) {
+        for (int axis = 0; axis < 3; ++axis) {
+            for (int other = 0; other < 3; ++other)
+                spec.cell(axis, other) = configuration.cell[3 * axis + other];
+            spec.periodic[static_cast<std::size_t>(axis)] =
+                spec.cell.row(axis).squaredNorm() > 0.0;
+        }
+    }
+    switch (kind) {
+        case Chart::Soap: {
+            rgdesc_soap_config_t cfg = rgdesc_soap_config_default();
+            cfg.cutoff = 4.0;
+            cfg.smoothing_kind = RGDESC_SMOOTHING_SHIFTED_COSINE;
+            cfg.smoothing_width = 0.5;
+            cfg.radial_basis = RGDESC_RADIAL_GTO;
+            cfg.gaussian_width = 0.3;
+            cfg.max_radial = 5;
+            cfg.max_angular = 4;
+            cfg.include_l0 = 1u;
+            cfg.off_diagonal_sqrt2 = 1u;
+            cfg.center_atom_weight = 1.0;
+            cfg.aggregation = RGDESC_AGG_PER_ATOM;
+            cfg.normalization = RGDESC_NORM_L2_UNIT;
+            return RgdescPullbackChart::soap(std::move(spec), cfg);
+        }
+        case Chart::Ace:
+            return RgdescPullbackChart::ace(std::move(spec));
+        case Chart::Morse:
+            return RgdescPullbackChart::morse(std::move(spec));
+        case Chart::Off:
+            break;
+    }
+    throw std::invalid_argument("no pullback-metric chart is selected");
+}
+
+const char* metricKernelName(GaussianProcessRegression::MetricKernelChart kind)
+{
+    using Chart = GaussianProcessRegression::MetricKernelChart;
+    switch (kind) {
+        case Chart::Soap:
+            return "metric-soap";
+        case Chart::Ace:
+            return "metric-ace";
+        case Chart::Morse:
+            return "metric-morse";
+        case Chart::Off:
+            break;
+    }
+    return "metric";
+}
+
+}  // namespace
+#endif
+
+void GaussianProcessRegression::selectMetricKernel(ActivePosteriorState& state)
+{
+#if defined(GPR_HAS_RGDESC)
+    if (metric_kernel_chart_ == MetricKernelChart::Off) return;
+    const Eigen::Index count = state.observations.R.rows();
+    const Eigen::Index dimension = state.observations.R.cols();
+    if (count <= 0 || dimension <= 0 || dimension % 3 != 0) return;
+    const Coord fit_positions =
+        state.conditioning.positions(state.observations.R);
+    const Eigen::Index anchors = state.conditioning.fitAnchorCount();
+    const Eigen::Index total = fit_positions.rows();
+    if (total != anchors + count) return;
+    const auto chart = makeMetricKernelChart(atoms_config, metric_kernel_chart_,
+                                             fit_positions.row(0).transpose());
+    const SpectralMaternPullbackKernel prior(
+        chart, SpectralMaternPullbackKernel::Config{});
+
+    // The correction vanishes at the anchors and matches the residual of the
+    // background at the added rows. The kernel's own marginal likelihood is
+    // fitted to exactly those targets, in energy-force order.
+    const SpectralMaternPullbackKernel::PreparedPullbackJoint prepared = [&] {
+        ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+        return prior.prepareJoint(fit_positions);
+    }();
+    const Eigen::VectorXd residual = state.posterior.residual() / y_scale_;
+    Eigen::VectorXd targets = Eigen::VectorXd::Zero(total * (dimension + 1));
+    targets.segment(anchors, count) = residual.head(count);
+    for (Eigen::Index channel = 0; channel < dimension; ++channel)
+        targets.segment((channel + 1) * total + anchors, count) =
+            -residual.segment((channel + 1) * count, count);
+    EigenMatrix rows;
+    Eigen::VectorXd indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        state.observations.R, rows, indices);
+    const double noise = likelihoodDiagonal(rows).mean() + jitter_sigma2;
+    const auto fit =
+        prior.optimizeHyperparameters(prepared, targets, noise, noise);
+    const bool fitted = std::isfinite(fit.final_nlml);
+
+    // The likelihood is in physical units and the fit in training units.
+    auto hyperparameters = fit.best_hyperparameters;
+    hyperparameters.magnitude_variance *= outputVarianceScaleSquared();
+    hyperparameters.residual_variance *= outputVarianceScaleSquared();
+    const auto metric =
+        fitted ? std::make_shared<const SpectralMaternPullbackKernel>(
+                     prior.withHyperparameters(hyperparameters))
+               : nullptr;
+
+    const std::string label = metricKernelName(metric_kernel_chart_);
+    const auto selected_kernel = state.kernel;
+    std::string retained_name = "pair";
+    for (const auto& evidence: active_kernel_evidence_)
+        if (evidence.selected) retained_name = evidence.kernel;
+    const ConditionalPosterior background = state.posterior;
+    const double baseline_loo = active_kernel_evidence_.front().geometry_loo;
+    double best_nlml = state.posterior.negativeLogLikelihood();
+    for (const bool include_selected: {false, true}) {
+        if (include_selected && (metric_kernel_only_ || !selected_kernel))
+            continue;
+        const std::string name =
+            include_selected ? retained_name + "+" + label : label;
+        ConditionalPosterior posterior = background;
+        ConditionalKernelProjection projection;
+        bool feasible = false;
+        if (metric) {
+            const std::shared_ptr<const KernelOperator> candidate =
+                include_selected
+                    ? std::make_shared<Sum>(
+                          std::vector<std::shared_ptr<const KernelOperator>>{
+                              selected_kernel, metric})
+                    : std::shared_ptr<const KernelOperator>(metric);
+            EigenMatrix covariance;
+            feasible =
+                state.conditioning.prepareKernel(
+                    *candidate, state.observations.R, projection, covariance) &&
+                state.conditioning.condition(posterior, covariance) &&
+                posterior.valid();
+            if (feasible) posterior.prepareLocalPrediction();
+            const double nlml = feasible
+                                    ? posterior.negativeLogLikelihood()
+                                    : std::numeric_limits<double>::infinity();
+            const double loo =
+                feasible ? posterior.negativeLogLeaveOneGeometryOut(count)
+                         : std::numeric_limits<double>::infinity();
+            const bool selected =
+                feasible && (metric_kernel_only_ ||
+                             (nlml < best_nlml && loo < baseline_loo));
+            if (selected) {
+                for (auto& evidence: active_kernel_evidence_)
+                    evidence.selected = false;
+                state.posterior = std::move(posterior);
+                state.kernel_projection = std::move(projection);
+                state.metric_kernel = metric;
+                if (!include_selected) {
+                    state.environment_kernel = nullptr;
+                    state.cartesian_kernel = nullptr;
+                    state.additive_kernel = nullptr;
+                    state.includes_pair = false;
+                    state.pair_scale = 1.0;
+                }
+                state.kernel_name = name;
+                state.kernel = candidate;
+                best_nlml = nlml;
+            }
+            active_kernel_evidence_.push_back(
+                {name, nlml, loo, fit.converged, selected, fit.initial_nlml,
+                 fit.initial_nlml, fit.final_nlml, false,
+                 static_cast<std::size_t>(fit.function_evaluations)});
+        } else {
+            active_kernel_evidence_.push_back(
+                {name, std::numeric_limits<double>::infinity(),
+                 std::numeric_limits<double>::infinity(), false, false});
+        }
+    }
+    if (report_level >= 1 && metric)
+        log_man << "Metric kernel " << label << ": chart dimension "
+                << chart->rank() << ", chart scale " << metric->chartScale()
+                << ", magnitude " << metric->magnitudeVariance() << ", length "
+                << metric->lengthScale() << ", residual variance "
+                << metric->residualVariance() << ", residual length "
+                << metric->residualLengthScale() << ", metric ridge "
+                << metric->effectiveMetricRegularization() << ", NLML "
+                << fit.initial_nlml << " -> " << fit.final_nlml << " in "
+                << fit.function_evaluations << " evaluations.\n";
+#else
+    (void)state;
+#endif
+}
+
 bool GaussianProcessRegression::refreshActivePosterior(
     const Observation& full_observation)
 {
@@ -2503,6 +2761,7 @@ bool GaussianProcessRegression::reconditionActivePosterior(
     state->environment_kernel = retained.environment_kernel;
     state->cartesian_kernel = retained.cartesian_kernel;
     state->additive_kernel = retained.additive_kernel;
+    state->metric_kernel = retained.metric_kernel;
     state->includes_pair = retained.includes_pair;
     state->pair_scale = retained.pair_scale;
     state->kernel_name = retained.kernel_name;
@@ -3486,6 +3745,16 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 inverse_step_scale,
                 (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
                     kernel.lengthScale());
+        }
+        if (active_posterior_ && active_posterior_->metric_kernel) {
+            const auto& kernel = *active_posterior_->metric_kernel;
+            inverse_step_scale = std::max(
+                inverse_step_scale,
+                (kernel.chart().jacobian(R.row(0).transpose()) * unit).norm() /
+                    (kernel.chartScale() * kernel.lengthScale()));
+            if (kernel.residualVariance() > 0.0)
+                inverse_step_scale = std::max(
+                    inverse_step_scale, 1.0 / kernel.residualLengthScale());
         }
     }
     if (!std::isfinite(inverse_step_scale)) return false;

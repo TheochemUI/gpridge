@@ -693,6 +693,10 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // Descriptor chart of the pullback-metric correction kernel: off, soap,
+    // ace or morse. With metric_kernel_only it replaces the other candidates.
+    std::string metric_kernel = "off";
+    bool metric_kernel_only = false;
     // One compact atomic posterior serves every image and retains all rows.
     bool atomic_environments = false;
     // Additive two-body correction candidate of the active refit.

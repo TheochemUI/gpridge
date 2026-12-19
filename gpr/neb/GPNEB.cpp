@@ -8583,6 +8583,20 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
+    {
+        using Chart = GaussianProcessRegression::MetricKernelChart;
+        Chart chart = Chart::Off;
+        if (config.metric_kernel == "soap")
+            chart = Chart::Soap;
+        else if (config.metric_kernel == "ace")
+            chart = Chart::Ace;
+        else if (config.metric_kernel == "morse")
+            chart = Chart::Morse;
+        else if (config.metric_kernel != "off")
+            throw std::invalid_argument(
+                "metric_kernel must be off, soap, ace or morse");
+        gp.setMetricKernel(chart, config.metric_kernel_only);
+    }
     gp.setAtomicEnvironmentModel(config.atomic_environments);
     gp.setAdditivePairResiduals(config.additive_pair_residuals);
     gp.setPriorMeanStatistic(config.prior_mean_statistic);

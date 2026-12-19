@@ -230,6 +230,27 @@ TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
     EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
 }
 
+TEST(GprnCliTest, MetricKernelIsSelectable)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-metric-kernel"),
+        const_cast<char*>("soap"),
+        const_cast<char*>("--gp-metric-kernel-only"),
+        const_cast<char*>("true"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(selected.gp_metric_kernel, "soap");
+    EXPECT_TRUE(selected.gp_metric_kernel_only);
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_EQ(defaults.gp_metric_kernel, "off");
+    EXPECT_FALSE(defaults.gp_metric_kernel_only);
+}
+
 TEST(GprnCliTest, AtomicEnvironmentsAreExplicitAndRecorded)
 {
     std::array<char*, 7> argv = {

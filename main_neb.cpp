@@ -468,6 +468,8 @@ struct CliArgs {
     bool evict_frozen = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    std::string gp_metric_kernel = "off";  // --gp-metric-kernel
+    bool gp_metric_kernel_only = false;    // --gp-metric-kernel-only
     bool gp_atomic_environments = false;
     bool gp_additive_pair_residuals = false;  // --gp-additive-pair-residuals
     std::string gp_prior_mean_statistic = "mean";  // --gp-prior-mean-statistic
@@ -1654,6 +1656,16 @@ constexpr FlagDoc kFlagDocs[] = {
      "Enable active corrections and compare pair, SOAP and pair+SOAP using "
      "conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). "
      "Default false."},
+    {"GP model", "--gp-metric-kernel <off|soap|ace|morse>",
+     "Enable active corrections and add the Matern pullback kernel of the "
+     "named descriptor chart, whose gradient covariance is the ridge "
+     "pullback metric, alone and on top of the selected correction. "
+     "Selected by conditional NLML and whole-geometry LOO. Uses rgdesc. "
+     "Default off."},
+    {"GP model", "--gp-metric-kernel-only <bool>",
+     "Use the pullback-metric kernel alone as the active correction "
+     "whenever it conditions, without the evidence comparison. "
+     "Default false."},
     {"GP model", "--gp-atomic-environments <bool>",
      "Fit a variational GP using representative atomic SOAP environments. "
      "Retains every measured energy and moving-atom force. Default false."},
@@ -2451,6 +2463,8 @@ CliArgs parseCli(int argc, char** argv)
         Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
+    strOpt("--gp-metric-kernel", a.gp_metric_kernel);
+    boolOpt("--gp-metric-kernel-only", a.gp_metric_kernel_only);
     boolOpt("--gp-atomic-environments", a.gp_atomic_environments);
     boolOpt("--gp-additive-pair-residuals", a.gp_additive_pair_residuals);
     strOpt("--gp-prior-mean-statistic", a.gp_prior_mean_statistic);
@@ -2949,6 +2963,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("model_profile", a.model_profile);
     add("gp_active_posterior", bstr(a.gp_active_posterior));
     add("gp_environment_residuals", bstr(a.gp_environment_residuals));
+    add("gp_metric_kernel", a.gp_metric_kernel);
+    add("gp_metric_kernel_only", bstr(a.gp_metric_kernel_only));
     add("gp_atomic_environments", bstr(a.gp_atomic_environments));
     add("gp_additive_pair_residuals", bstr(a.gp_additive_pair_residuals));
     add("gp_prior_mean_statistic", a.gp_prior_mean_statistic);
@@ -4497,9 +4513,17 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_resolution_dedup = cli.gp_resolution_dedup;
     config.refit_training_revisions = cli.gp_refit_cadence;
     config.model_profile = parseModelProfile(cli.model_profile);
-    config.active_posterior_refits =
-        cli.gp_active_posterior || cli.gp_environment_residuals;
+    config.active_posterior_refits = cli.gp_active_posterior ||
+                                     cli.gp_environment_residuals ||
+                                     cli.gp_metric_kernel != "off";
     config.environment_residuals = cli.gp_environment_residuals;
+    if (cli.gp_metric_kernel != "off" && cli.gp_metric_kernel != "soap" &&
+        cli.gp_metric_kernel != "ace" && cli.gp_metric_kernel != "morse") {
+        throw std::invalid_argument(
+            "--gp-metric-kernel must be off, soap, ace or morse");
+    }
+    config.metric_kernel = cli.gp_metric_kernel;
+    config.metric_kernel_only = cli.gp_metric_kernel_only;
     config.atomic_environments = cli.gp_atomic_environments;
     config.additive_pair_residuals = cli.gp_additive_pair_residuals;
     if (cli.gp_prior_mean_statistic == "max") {
