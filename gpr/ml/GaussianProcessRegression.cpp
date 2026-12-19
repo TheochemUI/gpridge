@@ -340,9 +340,15 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     invalidateTrainingFactorCache();
 }
 
-void GaussianProcessRegression::restandardizeFittedTargets()
+void GaussianProcessRegression::restandardizeFittedTargets(
+    RestandardizeDivision division)
 {
-    if (!outputScaleConvertsUnits()) return;
+    // The converting centre divides by y_scale_ even when the square is
+    // subnormal. Every other caller keeps the unit-conversion guard.
+    if (division == RestandardizeDivision::OnlyWhenScaleConvertsUnits &&
+        !outputScaleConvertsUnits()) {
+        return;
+    }
     const Eigen::Index n = full_fit_observations_.R.rows();
     const Eigen::Index dof = full_fit_observations_.R.cols();
     if (n <= 0 || dof <= 0 || full_fit_observations_.E.size() != n ||
@@ -1854,7 +1860,8 @@ void GaussianProcessRegression::setHyperparameters(
     }
     if (output_transform_changed) {
         if (!invalidated_noise_state) invalidateLikelihoodNoiseDependentState();
-        restandardizeFittedTargets();
+        restandardizeFittedTargets(
+            RestandardizeDivision::OnlyWhenScaleConvertsUnits);
     }
 
     const double output_scale_ratio = previous_output_scale / y_scale_;
@@ -2726,12 +2733,39 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
         return;
     }
 
+    const double previous_mean = y_mean_;
+    const double previous_scale = y_scale_;
     y_mean_ = mean;
     y_scale_ = scale;
     y_mean_frozen_ = frozen_mean;
     publishVirtualObservationNoiseScale();
     invalidateLikelihoodNoiseDependentState();
-    restandardizeFittedTargets();
+    // A same-mean, same-scale restore only toggles the frozen flag and
+    // leaves the fitted targets in place. Every other restore rebuilds
+    // them from the raw observations. The converting centre divides by
+    // the caller's scale even when the square is subnormal. Every other
+    // call keeps the unit-conversion guard at that same scale: a square
+    // of DBL_MIN converts, and a subnormal square does not. A
+    // non-positive physical variance never selects the converted centre,
+    // so a subnormal square on that path does not divide. Scale 1 does
+    // not divide. Equality of the training noise and the likelihood
+    // diagonal is not the decision.
+    if (!(previous_mean == mean && previous_scale == scale)) {
+        const double scale_squared = y_scale_ * y_scale_;
+        const bool real_square = std::isfinite(scale_squared) &&
+                                 scale_squared > 0.0 && y_scale_ != 1.0;
+        const double training_noise = physicalToTrainingNoiseVariance(sigma2);
+        const bool centre_converts =
+            real_square &&
+            detail::modelAveragingNoiseGridIsUsable(training_noise);
+        if (centre_converts) {
+            restandardizeFittedTargets(
+                RestandardizeDivision::EvenWhenScaleDoesNotConvertUnits);
+        } else {
+            restandardizeFittedTargets(
+                RestandardizeDivision::OnlyWhenScaleConvertsUnits);
+        }
+    }
 }
 
 void GaussianProcessRegression::restorePhysicalLikelihoodNoise() noexcept

@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <tuple>
 #include <vector>
@@ -1265,6 +1266,525 @@ TEST_F(BMADispatchTest, MixtureMeanHessianSharesTheMeanGridCentre)
     };
     check(0.1);
     check(20.0);
+}
+
+// y_scale 1e-155 squares to a positive subnormal. Physical noise 1e-4
+// divided by that square is a finite training variance whose log10 grid
+// is usable, so the centre is the converted value and the fitted targets
+// have to be divided by the scale. Leaving them in the previous rebuild's
+// units makes the gap match neither centre.
+TEST_F(BMADispatchTest, SubnormalSquareWithUsableTrainingNoiseUsesScaledTargets)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const double y_scale = 1e-155;
+    const double physical = 1e-4;
+    BmaFixture data;
+    setupBmaFixture(data);
+    const Observation training = trainingObservation(data);
+    ASSERT_EQ(
+        data.model.setLikelihoodNoiseVariance(physical, training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
+    data.model.restoreOutputTransform(0.0, y_scale, true);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+    ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+    ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);
+
+    const double scale2 = y_scale * y_scale;
+    ASSERT_TRUE(std::isfinite(scale2) && scale2 > 0.0);
+    ASSERT_LT(scale2, std::numeric_limits<double>::min());
+    const double training_noise = physical / scale2;
+    ASSERT_TRUE(std::isfinite(training_noise) && training_noise > 0.0);
+    ASSERT_NE(training_noise, physical);
+    const double log_noise = std::log10(training_noise);
+    ASSERT_TRUE(std::isfinite(log_noise));
+    ASSERT_TRUE(std::isfinite(std::pow(10.0, log_noise)));
+    ASSERT_TRUE(std::isfinite(std::pow(10.0, log_noise - 2.0)));
+
+    const auto variance_of = [&](Convention convention) {
+        data.model.setVarianceConvention(convention);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        Observation variance;
+        variance.R = training.R;
+        data.model.calculateVarianceBMA(variance);
+        return variance;
+    };
+    const Observation predictive = variance_of(Convention::Predictive);
+    const Observation latent = variance_of(Convention::Latent);
+    ASSERT_TRUE(predictive.E.allFinite());
+    ASSERT_TRUE(latent.E.allFinite());
+    ASSERT_TRUE(predictive.G.allFinite());
+    ASSERT_TRUE(latent.G.allFinite());
+
+    Eigen::VectorXd scaled = data.y;
+    scaled /= y_scale;
+    const double scaled_centre =
+        posteriorMeanGridNoise(data.model, scaled, training_noise);
+    const double diagonal_centre =
+        posteriorMeanGridNoise(data.model, data.y, physical);
+    ASSERT_GT(scaled_centre, 0.0);
+    ASSERT_GT(diagonal_centre, 0.0);
+
+    const auto expect_gap = [&](double gap, const char* label) {
+        ASSERT_TRUE(std::isfinite(gap)) << label;
+        EXPECT_NEAR(gap, scaled_centre, 1.0e-6 * scaled_centre) << label;
+        EXPECT_GT(std::abs(gap - diagonal_centre),
+                  0.25 * std::max(diagonal_centre, scaled_centre))
+            << label;
+    };
+    for (Eigen::Index i = 0; i < predictive.E.cols(); ++i) {
+        expect_gap(predictive.E(0, i) - latent.E(0, i), "energy");
+    }
+    for (Eigen::Index c = 0; c < predictive.G.cols(); ++c) {
+        for (Eigen::Index i = 0; i < predictive.G.rows(); ++i) {
+            expect_gap(predictive.G(i, c) - latent.G(i, c), "gradient");
+        }
+    }
+    const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
+    EXPECT_DOUBLE_EQ(gap0, scaled_centre);
+
+    data.model.setUncertaintyMode(UncertaintyMode::BMA);
+    const Coord at = training.R.topRows(1);
+    const Eigen::VectorXd direction = training.R.row(1).transpose();
+    Eigen::VectorXd action;
+    EXPECT_TRUE(
+        data.model.calculateMeanHessianVectorDispatched(at, direction, action));
+    EXPECT_EQ(action.size(), direction.size());
+    EXPECT_TRUE(action.allFinite());
+}
+
+// y_scale = sqrt(DBL_MIN) squares to DBL_MIN, a normal binary64, so the
+// scale converts units. Physical noise 4 divided by that square overflows
+// and the training grid is not the converting centre. The restore still
+// divides by the caller's scale. The predictive and latent variances then
+// agree, and the gap matches a rebuild at zero.
+TEST_F(BMADispatchTest,
+       NormalMinimumSquareWithOverflowingQuotientUsesLikelihoodNoise)
+{
+    using Convention = GaussianProcessRegression::VarianceConvention;
+    const double y_scale = std::sqrt(std::numeric_limits<double>::min());
+    const double physical = 4.0;
+    BmaFixture data;
+    setupBmaFixture(data);
+    const Observation training = trainingObservation(data);
+    ASSERT_EQ(
+        data.model.setLikelihoodNoiseVariance(physical, training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), 1.0);
+    data.model.restoreOutputTransform(0.0, y_scale, true);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+    ASSERT_DOUBLE_EQ(data.model.getSigma2(), physical);
+    ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), physical);
+
+    const double scale2 = y_scale * y_scale;
+    ASSERT_DOUBLE_EQ(scale2, std::numeric_limits<double>::min());
+    ASSERT_FALSE(std::isfinite(physical / scale2));
+
+    const auto variance_of = [&](Convention convention) {
+        data.model.setVarianceConvention(convention);
+        data.model.setUncertaintyMode(UncertaintyMode::BMA);
+        Observation variance;
+        variance.R = training.R;
+        data.model.calculateVarianceBMA(variance);
+        return variance;
+    };
+    const Observation predictive = variance_of(Convention::Predictive);
+    const Observation latent = variance_of(Convention::Latent);
+    ASSERT_TRUE(predictive.E.allFinite());
+    ASSERT_TRUE(latent.E.allFinite());
+    ASSERT_TRUE(predictive.G.allFinite());
+    ASSERT_TRUE(latent.G.allFinite());
+
+    const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
+    EXPECT_DOUBLE_EQ(gap0, 0.0);
+    for (Eigen::Index c = 0; c < predictive.G.cols(); ++c) {
+        for (Eigen::Index i = 0; i < predictive.G.rows(); ++i) {
+            const double gap = predictive.G(i, c) - latent.G(i, c);
+            EXPECT_DOUBLE_EQ(gap, 0.0);
+        }
+    }
+
+    data.model.setUncertaintyMode(UncertaintyMode::BMA);
+    const Coord at = training.R.topRows(1);
+    const Eigen::VectorXd direction = training.R.row(1).transpose();
+    Eigen::VectorXd action;
+    EXPECT_TRUE(
+        data.model.calculateMeanHessianVectorDispatched(at, direction, action));
+    EXPECT_EQ(action.size(), direction.size());
+    EXPECT_TRUE(action.allFinite());
+}
+
+namespace {
+
+// The restored model and one that then takes the same observations through
+// updateModelWithFullData have to agree. The rebuild is the oracle: it
+// divides by every positive non-unit scale, which is what a converting
+// restore has to do as well.
+void expectRestoreMatchesRebuild(GaussianProcessRegression& restored,
+                                 GaussianProcessRegression& rebuilt,
+                                 const Observation& training)
+{
+    rebuilt.updateModelWithFullData(training);
+    Observation got;
+    got.R = training.R;
+    Observation want;
+    want.R = training.R;
+    restored.calculatePotentialDispatched(got);
+    rebuilt.calculatePotentialDispatched(want);
+    ASSERT_GT(got.E.size(), 0);
+    ASSERT_EQ(got.E.rows(), want.E.rows());
+    ASSERT_EQ(got.E.cols(), want.E.cols());
+    ASSERT_EQ(got.G.rows(), want.G.rows());
+    ASSERT_EQ(got.G.cols(), want.G.cols());
+    for (Eigen::Index c = 0; c < got.E.cols(); ++c) {
+        for (Eigen::Index r = 0; r < got.E.rows(); ++r) {
+            EXPECT_DOUBLE_EQ(got.E(r, c), want.E(r, c)) << r << "," << c;
+        }
+    }
+    for (Eigen::Index c = 0; c < got.G.cols(); ++c) {
+        for (Eigen::Index r = 0; r < got.G.rows(); ++r) {
+            EXPECT_DOUBLE_EQ(got.G(r, c), want.G(r, c)) << r << "," << c;
+        }
+    }
+}
+
+// BMA mean at the first training geometry. A skipped mean edit leaves this
+// at the previous centre; a rebuild moves it.
+double firstBmaEnergy(GaussianProcessRegression& model,
+                      const Observation& training)
+{
+    Observation query;
+    query.R = training.R.topRows(1);
+    model.calculatePotentialBMA(query);
+    return query.E(0, 0);
+}
+
+// setLikelihoodNoiseVariance writes the diagonal in training units at the
+// current scale. A later mean-only restore at that same scale used to skip
+// restandardizeFittedTargets because the two noise numbers compared equal.
+void restoreMeanAfterLikelihoodNoise(BmaFixture& data, bool noise_before_scale,
+                                     double mean)
+{
+    setupBmaFixture(data);
+    const Observation training = trainingObservation(data);
+    if (noise_before_scale) {
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(1.0e-4, &training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    }
+    data.model.restoreOutputTransform(0.0, 2.5, true);
+    ASSERT_EQ(
+        data.model.setLikelihoodNoiseVariance(1.0e-4, &training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), 2.5);
+    const double training_noise = data.model.getSigma2() / (2.5 * 2.5);
+    ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), training_noise);
+    data.model.restoreOutputTransform(mean, 2.5, true);
+    ASSERT_DOUBLE_EQ(data.model.outputMean(), mean);
+    ASSERT_DOUBLE_EQ(data.model.outputScale(), 2.5);
+    ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), training_noise);
+}
+
+AtomsConfiguration twoAtomConfiguration()
+{
+    AtomsConfiguration cfg;
+    const Index_t n_atoms = 2;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions << 0.0, 0.0, 0.0, 0.9, 0.0, 0.0;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(0);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_mov.positions.resize(1, 3 * n_atoms);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+// Energies 10*(1/2)(r-1)^2+3 and gradients scaled by 10, the two-atom set
+// whose sample mean is 3.1583333333333332 and whose sample scale is the
+// non-unit value setHyperparameters stores.
+Observation scaledTwoAtomObservation()
+{
+    const int n = 6;
+    const double r[n] = {0.80, 0.90, 1.00, 1.10, 1.20, 1.30};
+    Observation obs;
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    obs.G.setZero();
+    for (int i = 0; i < n; ++i) {
+        obs.R.row(i) << 0.0, 0.0, 0.0, r[i], 0.0, 0.0;
+        const double d = r[i] - 1.0;
+        obs.E(i, 0) = 10.0 * (0.5 * d * d) + 3.0;
+        obs.G(i, 3) = 10.0 * d;
+    }
+    return obs;
+}
+
+void restoreMeanAfterScaledTwoAtomHyperparameters(
+    GaussianProcessRegression& model, const Observation& training,
+    const AtomsConfiguration& cfg)
+{
+    InputParameters params;
+    params.gp_sigma2.value = 1.0e-4;
+    params.sigma2.value = 1.0e-4;
+    params.jitter_sigma2.value = 1.0e-10;
+    params.magnSigma2.value = 4.0;
+    params.constSigma2.value = 0.0;
+    params.report_level.value = 0;
+    model.initialize(params, cfg);
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    model.setHyperparameters(training, cfg, false, false, false);
+    GPRSetup setup;
+    setup.sigma2 = 1.0e-4;
+    setup.jitter_sigma2 = 1.0e-10;
+    model.setParameters(setup);
+    model.getLikGaussian().setSigma2(1.0e-4);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, cfg.n_pt);
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.0);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(4.0);
+    model.getSexpAtCovarianceFunction().setConfInfo(cfg);
+    model.updateModelWithFullData(training);
+    ASSERT_DOUBLE_EQ(model.outputScale(), 1.0);
+
+    model.setDisableOutputNormalization(false);
+    model.setHyperparameters(training, cfg, false, false, false);
+    const double scale = model.outputScale();
+    const double mean = model.outputMean();
+    ASSERT_DOUBLE_EQ(scale, 0.16557978942693058);
+    ASSERT_DOUBLE_EQ(mean, 3.1583333333333332);
+    ASSERT_DOUBLE_EQ(model.getSigma2(), 1.0e-4);
+    const double training_noise = model.getSigma2() / (scale * scale);
+    ASSERT_DOUBLE_EQ(model.getLikGaussian().getSigma2(), training_noise);
+    model.restoreOutputTransform(mean + 1.0, scale, true);
+    ASSERT_DOUBLE_EQ(model.outputMean(), mean + 1.0);
+    ASSERT_DOUBLE_EQ(model.outputScale(), scale);
+    ASSERT_DOUBLE_EQ(model.getLikGaussian().getSigma2(), training_noise);
+}
+
+}  // namespace
+
+// setLikelihoodNoiseVariance(1e-4), restore(0, 2.5), set it again so the
+// diagonal equals the training noise, then restore(3, 2.5). The mean edit
+// has to match a rebuild at that transform.
+TEST_F(BMADispatchTest, MeanOnlyRestoreAfterSecondLikelihoodNoiseMatchesRebuild)
+{
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    restoreMeanAfterLikelihoodNoise(restored, true, 3.0);
+    restoreMeanAfterLikelihoodNoise(rebuilt, true, 3.0);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(restored.model, training),
+                     -1.2000020699482303);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(rebuilt.model, training),
+                     -1.2000020699482303);
+}
+
+// restore(0, 2.5), setLikelihoodNoiseVariance(1e-4) on the training rows,
+// then restore(1, 2.5). Same missed mean edit once the diagonal already
+// equals the converted training noise.
+TEST_F(BMADispatchTest, MeanOnlyRestoreAfterLikelihoodRebuildMatchesRebuild)
+{
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    restoreMeanAfterLikelihoodNoise(restored, false, 1.0);
+    restoreMeanAfterLikelihoodNoise(rebuilt, false, 1.0);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(restored.model, training),
+                     -0.40000104422344496);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(rebuilt.model, training),
+                     -0.40000104422344496);
+}
+
+// setHyperparameters on the dispatch fixture stores scale
+// 0.0002619819943263695 and a diagonal equal to that training noise. A
+// mean-only restore at the same scale has to move the fitted targets.
+TEST_F(BMADispatchTest, MeanOnlyRestoreAfterSetHyperparametersMatchesRebuild)
+{
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    setupBmaFixture(restored);
+    setupBmaFixture(rebuilt);
+    const Observation training = trainingObservation(restored);
+    const Observation rebuilt_training = trainingObservation(rebuilt);
+    ASSERT_EQ(
+        restored.model.setLikelihoodNoiseVariance(1.0e-4, &training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    ASSERT_EQ(
+        rebuilt.model.setLikelihoodNoiseVariance(1.0e-4, &rebuilt_training),
+        GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+    restored.model.setDisableOutputNormalization(false);
+    rebuilt.model.setDisableOutputNormalization(false);
+    restored.model.setHyperparameters(training, restored.model.getAtomsConfig(),
+                                      false, false, false);
+    rebuilt.model.setHyperparameters(
+        rebuilt_training, rebuilt.model.getAtomsConfig(), false, false, false);
+    constexpr double scale = 0.0002619819943263695;
+    constexpr double mean = 0.0001852492447369515;
+    ASSERT_DOUBLE_EQ(restored.model.outputScale(), scale);
+    ASSERT_DOUBLE_EQ(restored.model.outputMean(), mean);
+    const double training_noise = restored.model.getSigma2() / (scale * scale);
+    ASSERT_DOUBLE_EQ(restored.model.getLikGaussian().getSigma2(),
+                     training_noise);
+    restored.model.restoreOutputTransform(mean + 1.0, scale, true);
+    rebuilt.model.restoreOutputTransform(mean + 1.0, scale, true);
+    ASSERT_DOUBLE_EQ(restored.model.outputMean(), mean + 1.0);
+    ASSERT_DOUBLE_EQ(restored.model.getLikGaussian().getSigma2(),
+                     training_noise);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(restored.model, training),
+                     -3817.7177665860509);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(rebuilt.model, training),
+                     -3817.7177665860509);
+}
+
+// The scaled two-atom set stores scale 0.16557978942693058 and mean
+// 3.1583333333333332. restore(mean+1, same scale) has to match a rebuild.
+TEST_F(BMADispatchTest,
+       ScaledTwoAtomMeanOnlyRestoreAfterSetHyperparametersMatchesRebuild)
+{
+    const AtomsConfiguration cfg = twoAtomConfiguration();
+    const Observation training = scaledTwoAtomObservation();
+    GaussianProcessRegression restored;
+    GaussianProcessRegression rebuilt;
+    restoreMeanAfterScaledTwoAtomHyperparameters(restored, training, cfg);
+    restoreMeanAfterScaledTwoAtomHyperparameters(rebuilt, training, cfg);
+    expectRestoreMatchesRebuild(restored, rebuilt, training);
+    // Cholesky potential at r = 1.55. A skipped mean edit is this value
+    // plus one; the rebuild is the value below.
+    const auto energy_at = [](GaussianProcessRegression& model, double r) {
+        Observation query;
+        query.R.resize(1, 6);
+        query.R << 0.0, 0.0, 0.0, r, 0.0, 0.0;
+        model.calculatePotentialDispatched(query);
+        return query.E(0, 0);
+    };
+    EXPECT_DOUBLE_EQ(energy_at(restored, 1.55), 3.7723208801774168);
+    EXPECT_DOUBLE_EQ(energy_at(rebuilt, 1.55), 3.7723208801774168);
+}
+
+// setupBmaFixture passes GPRSetup::clear() to setParameters. That setup
+// stores sigma2 = 0 and jitter_sigma2 = 0, and the fixture sets the
+// likelihood diagonal to 1e-8. A scale of 4 has a real square, but the
+// training noise is 0, so its grid is not usable and the centre stays on
+// the unscaled 1e-6 value. updateModelWithFullData still divides the
+// targets by 4. A restore that keeps the divisor at 1 then multiplies the
+// prediction by 4.
+TEST_F(BMADispatchTest, ZeroPhysicalVarianceRestoreMatchesRebuild)
+{
+    const auto prepare = [](BmaFixture& data) {
+        setupBmaFixture(data);
+        data.model.setHssvdBackend(true);
+        data.model.setDisableOutputNormalization(false);
+        data.model.setRigidNullDeflation(false);
+        data.model.setUncertaintyMode(UncertaintyMode::MAP);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), 0.0);
+        ASSERT_DOUBLE_EQ(data.model.getJitterSigma2(), 0.0);
+        ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), 1.0e-8);
+        ASSERT_FALSE(data.model.getDisableOutputNormalization());
+        data.model.restoreOutputTransform(0.0, 4.0, true);
+        ASSERT_DOUBLE_EQ(data.model.outputMean(), 0.0);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), 4.0);
+        ASSERT_TRUE(data.model.outputMeanFrozen());
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), 0.0);
+        ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), 1.0e-8);
+    };
+
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+
+    const auto dispatched_energy = [](GaussianProcessRegression& model,
+                                      const Observation& rows) {
+        model.setUncertaintyMode(UncertaintyMode::MAP);
+        Observation query;
+        query.R = rows.R.topRows(1);
+        model.calculatePotentialDispatched(query);
+        return query.E(0, 0);
+    };
+    EXPECT_DOUBLE_EQ(dispatched_energy(restored.model, training),
+                     0.00010935537475918722);
+    EXPECT_DOUBLE_EQ(dispatched_energy(rebuilt.model, training),
+                     0.00010935537475918722);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(restored.model, training),
+                     -8.9685486534521887e-07);
+    EXPECT_DOUBLE_EQ(firstBmaEnergy(rebuilt.model, training),
+                     -8.9685486534521887e-07);
+}
+
+// sqrt(DBL_MIN) squares to DBL_MIN, so the scale converts units. Physical
+// noise 4 makes the training grid overflow, which is not the converting
+// centre. The restore still has to match updateModelWithFullData.
+TEST_F(BMADispatchTest, MinimumNormalSquareRestoreMatchesRebuild)
+{
+    const double y_scale = std::sqrt(std::numeric_limits<double>::min());
+    ASSERT_DOUBLE_EQ(y_scale * y_scale, std::numeric_limits<double>::min());
+    const auto prepare = [&](BmaFixture& data) {
+        setupBmaFixture(data);
+        const Observation training = trainingObservation(data);
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(4.0, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), 4.0);
+        ASSERT_DOUBLE_EQ(data.model.getLikGaussian().getSigma2(), 4.0);
+        ASSERT_FALSE(std::isfinite(4.0 / (y_scale * y_scale)));
+    };
+
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+
+    const auto dispatched_energy = [](GaussianProcessRegression& model,
+                                      const Observation& rows) {
+        Observation query;
+        query.R = rows.R.topRows(1);
+        model.calculatePotentialDispatched(query);
+        return query.E(0, 0);
+    };
+    EXPECT_DOUBLE_EQ(dispatched_energy(restored.model, training),
+                     6.1749739882919222e-05);
+    EXPECT_DOUBLE_EQ(dispatched_energy(rebuilt.model, training),
+                     6.1749739882919222e-05);
+
+    const auto energy_gap = [](GaussianProcessRegression& model,
+                               const Observation& rows) {
+        using Convention = GaussianProcessRegression::VarianceConvention;
+        model.setUncertaintyMode(UncertaintyMode::BMA);
+        const auto variance_of = [&](Convention convention) {
+            model.setVarianceConvention(convention);
+            Observation variance;
+            variance.R = rows.R;
+            model.calculateVarianceBMA(variance);
+            return variance;
+        };
+        const Observation predictive = variance_of(Convention::Predictive);
+        const Observation latent = variance_of(Convention::Latent);
+        return predictive.E(0, 0) - latent.E(0, 0);
+    };
+    EXPECT_DOUBLE_EQ(energy_gap(restored.model, training), 0.0);
+    EXPECT_DOUBLE_EQ(energy_gap(rebuilt.model, training), 0.0);
 }
 
 }  // namespace tests

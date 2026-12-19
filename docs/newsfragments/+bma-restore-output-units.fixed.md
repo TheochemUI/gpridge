@@ -1,0 +1,1 @@
+Restoring an output transform restandardizes fitted targets whenever the mean or scale changes, dividing by the scale when the noise centre uses the converted training variance, including a subnormal square, and otherwise only when the scale converts units, so a non-positive physical variance leaves a subnormal square undivided.

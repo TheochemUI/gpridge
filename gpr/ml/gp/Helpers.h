@@ -307,4 +307,35 @@ inline double applyPrincipledDiagonalNugget(EigenMatrix& K, Eigen::Index n_x,
     return eta;
 }
 
+// Five noise points on [log10(centre) - 2, log10(centre)], the span both
+// centre sites pass to setGrid. Usable means pow(10, log10(centre)), the
+// top endpoint, and every point setGrid stores are finite and positive.
+// A finite centre can still rebuild as +inf, and the bottom point of a
+// tiny centre can rebuild as zero.
+inline bool modelAveragingNoiseGridIsUsable(double centre)
+{
+    if (!std::isfinite(centre) || !(centre > 0.0)) return false;
+    const double log_centre = std::log10(centre);
+    if (!std::isfinite(log_centre)) return false;
+    const double rebuilt = std::pow(10.0, log_centre);
+    if (!std::isfinite(rebuilt) || !(rebuilt > 0.0)) return false;
+
+    const double log_min = log_centre - 2.0;
+    const double log_max = log_centre + 0.0;
+    if (!std::isfinite(log_min) || !std::isfinite(log_max) ||
+        log_min > log_max) {
+        return false;
+    }
+    constexpr int n_noise = 5;
+    for (int i = 0; i < n_noise; ++i) {
+        const double log_noise =
+            log_min + (log_max - log_min) * i / (n_noise - 1);
+        if (!std::isfinite(log_noise)) return false;
+        const double noise = std::pow(10.0, log_noise);
+        if (!std::isfinite(noise) || !(noise > 0.0)) return false;
+    }
+    const double top = std::pow(10.0, log_max);
+    return std::isfinite(top) && top > 0.0;
+}
+
 }  // namespace gpr::detail
