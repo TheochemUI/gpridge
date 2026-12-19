@@ -1459,9 +1459,9 @@ double firstBmaEnergy(GaussianProcessRegression& model,
     return query.E(0, 0);
 }
 
-// setLikelihoodNoiseVariance writes the diagonal in training units at the
-// current scale. A later mean-only restore at that same scale used to skip
-// restandardizeFittedTargets because the two noise numbers compared equal.
+// setLikelihoodNoiseVariance writes the diagonal at scale 2.5. The helper
+// checks it equals the converted training noise. A mean-only restore at
+// that scale must then re-centre the fitted targets and match a full rebuild.
 void restoreMeanAfterLikelihoodNoise(BmaFixture& data, bool noise_before_scale,
                                      double mean)
 {
@@ -1594,8 +1594,8 @@ TEST_F(BMADispatchTest, MeanOnlyRestoreAfterSecondLikelihoodNoiseMatchesRebuild)
 }
 
 // restore(0, 2.5), setLikelihoodNoiseVariance(1e-4) on the training rows,
-// then restore(1, 2.5). Same missed mean edit once the diagonal already
-// equals the converted training noise.
+// then restore(1, 2.5). The mean-only restore has to re-centre the fitted
+// targets and match a full rebuild at that same scale.
 TEST_F(BMADispatchTest, MeanOnlyRestoreAfterLikelihoodRebuildMatchesRebuild)
 {
     BmaFixture restored;
