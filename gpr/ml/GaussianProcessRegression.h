@@ -5501,9 +5501,9 @@ private:
     }
     void invalidateLikelihoodNoiseDependentState();
     // setHyperparameters passes OnlyWhenScaleConvertsUnits and keeps the
-    // outputScaleConvertsUnits() guard. The model-averaging centre that
-    // already selected y_scale_ passes EvenWhenScaleDoesNotConvertUnits,
-    // so a subnormal square still divides.
+    // outputScaleConvertsUnits() guard. restoreOutputTransform passes
+    // EvenWhenScaleDoesNotConvertUnits, so a subnormal or overflowing
+    // square divides as it does in updateModelWithFullData.
     enum class RestandardizeDivision {
         OnlyWhenScaleConvertsUnits,
         EvenWhenScaleDoesNotConvertUnits,

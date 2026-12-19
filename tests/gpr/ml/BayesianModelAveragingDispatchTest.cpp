@@ -1787,5 +1787,99 @@ TEST_F(BMADispatchTest, MinimumNormalSquareRestoreMatchesRebuild)
     EXPECT_DOUBLE_EQ(energy_gap(rebuilt.model, training), 0.0);
 }
 
+// y_scale 1e-155 squares to a subnormal and the fixture's physical
+// variance is 0, so the model-averaging training grid is not usable.
+// updateModelWithFullData still divides by the scale. A restore that
+// keeps the previous targets predicts the new mean alone, and gradients
+// 155 decades too small.
+TEST_F(BMADispatchTest,
+       SubnormalSquareZeroPhysicalVarianceRestoreMatchesRebuild)
+{
+    const double y_scale = 1e-155;
+    const auto prepare = [&](BmaFixture& data) {
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::MAP);
+        ASSERT_DOUBLE_EQ(data.model.getSigma2(), 0.0);
+        data.model.restoreOutputTransform(0.5, y_scale, true);
+        ASSERT_DOUBLE_EQ(data.model.outputMean(), 0.5);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), y_scale);
+    };
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+}
+
+// Physical noise 1e10 over the subnormal square 1e-310 overflows, so the
+// training grid is not usable. A mean-only restore at that scale has to
+// move the fitted targets as a rebuild does.
+TEST_F(BMADispatchTest,
+       SubnormalSquareOverflowingGridMeanOnlyRestoreMatchesRebuild)
+{
+    const double y_scale = 1e-155;
+    const auto prepare = [&](BmaFixture& data) {
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::MAP);
+        const Observation training = trainingObservation(data);
+        (void)data.model.setLikelihoodNoiseVariance(1.0e10, training);
+        data.model.restoreOutputTransform(0.0, y_scale, true);
+        ASSERT_FALSE(
+            std::isfinite(data.model.getSigma2() / (y_scale * y_scale)));
+        data.model.restoreOutputTransform(1.0, y_scale, true);
+        ASSERT_DOUBLE_EQ(data.model.outputMean(), 1.0);
+    };
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+}
+
+// y_scale 1e160 squares to +inf. updateModelWithFullData divides by it
+// regardless, so the restore has to as well.
+TEST_F(BMADispatchTest, OverflowingSquareRestoreMatchesRebuild)
+{
+    const double y_scale = 1e160;
+    const auto prepare = [&](BmaFixture& data) {
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::MAP);
+        data.model.restoreOutputTransform(1.0, y_scale, true);
+        ASSERT_FALSE(std::isfinite(y_scale * y_scale));
+    };
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+}
+
+// restore(0, 1e-155) with physical noise 1e-4 divides by the subnormal
+// square's scale. A following restore(0, 1e160) that kept those targets
+// would multiply them by 1e160 and predict +inf.
+TEST_F(BMADispatchTest, SubnormalThenOverflowingSquareRestoreMatchesRebuild)
+{
+    const auto prepare = [](BmaFixture& data) {
+        setupBmaFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::MAP);
+        const Observation training = trainingObservation(data);
+        ASSERT_EQ(
+            data.model.setLikelihoodNoiseVariance(1.0e-4, training),
+            GaussianProcessRegression::LikelihoodNoiseVarianceUpdate::Rebuilt);
+        data.model.restoreOutputTransform(0.0, 1e-155, true);
+        data.model.restoreOutputTransform(0.0, 1e160, true);
+        ASSERT_DOUBLE_EQ(data.model.outputScale(), 1e160);
+    };
+    BmaFixture restored;
+    BmaFixture rebuilt;
+    prepare(restored);
+    prepare(rebuilt);
+    const Observation training = trainingObservation(restored);
+    expectRestoreMatchesRebuild(restored.model, rebuilt.model, training);
+}
+
 }  // namespace tests
 }  // namespace gpr

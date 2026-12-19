@@ -343,8 +343,9 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 void GaussianProcessRegression::restandardizeFittedTargets(
     RestandardizeDivision division)
 {
-    // The converting centre divides by y_scale_ even when the square is
-    // subnormal. Every other caller keeps the unit-conversion guard.
+    // restoreOutputTransform divides by every positive non-unit y_scale_,
+    // as updateModelWithFullData does. setHyperparameters keeps the
+    // unit-conversion guard.
     if (division == RestandardizeDivision::OnlyWhenScaleConvertsUnits &&
         !outputScaleConvertsUnits()) {
         return;
@@ -2742,29 +2743,13 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     invalidateLikelihoodNoiseDependentState();
     // A same-mean, same-scale restore only toggles the frozen flag and
     // leaves the fitted targets in place. Every other restore rebuilds
-    // them from the raw observations. The converting centre divides by
-    // the caller's scale even when the square is subnormal. Every other
-    // call keeps the unit-conversion guard at that same scale: a square
-    // of DBL_MIN converts, and a subnormal square does not. A
-    // non-positive physical variance never selects the converted centre,
-    // so a subnormal square on that path does not divide. Scale 1 does
-    // not divide. Equality of the training noise and the likelihood
-    // diagonal is not the decision.
+    // them from the raw observations at the caller's mean and scale, as
+    // updateModelWithFullData does, so the restored model is the rebuilt
+    // one at every positive scale. The decision does not read sigma2,
+    // which callers such as the optimizer snapshot restore set afterwards.
     if (!(previous_mean == mean && previous_scale == scale)) {
-        const double scale_squared = y_scale_ * y_scale_;
-        const bool real_square = std::isfinite(scale_squared) &&
-                                 scale_squared > 0.0 && y_scale_ != 1.0;
-        const double training_noise = physicalToTrainingNoiseVariance(sigma2);
-        const bool centre_converts =
-            real_square &&
-            detail::modelAveragingNoiseGridIsUsable(training_noise);
-        if (centre_converts) {
-            restandardizeFittedTargets(
-                RestandardizeDivision::EvenWhenScaleDoesNotConvertUnits);
-        } else {
-            restandardizeFittedTargets(
-                RestandardizeDivision::OnlyWhenScaleConvertsUnits);
-        }
+        restandardizeFittedTargets(
+            RestandardizeDivision::EvenWhenScaleDoesNotConvertUnits);
     }
 }
 
