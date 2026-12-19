@@ -6038,22 +6038,26 @@ NB_MODULE(_core, m) {
   nb::enum_<gpr::optim::SecantHessianMethod>(
       m, "SecantHessianMethod",
       "True-gradient secant update. BFGS is rgmin_bfgs_hessian_update. "
-      "The library skips a pair when y·s or |sᵀ B s| is at most the absolute "
-      "1e-12 floor, and that skip does not move the reference. A repeated "
+      "The library refuses a pair when y·s or |sᵀ B s| is at most the "
+      "absolute 1e-12 floor (code 9, RGMIN_HESSIAN_CURVATURE_REFUSED), and "
+      "that refusal does not move the reference. A repeated "
       "relation can still be accepted when a pair is already stored, the "
       "residual is inside the relative resolution, and y·s is positive, "
       "without calling the library. BFGS is the only method a minimization "
-      "Newton seed accepts. SR1 is rgmin_sr1_hessian_update and skips when "
-      "|δᵀs| is at most 1e-12 or below 1e-8 ‖δ‖ ‖s‖. Bofill is "
+      "Newton seed accepts. SR1 is rgmin_sr1_hessian_update and refuses "
+      "when |δᵀs| is at most 1e-12 or below 1e-8 ‖δ‖ ‖s‖ (code 9, "
+      "RGMIN_HESSIAN_CURVATURE_REFUSED). Bofill is "
       "rgsaddle_hessian_bofill: Powell symmetric Broyden plus the symmetric "
       "rank-one term, and it uses the linked librgsaddle.")
       .value("BFGS", gpr::optim::SecantHessianMethod::BFGS,
-             "rgmin BFGS update. The library skips when y·s or |sᵀ B s| is "
-             "at most 1e-12 (RGMIN_HESSIAN_UPDATE_SKIPPED). A repeated "
-             "positive y·s relation can still be accepted without that call.")
+             "rgmin BFGS update. The library refuses when y·s or |sᵀ B s| "
+             "is at most 1e-12 (code 9, RGMIN_HESSIAN_CURVATURE_REFUSED). "
+             "A repeated positive y·s relation can still be accepted "
+             "without that call.")
       .value("SR1", gpr::optim::SecantHessianMethod::SR1,
-             "rgmin symmetric rank-one update. Skipped when |δᵀs| is at most "
-             "1e-12 or below 1e-8 ‖δ‖ ‖s‖ (RGMIN_HESSIAN_UPDATE_SKIPPED).")
+             "rgmin symmetric rank-one update. Refused when |δᵀs| is at "
+             "most 1e-12 or below 1e-8 ‖δ‖ ‖s‖ (code 9, "
+             "RGMIN_HESSIAN_CURVATURE_REFUSED).")
       .value("Bofill", gpr::optim::SecantHessianMethod::Bofill,
              "Powell symmetric Broyden plus the symmetric rank-one term, "
              "through rgsaddle_hessian_bofill. Uses the linked librgsaddle. "

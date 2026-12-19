@@ -326,8 +326,9 @@ private:
                            const Eigen::VectorXd& gradient_change);
 
     /// Nocedal–Wright 6.24 through `rgmin_sr1_hessian_update`. There is
-    /// no local copy. The library skips when `|δᵀs|` is at most 1e-12 or
-    /// below `1e-8 ‖δ‖ ‖s‖`. This is not Powell symmetric Broyden
+    /// no local copy. The library refuses when `|δᵀs|` is at most 1e-12
+    /// or below `1e-8 ‖δ‖ ‖s‖` (code 9, `RGMIN_HESSIAN_CURVATURE_REFUSED`).
+    /// This is not Powell symmetric Broyden
     /// (`rgsaddle_hessian_powell`).
     static bool updateSr1(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
                           const Eigen::VectorXd& gradient_change);
