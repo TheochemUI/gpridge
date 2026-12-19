@@ -269,6 +269,29 @@ double exactTripleProduct(double a, double b, double c)
     return negative ? -rounded : rounded;
 }
 
+TEST(ExactTripleSum, OppositelySignedLowProductsBreakRoundingTie)
+{
+    gpr::linalg::ExactTripleSum left, right;
+    left.add(1.0);
+    left.add(0x1p-53);
+    left.addTripleProduct(0x1p-716, 0x1p-716, 0x1p-717);
+    right.addTripleProduct(0x1p-716, 0x1p-716, -0x1p-718);
+    left.merge(right);
+    EXPECT_EQ(left.value(), 0x1.0000000000001p0);
+}
+
+TEST(BorderedCholeskyActionVariance, SignedLowProductsInPositivePrior)
+{
+    const StableScope scope(true);
+    Eigen::Matrix4d prior = Eigen::Matrix4d::Zero();
+    prior.diagonal() << 1.0, 0x1p-53, 0x1p-717, 0x1p-717;
+    prior(2, 3) = prior(3, 2) = -0x1p-718;
+    const Eigen::Vector4d weights(1.0, 1.0, 0x1p-716, 0x1p-716);
+    EXPECT_EQ(gpr::linalg::borderedCholeskyActionVariance(
+                  prior, weights, Eigen::VectorXd::Zero(1)),
+              0x1.0000000000001p0);
+}
+
 TEST(ExactSum, SubnormalTripleProductsRoundToTheRationalValue)
 {
     const double a = -0x1.6b3fef5be883dp-177;

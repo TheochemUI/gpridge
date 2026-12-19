@@ -495,15 +495,12 @@ template <typename PriorDerived, typename WeightDerived, typename SolvedDerived,
             whitened_action.template cast<long double>().squaredNorm();
         return static_cast<double>(prior_variance - projected_variance);
     }
-    ExactSum pivot;
-    ExactSum signal;
+    ExactTripleSum signal;
     for (Eigen::Index column = 0; column < prior.cols(); ++column)
-        for (Eigen::Index row = 0; row < prior.rows(); ++row) {
-            pivot.addTripleProduct(weights(row), prior(row, column),
-                                   weights(column));
+        for (Eigen::Index row = 0; row < prior.rows(); ++row)
             signal.addTripleProduct(weights(row), prior(row, column),
                                     weights(column));
-        }
+    ExactTripleSum pivot = signal;
     for (Eigen::Index row = 0; row < whitened_action.size(); ++row) {
         const double value = whitened_action(row);
         pivot.addProduct(-value, value);

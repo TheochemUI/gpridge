@@ -31,20 +31,21 @@
 namespace gpr {
 namespace linalg {
 
-class ExactSum {
+template <bool FullTriple>
+class ExactSumStorage {
 public:
-    /// Digits of 32 bits; digit k has weight 2^(32 k - 2148). Bit 0 is the
-    /// product of two minimum subnormals. A product of two maximum finite
+    /// Digits of 32 bits; digit k has weight 2^(32 k - kOrigin). Bit 0
+    /// represents the product of two or three minimum subnormals. A product of two maximum finite
     /// doubles sits below 2^2048. A product of three sits below 2^3072, and
     /// a long sum of those products stays below 2^3104. Digits above that
     /// window absorb carries and the sign.
-    static constexpr int kLimbs = 169;
+    static constexpr int kLimbs = FullTriple ? 203 : 169;
     /// Bit 0 has weight 2^-kOrigin.
-    static constexpr int kOrigin = 2148;
+    static constexpr int kOrigin = FullTriple ? 3222 : 2148;
     /// A finite double's least bit lies this many bits above bit 0.
-    static constexpr int kDoubleShift = 1074;
+    static constexpr int kDoubleShift = kOrigin - 1074;
 
-    ExactSum() noexcept
+    ExactSumStorage() noexcept
     {
         std::memset(limb_, 0, sizeof(limb_));
     }
@@ -75,11 +76,11 @@ public:
             nonfinite_ += a * b;
             return;
         }
-        addMagnitude(left.significand * right.significand, left.lsb + right.lsb,
+        addMagnitude(left.significand * right.significand, left.lsb + right.lsb + kOrigin - 2148,
                      left.negative != right.negative);
     }
 
-    /// Adds the exact product a * b * c. The three integer significands are
+    /// Adds a * b * c (full-range exact only in ExactTripleSum). The three significands are
     /// multiplied in full. A rounded a * b that overflows is infinite, and the
     /// TwoProduct residual is then not a binary64, so the product is not
     /// formed in binary64 first.
@@ -97,10 +98,20 @@ public:
             (product & static_cast<ExactWide>(~std::uint64_t{0})) *
             right.significand;
         ExactWide high_magnitude = (product >> 64) * right.significand;
-        int low_bit = left.lsb + middle.lsb + right.lsb - kDoubleShift;
-        int high_bit = low_bit + 64;
+        const int product_bit = left.lsb + middle.lsb + right.lsb;
         const bool negative =
             (left.negative != middle.negative) != right.negative;
+        if constexpr (FullTriple) {
+            // Combine the overlap so only one signed integer product is
+            // deposited; no sticky or discarded low bits.
+            const auto low64 = static_cast<std::uint64_t>(low_magnitude);
+            addMagnitude(low64, product_bit, negative);
+            addMagnitude(high_magnitude + (low_magnitude >> 64),
+                         product_bit + 64, negative);
+            return;
+        }
+        int low_bit = product_bit - 1074;
+        int high_bit = low_bit + 64;
         // Bits below the origin are not stored. A nonzero residue stays as a
         // sticky bit at the origin so a later rounding still sees it. The
         // limb window holds every finite triple product, so a product that
@@ -143,10 +154,10 @@ public:
     }
 
     /// Adds another accumulator exactly.
-    void merge(const ExactSum& other) noexcept
+    void merge(const ExactSumStorage& other) noexcept
     {
         normalize();
-        ExactSum copy = other;
+        ExactSumStorage copy = other;
         copy.normalize();
         for (int k = 0; k < kLimbs; ++k)
             limb_[k] += copy.limb_[k];
@@ -190,7 +201,7 @@ public:
     double value() const noexcept
     {
         if (nonfinite_ != 0.0 || std::isnan(nonfinite_)) return nonfinite_;
-        ExactSum work = *this;
+        ExactSumStorage work = *this;
         work.normalize();
         bool negative = work.limb_[kLimbs - 1] < 0;
         if (negative) {
@@ -233,7 +244,7 @@ public:
                 if (sticky) quantum = 1;
             }
             const double magnitude =
-                std::ldexp(static_cast<double>(quantum), -kDoubleShift);
+                std::ldexp(static_cast<double>(quantum), -1074);
             return negative ? -magnitude : magnitude;
         }
         std::uint64_t mantissa = 0;
@@ -321,6 +332,10 @@ private:
     double nonfinite_ = 0.0;
     int pending_ = 0;
 };
+
+// Keep the existing sum/dot layout (including the current MPI digit count).
+class ExactSum : public ExactSumStorage<false> {};
+using ExactTripleSum = ExactSumStorage<true>;
 
 }  // namespace linalg
 }  // namespace gpr

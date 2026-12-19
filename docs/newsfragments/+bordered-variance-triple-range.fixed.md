@@ -1,0 +1,1 @@
+The bordered Cholesky action variance now sums its signed triple products on a lattice that covers their full exponent range, so opposite-signed low-order terms no longer cancel to a tie and the result is correctly rounded. The prior contraction is computed once and shared between the signal and the pivot.
