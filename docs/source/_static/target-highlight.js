@@ -5,7 +5,7 @@
   let current;
 
   function declaration(target) {
-    if (target?.matches("div")) target = target.firstElementChild;
+    if (target?.matches("div, section")) target = target.firstElementChild;
     if (target?.matches(selector)) return target;
     if (!target?.matches("span")) return null;
     const code = target.closest("pre");

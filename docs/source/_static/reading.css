@@ -30,3 +30,37 @@ html:root {
     outline: 3px solid currentColor;
     outline-offset: 3px;
 }
+
+/* The standalone C++ reference shares the manual's type and controls. */
+.grid-contents #doc-content,
+.grid-contents .doxyyoda-attrib {
+    font-family: var(--font-sans), sans-serif;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.doxyyoda-attrib [aria-label="Site services"] {
+    --sy-c-text-weak: currentColor;
+    max-width: 100%;
+    flex-basis: 100%;
+}
+.doxyyoda-attrib .sembr-toggle {
+    min-height: 44px;
+    max-width: 100%;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 0.5em;
+    padding: 0.5em 0.75em;
+    cursor: pointer;
+}
+.doxyyoda-attrib :is(a, button):focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+}
+@media (max-width: 900px) {
+    body .grid-contents,
+    body .grid-contents:has(> #side-nav) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
