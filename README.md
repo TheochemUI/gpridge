@@ -79,16 +79,20 @@ and a [gprn band on a pentamer](docs/orgmode/tutorials/gprn_lj_pentamer.org).
     Built-in model potentials run without data files.
     External calculators and models include UMA, PET-MAD, NWChem, CP2K, and LAMMPS.
     Eigen is the default linear algebra backend.
+-   **Pullback kernels and certified numerics**.
+    `SpectralMaternPullbackKernel` builds a descriptor pullback kernel with cached L-BFGS NLML and leave-one-out scores.
+    `RgdescPullbackChart` wraps a differentiable `rgdesc::Plan` as a pullback coordinate chart.
+    `gpr::safemath` calls the `rgsafemath` v0.10.0 certified binary64 primitives.
 
 
 # Documentation
 
 -   **Full site**. [gpridge.rgoswami.me](https://gpridge.rgoswami.me/)
 -   **On GitHub**.
-    [Documentation index](docs/orgmode/index.org) · [CLI reference](docs/orgmode/reference/cli_reference.org) ·
+    [Documentation index](docs/orgmode/index.org) | [CLI reference](docs/orgmode/reference/cli_reference.org) |
     [Build options](docs/orgmode/reference/build_options.org)
 -   **Library users**.
-    [API and bindings](docs/orgmode/reference/bindings/index.org) · [Native packages](docs/orgmode/howto/native_packages.org) ·
+    [API and bindings](docs/orgmode/reference/bindings/index.org) | [Native packages](docs/orgmode/howto/native_packages.org) |
     [Python usage](docs/orgmode/howto/python_usage.org)
 -   **Ecosystem**.
     [SciMap](https://scimap.rgoswami.me/) maps the software used with GPRidge.
@@ -100,6 +104,8 @@ and a [gprn band on a pentamer](docs/orgmode/tutorials/gprn_lj_pentamer.org).
 # Citation
 
 If you use GPRidge, cite the preprint and record the software version used for your calculation.
+The drivers print the citations for the selected methods on standard error.
+Pass `--no-cite` to `gprn` or `gprd`, or set `GPRIDGE_NO_CITE=1`, to suppress that end-of-run banner.
 
 > Goswami, R., Masterov, M., Kamath, S., Peña-Torres, A., Vishart, A. L., Bligaard, T., and Jónsson, H. (2026).
 > GPRidge: Gaussian-process Accelerated Calculations of Minimum Energy Paths and First-order Saddle Points.
@@ -113,7 +119,7 @@ GitHub also exports the preprint citation from [CITATION.cff](CITATION.cff).
 
 ## BibTeX
 
-```bibtex
+```bibtex :eval no :why citation-record-not-executed
 @misc{goswami2026gpridge,
   author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
                    Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and

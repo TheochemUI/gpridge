@@ -1,1 +1,0 @@
-Restoring an output transform restandardizes fitted targets whenever the mean or scale changes, dividing by every positive non-unit scale as a full-data rebuild does, so a subnormal or overflowing scale square no longer leaves the targets at the previous mean and scale.

@@ -1,1 +1,0 @@
-A contradicted pullback-metric correction is refitted on every row acquired since the background fit. A full refit of the pair background no longer absorbs those rows and leaves the metric kernel holding only the last acquired row.

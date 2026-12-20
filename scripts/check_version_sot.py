@@ -206,6 +206,16 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
         return stripped == f'"{version}",' or stripped.startswith(
             f'version("{version}",'
         )
+    if name == "easybuild/uma_dependencies.py":
+        return (
+            re.fullmatch(
+                rf'\s*CAPNPROTO_VERSION\s*=\s*"{re.escape(version)}"\s*',
+                line,
+            )
+            is not None
+        )
+    if name == "easybuild/test_generate_easyconfig.py":
+        return f'("CapnProto", "{version}")' in line
     return False
 
 
@@ -239,6 +249,8 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
             if name.startswith("docs/") and text[first:pos].endswith("PET-MAD "):
                 continue
             if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
+                continue
+            if text[first:pos].endswith("Cap'n Proto "):
                 continue
             last = text.find("\n", pos)
             line = text[first : last if last >= 0 else len(text)]

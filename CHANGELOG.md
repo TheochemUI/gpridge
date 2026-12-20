@@ -8,6 +8,35 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.4.0 - 2026-12-20
+
+### Added
+
+- `gprn` and `gprd` take `--gp-metric-kernel <soap|ace|morse>`, which adds the Matern pullback kernel of a descriptor chart to the active correction candidates. Its zero-separation gradient covariance is the ridge-regularized pullback metric of the chart. The kernel's hyperparameters are fitted on the conditional likelihood of the background posterior, and the candidate is compared alone and on top of the selected correction by conditional NLML and whole-geometry LOO. `--gp-metric-kernel-only true` uses it alone. `GaussianProcessRegression::setMetricKernel` is the library entry point.
+
+### Changed
+
+- The `gprn` and `gprd` drivers are split into several source files under `drivers/gprn` and `drivers/gprd`, with `main_neb.cpp` and `main.cpp` left as the entry points. The command-line tests link the driver objects instead of compiling each driver a second time.
+- The secant-Hessian help names the 1e-12 and 1e-8 curvature floors as code 9, `RGMIN_HESSIAN_CURVATURE_REFUSED`, and the rgmin status paragraph stays only on the native library ABI page.
+- Upgrade the bundled `rgsafemath` wrap to cross-architecture 0-bit exact v0.10.0 (`0e225ed`, along with `linkcell` v0.8.7, `minimage` v0.3.5, and hardened `rgconf` `3844e00`): wrap exact-GEMM residual, Loewner goal-certified GP posterior / selective PCG refinement, RGO1 ordered reduction, hardware topology, dispatcher, certified symmetric GEV refinement (`symGev*`, `ogitaAishimaSygevRefine`), and equilibrated SPD iterative refinement (`spdSolveRefine`) APIs in `gpr::safemath` (`gpr/linalg/SafeMath.h`) with hardened pure-C++20 fallbacks; switch all eight Eigen `MatrixXd` wrappers (`ruizEquilibrate`, `gemvDot2`, `gemmDot2`, `ozaki2Gemm`, `gemmExactResidual`, `exactGemm`, `goalCertGpPosterior`, `goalCertPcgRefine`) to the zero-copy column-major `_cm` C ABI entry points; replace `GPR_SAFEMATH_NO_CONTRACT` with a zero-instruction `detail::roundBarrier` + function-scoped Clang contraction pragma so `-O3` inlining stays enabled under `-ffp-contract=fast`; add `blueNorm2Rows`; remove heap allocations from `kahanAngle`/`kahanAcuteAxisAngle` and per-element FFI overhead from `softmaxWeights`; and adopt `rgsafemath` v0.10.0 SIMD compensated reductions across `CompensatedSum.h`, `AtomicInducingPosterior.cpp`, `SpectralTrustRegion.h`, `AtomicDimer.cpp`, `SpectralApproximations.h`, and `TensorTrain.h`.
+
+### Fixed
+
+- A contradicted pullback-metric correction is refitted on every row acquired since the background fit. A full refit of the pair background no longer absorbs those rows and leaves the metric kernel holding only the last acquired row.
+- The pullback-metric kernel takes its OAS sample count from `rgdesc_oas_sample_count` on the linked rgdesc, passing the system's atom count, frozen-atom count, and periodicity. It does not keep a copy of that rule. In a free cell the count is `min(active rows, N(N-1)/2 - F(F-1)/2)`. A periodic cell keeps the active-row count. When the band drops the pair factor, the background is rebuilt on its own rows and the metric correction is refitted on the whole acquired suffix.
+- A pooled hyperparameter refit whose rows resolve no length scale now
+  conditions the posterior at the fitted theta. Fitting the signal variance
+  on that footprint collapsed it at a stationary point, where the measured
+  forces are the jet of a critical point, and the surrogate curvature
+  flattened.
+- Deep links highlight the selected API declaration without requiring jQuery. The manual uses Atkinson Hyperlegible Next and supports Snapper's one-sentence reading mode.
+- Eliminate nanobind shutdown reference leaks and GCC `-Wdangling-reference` warnings in `python/gpridge/_core.cpp`, fix `_hyperbolic_parts` overflow and `invert_tau` wing tolerance in `python/gpridge/instanton/chirped_kernel.py`, unify `parseJsonNumber` subnormal underflow handling across `std::from_chars` and `std::istringstream` in `managers/io/ConLatticeVectors.inl`, fix zero-rank tangent basis reporting in `RgdescPullbackChart`, raise Python line coverage above 95%, and harden GitHub Actions runner disk budgets and macOS Intel wheel builds.
+- Harden numerical stability, memory bounds, MPI collectives, and language binding safety across the C++ core, drivers (`gprd`, `gprn`), C/C++ ABI (`gpridge_c.cpp`, `gpridge.hpp`), and Python, Fortran, Rust, Julia, and R interfaces: reject non-finite or overflowed inputs and empty/mismatched shapes before allocation or factorization; fix ScaLAPACK/SLATE/cuSOLVER/Arrowhead/TwoStageEigen workspace, collective, and singular-matrix edge cases; fix rgsaddle one-image buffer stride, GP-NEB/OCINEB recovery and session observation admission, and non-finite oracle handling; fix ZIP/NPY/Cap'n Proto/HDF5/TOML deserialization bounds and strictness; and add matching regression coverage and formal Lean 4/Rocq proof updates.
+- Restoring an output transform restandardizes fitted targets whenever the mean or scale changes, dividing by every positive non-unit scale as a full-data rebuild does, so a subnormal or overflowing scale square no longer leaves the targets at the previous mean and scale.
+- The bordered Cholesky action variance now sums its signed triple products on a lattice that covers their full exponent range, so opposite-signed low-order terms no longer cancel to a tie and the result is correctly rounded. The prior contraction is computed once and shared between the signal and the pivot.
+- The rgmin ABI notes assign curvature-floor refusals to RGMIN_HESSIAN_CURVATURE_REFUSED and the same-bits no-op plus the SR1 non-finite case to RGMIN_HESSIAN_UPDATE_SKIPPED.
+
+
 ## 1.3.0 - 2026-12-18
 
 ### Added

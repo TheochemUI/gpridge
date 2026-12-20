@@ -82,15 +82,19 @@ and a [[file:docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentame
   Built-in model potentials run without data files.
   External calculators and models include UMA, PET-MAD, NWChem, CP2K, and LAMMPS.
   Eigen is the default linear algebra backend.
+- *Pullback kernels and certified numerics*.
+  =SpectralMaternPullbackKernel= builds a descriptor pullback kernel with cached L-BFGS NLML and leave-one-out scores.
+  =RgdescPullbackChart= wraps a differentiable =rgdesc::Plan= as a pullback coordinate chart.
+  =gpr::safemath= calls the =rgsafemath= v0.10.0 certified binary64 primitives.
 
 * Documentation
 
 - *Full site*. [[https://gpridge.rgoswami.me/][gpridge.rgoswami.me]]
 - *On GitHub*.
-  [[file:docs/orgmode/index.org][Documentation index]] · [[file:docs/orgmode/reference/cli_reference.org][CLI reference]] ·
+  [[file:docs/orgmode/index.org][Documentation index]] | [[file:docs/orgmode/reference/cli_reference.org][CLI reference]] |
   [[file:docs/orgmode/reference/build_options.org][Build options]]
 - *Library users*.
-  [[file:docs/orgmode/reference/bindings/index.org][API and bindings]] · [[file:docs/orgmode/howto/native_packages.org][Native packages]] ·
+  [[file:docs/orgmode/reference/bindings/index.org][API and bindings]] | [[file:docs/orgmode/howto/native_packages.org][Native packages]] |
   [[file:docs/orgmode/howto/python_usage.org][Python usage]]
 - *Ecosystem*.
   [[https://scimap.rgoswami.me/][SciMap]] maps the software used with GPRidge.
@@ -101,6 +105,8 @@ and a [[file:docs/orgmode/tutorials/gprn_lj_pentamer.org][gprn band on a pentame
 * Citation
 
 If you use GPRidge, cite the preprint and record the software version used for your calculation.
+The drivers print the citations for the selected methods on standard error.
+Pass =--no-cite= to =gprn= or =gprd=, or set =GPRIDGE_NO_CITE=1=, to suppress that end-of-run banner.
 
 #+begin_quote
 Goswami, R., Masterov, M., Kamath, S., Peña-Torres, A., Vishart, A. L., Bligaard, T., and Jónsson, H. (2026).
@@ -116,7 +122,7 @@ GitHub also exports the preprint citation from [[file:CITATION.cff][CITATION.cff
 ** BibTeX
 
 #+ATTR_MD: :fenced t
-#+begin_src bibtex
+#+begin_src bibtex :eval no :why citation-record-not-executed
 @misc{goswami2026gpridge,
   author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
                    Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
