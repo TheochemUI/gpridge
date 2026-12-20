@@ -35,10 +35,10 @@ template <bool FullTriple>
 class ExactSumStorage {
 public:
     /// Digits of 32 bits; digit k has weight 2^(32 k - kOrigin). Bit 0
-    /// represents the product of two or three minimum subnormals. A product of two maximum finite
-    /// doubles sits below 2^2048. A product of three sits below 2^3072, and
-    /// a long sum of those products stays below 2^3104. Digits above that
-    /// window absorb carries and the sign.
+    /// represents the product of two or three minimum subnormals. A product of
+    /// two maximum finite doubles sits below 2^2048. A product of three sits
+    /// below 2^3072, and a long sum of those products stays below 2^3104.
+    /// Digits above that window absorb carries and the sign.
     static constexpr int kLimbs = FullTriple ? 203 : 169;
     /// Bit 0 has weight 2^-kOrigin.
     static constexpr int kOrigin = FullTriple ? 3222 : 2148;
@@ -76,14 +76,15 @@ public:
             nonfinite_ += a * b;
             return;
         }
-        addMagnitude(left.significand * right.significand, left.lsb + right.lsb + kOrigin - 2148,
+        addMagnitude(left.significand * right.significand,
+                     left.lsb + right.lsb + kOrigin - 2148,
                      left.negative != right.negative);
     }
 
-    /// Adds a * b * c (full-range exact only in ExactTripleSum). The three significands are
-    /// multiplied in full. A rounded a * b that overflows is infinite, and the
-    /// TwoProduct residual is then not a binary64, so the product is not
-    /// formed in binary64 first.
+    /// Adds a * b * c (full-range exact only in ExactTripleSum). The three
+    /// significands are multiplied in full. A rounded a * b that overflows is
+    /// infinite, and the TwoProduct residual is then not a binary64, so the
+    /// product is not formed in binary64 first.
     void addTripleProduct(double a, double b, double c) noexcept
     {
         const Factor left = factorOf(a);
@@ -334,7 +335,7 @@ private:
 };
 
 // Keep the existing sum/dot layout (including the current MPI digit count).
-class ExactSum : public ExactSumStorage<false> {};
+class ExactSum : public ExactSumStorage<false> { };
 using ExactTripleSum = ExactSumStorage<true>;
 
 }  // namespace linalg
