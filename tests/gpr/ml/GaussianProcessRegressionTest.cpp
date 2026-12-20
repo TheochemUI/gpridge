@@ -19633,7 +19633,7 @@ TEST(ActivePosteriorTest, MetricKernelInterpolatesEnergiesAndNormalForces)
     predicted.R = full.R;
     model.calculatePotentialDispatched(predicted);
     EXPECT_LT((predicted.G - full.G).norm(), 5e-3);
-    EXPECT_LT((predicted.E - full.E).norm(), 5e-3);
+    EXPECT_LT((predicted.E.transpose() - full.E).norm(), 5e-3);
     Observation query, plus, minus;
     query.R = h2ZblPositions(1.2);
     plus.R = minus.R = query.R;
