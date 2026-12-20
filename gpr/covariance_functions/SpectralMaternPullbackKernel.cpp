@@ -8,6 +8,9 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <list>
+#include <memory>
+#include <mutex>
 #include <numbers>
 #include <random>
 #include <stdexcept>
@@ -380,6 +383,85 @@ void scatterSymmetricPairBlock(Eigen::MatrixXd& cov, Eigen::Index n,
             }
         }
     }
+}
+
+// Chart values and Jacobians of rows a retaining kernel is asked for. A
+// conditioned kernel evaluates its anchors and acquired rows again for every
+// query of the band, and the descriptor with its Jacobian is the dominant
+// cost of each; the rows themselves do not change between fits. Entries are
+// keyed by the chart, its scale and the exact row, and the oldest unused
+// entry leaves once the stored Jacobians exceed the byte budget.
+class ChartPointMemo {
+public:
+    struct Entry {
+        std::weak_ptr<const geometry::CoordinateChart> chart;
+        const geometry::CoordinateChart* address = nullptr;
+        double scale = 0.0;
+        Eigen::VectorXd cartesian;
+        Eigen::VectorXd coordinates;
+        Eigen::MatrixXd jacobian;
+    };
+
+    bool find(const std::shared_ptr<const geometry::CoordinateChart>& chart,
+              double scale, const Eigen::VectorXd& x,
+              Eigen::VectorXd& coordinates, Eigen::MatrixXd& jacobian)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+            if (it->address != chart.get() || it->scale != scale ||
+                it->cartesian.size() != x.size() || it->cartesian != x)
+                continue;
+            if (it->chart.lock() != chart) {
+                // The address was reused by another chart.
+                bytes_ -= cost(*it);
+                entries_.erase(it);
+                return false;
+            }
+            coordinates = it->coordinates;
+            jacobian = it->jacobian;
+            entries_.splice(entries_.begin(), entries_, it);
+            return true;
+        }
+        return false;
+    }
+
+    void store(const std::shared_ptr<const geometry::CoordinateChart>& chart,
+               double scale, const Eigen::VectorXd& x,
+               const Eigen::VectorXd& coordinates,
+               const Eigen::MatrixXd& jacobian)
+    {
+        Entry entry{chart, chart.get(), scale, x, coordinates, jacobian};
+        const std::size_t added = cost(entry);
+        if (added > kByteBudget) return;
+        std::lock_guard<std::mutex> lock(mutex_);
+        entries_.push_front(std::move(entry));
+        bytes_ += added;
+        while (bytes_ > kByteBudget && entries_.size() > 1) {
+            bytes_ -= cost(entries_.back());
+            entries_.pop_back();
+        }
+    }
+
+private:
+    static constexpr std::size_t kByteBudget = std::size_t{192} << 20;
+
+    static std::size_t cost(const Entry& entry)
+    {
+        return sizeof(double) *
+               static_cast<std::size_t>(entry.cartesian.size() +
+                                        entry.coordinates.size() +
+                                        entry.jacobian.size());
+    }
+
+    std::mutex mutex_;
+    std::list<Entry> entries_;
+    std::size_t bytes_ = 0;
+};
+
+ChartPointMemo& chartPointMemo()
+{
+    static ChartPointMemo memo;
+    return memo;
 }
 
 }  // namespace
@@ -880,7 +962,14 @@ SpectralMaternPullbackKernel::evaluatePoints(
         const Eigen::VectorXd x = positions.row(row).transpose();
         Eigen::VectorXd scaled_coords;
         Eigen::MatrixXd scaled_jac;
-        evaluateSinglePoint(x, scaled_coords, scaled_jac);
+        if (!retain_chart_points_) {
+            evaluateSinglePoint(x, scaled_coords, scaled_jac);
+        } else if (!chartPointMemo().find(chart_, chart_scale_, x,
+                                          scaled_coords, scaled_jac)) {
+            evaluateSinglePoint(x, scaled_coords, scaled_jac);
+            chartPointMemo().store(chart_, chart_scale_, x, scaled_coords,
+                                   scaled_jac);
+        }
         points.push_back(
             ChartPoint{x, std::move(scaled_coords), std::move(scaled_jac)});
     }

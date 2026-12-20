@@ -19671,6 +19671,104 @@ TEST(ActivePosteriorTest, MetricKernelIsComparedByEvidence)
     }
     EXPECT_EQ(selected, 1);
 }
+
+// A measured row that contradicts a posterior whose correction is the metric
+// kernel refits that correction on every row acquired since the background
+// fit. A full fit of the pair background would return the rows to the pair
+// kernel, and the metric kernel would only ever hold the last acquired row.
+TEST(ActivePosteriorTest, ContradictedMetricCorrectionIsRefittedOnItsSuffix)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.setMetricKernel(GaussianProcessRegression::MetricKernelChart::Morse,
+                          true);
+    Observation history = activePosteriorTraining();
+    model.optimize(history);
+    ASSERT_TRUE(model.hasBeenOptimized());
+
+    Observation first;
+    first.R = h2ZblPositions(1.17);
+    model.calculatePotentialDispatched(first);
+    first.G(0, 0) += 0.3;
+    first.G(0, 3) -= 0.3;
+    history.append(first);
+    ASSERT_TRUE(model.fitActivePosterior(history, {true}, false));
+    ASSERT_TRUE(model.hasActivePosterior());
+    ASSERT_FALSE(model.activeKernelEvidence().empty());
+    ASSERT_EQ(model.activeKernelEvidence().back().kernel, "metric-morse");
+    ASSERT_TRUE(model.activeKernelEvidence().back().selected);
+    EXPECT_FALSE(model.activeKernelEvidence().back().warm_start_used);
+    EXPECT_EQ(model.activePosteriorObservationCount(), 1);
+
+    Observation measured, variance;
+    measured.R = h2ZblPositions(1.25);
+    model.calculatePotentialDispatched(measured);
+    variance.R = measured.R;
+    model.calculateVarianceDispatched(variance);
+    const double uncertainty = variance.G.cwiseMax(0.0).cwiseSqrt().norm();
+    ASSERT_GT(uncertainty, 0.0);
+    const double tolerance = 2.0 * uncertainty;
+    measured.G(0, 0) += 4.0 * tolerance;
+    measured.G(0, 3) -= 4.0 * tolerance;
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    EXPECT_FALSE(model.configureMinimumModeRefit(measured, tolerance));
+    EXPECT_FALSE(model.hasPendingActivePosteriorRefit());
+    ASSERT_TRUE(model.hasPendingResidualModelRefit());
+    history.append(measured);
+    model.optimize(history);
+    ASSERT_TRUE(model.hasActivePosterior());
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ(model.activePosteriorObservationCount(), 2);
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_FALSE(evidence.empty());
+    EXPECT_EQ(evidence.back().kernel, "metric-morse");
+    EXPECT_TRUE(evidence.back().selected);
+    EXPECT_TRUE(evidence.back().warm_start_used);
+    EXPECT_LE(evidence.back().final_map, evidence.back().initial_map);
+    Observation corrected;
+    corrected.R = history.R.bottomRows(2);
+    model.calculatePotentialDispatched(corrected);
+    EXPECT_LT((corrected.G - history.G.bottomRows(2)).norm(), 5e-3);
+}
+
+// The metric kernel's parameters are fitted on the likelihood its candidates
+// are compared by, so the fit cannot end above the value it opened at and a
+// second fit of the same rows opens at the first one's optimum.
+TEST(ActivePosteriorTest, MetricKernelFitDescendsTheConditionalLikelihood)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.restoreOutputTransform(0.0, 1.0, true);
+    model.getLikGaussian().setSigma2(1e-6);
+    model.setMetricKernel(GaussianProcessRegression::MetricKernelChart::Morse,
+                          true);
+    Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    const auto cold = model.activeKernelEvidence().back();
+    ASSERT_EQ(cold.kernel, "metric-morse");
+    ASSERT_TRUE(cold.selected);
+    EXPECT_FALSE(cold.warm_start_used);
+    ASSERT_TRUE(std::isfinite(cold.initial_map));
+    ASSERT_TRUE(std::isfinite(cold.final_map));
+    EXPECT_LE(cold.final_map, cold.initial_map);
+    // The selected candidate is conditioned at the fitted parameters.
+    EXPECT_NEAR(cold.nlml, cold.final_map,
+                1e-3 * (1.0 + std::abs(cold.final_map)));
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}, false));
+    const auto warm = model.activeKernelEvidence().back();
+    ASSERT_TRUE(warm.selected);
+    EXPECT_TRUE(warm.warm_start_used);
+    EXPECT_LE(warm.initial_map,
+              cold.final_map + 1e-3 * (1.0 + std::abs(cold.final_map)));
+    EXPECT_LE(warm.final_map, warm.initial_map);
+}
 #endif
 
 // On the boards every candidate objective evaluation factorised the whole

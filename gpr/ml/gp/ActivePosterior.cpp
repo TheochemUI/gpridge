@@ -1497,11 +1497,17 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
                             : RGMIN_LBFGS);
     optimizer.setAlgorithmSettings(settings);
     const Eigen::VectorXd initial_reduced = reduced;
-    if (!stationary_warm_start)
+    // A model whose only correction is the metric kernel replaces the pair
+    // correction below: its parameters are conditioned as they stand and
+    // not optimised for a candidate that is then discarded.
+    const bool pair_fit_discarded =
+        metric_kernel_only_ && metric_kernel_chart_ != MetricKernelChart::Off;
+    if (!stationary_warm_start && !pair_fit_discarded)
         optimizer.optimize(rows, indices, targets, reduced,
                            &ActiveFitObjective::evaluate, objective, strength,
                            rho0, &config);
-    bool pair_optimized = stationary_warm_start || !optimizer.failedOptim;
+    bool pair_optimized = stationary_warm_start ||
+                          (!pair_fit_discarded && !optimizer.failedOptim);
     double value = initial_value;
     // The posterior is conditioned at the last evaluated point: the warm
     // start when the fit was skipped.
@@ -1538,7 +1544,11 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
         ScopedPhaseTimer residual_timer(PhaseTimers::residual_seconds);
         if (select_components && environment_residuals_)
             selectEnvironmentResidual(*state);
-        if (select_components && compare_cartesian_residual) {
+        // A model whose only correction is the metric kernel discards
+        // every other candidate, so the Cartesian ones are not fitted.
+        const bool metric_only = metric_kernel_only_ &&
+                                 metric_kernel_chart_ != MetricKernelChart::Off;
+        if (select_components && compare_cartesian_residual && !metric_only) {
             const auto selected_kernel = state->kernel;
             selectCartesianResidual(*state, selected_kernel);
         }
@@ -2626,34 +2636,300 @@ void GaussianProcessRegression::selectMetricKernel(ActivePosteriorState& state)
         chart, SpectralMaternPullbackKernel::Config{});
 
     // The correction vanishes at the anchors and matches the residual of the
-    // background at the added rows. The kernel's own marginal likelihood is
-    // fitted to exactly those targets, in energy-force order.
+    // background at the added rows. Chart values and Jacobians of those
+    // rows are evaluated once, here, for every objective evaluation below.
     const SpectralMaternPullbackKernel::PreparedPullbackJoint prepared = [&] {
         ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
         return prior.prepareJoint(fit_positions);
     }();
-    const Eigen::VectorXd residual = state.posterior.residual() / y_scale_;
-    Eigen::VectorXd targets = Eigen::VectorXd::Zero(total * (dimension + 1));
-    targets.segment(anchors, count) = residual.head(count);
-    for (Eigen::Index channel = 0; channel < dimension; ++channel)
-        targets.segment((channel + 1) * total + anchors, count) =
-            -residual.segment((channel + 1) * count, count);
-    EigenMatrix rows;
-    Eigen::VectorXd indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        state.observations.R, rows, indices);
-    const double noise = likelihoodDiagonal(rows).mean() + jitter_sigma2;
-    const auto fit =
-        prior.optimizeHyperparameters(prepared, targets, noise, noise);
-    const bool fitted = std::isfinite(fit.final_nlml);
+    using Hyperparameters = SpectralMaternPullbackKernel::Hyperparameters;
+    using Derivative = SpectralMaternPullbackKernel::Derivative;
+    const double infinity = std::numeric_limits<double>::infinity();
+    const auto toTheta = [](const Hyperparameters& h) -> Eigen::Vector4d {
+        return Eigen::Vector4d(std::log(h.magnitude_variance),
+                               std::log(h.length_scale),
+                               std::log(std::max(h.residual_variance,
+                                                 1e-12 * h.magnitude_variance)),
+                               std::log(h.residual_length_scale));
+    };
+    const auto toHyperparameters =
+        [](const Eigen::Vector4d& theta) -> Hyperparameters {
+        Hyperparameters h;
+        h.magnitude_variance = std::exp(theta(0));
+        h.length_scale = std::exp(theta(1));
+        h.residual_variance = std::exp(theta(2));
+        h.residual_length_scale = std::exp(theta(3));
+        return h;
+    };
+    const auto usable = [](const Hyperparameters& h) {
+        return h.magnitude_variance > 0.0 &&
+               std::isfinite(h.magnitude_variance) && h.length_scale > 0.0 &&
+               std::isfinite(h.length_scale) && h.residual_variance > 0.0 &&
+               std::isfinite(h.residual_variance) &&
+               h.residual_length_scale > 0.0 &&
+               std::isfinite(h.residual_length_scale);
+    };
 
-    // The likelihood is in physical units and the fit in training units.
-    auto hyperparameters = fit.best_hyperparameters;
-    hyperparameters.magnitude_variance *= outputVarianceScaleSquared();
-    hyperparameters.residual_variance *= outputVarianceScaleSquared();
+    // The objective is the likelihood the candidates are compared by: the
+    // acquired rows under the background posterior plus the metric kernel
+    // conditioned to vanish at the anchors, in physical units. The kernel's
+    // own marginal likelihood of zeros at the anchors and the whole residual
+    // at the acquired rows ignores the background covariance that already
+    // explains part of that residual. Chart values and Jacobians come from
+    // the prepared invariants: no evaluation repeats them.
+    ConditionalPosterior trial = state.posterior;
+    ConditionalKernelProjection trial_projection;
+    std::size_t conditional_evaluations = 0;
+    const auto conditionalValue = [&](const Eigen::Vector4d& theta,
+                                      Eigen::Vector4d* gradient) -> double {
+        ++conditional_evaluations;
+        if (!theta.allFinite()) return infinity;
+        const Hyperparameters h = toHyperparameters(theta);
+        if (!usable(h)) return infinity;
+        const SpectralMaternPullbackKernel kernel =
+            prior.withHyperparameters(h);
+        const EigenMatrix joint = [&] {
+            ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+            return kernel.jointEnergyGradientCovariance(prepared,
+                                                        Derivative::None);
+        }();
+        EigenMatrix covariance;
+        if (!joint.allFinite() ||
+            !state.conditioning.prepare(joint, trial_projection, covariance) ||
+            !state.conditioning.condition(trial, covariance) || !trial.valid())
+            return infinity;
+        const double value = trial.negativeLogLikelihood();
+        if (gradient && std::isfinite(value)) {
+            std::vector<EigenMatrix> derivatives;
+            derivatives.reserve(4);
+            {
+                ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
+                for (const Derivative derivative:
+                     {Derivative::LogMagnitudeVariance,
+                      Derivative::LogLengthScale,
+                      Derivative::LogResidualVariance,
+                      Derivative::LogResidualLengthScale})
+                    derivatives.push_back(kernel.jointEnergyGradientCovariance(
+                        prepared, derivative));
+            }
+            const Eigen::VectorXd contracted = state.conditioning.gradient(
+                trial, trial_projection, derivatives);
+            if (contracted.size() != 4 || !contracted.allFinite())
+                return infinity;
+            *gradient = contracted;
+        }
+        return value;
+    };
+
+    // The rows identify a length scale only within their own extent: one far
+    // above the largest separation, with the magnitude grown to match, is
+    // the same low-order polynomial at every such length and leaves the
+    // covariance singular to working precision. Each length stays within a
+    // factor e^2 of the separations of the rows it is fitted on, in
+    // descriptor units for the metric term and Cartesian units for the
+    // residual term.
+    Eigen::Vector4d length_lower = Eigen::Vector4d::Constant(-infinity);
+    Eigen::Vector4d length_upper = Eigen::Vector4d::Constant(infinity);
+    {
+        double descriptor_min = infinity, descriptor_max = 0.0;
+        double cartesian_min = infinity, cartesian_max = 0.0;
+        for (const auto& pair: prepared.pairs) {
+            if (pair.i == pair.j) continue;
+            if (pair.desc_dist2 > 0.0 && std::isfinite(pair.desc_dist2)) {
+                descriptor_min = std::min(descriptor_min, pair.desc_dist2);
+                descriptor_max = std::max(descriptor_max, pair.desc_dist2);
+            }
+            if (pair.cart_dist2 > 0.0 && std::isfinite(pair.cart_dist2)) {
+                cartesian_min = std::min(cartesian_min, pair.cart_dist2);
+                cartesian_max = std::max(cartesian_max, pair.cart_dist2);
+            }
+        }
+        if (descriptor_max > 0.0) {
+            length_lower(1) = 0.5 * std::log(descriptor_min) - 2.0;
+            length_upper(1) = 0.5 * std::log(descriptor_max) + 2.0;
+        }
+        if (cartesian_max > 0.0) {
+            length_lower(3) = 0.5 * std::log(cartesian_min) - 2.0;
+            length_upper(3) = 0.5 * std::log(cartesian_max) + 2.0;
+        }
+    }
+    // A variance far above the noise of the rows it is conditioned on puts
+    // the rounding error of the covariance above that noise. Each variance
+    // keeps the conditioned system's condition number below the inverse
+    // square root of the machine precision.
+    {
+        double noise_floor = infinity;
+        for (Eigen::Index i = 0; i < state.conditioning.noise.size(); ++i) {
+            const double value = state.conditioning.noise(i);
+            if (value > 0.0 && std::isfinite(value))
+                noise_floor = std::min(noise_floor, value);
+        }
+        if (std::isfinite(noise_floor)) {
+            const double cap =
+                std::log(noise_floor) -
+                0.5 * std::log(std::numeric_limits<double>::epsilon());
+            length_upper(0) = cap;
+            length_upper(2) = cap;
+        }
+    }
+    const auto withinLengths = [&](const Eigen::Vector4d& point) {
+        return Eigen::Vector4d(
+            point.cwiseMax(length_lower).cwiseMin(length_upper));
+    };
+
+    // The previous fit of the same correction is the warm start. Its length
+    // is carried in descriptor units, since the chart scale follows the
+    // anchor.
+    Eigen::Vector4d theta = Eigen::Vector4d::Zero();
+    Eigen::Vector4d slope = Eigen::Vector4d::Zero();
+    double start_value = infinity;
+    bool warm_start = false;
+    bool fitted = false;
+    if (active_posterior_ && active_posterior_->metric_kernel) {
+        const auto& previous = *active_posterior_->metric_kernel;
+        Hyperparameters h;
+        h.magnitude_variance = previous.magnitudeVariance();
+        h.length_scale =
+            previous.lengthScale() * previous.chartScale() / prior.chartScale();
+        h.residual_variance = previous.residualVariance();
+        h.residual_length_scale = previous.residualLengthScale();
+        if (usable(h)) {
+            theta = withinLengths(toTheta(h));
+            start_value = conditionalValue(theta, &slope);
+            warm_start = std::isfinite(start_value);
+            fitted = warm_start;
+        }
+    }
+    double standalone_initial = std::numeric_limits<double>::quiet_NaN();
+    double standalone_final = std::numeric_limits<double>::quiet_NaN();
+    int standalone_evaluations = 0;
+    bool standalone_converged = false;
+    if (!warm_start) {
+        // Cold start: the kernel's own marginal likelihood of the targets,
+        // zero at the anchors, gives the scales the conditional fit opens at.
+        const Eigen::VectorXd residual = state.posterior.residual() / y_scale_;
+        Eigen::VectorXd targets =
+            Eigen::VectorXd::Zero(total * (dimension + 1));
+        targets.segment(anchors, count) = residual.head(count);
+        for (Eigen::Index channel = 0; channel < dimension; ++channel)
+            targets.segment((channel + 1) * total + anchors, count) =
+                -residual.segment((channel + 1) * count, count);
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            state.observations.R, rows, indices);
+        const double noise = likelihoodDiagonal(rows).mean() + jitter_sigma2;
+        SpectralMaternPullbackKernel::HyperparameterOptimizationConfig opening;
+        opening.max_iterations = 20;
+        opening.grad_inf_tol = 1e-3;
+        opening.relative_nlml_tol = 1e-8;
+        const auto opened = prior.optimizeHyperparameters(
+            prepared, targets, noise, noise, opening);
+        standalone_initial = opened.initial_nlml;
+        standalone_final = opened.final_nlml;
+        standalone_evaluations = opened.function_evaluations;
+        standalone_converged = opened.converged;
+        if (std::isfinite(opened.final_nlml)) {
+            // The likelihood is in physical units, the fit in training units.
+            Hyperparameters h = opened.best_hyperparameters;
+            h.magnitude_variance *= outputVarianceScaleSquared();
+            h.residual_variance *= outputVarianceScaleSquared();
+            h.residual_variance =
+                std::max(h.residual_variance, 1e-12 * h.magnitude_variance);
+            if (usable(h)) {
+                // These scales stand when the conditional objective cannot
+                // be evaluated at them; the candidates below still decide.
+                theta = withinLengths(toTheta(h));
+                fitted = true;
+                start_value = conditionalValue(theta, &slope);
+            }
+        }
+    }
+    const bool conditional = std::isfinite(start_value);
+    double final_value = start_value;
+    bool conditional_converged = false;
+    if (conditional) {
+        // Quasi-Newton descent in the four log parameters. A step moves no
+        // parameter by more than a factor e^2, and the box keeps each within
+        // e^12 of its start and each length within the extent of the rows.
+        const Eigen::Vector4d lower =
+            (theta.array() - 12.0).matrix().cwiseMax(length_lower);
+        const Eigen::Vector4d upper =
+            (theta.array() + 12.0).matrix().cwiseMin(length_upper);
+        Eigen::Matrix4d inverse = Eigen::Matrix4d::Identity();
+        for (int iteration = 0; iteration < 12; ++iteration) {
+            if (slope.cwiseAbs().maxCoeff() <
+                1e-3 * (1.0 + std::abs(final_value))) {
+                conditional_converged = true;
+                break;
+            }
+            Eigen::Vector4d direction = -(inverse * slope);
+            if (!direction.allFinite() || !(direction.dot(slope) < 0.0)) {
+                inverse.setIdentity();
+                direction = -slope;
+            }
+            const double longest = direction.cwiseAbs().maxCoeff();
+            if (longest > 2.0) direction *= 2.0 / longest;
+            Eigen::Vector4d next = theta;
+            double next_value = infinity;
+            bool accepted = false;
+            double scale = 1.0;
+            for (int trial_step = 0; trial_step < 6; ++trial_step) {
+                next =
+                    (theta + scale * direction).cwiseMax(lower).cwiseMin(upper);
+                next_value = conditionalValue(next, nullptr);
+                if (std::isfinite(next_value) &&
+                    next_value <=
+                        final_value + 1e-4 * slope.dot(next - theta)) {
+                    accepted = true;
+                    break;
+                }
+                scale *= 0.3;
+            }
+            if (!accepted) {
+                conditional_converged = true;
+                break;
+            }
+            Eigen::Vector4d next_slope = Eigen::Vector4d::Zero();
+            const double confirmed = conditionalValue(next, &next_slope);
+            if (!std::isfinite(confirmed)) break;
+            const Eigen::Vector4d step = next - theta;
+            const Eigen::Vector4d change = next_slope - slope;
+            const double decrease = final_value - confirmed;
+            theta = next;
+            slope = next_slope;
+            final_value = confirmed;
+            const double curvature = step.dot(change);
+            if (curvature > 1e-10 * step.norm() * change.norm()) {
+                const Eigen::Matrix4d left =
+                    Eigen::Matrix4d::Identity() -
+                    step * change.transpose() / curvature;
+                const Eigen::Matrix4d updated =
+                    left * inverse * left.transpose() +
+                    step * step.transpose() / curvature;
+                inverse = updated;
+            } else {
+                inverse.setIdentity();
+            }
+            if (decrease < 1e-4 * (1.0 + std::abs(final_value))) {
+                conditional_converged = true;
+                break;
+            }
+        }
+    }
+    struct {
+        double initial_nlml, final_nlml;
+        int function_evaluations;
+        bool converged;
+    } fit{conditional ? start_value : standalone_initial,
+          conditional ? final_value : standalone_final,
+          standalone_evaluations + static_cast<int>(conditional_evaluations),
+          conditional ? conditional_converged : standalone_converged};
+    const double opening_nlml = fit.initial_nlml;
     const auto metric =
         fitted ? std::make_shared<const SpectralMaternPullbackKernel>(
-                     prior.withHyperparameters(hyperparameters))
+                     prior.withHyperparameters(toHyperparameters(theta))
+                         .retainingChartPoints())
                : nullptr;
 
     const std::string label = metricKernelName(metric_kernel_chart_);
@@ -2713,8 +2989,8 @@ void GaussianProcessRegression::selectMetricKernel(ActivePosteriorState& state)
                 best_nlml = nlml;
             }
             active_kernel_evidence_.push_back(
-                {name, nlml, loo, fit.converged, selected, fit.initial_nlml,
-                 fit.initial_nlml, fit.final_nlml, false,
+                {name, nlml, loo, fit.converged, selected, opening_nlml,
+                 fit.initial_nlml, fit.final_nlml, warm_start,
                  static_cast<std::size_t>(fit.function_evaluations)});
         } else {
             active_kernel_evidence_.push_back(
@@ -2729,9 +3005,11 @@ void GaussianProcessRegression::selectMetricKernel(ActivePosteriorState& state)
                 << metric->lengthScale() << ", residual variance "
                 << metric->residualVariance() << ", residual length "
                 << metric->residualLengthScale() << ", metric ridge "
-                << metric->effectiveMetricRegularization() << ", NLML "
-                << fit.initial_nlml << " -> " << fit.final_nlml << " in "
-                << fit.function_evaluations << " evaluations.\n";
+                << metric->effectiveMetricRegularization()
+                << ", conditional NLML " << fit.initial_nlml << " -> "
+                << fit.final_nlml << " in " << fit.function_evaluations
+                << " evaluations, warm start " << warm_start << ", rows "
+                << count << " on " << anchors << " anchors.\n";
 #else
     (void)state;
 #endif

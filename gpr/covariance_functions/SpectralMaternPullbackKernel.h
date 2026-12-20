@@ -257,6 +257,15 @@ public:
     {
         return chart_scale_;
     }
+    /// @brief A copy that keeps the chart value and Jacobian of every row it
+    /// is asked for, so a row requested again is not evaluated again. For a
+    /// kernel conditioned on fixed rows and queried many times.
+    [[nodiscard]] SpectralMaternPullbackKernel retainingChartPoints() const
+    {
+        SpectralMaternPullbackKernel kernel = *this;
+        kernel.retain_chart_points_ = true;
+        return kernel;
+    }
     [[nodiscard]] double residualVariance() const noexcept
     {
         return residual_variance_;
@@ -529,6 +538,7 @@ private:
     double residual_length_scale_ = 1.0;
     double anchor_oas_residual_ = 0.0;
     Derivative derivative_ = Derivative::Value;
+    bool retain_chart_points_ = false;
 };
 
 }  // namespace gpr

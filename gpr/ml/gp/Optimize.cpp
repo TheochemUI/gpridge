@@ -2243,6 +2243,19 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     return MeasuredRowVerdict::Consistent;
 }
 
+namespace {
+/// True when the correction last selected carries the pullback-metric kernel.
+template <typename Evidence>
+bool metricCorrectionSelected(const std::vector<Evidence>& evidence)
+{
+    return std::any_of(
+        evidence.begin(), evidence.end(), [](const Evidence& score) {
+            return score.selected &&
+                   score.kernel.find("metric") != std::string::npos;
+        });
+}
+}  // namespace
+
 bool GaussianProcessRegression::configureMinimumModeRefit(
     const Observation& oracle, double force_tolerance,
     ConvergenceNormType force_norm, const RefitTrustReport* trust_report)
@@ -2269,6 +2282,18 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
     bool overconfident = false;
     bool full_length_fit = false;
     bool component_contradiction = false;
+    // The pullback-metric kernel is a residual component like the others. A
+    // correction that carries it, or a model that admits no other, is
+    // refitted on every row acquired since the background fit: a full fit
+    // of the pair background would return those rows to the pair kernel and
+    // leave the metric kernel one acquired row at a time.
+    const bool metric_component =
+        metric_kernel_chart_ != MetricKernelChart::Off;
+    const bool metric_owns_refit =
+        metric_component &&
+        (metric_kernel_only_ ||
+         (active_posterior_ &&
+          metricCorrectionSelected(active_kernel_evidence_)));
     for (Eigen::Index row = 0; row < oracle.R.rows(); ++row) {
         Observation measured;
         measured.R = oracle.R.middleRows(row, 1);
@@ -2297,7 +2322,8 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
         full_length_fit = full_length_fit || row_sd >= force_tolerance;
         component_contradiction =
             component_contradiction ||
-            ((environment_residuals_ || additive_pair_residuals_) &&
+            ((environment_residuals_ || additive_pair_residuals_ ||
+              metric_component) &&
              row_error > row_sd);
         overconfident = overconfident || row_error >= force_tolerance;
         // A measured force error at the tolerance is evidence against the
@@ -2310,6 +2336,21 @@ bool GaussianProcessRegression::configureMinimumModeRefit(
             worst_trust = trust;
             witness = std::move(measured);
         }
+    }
+    if (metric_owns_refit) {
+        // Rows the posterior did not resolve go to the metric correction:
+        // its parameters are fitted again on the whole acquired suffix,
+        // warm-started from the previous fit. Every other verdict below
+        // ends in a full fit of the pair background, which would absorb
+        // the suffix and discard the correction.
+        residual_model_refit_ = true;
+        if (report_level >= 1)
+            log_man << "Minimum-mode refit: metric correction refit, "
+                       "acquired rows "
+                    << oracle.R.rows() << ", force uncertainty " << force_sd
+                    << ", measured force error " << force_error << "\n";
+        mode_refit_policy_.reset();
+        return false;
     }
     if (active_posterior_ && overconfident) {
         // The measured contradiction is against the combined posterior.
@@ -2407,13 +2448,25 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
         force_error, force_tolerance,
         /*require_parameter_reduction=*/!active_posterior_refits_);
     if (active.empty()) {
+        const bool metric_component =
+            metric_kernel_chart_ != MetricKernelChart::Off;
+        // A retained metric correction is refitted on its suffix; without
+        // this a full fit would discard it here.
+        const bool metric_owns_refit =
+            metric_component &&
+            (metric_kernel_only_ ||
+             (active_posterior_ &&
+              metricCorrectionSelected(active_kernel_evidence_)));
         residual_model_refit_ =
-            active_posterior_refits_ && !active_posterior_ &&
-            std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
-            std::isfinite(force_sd) && std::isfinite(force_error) &&
-            ((force_sd < force_tolerance && force_error >= force_tolerance) ||
-             ((environment_residuals_ || additive_pair_residuals_) &&
-              force_error > force_sd));
+            active_posterior_refits_ && std::isfinite(force_tolerance) &&
+            force_tolerance > 0.0 && std::isfinite(force_sd) &&
+            std::isfinite(force_error) &&
+            (metric_owns_refit ||
+             (!active_posterior_ &&
+              ((force_sd < force_tolerance && force_error >= force_tolerance) ||
+               ((environment_residuals_ || additive_pair_residuals_ ||
+                 metric_component) &&
+                force_error > force_sd))));
         if (report_level >= 1) {
             log_man << "Mode refit: full length scales, "
                     << "force uncertainty " << force_sd
