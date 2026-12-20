@@ -22,9 +22,18 @@
 #include "schema/params.capnp.h"
 #endif
 
-#define main gprd_main_for_test
-#include "../../main.cpp"
-#undef main
+#include "../../drivers/gprd/Gprd.h"
+
+using namespace gprd::driver;
+
+namespace {
+
+int gprd_main_for_test(int argc, char** argv)
+{
+    return driverMain(argc, argv);
+}
+
+}  // namespace
 
 namespace {
 
@@ -1115,6 +1124,25 @@ TEST(GprdCliTest, PairCutoffOptionsReachTheDimerAndItsGp)
     const auto defaults = parseCli(3, argv.data());
     EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff, 0.0);
     EXPECT_DOUBLE_EQ(defaults.gp_pair_cutoff_width, 0.0);
+}
+
+TEST(GprdCliTest, MetricKernelIsSelectable)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-metric-kernel"),
+        const_cast<char*>("morse"),
+        const_cast<char*>("--gp-metric-kernel-only"),
+        const_cast<char*>("true"),
+    };
+    const auto selected = parseCli(argv.size(), argv.data());
+    EXPECT_EQ(selected.gp_metric_kernel, "morse");
+    EXPECT_TRUE(selected.gp_metric_kernel_only);
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_EQ(defaults.gp_metric_kernel, "off");
+    EXPECT_FALSE(defaults.gp_metric_kernel_only);
 }
 
 TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)

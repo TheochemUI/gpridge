@@ -1,0 +1,1 @@
+The `gprn` and `gprd` drivers are split into several source files under `drivers/gprn` and `drivers/gprd`, with `main_neb.cpp` and `main.cpp` left as the entry points. The command-line tests link the driver objects instead of compiling each driver a second time.

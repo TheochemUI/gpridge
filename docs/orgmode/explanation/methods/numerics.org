@@ -105,7 +105,7 @@ and 1e-7. Variances are in squared training energy units.
 |------------------------------------+-------------+----------+-----------------+-------------------------------|
 | C =gpr_model_config_defaults=      | =sigma2=    |     1e-4 |            1e-4 | =gpr/capi/gpridge_c.cpp=    |
 | Python =default_gpr_parameters()=  |        1e-4 |     1e-4 |            1e-4 | =python/gpridge/_api.py=    |
-| =gprn= driver                      |        1e-4 |     1e-4 |            1e-4 | =main_neb.cpp=                |
+| =gprn= driver                      |        1e-4 |     1e-4 |            1e-4 | =drivers/gprn/Setup.cpp=      |
 | =gprd= driver                      |        1e-4 |     1e-4 |            1e-4 | =gpr/ParameterDefaults.cpp=   |
 
 =gpr_model_init= copies the config =sigma2= into both =gp_sigma2= and
@@ -115,7 +115,7 @@ for the settings and a runnable check.
 *Why the driver floor is 1e-4.* "The historical gprd dimer value 1e-5
 collapses posterior max_var to ~1e-7 once NEB training grows past ~50 rows
 under deterministic PET-MAD ... Floor at 1e-4 (RMS ~0.01 eV/Angstrom)"
-(source comment in =main_neb.cpp=; campaign 1517 had 22 of 24 runs end in
+(source comment in =drivers/gprn/Setup.cpp=; campaign 1517 had 22 of 24 runs end in
 SIGTERM).
 
 ** Condition-floored noise in the stable basis

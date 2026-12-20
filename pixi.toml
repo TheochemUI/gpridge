@@ -524,7 +524,7 @@ pip = ">=26.0.1,<27"
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 # rgpot's CuH2 potential is conditionally compiled on has_fortran;
-# main.cpp references CuH2Pot unconditionally so the gprd binary
+# drivers/gprd references CuH2Pot unconditionally so the gprd binary
 # fails to link when fortran is absent.
 gfortran_linux-64 = ">=14"
 # Google Highway: SIMD-portable kernels for the Distance::dist_at

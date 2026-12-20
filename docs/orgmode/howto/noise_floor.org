@@ -23,7 +23,7 @@ develop. [[file:../explanation/methods/numerics.org][Methods: numerics]] has the
 | =gprd= driver                             | 1e-4        | 1e-4     | 1e-4            | =applyGprdDimerDefaults=                       |
 
 Sources: =gpr/capi/gpridge_c.cpp=, =python/gpridge/_api.py=,
-=main_neb.cpp= and =gpr/ParameterDefaults.cpp=. In the C API
+=drivers/gprn/Setup.cpp= and =gpr/ParameterDefaults.cpp=. In the C API
 =gpr_model_init= copies =sigma2= into both =gp_sigma2= and =sigma2=. The
 hyperparameter fit keeps the noise fixed unless =--gp-learn-noise true= is
 given. Every interface now starts from the same values. Before commit
@@ -43,7 +43,7 @@ still 1e-5: "The historical gprd dimer
 value 1e-5 collapses posterior max_var to ~1e-7 once NEB training grows past
 ~50 rows under deterministic PET-MAD (force_noise=0), trapping GP-OIE in
 posterior_unresolved thrash on Baker cells (campaign 1517: 22/24 SIGTERM
-with plateaued max_oracle_F)." (source comment in =main_neb.cpp=). A noise of
+with plateaued max_oracle_F)." (source comment in =drivers/gprn/Setup.cpp=). A noise of
 1e-4 corresponds to an RMS of about 0.01 eV/Angstrom.
 
 * Check the variance as the noise shrinks

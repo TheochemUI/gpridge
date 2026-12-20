@@ -117,7 +117,7 @@ and a Morse force field (=--gp-ff-prior-mean=).
 The likelihood noise variance is fixed unless =--gp-learn-noise true=, which
 fits it under the NLML objective only. The defaults are choices recorded in
 the source. =gprn= and =gprd= use =gp_sigma2= = 1e-4
-(=main_neb.cpp= and =gpr/ParameterDefaults.cpp=), and a comment ties that
+(=drivers/gprn/Setup.cpp= and =gpr/ParameterDefaults.cpp=), and a comment ties that
 value to a force resolution of about 0.01 eV/Å root mean square. Both add
 a fixed relative nugget =jitter_sigma2= = 1e-4; the source comment states that
 outputs are standardised to unit signal variance, so this bounds the condition
@@ -216,7 +216,7 @@ benchmark data that would answer it are in the Zenodo record
 =--hyperparameter-mode= selects the optimizer: =scg= (scaled conjugate
 gradient), =map_lbfgs=, =inla=, =rgmin_scg= and =rgmin:<method>=. In =gprn=
 the default is =scg= for the classic profiles and =rgmin:lbfgs= for
-=extended= (=main_neb.cpp=). Without the flag =gprd= uses
+=extended= (=drivers/gprn/NebConfig.cpp=). Without the flag =gprd= uses
 the SCG settings of =applyGprdDimerDefaults= (at most 400 iterations, tolerance
 1e-3; =gpr/ParameterDefaults.cpp=). The source records that the
 exact Hessian of =inla= does not return inside the campaign wall time on the
@@ -469,7 +469,7 @@ shows one run.
 | Dimer loop | =gpr/AtomicDimer.cpp= | =execute=, =performGPRIterations=, =surrogateForceTolerance= |
 | Trust | =gpr/ml/TrustRadius.h=, =gpr/neb/TrustGuard.h= | =TrustRadius=, =rejectUntrustedStep= |
 | Certificates | =gpr/optimization/EndpointConnectivity.h= | the endpoint walk |
-| Drivers and defaults | =main_neb.cpp=, =main.cpp= | command-line tables |
+| Drivers and defaults | =drivers/gprn=, =drivers/gprd= | command-line tables |
 
 * Related pages
 

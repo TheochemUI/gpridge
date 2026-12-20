@@ -68,7 +68,7 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 
 =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,
 =OMP_NUM_THREADS= and =RAYON_NUM_THREADS= to 1 at start-up when the
-environment does not already define them (=main_neb.cpp=, =runGprn=).
+environment does not already define them (=drivers/gprn/Run.cpp=, =runGprn=).
 The drivers then apply =--linalg-threads= through the runtime APIs. An
 exported =OMP_NUM_THREADS= therefore does not override the numerical or
 engine team selected by the caller.

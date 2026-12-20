@@ -32,7 +32,7 @@ enumerator, =LAPLACE_SLICE=, to see every layer:
 cd "$GPRIDGE_ROOT"
 grep -rlI LAPLACE_SLICE --include='*.cpp' --include='*.h' --include='*.py' \
     --include='*.pyi' --include='*.capnp' --include='*.f90' \
-    structures managers gpr python schema fortran main.cpp main_neb.cpp | sort
+    structures managers gpr python schema fortran drivers main.cpp main_neb.cpp | sort
 #+end_src
 
 The layers, with what each needs for a new arm:
@@ -43,8 +43,8 @@ The layers, with what each needs for a new arm:
 | Solver               | =gpr/ml/GaussianProcessRegression.h=              | Method declarations (step 1).                                        |
 | Solver               | =gpr/ml/gp/FOO.cpp=, =meson.build=                | Definitions and registration (steps 2 and 3).                        |
 | Solver               | =gpr/ml/gp/Predict.cpp=, =gpr/ml/GaussianProcessRegression.cpp= | A case in each of the two dispatchers (step 4).        |
-| =gprn= CLI           | =main_neb.cpp=                                    | The string-to-enumerator function and the =--uncertainty-mode= row of =kFlagDocs=. |
-| =gprd= CLI           | =main.cpp=                                        | The =--uncertainty-mode= option help and the branch that calls =setUncertaintyMode=. |
+| =gprn= CLI           | =drivers/gprn/Setup.cpp=, =drivers/gprn/FlagDocs.h= | The string-to-enumerator function and the =--uncertainty-mode= row of =kFlagDocs=. |
+| =gprd= CLI           | =drivers/gprd/Cli.cpp=, =drivers/gprd/Options.cpp= | The =--uncertainty-mode= option help and the branch that calls =setUncertaintyMode=. |
 | Configuration schema | =schema/params.capnp=, =schema/params.capnp.ordinals= | A new enumerant of =UncertaintyMode= (step 5).                   |
 | TOML and binary      | =managers/io/TomlConfigLoader.cpp=, =managers/io/CapnProtoNebLoader.cpp= | The string parser and the enumerator switch (step 5). |
 | C API                | =gpr/capi/gpridge_c.h=, =gpr/capi/gpridge_c.cpp= | =gpr_uncertainty_mode_t= and the dimer switch (step 6).           |
@@ -198,8 +198,8 @@ git diff schema/params.capnp.ordinals    # only added lines
 
 3. Accept the new name in the string parser of =managers/io/TomlConfigLoader.cpp=
    and add a case to the switch in =managers/io/CapnProtoNebLoader.cpp=.
-4. Accept the name in =main_neb.cpp= (the function that maps
-   =--uncertainty-mode= to an enumerator) and in =main.cpp=, and list it in
+4. Accept the name in =drivers/gprn/Setup.cpp= (the function that maps
+   =--uncertainty-mode= to an enumerator) and in =drivers/gprd/Options.cpp=, and list it in
    the help text of both drivers. For =gprn= the help text is the
    =--uncertainty-mode= row of =kFlagDocs=.
 5. Update the CLI reference. =python scripts/gen_cli_reference.py --write=

@@ -2,7 +2,7 @@
 
 Only what the generators need: comment stripping, balanced-delimiter search,
 adjacent string-literal joining and preprocessor-condition tracking. The
-scanners work on the text of main_neb.cpp, main.cpp, headers and the TOML
+scanners work on the text of the driver sources, headers and the TOML
 loader; they are not a C++ parser.
 """
 

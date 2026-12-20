@@ -22,7 +22,7 @@ When =config.acquisition == AcquisitionType::TPE= and the decision is replaceabl
 
 The fixed-point proposal path calls the free function =oie::selectTpeOracleTarget= (every interior image eligible) to choose a preferred image for the proposal.
 
-=--acquisition= also accepts =ucb=, =imspe=, =ei=, =max_variance=, =thompson=, =priorityCascade= and =psbax= (=parseAcquisitionType= in =main_neb.cpp=); =AcquisitionType::PriorityCascade= is the name of the earlier hand-ordered selector. =gpr/neb/AcquisitionStrategy.cpp= scores each unevaluated image for =TPE= by =jointVarianceTrace=, the trace of the joint energy and gradient variance; that function does not run the chain-level policy.
+=--acquisition= also accepts =ucb=, =imspe=, =ei=, =max_variance=, =thompson=, =priorityCascade= and =psbax= (=parseAcquisitionType= in =drivers/gprn/Cli.cpp=); =AcquisitionType::PriorityCascade= is the name of the earlier hand-ordered selector. =gpr/neb/AcquisitionStrategy.cpp= scores each unevaluated image for =TPE= by =jointVarianceTrace=, the trace of the joint energy and gradient variance; that function does not run the chain-level policy.
 
 * The utility
 

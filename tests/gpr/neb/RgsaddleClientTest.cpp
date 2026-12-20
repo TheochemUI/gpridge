@@ -156,8 +156,9 @@ TEST(RgMinMode, IndexTestUnresolvedUsesSelectedBudget)
     // report.rotations against that selected budget, not the
     // Lanczos constant, or a spent dimer prints yes/no from
     // an unconverged rotation.
-    std::ifstream in("main_neb.cpp");
-    if (!in.good()) GTEST_SKIP() << "main_neb.cpp not at project_source_root";
+    std::ifstream in("drivers/gprn/Run.cpp");
+    if (!in.good())
+        GTEST_SKIP() << "drivers/gprn/Run.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("constexpr int kIndexTestRotations = 400;"),
@@ -345,8 +346,9 @@ TEST(RgsaddleClientTest, RgsaddleConstructsWithoutUseRgmin)
 
 TEST(RgsaddleClientTest, UnknownBandEngineErrorListsRgRgsaddle)
 {
-    std::ifstream in("main_neb.cpp");
-    if (!in.good()) GTEST_SKIP() << "main_neb.cpp not at project_source_root";
+    std::ifstream in("drivers/gprn/NebConfig.cpp");
+    if (!in.good())
+        GTEST_SKIP() << "drivers/gprn/NebConfig.cpp not at project_source_root";
     const std::string src((std::istreambuf_iterator<char>(in)),
                           std::istreambuf_iterator<char>());
     EXPECT_NE(src.find("unknown --neb-band-engine: "), std::string::npos);

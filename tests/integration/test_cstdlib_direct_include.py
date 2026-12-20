@@ -24,6 +24,7 @@ FIRST_PARTY_DIRS = (
     "bench",
     "benchmarks",
     "data_types",
+    "drivers",
     "examples",
     "gpr",
     "include",

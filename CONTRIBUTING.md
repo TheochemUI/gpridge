@@ -357,20 +357,20 @@ Conventions for the code:
 
 ### A `gprn` flag
 
-All of the steps are in `main_neb.cpp`:
+All of the steps are in `drivers/gprn`:
 
-1.  Add a member with its default to the `CliArgs` struct.
-2.  Add a row to the `kFlagDocs` table: `{"Group", "--flag <ARG>", "Meaning.
+1.  Add a member with its default to the `CliArgs` struct in `Gprn.h`.
+2.  Add a row to the `kFlagDocs` table in `FlagDocs.h`: `{"Group", "--flag <ARG>", "Meaning.
        Default X."}`. `gprn --help` prints this table, and the CLI reference page
     is generated from it. State the default in the text; the generator checks
     it against the `CliArgs` initializer.
-3.  Register the flag in `parseCli`: `boolOpt`, `intOpt`, `longOpt`,
+3.  Register the flag in `parseCli` in `Cli.cpp`: `boolOpt`, `intOpt`, `longOpt`,
     `doubleOpt`, `strOpt` or `cstrOpt` for a plain value, or
     `parser.add(Option("--flag").argName("ARG").handler(...))` when the value
     needs parsing.
-4.  Copy the value into the configuration object where `main_neb.cpp` builds
+4.  Copy the value into the configuration object where `NebConfig.cpp` builds
     `GPNEBConfig`, for example `config.rff_features = cli.rff_features;`.
-5.  Add a `add("name", ...)` line to `cliArgLines`. It feeds
+5.  Add a `add("name", ...)` line to `cliArgLines` in `Cli.cpp`. It feeds
     `gprn --dump-cli-args` and the parameters logged to MLflow. The CLI tests
     in `tests/gpr/GprnCliTest.cpp` use the dump.
 6.  If the option also has a TOML key, copy it from the configuration message
@@ -389,9 +389,11 @@ flag goes in `docs/cli_overrides.toml`, never in the generated pages.
 
 ### A `gprd` flag
 
-Register the flag with `parser.add(Option("--flag")...)` in `main.cpp`, with
+Register the flag with `parser.add(Option("--flag")...)` in
+`drivers/gprd/Cli.cpp`, with
 `.argName(...)`, a `.help(...)` text that says more than the flag name, and a
-`.handler(...)` that writes a member of the `CliArgs` struct of `main.cpp`.
+`.handler(...)` that writes a member of the `CliArgs` struct in
+`drivers/gprd/Gprd.h`.
 Options shared by both drivers, such as `--potential`, live in
 `gpr/cli/PotentialOptions.h`. Run the same generator and check.
 
@@ -416,7 +418,8 @@ files:
     its table (`rejectUnknownKeys`, which makes an unknown key an error) and
     read it with `setIfPresent<T>(table, "key", setter)`.
 4.  `managers/io/CapnProtoNebLoader.cpp`: copy the field into `GPNEBConfig`.
-5.  `main_neb.cpp`: copy the value in `applyConfigFileToCliArgs`. The file
+5.  `drivers/gprn/ConfigFile.cpp`: copy the value in
+    `applyConfigFileToCliArgs`. The file
     fills the `CliArgs` baseline and the parser overwrites only the fields
     whose flags are on the command line, so a flag wins over the file.
 

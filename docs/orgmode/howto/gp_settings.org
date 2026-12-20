@@ -206,7 +206,7 @@ Two rules follow from the last two runs.
 - A feature count that is too small gives a wrong surrogate, not a slow
   one. =extended_rff8= stopped after 40 iterations with a barrier of
   1.72 eV where the converged runs give 0.623 eV. The driver exits with
-  status 2 when a band does not converge (=runGprn= in =main_neb.cpp=).
+  status 2 when a band does not converge (=runGprn= in =drivers/gprn/Run.cpp=).
   The next section says how many features to use.
 
 * Use Random Fourier Features for a large training set
@@ -402,7 +402,7 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
 
 - The likelihood noise variance and the relative jitter have no
   command-line flag. =gprn= sets =gp_sigma2=, =jitter_sigma2= and
-  =sigma2= to 1e-4 each (=main_neb.cpp=). The source comment gives the
+  =sigma2= to 1e-4 each (=drivers/gprn/Setup.cpp=). The source comment gives the
   reason for the noise floor: a smaller noise variance let the posterior
   variance collapse as the training set grew. The TOML keys =[gp]
   gp_sigma2=, =noise_sigma2= and =jitter_sigma2= override them in builds

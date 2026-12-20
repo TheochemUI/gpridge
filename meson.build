@@ -3684,9 +3684,9 @@ if build_drivers
     # IRAAlign / ChainRealign compile in both configurations: without
     # WITH_IRA the helper returns available=false and gprn skips
     # endpoint assignment with a warning. The sources compile directly
-    # into each consumer (no intermediate static library: readcon's
-    # cargo-built archive in gpridge_deps breaks meson's thin-archive
-    # ar invocation for static_library targets).
+    # into gprn, and test_gprn_cli reuses those objects (no intermediate
+    # static library: readcon's cargo-built archive in gpridge_deps breaks
+    # meson's thin-archive ar invocation for static_library targets).
     ira_align_sources = files(
         'gpr/auxiliary/ChainRealign.cpp',
         'gpr/auxiliary/IRAAlign.cpp',
@@ -3727,9 +3727,23 @@ if build_drivers
     if env_libdir != ''
         gprd_install_rpath = gprd_install_rpath + ':' + env_libdir
     endif
+    # The driver is split over drivers/gprd so that no one translation unit
+    # carries the whole option parser, problem setup and search. gprd
+    # compiles the pieces; test_gprd_cli links the same objects instead of
+    # compiling the driver a second time. (Not a static library, for the
+    # reason given at ira_align_sources above.)
+    gprd_driver_sources = files(
+        'drivers/gprd/Cli.cpp',
+        'drivers/gprd/Options.cpp',
+        'drivers/gprd/Problem.cpp',
+        'drivers/gprd/Report.cpp',
+        'drivers/gprd/Run.cpp',
+        'drivers/gprd/Search.cpp',
+        'drivers/gprd/Stencil.cpp',
+    )
     gprd = executable(
         'gprd',
-        'main.cpp',
+        ['main.cpp'] + gprd_driver_sources,
         dependencies: [gpridge_deps, gpridge_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
@@ -3742,7 +3756,7 @@ if build_drivers
 
     # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
     # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
-    # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
+    # atmd::AtomicDimer::execute. See drivers/gprn. The IRAAlign helper
     # (endpoint pre-assignment) links in always; libira itself only when
     # with_ira built it, with an rpath onto the cmake-built libira.so.
     # ira_stripped and scalapack_stripped (when present) before env_libdir
@@ -3768,9 +3782,19 @@ if build_drivers
         gprn_install_rpath_parts += [env_libdir]
     endif
     gprn_install_rpath = ':'.join(gprn_install_rpath_parts)
+    # Split like gprd: gprn compiles drivers/gprn and the IRAAlign helper,
+    # and test_gprn_cli links the same objects.
+    gprn_driver_sources = files(
+        'drivers/gprn/Cli.cpp',
+        'drivers/gprn/ConfigFile.cpp',
+        'drivers/gprn/NebConfig.cpp',
+        'drivers/gprn/Output.cpp',
+        'drivers/gprn/Run.cpp',
+        'drivers/gprn/Setup.cpp',
+    ) + ira_align_sources
     gprn = executable(
         'gprn',
-        ['main_neb.cpp'] + ira_align_sources,
+        ['main_neb.cpp'] + gprn_driver_sources,
         dependencies: [gpridge_deps, gpridge_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
         cpp_args: gpridge_args + ira_align_args,
@@ -4054,6 +4078,7 @@ if get_option('with_tests')
     gprd_cli_test = executable(
         'test_gprd_cli',
         files('tests/gpr/GprdCliTest.cpp'),
+        objects: gprd.extract_objects(gprd_driver_sources),
         dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
@@ -4155,7 +4180,8 @@ if get_option('with_tests')
 
     gprn_cli_test = executable(
         'test_gprn_cli',
-        [files('tests/gpr/GprnCliTest.cpp')] + ira_align_sources,
+        files('tests/gpr/GprnCliTest.cpp'),
+        objects: gprn.extract_objects(gprn_driver_sources),
         dependencies: [test_deps, gpridge_deps, gpridge_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
         cpp_args: gpridge_args + ira_align_args,

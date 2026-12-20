@@ -258,6 +258,23 @@ std::string readRepoFile(const char* path)
                        std::istreambuf_iterator<char>());
 }
 
+// The gprn driver's sources, the help table first. Empty when any piece is
+// not readable from the source root.
+std::string readGprnDriver()
+{
+    std::string text;
+    for (const char* path:
+         {"drivers/gprn/FlagDocs.h", "drivers/gprn/Gprn.h",
+          "drivers/gprn/Cli.cpp", "drivers/gprn/ConfigFile.cpp",
+          "drivers/gprn/Setup.cpp", "drivers/gprn/Output.cpp",
+          "drivers/gprn/NebConfig.cpp", "drivers/gprn/Run.cpp"}) {
+        const std::string part = readRepoFile(path);
+        if (part.empty()) return {};
+        text += part;
+    }
+    return text;
+}
+
 std::string catalogueDefault(const std::string& catalogue,
                              const std::string& key)
 {
@@ -408,8 +425,8 @@ TEST(CapiUqDispatch, PythonParityLockReadsNanobindSignature)
 
 TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)
 {
-    const std::string help = readRepoFile("main_neb.cpp");
-    if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
+    const std::string help = readGprnDriver();
+    if (help.empty()) GTEST_SKIP() << "drivers/gprn not at source root";
     const auto table_begin = help.find("constexpr FlagDoc kFlagDocs[]");
     const auto table_end = help.find("void printGroupedHelp", table_begin);
     ASSERT_NE(table_begin, std::string::npos);
@@ -422,9 +439,9 @@ TEST(CapiUqDispatch, GprnHelpTableDocumentsQuietVerboseAndUaProjection)
 
 TEST(CapiUqDispatch, GprnNimagesHelpCountsIntermediates)
 {
-    const std::string help = readRepoFile("main_neb.cpp");
+    const std::string help = readGprnDriver();
     const std::string docs = readRepoFile("docs/cli_reference.md");
-    if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
+    if (help.empty()) GTEST_SKIP() << "drivers/gprn not at source root";
     if (docs.empty())
         GTEST_SKIP() << "docs/cli_reference.md not at source root";
     EXPECT_EQ(help.find("including endpoints"), std::string::npos);
@@ -437,9 +454,9 @@ TEST(CapiUqDispatch, GprnNimagesHelpCountsIntermediates)
 
 TEST(CapiUqDispatch, KappaMaxHelpDoesNotClaimZeroDisablesCap)
 {
-    const std::string help = readRepoFile("main_neb.cpp");
+    const std::string help = readGprnDriver();
     const std::string docs = readRepoFile("docs/cli_reference.md");
-    if (help.empty()) GTEST_SKIP() << "main_neb.cpp not at source root";
+    if (help.empty()) GTEST_SKIP() << "drivers/gprn not at source root";
     if (docs.empty())
         GTEST_SKIP() << "docs/cli_reference.md not at source root";
     EXPECT_EQ(help.find("0 disables the cap"), std::string::npos);

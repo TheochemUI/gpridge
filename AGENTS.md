@@ -42,7 +42,7 @@ Suites besides the default `gpridge` are `gpridge:quantum`, `gpridge:gp`, `gprid
 | --- | --- |
 | `gpr/` | C++ library (`ml/`, `neb/`, `dimer/`, `linalg/`, `covariance_functions/`, `potentials/`, `capi/`, `cli/`, `quantum/`, `prior/`, `optimization/`). |
 | `backend/`, `data_types/`, `structures/`, `managers/` | Shared data structures and I/O (`managers/io/` reads TOML, Cap'n Proto, `.con` and HDF5). |
-| `main_neb.cpp`, `main.cpp` | Drivers `gprn` (GP-NEB) and `gprd` (GP dimer). |
+| `main_neb.cpp`, `main.cpp`, `drivers/` | Drivers `gprn` (GP-NEB) and `gprd` (GP dimer): the two entry points and the driver sources in `drivers/gprn` and `drivers/gprd`. |
 | `python/gpridge/`, `python/tests/` | Nanobind package `gpridge` and its pytest suite. |
 | `fortran/`, `rust/gpridge-sys/`, `julia/GPRidge.jl/`, `r/gpridge/` | Bindings over the installed C library. |
 | `schema/` | Cap'n Proto schemas and ordinal ledgers. |

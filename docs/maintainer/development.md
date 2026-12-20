@@ -97,7 +97,7 @@ LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e p
 | --- | --- |
 | `gpr/` | C++ library (`ml/`, `neb/`, `dimer/`, `linalg/`, `covariance_functions/`, `potentials/`, `capi/`, `cli/`, `quantum/`, `prior/`, `optimization/`). |
 | `backend/`, `data_types/`, `structures/`, `managers/` | Shared data structures and I/O loaders (`managers/io/`: TOML, Cap'n Proto, `.con`, HDF5). |
-| `main_neb.cpp`, `main.cpp` | CLI drivers `gprn` (GP-NEB path search) and `gprd` (GP-dimer saddle refinement). |
+| `main_neb.cpp`, `main.cpp`, `drivers/` | CLI drivers `gprn` (GP-NEB path search) and `gprd` (GP-dimer saddle refinement): the two entry points and the driver sources in `drivers/gprn` and `drivers/gprd`. |
 | `python/gpridge/`, `python/tests/` | Nanobind Python package `gpridge` (with ASE calculators and `_core.pyi` stub) and unit tests. |
 | `fortran/`, `rust/gpridge-sys/`, `julia/GPRidge.jl/`, `r/gpridge/` | Downstream bindings over the `libgpridge` C API (`fpm.toml`, `Cargo.toml`, `Project.toml`, `DESCRIPTION`). |
 | `schema/` | Cap'n Proto configuration schemas (`params.capnp`, `gprd_params.capnp`) and ordinal ledgers (`*.ordinals`). |

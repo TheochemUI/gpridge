@@ -1,7 +1,7 @@
 #+TITLE: How gprd checks the saddle index
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-*Status:* implemented in =gprd= (=main.cpp=) and =AtomicDimer=
+*Status:* implemented in =gprd= (=drivers/gprd=) and =AtomicDimer=
 (=gpr/AtomicDimer.h=). The option names, defaults and one-line meanings below
 are checked against =gprd --help= and the setter comments in =AtomicDimer.h=.
 The paragraphs that describe how the search uses the measurements are design

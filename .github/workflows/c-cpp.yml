@@ -215,6 +215,7 @@ jobs:
                 --filter gpr/ \
                 --filter backend/ \
                 --filter managers/ \
+                --filter drivers/ \
                 --filter main.cpp \
                 --filter main_neb.cpp \
                 --txt covdir/meson-logs/coverage.txt \

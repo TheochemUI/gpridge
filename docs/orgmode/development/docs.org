@@ -18,7 +18,7 @@ generated =.rst= file or add one to git.
 |---------+-----------------+-------------|
 | Prose pages (tutorials, how-to, explanation, reference, development) | =docs/orgmode/**/*.org= | =pixi run -e docs mkrst= writes =docs/source/**/*.rst= |
 | Contributing guide | =CONTRIBUTING.org= | =development/contributing.org= includes it; =scripts/org_to_md.sh CONTRIBUTING.org= writes =CONTRIBUTING.md= |
-| Command-line reference | =kFlagDocs= and the parser in =main_neb.cpp=, the =Argum::Option= chains in =main.cpp=, =gpr/cli/PotentialOptions.h=, and the hand-written text in =docs/cli_overrides.toml= | =python scripts/gen_cli_reference.py --write= writes =docs/cli_reference.md= and =docs/cli_reference_gprd.md= |
+| Command-line reference | =kFlagDocs= in =drivers/gprn/FlagDocs.h=, the parser in =drivers/gprn/Cli.cpp=, the =Argum::Option= chains in =drivers/gprd/Cli.cpp=, =gpr/cli/PotentialOptions.h=, and the hand-written text in =docs/cli_overrides.toml= | =python scripts/gen_cli_reference.py --write= writes =docs/cli_reference.md= and =docs/cli_reference_gprd.md= |
 | TOML key reference | =managers/io/TomlConfigLoader.cpp=, =schema/params.capnp=, the CLI reference and =docs/cli_overrides.toml= | =python scripts/gen_config_reference.py --write= writes =docs/orgmode/reference/config_keys.org= |
 | Fortran API | =fortran/gpridge.f90= | =python scripts/gen_fortran_reference.py= writes =docs/orgmode/reference/fortran_api.org= |
 | C++ API | the headers under =backend/=, =gpr/=, =data_types/=, =structures/= and =managers/= | Doxygen XML, then doxyrest, into =docs/source/api/= |

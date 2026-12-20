@@ -41,7 +41,7 @@ code. The rule has exceptions that exist today, listed next.
 
 * What is still outside the schema
 
-- =main_neb.cpp= still parses the command line with a flag table
+- =drivers/gprn/Cli.cpp= still parses the command line with a flag table
   (=kFlagDocs=) and 19 =std::strcmp= calls. Many flags have no schema field
   and are available only on the command line.
 - =gprd= does not read =params.capnp=.
@@ -51,7 +51,7 @@ code. The rule has exceptions that exist today, listed next.
 #+begin_src bash :expect GPR_SCHEME2
 cd "${GPRIDGE_ROOT:-.}"
 grep -rhoE --include='*.h' --include='*.cpp' --include='*.cu' --include='*.inl' \
-    'getenv\("GPR_[A-Z0-9_]+"' gpr managers python main.cpp main_neb.cpp \
+    'getenv\("GPR_[A-Z0-9_]+"' gpr managers python drivers main.cpp main_neb.cpp \
     | sed 's/getenv("//; s/"//' | sort -u
 #+end_src
 
@@ -86,7 +86,7 @@ The top-level =InputParameters= holds the run setup (=potential=, =model=,
 
 The =method= union means a run is either a dimer search or a NEB, never
 both. Every shared block applies to whichever method is selected. The GP-OIE
-setup in =main_neb.cpp= (=makeGpSetup=) uses the same =GprModel= and
+setup in =drivers/gprn/Setup.cpp= (=makeGpSetup=) uses the same =GprModel= and
 =HyperparameterOptimization= fields as the dimer, so the defaults exist once.
 =NebParams= has the sub-blocks =NebLbfgs=, =NebTrust= and =NebMmf=.
 
@@ -178,7 +178,7 @@ git diff schema/params.capnp.ordinals
 #+end_src
 
 5. Add the key to =managers/io/TomlConfigLoader.cpp= with a =setIfPresent=
-   call, and carry it through =CapnProtoNebLoader.cpp= and =main_neb.cpp=
+   call, and carry it through =CapnProtoNebLoader.cpp= and =drivers/gprn=
    as the Contributing guide describes.
 6. Check that the schema compiles. The schema imports =/capnp/c++.capnp=
    and the rgpot =Potentials.capnp=, so =capnp compile= needs both include

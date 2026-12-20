@@ -9,9 +9,19 @@
 #include <utility>
 #include <vector>
 
-#define main gprn_main_for_test
-#include "../../main_neb.cpp"
-#undef main
+#include "../../drivers/gprn/FlagDocs.h"
+#include "../../drivers/gprn/Gprn.h"
+
+using namespace gprn::driver;
+
+namespace {
+
+int gprn_main_for_test(int argc, char** argv)
+{
+    return driverMain(argc, argv);
+}
+
+}  // namespace
 
 #ifdef GPRN_HAS_RGPOT_NWCHEM
 #include <capnp/serialize.h>

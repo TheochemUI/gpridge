@@ -7,12 +7,13 @@ committed page differs from what the sources produce.
 
 Sources of truth
 ----------------
-gprn  ``kFlagDocs`` in main_neb.cpp (group, flag spelling, description,
-      ``#ifdef`` condition), the option registrations in ``parseCli`` (value
-      type, setter), and the ``CliArgs`` member initialisers (default).
-gprd  the ``Argum::Option`` chains in main.cpp (argument name, help text,
-      handler) and ``CliArgs`` in main.cpp (default); the shared potential
-      options come from gpr/cli/PotentialOptions.h.
+gprn  ``kFlagDocs`` in drivers/gprn/FlagDocs.h (group, flag spelling,
+      description, ``#ifdef`` condition), the option registrations in
+      ``parseCli`` in drivers/gprn/Cli.cpp (value type, setter), and the
+      ``CliArgs`` member initialisers in drivers/gprn/Gprn.h (default).
+gprd  the ``Argum::Option`` chains in drivers/gprd/Cli.cpp (argument name,
+      help text, handler) and ``CliArgs`` in drivers/gprd/Gprd.h (default);
+      the shared potential options come from gpr/cli/PotentialOptions.h.
 Both  hand-written text lives in docs/cli_overrides.toml, never in the
       generated pages.
 
@@ -56,8 +57,18 @@ except ModuleNotFoundError:  # pragma: no cover
     sys.exit("gen_cli_reference.py needs Python 3.11 or newer (tomllib)")
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_NEB = ROOT / "main_neb.cpp"
-MAIN_GPRD = ROOT / "main.cpp"
+GPRN_DIR = ROOT / "drivers" / "gprn"
+GPRD_DIR = ROOT / "drivers" / "gprd"
+# gprn: parseCli, printGroupedHelp and dumpCliArgs; the kFlagDocs table; CliArgs.
+GPRN_CLI = GPRN_DIR / "Cli.cpp"
+GPRN_FLAGDOCS = GPRN_DIR / "FlagDocs.h"
+GPRN_H = GPRN_DIR / "Gprn.h"
+# gprd: parseCli with the Argum::Option chains; CliArgs.
+GPRD_CLI = GPRD_DIR / "Cli.cpp"
+GPRD_H = GPRD_DIR / "Gprd.h"
+GPRN_CLI_NAME = GPRN_CLI.relative_to(ROOT).as_posix()
+GPRN_FLAGDOCS_NAME = GPRN_FLAGDOCS.relative_to(ROOT).as_posix()
+GPRD_CLI_NAME = GPRD_CLI.relative_to(ROOT).as_posix()
 POTENTIAL_H = ROOT / "gpr" / "cli" / "PotentialOptions.h"
 GPNEB_H = ROOT / "gpr" / "neb" / "GPNEB.h"
 STENCIL_H = ROOT / "gpr" / "optimization" / "StencilIndex.h"
@@ -81,8 +92,6 @@ HELPERS = {
 }
 
 SOURCES = {
-    "main_neb.cpp": MAIN_NEB,
-    "main.cpp": MAIN_GPRD,
     "gpr/cli/PotentialOptions.h": POTENTIAL_H,
 }
 
@@ -388,13 +397,13 @@ def parse_options(text: str, base: int, owner: str, helpers: bool) -> list[Optio
 
 
 def gprn_registrations() -> list[Option]:
-    text = clean_text(MAIN_NEB)
+    text = clean_text(GPRN_CLI)
     a = text.index("CliArgs parseCli(int argc, char** argv)")
     b = text.index("parser.parse(argc, argv);", a)
     base = text.count("\n", 0, a)
     opts = parse_options(text[a:b], base, "a", helpers=True)
     for o in opts:
-        o.where = f"main_neb.cpp:{o.where}"
+        o.where = f"{GPRN_CLI_NAME}:{o.where}"
     return opts
 
 
@@ -440,7 +449,7 @@ def potential_registrations() -> list[Option]:
 
 
 def gprd_registrations() -> list[Option]:
-    text = clean_text(MAIN_GPRD)
+    text = clean_text(GPRD_CLI)
     a = text.index("CliArgs parseCli(int argc, char** argv)")
     b = text.index("parser.parse(argc, argv);", a)
     base = text.count("\n", 0, a)
@@ -448,7 +457,7 @@ def gprd_registrations() -> list[Option]:
     clean = cx.strip_comments(body)
     own = parse_options(body, base, "args", helpers=False)
     for o in own:
-        o.where = f"main.cpp:{o.where}"
+        o.where = f"{GPRD_CLI_NAME}:{o.where}"
     shared = {o.flag: o for o in potential_registrations()}
     call = clean.index("addPotentialOptions")
     call_line = cx.line_of(clean, call)
@@ -489,7 +498,7 @@ class FlagDoc:
 
 
 def parse_flag_docs() -> list[FlagDoc]:
-    text = clean_text(MAIN_NEB)
+    text = clean_text(GPRN_FLAGDOCS)
     start = text.index("constexpr FlagDoc kFlagDocs[] = {")
     open_idx = text.index("{", start)
     close_idx = cx.find_close(text, open_idx)
@@ -532,10 +541,10 @@ def parse_flag_docs() -> list[FlagDoc]:
 
 def parse_help_epilogue() -> str:
     """The text of the ``--help, -h`` row printed after the groups."""
-    text = read(MAIN_NEB)
+    text = read(GPRN_CLI)
     m = re.search(r'"\s*Show this help message and exit\.\\n"', text)
     if not m:
-        raise Problem("main_neb.cpp: the '--help, -h' row of printGroupedHelp changed")
+        raise Problem(f"{GPRN_CLI_NAME}: the '--help, -h' row of printGroupedHelp changed")
     return "Show this help message and exit."
 
 
@@ -752,7 +761,7 @@ def build_gprn(ov: dict, problems: list[str]) -> tuple[list[Row], dict]:
         if o.flag in reg_by_flag:
             problems.append(f"{o.where}: {o.flag} is registered twice")
         reg_by_flag[o.flag] = o
-    cliargs = cx.struct_members(clean_text(MAIN_NEB), "struct CliArgs {")
+    cliargs = cx.struct_members(clean_text(GPRN_H), "struct CliArgs {")
     consts = Constants()
     flag_ov = ov.get("gprn", {}).get("flag", {})
 
@@ -762,12 +771,12 @@ def build_gprn(ov: dict, problems: list[str]) -> tuple[list[Row], dict]:
     for flag, rows_ in by_flag.items():
         if flag not in reg_by_flag:
             problems.append(
-                f"main_neb.cpp:{rows_[0].line}: kFlagDocs documents {flag}, which parseCli does not register"
+                f"{GPRN_FLAGDOCS_NAME}:{rows_[0].line}: kFlagDocs documents {flag}, which parseCli does not register"
             )
         for extra in rows_[1:]:
             if not extra.spec.startswith(flag + " "):
                 problems.append(
-                    f"main_neb.cpp:{extra.line}: duplicate kFlagDocs row for {flag}"
+                    f"{GPRN_FLAGDOCS_NAME}:{extra.line}: duplicate kFlagDocs row for {flag}"
                 )
     for flag, o in reg_by_flag.items():
         if flag != "--help" and flag not in by_flag:
@@ -892,11 +901,11 @@ def clean_help(flag: str, text: str) -> str:
 
 def build_gprd(ov: dict, problems: list[str], gprn_rows: list[Row]) -> list[Row]:
     regs = gprd_registrations()
-    cliargs = cx.struct_members(clean_text(MAIN_GPRD), "struct CliArgs {")
+    cliargs = cx.struct_members(clean_text(GPRD_H), "struct CliArgs {")
     consts = Constants()
     flag_ov = ov.get("gprd", {}).get("flag", {})
     gprn_by_flag = {r.flag: r for r in gprn_rows}
-    gprn_cliargs = cx.struct_members(clean_text(MAIN_NEB), "struct CliArgs {")
+    gprn_cliargs = cx.struct_members(clean_text(GPRN_H), "struct CliArgs {")
     gprn_regs = {o.flag: o for o in gprn_registrations() + potential_registrations()}
     names = [o.flag for o in regs]
     for flag in flag_ov:
@@ -905,7 +914,7 @@ def build_gprd(ov: dict, problems: list[str], gprn_rows: list[Row]) -> list[Row]
                 f'{OVERRIDES.name}: [gprd.flag."{flag}"] names an option that no longer exists'
             )
     for flag in {f for f in names if names.count(f) > 1}:
-        problems.append(f"main.cpp: {flag} is registered twice")
+        problems.append(f"{GPRD_CLI_NAME}: {flag} is registered twice")
 
     rows: list[Row] = []
     for o in regs:
@@ -915,7 +924,7 @@ def build_gprd(ov: dict, problems: list[str], gprn_rows: list[Row]) -> list[Row]
         typ = override.get("type") or decide_type(reg, arg, cliargs)
         lit = literal_default(reg, cliargs, consts)
         help_text = o.help
-        source = "main.cpp"
+        source = "gprd"
         twin = None
         if "description" in override:
             text, source = override["description"], "override"
@@ -947,7 +956,7 @@ def build_gprd(ov: dict, problems: list[str], gprn_rows: list[Row]) -> list[Row]
             else:
                 problems.append(
                     f"{o.where}: the help text of {o.flag} is {help_text!r}, which does not describe the option. "
-                    f'Write a help string in main.cpp, or add description = ... to [gprd.flag."{o.flag}"] in '
+                    f'Write a help string in {GPRD_CLI_NAME}, or add description = ... to [gprd.flag."{o.flag}"] in '
                     f"{OVERRIDES.relative_to(ROOT)}"
                 )
                 text = help_text
@@ -956,7 +965,7 @@ def build_gprd(ov: dict, problems: list[str], gprn_rows: list[Row]) -> list[Row]
         default, text = resolve_default(
             o.flag, typ, lit, text, problems, override, strict=False
         )
-        if source == "main.cpp":
+        if source == "gprd":
             text = clean_help(o.flag, text)
         if (
             source == "gprn"
@@ -1199,7 +1208,7 @@ def check_gprn_binary(
             if d.cond:
                 continue
             problems.append(
-                f"{exe}: --help has no row {spec!r} (main_neb.cpp:{d.line})"
+                f"{exe}: --help has no row {spec!r} ({GPRN_FLAGDOCS_NAME}:{d.line})"
             )
         elif seen[spec].strip() != d.desc.strip():
             problems.append(f"{exe}: --help text of {spec!r} differs from kFlagDocs")
@@ -1216,7 +1225,7 @@ def check_gprn_binary(
 
 
 def dump_key_for_member() -> dict[str, tuple[str, str]]:
-    text = clean_text(MAIN_NEB)
+    text = clean_text(GPRN_CLI)
     start = text.index("void dumpCliArgs")
     end = cx.find_close(text, text.index("{", start))
     body = text[start:end]
@@ -1305,7 +1314,7 @@ def check_gprd_binary(exe: Path, regs: list[Option]) -> list[str]:
     for flag in seen:
         if flag not in known:
             problems.append(
-                f"{exe}: --help lists {flag}, which main.cpp does not register"
+                f"{exe}: --help lists {flag}, which {GPRD_CLI_NAME} does not register"
             )
     return problems
 
@@ -1342,12 +1351,12 @@ def generate(build_dir: Path | None) -> tuple[dict[Path, str], list[str], str]:
         for name, sources, check in (
             (
                 "gprn",
-                (MAIN_NEB, POTENTIAL_H),
+                (ROOT / "main_neb.cpp", *sorted(GPRN_DIR.iterdir()), POTENTIAL_H),
                 lambda exe: check_gprn_binary(exe, info["docs"], ov, gprn_rows, info),
             ),
             (
                 "gprd",
-                (MAIN_GPRD, POTENTIAL_H),
+                (ROOT / "main.cpp", *sorted(GPRD_DIR.iterdir()), POTENTIAL_H),
                 lambda exe: check_gprd_binary(exe, gprd_regs),
             ),
         ):

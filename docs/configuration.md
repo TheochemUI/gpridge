@@ -91,7 +91,7 @@ In `hyperparameter_objective`, `local-loo` and `local_loo` select the local leav
 
 `--config params.bin` loads a `gpr::schema::InputParameters` message and, for the fields it covers, overwrites the command-line values.
 The code is `loadNebConfigFromCapnp` and `loadOciMmfConfigFromCapnp` in `managers/io/CapnProtoNebLoader.cpp`.
-`main_neb.cpp` calls them after it has mapped the flags onto `GPNEBConfig` and `OCINEBConfig`, so here the file wins over an explicit flag.
+`runGprn` in `drivers/gprn/Run.cpp` calls them after it has mapped the flags onto `GPNEBConfig` and `OCINEBConfig`, so here the file wins over an explicit flag.
 
 The binary reader applies these fields, with their schema defaults when the message does not set them:
 

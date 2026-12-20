@@ -25,7 +25,7 @@ design of the internal contracts.
 |-----------------------------------+---------|
 | =gpr/=                            | The C++ library, one directory per concern (=ml=, =neb=, =dimer=, =linalg=, =covariance_functions=, =potentials=, =capi=, =cli=, =quantum= and others). See [[file:design/gp_module_layout.org][GP module layout]]. |
 | =backend/=, =data_types/=, =structures/=, =managers/= | Shared types, parameter structures, and the I/O and configuration loaders (=managers/io/=). |
-| =main_neb.cpp=, =main.cpp=        | The drivers =gprn= (NEB) and =gprd= (dimer). |
+| =main_neb.cpp=, =main.cpp=, =drivers/= | The drivers =gprn= (NEB) and =gprd= (dimer): the two entry points and the driver sources in =drivers/gprn= and =drivers/gprd=. |
 | =schema/=                         | The Cap'n Proto schemas and their ordinal records. |
 | =python/gpridge/=, =python/tests/= | The Python package and its tests. |
 | =fortran/=, =rust/=, =r/=, =julia/= | The Fortran module and the Rust, R and Julia packages over the C API. |
