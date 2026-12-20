@@ -354,7 +354,7 @@ inline double squaredExponentialGaussian1D(double point, double mean,
 {
     const double length_squared = lengthscale * lengthscale;
     const double delta = point - mean;
-    return lengthscale / std::sqrt(length_squared + variance) *
+    return std::fabs(lengthscale) / std::sqrt(length_squared + variance) *
            std::exp(-0.5 * delta * delta / (length_squared + variance));
 }
 
@@ -362,7 +362,7 @@ inline double squaredExponentialGaussianDouble1D(double variance,
                                                  double lengthscale)
 {
     const double length_squared = lengthscale * lengthscale;
-    return lengthscale / std::sqrt(length_squared + 2.0 * variance);
+    return std::fabs(lengthscale) / std::sqrt(length_squared + 2.0 * variance);
 }
 
 /// Largest number of joint mixture nodes the product-Matérn moments under a
@@ -406,6 +406,9 @@ inline void forEachProductMixtureNode(const MaternMixture& rule,
                                       const std::vector<Eigen::Index>& active,
                                       Eigen::Index dimension, Visitor&& visit)
 {
+    if (dimension > 0 && active.empty()) {
+        throw std::invalid_argument("Matern mixture has no active nodes");
+    }
     std::vector<std::size_t> counter(static_cast<std::size_t>(dimension), 0);
     Eigen::VectorXd scales(dimension);
     while (true) {

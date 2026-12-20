@@ -191,7 +191,8 @@ struct CusolverEighLib::Impl {
         if (bytes == 0) return true;
         if (s.ptr != nullptr && s.bytes >= bytes) return true;
         if (s.ptr != nullptr) {
-            cudaFree(s.ptr);
+            // A failed free must not drop the only pointer to the block.
+            if (cudaFree(s.ptr) != kCudaSuccess) return false;
             s.ptr = nullptr;
             s.bytes = 0;
         }

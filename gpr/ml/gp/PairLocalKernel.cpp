@@ -45,18 +45,30 @@ bool buildGeometry(const AtomsConfiguration& configuration,
     if (far_radius > 0.0) {
         const auto rows = radialPairFeatures(positions.leftCols(dof),
                                              configuration, far_radius);
+        if (rows.size() != static_cast<std::size_t>(n_conf) || rows.empty())
+            return false;
         const Eigen::Index features = rows.front().size();
         geometry.n_conf = n_conf;
         geometry.dof = dof;
         geometry.n_pt = configuration.n_pt;
         geometry.q.resize(n_conf, features);
         geometry.grad.resize(n_conf, 3 * features);
-        for (const auto& feature: rows.front())
-            geometry.pairs.push_back({feature.first,
-                                      feature.second < n_mov
-                                          ? feature.second
-                                          : -1 - (feature.second - n_mov),
-                                      feature.type});
+        for (const auto& feature: rows.front()) {
+            const Eigen::Index first = feature.first;
+            const Eigen::Index second = feature.second;
+            if (first < 0 || first >= n_mov || feature.type < 0 ||
+                feature.type >= configuration.n_pt) {
+                geometry = Geometry{};
+                return false;
+            }
+            // Frozen atoms and far-field modes both sit at or past the moving
+            // range. Modes use synthetic indices past the frozen atoms. Both
+            // encode as a negative partner so the Cartesian gradient stays on
+            // the moving atom.
+            const Eigen::Index partner =
+                second < n_mov ? second : -1 - (second - n_mov);
+            geometry.pairs.push_back({first, partner, feature.type});
+        }
         for (Eigen::Index c = 0; c < n_conf; ++c) {
             if (static_cast<Eigen::Index>(rows[c].size()) != features)
                 throw std::logic_error(
@@ -66,6 +78,11 @@ bool buildGeometry(const AtomsConfiguration& configuration,
                 geometry.grad.block(c, 3 * f, 1, 3) =
                     rows[c][f].gradient.transpose();
             }
+        }
+        if ((geometry.q.size() > 0 && !geometry.q.allFinite()) ||
+            (geometry.grad.size() > 0 && !geometry.grad.allFinite())) {
+            geometry = Geometry{};
+            return false;
         }
         geometry.valid = true;
         return true;
@@ -118,7 +135,10 @@ bool buildGeometry(const AtomsConfiguration& configuration,
             // -delta / r^3.
             const Eigen::Vector3d delta = box.displacement(xb, xa);
             const double r = delta.norm();
-            if (!(r > 0.0) || !std::isfinite(r)) return false;
+            if (!(r > 0.0) || !std::isfinite(r)) {
+                geometry = Geometry{};
+                return false;
+            }
             if (configuration.pair_cutoff > 0.0) {
                 const auto radial = cutoff(r);
                 geometry.q(c, f) = radial.value;
@@ -126,9 +146,15 @@ bool buildGeometry(const AtomsConfiguration& configuration,
                     (radial.first * (delta / r)).transpose();
             } else {
                 const double inv_r = 1.0 / r;
+                const double inv_r3 = inv_r * inv_r * inv_r;
                 geometry.q(c, f) = inv_r;
                 geometry.grad.block(c, 3 * f, 1, 3) =
-                    (-delta * (inv_r * inv_r * inv_r)).transpose();
+                    (-delta * inv_r3).transpose();
+            }
+            if (!std::isfinite(geometry.q(c, f)) ||
+                !geometry.grad.block(c, 3 * f, 1, 3).allFinite()) {
+                geometry = Geometry{};
+                return false;
             }
         }
     }
@@ -149,6 +175,7 @@ Weights weightsFromLogParameters(const Eigen::VectorXd& theta,
     weights.scalar_length = theta.size() == 2 && n_pt > 1;
     if (!weights.scalar_length && theta.size() != 1 + n_pt) return weights;
     weights.magnitude = numerics::exp(theta(0));
+    if (!std::isfinite(weights.magnitude)) return weights;
     weights.inverse_square.resize(n_pt);
     for (Eigen::Index t = 0; t < n_pt; ++t) {
         const double log_length =
@@ -187,6 +214,8 @@ TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
       weights_(weights),
       derivative_groups_(derivative_groups)
 {
+    i_ = -1;
+    j_ = -1;
     Eigen::Index group_count = left.n_pt;
     if (!derivative_groups_.empty()) {
         if (derivative_groups_.size() != static_cast<std::size_t>(left.n_pt))
@@ -217,6 +246,8 @@ TileEvaluator::TileEvaluator(const Geometry& left, const Geometry& right,
 
 void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
 {
+    if (i < 0 || j < 0 || i >= geometry_.q.rows() || j >= right_.q.rows())
+        throw std::out_of_range("pair tile configuration index");
     i_ = i;
     j_ = j;
     s_t_.setZero();
@@ -224,32 +255,51 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
     ht_.setZero();
     const Eigen::Index n_pairs =
         static_cast<Eigen::Index>(geometry_.pairs.size());
+    const Eigen::Index n_atom = geometry_.dof / 3;
+    if (coef_.size() < n_pairs || geometry_.q.cols() < n_pairs ||
+        right_.q.cols() < n_pairs || geometry_.grad.cols() < 3 * n_pairs ||
+        right_.grad.cols() < 3 * n_pairs)
+        throw std::out_of_range("pair tile feature count mismatch");
     for (Eigen::Index f = 0; f < n_pairs; ++f) {
         const Pair& pair = geometry_.pairs[static_cast<std::size_t>(f)];
+        if (pair.type < 0 || pair.type >= weights_.inverse_square.size())
+            throw std::out_of_range("pair type");
+        if (!derivative_groups_.empty() &&
+            static_cast<std::size_t>(pair.type) >= derivative_groups_.size())
+            throw std::out_of_range("pair type");
+        const Eigen::Index group = groupIndex(pair.type);
+        if (group < 0 || group >= s_t_.size())
+            throw std::out_of_range("pair derivative group");
+        if (pair.first < 0 || pair.first >= n_atom || pair.second >= n_atom)
+            throw std::out_of_range("pair atom");
         const double w = weights_.inverse_square(pair.type);
         const double d = geometry_.q(i, f) - right_.q(j, f);
-        s_t_(groupIndex(pair.type)) += w * d * d;
+        s_t_(group) += w * d * d;
         const double coef = 2.0 * w * d;
         coef_(f) = coef;
         if (coef == 0.0) continue;
         const auto gi = geometry_.grad.block(i, 3 * f, 1, 3);
         const auto gj = right_.grad.block(j, 3 * f, 1, 3);
-        gt_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gi;
-        ht_.block(groupIndex(pair.type), 3 * pair.first, 1, 3) += coef * gj;
+        gt_.block(group, 3 * pair.first, 1, 3) += coef * gi;
+        ht_.block(group, 3 * pair.first, 1, 3) += coef * gj;
         if (pair.second >= 0) {
-            gt_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
-                coef * gi;
-            ht_.block(groupIndex(pair.type), 3 * pair.second, 1, 3) -=
-                coef * gj;
+            gt_.block(group, 3 * pair.second, 1, 3) -= coef * gi;
+            ht_.block(group, 3 * pair.second, 1, 3) -= coef * gj;
         }
     }
     g_ = gt_.colwise().sum().transpose();
     h_ = ht_.colwise().sum().transpose();
     kernel_ = weights_.magnitude * numerics::exp(-s_t_.sum());
+    if (!std::isfinite(kernel_) || !g_.allFinite() || !h_.allFinite())
+        throw std::logic_error("non-finite pair kernel tile");
 }
 
 void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
 {
+    if (i_ < 0 || j_ < 0)
+        throw std::logic_error("pair tile used before prepare");
+    if (parameter < 0 || parameter >= parameterCount())
+        throw std::out_of_range("pair kernel parameter");
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index size = dof + 1;
     const Eigen::Index n_pairs =
@@ -374,6 +424,8 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
                              Eigen::Index col_stride, bool lower_only,
                              Eigen::VectorXd& out) const
 {
+    if (W == nullptr || i_ < 0 || j_ < 0)
+        throw std::invalid_argument("prepared pair tile and weights required");
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs =
@@ -448,6 +500,8 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
 void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
                               Eigen::VectorXd& out) const
 {
+    if (alpha_i == nullptr || alpha_j == nullptr || i_ < 0 || j_ < 0)
+        throw std::invalid_argument("prepared pair tile and weights required");
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs =
@@ -488,6 +542,8 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
 void TileEvaluator::action(const double* vector, bool transpose,
                            Eigen::MatrixXd& out) const
 {
+    if (vector == nullptr || i_ < 0 || j_ < 0)
+        throw std::invalid_argument("prepared pair tile and vector required");
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index groups = s_t_.size();
     const Eigen::Map<const Eigen::VectorXd> gradient(vector + 1, dof);
@@ -544,6 +600,8 @@ void TileEvaluator::action(const double* vector, bool transpose,
 
 void TileEvaluator::diagonals(Eigen::MatrixXd& out) const
 {
+    if (i_ < 0 || j_ < 0)
+        throw std::logic_error("pair tile used before prepare");
     const Eigen::Index dof = geometry_.dof;
     const Eigen::Index n_pt = s_t_.size();
     const Eigen::Index n_pairs =
@@ -655,6 +713,16 @@ bool TiledLayoutSource::prepare(
                               far_radius)) {
         return false;
     }
+    if (left_.pairs.size() != right_.pairs.size()) return false;
+    for (std::size_t pair_index = 0; pair_index < left_.pairs.size();
+         ++pair_index) {
+        const Pair& left_pair = left_.pairs[pair_index];
+        const Pair& right_pair = right_.pairs[pair_index];
+        if (left_pair.first != right_pair.first ||
+            left_pair.second != right_pair.second ||
+            left_pair.type != right_pair.type)
+            return false;
+    }
     weights_ = weightsFromLogParameters(theta, left_.n_pt);
     if (!weights_.valid) return false;
     evaluator_.emplace(left_, right_, weights_);
@@ -664,6 +732,7 @@ bool TiledLayoutSource::prepare(
 void TiledLayoutSource::tile(Eigen::Index i, Eigen::Index j,
                              Eigen::MatrixXd& out)
 {
+    if (!evaluator_) throw std::logic_error("pair tile source is not prepared");
     evaluator_->prepare(i, j);
     evaluator_->tile(0, block_);
     const Eigen::Index rows = static_cast<Eigen::Index>(left_order_.size());

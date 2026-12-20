@@ -11,6 +11,7 @@
 
 #include "../auxiliary/MatrixComparison.h"
 #include "../linalg/CholeskyPanels.h"
+#include "../linalg/ExactSchur.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
 #include "../linalg/TrainingCholesky.h"
 #include "../ml/PhaseTimers.h"
@@ -34,10 +35,9 @@ Eigen::MatrixXd symmetric(const Eigen::MatrixXd& matrix)
 }
 
 Eigen::MatrixXd conditionalCovariance(const Eigen::MatrixXd& query,
-                                      const Eigen::MatrixXd& anchor_query,
-                                      const Eigen::MatrixXd& weights)
+                                      const Eigen::MatrixXd& whitened)
 {
-    return symmetric(query - anchor_query.transpose() * weights);
+    return symmetric(query - whitened.transpose() * whitened);
 }
 
 bool validOnAllRanks(bool valid,
@@ -151,12 +151,24 @@ KernelOperator::CrossCovarianceFunction
 ConditionedKernel::prepareCrossCovariance(const Eigen::MatrixXd& training) const
 {
     const auto& state = *state_;
-    const Eigen::MatrixXd weights =
-        state.solve(state.anchor_covariance(training).transpose());
+    const Eigen::MatrixXd whitened_training =
+        state.whiten(state.anchor_covariance(training).transpose());
     return [cross = makeKernelCrossCovariance(state.kernel, training),
-            anchors = state.anchor_covariance,
-            weights](const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
-        return cross(query) - anchors(query) * weights;
+            anchors = state.anchor_covariance, whitened_training,
+            lower = state.lower, observation_major = state.observation_major,
+            channels = state.anchors.cols() + 1,
+            anchor_rows = state.anchors.rows()](
+               const Eigen::MatrixXd& query) -> Eigen::MatrixXd {
+        Eigen::MatrixXd right = anchors(query).transpose();
+        if (observation_major) {
+            Eigen::MatrixXd ordered(right.rows(), right.cols());
+            for (Eigen::Index row = 0; row < right.rows(); ++row)
+                ordered.row(row) =
+                    right.row((row % channels) * anchor_rows + row / channels);
+            right = std::move(ordered);
+        }
+        lower.forwardSolveInPlace(right);
+        return cross(query) - right.transpose() * whitened_training;
     };
 }
 
@@ -166,10 +178,12 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCrossCovariance(
     if (detail::matrixExactlyEqual(left, right))
         return jointEnergyGradientCovariance(left);
     const auto& state = *state_;
-    const Eigen::MatrixXd la = state.anchor_covariance(left);
-    const Eigen::MatrixXd ar = state.anchor_covariance(right).transpose();
+    const Eigen::MatrixXd left_white =
+        state.whiten(state.anchor_covariance(left).transpose());
+    const Eigen::MatrixXd right_white =
+        state.whiten(state.anchor_covariance(right).transpose());
     return state.kernel->jointEnergyGradientCrossCovariance(left, right) -
-           la * state.solve(ar);
+           left_white.transpose() * right_white;
 }
 
 Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
@@ -178,10 +192,9 @@ Eigen::MatrixXd ConditionedKernel::jointEnergyGradientCovariance(
     const auto& state = *state_;
     const Eigen::MatrixXd anchor_query =
         state.anchor_covariance(positions).transpose();
-    const Eigen::MatrixXd weights = state.solve(anchor_query);
+    const Eigen::MatrixXd whitened = state.whiten(anchor_query);
     return conditionalCovariance(
-        state.kernel->jointEnergyGradientCovariance(positions), anchor_query,
-        weights);
+        state.kernel->jointEnergyGradientCovariance(positions), whitened);
 }
 
 Eigen::VectorXd ConditionedKernel::energyDiagonal(
@@ -195,28 +208,30 @@ Eigen::VectorXd ConditionedKernel::energyDiagonal(
     const Eigen::MatrixXd anchor_energy = state.anchor_covariance(positions)
                                               .topRows(positions.rows())
                                               .transpose();
-    const Eigen::MatrixXd weights = state.solve(anchor_energy);
-    return state.kernel->energyDiagonal(positions) -
-           (anchor_energy.array() * weights.array())
-               .colwise()
-               .sum()
-               .transpose()
-               .matrix();
+    const Eigen::MatrixXd whitened = state.whiten(anchor_energy);
+    return linalg::borderedCholeskyDiagonalWith(
+        state.kernel->energyDiagonal(positions), whitened, [&] {
+            return linalg::denseCholeskySchurRelativeError(
+                state.lower.toLower());
+        });
 }
 
 Eigen::VectorXd ConditionedKernel::jointEnergyGradientDiagonal(
     const Eigen::MatrixXd& positions) const
 {
+    if (positions.cols() <= 0 || !positions.allFinite())
+        throw std::invalid_argument(
+            "conditioned kernel positions have invalid shape or values");
+    if (positions.rows() == 0) return Eigen::VectorXd(0);
     const auto& state = *state_;
     const Eigen::MatrixXd anchor_query =
         state.anchor_covariance(positions).transpose();
-    const Eigen::MatrixXd weights = state.solve(anchor_query);
-    return state.kernel->jointEnergyGradientDiagonal(positions) -
-           (anchor_query.array() * weights.array())
-               .colwise()
-               .sum()
-               .transpose()
-               .matrix();
+    const Eigen::MatrixXd whitened = state.whiten(anchor_query);
+    return linalg::borderedCholeskyDiagonalWith(
+        state.kernel->jointEnergyGradientDiagonal(positions), whitened, [&] {
+            return linalg::denseCholeskySchurRelativeError(
+                state.lower.toLower());
+        });
 }
 
 Eigen::MatrixXd ConditionedKernel::covarianceBlock(
@@ -228,9 +243,11 @@ Eigen::MatrixXd ConditionedKernel::covarianceBlock(
         channelRows(state.anchor_covariance(left), left.rows(), left_channel);
     const Eigen::MatrixXd ra = channelRows(state.anchor_covariance(right),
                                            right.rows(), right_channel);
+    const Eigen::MatrixXd left_white = state.whiten(la.transpose());
+    const Eigen::MatrixXd right_white = state.whiten(ra.transpose());
     return state.kernel->covarianceBlock(left, right, left_channel,
                                          right_channel) -
-           la * state.solve(ra.transpose());
+           left_white.transpose() * right_white;
 }
 
 Eigen::VectorXd ConditionedKernel::applyJointCrossCovariance(
@@ -584,7 +601,7 @@ bool ConditionalKernelProjection::prepare(
         {
             ScopedPhaseTimer timer(PhaseTimers::projection_schur_seconds,
                                    "projection Schur complement");
-            covariance = conditionalCovariance(qq, aq, weights_);
+            covariance = symmetric(qq - aq.transpose() * weights_);
         }
         valid_ = covariance.allFinite() && weights_.allFinite();
         return valid_;
@@ -623,6 +640,7 @@ bool ConditionalKernelProjection::prepareBlocks(
     PhaseTimers::projection_max_anchor_rows = std::max(
         PhaseTimers::projection_max_anchor_rows, static_cast<long>(na));
     factor_ = std::make_unique<Factor>();
+    Eigen::MatrixXd whitened;
     if (aa.size()) aa.diagonal() += anchor_noise;
 #ifdef GPR_LINALG_SCALAPACK
     if (execution) {
@@ -661,7 +679,8 @@ bool ConditionalKernelProjection::prepareBlocks(
             }
             ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
                                    "projection solve");
-            weights_ = factor_->lower.triangularView<Eigen::Lower>().solve(aq);
+            whitened = factor_->lower.triangularView<Eigen::Lower>().solve(aq);
+            weights_ = whitened;
             factor_->lower.transpose()
                 .triangularView<Eigen::Upper>()
                 .solveInPlace(weights_);
@@ -675,6 +694,8 @@ bool ConditionalKernelProjection::prepareBlocks(
             {
                 ScopedPhaseTimer timer(PhaseTimers::projection_solve_seconds,
                                        "projection solve");
+                whitened =
+                    factor_->lower.triangularView<Eigen::Lower>().solve(aq);
                 weights_ = local.solve(aq);
             }
         }
@@ -682,7 +703,9 @@ bool ConditionalKernelProjection::prepareBlocks(
     {
         ScopedPhaseTimer timer(PhaseTimers::projection_schur_seconds,
                                "projection Schur complement");
-        covariance = conditionalCovariance(qq, aq, weights_);
+        covariance = whitened.size() == 0
+                         ? symmetric(qq - aq.transpose() * weights_)
+                         : conditionalCovariance(qq, whitened);
     }
     valid_ = covariance.allFinite() && weights_.allFinite();
     return valid_;

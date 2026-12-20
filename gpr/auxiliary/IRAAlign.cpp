@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <numeric>
 #include <set>
 #include <utility>
@@ -69,13 +70,25 @@ EndpointAlignResult alignProductToReactant(
     EndpointAlignResult res;
 #ifdef WITH_IRA
     res.available = true;
-    const int nat = static_cast<int>(reactant_types.size());
-    if (static_cast<int>(product_types.size()) != nat ||
-        reactant_positions.size() != 3 * nat ||
-        product_positions.size() != 3 * nat || nat == 0) {
+    const std::size_t n_atoms = reactant_types.size();
+    // Reject an empty system before libira: cshda_svd recenters with a
+    // division by nat. Also reject a count whose 3 * nat multiply cannot
+    // fit in the signed size passed to libira.
+    if (n_atoms == 0 ||
+        n_atoms >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()) / 3 ||
+        product_types.size() != n_atoms ||
+        reactant_positions.size() != static_cast<Eigen::Index>(3 * n_atoms) ||
+        product_positions.size() != static_cast<Eigen::Index>(3 * n_atoms)) {
         res.error = -2;  // shape mismatch; not a libira failure
         return res;
     }
+    if (!std::isfinite(kmax_factor) || !(kmax_factor > 1.0) ||
+        !reactant_positions.allFinite() || !product_positions.allFinite()) {
+        res.error = -5;  // non-finite input, or kmax_factor <= 1
+        return res;
+    }
+    const int nat = static_cast<int>(n_atoms);
 
     // libira takes non-const pointers; work on copies. The flat xyzxyz
     // layout is the (3, nat) column-major array Fortran expects.
@@ -133,14 +146,17 @@ EndpointAlignResult alignProductToReactant(
         res.hausdorff = hd;
         res.permutation.assign(perm, perm + nat);
 
-        // Type consistency: the assignment must map like onto like.
+        // Type consistency and a real permutation: every product atom is
+        // used once, and the assignment maps like onto like.
+        std::vector<char> seen(static_cast<std::size_t>(nat), 0);
         for (int i = 0; i < nat; ++i) {
             const int p = res.permutation[static_cast<size_t>(i)];
-            if (p < 0 || p >= nat ||
+            if (p < 0 || p >= nat || seen[static_cast<std::size_t>(p)] != 0 ||
                 typ2[static_cast<size_t>(p)] != typ1[static_cast<size_t>(i)]) {
                 res.error = -3;
                 break;
             }
+            seen[static_cast<std::size_t>(p)] = 1;
         }
     }
 

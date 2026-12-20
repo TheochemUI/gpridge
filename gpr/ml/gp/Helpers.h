@@ -87,7 +87,9 @@ inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
 {
     Eigen::VectorXd update = Eigen::VectorXd::Zero(indices.size());
     if (constant != nullptr) {
-        const double amplitude = std::sqrt(constant->getConstSigma2());
+        const double sigma2 = constant->getConstSigma2();
+        if (!std::isfinite(sigma2) || !(sigma2 > 0.0)) return update;
+        const double amplitude = std::sqrt(sigma2);
         for (Eigen::Index row = 0; row < indices.size(); ++row)
             if (indices(row) == 0.0) update(row) = amplitude;
     }
@@ -98,9 +100,13 @@ inline void addSeparatedConstantNugget(ConstantCF* constant,
                                        const Eigen::VectorXd& indices,
                                        const double eta, EigenMatrix& matrix)
 {
-    if (constant == nullptr || eta == 0.0) return;
+    if (constant == nullptr || !std::isfinite(eta) || eta == 0.0) return;
     const Eigen::Index count = leadingDerivativeBlockSize(indices, 0.0);
-    matrix.diagonal().head(count).array() += eta * constant->getConstSigma2();
+    const Eigen::Index diag_n = std::min(matrix.rows(), matrix.cols());
+    if (count <= 0 || count > diag_n) return;
+    const double sigma2 = constant->getConstSigma2();
+    if (!std::isfinite(sigma2)) return;
+    matrix.diagonal().head(count).array() += eta * sigma2;
 }
 
 inline bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
@@ -136,8 +142,16 @@ inline Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
                                         const Eigen::VectorXd& lower,
                                         const Eigen::VectorXd& upper)
 {
+    if (lower.size() != theta.size() || upper.size() != theta.size()) {
+        throw std::invalid_argument("inlaClipToLogBox: bound size mismatch");
+    }
     Eigen::VectorXd clipped = theta;
     for (Eigen::Index i = 0; i < clipped.size(); ++i) {
+        if (!std::isfinite(lower(i)) || !std::isfinite(upper(i)) ||
+            !std::isfinite(clipped(i))) {
+            clipped(i) = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
         clipped(i) = std::min(upper(i), std::max(lower(i), clipped(i)));
     }
     return clipped;
@@ -168,6 +182,16 @@ inline void writePredictionVectorToObservation(const Observation& query,
 {
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
+    const Eigen::Index n_im = static_cast<Eigen::Index>(n);
+    const Eigen::Index n_dim = static_cast<Eigen::Index>(D);
+    if (n_im < 0 || n_dim < 0 ||
+        (n_dim > 0 &&
+         n_im > std::numeric_limits<Eigen::Index>::max() / (n_dim + 1)) ||
+        values.size() != n_im * (n_dim + 1)) {
+        throw std::invalid_argument(
+            "writePredictionVectorToObservation: prediction size does not "
+            "match the query");
+    }
     out = query;
     out.E.resize(1, n);
     out.E = Eigen::Map<const Eigen::RowVectorXd>(values.data(), n);
@@ -185,6 +209,15 @@ inline void writePredictionVectorToObservation(const Observation& query,
 inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im, Index_t D,
                            Observation& image1)
 {
+    const Eigen::Index n_im = static_cast<Eigen::Index>(N_im);
+    const Eigen::Index n_dim = static_cast<Eigen::Index>(D);
+    if (n_im < 0 || n_dim < 0 ||
+        (n_dim > 0 &&
+         n_im > std::numeric_limits<Eigen::Index>::max() / (n_dim + 1)) ||
+        flat.size() != n_im * (n_dim + 1)) {
+        throw std::invalid_argument(
+            "writeBMAOutput: flattened prediction has the wrong length");
+    }
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(flat.data(), N_im);
     image1.G.resize(N_im, D);
@@ -302,6 +335,9 @@ inline double applyPrincipledDiagonalNugget(EigenMatrix& K, Eigen::Index n_x,
     const double eta =
         computePrincipledNugget(n_x, d, kappa_max, gradient_enhanced);
     if (!(eta > 0.0)) return 0.0;
+    for (Eigen::Index i = 0; i < K.rows(); ++i) {
+        if (!std::isfinite(K(i, i)) || !(K(i, i) > 0.0)) return 0.0;
+    }
     for (Eigen::Index i = 0; i < K.rows(); ++i)
         K(i, i) += eta * K(i, i);
     return eta;

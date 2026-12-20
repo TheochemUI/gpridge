@@ -27,8 +27,12 @@ double TwistedRestrictedResult::logPositiveDensity(double hbar) const
         inertia.positive != static_cast<std::size_t>(dimension))
         throw std::domain_error(
             "Restricted twisted Gaussian is not resolved and positive");
-    return -.5 * *logAbsNormalizedDet -
-           .5 * codimension * std::log(2 * std::numbers::pi * hbar);
+    const double logTwoPiHbar = std::log(2 * std::numbers::pi) + std::log(hbar);
+    const double logDensity =
+        -.5 * *logAbsNormalizedDet - .5 * codimension * logTwoPiHbar;
+    if (!std::isfinite(logTwoPiHbar) || !std::isfinite(logDensity))
+        throw std::overflow_error("Restricted twisted density is not finite");
+    return logDensity;
 }
 
 TwistedRestrictedResult restrictedTraceDeterminant(
@@ -42,8 +46,14 @@ TwistedRestrictedResult restrictedTraceDeterminant(
     const std::vector<Segment> &segments, const Matrix &twist,
     const Matrix &orthonormalNormals)
 {
+    if (segments.empty())
+        throw std::invalid_argument(
+            "Twisted restriction requires at least one segment");
     const Factorization open(segments);
     const Eigen::Index d = open.blockDimension();
+    if (d < 1)
+        throw std::invalid_argument(
+            "Twisted restriction block dimension must be positive");
     constexpr double eps = std::numeric_limits<double>::epsilon();
     if (segments.size() >
         static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() / d))
@@ -269,6 +279,11 @@ RestrictedInverseDiagonalBlocks restrictedTraceInverseDiagonalBlocks(
 {
     const Factorization open(segments);
     const Eigen::Index d = open.blockDimension();
+    if (d < 1 ||
+        segments.size() > static_cast<std::size_t>(
+                              std::numeric_limits<Eigen::Index>::max() / d))
+        throw std::overflow_error(
+            "Twisted inverse diagonal dimension exceeds index range");
     const Eigen::Index k = orthonormalNormals.cols();
     const Eigen::Index total = d * static_cast<Eigen::Index>(segments.size());
     if (segments.size() < 2 || orthonormalNormals.rows() != total || k < 1 ||
@@ -360,6 +375,8 @@ CurvatureRateInfluence nodalCurvatureRateInfluence(const Matrix &green,
     CurvatureRateInfluence result;
     result.logGaussianRateGradient =
         -duration * (green + green.transpose()) / 4;
+    if (!result.logGaussianRateGradient.allFinite())
+        throw std::runtime_error("Curvature-rate gradient is not finite");
     result.unmeasuredDimension = d - r;
     result.unmeasuredDirection = Vector::Zero(d);
     result.unmeasuredGradient = Matrix::Zero(d, d);

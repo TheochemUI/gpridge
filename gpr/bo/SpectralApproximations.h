@@ -121,9 +121,14 @@ public:
         }
         const auto& comps = sm.components();
         double total_w = 0.0;
-        for (const auto& c: comps)
+        for (const auto& c: comps) {
+            if (!(c.weight >= 0.0) || !std::isfinite(c.weight)) {
+                throw std::invalid_argument(
+                    "spectral mixture weights must be nonnegative");
+            }
             total_w += c.weight;
-        if (!(total_w > 0.0)) {
+        }
+        if (!(total_w > 0.0) || !std::isfinite(total_w)) {
             throw std::invalid_argument(
                 "spectral mixture weights must have positive sum");
         }
@@ -149,9 +154,18 @@ public:
         for (Eigen::Index r = 0; r < n_pairs; ++r) {
             const auto& c = comps[comp_dist(rng)];
             for (Eigen::Index d = 0; d < input_dim; ++d) {
+                if ((c.mean.size() != 1 && d >= c.mean.size()) ||
+                    (c.variance.size() != 1 && d >= c.variance.size())) {
+                    throw std::invalid_argument(
+                        "spectral mixture component dimension mismatch");
+                }
                 const double mu = c.mean.size() == 1 ? c.mean[0] : c.mean[d];
                 const double v =
                     c.variance.size() == 1 ? c.variance[0] : c.variance[d];
+                if (!(v >= 0.0) || !std::isfinite(v) || !std::isfinite(mu)) {
+                    throw std::invalid_argument(
+                        "spectral mixture mean and variance must be finite");
+                }
                 out.omega_(r, d) = two_pi * (mu + std::sqrt(v) * normal(rng));
             }
         }
@@ -289,13 +303,33 @@ public:
                 "invalid training shapes for SpectralFeatureGP");
         }
         const Eigen::MatrixXd Phi = designMatrix(X);
-        Eigen::MatrixXd A = Phi.transpose() * Phi;
-        A.diagonal().array() += noise_variance_;
-        chol_.compute(A);
-        if (chol_.info() != Eigen::Success) return false;
-        weights_ = chol_.solve(Phi.transpose() * Y);
-        fitted_ = weights_.allFinite();
-        return fitted_;
+        fitted_ = false;
+        const Eigen::Index n = Phi.rows();
+        const Eigen::Index cols = Phi.cols();
+        if (cols <= 0 || !Phi.allFinite() || !Y.allFinite()) return false;
+        const double sigma = std::sqrt(noise_variance_);
+        if (!(sigma > 0.0) || !std::isfinite(sigma)) return false;
+        // R from QR([Phi; sigma I]) satisfies R^T R = Phi^T Phi + sigma^2 I
+        // without squaring the condition number of Phi.
+        Eigen::MatrixXd aug(n + cols, cols);
+        aug.topRows(n) = Phi;
+        aug.bottomRows(cols).setZero();
+        aug.bottomRows(cols).diagonal().setConstant(sigma);
+        Eigen::HouseholderQR<Eigen::MatrixXd> qr(aug);
+        Eigen::MatrixXd R = Eigen::MatrixXd(
+            qr.matrixQR().topRows(cols).triangularView<Eigen::Upper>());
+        for (Eigen::Index i = 0; i < cols; ++i) {
+            if (R(i, i) < 0.0) R.row(i) *= -1.0;
+            if (!(R(i, i) > 0.0) || !std::isfinite(R(i, i))) return false;
+        }
+        const Eigen::MatrixXd Pty = Phi.transpose() * Y;
+        const Eigen::MatrixXd tmp =
+            R.transpose().triangularView<Eigen::Lower>().solve(Pty);
+        weights_ = R.triangularView<Eigen::Upper>().solve(tmp);
+        if (!weights_.allFinite()) return false;
+        feature_r_ = std::move(R);
+        fitted_ = true;
+        return true;
     }
 
     void predict(const Eigen::Ref<const Eigen::MatrixXd>& Xtest,
@@ -308,9 +342,10 @@ public:
         const Eigen::MatrixXd Phi = designMatrix(Xtest);
         mean = Phi * weights_;
         if (latent_variance != nullptr) {
-            // Predictive variance: sigma_n^2 * phi^T (Phi^T Phi + sigma_n^2
-            // I)^{-1} phi
-            const Eigen::MatrixXd V = chol_.matrixL().solve(Phi.transpose());
+            // sigma_n^2 * ||R^{-T} phi||^2, R^T R = Phi^T Phi + sigma_n^2 I.
+            const Eigen::MatrixXd V =
+                feature_r_.transpose().triangularView<Eigen::Lower>().solve(
+                    Phi.transpose());
             *latent_variance =
                 noise_variance_ * V.colwise().squaredNorm().transpose();
         }
@@ -334,7 +369,7 @@ private:
     OrthogonalSpectralFeatures features_;
     double noise_variance_ = 1e-8;
     bool include_affine_ = true;
-    Eigen::LLT<Eigen::MatrixXd> chol_;
+    Eigen::MatrixXd feature_r_;
     Eigen::MatrixXd weights_;
     bool fitted_ = false;
 };
@@ -379,6 +414,7 @@ public:
             throw std::invalid_argument(
                 "invalid training shapes for PivotedNystromGP");
         }
+        fitted_ = false;
         const Eigen::Index r_cap = std::min(n, max_rank_);
         Eigen::VectorXd diag_rem(n);
         for (Eigen::Index i = 0; i < n; ++i) {
@@ -450,18 +486,36 @@ public:
         y_mean_ = Y.colwise().mean();
         const Eigen::MatrixXd Y_centered = Y.rowwise() - y_mean_;
 
-        // Solve (Phi^T Phi + sigma_n^2 I) W = Phi^T Y_centered in O(n r^2 +
-        // r^3).
-        Eigen::MatrixXd M = Phi.transpose() * Phi;
-        M.diagonal().array() += noise_variance_;
-        M_chol_.compute(M);
-        if (M_chol_.info() != Eigen::Success) return false;
-        W_ = M_chol_.solve(Phi.transpose() * Y_centered);
+        // Solve (Phi^T Phi + sigma_n^2 I) W = Phi^T Y_centered from the
+        // augmented QR factor so the Gram matrix is never squared.
+        const Eigen::Index cols = Phi.cols();
+        const double sigma = std::sqrt(noise_variance_);
+        if (cols <= 0 || !(sigma > 0.0) || !std::isfinite(sigma) ||
+            !Phi.allFinite() || !Y_centered.allFinite()) {
+            return false;
+        }
+        Eigen::MatrixXd aug(n + cols, cols);
+        aug.topRows(n) = Phi;
+        aug.bottomRows(cols).setZero();
+        aug.bottomRows(cols).diagonal().setConstant(sigma);
+        Eigen::HouseholderQR<Eigen::MatrixXd> qr(aug);
+        Eigen::MatrixXd R = Eigen::MatrixXd(
+            qr.matrixQR().topRows(cols).triangularView<Eigen::Upper>());
+        for (Eigen::Index i = 0; i < cols; ++i) {
+            if (R(i, i) < 0.0) R.row(i) *= -1.0;
+            if (!(R(i, i) > 0.0) || !std::isfinite(R(i, i))) return false;
+        }
+        const Eigen::MatrixXd Pty = Phi.transpose() * Y_centered;
+        const Eigen::MatrixXd tmp =
+            R.transpose().triangularView<Eigen::Lower>().solve(Pty);
+        W_ = R.triangularView<Eigen::Upper>().solve(tmp);
+        if (!W_.allFinite()) return false;
+        M_r_ = std::move(R);
         rank_ = rank;
         residual_trace_ratio_ =
             std::max(0.0, diag_rem.cwiseMax(0.0).sum()) / total_trace;
-        fitted_ = W_.allFinite();
-        return fitted_;
+        fitted_ = true;
+        return true;
     }
 
     void predict(const Eigen::Ref<const Eigen::MatrixXd>& Xtest,
@@ -484,15 +538,19 @@ public:
         mean = (Phi_t * W_).rowwise() + y_mean_;
         if (latent_variance != nullptr) {
             const Eigen::MatrixXd V =
-                M_chol_.matrixL().solve(Phi_t.transpose());
+                M_r_.transpose().triangularView<Eigen::Lower>().solve(
+                    Phi_t.transpose());
             latent_variance->resize(m);
             for (Eigen::Index i = 0; i < m; ++i) {
                 const double k_tt =
                     kernel_.covariance(Xtest.row(i), Xtest.row(i));
                 const double nystrom_proj = Phi_t.row(i).squaredNorm();
-                const double explained =
-                    nystrom_proj - noise_variance_ * V.col(i).squaredNorm();
-                (*latent_variance)[i] = std::max(0.0, k_tt - explained);
+                const double posterior =
+                    noise_variance_ * V.col(i).squaredNorm();
+                // (k_tt - proj) + posterior keeps the small posterior term
+                // when proj and k_tt are both large.
+                (*latent_variance)[i] =
+                    std::max(0.0, (k_tt - nystrom_proj) + posterior);
             }
         }
     }
@@ -514,7 +572,7 @@ private:
     std::vector<Eigen::Index> pivots_;
     Eigen::MatrixXd U_;
     Eigen::MatrixXd L_uu_;
-    Eigen::LLT<Eigen::MatrixXd> M_chol_;
+    Eigen::MatrixXd M_r_;
     Eigen::MatrixXd W_;
     Eigen::RowVectorXd y_mean_;
     Eigen::Index rank_ = 0;
@@ -606,20 +664,51 @@ inline void gaussLegendreRule(int q, Eigen::VectorXd& nodes,
     weights = 2.0 * es.eigenvectors().row(0).array().square().matrix();
 }
 
-/// @brief Evaluate Legendre polynomial P_n(x) and its derivative P'_n(x).
-inline std::pair<double, double> legendreAndDeriv(int n, double x)
+/// @brief P_n, P'_n, and P''_n by the Bonnet recurrences.
+///
+/// P'_n = n (x P_n - P_{n-1}) / (x^2 - 1) is undefined at x = +/- 1.
+/// The same recurrence gives P''_n without forming p*(p+1) in int.
+inline void legendreValueDerivs(int n, double x, double& p, double& dp,
+                                double& d2p)
 {
-    if (n == 0) return {1.0, 0.0};
-    if (n == 1) return {x, 1.0};
+    if (n <= 0) {
+        p = 1.0;
+        dp = 0.0;
+        d2p = 0.0;
+        return;
+    }
+    if (n == 1) {
+        p = x;
+        dp = 1.0;
+        d2p = 0.0;
+        return;
+    }
     double p0 = 1.0, p1 = x;
+    double d0 = 0.0, d1 = 1.0;
+    double s0 = 0.0, s1 = 0.0;
     for (int k = 2; k <= n; ++k) {
         const double pk = ((2.0 * k - 1.0) * x * p1 - (k - 1.0) * p0) /
                           static_cast<double>(k);
+        const double dk = (2.0 * k - 1.0) * p1 + d0;
+        const double sk = (2.0 * k - 1.0) * d1 + s0;
         p0 = p1;
         p1 = pk;
+        d0 = d1;
+        d1 = dk;
+        s0 = s1;
+        s1 = sk;
     }
-    const double dp = static_cast<double>(n) * (x * p1 - p0) / (x * x - 1.0);
-    return {p1, dp};
+    p = p1;
+    dp = d1;
+    d2p = s1;
+}
+
+/// @brief Evaluate Legendre polynomial P_n(x) and its derivative P'_n(x).
+inline std::pair<double, double> legendreAndDeriv(int n, double x)
+{
+    double p = 0.0, dp = 0.0, d2p = 0.0;
+    legendreValueDerivs(n, x, p, dp, d2p);
+    return {p, dp};
 }
 
 /// @brief (p+1)-point Gauss-Lobatto-Legendre (GLL) nodes and weights on [-1,
@@ -627,6 +716,9 @@ inline std::pair<double, double> legendreAndDeriv(int n, double x)
 inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
                              Eigen::VectorXd& weights)
 {
+    if (p < 1 || p >= std::numeric_limits<int>::max()) {
+        throw std::invalid_argument("GLL order must be positive and in range");
+    }
     const int n = p + 1;
     nodes.resize(n);
     weights.resize(n);
@@ -636,23 +728,43 @@ inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
         double x = -gpr::safemath::cospi(static_cast<double>(i) /
                                          static_cast<double>(p));
         for (int it = 0; it < 30; ++it) {
-            const auto [pn, dpn] = legendreAndDeriv(p, x);
-            const double d2pn =
-                (2.0 * x * dpn - static_cast<double>(p * (p + 1)) * pn) /
-                (1.0 - x * x);
+            double pn = 0.0, dpn = 0.0, d2pn = 0.0;
+            legendreValueDerivs(p, x, pn, dpn, d2pn);
+            if (!(d2pn != 0.0) || !std::isfinite(d2pn) || !std::isfinite(dpn)) {
+                break;
+            }
             const double dx = dpn / d2pn;
+            if (!std::isfinite(dx)) break;
             x -= dx;
+            if (x > 1.0) x = 1.0;
+            if (x < -1.0) x = -1.0;
             if (std::abs(dx) < 1e-15) break;
         }
         nodes[i] = x;
     }
-    const double denom = static_cast<double>(p * (p + 1));
+    for (int i = 1; i < n; ++i) {
+        if (!std::isfinite(nodes[i]) || !(nodes[i] > nodes[i - 1])) {
+            throw std::runtime_error("GLL nodes are not strictly increasing");
+        }
+    }
+    // p*(p+1) overflows signed int at p >= 46341 and makes weights negative.
+    const double denom =
+        static_cast<double>(p) * (static_cast<double>(p) + 1.0);
+    if (!(denom > 0.0) || !std::isfinite(denom)) {
+        throw std::runtime_error("GLL weight denominator is not positive");
+    }
     for (int i = 0; i < n; ++i) {
         if (i == 0 || i == n - 1) {
             weights[i] = 2.0 / denom;
         } else {
-            const double pn = legendreAndDeriv(p, nodes[i]).first;
-            weights[i] = 2.0 / (denom * pn * pn);
+            double pn = 0.0, dpn = 0.0, d2pn = 0.0;
+            legendreValueDerivs(p, nodes[i], pn, dpn, d2pn);
+            const double pn2 = pn * pn;
+            if (!(pn2 > 0.0) || !std::isfinite(pn2)) {
+                throw std::runtime_error(
+                    "GLL interior Legendre value vanished");
+            }
+            weights[i] = 2.0 / (denom * pn2);
         }
     }
 }
@@ -720,37 +832,67 @@ inline AxisOperators1D buildLobattoSpectralElement1D(
         throw std::invalid_argument(
             "GLL spectral element axis requires >= 2 breaks and order >= 1");
     }
+    // nelem * order is evaluated in Eigen::Index. The int product wraps
+    // (for example 65536 * 65536) and the assembly then writes off the end
+    // of a tiny matrix. Also reject sizes whose dense matrix cannot be
+    // addressed, and reject order == INT_MAX so order + 1 fits in int.
+    if (breaks.size() > static_cast<std::size_t>(
+                            std::numeric_limits<Eigen::Index>::max()) ||
+        order >= std::numeric_limits<int>::max()) {
+        throw std::invalid_argument(
+            "GLL spectral element grid dimensions overflow");
+    }
+    const Eigen::Index nelem = static_cast<Eigen::Index>(breaks.size() - 1);
+    const Eigen::Index order_idx = static_cast<Eigen::Index>(order);
+    if (nelem > (std::numeric_limits<Eigen::Index>::max() - 1) / order_idx) {
+        throw std::invalid_argument(
+            "GLL spectral element grid dimensions overflow");
+    }
+    const Eigen::Index ntotal = nelem * order_idx + 1;
+    {
+        const std::size_t nu = static_cast<std::size_t>(ntotal);
+        const std::size_t max_s = std::numeric_limits<std::size_t>::max();
+        if (nu > max_s / sizeof(double) || nu > max_s / (nu * sizeof(double))) {
+            throw std::invalid_argument(
+                "GLL spectral element grid dimensions overflow");
+        }
+    }
     Eigen::VectorXd xi, w;
     detail::gaussLobattoRule(order, xi, w);
     const int nloc = order + 1;
 
-    // Barycentric Lagrange differentiation matrix D on [-1, 1].
-    Eigen::VectorXd bary = Eigen::VectorXd::Ones(nloc);
+    // Barycentric weights lambda_j = (-1)^j * sqrt(w_j). The running product
+    // overflows to infinity near order 800. Any global scale cancels in D.
+    Eigen::VectorXd bary(nloc);
     for (int i = 0; i < nloc; ++i) {
-        for (int j = 0; j < nloc; ++j) {
-            if (i != j) bary[i] /= (xi[i] - xi[j]);
+        if (!(w[i] > 0.0) || !std::isfinite(w[i])) {
+            throw std::runtime_error("GLL quadrature weight is not positive");
         }
+        const double sign = (i % 2 == 0) ? 1.0 : -1.0;
+        bary[i] = sign * std::sqrt(w[i]);
     }
     Eigen::MatrixXd D = Eigen::MatrixXd::Zero(nloc, nloc);
     for (int i = 0; i < nloc; ++i) {
         double row_sum = 0.0;
         for (int j = 0; j < nloc; ++j) {
-            if (i != j) {
-                D(i, j) = (bary[j] / bary[i]) / (xi[i] - xi[j]);
-                row_sum += D(i, j);
+            if (i == j) continue;
+            const double dx = xi[i] - xi[j];
+            if (!(dx != 0.0) || !std::isfinite(dx)) {
+                throw std::runtime_error(
+                    "GLL differentiation nodes are not distinct");
             }
+            D(i, j) = (bary[j] / bary[i]) / dx;
+            row_sum += D(i, j);
         }
         D(i, i) = -row_sum;
     }
     const Eigen::MatrixXd Kref = D.transpose() * w.asDiagonal() * D;
 
-    const int nelem = static_cast<int>(breaks.size()) - 1;
-    const int ntotal = nelem * order + 1;
     Eigen::MatrixXd M = Eigen::MatrixXd::Zero(ntotal, ntotal);
     Eigen::MatrixXd K = Eigen::MatrixXd::Zero(ntotal, ntotal);
     Eigen::VectorXd coords(ntotal);
 
-    for (int e = 0; e < nelem; ++e) {
+    for (Eigen::Index e = 0; e < nelem; ++e) {
         const double a = breaks[static_cast<std::size_t>(e)];
         const double b = breaks[static_cast<std::size_t>(e + 1)];
         const double h = b - a;
@@ -758,7 +900,7 @@ inline AxisOperators1D buildLobattoSpectralElement1D(
             throw std::invalid_argument(
                 "element breaks must be strictly increasing");
         }
-        const int base = e * order;
+        const Eigen::Index base = e * order_idx;
         for (int i = 0; i < nloc; ++i) {
             coords[base + i] = 0.5 * (a + b) + 0.5 * h * xi[i];
             M(base + i, base + i) += 0.5 * h * w[i];
@@ -768,10 +910,10 @@ inline AxisOperators1D buildLobattoSpectralElement1D(
         }
     }
 
-    const int i0 = bc_low == AxisBoundaryCondition::Dirichlet ? 1 : 0;
-    const int i1 =
+    const Eigen::Index i0 = bc_low == AxisBoundaryCondition::Dirichlet ? 1 : 0;
+    const Eigen::Index i1 =
         bc_high == AxisBoundaryCondition::Dirichlet ? ntotal - 1 : ntotal;
-    const int nkeep = i1 - i0;
+    const Eigen::Index nkeep = i1 - i0;
     if (nkeep <= 0) {
         throw std::invalid_argument(
             "Dirichlet BCs removed all GLL degrees of freedom");
@@ -809,6 +951,10 @@ inline AxisOperators1D buildBSpline1D(
     for (int k = 0; k < degree; ++k)
         knots.push_back(breaks.back());
 
+    if (knots.size() >
+        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument("B-spline knot count overflows int");
+    }
     const int n = static_cast<int>(knots.size()) - degree - 1;
     Eigen::VectorXd gnodes, gweights;
     detail::gaussLegendreRule(degree + 1, gnodes, gweights);
@@ -909,22 +1055,44 @@ public:
                 throw std::runtime_error(
                     "generalized eigenproblem failed for SPDE axis");
             }
+            Eigen::MatrixXd eigvecs = es.eigenvectors();
+            Eigen::VectorXd eigvals = es.eigenvalues();
+            if constexpr (gpr::safemath::hasRgsafemath()) {
+                if (nk >= 2 && nk <= 128) {
+                    try {
+                        Eigen::MatrixXd x_ref = eigvecs;
+                        Eigen::VectorXd l_ref = eigvals;
+                        const Eigen::MatrixXd sym_k =
+                            0.5 * (ax.stiffness + ax.stiffness.transpose());
+                        const Eigen::MatrixXd sym_m =
+                            0.5 * (ax.mass + ax.mass.transpose());
+                        (void)gpr::safemath::ogitaAishimaSygevRefine(
+                            sym_k, sym_m, x_ref, l_ref, 4, 1e-13);
+                        if (x_ref.allFinite() && l_ref.allFinite()) {
+                            eigvecs = std::move(x_ref);
+                            eigvals = std::move(l_ref);
+                        }
+                    } catch (const std::exception&) {
+                        // Fall back to Eigen's generalized eigensolver output.
+                    }
+                }
+            }
             Eigen::LLT<Eigen::MatrixXd> m_llt(ax.mass);
             if (m_llt.info() != Eigen::Success) {
                 throw std::invalid_argument("axis mass matrix is not SPD");
             }
-            const double ld_m =
-                2.0 * m_llt.matrixLLT().diagonal().array().log().sum();
+            const Eigen::VectorXd log_diag =
+                m_llt.matrixLLT().diagonal().array().log().matrix();
+            const double ld_m = 2.0 * gpr::safemath::sum2(log_diag);
 
             dims_[static_cast<std::size_t>(k)] = nk;
-            U_[static_cast<std::size_t>(k)] = es.eigenvectors();
+            U_[static_cast<std::size_t>(k)] = eigvecs;
             U_sq_[static_cast<std::size_t>(k)] =
-                es.eigenvectors().array().square().matrix();
-            M_U_[static_cast<std::size_t>(k)] = ax.mass * es.eigenvectors();
+                eigvecs.array().square().matrix();
+            M_U_[static_cast<std::size_t>(k)] = ax.mass * eigvecs;
             M_U_sq_[static_cast<std::size_t>(k)] =
                 M_U_[static_cast<std::size_t>(k)].array().square().matrix();
-            lambda_[static_cast<std::size_t>(k)] =
-                es.eigenvalues().cwiseMax(0.0);
+            lambda_[static_cast<std::size_t>(k)] = eigvals.cwiseMax(0.0);
             log_det_M_axis_[static_cast<std::size_t>(k)] = ld_m;
             total_dofs_ *= nk;
         }
@@ -933,6 +1101,9 @@ public:
         // Lambda_k[i_k] (axis 0 fastest) and cache E^{+/- alpha} once so solves
         // never re-call pow().
         const double kap2 = kappa_ * kappa_;
+        if (!std::isfinite(kap2)) {
+            throw std::invalid_argument("SPDE kappa^2 overflowed");
+        }
         eig_E_.resize(total_dofs_);
         if (dim_ == 1) {
             eig_E_ = lambda_[0].array() + kap2;
@@ -960,8 +1131,24 @@ public:
                 }
             }
         }
-        const double tau2 = tau_ * tau_;
-        const double inv_tau2 = 1.0 / tau2;
+        const double log_tau2 = 2.0 * std::log(tau_);
+        if (!std::isfinite(log_tau2)) {
+            throw std::invalid_argument("SPDE tau logarithm is not finite");
+        }
+        const double e_min = eig_E_.minCoeff();
+        const double e_max = eig_E_.maxCoeff();
+        if (!(e_min > 0.0) || !eig_E_.allFinite()) {
+            throw std::runtime_error("SPDE spectrum is not positive");
+        }
+        // alpha > 0, so the weight range is attained at the spectrum ends.
+        // Bound the log so tau^2 E^alpha and its inverse both stay finite.
+        // std::pow(E, alpha) overflows on its own before that product does.
+        const double log_w_min = log_tau2 + alpha_ * std::log(e_min);
+        const double log_w_max = log_tau2 + alpha_ * std::log(e_max);
+        if (!std::isfinite(log_w_min) || !std::isfinite(log_w_max) ||
+            log_w_min <= -700.0 || log_w_max >= 700.0) {
+            throw std::overflow_error("SPDE Matern spectral weight overflow");
+        }
         eig_E_alpha_.resize(total_dofs_);
         inv_eig_E_alpha_.resize(total_dofs_);
         sqrt_inv_eig_E_alpha_.resize(total_dofs_);
@@ -969,10 +1156,10 @@ public:
 #pragma omp parallel for schedule(static) if (total_dofs_ >= 4096)
 #endif
         for (Eigen::Index i = 0; i < total_dofs_; ++i) {
-            const double ea = std::pow(eig_E_[i], alpha_);
-            eig_E_alpha_[i] = tau2 * ea;
-            inv_eig_E_alpha_[i] = inv_tau2 / ea;
-            sqrt_inv_eig_E_alpha_[i] = std::sqrt(inv_eig_E_alpha_[i]);
+            const double log_prec = log_tau2 + alpha_ * std::log(eig_E_[i]);
+            eig_E_alpha_[i] = std::exp(log_prec);
+            inv_eig_E_alpha_[i] = std::exp(-log_prec);
+            sqrt_inv_eig_E_alpha_[i] = std::exp(-0.5 * log_prec);
         }
     }
 

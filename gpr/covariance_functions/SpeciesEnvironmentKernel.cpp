@@ -21,6 +21,16 @@
 namespace gpr {
 
 namespace {
+/// Both radial functions, including log-length weights, underflow to zero
+/// past this length-scaled squared distance. Beyond it the polynomial
+/// prefactor overflows and Inf * 0 becomes NaN.
+constexpr double kVanishedRadialDistance = 1.0e8;
+
+[[nodiscard]] bool vanishedRadialDistance(double distance) noexcept
+{
+    return !std::isfinite(distance) || distance > kVanishedRadialDistance;
+}
+
 /// Scratch storage belongs to one assembly worker and contains no query state.
 struct EnvironmentBlockWorkspace {
     using FeatureRows =
@@ -114,10 +124,16 @@ void environmentBlocks(
                 const double distance =
                     workspace.inverse_variance(a) *
                     workspace.left_differences.col(j).squaredNorm();
-                workspace.distances(a, b) = distance;
-                workspace.kernel_values(a, b) =
-                    detail::GaussianEnvironmentWeights::baseKernel(
-                        magnitude_variance, distance, matern52);
+                if (vanishedRadialDistance(distance)) {
+                    workspace.left_differences.col(j).setZero();
+                    workspace.distances(a, b) = 0.0;
+                    workspace.kernel_values(a, b) = 0.0;
+                } else {
+                    workspace.distances(a, b) = distance;
+                    workspace.kernel_values(a, b) =
+                        detail::GaussianEnvironmentWeights::baseKernel(
+                            magnitude_variance, distance, matern52);
+                }
             }
             workspace.left_projected[a].noalias() =
                 left.jacobians[a] * workspace.left_differences;
@@ -125,10 +141,16 @@ void environmentBlocks(
         workspace.packed_right.resize(nr, dr * features);
         for (Eigen::Index j = 0; j < nr; ++j) {
             const auto b = group.right[j];
-            for (Eigen::Index i = 0; i < nl; ++i)
+            for (Eigen::Index i = 0; i < nl; ++i) {
                 workspace.right_differences.col(i) =
                     (left.values.row(group.left[i]) - right.values.row(b))
                         .transpose();
+                const double distance =
+                    workspace.inverse_variance(group.left[i]) *
+                    workspace.right_differences.col(i).squaredNorm();
+                if (vanishedRadialDistance(distance))
+                    workspace.right_differences.col(i).setZero();
+            }
             workspace.right_projected[b].noalias() =
                 right.jacobians[b] * workspace.right_differences;
             const auto& jacobian = right.jacobians[b];
@@ -838,6 +860,7 @@ void evaluateCachedConfigPair(
             found == length_scales.end() ? 1.0 : found->second;
         const double inv_var = 1.0 / (length * length);
         const double distance = inv_var * item.raw_dist2;
+        if (vanishedRadialDistance(distance)) continue;
         const double k = detail::GaussianEnvironmentWeights::baseKernel(
             magnitude_variance, distance, matern52);
         const detail::GaussianEnvironmentWeights weights{distance, k, matern52};
@@ -893,13 +916,36 @@ SpeciesEnvironmentKernel::prepareSparseJoint(
     const Eigen::Index basis_count = static_cast<Eigen::Index>(rows.size());
     const bool exact_full = (basis_count >= count || basis_count == 0);
 
-    // Estimate memory required for exact Gram blocks on this rank.
-    std::map<int, std::size_t> sp_counts;
-    for (int z: environments.front().atomic_numbers)
-        ++sp_counts[z];
+    // Widest same-species count across every geometry. The first
+    // geometry alone underestimates mixed-size training sets.
+    std::map<int, std::size_t> max_species_counts;
+    for (const auto& env: environments) {
+        std::map<int, std::size_t> counts;
+        for (int species: env.atomic_numbers)
+            ++counts[species];
+        for (const auto& [species, atoms]: counts) {
+            auto& widest = max_species_counts[species];
+            if (atoms > widest) widest = atoms;
+        }
+    }
     std::size_t atom_pairs_per_config_pair = 0;
-    for (const auto& [sp, cnt]: sp_counts)
-        atom_pairs_per_config_pair += cnt * cnt;
+    for (const auto& entry: max_species_counts) {
+        const std::size_t atoms = entry.second;
+        if (atoms != 0 &&
+            atoms > std::numeric_limits<std::size_t>::max() / atoms) {
+            atom_pairs_per_config_pair =
+                std::numeric_limits<std::size_t>::max();
+            break;
+        }
+        const std::size_t pairs = atoms * atoms;
+        if (atom_pairs_per_config_pair >
+            std::numeric_limits<std::size_t>::max() - pairs) {
+            atom_pairs_per_config_pair =
+                std::numeric_limits<std::size_t>::max();
+            break;
+        }
+        atom_pairs_per_config_pair += pairs;
+    }
 
     const auto cross_pair_list =
         exact_full ? ownedPairs(count, count, true, context)
@@ -921,9 +967,30 @@ SpeciesEnvironmentKernel::prepareSparseJoint(
     const std::size_t budget = max_cache_bytes > 0
                                    ? max_cache_bytes
                                    : defaultPreparedCacheBudgetBytes();
-    const std::size_t estimated_bytes =
-        total_config_pairs * atom_pairs_per_config_pair * bytes_per_atom_pair;
-    if (estimated_bytes > budget) return prepared;
+    std::size_t estimated_bytes = std::numeric_limits<std::size_t>::max();
+    if (atom_pairs_per_config_pair == 0 || total_config_pairs == 0) {
+        estimated_bytes = 0;
+    } else if (total_config_pairs <= std::numeric_limits<std::size_t>::max() /
+                                         atom_pairs_per_config_pair) {
+        const std::size_t atom_pairs =
+            total_config_pairs * atom_pairs_per_config_pair;
+        if (bytes_per_atom_pair != 0 &&
+            atom_pairs <=
+                std::numeric_limits<std::size_t>::max() / bytes_per_atom_pair)
+            estimated_bytes = atom_pairs * bytes_per_atom_pair;
+    }
+    bool enable_cache = estimated_bytes <= budget;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (context.is_distributed()) {
+        int enable = enable_cache ? 1 : 0;
+        if (MPI_Allreduce(MPI_IN_PLACE, &enable, 1, MPI_INT, MPI_MIN,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error(
+                "could not agree on the environment geometry cache");
+        enable_cache = enable != 0;
+    }
+#endif
+    if (!enable_cache) return prepared;
 
     prepared.count = count;
     prepared.dimensions = dimensions;
@@ -964,6 +1031,10 @@ SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
         return sparseJointWithLogLengthDerivatives(
             environments, inducing, length_scales, magnitude_variance, species,
             context, execution, device, matern52);
+    if (static_cast<Eigen::Index>(environments.size()) != prepared.count ||
+        inducingRows(inducing, prepared.count) != prepared.inducing_rows)
+        throw std::invalid_argument(
+            "prepared environment cache does not match its configurations");
     if (std::any_of(species.begin(), species.end(),
                     [](int value) { return value <= 0; }))
         throw std::invalid_argument(
@@ -1000,9 +1071,8 @@ SpeciesEnvironmentKernel::evaluatePreparedSparseJoint(
                             for (Eigen::Index b = 0; b <= dimensions; ++b) {
                                 result[ch](a * count + i, b * count + j) =
                                     blk(a, b);
-                                if (i != j)
-                                    result[ch](b * count + j, a * count + i) =
-                                        blk(a, b);
+                                result[ch](b * count + j, a * count + i) =
+                                    blk(a, b);
                             }
                     }
                 }
@@ -1276,6 +1346,7 @@ Eigen::VectorXd SpeciesEnvironmentKernel::applyMeanBasis(
                 (query.values.row(atom) - basis.values.row(term)).transpose();
             const auto force = basis.force_weights.row(term).transpose();
             const double dist = inverse_variance * difference.squaredNorm();
+            if (vanishedRadialDistance(dist)) continue;
             const double k = detail::GaussianEnvironmentWeights::baseKernel(
                 magnitude_variance_, dist, matern52);
             const detail::GaussianEnvironmentWeights weights{dist, k, matern52};
@@ -1342,6 +1413,7 @@ Eigen::VectorXd SpeciesEnvironmentKernel::energyDiagonal(
                 const double dist =
                     inverse_variance *
                     (env.values.row(a) - env.values.row(b)).squaredNorm();
+                if (vanishedRadialDistance(dist)) continue;
                 const double k = detail::GaussianEnvironmentWeights::baseKernel(
                     magnitude_variance_, dist, matern52);
                 const detail::GaussianEnvironmentWeights weights{dist, k,
@@ -1392,6 +1464,7 @@ Eigen::MatrixXd SpeciesEnvironmentKernel::covarianceBlock(
                     (left[i].values.row(a) - right[j].values.row(b))
                         .transpose();
                 const double dist = inverse_variance * difference.squaredNorm();
+                if (vanishedRadialDistance(dist)) continue;
                 const double k = detail::GaussianEnvironmentWeights::baseKernel(
                     magnitude_variance_, dist, matern52);
                 const detail::GaussianEnvironmentWeights weights{dist, k,

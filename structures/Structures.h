@@ -814,9 +814,15 @@ struct AtomsPositionAndType {
 
     void resize(const Index_t num_atoms)
     {
-        positions.resize(1, num_atoms * 3);
+        const Eigen::Index n_atoms = static_cast<Eigen::Index>(num_atoms);
+        if (n_atoms < 0 ||
+            n_atoms > (std::numeric_limits<Eigen::Index>::max() / 3)) {
+            throw std::invalid_argument(
+                "AtomsPositionAndType::resize atom count overflows");
+        }
+        positions.resize(1, n_atoms * 3);
         positions.setZero();
-        type.resize(1, num_atoms);
+        type.resize(1, n_atoms);
         type.setZero();
     }
 
@@ -907,25 +913,73 @@ struct AtomsConfiguration {
         assertMsg(field.cols() >= 5,
                   "The reference field should have 5 or more columns!");
 #endif
+        if (field.rows() > 0 && field.cols() < 5) {
+            throw std::invalid_argument(
+                "AtomsConfiguration::assignFromField requires 5 columns");
+        }
 
-        Index_t counter = 0;
+        const auto non_finite = [](double value) {
+            return !(value <= std::numeric_limits<double>::max() &&
+                     value >= -std::numeric_limits<double>::max());
+        };
+        const Eigen::Index n_atoms = field.rows();
+        constexpr double kExactInt = 9007199254740992.0;
+        double id_lo = static_cast<double>(std::numeric_limits<Index_t>::min());
+        double id_hi = static_cast<double>(std::numeric_limits<Index_t>::max());
+        if (id_lo < -kExactInt) id_lo = -kExactInt;
+        if (id_hi > kExactInt) id_hi = kExactInt;
+        for (Eigen::Index i = 0; i < n_atoms; ++i) {
+            for (Eigen::Index j = 0; j < 3; ++j) {
+                if (non_finite(field(i, j))) {
+                    throw std::invalid_argument(
+                        "AtomsConfiguration::assignFromField non-finite "
+                        "coordinate");
+                }
+            }
+            if (non_finite(field(i, 3))) {
+                throw std::invalid_argument(
+                    "AtomsConfiguration::assignFromField non-finite freeze "
+                    "flag");
+            }
+            const double raw_id = field(i, 4);
+            if (non_finite(raw_id) || raw_id < id_lo || raw_id > id_hi) {
+                throw std::invalid_argument(
+                    "AtomsConfiguration::assignFromField atom id out of range");
+            }
+        }
 
-        positions.resize(1, 3 * field.rows());
+        Eigen::Index counter = 0;
+        positions.resize(1, 3 * n_atoms);
         positions.setZero();
-        is_frozen.resize(1, field.rows());
+        is_frozen.resize(1, n_atoms);
         is_frozen.setZero();
-        id.resize(1, field.rows());
+        id.resize(1, n_atoms);
         id.setZero();
 
-        for (Eigen::Index i = 0; i < field.rows(); ++i) {
-            for (Eigen::Index j = 0; j < 3; ++j) {
+        for (Eigen::Index i = 0; i < n_atoms; ++i) {
+            for (Eigen::Index j = 0; j < 3; ++j)
                 *(positions.data() + counter++) = field(i, j);
-            }
             if (field(i, 3) == 0)
                 *(is_frozen.data() + i) = MOVING_ATOM;
             else
                 *(is_frozen.data() + i) = FROZEN_ATOM;
             *(id.data() + i) = static_cast<Index_t>(field(i, 4));
+        }
+
+        atoms_froz_active.clear();
+        atoms_froz_inactive.clear();
+        atoms_mov.clear();
+        if (atomicNrs.size() != 0 && atomicNrs.size() != n_atoms)
+            atomicNrs.resize(0, 0);
+        if (type.size() != 0 && type.size() != n_atoms) type.resize(0, 0);
+        if (atomic_masses.size() != 0 && atomic_masses.size() != n_atoms)
+            atomic_masses.resize(0);
+        if (n_atoms == 0 || pairtype.rows() != n_atoms ||
+            pairtype.cols() != n_atoms) {
+            pairtype.resize(0, 0);
+            n_pt = 0;
+            pair_type_parent.clear();
+            n_base_pt = 0;
         }
     }
 
@@ -942,6 +996,8 @@ struct AtomsConfiguration {
         atoms_mov.clear();
         pairtype.resize(0, 0);
         n_pt = 0;
+        pair_type_parent.clear();
+        n_base_pt = 0;
         for (int i = 0; i < 9; ++i)
             cell[i] = 0.0;
         pair_cutoff = 0.0;
@@ -955,6 +1011,8 @@ struct AtomsConfiguration {
         atoms_mov.clear();
         pairtype.resize(0, 0);
         n_pt = 0;
+        pair_type_parent.clear();
+        n_base_pt = 0;
     }
 
     void copy(const AtomsConfiguration& other)
@@ -979,11 +1037,11 @@ struct LBFGSInfo {
     /// A copied history starts an independent sphere solve when written.
     std::shared_ptr<dimer::SphereRotation> sphere_rotation;
 
-    Index_t num_cg_iter;     //!< Maximum number of conjugate gradient
-                             //!< iterations before resetting the
-                             //!< conjugate directions
-    Index_t num_lbfgs_iter;  //!< Maximum number of previous LBFGS
-                             //!< iterations kept in memory
+    Index_t num_cg_iter = 0;     //!< Maximum number of conjugate gradient
+                                 //!< iterations before resetting the
+                                 //!< conjugate directions
+    Index_t num_lbfgs_iter = 0;  //!< Maximum number of previous LBFGS
+                                 //!< iterations kept in memory
 
     void clear()
     {
@@ -1006,9 +1064,9 @@ struct LBFGSInfo {
  * @brief Structure of translation parameters
  */
 struct TransitionParameters {
-    double step_length;
-    double max_step_length;
-    double rotrem_thresh;
+    double step_length = 0.;
+    double max_step_length = 0.;
+    double rotrem_thresh = 0.;
 };
 
 /**
@@ -1044,6 +1102,11 @@ struct Observation {
     /// here; stacking a row under a column would write past the block.
     void append(const Observation& other)
     {
+        if (this == &other) {
+            const Observation copy = *this;
+            append(copy);
+            return;
+        }
         const bool vectors = (E.rows() == 1 || E.cols() == 1) &&
                              (other.E.rows() == 1 || other.E.cols() == 1);
         const bool join_vector = E.size() > 0 && other.E.size() > 0 &&
@@ -1071,20 +1134,69 @@ struct Observation {
 
     void resizeToMatch(const Observation& other, const Index_t num_rows)
     {
-        R.resize(num_rows, other.R.cols());
+        const Eigen::Index rows = static_cast<Eigen::Index>(num_rows);
+        if (rows < 0) {
+            throw std::invalid_argument(
+                "Observation::resizeToMatch negative row count");
+        }
+        R.resize(rows, other.R.cols());
         R.setZero();
-        E.resize(num_rows, other.E.cols());
+        // A 1 x N energy, N > 1, is N scalar energies in storage order.
+        if (other.E.rows() == 1 && other.E.cols() > 1)
+            E.resize(rows, 1);
+        else
+            E.resize(rows, other.E.cols());
         E.setZero();
-        G.resize(num_rows, other.G.cols());
+        G.resize(rows, other.G.cols());
         G.setZero();
     }
 
     void copyRow(const Index_t dest_row_idx, const Observation& other,
                  const Index_t src_row_idx)
     {
-        R.row(dest_row_idx) = other.R.row(src_row_idx);
-        E.row(dest_row_idx) = other.E.row(src_row_idx);
-        G.row(dest_row_idx) = other.G.row(src_row_idx);
+        const Eigen::Index dest = static_cast<Eigen::Index>(dest_row_idx);
+        const Eigen::Index src = static_cast<Eigen::Index>(src_row_idx);
+        if (dest < 0 || src < 0 || dest >= R.rows() || src >= other.R.rows() ||
+            dest >= G.rows() || src >= other.G.rows() ||
+            R.cols() != other.R.cols() || G.cols() != other.G.cols()) {
+            throw std::invalid_argument(
+                "Observation::copyRow index or width mismatch");
+        }
+        const bool src_row = other.E.rows() == 1 && other.E.cols() > 1;
+        const bool dst_row = E.rows() == 1 && E.cols() > 1;
+        if (src_row || dst_row) {
+            if (src_row) {
+                if (src >= other.E.cols()) {
+                    throw std::out_of_range(
+                        "Observation::copyRow energy index");
+                }
+            } else if (other.E.cols() != 1 || src >= other.E.rows()) {
+                throw std::invalid_argument(
+                    "Observation::copyRow energy layout mismatch");
+            }
+            if (dst_row) {
+                if (dest >= E.cols()) {
+                    throw std::out_of_range(
+                        "Observation::copyRow energy index");
+                }
+            } else if (E.cols() != 1 || dest >= E.rows()) {
+                throw std::invalid_argument(
+                    "Observation::copyRow energy layout mismatch");
+            }
+            const double value = src_row ? other.E(0, src) : other.E(src, 0);
+            R.row(dest) = other.R.row(src);
+            E(dst_row ? 0 : dest, dst_row ? dest : 0) = value;
+            G.row(dest) = other.G.row(src);
+            return;
+        }
+        if (dest >= E.rows() || src >= other.E.rows() ||
+            E.cols() != other.E.cols()) {
+            throw std::invalid_argument(
+                "Observation::copyRow energy shape mismatch");
+        }
+        R.row(dest) = other.R.row(src);
+        E.row(dest) = other.E.row(src);
+        G.row(dest) = other.G.row(src);
     }
 
     // for debugging

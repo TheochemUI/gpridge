@@ -924,8 +924,8 @@ private:
         Eigen::Index right_channel) const;
 
 private:
-    bool initialized;
-    double magnSigma2;
+    bool initialized = false;
+    double magnSigma2 = 0.0;
     double far_field_radius_ = 0.0;
     FieldMatrixd lengthScale;
     FieldMatrixd chart_length_scale_;

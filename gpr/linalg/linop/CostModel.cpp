@@ -26,7 +26,8 @@ double denseObjectiveFlops(Eigen::Index order, Eigen::Index hyperparameters)
 double krylovObjectiveFlops(const KrylovObjectiveInputs& in, Eigen::Index rank)
 {
     const auto r = static_cast<std::size_t>(rank);
-    if (r >= in.residual_trace.size() || !(in.noise_floor > 0.0))
+    if (r >= in.residual_trace.size() || !(in.noise_floor > 0.0) ||
+        !std::isfinite(in.noise_floor))
         return std::numeric_limits<double>::infinity();
     const double n = static_cast<double>(in.order);
     const double m = static_cast<double>(in.probes);

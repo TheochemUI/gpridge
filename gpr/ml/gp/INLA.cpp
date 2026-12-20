@@ -345,8 +345,10 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
                 best_phi = report.value;
                 best_theta = walked;
             }
-            if (report.grad_norm <=
-                kGradientTolerance * (1.0 + std::abs(report.value))) {
+            if (std::isfinite(report.grad_norm) &&
+                std::isfinite(report.value) &&
+                report.grad_norm <=
+                    kGradientTolerance * (1.0 + std::abs(report.value))) {
                 last_inla_met_gradient_tolerance_ = true;
                 break;
             }
@@ -488,6 +490,8 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
         setParameters(fallback_parameters);
         if (wallClockLimitReached()) {
             last_fit_stop_reason_ = "wall-clock limit";
+            is_decomposed_succesfully = false;
+            updateModelWithFullData(observation);
             return;
         }
         publishInlaStop(true);
@@ -500,6 +504,8 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
         failedOptimizer = true;
         last_fit_stop_reason_ = "wall-clock limit";
         setParameters(fallback_parameters);
+        is_decomposed_succesfully = false;
+        updateModelWithFullData(observation);
         return;
     }
     updateModelWithFullData(observation);

@@ -5,8 +5,10 @@
 #include "InverseDistanceDescriptor.h"
 
 #include <cmath>
+#include <limits>
 #include <map>
 
+#include "../linalg/SafeMath.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
 
@@ -105,6 +107,73 @@ void validateFarRadius(double far_radius)
             "far-field radius must be finite and nonnegative");
 }
 
+struct InversePowers {
+    double inv = 0.0;
+    double inv3 = 0.0;
+    double inv5 = 0.0;
+};
+
+InversePowers inversePowers(const Eigen::Vector3d& delta, bool fifth)
+{
+    // Finite normal r^2 keeps the original delta.norm() bits so descriptor
+    // values and derivatives stay bit-consistent with Distance::dist_at and
+    // Highway kernels. Extreme magnitudes (where delta.squaredNorm() overflows
+    // or underflows to subnormal/zero on non-zero finite inputs) fall back to
+    // Blue's scaled 2-norm without heap allocation.
+    const double r2 = delta.squaredNorm();
+    const double radius =
+        (std::isfinite(r2) && r2 >= std::numeric_limits<double>::min())
+            ? std::sqrt(r2)
+            : gpr::safemath::blueNorm2(delta.data(), 3);
+    InversePowers out;
+    // Coincident atoms are a pole. Non-finite coordinates stay non-finite.
+    // Callers refuse the Hessian or publish a non-finite variance from that.
+    if (!(radius > 0.0) || !std::isfinite(radius)) {
+        const double pole = radius == 0.0
+                                ? std::numeric_limits<double>::infinity()
+                                : std::numeric_limits<double>::quiet_NaN();
+        out.inv = pole;
+        out.inv3 = pole;
+        if (fifth) out.inv5 = pole;
+        return out;
+    }
+    out.inv = 1.0 / radius;
+    out.inv3 = out.inv * out.inv * out.inv;
+    if (fifth) out.inv5 = out.inv3 * out.inv * out.inv;
+    return out;
+}
+
+void requireDescriptorInputs(const Coord& x,
+                             const AtomsConfiguration& configuration,
+                             const Eigen::VectorXd* direction)
+{
+    const Eigen::Index moving = configuration.atoms_mov.type.size();
+    const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
+    // One atom with no frozen partner is a coordinate chart, including a
+    // 2D Muller-Brown row. Extra columns and non-finite entries are not a
+    // shape error: a trailing NaN is a query, and a coincident pair is a pole.
+    const bool one_atom_chart = moving <= 1 && frozen == 0;
+    const bool geometry_ok = (moving == 0 && x.cols() == 0) || one_atom_chart ||
+                             (x.rows() >= 1 && x.cols() >= 3 * moving);
+    const auto& frozen_positions = configuration.atoms_froz_active.positions;
+    const bool frozen_ok = frozen == 0 || frozen_positions.size() >= 3 * frozen;
+    if (!geometry_ok || !frozen_ok)
+        throw std::invalid_argument(
+            "descriptor coordinates have incompatible dimensions");
+    if (direction != nullptr && direction->size() != 3 * moving &&
+        !(one_atom_chart && direction->size() == x.cols()))
+        throw std::invalid_argument(
+            "descriptor Hessian direction has incompatible dimensions");
+}
+
+int checkedFeatureCount(std::size_t count)
+{
+    if (count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument(
+            "inverse-distance feature dimension exceeds int");
+    return static_cast<int>(count);
+}
+
 void fillDenseFarFieldDescriptor(const Coord& positions,
                                  const AtomsConfiguration& configuration,
                                  double far_radius, Eigen::VectorXd* values,
@@ -152,7 +221,8 @@ void fillDenseFarFieldDescriptor(const Coord& positions,
 int InverseDistanceDescriptor::featureDimension(
     const AtomsConfiguration& configuration, double far_radius)
 {
-    return static_cast<int>(featurePairtypes(configuration, far_radius).size());
+    return checkedFeatureCount(
+        featurePairtypes(configuration, far_radius).size());
 }
 
 std::vector<int> InverseDistanceDescriptor::featurePairtypes(
@@ -348,6 +418,11 @@ bool InverseDistanceDescriptor::pairtypeMotionScales(
         }
         for (auto& [pair, moment]: moments) {
             moment.zeros(positions.rows() - moment.count);
+            if (!std::isfinite(moment.mean) || !std::isfinite(moment.second) ||
+                moment.type < 0 || moment.type >= scales.size()) {
+                scales.resize(0);
+                return false;
+            }
             scales(moment.type) +=
                 std::max(0.0, moment.second / positions.rows());
         }
@@ -376,7 +451,7 @@ bool InverseDistanceDescriptor::pairtypeMotionScales(
 int InverseDistanceDescriptor::featureDimension(
     const AtomsConfiguration& conf_info)
 {
-    return static_cast<int>(featurePairtypes(conf_info).size());
+    return checkedFeatureCount(featurePairtypes(conf_info).size());
 }
 
 std::vector<int> InverseDistanceDescriptor::featurePairtypes(
@@ -420,6 +495,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
         return;
     }
 
+    requireDescriptorInputs(x, conf_info, nullptr);
     const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     int d_feat = featureDimension(conf_info);
@@ -436,8 +512,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                     moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            double r = box.displacement(xi, xj).norm();
-            phi(f++) = 1.0 / r;
+            phi(f++) = inversePowers(box.displacement(xi, xj), false).inv;
         }
     }
 
@@ -451,8 +526,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
             Eigen::Vector3d fi =
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
-            double r = box.displacement(fi, xj).norm();
-            phi(f++) = 1.0 / r;
+            phi(f++) = inversePowers(box.displacement(fi, xj), false).inv;
         }
     }
 }
@@ -466,6 +540,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
         return;
     }
 
+    requireDescriptorInputs(x, conf_info, nullptr);
     const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
@@ -489,9 +564,9 @@ void InverseDistanceDescriptor::computeWithJacobian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d delta = box.displacement(xi, xj);
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, false);
+            const double inv_r = inv.inv;
+            const double inv_r3 = inv.inv3;
             phi(f) = inv_r;
 
             // grad = -delta / r^3 = d(1/r)/d(x_j)
@@ -516,9 +591,9 @@ void InverseDistanceDescriptor::computeWithJacobian(
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
             Eigen::Vector3d delta = box.displacement(fi, xj);
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, false);
+            const double inv_r = inv.inv;
+            const double inv_r3 = inv.inv3;
             phi(f) = inv_r;
 
             for (int d = 0; d < 3; ++d) {
@@ -540,6 +615,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         return;
     }
 
+    requireDescriptorInputs(x, conf_info, &direction);
     const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
@@ -570,10 +646,10 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
             Eigen::Vector3d vi = direction_at(i);
             Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
-            double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r = inv.inv;
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
             phi(f) = inv_r;
 
             const Eigen::Vector3d grad = delta * inv_r3;
@@ -600,10 +676,10 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
             Eigen::Vector3d delta = box.displacement(fi, xj);
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
-            double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r = inv.inv;
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
             phi(f) = inv_r;
 
             const Eigen::Vector3d grad = delta * inv_r3;
@@ -628,6 +704,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         return;
     }
 
+    requireDescriptorInputs(x, conf_info, &direction);
     const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
     const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     Eigen::Index D = 3 * N_mov;
@@ -655,10 +732,9 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
             Eigen::Vector3d vi = direction_at(i);
             Eigen::Vector3d delta = box.displacement(xi, xj);
             Eigen::Vector3d delta_v = vj - vi;
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
-            double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
 
             const Eigen::Vector3d dgrad =
                 delta_v * inv_r3 - 3.0 * delta * delta.dot(delta_v) * inv_r5;
@@ -681,10 +757,9 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
             Eigen::Vector3d delta = box.displacement(fi, xj);
-            double r = delta.norm();
-            double inv_r = 1.0 / r;
-            double inv_r3 = inv_r * inv_r * inv_r;
-            double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
 
             const Eigen::Vector3d dgrad =
                 vj * inv_r3 - 3.0 * delta * delta.dot(vj) * inv_r5;
@@ -790,10 +865,9 @@ void InverseDistanceDescriptor::computeWeightedHessianPairs(
             if (weight == 0.0) continue;
             const Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             const Eigen::Vector3d delta = box.displacement(xi, xj);
-            const double r = delta.norm();
-            const double inv_r = 1.0 / r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
-            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
             const Eigen::Matrix3d pair_hessian =
                 3.0 * inv_r5 * (delta * delta.transpose()) -
                 inv_r3 * Eigen::Matrix3d::Identity();
@@ -813,10 +887,9 @@ void InverseDistanceDescriptor::computeWeightedHessianPairs(
                 coord::at(conf_info.atoms_froz_active.positions, 0,
                           static_cast<Index_t>(i));
             const Eigen::Vector3d delta = box.displacement(fi, xj);
-            const double r = delta.norm();
-            const double inv_r = 1.0 / r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
-            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const InversePowers inv = inversePowers(delta, true);
+            const double inv_r3 = inv.inv3;
+            const double inv_r5 = inv.inv5;
             const Eigen::Matrix3d pair_hessian =
                 3.0 * inv_r5 * (delta * delta.transpose()) -
                 inv_r3 * Eigen::Matrix3d::Identity();

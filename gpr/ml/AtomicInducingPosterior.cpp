@@ -17,6 +17,7 @@
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/KernelInverse.h"
 #include "../linalg/MpiCollectives.h"
+#include "../linalg/SafeMath.h"
 #include "../linalg/SerialEigenThreads.h"
 #include "JointObservation.h"
 
@@ -729,7 +730,11 @@ struct AtomicInducingPosterior::Impl {
                       const Parameters& params) const
     {
         const Eigen::Index channels = dimensions() + 1;
-        std::vector<PriorSum> sums(channels * channels);
+        if (channels <= 0 ||
+            channels > std::numeric_limits<Eigen::Index>::max() / channels)
+            throw std::length_error("atomic covariance block is too large");
+        std::vector<PriorSum> sums(static_cast<std::size_t>(channels) *
+                                   static_cast<std::size_t>(channels));
         const auto entry = [&](Eigen::Index row,
                                Eigen::Index column) -> PriorSum& {
             return sums[column * channels + row];
@@ -780,20 +785,25 @@ struct AtomicInducingPosterior::Impl {
     Statistics statistics(const Parameters& params,
                           const Whitening& transform) const
     {
-        const Eigen::Index m = basis.values.rows(), p = parameters(),
-                           d = dimensions();
-        Statistics result{Matrix::Zero(m, m),
-                          Vector::Zero(m),
-                          std::vector<Matrix>(p, Matrix::Zero(m, m)),
-                          std::vector<Vector>(p, Vector::Zero(m)),
-                          Vector::Zero(p + 1),
-                          Vector::Zero(p + 1)};
-        std::size_t entry_count = 0;
-        result.visit([&](double&) { ++entry_count; });
-        std::vector<linalg::ExactSum> exact(entry_count);
+        Statistics result;
+        std::vector<linalg::ExactSum> exact;
         std::exception_ptr failure;
         try {
             [[maybe_unused]] const SerialEigenProducts serial_products;
+            const Eigen::Index m = basis.values.rows(), p = parameters(),
+                               d = dimensions();
+            result = Statistics{Matrix::Zero(m, m),
+                                Vector::Zero(m),
+                                std::vector<Matrix>(p, Matrix::Zero(m, m)),
+                                std::vector<Vector>(p, Vector::Zero(m)),
+                                Vector::Zero(p + 1),
+                                Vector::Zero(p + 1)};
+            std::size_t entry_count = 0;
+            result.visit([&](double&) { ++entry_count; });
+            if (entry_count >
+                static_cast<std::size_t>(std::numeric_limits<long long>::max()))
+                throw std::length_error("atomic fit statistics do not fit");
+            exact = std::vector<linalg::ExactSum>(entry_count);
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
@@ -878,6 +888,22 @@ struct AtomicInducingPosterior::Impl {
             failure = std::current_exception();
         }
         shareFailure(context(), failure);
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        {
+            const auto shape_context = context();
+            if (shape_context.is_distributed()) {
+                long long counts[2] = {static_cast<long long>(exact.size()),
+                                       -static_cast<long long>(exact.size())};
+                if (MPI_Allreduce(MPI_IN_PLACE, counts, 2, MPI_LONG_LONG,
+                                  MPI_MIN, shape_context.comm) != MPI_SUCCESS)
+                    throw std::runtime_error(
+                        "could not share atomic fit statistics shape");
+                if (counts[0] != -counts[1])
+                    throw std::runtime_error(
+                        "atomic fit statistics shape differs across ranks");
+            }
+        }
+#endif
         constexpr std::size_t chunk = 4096;
         for (std::size_t offset = 0; offset < exact.size(); offset += chunk)
             linalg::exact_sum_bcast(
@@ -1158,10 +1184,9 @@ double AtomicInducingPosterior::inverseCartesianLengthScale(
     const auto environment = impl_->query(position);
     double inverse_length = 0.0;
     for (std::size_t atom = 0; atom < environment.support.size(); ++atom) {
-        double norm = 0.0;
         const auto& jacobian = environment.jacobians[atom];
-        for (Eigen::Index row = 0; row < jacobian.rows(); ++row)
-            norm = std::hypot(norm, jacobian.row(row).norm());
+        const double norm = safemath::blueNorm2(
+            jacobian.data(), static_cast<std::size_t>(jacobian.size()));
         inverse_length = std::max(inverse_length,
                                   norm / impl_->fitted_parameters.lengths.at(
                                              environment.atomic_numbers[atom]));
@@ -1266,6 +1291,9 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
 {
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
+    if (n < 0 || d < 0 ||
+        (n > 0 && (d + 1) > std::numeric_limits<Eigen::Index>::max() / n))
+        throw std::length_error("atomic covariance layout is too large");
     std::vector<Impl::Environment> environments;
     environments.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < n; ++row)
@@ -1309,6 +1337,9 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
 {
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
+    if (n < 0 || d < 0 ||
+        (n > 0 && (d + 1) > std::numeric_limits<Eigen::Index>::max() / n))
+        throw std::length_error("atomic functional layout is too large");
     if (weights.size() != n * (d + 1) || !weights.allFinite())
         throw std::invalid_argument("invalid atomic functional weights");
     std::vector<Impl::Environment> environments;

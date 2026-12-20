@@ -547,9 +547,11 @@ public:
     }
     /// @brief Hold, for the next fit, the length scales a pooled subset does
     /// not resolve: its inverse-distance features of that pair type span
-    /// less than one length scale. Returns the held mask slots.
+    /// less than one length scale. Returns the held mask slots. When
+    /// @p resolved_none is not null it is set when the subset resolves no
+    /// length scale. Held scales keep their values; the fit still runs.
     std::vector<std::size_t> holdLengthScalesUnresolvedBySubset(
-        const Observation& subset);
+        const Observation& subset, bool* resolved_none = nullptr);
     /// Keep these measured configurations in the hyperparameter subset.
     /// Matching rows take precedence over the history pool and FPS choices.
     /// A subset grows only when its required rows exceed the history size.

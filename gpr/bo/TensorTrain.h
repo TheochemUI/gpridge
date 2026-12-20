@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "gpr/bo/MultiOutputPodGp.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr {
 namespace bo {
@@ -51,6 +52,14 @@ using RowMatrixXd =
     Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
 namespace detail {
+
+/// @brief Scaled Euclidean norm (Blue, 1978), returning NaN for non-finite
+/// inputs or norms.
+inline double blueNorm2(const double* x, std::size_t n)
+{
+    const double r = gpr::safemath::blueNorm2(x, n);
+    return std::isfinite(r) ? r : std::numeric_limits<double>::quiet_NaN();
+}
 
 /// @brief Compute truncated left-orthonormal thin SVD U (m x r), S*V^T (r x n)
 /// of a row-major matrix A (m x n) with Frobenius truncation threshold delta.
@@ -115,29 +124,35 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
             for (Eigen::Index i = 0; i < m; ++i) {
                 sv[i] = std::sqrt(std::max(0.0, es.eigenvalues()[m - 1 - i]));
             }
-            const Eigen::Index r = chooseRank(sv);
-            U_out.resize(m, r);
-            for (Eigen::Index i = 0; i < r; ++i) {
-                U_out.col(i) = es.eigenvectors().col(m - 1 - i);
-            }
-            SVt_out.resize(r, n);
-            if (par_wide) {
-                const Eigen::MatrixXd Ut = U_out.transpose();
-                const Eigen::Index blk = std::max<Eigen::Index>(128, n / 24);
-                const Eigen::Index nblk = (n + blk - 1) / blk;
+            // A*A^T squares the condition number. A threshold tighter than
+            // about 1e-8 * sigma_max is not reliable in this spectrum.
+            if (sv.size() > 0 && sv[0] > 0.0 && std::isfinite(sv[0]) &&
+                std::isfinite(delta) && delta >= 1e-8 * sv[0]) {
+                const Eigen::Index r = chooseRank(sv);
+                U_out.resize(m, r);
+                for (Eigen::Index i = 0; i < r; ++i) {
+                    U_out.col(i) = es.eigenvectors().col(m - 1 - i);
+                }
+                SVt_out.resize(r, n);
+                if (par_wide) {
+                    const Eigen::MatrixXd Ut = U_out.transpose();
+                    const Eigen::Index blk =
+                        std::max<Eigen::Index>(128, n / 24);
+                    const Eigen::Index nblk = (n + blk - 1) / blk;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-                for (Eigen::Index b = 0; b < nblk; ++b) {
-                    const Eigen::Index c0 = b * blk;
-                    const Eigen::Index cc = std::min(blk, n - c0);
-                    SVt_out.middleCols(c0, cc).noalias() =
-                        Ut * A.middleCols(c0, cc);
+                    for (Eigen::Index b = 0; b < nblk; ++b) {
+                        const Eigen::Index c0 = b * blk;
+                        const Eigen::Index cc = std::min(blk, n - c0);
+                        SVt_out.middleCols(c0, cc).noalias() =
+                            Ut * A.middleCols(c0, cc);
+                    }
+                } else {
+                    SVt_out.noalias() = U_out.transpose() * A;
                 }
-            } else {
-                SVt_out.noalias() = U_out.transpose() * A;
+                return;
             }
-            return;
         }
     } else if (n * 2 <= m && n <= 1024) {
         Eigen::MatrixXd G = A.transpose() * A;
@@ -148,28 +163,34 @@ inline void truncatedSvdRowMajor(const Eigen::Ref<const RowMatrixXd>& A,
             for (Eigen::Index i = 0; i < n; ++i) {
                 sv[i] = std::sqrt(std::max(0.0, es.eigenvalues()[n - 1 - i]));
             }
-            const Eigen::Index r = chooseRank(sv);
-            Eigen::MatrixXd V(n, r);
-            for (Eigen::Index i = 0; i < r; ++i) {
-                V.col(i) = es.eigenvectors().col(n - 1 - i);
+            if (sv.size() > 0 && sv[0] > 0.0 && std::isfinite(sv[0]) &&
+                std::isfinite(delta) && delta >= 1e-8 * sv[0]) {
+                const Eigen::Index r = chooseRank(sv);
+                Eigen::MatrixXd V(n, r);
+                for (Eigen::Index i = 0; i < r; ++i) {
+                    V.col(i) = es.eigenvectors().col(n - 1 - i);
+                }
+                RowMatrixXd US = A * V;  // m x r
+                // Re-orthonormalize U_out via QR so left orthogonality holds to
+                // 1e-15.
+                Eigen::HouseholderQR<Eigen::MatrixXd> qr(US);
+                Eigen::MatrixXd Q =
+                    qr.householderQ() * Eigen::MatrixXd::Identity(m, r);
+                Eigen::MatrixXd R =
+                    qr.matrixQR().topRows(r).triangularView<Eigen::Upper>();
+                U_out = Q;
+                SVt_out.noalias() = R * V.transpose();
+                return;
             }
-            RowMatrixXd US = A * V;  // m x r
-            // Re-orthonormalize U_out via QR so left orthogonality holds to
-            // 1e-15.
-            Eigen::HouseholderQR<Eigen::MatrixXd> qr(US);
-            Eigen::MatrixXd Q =
-                qr.householderQ() * Eigen::MatrixXd::Identity(m, r);
-            Eigen::MatrixXd R =
-                qr.matrixQR().topRows(r).triangularView<Eigen::Upper>();
-            U_out = Q;
-            SVt_out.noalias() = R * V.transpose();
-            return;
         }
     }
 
     // General fallback: JacobiSVD / BDCSVD.
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    if (svd.info() != Eigen::Success || !svd.singularValues().allFinite()) {
+        throw std::runtime_error("truncatedSvdRowMajor failed");
+    }
     const Eigen::VectorXd& sv = svd.singularValues();
     const Eigen::Index r = chooseRank(sv);
     U_out = svd.matrixU().leftCols(r);
@@ -204,8 +225,11 @@ inline std::vector<Eigen::Index> maxvol(const Eigen::MatrixXd& A,
         sub.row(k) = A.row(piv[static_cast<std::size_t>(k)]);
     }
     // B = A * sub^{-1} (n x r)
-    Eigen::MatrixXd B =
-        sub.transpose().fullPivLu().solve(A.transpose()).transpose();
+    Eigen::FullPivLU<Eigen::MatrixXd> lu(sub.transpose());
+    if (!lu.isInvertible()) {
+        throw std::runtime_error("maxvol pivot submatrix is singular");
+    }
+    Eigen::MatrixXd B = lu.solve(A.transpose()).transpose();
 
     for (int it = 0; it < max_iter; ++it) {
         Eigen::Index best_i = 0, best_j = 0;
@@ -274,11 +298,17 @@ public:
                 throw std::invalid_argument(
                     "ttSvd dimensions must be positive");
             }
+            if (total > std::numeric_limits<Eigen::Index>::max() / n) {
+                throw std::overflow_error("ttSvd tensor size overflows");
+            }
             total *= n;
         }
 
         const double norm_f =
-            Eigen::Map<const Eigen::VectorXd>(data, total).norm();
+            detail::blueNorm2(data, static_cast<std::size_t>(total));
+        if (!std::isfinite(norm_f)) {
+            throw std::runtime_error("ttSvd tensor norm is not finite");
+        }
         const double delta =
             d > 1 ? (rel_tol / std::sqrt(static_cast<double>(d - 1))) * norm_f
                   : 0.0;
@@ -320,8 +350,16 @@ public:
                              double rel_tol = 1e-6, Eigen::Index max_rank = 0)
     {
         Eigen::Index total = 1;
-        for (Eigen::Index n: dims)
+        for (Eigen::Index n: dims) {
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "ttSvd dimensions must be positive");
+            }
+            if (total > std::numeric_limits<Eigen::Index>::max() / n) {
+                throw std::overflow_error("ttSvd tensor size overflows");
+            }
             total *= n;
+        }
         if (flat_tensor.size() != total) {
             throw std::invalid_argument(
                 "flat tensor length does not match dims");
@@ -349,6 +387,12 @@ public:
         if (d < 2 || rank <= 0) {
             throw std::invalid_argument("ttCross requires d >= 2 and rank > 0");
         }
+        for (Eigen::Index n: dims) {
+            if (n <= 0) {
+                throw std::invalid_argument(
+                    "ttCross dimensions must be positive");
+            }
+        }
         std::size_t evals = 0;
         auto query = [&](const std::vector<Eigen::Index>& idx) -> double {
             ++evals;
@@ -359,12 +403,22 @@ public:
         std::vector<Eigen::Index> ranks(d + 1, 1);
         Eigen::Index prod_l = 1;
         for (std::size_t k = 1; k < d; ++k) {
-            prod_l = std::min<Eigen::Index>(rank, prod_l * dims[k - 1]);
+            const Eigen::Index dk = dims[k - 1];
+            if (dk > 0 && prod_l <= rank / dk) {
+                prod_l = std::min<Eigen::Index>(rank, prod_l * dk);
+            } else {
+                prod_l = rank;
+            }
             ranks[k] = prod_l;
         }
         Eigen::Index prod_r = 1;
         for (std::size_t k = d - 1; k >= 1; --k) {
-            prod_r = std::min<Eigen::Index>(rank, prod_r * dims[k]);
+            const Eigen::Index dk = dims[k];
+            if (dk > 0 && prod_r <= rank / dk) {
+                prod_r = std::min<Eigen::Index>(rank, prod_r * dk);
+            } else {
+                prod_r = rank;
+            }
             ranks[k] = std::min(ranks[k], prod_r);
         }
 
@@ -598,7 +652,11 @@ public:
     /// expansion.
     [[nodiscard]] double frobeniusNorm() const
     {
-        return std::sqrt(std::max(0.0, innerProduct(*this)));
+        const double ip = innerProduct(*this);
+        if (!std::isfinite(ip)) {
+            throw std::runtime_error("TT Frobenius norm is not finite");
+        }
+        return std::sqrt(std::max(0.0, ip));
     }
 
     /// @brief Oseledets (2011) TT-rounding in pure TT format (O(d n r^3)).
@@ -640,7 +698,11 @@ public:
             ranks[k] = r_new;
         }
 
-        const double norm_f = cores[0].norm();
+        const double norm_f = detail::blueNorm2(
+            cores[0].data(), static_cast<std::size_t>(cores[0].size()));
+        if (!std::isfinite(norm_f)) {
+            throw std::runtime_error("TT rounding norm is not finite");
+        }
         const double delta =
             (rel_tol / std::sqrt(static_cast<double>(d - 1))) * norm_f;
 
@@ -678,8 +740,13 @@ public:
         }
         std::vector<Eigen::Index> spatial_dims(dims_.begin() + 1, dims_.end());
         Eigen::Index spatial_size = 1;
-        for (Eigen::Index n: spatial_dims)
+        for (Eigen::Index n: spatial_dims) {
+            if (n <= 0 ||
+                spatial_size > std::numeric_limits<Eigen::Index>::max() / n) {
+                throw std::overflow_error("appendSnapshot size overflows");
+            }
             spatial_size *= n;
+        }
         if (new_snapshot.size() != spatial_size) {
             throw std::invalid_argument(
                 "new_snapshot length does not match spatial TT dimensions");
@@ -765,6 +832,11 @@ public:
             const Eigen::Index rk = ranks_[k];
             const Eigen::Index nk = dims_[k];
             const Eigen::Index rkp1 = ranks_[k + 1];
+            if (nk <= 0 || rkp1 <= 0 ||
+                nk > std::numeric_limits<Eigen::Index>::max() / rkp1 ||
+                m_prev > std::numeric_limits<Eigen::Index>::max() / nk) {
+                throw std::overflow_error("TT reconstruction size overflows");
+            }
             Eigen::Map<const RowMatrixXd> core_view(cores_[k].data(), rk,
                                                     nk * rkp1);
             RowMatrixXd prod = cur * core_view;  // m_prev x (nk * rkp1)
@@ -785,6 +857,11 @@ public:
             const Eigen::Index rkp1 = ranks_[k + 1];
             Eigen::Map<const RowMatrixXd> core_view(cores_[k].data(), rk,
                                                     nk * rkp1);
+            if (nk <= 0 || rkp1 <= 0 ||
+                nk > std::numeric_limits<Eigen::Index>::max() / rkp1 ||
+                m_prev > std::numeric_limits<Eigen::Index>::max() / nk) {
+                throw std::overflow_error("TT reconstruction size overflows");
+            }
             RowMatrixXd prod = cur * core_view;
             m_prev *= nk;
             cur = Eigen::Map<const RowMatrixXd>(prod.data(), m_prev, rkp1);
@@ -803,8 +880,12 @@ public:
     [[nodiscard]] std::size_t denseCount() const noexcept
     {
         std::size_t p = 1;
-        for (Eigen::Index n: dims_)
-            p *= static_cast<std::size_t>(n);
+        for (Eigen::Index n: dims_) {
+            if (n <= 0) return 0;
+            const auto un = static_cast<std::size_t>(n);
+            if (p > std::numeric_limits<std::size_t>::max() / un) return 0;
+            p *= un;
+        }
         return p;
     }
 
@@ -864,10 +945,17 @@ public:
         if (K < 3 || U_snapshots.rows() != K || spatial_dims.empty()) {
             return false;
         }
+        if (!P.allFinite() || !U_snapshots.allFinite()) return false;
         Eigen::Index n_spatial = 1;
-        for (Eigen::Index n: spatial_dims)
+        for (Eigen::Index n: spatial_dims) {
+            if (n <= 0 ||
+                n_spatial > std::numeric_limits<Eigen::Index>::max() / n) {
+                return false;
+            }
             n_spatial *= n;
+        }
         if (U_snapshots.cols() != n_spatial) return false;
+        fitted_ = false;
 
         // Center snapshots around spatial mean so TT-SVD captures variations
         // cleanly.
@@ -893,7 +981,10 @@ public:
         P_ = P;
         has_hyp_ = false;
         fitted_ = true;
-        return true;
+        for (const auto& core: tt_.cores()) {
+            if (!core.allFinite()) fitted_ = false;
+        }
+        return fitted_;
     }
 
     /// @brief Predict full spatial field at query row `q` (1 x d).
@@ -908,8 +999,12 @@ public:
         const Eigen::MatrixXd& G0 = tt_.cores()[0];  // K x r_1
         Eigen::MatrixXd Y_std(K, r1);
         for (Eigen::Index m = 0; m < r1; ++m) {
+            const Eigen::VectorXd col = G0.col(m);
+            const double nrm = detail::blueNorm2(
+                col.data(), static_cast<std::size_t>(col.size()));
+            if (!std::isfinite(nrm)) return false;
             const double sc =
-                std::max(1e-300, std::sqrt(G0.col(m).squaredNorm() / K));
+                std::max(1e-300, nrm / std::sqrt(static_cast<double>(K)));
             Y_std.col(m) = G0.col(m) / sc;
         }
 

@@ -179,19 +179,33 @@ public:
 
     void reset(const double cell[9])
     {
-        axes_ = cellPeriodicAxes(cell);
-        periodic_ = axes_[0] || axes_[1] || axes_[2];
-        partial_ = periodic_ && !(axes_[0] && axes_[1] && axes_[2]);
-        if (!periodic_) return;
-        if (!partial_) {
-            if (minimage_cell_from_ase(cell, nullptr, &box_) != 0)
-                throwLastError("minimage: cell_from_ase failed");
+        const std::array<bool, 3> axes = cellPeriodicAxes(cell);
+        const bool periodic = axes[0] || axes[1] || axes[2];
+        const bool partial = periodic && !(axes[0] && axes[1] && axes[2]);
+        if (!periodic) {
+            axes_ = axes;
+            periodic_ = false;
+            partial_ = false;
             return;
         }
-        const int mask[3] = {axes_[0] ? 1 : 0, axes_[1] ? 1 : 0,
-                             axes_[2] ? 1 : 0};
-        if (minimage_pbc_cell_from_ase(cell, mask, nullptr, &partial_box_) != 0)
+        if (!partial) {
+            mi_cell box{};
+            if (minimage_cell_from_ase(cell, nullptr, &box) != 0)
+                throwLastError("minimage: cell_from_ase failed");
+            box_ = box;
+            axes_ = axes;
+            partial_ = false;
+            periodic_ = true;
+            return;
+        }
+        const int mask[3] = {axes[0] ? 1 : 0, axes[1] ? 1 : 0, axes[2] ? 1 : 0};
+        mi_pbc_cell partial_box{};
+        if (minimage_pbc_cell_from_ase(cell, mask, nullptr, &partial_box) != 0)
             throwLastError("minimage: pbc_cell_from_ase failed");
+        partial_box_ = partial_box;
+        axes_ = axes;
+        partial_ = true;
+        periodic_ = true;
     }
 
     /// Some axis is periodic.
@@ -266,8 +280,8 @@ private:
         throw std::invalid_argument(
             "minimum-image displacement needs 3N coordinates");
     Eigen::VectorXd delta(from.size());
-    const int n_atoms = static_cast<int>(from.size() / 3);
-    for (int atom = 0; atom < n_atoms; ++atom) {
+    const Eigen::Index n_atoms = from.size() / 3;
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
         const Eigen::Vector3d p = from.segment<3>(3 * atom);
         const Eigen::Vector3d q = to.segment<3>(3 * atom);
         delta.segment<3>(3 * atom) = box->displacement(p, q);

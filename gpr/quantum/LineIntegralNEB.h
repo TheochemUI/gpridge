@@ -75,9 +75,12 @@ inline std::vector<Eigen::VectorXd> lineIntegralENOTangents(
                        n, Eigen::VectorXd::Zero(q.front().size())));
     dd[0] = q;
     for (std::size_t l = 1; l <= order; ++l)
-        for (std::size_t i = 0; i + l < n; ++i)
-            dd[l][i] =
-                (dd[l - 1][i + 1] - dd[l - 1][i]) / (alpha[i + l] - alpha[i]);
+        for (std::size_t i = 0; i + l < n; ++i) {
+            const double spacing = alpha[i + l] - alpha[i];
+            if (!(spacing > 0) || !std::isfinite(spacing))
+                throw std::domain_error("ENO tangent spacing is not positive");
+            dd[l][i] = (dd[l - 1][i + 1] - dd[l - 1][i]) / spacing;
+        }
     std::vector<Eigen::VectorXd> intervalDerivative(
         n, Eigen::VectorXd::Zero(q.front().size()));
     for (std::size_t i = 0; i + 1 < n; ++i) {
@@ -232,9 +235,15 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
             const double gap = values[j].energy - energy;
             Eigen::VectorXd potentialForce =
                 Eigen::VectorXd::Zero(q.front().size());
-            if (!jctcCompatible || gap >= actionForceCutoff)
+            if (!jctcCompatible || gap >= actionForceCutoff) {
+                if (!(xi[j] > 0) || !std::isfinite(xi[j]))
+                    throw std::domain_error(
+                        "LI-NEB momentum weight is not positive");
                 potentialForce = -.5 * (length[j - 1] + length[j]) /
                                  (hbar * hbar * xi[j]) * values[j].gradient;
+                if (!potentialForce.allFinite())
+                    throw std::domain_error("Nonfinite LI-NEB action force");
+            }
             actionForce = potentialForce - .5 * (xi[j] + xi[j - 1]) * left +
                           .5 * (xi[j + 1] + xi[j]) * right;
         }
@@ -299,7 +308,7 @@ inline LineIntegralNEBState evaluateLineIntegralNEB(
                                            std::abs(values[j].energy - energy));
     }
     for (const auto& f: out.force) {
-        if (!f.allFinite()) throw std::runtime_error("Nonfinite LI-NEB force");
+        if (!f.allFinite()) throw std::domain_error("Nonfinite LI-NEB force");
         out.maximumForce = std::max(out.maximumForce, f.norm());
     }
     return out;
@@ -346,9 +355,12 @@ inline std::vector<Eigen::VectorXd> lineIntegralSearchForces(
     for (std::size_t j = 1; j + 1 < q.size(); ++j) {
         const double length =
             .5 * ((q[j] - q[j - 1]).norm() + (q[j + 1] - q[j]).norm());
-        const double scale =
-            options.hbar * std::sqrt(2 * (values[j].energy - options.energy)) /
-            length;
+        const double gap = values[j].energy - options.energy;
+        if (!(gap > 0) || !std::isfinite(gap) || !(length > 0) ||
+            !std::isfinite(length))
+            throw std::domain_error(
+                "A resolved positive LI-NEB normal search scale is required");
+        const double scale = options.hbar * std::sqrt(2 * gap) / length;
         if (!(scale > 0) || !std::isfinite(scale))
             throw std::domain_error(
                 "A resolved positive LI-NEB normal search scale is required");
@@ -357,7 +369,7 @@ inline std::vector<Eigen::VectorXd> lineIntegralSearchForces(
         const Eigen::VectorXd parallel = tangent.dot(state.force[j]) * tangent;
         result[j] = scale * (state.force[j] - parallel) + parallel;
         if (!result[j].allFinite())
-            throw std::runtime_error(
+            throw std::domain_error(
                 "Nonfinite geometrically conditioned LI-NEB search force");
     }
     return result;
@@ -650,14 +662,14 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
                     saveFireState();
                     return result;
                 }
-                dt = options.minimumTimeStep > 0
-                         ? std::max(dt * .5, options.minimumTimeStep)
-                         : dt * .5;
                 alpha = options.initialMixing;
                 for (std::size_t j = 0; j < trial.size(); ++j) {
                     base[j] -= .5 * dt * velocity[j];
                     velocity[j].setZero();
                 }
+                dt = options.minimumTimeStep > 0
+                         ? std::max(dt * .5, options.minimumTimeStep)
+                         : dt * .5;
             }
             for (std::size_t j = 0; j < trial.size(); ++j)
                 velocity[j] += dt * searchForce[j];
@@ -673,18 +685,69 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
                         alpha * velocityNorm / forceNorm * searchForce[j];
             }
             double displacementSquared = 0.;
+            bool finiteStep = true;
             for (std::size_t j = 0; j < trial.size(); ++j) {
                 step[j] = dt * velocity[j];
-                displacementSquared += step[j].squaredNorm();
+                if (!step[j].allFinite())
+                    finiteStep = false;
+                else
+                    displacementSquared += step[j].squaredNorm();
             }
-            const double displacementNorm = std::sqrt(displacementSquared);
+            if (!finiteStep) {
+                for (auto& v: velocity)
+                    v.setZero();
+                result.failure = "Nonfinite LI-NEB displacement";
+                saveFireState();
+                return result;
+            }
+            double displacementNorm;
+            if (std::isfinite(displacementSquared))
+                displacementNorm = std::sqrt(displacementSquared);
+            else {
+                double peak = 0.;
+                for (const auto& s: step)
+                    peak = std::max(peak, s.cwiseAbs().maxCoeff());
+                double accum = 0.;
+                if (peak > 0)
+                    for (const auto& s: step)
+                        accum += (s / peak).squaredNorm();
+                displacementNorm = peak * std::sqrt(accum);
+            }
+            if (!std::isfinite(displacementNorm)) {
+                for (auto& v: velocity)
+                    v.setZero();
+                result.failure = "Nonfinite LI-NEB displacement";
+                saveFireState();
+                return result;
+            }
             if (displacementNorm > options.maximumStep)
                 scale = options.maximumStep / displacementNorm;
         } else {
             double largest = 0.;
             for (std::size_t j = 0; j < trial.size(); ++j) {
                 step[j] = dt * velocity[j] + .5 * dt * dt * searchForce[j];
-                largest = std::max(largest, step[j].norm());
+                if (!step[j].allFinite()) {
+                    for (auto& v: velocity)
+                        v.setZero();
+                    result.failure = "Nonfinite LI-NEB displacement";
+                    saveFireState();
+                    return result;
+                }
+                double length = step[j].norm();
+                if (!std::isfinite(length)) {
+                    const double peak = step[j].cwiseAbs().maxCoeff();
+                    double accum = 0.;
+                    if (peak > 0) accum = (step[j] / peak).squaredNorm();
+                    length = peak * std::sqrt(accum);
+                }
+                if (!std::isfinite(length)) {
+                    for (auto& v: velocity)
+                        v.setZero();
+                    result.failure = "Nonfinite LI-NEB displacement";
+                    saveFireState();
+                    return result;
+                }
+                largest = std::max(largest, length);
             }
             scale = largest > options.maximumStep
                         ? options.maximumStep / largest
@@ -708,6 +771,9 @@ inline LineIntegralNEBResult optimizeLineIntegralNEB(
             }
         }
         if (!accepted) {
+            if (options.jctcCompatible)
+                for (auto& v: velocity)
+                    v.setZero();
             result.failure =
                 "No admissible LI-NEB step in the forbidden region";
             saveFireState();
@@ -802,29 +868,65 @@ inline LineIntegralOrbit lineIntegralOrbit(const LineIntegralNEBResult& result,
     }
     std::vector<double> cumulative{0.};
     LineIntegralOrbit out;
+    const Eigen::Index dimension = result.path.front().size();
+    for (std::size_t j = 0; j < values.size(); ++j) {
+        if (result.path[j].size() != dimension || !result.path[j].allFinite() ||
+            !std::isfinite(values[j].energy) || values[j].energy < energy)
+            throw std::domain_error(
+                "LI-NEB orbit image is below the turning energy");
+    }
     for (std::size_t j = 0; j + 1 < values.size(); ++j) {
         const auto link = jacobiSegment(result.path[j], result.path[j + 1],
                                         values[j], values[j + 1], energy);
+        if (!(link.traversalTime >= 0) || !std::isfinite(link.traversalTime) ||
+            !std::isfinite(link.action))
+            throw std::domain_error(
+                "LI-NEB orbit link time or action is not finite");
         cumulative.push_back(cumulative.back() + link.traversalTime);
         out.abbreviatedAction += 2 * link.action;
     }
     out.period = 2 * cumulative.back();
+    if (!(out.period > 0) || !std::isfinite(out.period) ||
+        !std::isfinite(out.abbreviatedAction))
+        throw std::domain_error(
+            "LI-NEB orbit period is not finite and positive");
     out.temperature = hbar / (boltzmann * out.period);
     out.euclideanAction = out.abbreviatedAction + energy * out.period;
+    if (!std::isfinite(out.temperature) || !std::isfinite(out.euclideanAction))
+        throw std::runtime_error("Nonfinite LI-NEB orbit");
     for (std::size_t bead = 0; bead < beads; ++bead) {
         const double t =
             out.period * double(std::min(bead, beads - bead)) / double(beads);
+        if (!std::isfinite(t))
+            throw std::domain_error("LI-NEB orbit bead time is not finite");
+        const auto upper =
+            std::upper_bound(cumulative.begin(), cumulative.end(), t);
+        if (upper == cumulative.begin())
+            throw std::domain_error("LI-NEB orbit bead time precedes the path");
         std::size_t j =
-            std::upper_bound(cumulative.begin(), cumulative.end(), t) -
-            cumulative.begin() - 1;
-        j = std::min(j, values.size() - 2);
-        const double u = std::clamp(
-            (t - cumulative[j]) / (cumulative[j + 1] - cumulative[j]), 0., 1.);
-        const double a = std::sqrt(values[j].energy - energy),
-                     b = std::sqrt(values[j + 1].energy - energy);
-        const double fraction = u * (2 * a + (b - a) * u) / (a + b);
-        out.ring.push_back((1 - fraction) * result.path[j] +
-                           fraction * result.path[j + 1]);
+            static_cast<std::size_t>(upper - cumulative.begin()) - 1;
+        if (j > values.size() - 2) j = values.size() - 2;
+        const double span = cumulative[j + 1] - cumulative[j];
+        if (!(span > 0) || !std::isfinite(span))
+            throw std::domain_error(
+                "LI-NEB orbit link duration is not positive");
+        const double u = std::clamp((t - cumulative[j]) / span, 0., 1.);
+        const double below = values[j].energy - energy;
+        const double above = values[j + 1].energy - energy;
+        if (!(below >= 0) || !(above >= 0) || !std::isfinite(below) ||
+            !std::isfinite(above))
+            throw std::domain_error(
+                "LI-NEB orbit image is below the turning energy");
+        const double a = std::sqrt(below), b = std::sqrt(above);
+        const double weight = a + b;
+        if (!(weight > 0) || !std::isfinite(weight))
+            throw std::domain_error("LI-NEB orbit segment has no momentum");
+        const double fraction = u * (2 * a + (b - a) * u) / weight;
+        Eigen::VectorXd beadPosition =
+            (1 - fraction) * result.path[j] + fraction * result.path[j + 1];
+        if (!std::isfinite(fraction) || !beadPosition.allFinite())
+            throw std::runtime_error("Nonfinite LI-NEB orbit bead");
+        out.ring.push_back(std::move(beadPosition));
     }
     return out;
 }

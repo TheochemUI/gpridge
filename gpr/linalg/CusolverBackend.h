@@ -28,6 +28,7 @@
 #define GPR_LINALG_CUSOLVERBACKEND_H_
 
 #include <cmath>
+#include <cstddef>
 #include <gpulite/gpulite.hpp>
 #include <mutex>
 #include <stdexcept>
@@ -128,6 +129,10 @@ private:
         cusolverDnDpotri_bufferSize = (DnDpotri_bufferSize_t)dlsym(
             handle_, "cusolverDnDpotri_bufferSize");
         cusolverDnDpotri = (DnDpotri_t)dlsym(handle_, "cusolverDnDpotri");
+        if (!cusolverDnCreate || !cusolverDnDpotrf_bufferSize ||
+            !cusolverDnDpotrf || !cusolverDnDpotri_bufferSize ||
+            !cusolverDnDpotri)
+            throw std::runtime_error("Failed to load libcusolver.so");
     }
 };
 
@@ -174,6 +179,8 @@ private:
         cublasDtrsv = (Dtrsv_t)dlsym(handle_, "cublasDtrsv_v2");
         cublasDtrsm = (Dtrsm_t)dlsym(handle_, "cublasDtrsm_v2");
         cublasDdot = (Ddot_t)dlsym(handle_, "cublasDdot_v2");
+        if (!cublasCreate || !cublasDtrsv || !cublasDtrsm || !cublasDdot)
+            throw std::runtime_error("Failed to load libcublas.so");
     }
 };
 
@@ -226,6 +233,8 @@ struct DevBuf {
     DevBuf() = default;
     explicit DevBuf(size_t count)
     {
+        if (count > static_cast<size_t>(-1) / sizeof(double))
+            throw std::runtime_error("cudaMalloc: size overflow");
         check_cuda(cuda_runtime().cudaMalloc(reinterpret_cast<void**>(&ptr),
                                              count * sizeof(double)),
                    "cudaMalloc");
@@ -339,6 +348,7 @@ struct DeviceState {
 
     void ensureCapacity(int n)
     {
+        if (n < 0) throw std::runtime_error("cudaMalloc: size overflow");
         const size_t need = static_cast<size_t>(n) * static_cast<size_t>(n);
         if (need > cap_L) {
             d_L = DevBuf(need);
@@ -581,6 +591,9 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
                               state.d_info),
         "potri");
 
+    if (state.d_info.get() != 0)
+        throw std::runtime_error("potri: triangular factor is singular");
+
     EigenMatrix invC(n, n);
     detail::d2h(invC.data(), state.d_L, static_cast<size_t>(n) * n);
     for (int j = 0; j < n; ++j)
@@ -591,6 +604,9 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
+    if (A.rows() != B.rows() || A.cols() != B.cols() || A.size() < 0 ||
+        static_cast<std::size_t>(A.size()) > 2147483647u)
+        throw std::runtime_error("trace_product: invalid shape");
     const int total = static_cast<int>(A.size());
     auto& state = detail::DeviceState::instance();
     std::lock_guard<std::mutex> lock(state.mu);
@@ -612,8 +628,11 @@ inline double log_det_cholesky(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
     double sum = 0.0;
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i) {
+        if (!(L(i, i) > 0.0))
+            throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
         sum += std::log(L(i, i));
+    }
     return sum;
 }
 

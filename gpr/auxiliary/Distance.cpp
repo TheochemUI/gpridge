@@ -56,6 +56,145 @@ static_assert(gpr::hwy_kernels::kMinPairDistanceSq ==
                                : r2);
 }
 
+// 1/(l*l) for a positive finite square. A zero or underflowed square is
+// +infinity, and infinity times a zero inverse-distance difference is NaN
+// on the Gram diagonal. +/-infinity contributes nothing. NaN stays NaN.
+[[nodiscard]] inline double inverseSquaredLengthscale(double l) noexcept
+{
+    const double l2 = l * l;
+    if (l2 > 0.0 && std::isfinite(l2)) return 1.0 / l2;
+    if (!std::isfinite(l)) {
+        return std::isnan(l) ? std::numeric_limits<double>::quiet_NaN() : 0.0;
+    }
+    constexpr double kMinLength = 1.0e-150;
+    return 1.0 / (kMinLength * kMinLength);
+}
+
+// Finite r^2 uses the original 1/sqrt, which matches the Highway kernel.
+// A finite component whose square overflowed is scaled so 1/r stays finite.
+[[nodiscard]] inline double inverseFromDisplacement(const double dr[3]) noexcept
+{
+    const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+    if (std::isfinite(r2) || !std::isfinite(dr[0]) || !std::isfinite(dr[1]) ||
+        !std::isfinite(dr[2])) {
+        return safeInverseDistanceFromSq(r2);
+    }
+    const double m =
+        std::max(std::abs(dr[0]), std::max(std::abs(dr[1]), std::abs(dr[2])));
+    const double sx = dr[0] / m;
+    const double sy = dr[1] / m;
+    const double sz = dr[2] / m;
+    const double unit = std::sqrt(sx * sx + sy * sy + sz * sz);
+    if (!(unit > 0.0) || !std::isfinite(m))
+        return 1.0 / Distance::kMinPairDistance;
+    return (1.0 / m) / unit;
+}
+
+[[nodiscard]] inline double inverseImage(const gpr::geometry::PairBox& box,
+                                         const Eigen::Vector3d& from,
+                                         const Eigen::Vector3d& to) noexcept
+{
+    const Eigen::Vector3d dr = box.displacement(from, to);
+    return inverseFromDisplacement(dr.data());
+}
+
+// A 1 x N type row names the atoms. Trailing channel columns are ignored.
+// An empty or non-row type falls back to the packed column count.
+[[nodiscard]] inline Eigen::Index atomsInPackedRow(
+    const gpr::FieldMatrixIdx& types, Eigen::Index cols)
+{
+    const Eigen::Index from_cols = cols / 3;
+    if (types.rows() == 1 && types.cols() == types.size() && types.size() > 0 &&
+        from_cols >= types.size()) {
+        return types.size();
+    }
+    return from_cols;
+}
+
+void requireTypeRow(const gpr::FieldMatrixIdx& types,
+                    const gpr::FieldMatrixi& pairtype, const char* what)
+{
+    if (types.size() == 0) return;
+    if (types.rows() < 1 || types.cols() < types.size())
+        throw std::invalid_argument(what);
+    const Eigen::Index rows = pairtype.rows();
+    const Eigen::Index cols = pairtype.cols();
+    for (Eigen::Index i = 0; i < types.cols(); ++i) {
+        const auto t = static_cast<Eigen::Index>(types(0, i));
+        if (t >= rows || t >= cols) {
+            throw std::invalid_argument(
+                "atom type index is outside the pair-type map");
+        }
+    }
+}
+
+// Atoms the coordinate rows can actually index. One moving atom needs no
+// pair. A shorter multiple of three is a subset of the moving set.
+[[nodiscard]] Eigen::Index movingAtomsInCoordinateRows(
+    const gpr::AtomsConfiguration& conf, Eigen::Index cols_a,
+    Eigen::Index cols_b)
+{
+    const Eigen::Index listed = conf.atoms_mov.type.size();
+    if (listed <= 1) return listed;
+    const Eigen::Index width = cols_a < cols_b ? cols_a : cols_b;
+    const Eigen::Index fit = width / 3;
+    if (fit >= listed) return listed;
+    if (fit > 0 && width % 3 == 0) return fit;
+    return listed;
+}
+
+void requireDistanceGeometry(const gpr::Coord& x1, const gpr::Coord& x2,
+                             const gpr::AtomsConfiguration& conf)
+{
+    const Eigen::Index n_mov = conf.atoms_mov.type.size();
+    const auto row_ok = [&](Eigen::Index cols) {
+        if (n_mov <= 1) return true;
+        if (cols / 3 >= n_mov) return true;
+        return cols > 0 && cols % 3 == 0;
+    };
+    const bool type_lists_atoms = conf.atoms_mov.type.rows() >= n_mov ||
+                                  conf.atoms_mov.type.cols() >= n_mov;
+    if (n_mov > 1 && (conf.atoms_mov.type.rows() < 1 || !type_lists_atoms ||
+                      !row_ok(x1.cols()) || !row_ok(x2.cols()))) {
+        throw std::invalid_argument(
+            "distance rows do not contain every moving coordinate");
+    }
+    const Eigen::Index n_fro = conf.atoms_froz_active.type.size();
+    if (n_fro > 0 && (conf.atoms_froz_active.type.rows() < 1 ||
+                      conf.atoms_froz_active.type.cols() < n_fro ||
+                      conf.atoms_froz_active.positions.size() / 3 < n_fro)) {
+        throw std::invalid_argument(
+            "frozen positions do not contain every active frozen atom");
+    }
+    requireTypeRow(conf.atoms_mov.type, conf.pairtype,
+                   "moving atom types must be one index per atom");
+    requireTypeRow(conf.atoms_froz_active.type, conf.pairtype,
+                   "frozen atom types must be one index per atom");
+}
+
+// Move atoms 1..n-1 onto the image nearest atom 0. A displacement that
+// already equals the Cartesian difference is left untouched.
+void unwrapOntoFirstAtom(gpr::Coord& row, Eigen::Index n_atoms,
+                         const gpr::geometry::PairBox& box)
+{
+    if (!box.periodic() || n_atoms < 2 || row.rows() < 1 ||
+        row.cols() / 3 < n_atoms ||
+        n_atoms > static_cast<Eigen::Index>(
+                      std::numeric_limits<gpr::Index_t>::max())) {
+        return;
+    }
+    const Eigen::Vector3d origin = gpr::coord::at(row, 0, 0);
+    for (Eigen::Index atom = 1; atom < n_atoms; ++atom) {
+        const Eigen::Vector3d here = gpr::coord::at(row, 0, atom);
+        const Eigen::Vector3d raw = here - origin;
+        const Eigen::Vector3d mic = box.displacement(origin, here);
+        if ((mic - raw).squaredNorm() != 0.0) {
+            gpr::coord::set(row, 0, static_cast<gpr::Index_t>(atom),
+                            origin + mic);
+        }
+    }
+}
+
 }  // namespace
 
 std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
@@ -64,6 +203,13 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
     const Eigen::Index num_atoms = types_in.size();
     if (num_atoms == 0) {
         return {gpr::Coord(), gpr::FieldMatrixIdx()};
+    }
+    if (num_atoms > static_cast<Eigen::Index>(
+                        std::numeric_limits<gpr::Index_t>::max()) ||
+        x_in.rows() < 1 || x_in.cols() / 3 < num_atoms || types_in.rows() < 1 ||
+        types_in.cols() < num_atoms) {
+        throw std::invalid_argument(
+            "canonical configuration rows do not contain every atom");
     }
 
     std::vector<AtomSignature> atom_signatures(num_atoms);
@@ -331,13 +477,25 @@ void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
     const double from[3] = {fx, fy, fz};
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
+        bool overflowed = false;
         for (Eigen::Index i = 0; i < n; ++i) {
             const double* p = data + i * cols + off;
             double dr[3];
             box.displacement(from, p, dr);
-            out[i] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            out[i] = r2;
+            overflowed = overflowed || !std::isfinite(r2);
         }
-        gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
+        if (!overflowed) {
+            gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
+            return;
+        }
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double* p = data + i * cols + off;
+            double dr[3];
+            box.displacement(from, p, dr);
+            out[i] = inverseFromDisplacement(dr);
+        }
         return;
     }
 #endif
@@ -348,8 +506,7 @@ void Distance::inverseDistancesToPoint(const double* data, Eigen::Index cols,
         const double* p = data + i * cols + off;
         double dr[3];
         box.displacement(from, p, dr);
-        out[i] = safeInverseDistanceFromSq(dr[0] * dr[0] + dr[1] * dr[1] +
-                                           dr[2] * dr[2]);
+        out[i] = inverseFromDisplacement(dr);
     }
 }
 
@@ -360,14 +517,27 @@ void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
 {
 #ifdef USE_HIGHWAY
     if (n >= kReciprocalSqrtVectorThreshold) {
+        bool overflowed = false;
         for (Eigen::Index i = 0; i < n; ++i) {
             const double* pa = data + i * cols + off_a;
             const double* pb = data + i * cols + off_b;
             double dr[3];
             box.displacement(pb, pa, dr);
-            out[i] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            out[i] = r2;
+            overflowed = overflowed || !std::isfinite(r2);
         }
-        gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
+        if (!overflowed) {
+            gpr::hwy_kernels::recip_sqrt_inplace(out, static_cast<int64_t>(n));
+            return;
+        }
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double* pa = data + i * cols + off_a;
+            const double* pb = data + i * cols + off_b;
+            double dr[3];
+            box.displacement(pb, pa, dr);
+            out[i] = inverseFromDisplacement(dr);
+        }
         return;
     }
 #endif
@@ -376,8 +546,7 @@ void Distance::inverseDistancesBetween(const double* data, Eigen::Index cols,
         const double* pb = data + i * cols + off_b;
         double dr[3];
         box.displacement(pb, pa, dr);
-        out[i] = safeInverseDistanceFromSq(dr[0] * dr[0] + dr[1] * dr[1] +
-                                           dr[2] * dr[2]);
+        out[i] = inverseFromDisplacement(dr);
     }
 }
 
@@ -410,7 +579,7 @@ void Distance::buildInverseSquaredLengthscales(
         // pairtype. Read through the flat pointer so a row- or column-vector
         // lengthscale behaves the same.
         const double l = *lengthscale.data();
-        const double inv_sq = 1. / (l * l);
+        const double inv_sq = inverseSquaredLengthscale(l);
         s2.resize(1, static_cast<Eigen::Index>(n_pt));
         s2.setConstant(inv_sq);
         return;
@@ -418,7 +587,7 @@ void Distance::buildInverseSquaredLengthscales(
     s2.resize(1, n_given);
     for (Eigen::Index n = 0; n < n_given; ++n) {
         const double l = *(lengthscale.data() + n);
-        *(s2.data() + n) = 1. / (l * l);
+        *(s2.data() + n) = inverseSquaredLengthscale(l);
     }
 }
 
@@ -441,8 +610,15 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
         return;
     }
 
-    dist.resize(n1, n2);
     const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
+    const Eigen::Index n_atoms = types.size();
+    const bool mic = gpr::geometry::cellIsMicLattice(conf_info.cell) &&
+                     n_atoms >= 2 && num_cols / 3 >= n_atoms &&
+                     (n1 > 0 || n2 > 0);
+    const gpr::geometry::PairBox mic_box =
+        mic ? gpr::geometry::PairBox(conf_info.cell) : gpr::geometry::PairBox();
+
+    dist.resize(n1, n2);
 
     // The canonical form of each x2 row does not depend on n; canonicalising
     // inside the n loop repeated the whole O(N^2 log N) signature sort n1
@@ -454,6 +630,7 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
         for (Eigen::Index k = 0; k < num_cols; ++k) {
             q(0, k) = x2(m, k);
         }
+        if (mic) unwrapOntoFirstAtom(q, n_atoms, mic_box);
         x2_canonical[static_cast<std::size_t>(m)] =
             get_canonical_configuration(q, types).first;
     }
@@ -466,6 +643,7 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
         for (Eigen::Index k = 0; k < num_cols; ++k) {
             p(0, k) = x1(n, k);
         }
+        if (mic) unwrapOntoFirstAtom(p, n_atoms, mic_box);
 
         auto p_canonical_pair = get_canonical_configuration(p, types);
 
@@ -484,8 +662,15 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 {
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
-    Eigen::Index N_mov = x1.cols() / 3;
-    Eigen::Index N_fro = conf_info.atoms_froz_active.positions.cols() / 3;
+    const Eigen::Index N_mov =
+        atomsInPackedRow(conf_info.atoms_mov.type, x1.cols());
+    const Eigen::Index N_fro =
+        atomsInPackedRow(conf_info.atoms_froz_active.type,
+                         conf_info.atoms_froz_active.positions.cols());
+    if (x2.cols() / 3 < N_mov) {
+        throw std::invalid_argument(
+            "log-distance rows do not contain every moving atom");
+    }
 
     dist.resize(n1, n2);
     dist.setZero();
@@ -641,6 +826,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::FieldMatrixd& lengthscale,
                        gpr::FieldMatrixd& dist, bool take_sqrt)
 {
+    requireDistanceGeometry(x1, x2, conf_info);
     // A pair cutoff uses the radial assembly. A far-field radius uses
     // the radial list only when that list was requested. The direct
     // loop, including the dipole outside the radius, is the default.
@@ -657,7 +843,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
-    Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    Eigen::Index N_mov =
+        movingAtomsInCoordinateRows(conf_info, x1.cols(), x2.cols());
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     gpr::FieldMatrixd s2;
 
@@ -817,6 +1004,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::FieldMatrixd& lengthscale,
                            std::vector<gpr::FieldMatrixd>& dist)
 {
+    requireDistanceGeometry(x1, x2, conf_info);
     if (selectsRadialFarField(conf_info)) {
         if (radial_far_field_list_) ++radial_list_entries_;
         dist = gpr::radialPairSquaredDistances(x1, x2, conf_info, lengthscale,
@@ -828,7 +1016,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::geometry::PairBox box(conf_info.cell);
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
-    Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    Eigen::Index N_mov =
+        movingAtomsInCoordinateRows(conf_info, x1.cols(), x2.cols());
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
     gpr::FieldMatrixd s2;
 
@@ -980,9 +1169,11 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
 {
     // Use clearer variable names and correct size calculations
     const auto num_configs = x.rows();
-    const auto num_moving_atoms = x.cols() / 3;
     const auto& frozen_pos = conf_info.atoms_froz_active.positions;
-    const auto num_frozen_atoms = frozen_pos.cols() / 3;
+    const auto num_moving_atoms =
+        atomsInPackedRow(conf_info.atoms_mov.type, x.cols());
+    const auto num_frozen_atoms =
+        atomsInPackedRow(conf_info.atoms_froz_active.type, frozen_pos.cols());
 
     // Handle the edge case of no moving atoms
     if (num_moving_atoms == 0) {
@@ -991,8 +1182,18 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
     }
 
     dist.resize(num_configs, num_moving_atoms);
-    dist.setConstant(DBL_MAX);
+    dist.setConstant(std::numeric_limits<double>::infinity());
     const gpr::geometry::PairBox box(conf_info.cell);
+
+    auto consider = [&](Eigen::Index row, Eigen::Index atom, double r) {
+        double& slot = dist(row, atom);
+        if (std::isnan(r)) {
+            slot = std::numeric_limits<double>::quiet_NaN();
+            return;
+        }
+        if (std::isnan(slot)) return;
+        if (r < slot) slot = r;
+    };
 
     // Loop over configurations first to improve memory access patterns
     // (cache-friendlier)
@@ -1006,10 +1207,11 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
                                          gpr::coord::at(x, n, j))
                             .norm();
 
-                    // Update the minimum distance for both atoms in the pair
-                    // Use std::min for clarity and correctness.
-                    dist(n, i) = std::min(dist(n, i), r_ij);
-                    dist(n, j) = std::min(dist(n, j), r_ij);
+                    // A NaN distance poisons the atom. A later finite pair
+                    // must not clear it: std::min keeps the finite slot
+                    // because NaN < x is false.
+                    consider(n, i, r_ij);
+                    consider(n, j, r_ij);
                 }
             }
         }
@@ -1027,7 +1229,7 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
 
                     // Update the minimum distance ONLY for the current moving
                     // atom 'j'
-                    dist(n, j) = std::min(dist(n, j), r_ij);
+                    consider(n, j, r_ij);
                 }
             }
         }
@@ -1050,6 +1252,14 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
     dist.resize(n1, n2);
     const gpr::geometry::PairBox box(conf_info.cell);
     const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
+    if (types.size() > num_atoms ||
+        types.size() > static_cast<Eigen::Index>(
+                           std::numeric_limits<gpr::Index_t>::max()) ||
+        (types.size() > 0 &&
+         (types.rows() < 1 || types.cols() < types.size()))) {
+        throw std::invalid_argument(
+            "EMD atom types do not index the coordinate rows");
+    }
 
     // Group atom indices by type
     std::map<gpr::Index_t, std::vector<gpr::Index_t>> indices_by_type;
@@ -1110,6 +1320,7 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
 void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
+    requireDistanceGeometry(x1, x2, conf_info);
     cache_.clear();
     if (conf_info.pair_cutoff > 0.0) return;
     cache_.x1_cached = x1;
@@ -1118,7 +1329,7 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
         cache_.cell_cached[i] = conf_info.cell[i];
     cache_.n1 = x1.rows();
     cache_.n2 = x2.rows();
-    cache_.n_mov = conf_info.atoms_mov.type.size();
+    cache_.n_mov = movingAtomsInCoordinateRows(conf_info, x1.cols(), x2.cols());
     cache_.n_fro = conf_info.atoms_froz_active.type.size();
     cache_.n_pt = conf_info.n_pt;
     cache_.frozen_positions = conf_info.atoms_froz_active.positions;
@@ -1146,16 +1357,12 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = safeInverseDistanceFromSq(
-                        box.displacement(gpr::coord::at(x1, n, i),
-                                         gpr::coord::at(x1, n, j))
-                            .squaredNorm());
+                    ir1[n] = inverseImage(box, gpr::coord::at(x1, n, i),
+                                          gpr::coord::at(x1, n, j));
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = safeInverseDistanceFromSq(
-                        box.displacement(gpr::coord::at(x2, m, i),
-                                         gpr::coord::at(x2, m, j))
-                            .squaredNorm());
+                    ir2[m] = inverseImage(box, gpr::coord::at(x2, m, i),
+                                          gpr::coord::at(x2, m, j));
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));
@@ -1179,14 +1386,12 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
 
                 std::vector<double> ir1(n1), ir2(n2);
                 for (Eigen::Index n = 0; n < n1; ++n) {
-                    ir1[n] = safeInverseDistanceFromSq(
-                        box.displacement(froz_pos, gpr::coord::at(x1, n, j))
-                            .squaredNorm());
+                    ir1[n] =
+                        inverseImage(box, froz_pos, gpr::coord::at(x1, n, j));
                 }
                 for (Eigen::Index m = 0; m < n2; ++m) {
-                    ir2[m] = safeInverseDistanceFromSq(
-                        box.displacement(froz_pos, gpr::coord::at(x2, m, j))
-                            .squaredNorm());
+                    ir2[m] =
+                        inverseImage(box, froz_pos, gpr::coord::at(x2, m, j));
                 }
                 cache_.invr_x1.push_back(std::move(ir1));
                 cache_.invr_x2.push_back(std::move(ir2));

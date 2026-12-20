@@ -12,6 +12,7 @@
 
 #include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
+#include "../linalg/SafeMath.h"
 #include "../ml/PhaseTimers.h"
 #include "../prior/PriorMeanHessian.h"
 
@@ -34,11 +35,55 @@ struct PairTermWeights {
     double product = 0.0;
 };
 
-PairTermWeights pairTermWeights(double k, double s, double delta,
+double inverseLengthSquared(double length)
+{
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::invalid_argument("pair kernel lengths must be positive");
+    const double squared = length * length;
+    if (!(squared > 0.0))
+        throw std::invalid_argument("pair kernel lengths must be positive");
+    if (!std::isfinite(squared)) return 0.0;
+    return 1.0 / squared;
+}
+
+struct SeValue {
+    double k = 0.0;
+    double sd2 = 0.0;
+    bool vanished = false;
+};
+
+SeValue squaredExponential(double magnitude, double s, double delta)
+{
+    SeValue out;
+    if (magnitude == 0.0 || delta == 0.0 || s == 0.0) {
+        out.k = magnitude;
+        return out;
+    }
+    const double ad = std::abs(delta);
+    const double ad2 = ad * ad;
+    if (!std::isfinite(ad2) ||
+        (ad2 > 0.0 && !(s <= std::numeric_limits<double>::max() / ad2))) {
+        out.vanished = true;
+        return out;
+    }
+    out.sd2 = s * ad2;
+    if (!std::isfinite(out.sd2)) {
+        out.vanished = true;
+        out.sd2 = 0.0;
+        return out;
+    }
+    out.k = magnitude * gpr::safemath::expCertified(-0.5 * out.sd2);
+    return out;
+}
+
+PairTermWeights pairTermWeights(double magnitude, double s, double delta,
                                 bool log_length_derivative)
 {
-    const double sd2 = s * delta * delta;
     PairTermWeights w;
+    const SeValue se = squaredExponential(magnitude, s, delta);
+    if (se.vanished) return w;
+    const double k = se.k;
+    const double sd2 = se.sd2;
     if (!log_length_derivative) {
         w.energy = k;
         w.left = -s * delta * k;
@@ -98,8 +143,7 @@ void configurationPairBlocks(const AdditivePairKernel::PairFeatures& left,
     std::vector<Eigen::VectorXd> product(channels, Eigen::VectorXd::Zero(dof));
     for (Eigen::Index p = 0; p < count; ++p) {
         const auto& pair_p = pairs[static_cast<std::size_t>(p)];
-        const double s =
-            1.0 / (length_scales(pair_p.type) * length_scales(pair_p.type));
+        const double s = inverseLengthSquared(length_scales(pair_p.type));
         std::vector<double> energy(channels, 0.0);
         std::vector<double> left_coefficient(channels, 0.0);
         for (auto& row: product)
@@ -108,12 +152,10 @@ void configurationPairBlocks(const AdditivePairKernel::PairFeatures& left,
             const auto& pair_q = pairs[static_cast<std::size_t>(q)];
             if (pair_q.type != pair_p.type) continue;
             const double delta = left.u(p) - right.u(q);
-            const double k =
-                magnitude_variance * std::exp(-0.5 * s * delta * delta);
             for (std::size_t channel = 0; channel < channels; ++channel) {
                 if (channel > 0 && types[channel - 1] != pair_p.type) continue;
                 const PairTermWeights w =
-                    pairTermWeights(k, s, delta, channel > 0);
+                    pairTermWeights(magnitude_variance, s, delta, channel > 0);
                 energy[channel] += w.energy;
                 left_coefficient[channel] += w.left;
                 right_coefficient[channel](q) += w.right;
@@ -182,8 +224,12 @@ AdditivePairKernel::AdditivePairKernel(const AtomsConfiguration& configuration,
     if (!(magnitude_variance_ >= 0.0) || !std::isfinite(magnitude_variance_))
         throw std::invalid_argument("pair kernel magnitude must be finite");
     for (Eigen::Index t = 0; t < length_scales_.size(); ++t)
-        if (!(length_scales_(t) > 0.0) || !std::isfinite(length_scales_(t)))
-            throw std::invalid_argument("pair kernel lengths must be positive");
+        (void)inverseLengthSquared(length_scales_(t));
+    if (configuration.atoms_froz_active.positions.size() !=
+            3 * configuration.atoms_froz_active.type.size() ||
+        !configuration.atoms_froz_active.positions.allFinite())
+        throw std::invalid_argument(
+            "pair kernel frozen positions have invalid shape");
     if (dof_ <= 0)
         throw std::invalid_argument("pair kernel needs moving atoms");
 }
@@ -234,13 +280,16 @@ AdditivePairKernel::PairFeatures AdditivePairKernel::features(
                               : frozen_positions_.data() + 3 * pair.frozen;
         double dr[3];
         box_.displacement(a, b, dr);
-        const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
-        if (!(r2 > 0.0))
+        const double r = gpr::safemath::blueNorm2(dr, 3);
+        if (!(r > 0.0) || !std::isfinite(r))
             throw std::invalid_argument("pair kernel met a coincident pair");
-        const double r = std::sqrt(r2);
-        result.u(p) = 1.0 / r;
+        const double inverse_r = 1.0 / r;
+        const double scale = inverse_r * inverse_r * inverse_r;
+        if (!std::isfinite(scale))
+            throw std::invalid_argument(
+                "pair kernel met a non-finite inverse distance");
+        result.u(p) = inverse_r;
         // d(1/r)/dx_a = -(x_a - x_b) / r^3 = dr / r^3 with dr = x_b - x_a.
-        const double scale = 1.0 / (r2 * r);
         result.gradient(p, 0) = dr[0] * scale;
         result.gradient(p, 1) = dr[1] * scale;
         result.gradient(p, 2) = dr[2] * scale;
@@ -342,7 +391,7 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
         Eigen::MatrixXd::Zero(1 + length_scales.size(), n * (n + 1) / 2)};
     linalg::assembleCollectively(communication, products, [&] {
         if (weight.rows() != n * (1 + dimensions) ||
-            weight.cols() != weight.rows())
+            weight.cols() != weight.rows() || !weight.allFinite())
             throw std::invalid_argument(
                 "pair derivative weight has invalid shape");
         std::vector<std::vector<Eigen::Index>> by_type(length_scales.size());
@@ -373,8 +422,7 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
                     }
                 for (Eigen::Index type = 0; type < length_scales.size();
                      ++type) {
-                    const double s =
-                        1.0 / (length_scales(type) * length_scales(type));
+                    const double s = inverseLengthSquared(length_scales(type));
                     for (const auto p: by_type[type])
                         for (const auto q: by_type[type]) {
                             const auto& a = pairs[p];
@@ -408,18 +456,16 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
                                 }
                             }
                             const double delta = left.u(p) - right.u(q);
-                            const double k = magnitude_variance *
-                                             std::exp(-0.5 * s * delta * delta);
                             const auto contract =
                                 [&](const PairTermWeights& w) {
                                     return w.energy * block(0, 0) + w.left * l +
                                            w.right * r + w.product * mixed;
                                 };
-                            part(0) +=
-                                contract(pairTermWeights(k, s, delta, false));
+                            part(0) += contract(pairTermWeights(
+                                magnitude_variance, s, delta, false));
                             if (selected[type])
-                                part(type + 1) += contract(
-                                    pairTermWeights(k, s, delta, true));
+                                part(type + 1) += contract(pairTermWeights(
+                                    magnitude_variance, s, delta, true));
                         }
                 }
             }
@@ -501,18 +547,20 @@ Eigen::VectorXd AdditivePairKernel::energyDiagonal(
     Eigen::VectorXd result(positions.rows());
     for (Eigen::Index i = 0; i < positions.rows(); ++i) {
         const auto& f = rows[static_cast<std::size_t>(i)];
-        double sum = 0.0;
+        gpr::safemath::ReproAccumulator sum;
         for (std::size_t p = 0; p < pairs_.size(); ++p) {
-            const double s = 1.0 / (length_scales_(pairs_[p].type) *
-                                    length_scales_(pairs_[p].type));
+            const double s =
+                inverseLengthSquared(length_scales_(pairs_[p].type));
             for (std::size_t q = 0; q < pairs_.size(); ++q) {
                 if (pairs_[q].type != pairs_[p].type) continue;
                 const double delta = f.u(static_cast<Eigen::Index>(p)) -
                                      f.u(static_cast<Eigen::Index>(q));
-                sum += std::exp(-0.5 * s * delta * delta);
+                const SeValue se =
+                    squaredExponential(magnitude_variance_, s, delta);
+                if (!se.vanished) sum.add(se.k);
             }
         }
-        result(i) = magnitude_variance_ * sum;
+        result(i) = sum.finalize();
     }
     return result;
 }
@@ -570,14 +618,16 @@ void AdditivePairKernel::meanDerivatives(const PairFeatures& query,
     const Eigen::Index terms = basis.u.size();
     for (Eigen::Index p = 0; p < count; ++p) {
         const Eigen::Index type = pairs_[static_cast<std::size_t>(p)].type;
-        const double s = 1.0 / (length_scales_(type) * length_scales_(type));
+        const double s = inverseLengthSquared(length_scales_(type));
         double v = 0.0, d1 = 0.0, d2 = 0.0;
         for (Eigen::Index q = 0; q < terms; ++q) {
             if (basis.type[static_cast<std::size_t>(q)] != type) continue;
             const double delta = query.u(p) - basis.u(q);
-            const double k =
-                magnitude_variance_ * std::exp(-0.5 * s * delta * delta);
-            const double sd2 = s * delta * delta;
+            const SeValue se =
+                squaredExponential(magnitude_variance_, s, delta);
+            if (se.vanished) continue;
+            const double k = se.k;
+            const double sd2 = se.sd2;
             const double e = basis.energy_weight(q);
             const double g = basis.gradient_weight(q);
             v += k * e + s * delta * k * g;
@@ -602,7 +652,7 @@ KernelOperator::MeanFunction AdditivePairKernel::prepareMean(
         for (Eigen::Index i = 0; i < nl; ++i) {
             const PairFeatures f = kernel.features(query.row(i).transpose());
             kernel.meanDerivatives(f, basis, value, first, second);
-            result(i) = value.sum();
+            result(i) = gpr::safemath::sum2(value);
             for (std::size_t p = 0; p < kernel.pairs_.size(); ++p) {
                 const Pair& pair = kernel.pairs_[p];
                 const double coefficient = first(static_cast<Eigen::Index>(p));
@@ -657,7 +707,13 @@ KernelOperator::MeanHessianPreparation AdditivePairKernel::prepareMeanHessian(
             const Eigen::Vector3d g = f.gradient.row(row).transpose();
             // g = dr / r^3 with |g| = 1 / r^2; the Hessian of 1 / r is
             // (3 dr dr^T / r^2 - I) / r^3.
-            const double inverse_r2 = g.norm();
+            const double inverse_r2 = gpr::safemath::blueNorm2(g.data(), 3);
+            if (!(inverse_r2 > 0.0) || !std::isfinite(inverse_r2)) {
+                pair_blocks.push_back({3 * pair.first,
+                                       pair.second >= 0 ? 3 * pair.second : -1,
+                                       Eigen::Matrix3d::Zero()});
+                continue;
+            }
             const double inverse_r = std::sqrt(inverse_r2);
             const Eigen::Vector3d unit = g / inverse_r2;
             const Eigen::Matrix3d curvature =

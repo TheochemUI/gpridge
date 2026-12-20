@@ -761,12 +761,26 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Observation optimization_observation =
             retry_full_observation ? observation
                                    : selectOptimizationSubset(observation);
+        bool no_length_scales_resolved = false;
         if (!retry_full_observation &&
             optimization_row_pool_.size() ==
-                static_cast<std::size_t>(observation.R.rows()))
-            for (const std::size_t slot:
-                 holdLengthScalesUnresolvedBySubset(optimization_observation))
+                static_cast<std::size_t>(observation.R.rows())) {
+            for (const std::size_t slot: holdLengthScalesUnresolvedBySubset(
+                     optimization_observation, &no_length_scales_resolved))
                 held_length_scales.slots.push_back(slot);
+        }
+        if (no_length_scales_resolved && has_been_optimized_) {
+            ++unchanged_subset_fit_skips_;
+            last_fit_evaluations_ = 0;
+            last_fit_budget_evaluations_ = 0;
+            failedOptimizer = false;
+            last_failed_fit_improved_ = false;
+            if (report_level >= 1) {
+                log_man << "Hyperparameter subset: none of the length scales "
+                           "are resolved; conditioning at the fitted theta.\n";
+            }
+            break;
+        }
 
         // The minimizer depends on the selected rows and the start alone: an
         // append that leaves both as the last converged fit left them has no
@@ -1699,14 +1713,18 @@ std::vector<int> GaussianProcessRegression::selectFarthestPointRows(
 
 std::vector<std::size_t>
 GaussianProcessRegression::holdLengthScalesUnresolvedBySubset(
-    const Observation& subset)
+    const Observation& subset, bool* resolved_none)
 {
     // A pooled subset is the search's own footprint, and those rows can
     // lie a few thousandths of an angstrom apart. Fitting a length scale
     // they do not resolve moves it by an order of magnitude on the priors
     // alone; the posterior conditioned at those parameters is flat beside
     // the rows, and its curvature is the prior mean's. Such a length scale
-    // keeps its value. Signal and likelihood variances still fit.
+    // keeps its value. When at least one length scale is resolved, the
+    // signal and likelihood variances still fit. When none is and
+    // hyperparameters were already fitted, the fit conditions at the
+    // fitted theta.
+    if (resolved_none != nullptr) *resolved_none = false;
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return {};
@@ -1726,6 +1744,10 @@ GaussianProcessRegression::holdLengthScalesUnresolvedBySubset(
                 group[static_cast<std::size_t>(
                     length_scale_ties_.leader[static_cast<std::size_t>(t)])];
     }
+    const bool none =
+        !resolved.empty() && std::none_of(resolved.begin(), resolved.end(),
+                                          [](bool value) { return value; });
+    if (resolved_none != nullptr) *resolved_none = none;
     if (std::all_of(resolved.begin(), resolved.end(),
                     [](bool value) { return value; }))
         return {};

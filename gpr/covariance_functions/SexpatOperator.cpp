@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -1068,8 +1069,18 @@ KernelOperator::MeanFunction Sexpat::prepareMean(
     primitive->clearDistanceCache();
     auto kernel = std::make_shared<const Sexpat>(std::move(primitive));
     auto prepared = std::make_shared<PreparedAlphaK>();
-    if (count > 0 && !kernel->prepareAlphaK(training, weights.head(count),
-                                            weights, *prepared)) {
+    bool alpha_ready = count == 0;
+    if (count > 0) {
+        try {
+            alpha_ready = kernel->prepareAlphaK(training, weights.head(count),
+                                                weights, *prepared);
+        } catch (const std::range_error&) {
+            // 1/l^2 is outside binary64. The joint product evaluates the
+            // same kernel in long double.
+            alpha_ready = false;
+        }
+    }
+    if (count > 0 && !alpha_ready) {
         return [kernel, training,
                 weights](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
             return kernel->KernelOperator::applyJointCrossCovariance(
@@ -1116,7 +1127,14 @@ Eigen::VectorXd Sexpat::applyJointCrossCovariance(
     if (nl == 0 || nr == 0) return result;
     const Coord training = right_positions, query = left_positions;
     PreparedAlphaK prepared;
-    if (!prepareAlphaK(training, weights.head(nr), weights, prepared))
+    bool alpha_ready = false;
+    try {
+        alpha_ready =
+            prepareAlphaK(training, weights.head(nr), weights, prepared);
+    } catch (const std::range_error&) {
+        alpha_ready = false;
+    }
+    if (!alpha_ready)
         return KernelOperator::applyJointCrossCovariance(
             left_positions, right_positions, weights);
     Eigen::VectorXd energy = Eigen::VectorXd::Zero(nl);
@@ -1129,6 +1147,53 @@ Eigen::VectorXd Sexpat::applyJointCrossCovariance(
 }
 
 namespace {
+
+// Binary64 1/l^2. +Inf length is an exact zero weight. A positive length
+// whose square or 2/l^2 is not a normal binary64 value cannot be used here:
+// Inf * 0 in the pair contraction is NaN. A zero signal variance does not
+// read 1/l^2. Callers that evaluate the kernel in long double catch
+// std::range_error and fall back.
+[[nodiscard]] double sexpatInverseLength2(double length, double magnitude)
+{
+    if (std::isinf(length) && length > 0.0) return 0.0;
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::invalid_argument(
+            "Sexpat length scale must be positive and finite");
+    if (magnitude == 0.0) return 0.0;
+    const double square = length * length;
+    const double inverse = 1.0 / square;
+    if (!std::isnormal(square) || !std::isnormal(2.0 * inverse))
+        throw std::range_error(
+            "Sexpat inverse squared length scale is not representable in "
+            "binary64");
+    return inverse;
+}
+
+// Coincident atoms are a pole (infinite inverse). Non-finite coordinates stay
+// non-finite so the caller can refuse the image or the Hessian. Neither case
+// is an invalid argument.
+struct SexpatPairInverse {
+    double inv_r = 0.0;
+    double inv_r3 = 0.0;
+};
+
+[[nodiscard]] SexpatPairInverse sexpatPairInverse(double dx, double dy,
+                                                  double dz)
+{
+    SexpatPairInverse out;
+    const double r2 = dx * dx + dy * dy + dz * dz;
+    if (r2 == 0.0) {
+        out.inv_r = std::numeric_limits<double>::infinity();
+    } else if (std::isnan(r2)) {
+        out.inv_r = r2;
+    } else if (!(r2 > 0.0) || !std::isfinite(r2)) {
+        out.inv_r = std::numeric_limits<double>::quiet_NaN();
+    } else {
+        out.inv_r = 1.0 / std::sqrt(r2);
+    }
+    out.inv_r3 = out.inv_r * out.inv_r * out.inv_r;
+    return out;
+}
 
 // The dense Alpha-K pairs store this factor on AlphaKPairInfo::inv_l2.
 [[nodiscard]] double preparedCutoffInvL2(const std::vector<double>& inverse,
@@ -1152,7 +1217,12 @@ void Sexpat::predictMeanAlphaK(
         mu_G_out) const
 {
     PreparedAlphaK prepared;
-    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
+    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        mu_E_out.setConstant(nan);
+        mu_G_out.setConstant(nan);
+        return;
+    }
     predictMeanAlphaKPrepared(prepared, x_test, mu_E_out, mu_G_out);
 }
 
@@ -1170,6 +1240,10 @@ bool Sexpat::prepareAlphaK(
     if (dof <= 0 || x_train.cols() < dof) return false;
     if (alpha_E.size() < num_train ||
         alpha_G_flat.size() < num_train * (dof + 1))
+        return false;
+    if (!std::isfinite(primitive_->magnSigma2) ||
+        !alpha_E.head(num_train).allFinite() ||
+        !alpha_G_flat.head(num_train * (dof + 1)).allFinite())
         return false;
 
     if (conf_info.pair_cutoff > 0.0 || primitive_->farFieldRadius() > 0.0) {
@@ -1201,7 +1275,7 @@ bool Sexpat::prepareAlphaK(
         for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
             const double length = *(lengthScale.data() + n);
             prepared.cutoff_inv_l2[static_cast<std::size_t>(n)] =
-                1.0 / (length * length);
+                sexpatInverseLength2(length, primitive_->magnSigma2);
         }
         prepared.valid = true;
         return true;
@@ -1223,14 +1297,15 @@ bool Sexpat::prepareAlphaK(
     auto inv_l2_for_pairtype = [&](Index_t pt) {
         const double l =
             scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
-        return 1.0 / (l * l);
+        return sexpatInverseLength2(l, primitive_->magnSigma2);
     };
     auto active_pairtype = [&](Index_t pt) {
         // Index_t is unsigned: `pt < 0` is dead and EMPTY (-1) arrives
-        // as UINT32_MAX, which the equality catches.
+        // as UINT32_MAX, which the equality catches. With n_pt == 0 no
+        // pair type is registered, so every pt is inactive.
         if (pt == static_cast<Index_t>(EMPTY)) return false;
         if (!scalar_length && pt >= lengthScale.size()) return false;
-        if (conf_info.n_pt > 0 && pt >= conf_info.n_pt) return false;
+        if (pt >= conf_info.n_pt) return false;
         return true;
     };
 
@@ -1261,8 +1336,26 @@ bool Sexpat::prepareAlphaK(
         }
     }
 
+    if (dof != 3 * N_mov ||
+        static_cast<Eigen::Index>(
+            conf_info.atoms_froz_active.positions.size()) != 3 * N_fro)
+        return false;
+    if (!x_train.leftCols(dof).allFinite() ||
+        !conf_info.atoms_froz_active.positions.allFinite())
+        return false;
+
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
-    if (n_pairs == 0) return false;
+    if (n_pairs == 0) {
+        // No active pairs: k = magnSigma2 exactly, with zero Cartesian
+        // derivatives. Keep the preparation valid so prediction and the
+        // training quadratic form apply that constant kernel.
+        prepared.num_train = num_train;
+        prepared.dof = dof;
+        prepared.pairs = std::move(pairs);
+        prepared.alpha_E.assign(alpha_E.data(), alpha_E.data() + num_train);
+        prepared.valid = true;
+        return true;
+    }
 
     // Storage layout: row-major-of-packed-3D, mirrors aux::Distance.
     const double* const x_train_data = x_train.data();
@@ -1327,11 +1420,10 @@ bool Sexpat::prepareAlphaK(
             const double dx = dr[0];
             const double dy = dr[1];
             const double dz = dr[2];
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            const double r = std::sqrt(r2);
-            const double inv_r = 1.0 / r;
+            const SexpatPairInverse inv = sexpatPairInverse(dx, dy, dz);
+            const double inv_r = inv.inv_r;
+            const double inv_r3 = inv.inv_r3;
             invr_base[slot] = inv_r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
             // du/dx_a = -(x_a - x_b) * inv_r3
             const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
             linalg::CompensatedSum contraction;
@@ -1448,9 +1540,18 @@ void Sexpat::predictMeanAlphaKPrepared(
     const Eigen::Index num_test = x_test.rows();
     const Eigen::Index n_pairs =
         static_cast<Eigen::Index>(prepared.pairs.size());
-    if (num_test == 0 || n_pairs == 0 || mu_E_out.size() < num_test ||
+    if (num_test == 0 || mu_E_out.size() < num_test ||
         mu_G_out.rows() < num_test)
         return;
+    if (n_pairs == 0) {
+        linalg::CompensatedSum energy;
+        for (Eigen::Index i = 0; i < num_train; ++i)
+            energy.add(prepared.alpha_E[static_cast<size_t>(i)]);
+        const double shift = magnSigma2 * energy.value();
+        for (Eigen::Index m = 0; m < num_test; ++m)
+            mu_E_out(m) += shift;
+        return;
+    }
 
     const double* const x_test_data = x_test.data();
     const Eigen::Index x_test_cols = x_test.cols();
@@ -1504,10 +1605,10 @@ void Sexpat::predictMeanAlphaKPrepared(
             const double dx = dr[0];
             const double dy = dr[1];
             const double dz = dr[2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const double inv_r = 1.0 / r;
+            const SexpatPairInverse inv = sexpatPairInverse(dx, dy, dz);
+            const double inv_r = inv.inv_r;
+            const double inv_r3 = inv.inv_r3;
             inv_r_test[static_cast<size_t>(p)] = inv_r;
-            const double inv_r3 = inv_r * inv_r * inv_r;
             const Eigen::Index row6 = p * 6;
             dv_test[row6 + 0] = -dx * inv_r3;
             dv_test[row6 + 1] = -dy * inv_r3;

@@ -431,30 +431,55 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         gpr::PriorSqrtt prior_sqrtt;
         prior_sqrtt.setParameters(cfg.magn_prior);
         const double magn = std::exp(w(0));
-        if (magn > 0.0 && std::isfinite(magn)) {
-            gpr::FieldMatrixd x(1, 1);
-            x(0, 0) = magn;
-            const double lp = prior_sqrtt.calculateLogPrior(x);
-            energy += bayes_prior_weight * (-lp - w(0));
-            if (gradient != nullptr) {
-                // Penalty is -log p_log, so the coordinate derivative is the
-                // negation of PriorSqrtt::logCoordinateDerivative.
-                (*gradient)(0) += bayes_prior_weight *
-                                  (-prior_sqrtt.logCoordinateDerivative(magn));
+        if (!std::isfinite(w(0)) || !std::isfinite(magn) || !(magn > 0.0)) {
+            // exp(w) is 0 or +inf. Dropping the term deletes the log-Jacobian,
+            // and logCoordinateDerivative returns NaN for a non-positive x.
+            energy = std::numeric_limits<double>::infinity();
+            if (gradient != nullptr) gradient->setZero();
+            return;
+        }
+        gpr::FieldMatrixd x(1, 1);
+        x(0, 0) = magn;
+        const double lp = prior_sqrtt.calculateLogPrior(x);
+        if (!std::isfinite(lp)) {
+            energy = std::numeric_limits<double>::infinity();
+            if (gradient != nullptr) gradient->setZero();
+            return;
+        }
+        energy += bayes_prior_weight * (-lp - w(0));
+        if (gradient != nullptr) {
+            // Penalty is -log p_log, so the coordinate derivative is the
+            // negation of PriorSqrtt::logCoordinateDerivative.
+            const double slope = -prior_sqrtt.logCoordinateDerivative(magn);
+            if (!std::isfinite(slope)) {
+                energy = std::numeric_limits<double>::infinity();
+                gradient->setZero();
+                return;
             }
+            (*gradient)(0) += bayes_prior_weight * slope;
         }
     } else {
         // Default: half-Cauchy C+(0, A) on sigma_m = sqrt(magnSigma2),
         // log-space Jacobian -0.5 * w.
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
+        if (std::isfinite(sigma_m_sq) && denom > 0.0) {
             energy += bayes_prior_weight *
                       (std::log1p(sigma_m_sq / half_cauchy_A_sq) - 0.5 * w(0));
             if (gradient != nullptr) {
                 (*gradient)(0) +=
                     bayes_prior_weight * (sigma_m_sq / denom - 0.5);
             }
+        } else if (!std::isfinite(sigma_m_sq) && std::isfinite(w(0)) &&
+                   half_cauchy_A_sq > 0.0 && std::isfinite(half_cauchy_A_sq)) {
+            // log1p(exp(w)/A^2) - 0.5*w tends to 0.5*w - log(A^2), slope 0.5.
+            energy +=
+                bayes_prior_weight * (0.5 * w(0) - std::log(half_cauchy_A_sq));
+            if (gradient != nullptr) (*gradient)(0) += bayes_prior_weight * 0.5;
+        } else if (!std::isfinite(w(0)) || !std::isfinite(sigma_m_sq)) {
+            energy = std::numeric_limits<double>::infinity();
+            if (gradient != nullptr) gradient->setZero();
+            return;
         }
     }
 
@@ -470,19 +495,38 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
 
         for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
-            if (!(ell > 0.0) || !std::isfinite(ell)) continue;
+            // Non-finite exp(w), or an ell^2 that overflows, makes PriorT and
+            // PriorGaussian non-finite or leaves the slope at the wrong value
+            // -1. ell == 0 (underflow) is a valid natural-space argument.
+            if (!std::isfinite(w(i)) || !std::isfinite(ell) ||
+                !std::isfinite(ell * ell)) {
+                energy = std::numeric_limits<double>::infinity();
+                if (gradient != nullptr) gradient->setZero();
+                return;
+            }
             const double weight =
                 bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
             gpr::FieldMatrixd x(1, 1);
             x(0, 0) = ell;
             const double lp = use_t ? prior_t.calculateLogPrior(x)
                                     : prior_g.calculateLogPrior(x);
+            if (!std::isfinite(lp)) {
+                energy = std::numeric_limits<double>::infinity();
+                if (gradient != nullptr) gradient->setZero();
+                return;
+            }
             energy += weight * (-lp - w(i));
             if (gradient != nullptr) {
                 const gpr::FieldMatrixd lpg =
                     use_t ? prior_t.calculateLogPriorGradient(x)
                           : prior_g.calculateLogPriorGradient(x);
-                (*gradient)(i) += weight * (-lpg(0, 0) * ell - 1.0);
+                const double slope = -lpg(0, 0) * ell - 1.0;
+                if (!std::isfinite(slope)) {
+                    energy = std::numeric_limits<double>::infinity();
+                    gradient->setZero();
+                    return;
+                }
+                (*gradient)(i) += weight * slope;
             }
         }
     } else {
@@ -506,17 +550,39 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
             const double weight =
                 bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
-            if (denom_ls > 0.0) {
+            if (std::isfinite(r_sq) && denom_ls > 0.0) {
                 energy +=
                     weight * (kMapStudentTNorm *
                                   std::log1p(r_sq / (kMapStudentTNu *
                                                      kMapStudentTSigmaSq)) -
                               w(i) + std::log(rho0));
                 if (gradient != nullptr) {
-                    (*gradient)(i) +=
-                        weight *
-                        ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
+                    // (2*norm)*r_sq overflows while r_sq/denom_ls is in (0, 1].
+                    // Keep the left-associated product whenever it is finite so
+                    // ordinary points stay bit-identical.
+                    double slope =
+                        (2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0;
+                    if (!std::isfinite(slope))
+                        slope =
+                            (2.0 * kMapStudentTNorm) * (r_sq / denom_ls) - 1.0;
+                    (*gradient)(i) += weight * slope;
                 }
+            } else if (std::isfinite(w(i)) && std::isfinite(rho0) &&
+                       rho0 > 0.0) {
+                // r^2 is not representable. log(1 + r^2/a) = log(r^2) - log(a)
+                // and the slope tends to 2*norm - 1.
+                const double log_rho0 = std::log(rho0);
+                const double log_a =
+                    std::log(kMapStudentTNu * kMapStudentTSigmaSq);
+                const double log_r_sq = 2.0 * w(i) - 2.0 * log_rho0;
+                energy += weight * (kMapStudentTNorm * (log_r_sq - log_a) -
+                                    w(i) + log_rho0);
+                if (gradient != nullptr)
+                    (*gradient)(i) += weight * (2.0 * kMapStudentTNorm - 1.0);
+            } else {
+                energy = std::numeric_limits<double>::infinity();
+                if (gradient != nullptr) gradient->setZero();
+                return;
             }
         }
     }
@@ -565,15 +631,27 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         gpr::PriorSqrtt prior_sqrtt;
         prior_sqrtt.setParameters(cfg.magn_prior);
         const double magn = std::exp(w(0));
-        if (magn > 0.0 && std::isfinite(magn)) {
-            gradient(0) += bayes_prior_weight *
-                           (-prior_sqrtt.logCoordinateDerivative(magn));
+        if (!std::isfinite(w(0)) || !std::isfinite(magn) || !(magn > 0.0)) {
+            gradient.setZero();
+            return false;
         }
+        const double slope = -prior_sqrtt.logCoordinateDerivative(magn);
+        if (!std::isfinite(slope)) {
+            gradient.setZero();
+            return false;
+        }
+        gradient(0) += bayes_prior_weight * slope;
     } else {
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
+        if (std::isfinite(sigma_m_sq) && denom > 0.0) {
             gradient(0) += bayes_prior_weight * (sigma_m_sq / denom - 0.5);
+        } else if (!std::isfinite(sigma_m_sq) && std::isfinite(w(0)) &&
+                   half_cauchy_A_sq > 0.0 && std::isfinite(half_cauchy_A_sq)) {
+            gradient(0) += bayes_prior_weight * 0.5;
+        } else if (!std::isfinite(w(0)) || !std::isfinite(sigma_m_sq)) {
+            gradient.setZero();
+            return false;
         }
     }
 
@@ -587,15 +665,23 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             prior_g.setParameters(cfg.lengthscale_prior);
         for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
-            if (!(ell > 0.0) || !std::isfinite(ell)) continue;
+            if (!std::isfinite(w(i)) || !std::isfinite(ell) ||
+                !std::isfinite(ell * ell)) {
+                gradient.setZero();
+                return false;
+            }
             gpr::FieldMatrixd x(1, 1);
             x(0, 0) = ell;
             const gpr::FieldMatrixd lpg =
                 use_t ? prior_t.calculateLogPriorGradient(x)
                       : prior_g.calculateLogPriorGradient(x);
-            gradient(i) += bayes_prior_weight *
-                           mapPriorWeight(cfg, i, w.size()) *
-                           (-lpg(0, 0) * ell - 1.0);
+            const double slope = -lpg(0, 0) * ell - 1.0;
+            if (!std::isfinite(slope)) {
+                gradient.setZero();
+                return false;
+            }
+            gradient(i) +=
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) * slope;
         }
     } else {
         // Mirrors the applyMapPenalty default branch: r = ell/rho0, the
@@ -605,11 +691,25 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
-            if (denom_ls > 0.0) {
-                gradient(i) +=
-                    bayes_prior_weight * mapPriorWeight(cfg, i, w.size()) *
-                    ((2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0);
+            const double weight =
+                bayes_prior_weight * mapPriorWeight(cfg, i, w.size());
+            double slope = 0.0;
+            if (std::isfinite(r_sq) && denom_ls > 0.0) {
+                slope = (2.0 * kMapStudentTNorm) * r_sq / denom_ls - 1.0;
+                if (!std::isfinite(slope))
+                    slope = (2.0 * kMapStudentTNorm) * (r_sq / denom_ls) - 1.0;
+            } else if (std::isfinite(w(i)) && std::isfinite(rho0) &&
+                       rho0 > 0.0) {
+                slope = 2.0 * kMapStudentTNorm - 1.0;
+            } else {
+                gradient.setZero();
+                return false;
             }
+            if (!std::isfinite(slope)) {
+                gradient.setZero();
+                return false;
+            }
+            gradient(i) += weight * slope;
         }
     }
 
@@ -638,7 +738,11 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
         }
     }
 
-    return gradient.allFinite();
+    if (!gradient.allFinite()) {
+        gradient.setZero();
+        return false;
+    }
+    return true;
 }
 
 /// Directional curvature of the selected MAP prior and barrier terms.
@@ -659,21 +763,39 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                              cfg.magn_prior.getS2();
     } else if (mapMagnPriorActive(cfg)) {
         const double root = std::exp(0.5 * w(0));
-        const double mu = cfg.magn_prior.getMu();
-        const double a = cfg.magn_prior.getNu() * cfg.magn_prior.getS2();
-        const double centered = root - mu;
-        const double denominator = a + centered * centered;
-        const double curvature =
-            0.25 * (cfg.magn_prior.getNu() + 1.0) * root *
-            ((2.0 * root - mu) * a - mu * centered * centered) /
-            (denominator * denominator);
-        barrier_curvature +=
-            bayes_prior_weight * curvature * direction(0) * direction(0);
+        const double magn = std::exp(w(0));
+        if (!std::isfinite(w(0)) || !std::isfinite(magn) || !(magn > 0.0)) {
+            if (direction(0) != 0.0)
+                return std::numeric_limits<double>::infinity();
+        } else {
+            const double mu = cfg.magn_prior.getMu();
+            const double a = cfg.magn_prior.getNu() * cfg.magn_prior.getS2();
+            const double centered = root - mu;
+            const double denominator = a + centered * centered;
+            const double curvature_raw =
+                0.25 * (cfg.magn_prior.getNu() + 1.0) * root *
+                ((2.0 * root - mu) * a - mu * centered * centered) /
+                (denominator * denominator);
+            // Powers of a huge but finite root overflow to NaN. The curvature
+            // of this penalty tends to 0 there.
+            const double curvature =
+                std::isnan(curvature_raw) ? 0.0 : curvature_raw;
+            if (!std::isfinite(curvature)) {
+                if (direction(0) != 0.0)
+                    return std::numeric_limits<double>::infinity();
+            } else {
+                barrier_curvature += bayes_prior_weight * curvature *
+                                     direction(0) * direction(0);
+            }
+        }
     } else {
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
-        const double half_cauchy_curv =
-            denom > 0.0 ? half_cauchy_A_sq * sigma_m_sq / (denom * denom) : 0.0;
+        double half_cauchy_curv = 0.0;
+        if (std::isfinite(sigma_m_sq) && denom > 0.0) {
+            const double raw = half_cauchy_A_sq * sigma_m_sq / (denom * denom);
+            if (std::isfinite(raw)) half_cauchy_curv = raw;
+        }
         barrier_curvature +=
             bayes_prior_weight * half_cauchy_curv * direction(0) * direction(0);
     }
@@ -684,6 +806,12 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
         const double nu = cfg.lengthscale_prior.getNu();
         for (Eigen::Index i = 1; i < mapLengthscaleEnd(cfg, w.size()); ++i) {
             const double ell = std::exp(w(i));
+            if (!std::isfinite(w(i)) || !std::isfinite(ell) ||
+                !std::isfinite(ell * ell)) {
+                if (direction(i) != 0.0)
+                    return std::numeric_limits<double>::infinity();
+                continue;
+            }
             double curvature = ell * (2.0 * ell - mu) / s2;
             if (nu > 0.0) {
                 const double centered = ell - mu;
@@ -692,6 +820,12 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                 curvature = (nu + 1.0) * ell *
                             ((2.0 * ell - mu) * a - mu * centered * centered) /
                             (denominator * denominator);
+            }
+            if (std::isnan(curvature)) curvature = 0.0;
+            if (!std::isfinite(curvature)) {
+                if (direction(i) != 0.0)
+                    return std::numeric_limits<double>::infinity();
+                continue;
             }
             barrier_curvature += bayes_prior_weight *
                                  mapPriorWeight(cfg, i, w.size()) * curvature *
@@ -705,14 +839,25 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
             const double rho0 = mapLengthscaleRho0(cfg, i);
             const double r_sq = std::exp(2.0 * w(i)) / (rho0 * rho0);
             const double denom_ls = kMapStudentTNu * kMapStudentTSigmaSq + r_sq;
-            if (denom_ls > 0.0) {
-                const double ls_curv = 4.0 * kMapStudentTNu * kMapStudentTNorm *
-                                       kMapStudentTSigmaSq * r_sq /
-                                       (denom_ls * denom_ls);
-                barrier_curvature += bayes_prior_weight *
-                                     mapPriorWeight(cfg, i, w.size()) *
-                                     ls_curv * direction(i) * direction(i);
+            double ls_curv = 0.0;
+            if (std::isfinite(r_sq) && denom_ls > 0.0) {
+                const double raw = 4.0 * kMapStudentTNu * kMapStudentTNorm *
+                                   kMapStudentTSigmaSq * r_sq /
+                                   (denom_ls * denom_ls);
+                if (std::isfinite(raw)) {
+                    ls_curv = raw;
+                } else {
+                    const double ratio = r_sq / denom_ls;
+                    const double a_over_denom =
+                        (kMapStudentTNu * kMapStudentTSigmaSq) / denom_ls;
+                    const double stable =
+                        4.0 * kMapStudentTNorm * ratio * a_over_denom;
+                    if (std::isfinite(stable)) ls_curv = stable;
+                }
             }
+            barrier_curvature += bayes_prior_weight *
+                                 mapPriorWeight(cfg, i, w.size()) * ls_curv *
+                                 direction(i) * direction(i);
         }
     }
 

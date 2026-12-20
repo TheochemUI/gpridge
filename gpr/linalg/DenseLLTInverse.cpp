@@ -4,6 +4,7 @@
 
 #include "DenseLLTInverse.h"
 
+#include <cmath>
 #include <stdexcept>
 
 #include "SerialEigenThreads.h"
@@ -19,9 +20,21 @@ using SerialEigenFactor = ScopedSerialEigenThreads;
 bool DenseLLTInverse::factorise(const EigenMatrix& K)
 {
     [[maybe_unused]] const SerialEigenFactor serial_factor;
+    if (K.rows() != K.cols() || !K.allFinite()) {
+        factored_ = false;
+        return false;
+    }
     llt_.compute(K);
-    factored_ = (llt_.info() == Eigen::Success);
-    return factored_;
+    factored_ = llt_.info() == Eigen::Success;
+    if (!factored_) return false;
+    const auto diagonal = llt_.matrixLLT().diagonal();
+    for (Eigen::Index i = 0; i < diagonal.size(); ++i) {
+        if (!(diagonal(i) > 0.0) || !std::isfinite(diagonal(i))) {
+            factored_ = false;
+            return false;
+        }
+    }
+    return true;
 }
 
 Eigen::VectorXd DenseLLTInverse::solve(const Eigen::VectorXd& b) const

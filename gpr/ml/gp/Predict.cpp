@@ -154,7 +154,10 @@ PredictProfile& predict_profile()
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior()) return;
+    if (hasDevicePosterior()) {
+        a.resize(0);
+        return;
+    }
 #endif
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
@@ -350,15 +353,25 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         hssvd_variance_calibration_factor_ =
             hssvd_basis_.computeVarianceCalibrationFactor(y, total_sigma2);
         if (hssvd_dual_kernel_) {
-            hssvd_dual_predict_weights_ =
-                hssvd_basis_.leftSingularVectors() *
-                (hssvd_p_.array() /
-                 hssvd_basis_.singularValues().array().square())
-                    .matrix();
+            const Eigen::ArrayXd singular_sq =
+                hssvd_basis_.singularValues().array().square();
+            const Eigen::ArrayXd dual_coeff = hssvd_p_.array() / singular_sq;
+            if (!singular_sq.allFinite() || !hssvd_p_.allFinite() ||
+                !dual_coeff.allFinite()) {
+                hssvd_dual_predict_weights_.resize(0);
+            } else {
+                hssvd_dual_predict_weights_ =
+                    hssvd_basis_.leftSingularVectors() * dual_coeff.matrix();
+                if (!hssvd_dual_predict_weights_.allFinite()) {
+                    hssvd_dual_predict_weights_.resize(0);
+                }
+            }
             refreshHssvdDualForceJacobianWeights();
             if (report_level >= 3) {
-                static int dbg_calls = 0;
-                if (dbg_calls++ < 4) {
+                static std::atomic<int> dbg_calls{0};
+                const int dbg_call =
+                    dbg_calls.fetch_add(1, std::memory_order_relaxed);
+                if (dbg_call < 4) {
                     int rk = 0, np = 1;
 #ifdef GPR_HAVE_MPI
                     int up = 0;
@@ -374,7 +387,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                         "sigma2=%.17g y.norm=%.17g p.norm=%.17g "
                         "S0=%.17g Smin=%.17g dualw.norm=%.17g "
                         "dualw.max=%.17g\n",
-                        dbg_calls - 1, np, rk, (long)hssvd_basis_.rank(),
+                        dbg_call, np, rk, (long)hssvd_basis_.rank(),
                         (long)hssvd_basis_.numObs(), total_sigma2, y.norm(),
                         hssvd_p_.norm(),
                         hssvd_basis_.singularValues().size() > 0
@@ -385,7 +398,10 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
                                   hssvd_basis_.singularValues().size() - 1)
                             : 0.0,
                         hssvd_dual_predict_weights_.norm(),
-                        hssvd_dual_predict_weights_.cwiseAbs().maxCoeff());
+                        hssvd_dual_predict_weights_.size() == 0
+                            ? 0.0
+                            : hssvd_dual_predict_weights_.cwiseAbs()
+                                  .maxCoeff());
                 }
             }
         } else {
@@ -397,6 +413,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         b.resize(0);
         return;
     }
+    hssvd_p_.resize(0);
 #ifdef GPR_LINALG_SCALAPACK
     if (usesRankOwnedMixturePosterior()) {
         b.resize(0);
@@ -598,6 +615,9 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
         training_inverse_diagonal_ =
             backend().cholesky_inverse_diagonal_distributed(
                 L, static_cast<int>(a.size()));
+    } else if (rigid_deflation_.isActiveForFullOrder(a.size())) {
+        training_inverse_diagonal_ =
+            rigid_deflation_.fullInverseDiagonalFromFactor(L);
     } else {
         const EigenMatrix inverse_factor =
             L.template triangularView<Eigen::Lower>().solve(
@@ -688,6 +708,9 @@ Eigen::MatrixXd GaussianProcessRegression::descriptorForceJacobianWeights(
     // plain J^T w here cancels the translation part of large weights only
     // to rounding, and the Hessian would no longer differentiate the mean.
     if (alpha_k.valid && alpha_k.num_train == ntrain) {
+        if (!hssvd_l_feat_.allFinite() || !(hssvd_l_feat_.array() > 0.0).all())
+            throw std::logic_error(
+                "descriptor length scales must be finite and positive");
         if (alpha_k.cutoff_rows.empty() &&
             static_cast<Eigen::Index>(alpha_k.pairs.size()) == dfeat &&
             static_cast<Eigen::Index>(alpha_k.c_p_train.size()) ==
@@ -874,6 +897,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // (D_train x D_test) accumulator sub-block loop.
         if (use_alpha_k_predict_mean_ && sexpat_cov_func &&
             full_cartesian_training_dimension_ == D &&
+            static_cast<Eigen::Index>(D) + 1 > 0 &&
+            R_matrix.rows() % (static_cast<Eigen::Index>(D) + 1) == 0 &&
             !sexpat_cov_func->usesManifoldChart() &&
             !sexpat_cov_func->usesGeodesicHeatKernel()) {
             // R_matrix is the per-observation training matrix with each
@@ -979,16 +1004,24 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 
             // Splice mu_E + mu_G into alpha_k_mean using the column-major
             // (m, d) layout matching image1.E / image1.G downstream.
-            for (Index_t m = 0; m < N_im; ++m) {
-                alpha_k_mean(m) += mu_E_out(m);
-            }
-            for (Index_t d = 0; d < D; ++d) {
+            const Eigen::Index eg_need = static_cast<Eigen::Index>(N_im) *
+                                         (static_cast<Eigen::Index>(D) + 1);
+            if (eg_need < static_cast<Eigen::Index>(N_im) ||
+                alpha_k_mean.size() < eg_need) {
+                EG_R_local.setConstant(
+                    std::numeric_limits<double>::quiet_NaN());
+            } else {
                 for (Index_t m = 0; m < N_im; ++m) {
-                    alpha_k_mean(N_im + d * N_im + m) += mu_G_out(m, d);
+                    alpha_k_mean(m) += mu_E_out(m);
                 }
+                for (Index_t d = 0; d < D; ++d) {
+                    for (Index_t m = 0; m < N_im; ++m) {
+                        alpha_k_mean(N_im + d * N_im + m) += mu_G_out(m, d);
+                    }
+                }
+                EG_R_local += alpha_k_mean;
             }
-            EG_R_local += alpha_k_mean;
-        } else {
+        } else if (sexpat_cov_func != nullptr) {
             Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
             accumulateCrossCovarianceMatVecLocal(
                 R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
@@ -1033,6 +1066,18 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                                      static_cast<int>(KK.cols()), a.data(),
                                      EG_R.data(), product_mode);
 #endif
+
+    const Eigen::Index eg_need =
+        static_cast<Eigen::Index>(N_im) * (static_cast<Eigen::Index>(D) + 1);
+    if (eg_need < static_cast<Eigen::Index>(N_im) || EG_R.size() < eg_need) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        image1.E.resize(1, N_im);
+        image1.G.resize(N_im, D);
+        image1.E.setConstant(nan);
+        image1.G.setConstant(nan);
+        ++num_of_potential_calls;
+        return;
+    }
 
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
@@ -1190,10 +1235,14 @@ void unstackEnergyGradient(const Observation& stacked,
         const Index_t n = row_counts[i];
         queries[i]->E.resize(1, n);
         queries[i]->G.resize(n, D);
-        if (stacked.E.cols() >= offset + n)
+        if (stacked.E.rows() >= 1 && stacked.E.cols() >= offset + n)
             queries[i]->E = stacked.E.block(0, offset, 1, n);
-        if (stacked.G.rows() >= offset + n)
+        else
+            queries[i]->E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        if (stacked.G.rows() >= offset + n && stacked.G.cols() >= D)
             queries[i]->G = stacked.G.block(offset, 0, n, D);
+        else
+            queries[i]->G.setConstant(std::numeric_limits<double>::quiet_NaN());
         offset += n;
     }
 }
@@ -1205,7 +1254,17 @@ void GaussianProcessRegression::calculatePotentialBatch(
 {
     Observation stacked;
     std::vector<Index_t> row_counts;
-    if (!stackSameCompositionQueries(queries, stacked, row_counts)) return;
+    if (!stackSameCompositionQueries(queries, stacked, row_counts)) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        for (Observation* q: queries) {
+            if (q == nullptr || q->R.rows() < 0 || q->R.cols() < 0) continue;
+            q->E.resize(1, q->R.rows());
+            q->G.resize(q->R.rows(), q->R.cols());
+            q->E.setConstant(nan);
+            q->G.setConstant(nan);
+        }
+        return;
+    }
     calculatePotentialDispatched(stacked);
     unstackEnergyGradient(stacked, queries, row_counts);
 }
@@ -1215,7 +1274,17 @@ void GaussianProcessRegression::calculateVarianceBatch(
 {
     Observation stacked;
     std::vector<Index_t> row_counts;
-    if (!stackSameCompositionQueries(queries, stacked, row_counts)) return;
+    if (!stackSameCompositionQueries(queries, stacked, row_counts)) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        for (Observation* q: queries) {
+            if (q == nullptr || q->R.rows() < 0 || q->R.cols() < 0) continue;
+            q->E.resize(1, q->R.rows());
+            q->G.resize(q->R.rows(), q->R.cols());
+            q->E.setConstant(nan);
+            q->G.setConstant(nan);
+        }
+        return;
+    }
     calculateVarianceDispatched(stacked);
     unstackEnergyGradient(stacked, queries, row_counts);
 }

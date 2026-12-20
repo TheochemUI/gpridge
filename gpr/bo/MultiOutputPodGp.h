@@ -134,14 +134,15 @@ public:
 
         const double log_det_K =
             2.0 * llt.matrixLLT().diagonal().array().log().sum();
-        const Eigen::VectorXd Kinv_k = llt.solve(k_star);
+        const Eigen::VectorXd Linv_k = llt.matrixL().solve(k_star);
+        const Eigen::VectorXd Kinv_k = llt.matrixU().solve(Linv_k);
         const Eigen::MatrixXd Kinv_Y = llt.solve(Y_std);
 
         double log_det_info = 0.0;
         Eigen::MatrixXd R_Y = Kinv_Y;  // P * Y where P = K^{-1} - K^{-1} H (H^T
                                        // K^{-1} H)^{-1} H^T K^{-1}
         Eigen::VectorXd w = Kinv_k;
-        double var_unit = k_ss - k_star.dot(Kinv_k);
+        double var_unit = k_ss - Linv_k.squaredNorm();
 
         if (p > 0) {
             const Eigen::MatrixXd Kinv_H = llt.solve(H_train);
@@ -162,9 +163,10 @@ public:
 
             const Eigen::VectorXd delta_h =
                 h_star - H_train.transpose() * Kinv_k;
-            const Eigen::VectorXd gamma = info_llt.solve(delta_h);
+            const Eigen::VectorXd Linv_dh = info_llt.matrixL().solve(delta_h);
+            const Eigen::VectorXd gamma = info_llt.matrixU().solve(Linv_dh);
             w.noalias() += Kinv_H * gamma;
-            var_unit += delta_h.dot(gamma);
+            var_unit += Linv_dh.squaredNorm();
         }
 
         // Profile out per-mode signal variance analytically:
@@ -183,7 +185,9 @@ public:
             total_lml += -0.5 * (dof * std::log(two_pi_e * s2_hat) + log_det_K +
                                  log_det_info);
         }
-        if (!std::isfinite(total_lml) || !w.allFinite()) return false;
+        if (!std::isfinite(total_lml) || !std::isfinite(var_unit) ||
+            !w.allFinite())
+            return false;
 
         weights_out = std::move(w);
         latent_var_unit_out = std::max(0.0, var_unit);
@@ -608,21 +612,39 @@ public:
 ///
 /// Maps a 3D structured (nx x ny x nz) control net onto fixed-dimension
 /// geometric invariants (centroid shift, bounding-box/principal axis extents,
-/// directional edge-length moments, and hexahedral cell-volume moments — the
+/// directional edge-length moments, and hexahedral cell-volume moments - the
 /// continuum FVM analog of local environment descriptors) so a GP stays
 /// fixed-dimension even when arbitrary subsets of control points move.
 inline Eigen::VectorXd structuredMeshDescriptor(
     const std::array<std::vector<double>, 3>& X, const std::array<int, 3>& dims)
 {
     const int nx = dims[0], ny = dims[1], nz = dims[2];
-    const std::size_t n = static_cast<std::size_t>(nx * ny * nz);
-    if (nx < 2 || ny < 2 || nz < 2 || X[0].size() != n || X[1].size() != n ||
-        X[2].size() != n) {
+    if (nx < 2 || ny < 2 || nz < 2) {
         throw std::invalid_argument(
             "invalid structured control net dimensions");
     }
-    auto idx = [nx, ny](int i, int j, int k) -> std::size_t {
-        return static_cast<std::size_t>(i + nx * (j + ny * k));
+    const std::size_t nx_u = static_cast<std::size_t>(nx);
+    const std::size_t ny_u = static_cast<std::size_t>(ny);
+    const std::size_t nz_u = static_cast<std::size_t>(nz);
+    if (nx_u > std::numeric_limits<std::size_t>::max() / ny_u) {
+        throw std::invalid_argument(
+            "structured control net dimensions overflow");
+    }
+    const std::size_t nxy = nx_u * ny_u;
+    if (nz_u > std::numeric_limits<std::size_t>::max() / nxy) {
+        throw std::invalid_argument(
+            "structured control net dimensions overflow");
+    }
+    const std::size_t n = nxy * nz_u;
+    if (X[0].size() != n || X[1].size() != n || X[2].size() != n) {
+        throw std::invalid_argument(
+            "invalid structured control net dimensions");
+    }
+    auto idx = [nx_u, ny_u](int i, int j, int k) -> std::size_t {
+        const std::size_t ii = static_cast<std::size_t>(i);
+        const std::size_t jj = static_cast<std::size_t>(j);
+        const std::size_t kk = static_cast<std::size_t>(k);
+        return ii + nx_u * (jj + ny_u * kk);
     };
     auto pt = [&](int i, int j, int k) -> Eigen::Vector3d {
         const std::size_t r = idx(i, j, k);
@@ -651,7 +673,7 @@ inline Eigen::VectorXd structuredMeshDescriptor(
             east_mean += pt(nx - 1, j, k);
         }
     }
-    east_mean /= static_cast<double>(ny * nz);
+    east_mean /= static_cast<double>(ny_u * nz_u);
 
     // 2. FVM-style hexahedral cell volumes (mean, std, min, max) + face-area
     // sums (3)
@@ -659,7 +681,7 @@ inline Eigen::VectorXd structuredMeshDescriptor(
     double vol_min = std::numeric_limits<double>::infinity();
     double vol_max = -std::numeric_limits<double>::infinity();
     double area_x = 0.0, area_y = 0.0, area_z = 0.0;
-    const int ncells = (nx - 1) * (ny - 1) * (nz - 1);
+    const std::size_t ncells = (nx_u - 1) * (ny_u - 1) * (nz_u - 1);
     for (int k = 0; k < nz - 1; ++k) {
         for (int j = 0; j < ny - 1; ++j) {
             for (int i = 0; i < nx - 1; ++i) {

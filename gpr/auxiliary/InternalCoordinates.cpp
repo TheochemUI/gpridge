@@ -23,6 +23,102 @@ namespace {
 
 constexpr double kPi = 3.141592653589793238462643383279502884;
 
+// Overflow-safe Euclidean norms. std::hypot scales, so a component past
+// ~1e154 does not flush the way sqrt(x*x + y*y + z*z) does.
+double safeHypot(double x, double y)
+{
+    return std::hypot(x, y);
+}
+
+double blueNorm2(const Eigen::Vector3d& v)
+{
+    return std::hypot(v.x(), v.y(), v.z());
+}
+
+// Bond lengths must match Eigen's Vector3d::norm(), which is sqrt of the
+// sum of squares. std::hypot is correctly rounded and differs by 1 ULP on
+// ordinary coordinates. Fall back to hypot only when that sum overflows.
+double cartesianNorm(const Eigen::Vector3d& v)
+{
+    const double sq = v.squaredNorm();
+    if (std::isfinite(sq)) return std::sqrt(sq);
+    return blueNorm2(v);
+}
+
+// Kahan, "How Futile are Mindless Assessments of Roundoff", section 12.
+// theta = 2 atan2(||uh - vh||, ||uh + vh||) lies in [0, pi]. Folding to
+// the acute angle would map a linear molecule onto 0.
+double kahanAxisAngle(const Eigen::Vector3d& u, const Eigen::Vector3d& v)
+{
+    const double nu = blueNorm2(u);
+    const double nv = blueNorm2(v);
+    if (!(nu > std::numeric_limits<double>::min()) ||
+        !(nv > std::numeric_limits<double>::min())) {
+        throw UndefinedInternalCoordinate(
+            "internal coordinate angle has zero-length leg");
+    }
+    const Eigen::Vector3d uh = u / nu;
+    const Eigen::Vector3d vh = v / nv;
+    return 2.0 * std::atan2(blueNorm2(uh - vh), blueNorm2(uh + vh));
+}
+
+// Sine of the angle between u and v, computed from unit vectors so the
+// cross product cannot overflow.
+double legSine(const Eigen::Vector3d& u, const Eigen::Vector3d& v)
+{
+    const double nu = blueNorm2(u);
+    const double nv = blueNorm2(v);
+    if (!(nu > 0.0) || !(nv > 0.0) || !std::isfinite(nu) ||
+        !std::isfinite(nv)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return blueNorm2((u / nu).cross(v / nv));
+}
+
+bool dihedralLegsDegenerate(const Eigen::Vector3d& dx1,
+                            const Eigen::Vector3d& dx2,
+                            const Eigen::Vector3d& dx3)
+{
+    const double sin_b = legSine(dx1, dx2);
+    const double sin_c = legSine(dx2, dx3);
+    if (!std::isfinite(sin_b) || !std::isfinite(sin_c)) return true;
+    return angleIsCollinear(sin_b * sin_b) || angleIsCollinear(sin_c * sin_c);
+}
+
+// Unit bending-plane normal. A collinear triple has no usable plane, so
+// the reference is left unset rather than filled with roundoff.
+bool bendingPlaneNormal(const Eigen::Vector3d& u, const Eigen::Vector3d& v,
+                        Eigen::Vector3d& normal)
+{
+    const double sine = legSine(u, v);
+    if (!std::isfinite(sine) || angleIsCollinear(sine * sine)) return false;
+    const double nu = blueNorm2(u);
+    const double nv = blueNorm2(v);
+    const Eigen::Vector3d n = (u / nu).cross(v / nv);
+    normal = n / sine;
+    return normal.allFinite();
+}
+
+// Orthonormal bend axes perpendicular to a unit antiparallel axis.
+// Returns false instead of dividing by a zero or non-finite normal.
+bool linearBendFrame(const Eigen::Vector3d& axis, Eigen::Vector3d& n1,
+                     Eigen::Vector3d& n2)
+{
+    if (!axis.allFinite() || !(blueNorm2(axis) > 0.0)) return false;
+    int least = 0;
+    for (int k = 1; k < 3; ++k) {
+        if (std::abs(axis(k)) < std::abs(axis(least))) least = k;
+    }
+    Eigen::Vector3d e = Eigen::Vector3d::Zero();
+    e(least) = 1.0;
+    n1 = axis.cross(e);
+    const double n1n = blueNorm2(n1);
+    if (!(n1n > 0.0) || !n1.allFinite()) return false;
+    n1 /= n1n;
+    n2 = axis.cross(n1);
+    return n2.allFinite() && blueNorm2(n2) > 0.0;
+}
+
 void validateAtomIndex(int atom, int n_atoms)
 {
     if (atom < 0 || atom >= n_atoms) {
@@ -87,8 +183,8 @@ double primitiveValue(const PrimitiveInternal& primitive,
     if (primitive.kind == PrimitiveKind::Bond) {
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
-        const double r = box.displacement(a, b).norm();
-        if (r <= std::numeric_limits<double>::min()) {
+        const double r = cartesianNorm(box.displacement(a, b));
+        if (!(r > std::numeric_limits<double>::min()) || !std::isfinite(r)) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate bond has zero length");
         }
@@ -100,12 +196,7 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto c = atomPosition(x, primitive.atoms[2]);
         const auto u = box.displacement(b, a);
         const auto v = box.displacement(b, c);
-        const double denom = u.norm() * v.norm();
-        if (denom <= std::numeric_limits<double>::min()) {
-            throw UndefinedInternalCoordinate(
-                "internal coordinate angle has zero-length leg");
-        }
-        return std::atan2(u.cross(v).norm(), u.dot(v));
+        return kahanAxisAngle(u, v);
     }
     if (primitive.kind == PrimitiveKind::LinearBend) {
         const auto a = atomPosition(x, primitive.atoms[0]);
@@ -113,14 +204,23 @@ double primitiveValue(const PrimitiveInternal& primitive,
         const auto c = atomPosition(x, primitive.atoms[2]);
         const auto u = box.displacement(b, a);
         const auto v = box.displacement(b, c);
-        const double ru = u.norm();
-        const double rv = v.norm();
-        if (ru <= std::numeric_limits<double>::min() ||
-            rv <= std::numeric_limits<double>::min()) {
+        if (!primitive.reference.allFinite()) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate linear bend has a non-finite reference");
+        }
+        const double ru = blueNorm2(u);
+        const double rv = blueNorm2(v);
+        if (!(ru > std::numeric_limits<double>::min()) ||
+            !(rv > std::numeric_limits<double>::min())) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate linear bend has zero-length leg");
         }
-        return primitive.reference.dot(u / ru + v / rv);
+        const double value = primitive.reference.dot(u / ru + v / rv);
+        if (!std::isfinite(value)) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate linear bend has a non-finite reference");
+        }
+        return value;
     }
 
     const auto a = atomPosition(x, primitive.atoms[0]);
@@ -130,12 +230,27 @@ double primitiveValue(const PrimitiveInternal& primitive,
     const auto dx1 = box.displacement(a, b);
     const auto dx2 = box.displacement(b, c);
     const auto dx3 = box.displacement(c, d);
-    const auto n1 = dx1.cross(dx2);
-    const auto n2 = dx2.cross(dx3);
-    const double numer = dx2.dot(n1.cross(n2));
-    const double denom = dx2.norm() * n1.dot(n2);
-    const double norm2 = numer * numer + denom * denom;
-    if (norm2 <= std::numeric_limits<double>::min()) {
+    const double l1 = blueNorm2(dx1);
+    const double l2 = blueNorm2(dx2);
+    const double l3 = blueNorm2(dx3);
+    if (!(l1 > std::numeric_limits<double>::min()) ||
+        !(l2 > std::numeric_limits<double>::min()) ||
+        !(l3 > std::numeric_limits<double>::min()) ||
+        dihedralLegsDegenerate(dx1, dx2, dx3)) {
+        throw UndefinedInternalCoordinate(
+            "internal coordinate dihedral has degenerate plane");
+    }
+    // The dihedral is invariant under positive scaling of each leg. Evaluate
+    // it on unit legs so the plane normals cannot overflow to infinity.
+    const Eigen::Vector3d e1 = dx1 / l1;
+    const Eigen::Vector3d e2 = dx2 / l2;
+    const Eigen::Vector3d e3 = dx3 / l3;
+    const Eigen::Vector3d n1 = e1.cross(e2);
+    const Eigen::Vector3d n2 = e2.cross(e3);
+    const double numer = e2.dot(n1.cross(n2));
+    const double denom = n1.dot(n2);
+    if (!std::isfinite(numer) || !std::isfinite(denom) ||
+        !(safeHypot(numer, denom) > 0.0)) {
         throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has degenerate plane");
     }
@@ -156,8 +271,8 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d a = atomPosition(x, ia);
         const Eigen::Vector3d b = atomPosition(x, ib);
         const Eigen::Vector3d d = box.displacement(a, b);
-        const double r = d.norm();
-        if (r <= std::numeric_limits<double>::min()) {
+        const double r = cartesianNorm(d);
+        if (!(r > std::numeric_limits<double>::min()) || !std::isfinite(r)) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate bond has zero length");
         }
@@ -175,33 +290,33 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d c = atomPosition(x, ic);
         const Eigen::Vector3d u = box.displacement(b, a);
         const Eigen::Vector3d v = box.displacement(b, c);
-        const double ru = u.norm();
-        const double rv = v.norm();
-        const double denom = ru * rv;
-        if (denom <= std::numeric_limits<double>::min()) {
+        const double ru = blueNorm2(u);
+        const double rv = blueNorm2(v);
+        if (!(ru > std::numeric_limits<double>::min()) ||
+            !(rv > std::numeric_limits<double>::min())) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate angle has zero-length leg");
         }
-        const Eigen::Vector3d cross = u.cross(v);
-        const double cross_norm = cross.norm();
-        const double sin_theta = cross_norm / denom;
+        const Eigen::Vector3d uh = u / ru;
+        const Eigen::Vector3d vh = v / rv;
+        const Eigen::Vector3d plane = uh.cross(vh);
+        const double sin_theta = blueNorm2(plane);
         const double sin2 = sin_theta * sin_theta;
         if (angleIsCollinear(sin2)) {
-            // Cone point of the angle. With a bending-plane reference n0
-            // (recorded from a geometry where the triple is bent), the
-            // one-sided limit along the in-plane transverse direction
-            // p = n0 x u_hat is finite: both end atoms bend toward the same
-            // side of the axis, so d theta / d a = -p/|u|,
-            // d theta / d c = -p/|v|, d theta / d b = -(sum).
+            // Cone point. p = n0 x u_hat is the in-plane transverse direction.
+            // Antiparallel cone (theta -> pi): both ends move toward -p, so
+            // d theta / d c = -p/|v|. Parallel cone (theta -> 0): the c end
+            // flips, d theta / d c = +p/|v|. d theta / d a = -p/|u| on both.
             // Without a reference the direction is undefined.
-            if (primitive.reference.squaredNorm() > 0.0) {
-                const Eigen::Vector3d uh = u / ru;
+            if (primitive.reference.allFinite() &&
+                primitive.reference.squaredNorm() > 0.0) {
                 Eigen::Vector3d p = primitive.reference.cross(uh);
-                const double pn = p.norm();
-                if (pn > std::numeric_limits<double>::min()) {
+                const double pn = blueNorm2(p);
+                if (pn > std::numeric_limits<double>::min() && p.allFinite()) {
                     p /= pn;
                     const Eigen::Vector3d da = -p / ru;
-                    const Eigen::Vector3d dc = -p / rv;
+                    const double end_sign = uh.dot(vh) > 0.0 ? 1.0 : -1.0;
+                    const Eigen::Vector3d dc = end_sign * (p / rv);
                     addAtomGradient(gradient, ia, da);
                     addAtomGradient(gradient, ib, -da - dc);
                     addAtomGradient(gradient, ic, dc);
@@ -213,9 +328,9 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         }
         // Each end-atom derivative is perpendicular to its bond and
         // has magnitude 1 / bond length, including near-linear bends.
-        const Eigen::Vector3d normal = cross / cross_norm;
-        const Eigen::Vector3d dtheta_du = (u / ru).cross(normal) / ru;
-        const Eigen::Vector3d dtheta_dv = normal.cross(v / rv) / rv;
+        const Eigen::Vector3d normal = plane / sin_theta;
+        const Eigen::Vector3d dtheta_du = uh.cross(normal) / ru;
+        const Eigen::Vector3d dtheta_dv = normal.cross(vh) / rv;
         addAtomGradient(gradient, ia, dtheta_du);
         addAtomGradient(gradient, ib, -dtheta_du - dtheta_dv);
         addAtomGradient(gradient, ic, dtheta_dv);
@@ -233,10 +348,14 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d c = atomPosition(x, ic);
         const Eigen::Vector3d u = box.displacement(b, a);
         const Eigen::Vector3d v = box.displacement(b, c);
-        const double ru = u.norm();
-        const double rv = v.norm();
-        if (ru <= std::numeric_limits<double>::min() ||
-            rv <= std::numeric_limits<double>::min()) {
+        if (!primitive.reference.allFinite()) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate linear bend has a non-finite reference");
+        }
+        const double ru = blueNorm2(u);
+        const double rv = blueNorm2(v);
+        if (!(ru > std::numeric_limits<double>::min()) ||
+            !(rv > std::numeric_limits<double>::min())) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate linear bend has zero-length leg");
         }
@@ -245,6 +364,10 @@ void primitiveGradient(const PrimitiveInternal& primitive,
         const Eigen::Vector3d& n = primitive.reference;
         const Eigen::Vector3d da = (n - uh.dot(n) * uh) / ru;
         const Eigen::Vector3d dc = (n - vh.dot(n) * vh) / rv;
+        if (!da.allFinite() || !dc.allFinite()) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate linear bend has a non-finite reference");
+        }
         addAtomGradient(gradient, ia, da);
         addAtomGradient(gradient, ib, -da - dc);
         addAtomGradient(gradient, ic, dc);
@@ -262,24 +385,36 @@ void primitiveGradient(const PrimitiveInternal& primitive,
     const Eigen::Vector3d dx1 = box.displacement(a, b);
     const Eigen::Vector3d dx2 = box.displacement(b, c);
     const Eigen::Vector3d dx3 = box.displacement(c, d);
-    const double dx2_norm = dx2.norm();
-    if (dx2_norm <= std::numeric_limits<double>::min()) {
+    const double dx2_norm = blueNorm2(dx2);
+    if (!(dx2_norm > std::numeric_limits<double>::min())) {
         throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has zero central bond");
+    }
+    if (dihedralLegsDegenerate(dx1, dx2, dx3)) {
+        throw UndefinedInternalCoordinate(
+            "internal coordinate dihedral has degenerate plane");
     }
     const Eigen::Vector3d n1 = dx1.cross(dx2);
     const Eigen::Vector3d n2 = dx2.cross(dx3);
     const double numer = dx2.dot(n1.cross(n2));
     const double denom_dihedral = dx2_norm * n1.dot(n2);
-    const double atan_norm2 = numer * numer + denom_dihedral * denom_dihedral;
-    if (atan_norm2 <= std::numeric_limits<double>::min()) {
+    if (!std::isfinite(numer) || !std::isfinite(denom_dihedral)) {
         throw UndefinedInternalCoordinate(
             "internal coordinate dihedral has degenerate plane");
     }
+    // d(atan2(n, d))/dx = (d dn - n dd) / (n^2 + d^2). Scale by
+    // max(|n|, |d|) so the denominator cannot overflow to infinity and
+    // wipe a well-defined derivative out to zero.
+    const double scale = std::max(std::abs(numer), std::abs(denom_dihedral));
+    const double ns = numer / scale;
+    const double ds = denom_dihedral / scale;
+    const double hypot2 = ns * ns + ds * ds;
+    if (!(scale > 0.0) || !(hypot2 > 0.0) || !std::isfinite(hypot2)) {
+        throw UndefinedInternalCoordinate(
+            "internal coordinate dihedral has degenerate plane");
+    }
+    const double atan_den = scale * hypot2;
 
-    // Loop invariants: the twelve directional passes below each rebuilt
-    // these from the same unchanged n1, n2, so they carry identical
-    // values every pass.
     const Eigen::Vector3d n1_cross_n2 = n1.cross(n2);
     const double n1_dot_n2 = n1.dot(n2);
     const std::array<int, 4> atoms = {ia, ib, ic, id};
@@ -309,8 +444,15 @@ void primitiveGradient(const PrimitiveInternal& primitive,
             const double dnorm_dx2 = dx2.dot(ddx2) / dx2_norm;
             const double ddenom =
                 dnorm_dx2 * n1_dot_n2 + dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
-            gradient(3 * atoms[static_cast<std::size_t>(local_atom)] + dim) =
-                (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
+            const double component = (ds * dnumer - ns * ddenom) / atan_den;
+            if (!std::isfinite(component)) {
+                throw UndefinedInternalCoordinate(
+                    "internal coordinate dihedral has degenerate plane");
+            }
+            Eigen::Vector3d slot = Eigen::Vector3d::Zero();
+            slot(dim) = component;
+            addAtomGradient(gradient,
+                            atoms[static_cast<std::size_t>(local_atom)], slot);
         }
     }
 }
@@ -502,16 +644,33 @@ bool tripleIsCollinear(const Eigen::VectorXd& x, const PairBox& box, int ia,
         box.displacement(atomPosition(x, ib), atomPosition(x, ia));
     const Eigen::Vector3d v =
         box.displacement(atomPosition(x, ib), atomPosition(x, ic));
-    const double denom = u.norm() * v.norm();
-    if (denom <= std::numeric_limits<double>::min()) return false;
-    // The cross product resolves small bends without subtracting two
-    // numbers near one. Topology and gradient evaluation share this test.
-    const double sin_theta = u.cross(v).norm() / denom;
-    if (!angleIsCollinear(sin_theta * sin_theta)) return false;
-    if (axis) {
-        // u and v are antiparallel: u - v is twice the axis.
-        const Eigen::Vector3d d = u / u.norm() - v / v.norm();
-        *axis = d / d.norm();
+    const double ru = blueNorm2(u);
+    const double rv = blueNorm2(v);
+    if (!(ru > std::numeric_limits<double>::min()) ||
+        !(rv > std::numeric_limits<double>::min()))
+        return false;
+    const Eigen::Vector3d uh = u / ru;
+    const Eigen::Vector3d vh = v / rv;
+    // The cross of the unit vectors resolves a small bend without subtracting
+    // two numbers near one. Topology and the gradient share this test.
+    const double sine = blueNorm2(uh.cross(vh));
+    const double sin2 = sine * sine;
+    if (!std::isfinite(sin2)) {
+        // No usable plane. Drop a dihedral (null axis). Do not invent a
+        // linear-bend axis from a non-finite sine.
+        return axis == nullptr;
+    }
+    if (!angleIsCollinear(sin2)) return false;
+    if (axis != nullptr) {
+        // A linear-bend axis exists only on the antiparallel cone. On the
+        // parallel cone u_hat - v_hat vanishes, and dividing by that norm
+        // writes NaN into the bend references.
+        if (!(uh.dot(vh) < 0.0)) return false;
+        const Eigen::Vector3d d = uh - vh;
+        const double dn = blueNorm2(d);
+        if (!(dn > 0.0) || !d.allFinite()) return false;
+        *axis = d / dn;
+        if (!axis->allFinite()) return false;
     }
     return true;
 }
@@ -537,28 +696,21 @@ std::vector<PrimitiveInternal> resolveCollinearAngles(
                 const Eigen::Vector3d v =
                     box.displacement(atomPosition(positions, p.atoms[1]),
                                      atomPosition(positions, p.atoms[2]));
-                const Eigen::Vector3d nrm = u.cross(v);
-                const double nn = nrm.norm();
-                if (nn > std::numeric_limits<double>::min())
-                    kept.reference = nrm / nn;
+                Eigen::Vector3d nrm;
+                if (bendingPlaneNormal(u, v, nrm)) kept.reference = nrm;
                 out.push_back(kept);
                 continue;
             }
-            // Orthonormal references: axis x (least-aligned Cartesian unit)
-            // and axis x that; both perpendicular to the molecular axis.
-            int least = 0;
-            for (int k = 1; k < 3; ++k) {
-                if (std::abs(axis(k)) < std::abs(axis(least))) least = k;
+            Eigen::Vector3d bend_1;
+            Eigen::Vector3d bend_2;
+            if (!linearBendFrame(axis, bend_1, bend_2)) {
+                out.push_back(p);
+                continue;
             }
-            Eigen::Vector3d e = Eigen::Vector3d::Zero();
-            e(least) = 1.0;
-            Eigen::Vector3d n1 = axis.cross(e);
-            n1 /= n1.norm();
-            const Eigen::Vector3d n2 = axis.cross(n1);
             out.push_back(PrimitiveInternal::linearBend(p.atoms[0], p.atoms[1],
-                                                        p.atoms[2], n1));
+                                                        p.atoms[2], bend_1));
             out.push_back(PrimitiveInternal::linearBend(p.atoms[0], p.atoms[1],
-                                                        p.atoms[2], n2));
+                                                        p.atoms[2], bend_2));
             continue;
         }
         if (p.kind == PrimitiveKind::Dihedral) {
@@ -730,20 +882,13 @@ std::vector<PrimitiveInternal> resolveCollinearAngles(
                 Eigen::Vector3d axis;
                 if (tripleIsCollinear(x, box, p.atoms[0], p.atoms[1],
                                       p.atoms[2], &axis)) {
-                    int least = 0;
-                    for (int k = 1; k < 3; ++k) {
-                        if (std::abs(axis(k)) < std::abs(axis(least)))
-                            least = k;
-                    }
-                    Eigen::Vector3d e = Eigen::Vector3d::Zero();
-                    e(least) = 1.0;
-                    Eigen::Vector3d n1 = axis.cross(e);
-                    n1 /= n1.norm();
-                    const Eigen::Vector3d n2 = axis.cross(n1);
+                    Eigen::Vector3d bend_1;
+                    Eigen::Vector3d bend_2;
+                    if (!linearBendFrame(axis, bend_1, bend_2)) continue;
                     out.push_back(PrimitiveInternal::linearBend(
-                        p.atoms[0], p.atoms[1], p.atoms[2], n1));
+                        p.atoms[0], p.atoms[1], p.atoms[2], bend_1));
                     out.push_back(PrimitiveInternal::linearBend(
-                        p.atoms[0], p.atoms[1], p.atoms[2], n2));
+                        p.atoms[0], p.atoms[1], p.atoms[2], bend_2));
                     resolved = true;
                     break;
                 }
@@ -760,10 +905,9 @@ std::vector<PrimitiveInternal> resolveCollinearAngles(
                     const Eigen::Vector3d v =
                         box.displacement(atomPosition(x, p.atoms[1]),
                                          atomPosition(x, p.atoms[2]));
-                    const Eigen::Vector3d nrm = u.cross(v);
-                    const double nn = nrm.norm();
-                    if (nn > std::numeric_limits<double>::min()) {
-                        kept.reference = nrm / nn;
+                    Eigen::Vector3d nrm;
+                    if (bendingPlaneNormal(u, v, nrm)) {
+                        kept.reference = nrm;
                         break;
                     }
                 }
@@ -976,11 +1120,27 @@ Eigen::MatrixXd InternalCoordinateSet::directionalJacobian(
                 b, atomPosition(positions, primitive.atoms[0]));
             const Eigen::Vector3d v = box.displacement(
                 b, atomPosition(positions, primitive.atoms[2]));
-            const double sin_theta = u.cross(v).norm() / (u.norm() * v.norm());
-            if (angleIsCollinear(sin_theta * sin_theta)) {
+            const double sine = legSine(u, v);
+            if (!std::isfinite(sine) || angleIsCollinear(sine * sine)) {
                 throw UndefinedInternalCoordinate(
                     "internal coordinate angle curvature is undefined at "
                     "collinearity");
+            }
+        } else if (primitive.kind == PrimitiveKind::Dihedral) {
+            const Eigen::Vector3d a =
+                atomPosition(positions, primitive.atoms[0]);
+            const Eigen::Vector3d bpos =
+                atomPosition(positions, primitive.atoms[1]);
+            const Eigen::Vector3d c =
+                atomPosition(positions, primitive.atoms[2]);
+            const Eigen::Vector3d d =
+                atomPosition(positions, primitive.atoms[3]);
+            if (dihedralLegsDegenerate(box.displacement(a, bpos),
+                                       box.displacement(bpos, c),
+                                       box.displacement(c, d))) {
+                throw UndefinedInternalCoordinate(
+                    "internal coordinate dihedral curvature is undefined at "
+                    "a collinear bond angle");
             }
         }
         row_out.setZero();
@@ -1450,6 +1610,10 @@ InternalCoordinateSet::retractLinearizedReport(
             const double value =
                 primitiveValue(primitives_[row], positions, box);
             primitiveGradient(primitives_[row], positions, box, full_gradient);
+            if (!std::isfinite(value) || !full_gradient.allFinite()) {
+                throw UndefinedInternalCoordinate(
+                    "internal coordinate value is not finite");
+            }
             harvestRow(primitives_[row], full_gradient, active_of_full, true,
                        sparse);
             ++report.wilson_rows_evaluated;
@@ -1507,6 +1671,7 @@ InternalCoordinateSet::retractLinearizedReport(
                 regular_rows[static_cast<std::size_t>(row)];
             try {
                 out(row) = primitiveValue(primitives_[primitive_row], pos, box);
+                if (!std::isfinite(out(row))) return false;
             } catch (const std::invalid_argument&) {
                 return false;
             }
@@ -1615,6 +1780,7 @@ InternalCoordinateSet::retractLinearizedReport(
     for (int iter = 0; iter < max_steps; ++iter) {
         report.iterations = iter + 1;
         const Eigen::VectorXd residual = subsetResidual(current_values);
+        if (!residual.allFinite()) return fail();
         if (residual.norm() <= residual_tol) return finish(x);
         // J and J^T residual from one sparse pass. The Gauss-Newton step is
         // the min-norm solution of J V y = residual. V is the resolved part
@@ -1637,6 +1803,10 @@ InternalCoordinateSet::retractLinearizedReport(
                 primitiveGradient(primitives_[primitive_row], x, box,
                                   full_gradient);
             } catch (const std::invalid_argument&) {
+                rows_defined = false;
+                break;
+            }
+            if (!full_gradient.allFinite()) {
                 rows_defined = false;
                 break;
             }

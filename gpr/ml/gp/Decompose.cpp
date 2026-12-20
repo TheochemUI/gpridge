@@ -208,6 +208,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
 #ifdef GPR_LINALG_SCALAPACK
     if (scalapack_state_->training_cholesky_is_distributed) {
         const auto& st = backend().distributed();
+        if (n > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+            return false;
         return st.cached_L_owned_by(this) &&
                st.cached_n() == static_cast<int>(n);
     }
@@ -340,8 +342,24 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
         return false;
     }
     auto snapshot = std::move(scalapack_state_->parked_training_cholesky);
+    auto& dist = backend().distributed();
+    // restore_cached_L takes the snapshot by value. Moving it in and
+    // moving the local back on failure stores a hollow factor: the
+    // values are gone and order/descriptor still pass valid().
+    const bool restorable =
+        snapshot.valid() &&
+        snapshot.factorization_generation == dist.factorization_generation() &&
+        snapshot.grid_generation == dist.grid_generation();
+    if (!restorable) {
+        scalapack_state_->parked_training_cholesky = std::move(snapshot);
+        return false;
+    }
+    if (!dist.restore_cached_L(std::move(snapshot), this)) {
+        scalapack_state_->parked_training_cholesky.clear();
+        return false;
+    }
     scalapack_state_->parked_training_cholesky.clear();
-    return backend().distributed().restore_cached_L(std::move(snapshot), this);
+    return true;
 #else
     return false;
 #endif
@@ -370,6 +388,9 @@ void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
 #ifdef GPR_LINALG_SCALAPACK
     if (!scalapack_state_->training_cholesky_is_distributed) return;
     auto& state = backend().distributed();
+    if (R_matrix.rows() >
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return;
     if (state.has_cached_L() &&
         state.cached_n() == static_cast<int>(R_matrix.rows()) &&
         state.cached_L_is_unowned()) {
@@ -473,7 +494,8 @@ bool GaussianProcessRegression::buildDualDescriptors(
         InverseDistanceDescriptor::computeWithJacobian(
             xr, sexpat_cov_func->getConfInfo(), q, J,
             sexpat_cov_func->farFieldRadius());
-        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart ||
+            !q.allFinite() || !J.allFinite())
             return false;
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
@@ -564,10 +586,27 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         !principled_nugget_ && !sexpat_cov_func->usesManifoldChart() &&
         !sexpat_cov_func->usesGeodesicHeatKernel();
     EigenMatrix kernel;
+    // Every rank that reaches a factorization collective has to take the
+    // same branch. A local finite/shape check must not gate the next one.
+    auto all_ranks_accept = [&](bool local_ok) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (backend().distributed().nprocs() > 1) {
+            double invalid = local_ok ? 0.0 : 1.0;
+            backend().ordered_sum_bcast(&invalid, 1);
+            return invalid == 0.0;
+        }
+#endif
+        return local_ok;
+    };
 #ifdef GPR_LINALG_SCALAPACK
     bool assembled_distributed = false;
     auto& st = backend().distributed();
-    st.initialize(static_cast<int>(channels.channelCount()));
+    const auto hssvd_channels = channels.channelCount();
+    const int hssvd_channel_count = static_cast<int>(hssvd_channels);
+    if (hssvd_channel_count <= 0 || static_cast<decltype(hssvd_channels)>(
+                                        hssvd_channel_count) != hssvd_channels)
+        return fail();
+    st.initialize(hssvd_channel_count);
     if (st.nprocs() > 1) {
         // The HS-SVD rank cut is trajectory-sensitive, so production uses the
         // same covariance contract as the dense path while distributing the
@@ -577,8 +616,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             /*serial_per_rank=*/false,
             /*include_constant=*/true,
             /*include_noise=*/!can_attempt_hssvd_deflation);
-        assembled_distributed = kernel.rows() == kernel.cols() &&
-                                kernel.rows() == x.rows() && kernel.allFinite();
+        assembled_distributed =
+            all_ranks_accept(kernel.rows() == kernel.cols() &&
+                             kernel.rows() == x.rows() && kernel.allFinite());
         if (assembled_distributed)
             ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     }
@@ -596,8 +636,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         /*include_constant=*/true,
         /*include_noise=*/!can_attempt_hssvd_deflation);
 #endif
-    if (kernel.rows() <= 0 || kernel.rows() != kernel.cols() ||
-        !kernel.allFinite())
+    if (!all_ranks_accept(kernel.rows() > 0 && kernel.rows() == kernel.cols() &&
+                          kernel.allFinite()))
         return fail();
     clearHssvdBasisState();
     rigid_deflation_.reset();
@@ -605,28 +645,41 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     EigenMatrix kernel_deflated;
     const EigenMatrix* kernel_to_factor = &kernel;
     bool rigid_deflated_hssvd = false;
+    bool covariance_ok = true;
     if (!can_attempt_hssvd_deflation) {
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
         const Eigen::VectorXd noise_diag =
             lik_gaussian != nullptr ? lik_gaussian->evaluateTrainingVariance(x)
                                     : Eigen::VectorXd::Zero(x.rows());
-        Eigen::VectorXd unused_constant;
-        (void)tryDeflateFactorSignalCovariance(
-            x, x_ind, noise_diag, jitter_sigma2, kernel, Eigen::VectorXd(),
-            unused_constant, /*factor_order=*/false);
+        const bool sigma_ok =
+            lik_gaussian == nullptr || std::isfinite(lik_gaussian->getSigma2());
+        covariance_ok =
+            sigma_ok && noise_diag.size() == x.rows() && noise_diag.allFinite();
+        if (covariance_ok && std::isfinite(jitter_sigma2)) {
+            if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+                kernel.diagonal().array() -= lik_gaussian->getSigma2();
+            Eigen::VectorXd unused_constant;
+            (void)tryDeflateFactorSignalCovariance(
+                x, x_ind, noise_diag, jitter_sigma2, kernel, Eigen::VectorXd(),
+                unused_constant, /*factor_order=*/false);
+        }
     } else {
         const Eigen::VectorXd noise_diag =
             lik_gaussian != nullptr ? lik_gaussian->evaluateTrainingVariance(x)
                                     : Eigen::VectorXd::Zero(x.rows());
         const double base_sigma2 =
             lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+        const bool sigma_ok = std::isfinite(base_sigma2) &&
+                              noise_diag.size() == x.rows() &&
+                              noise_diag.allFinite();
+        covariance_ok = sigma_ok;
         const Eigen::VectorXd extra_var = noise_diag.array() - base_sigma2;
-        const bool has_extra_noise = extra_var.size() == x.rows() &&
+        // NaN compares false, so a non-finite extra variance used to miss
+        // this branch and enter deflation. Require a finite vector first.
+        const bool has_extra_noise = covariance_ok && extra_var.allFinite() &&
                                      extra_var.cwiseAbs().maxCoeff() > 0.0;
         if (has_extra_noise) {
             kernel.diagonal() += extra_var;
-        } else {
+        } else if (covariance_ok && std::isfinite(jitter_sigma2)) {
             Eigen::VectorXd unused_constant;
             kernel_deflated = kernel;
             if (tryDeflateFactorSignalCovariance(
@@ -638,6 +691,15 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                 rigid_deflated_hssvd = true;
             }
         }
+    }
+    const bool factor_matrix_ok =
+        kernel_to_factor->rows() > 0 &&
+        kernel_to_factor->rows() == kernel_to_factor->cols() &&
+        kernel_to_factor->allFinite();
+    if (!all_ranks_accept(covariance_ok && std::isfinite(jitter_sigma2) &&
+                          std::isfinite(total_sigma2) && factor_matrix_ok)) {
+        rigid_deflation_.reset();
+        return fail();
     }
     // Relative singular-value cutoff for the stable-basis truncation. The
     // legacy 1e-13 sat at the float64 noise floor: the marginal retained mode
@@ -704,7 +766,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         // active dense-factor projector while retaining rigid_deflation_diag_.
         rigid_deflation_.reset();
     }
-    if (hssvd_dual_factorized && hssvd_basis_.rank() > 0) {
+    const bool dual_basis_ok = hssvd_dual_factorized &&
+                               hssvd_basis_.rank() > 0 &&
+                               hssvd_basis_.leftSingularVectors().allFinite();
+    if (all_ranks_accept(dual_basis_ok)) {
         hssvd_mean_feat_ = mean_feat;
         hssvd_l_feat_ = l_feat;
         hssvd_train_qtil_ = Q;
@@ -726,13 +791,17 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
-    if (!descriptor_layout) return fail();
+    if (!all_ranks_accept(descriptor_layout)) {
+        rigid_deflation_.reset();
+        return fail();
+    }
     const Eigen::MatrixXd feature_basis = StableBasisND::affineSpanBasis(Q);
-    if (feature_basis.cols() <= 0) {
-        if (report_level >= 2) {
+    if (!all_ranks_accept(feature_basis.cols() > 0)) {
+        if (feature_basis.cols() <= 0 && report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped because the standardized "
                        "descriptor affine span has zero numerical rank.\n";
         }
+        rigid_deflation_.reset();
         return fail();
     }
     Eigen::MatrixXd U;
@@ -765,13 +834,16 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // normal-derivative blocks the design has nobs * (dfeat + 1) rows, so
     // unrepresentable expansions are rejected before multi-index enumeration.
     constexpr int hssvd_degree_cap = 80;
-    if (feature_basis.cols() > std::numeric_limits<int>::max()) {
-        if (report_level >= 2) {
+    if (!all_ranks_accept(feature_basis.cols() <=
+                          std::numeric_limits<int>::max())) {
+        if (feature_basis.cols() > std::numeric_limits<int>::max() &&
+            report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped affine_rank="
                     << feature_basis.cols()
                     << " because the span rank exceeds the matrix "
                        "index limit.\n";
         }
+        rigid_deflation_.reset();
         return fail();
     }
     const int affine_rank_int = static_cast<int>(feature_basis.cols());
@@ -789,24 +861,27 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         std::max<Eigen::Index>(1, std::min(mode_entry_limit, nobs_hssvd));
     const int hssvd_max_degree = StableBasisND::capMaxDegreeByModeCount(
         affine_rank_int, requested_hssvd_max_degree, mode_limit);
-    if (hssvd_max_degree <= 0) {
-        if (report_level >= 2) {
+    if (!all_ranks_accept(hssvd_max_degree > 0)) {
+        if (hssvd_max_degree <= 0 && report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped features=" << dfeat
                     << " affine_rank=" << feature_basis.cols()
                     << " because the augmented affine design has no "
                        "representable Mercer modes under the column budget.\n";
         }
+        rigid_deflation_.reset();
         return fail();
     }
-    if (StableBasisND::gradedModeCountExceedsLimit(
-            affine_rank_int, hssvd_max_degree, mode_entry_limit)) {
-        if (report_level >= 2) {
+    const bool mercer_modes_fit = !StableBasisND::gradedModeCountExceedsLimit(
+        affine_rank_int, hssvd_max_degree, mode_entry_limit);
+    if (!all_ranks_accept(mercer_modes_fit)) {
+        if (!mercer_modes_fit && report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped features=" << dfeat
                     << " affine_rank=" << feature_basis.cols()
                     << " max_degree=" << hssvd_max_degree
                     << " because the augmented affine design exceeds the "
                        "matrix index limit.\n";
         }
+        rigid_deflation_.reset();
         return fail();
     }
 
@@ -835,6 +910,17 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                 << hssvd_basis_.rank() << " basis=" << hssvd_basis_.numBasis()
                 << ".\n";
     }
+    // A signal below the dual-kernel cutoff leaves an empty weight vector.
+    // The descriptor basis is still the factorization: numObs and A_train
+    // stay, and the posterior is not marked current until weights exist.
+    const bool mercer_basis_ok =
+        hssvd_basis_.leftSingularVectors().allFinite() &&
+        ((hssvd_basis_.rank() > 0) ||
+         (hssvd_basis_.numObs() > 0 && hssvd_basis_.hasCrossCovariance()));
+    if (!all_ranks_accept(mercer_basis_ok)) {
+        rigid_deflation_.reset();
+        return fail();
+    }
     // Store the descriptor standardization for the cancellation-free predict.
     hssvd_mean_feat_ = mean_feat;
     hssvd_l_feat_ = l_feat;
@@ -859,6 +945,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernel(
     for (const auto& J: jtil)
         if (J.rows() != dfeat || J.cols() != dof) return false;
 
+    if (dof >= std::numeric_limits<Eigen::Index>::max() ||
+        ntrain > std::numeric_limits<Eigen::Index>::max() / (dof + 1))
+        return false;
     const Eigen::Index repeat = dof + 1;
     const Eigen::Index nobs = ntrain * repeat;
     kernel = EigenMatrix::Zero(nobs, nobs);
@@ -887,106 +976,160 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
     if (nobs <= 0) return false;
 
     auto& st = backend().distributed();
-    const int tile_size =
-        static_cast<int>(detail::storedObservationChannelCount(x_ind));
+    const auto channel_count = detail::storedObservationChannelCount(x_ind);
+    const int tile_size = static_cast<int>(channel_count);
+    if (tile_size <= 0 ||
+        static_cast<decltype(channel_count)>(tile_size) != channel_count)
+        return false;
+    if (nobs % tile_size != 0) return false;
     st.initialize(tile_size);
     prepareTrainingPermutation(x_ind);
-    if (!hasTrainingPermutation()) return false;
-    if (tile_size <= 0 || nobs % tile_size != 0) return false;
 
-    const EigenMatrix x_tiled = permuteTrainingRows(x);
-    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
-    const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
-    Eigen::VectorXd tile_uDdim;
-    extractUniqueIndices(tile_ind, tile_uDdim);
-
+    // make_desc and the closing agreement run on every rank that initialized.
+    // A rank that cannot permute or cannot size its buffer skips the fill
+    // and still enters that one collective.
     st.make_desc(nobs, nobs, desc);
     const int leading = desc[8];
     const int local_cols = st.local_cols(nobs);
-    kernel_dist.assign(static_cast<std::size_t>(leading) *
-                           static_cast<std::size_t>(local_cols),
-                       0.0);
+    const bool counts_ok =
+        leading >= 0 && local_cols >= 0 &&
+        (local_cols == 0 ||
+         (leading > 0 && static_cast<std::size_t>(leading) <=
+                             std::numeric_limits<std::size_t>::max() /
+                                 static_cast<std::size_t>(local_cols)));
+    if (counts_ok) {
+        kernel_dist.assign(static_cast<std::size_t>(leading) *
+                               static_cast<std::size_t>(local_cols),
+                           0.0);
+    }
+    bool layout_ok = hasTrainingPermutation() && counts_ok;
+    if (layout_ok) {
+        const EigenMatrix x_tiled = permuteTrainingRows(x);
+        const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
+        const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
+        Eigen::VectorXd tile_uDdim;
+        extractUniqueIndices(tile_ind, tile_uDdim);
 
-    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
-                              const int col_start, const Index_t col_count) {
-        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
-            const int global_j = col_start + static_cast<int>(local_j);
-            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
-                const int global_i = row_start + static_cast<int>(local_i);
-                if (st.owns_global_entry(global_i, global_j)) return true;
+        auto owns_any_entry = [&](const int row_start, const Index_t row_count,
+                                  const int col_start,
+                                  const Index_t col_count) {
+            for (Index_t local_j = 0; local_j < col_count; ++local_j) {
+                const int global_j = col_start + static_cast<int>(local_j);
+                for (Index_t local_i = 0; local_i < row_count; ++local_i) {
+                    const int global_i = row_start + static_cast<int>(local_i);
+                    if (st.owns_global_entry(global_i, global_j)) return true;
+                }
             }
-        }
-        return false;
-    };
+            return false;
+        };
 
-    const Index_t n_tiles = static_cast<Index_t>(nobs / tile_size);
-    EigenMatrix tile_cov;
-    EigenMatrix tile_temp;
-    pairlocal::TiledLayoutSource tiles;
-    if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
-        !sexpat_cov_func->usesGeodesicHeatKernel())
-        (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
-                            sexpat_cov_func->combineParameters(), x_tiled,
-                            tile_size, tile_ind);
-    for (Index_t obs_i = 0; obs_i < n_tiles; ++obs_i) {
-        const int row_start = static_cast<int>(obs_i * tile_size);
-        const EigenMatrix x_tile_i = x_tiled.middleRows(row_start, tile_size);
-        for (Index_t obs_j = 0; obs_j < n_tiles; ++obs_j) {
-            const int col_start = static_cast<int>(obs_j * tile_size);
-            if (st.block_size() == tile_size
-                    ? !st.owns_global_entry(row_start, col_start)
-                    : !owns_any_entry(row_start, tile_size, col_start,
-                                      tile_size))
+        const Index_t n_tiles = static_cast<Index_t>(nobs / tile_size);
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
+        pairlocal::TiledLayoutSource tiles;
+        if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
+            !sexpat_cov_func->usesGeodesicHeatKernel())
+            (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
+                                sexpat_cov_func->combineParameters(), x_tiled,
+                                tile_size, tile_ind);
+        for (Index_t obs_i = 0; obs_i < n_tiles; ++obs_i) {
+            const long long row_begin = static_cast<long long>(obs_i) *
+                                        static_cast<long long>(tile_size);
+            if (row_begin < 0 ||
+                row_begin > static_cast<long long>(nobs - tile_size)) {
+                layout_ok = false;
                 continue;
-
-            const EigenMatrix x_tile_j =
-                x_tiled.middleRows(col_start, tile_size);
-            tile_cov.resize(tile_size, tile_size);
-            tile_cov.setZero();
-
-            if (tiles.ready()) {
-                tiles.tile(obs_i, obs_j, tile_temp);
-            } else {
-                applyCrossCovarianceFunction(
-                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                    tile_uDdim, *sexpat_cov_func, tile_temp, false);
             }
-            tile_cov.noalias() += tile_temp;
-            if (const_cov_fun != nullptr) {
-                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                             tile_uDdim, tile_ind, tile_uDdim,
-                                             *const_cov_fun, tile_temp, false);
+            const int row_start = static_cast<int>(row_begin);
+            const EigenMatrix x_tile_i =
+                x_tiled.middleRows(row_start, tile_size);
+            for (Index_t obs_j = 0; obs_j < n_tiles; ++obs_j) {
+                const long long col_begin = static_cast<long long>(obs_j) *
+                                            static_cast<long long>(tile_size);
+                if (col_begin < 0 ||
+                    col_begin > static_cast<long long>(nobs - tile_size)) {
+                    layout_ok = false;
+                    continue;
+                }
+                const int col_start = static_cast<int>(col_begin);
+                if (st.block_size() == tile_size
+                        ? !st.owns_global_entry(row_start, col_start)
+                        : !owns_any_entry(row_start, tile_size, col_start,
+                                          tile_size))
+                    continue;
+
+                const EigenMatrix x_tile_j =
+                    x_tiled.middleRows(col_start, tile_size);
+                tile_cov.resize(tile_size, tile_size);
+                tile_cov.setZero();
+
+                if (tiles.ready()) {
+                    tiles.tile(obs_i, obs_j, tile_temp);
+                } else {
+                    applyCrossCovarianceFunction(
+                        x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                        tile_uDdim, *sexpat_cov_func, tile_temp, false);
+                }
                 tile_cov.noalias() += tile_temp;
-            }
+                if (const_cov_fun != nullptr) {
+                    applyCrossCovarianceFunction(
+                        x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                        tile_uDdim, *const_cov_fun, tile_temp, false);
+                    tile_cov.noalias() += tile_temp;
+                }
 
-            if (st.block_size() == tile_size) {
-                // A tile is one block of the block-cyclic layout: one owner,
-                // contiguous local rows and columns.
-                const int dist_i = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int dist_j = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
-                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
-                    kernel_dist.data() + static_cast<std::size_t>(dist_i) +
-                        static_cast<std::size_t>(dist_j) *
-                            static_cast<std::size_t>(leading),
-                    tile_size, tile_size, Eigen::OuterStride<>(leading));
-                target = tile_cov;
-                continue;
-            }
-            for (int local_j = 0; local_j < tile_size; ++local_j) {
-                const int global_j = col_start + local_j;
-                for (int local_i = 0; local_i < tile_size; ++local_i) {
-                    const int global_i = row_start + local_i;
-                    if (!st.owns_global_entry(global_i, global_j)) continue;
+                if (st.block_size() == tile_size) {
+                    // A tile is one block of the block-cyclic layout: one
+                    // owner, contiguous local rows and columns.
                     const int dist_i = st.local_index_for_global(
-                        global_i, st.block_size(), st.myrow(), st.nprow());
+                        row_start, st.block_size(), st.myrow(), st.nprow());
                     const int dist_j = st.local_index_for_global(
-                        global_j, st.block_size(), st.mycol(), st.npcol());
-                    kernel_dist[static_cast<std::size_t>(dist_i) +
-                                static_cast<std::size_t>(dist_j) *
-                                    static_cast<std::size_t>(leading)] =
-                        tile_cov(local_i, local_j);
+                        col_start, st.block_size(), st.mycol(), st.npcol());
+                    const bool block_fits =
+                        dist_i >= 0 && dist_j >= 0 && leading > 0 &&
+                        tile_size <= leading && dist_i <= leading - tile_size &&
+                        static_cast<long long>(dist_j) +
+                                static_cast<long long>(tile_size) <=
+                            static_cast<long long>(
+                                kernel_dist.size() /
+                                static_cast<std::size_t>(leading));
+                    if (!block_fits) {
+                        layout_ok = false;
+                        continue;
+                    }
+                    Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                        kernel_dist.data() + static_cast<std::size_t>(dist_i) +
+                            static_cast<std::size_t>(dist_j) *
+                                static_cast<std::size_t>(leading),
+                        tile_size, tile_size, Eigen::OuterStride<>(leading));
+                    target = tile_cov;
+                    continue;
+                }
+                for (int local_j = 0; local_j < tile_size; ++local_j) {
+                    const int global_j = col_start + local_j;
+                    for (int local_i = 0; local_i < tile_size; ++local_i) {
+                        const int global_i = row_start + local_i;
+                        if (!st.owns_global_entry(global_i, global_j)) continue;
+                        const int dist_i = st.local_index_for_global(
+                            global_i, st.block_size(), st.myrow(), st.nprow());
+                        const int dist_j = st.local_index_for_global(
+                            global_j, st.block_size(), st.mycol(), st.npcol());
+                        const bool elem_fits =
+                            dist_i >= 0 && dist_j >= 0 && leading > 0 &&
+                            static_cast<std::size_t>(dist_i) <
+                                static_cast<std::size_t>(leading) &&
+                            static_cast<std::size_t>(dist_j) <
+                                kernel_dist.size() /
+                                    static_cast<std::size_t>(leading);
+                        if (!elem_fits) {
+                            layout_ok = false;
+                            continue;
+                        }
+                        kernel_dist[static_cast<std::size_t>(dist_i) +
+                                    static_cast<std::size_t>(dist_j) *
+                                        static_cast<std::size_t>(leading)] =
+                            tile_cov(local_i, local_j);
+                    }
                 }
             }
         }
@@ -996,7 +1139,8 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                     [](double value) { return std::isfinite(value); });
     // A process with no matrix entries still participates in the solve.
     // All ranks must agree on validity before entering its collectives.
-    double invalid = !finite || desc[2] != nobs || desc[3] != nobs;
+    double invalid =
+        !layout_ok || !finite || desc[2] != nobs || desc[3] != nobs;
     backend().ordered_sum_bcast(&invalid, 1);
     if (invalid != 0.0) return false;
     ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
@@ -1030,14 +1174,24 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     C.resize(0, 0);
     clearTrainingCholeskyFactor();
     b.resize(0);
+    // clearTrainingCholeskyFactor drops L only. The variance cache is keyed
+    // by the factor this refresh just destroyed; serving it would publish a
+    // solve from the discarded Cholesky.
+    variance_solve_cache_.clear();
+    serial_factor_signature_.valid = false;
+    serial_factor_signature_.predictive = false;
+    solved_weights_signature_.predictive = false;
 #ifdef GPR_LINALG_SCALAPACK
     scalapack_state_->training_cholesky_is_distributed = false;
+    scalapack_state_->distributed_factor_signature.valid = false;
+    scalapack_state_->parked_training_cholesky.clear();
 #endif
     is_training_cov_matrix_evaluated = false;
 
     refreshPosteriorWeights(energy_and_gradient);
     return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
-           hssvd_p_.size() == hssvd_basis_.rank();
+           hssvd_p_.size() == hssvd_basis_.rank() && hssvd_p_.allFinite() &&
+           hssvd_dual_predict_weights_.allFinite();
 }
 
 bool GaussianProcessRegression::hssvdEnergyDesign(const FieldMatrixd& query,
@@ -1095,9 +1249,21 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     // forming the large alpha). The query descriptor is standardized the SAME
     // way the basis was built (q~ = (q-mean)/l), and the descriptor Jacobian is
     // scaled by 1/l so dmu_E/dx = sum_j (dmu_E/dq~_j) (J(x*)_{j,:}/l_j).
+    const auto fillUnavailableMean = [](Observation& obs) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        obs.E = FieldMatrixd::Constant(1, obs.R.rows(), nan);
+        obs.G = Coord::Constant(obs.R.rows(), obs.R.cols(), nan);
+    };
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
+    if (dfeat <= 0 || hssvd_mean_feat_.size() < dfeat ||
+        !hssvd_l_feat_.allFinite() ||
+        !hssvd_mean_feat_.head(dfeat).allFinite() ||
+        !(hssvd_l_feat_.array() > 0.0).all()) {
+        fillUnavailableMean(image1);
+        return;
+    }
     image1.E.resize(1, N_im);
     image1.G.resize(N_im, D);
 
@@ -1113,6 +1279,7 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         static_cast<double>(std::max<Eigen::Index>(dfeat, 1)) *
         (2.0 + static_cast<double>(std::max<Eigen::Index>(D, 1)));
     const bool parallel_images = linalg::teamParallelPays(descriptor_flops);
+    std::vector<char> descriptor_bad(static_cast<std::size_t>(N_im), 0);
 #if defined(USE_OPENMP)
 #pragma omp parallel for schedule(static) if (parallel_images)
 #endif
@@ -1123,12 +1290,21 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         InverseDistanceDescriptor::computeWithJacobian(
             xr, sexpat_cov_func->getConfInfo(), q, J,
             sexpat_cov_func->farFieldRadius());
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D) {
+            descriptor_bad[static_cast<std::size_t>(i)] = 1;
+            continue;
+        }
         for (Eigen::Index k = 0; k < dfeat; ++k)
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Eigen::MatrixXd Js = J;  // dfeat x D
         for (Eigen::Index k = 0; k < dfeat; ++k)
             Js.row(k) /= hssvd_l_feat_(k);
         Jtil[static_cast<std::size_t>(i)] = Js;
+    }
+    if (std::find(descriptor_bad.begin(), descriptor_bad.end(), 1) !=
+        descriptor_bad.end()) {
+        fillUnavailableMean(image1);
+        return;
     }
 
     Eigen::MatrixXd Uq;
@@ -1139,6 +1315,10 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         Uq, Rq, hssvd_p_);  // N_im (standardized)
     const Eigen::MatrixXd Gdesc = hssvd_basis_.predictGradientAffine(
         Uq, Rq, hssvd_feature_basis_, hssvd_p_);  // N_im x dfeat
+    if (muE.size() != N_im || Gdesc.rows() != N_im || Gdesc.cols() != dfeat) {
+        fillUnavailableMean(image1);
+        return;
+    }
 
     // Return STANDARDIZED predictions; calculatePotentialDispatched applies the
     // single un-normalization E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~.
@@ -1167,6 +1347,11 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 
 void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
 {
+    const auto fillUnavailableMean = [](Observation& obs) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        obs.E = FieldMatrixd::Constant(1, obs.R.rows(), nan);
+        obs.G = Coord::Constant(obs.R.rows(), obs.R.cols(), nan);
+    };
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
 
@@ -1199,6 +1384,11 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         }
 
         // Standardized output; calculatePotentialDispatched un-normalizes once.
+        if (mu_E_out.size() != N_im || mu_G_out.rows() != N_im ||
+            mu_G_out.cols() != D) {
+            fillUnavailableMean(image1);
+            return;
+        }
         image1.E.resize(1, N_im);
         image1.E = mu_E_out.transpose();
         image1.G.resize(N_im, D);
@@ -1207,6 +1397,11 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         return;
     }
 
+    if (hssvd_dual_predict_weights_.size() != R_matrix.rows() ||
+        !hssvd_dual_predict_weights_.allFinite()) {
+        fillUnavailableMean(image1);
+        return;
+    }
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
@@ -1215,10 +1410,29 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
     EigenMatrix Kstar;
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, Kstar,
                              /*serial_per_rank=*/true);
+    if (Kstar.rows() != hssvd_dual_predict_weights_.size()) {
+        fillUnavailableMean(image1);
+        return;
+    }
     const Eigen::VectorXd EG_R =
         Kstar.transpose() * hssvd_dual_predict_weights_;
 
     // Standardized output; calculatePotentialDispatched un-normalizes once.
+    const Eigen::Index eg_count = EG_R.size();
+    bool prediction_shape_ok = eg_count == Kstar.cols();
+    if (D == 0) {
+        prediction_shape_ok = prediction_shape_ok && eg_count == N_im;
+    } else if (D > 0 && N_im >= 0 &&
+               N_im <= (std::numeric_limits<Eigen::Index>::max() - N_im) / D) {
+        prediction_shape_ok =
+            prediction_shape_ok && eg_count == N_im + N_im * D;
+    } else {
+        prediction_shape_ok = false;
+    }
+    if (!prediction_shape_ok) {
+        fillUnavailableMean(image1);
+        return;
+    }
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
     image1.G.resize(N_im, D);
@@ -1280,6 +1494,13 @@ GaussianProcessRegression::meanHessianProductHssvd(
     InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         xr, sexpat_cov_func->getConfInfo(), direction, q, J, HJ_direction,
         sexpat_cov_func->farFieldRadius());
+    if (dfeat <= 0 || hssvd_mean_feat_.size() < dfeat || q.size() != dfeat ||
+        J.rows() != dfeat || J.cols() != R.cols() ||
+        HJ_direction.rows() != dfeat || HJ_direction.cols() != R.cols() ||
+        !hssvd_l_feat_.allFinite() || !(hssvd_l_feat_.array() > 0.0).all() ||
+        !hssvd_mean_feat_.head(dfeat).allFinite() || !q.allFinite() ||
+        !J.allFinite() || !HJ_direction.allFinite())
+        return MeanHessianProductStatus::Unavailable;
 
     Eigen::MatrixXd Qtil(1, dfeat);
     Eigen::MatrixXd Dqtil(1, dfeat);
@@ -1305,6 +1526,10 @@ GaussianProcessRegression::meanHessianProductHssvd(
         hssvd_basis_.predictGradientHessianVectorAffine(
             Uq, Rq, hssvd_feature_basis_, tangent_direction, residual_direction,
             hssvd_p_);
+    if (Gdesc.rows() != 1 || Hdesc_direction.rows() != 1 ||
+        Gdesc.cols() != dfeat || Hdesc_direction.cols() != dfeat ||
+        !Gdesc.allFinite() || !Hdesc_direction.allFinite())
+        return MeanHessianProductStatus::Unavailable;
 
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
@@ -1330,6 +1555,8 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     if (active_set_size <= 0 || ntrain <= 0 || active_set_size >= ntrain ||
         R.rows() != 1 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
         return {};
+    if (ntrain > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return {};
 
     Coord xr = R.row(0);
     Eigen::VectorXd q;
@@ -1337,7 +1564,9 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     InverseDistanceDescriptor::computeWithJacobian(
         xr, sexpat_cov_func->getConfInfo(), q, J,
         sexpat_cov_func->farFieldRadius());
-    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return {};
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof ||
+        !q.allFinite() || !J.allFinite())
+        return {};
 
     Eigen::RowVectorXd qtil(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
@@ -1350,8 +1579,10 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     std::vector<int> order(static_cast<std::size_t>(ntrain));
     std::iota(order.begin(), order.end(), 0);
     for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const double dist = (hssvd_train_qtil_.row(i) - qtil).squaredNorm();
         distances[static_cast<std::size_t>(i)] =
-            (hssvd_train_qtil_.row(i) - qtil).squaredNorm();
+            std::isfinite(dist) ? dist
+                                : std::numeric_limits<double>::infinity();
     }
 
     const int cap = std::min<int>(active_set_size, static_cast<int>(ntrain));
@@ -1378,6 +1609,8 @@ GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
         positions.rows() <= 0 || dof <= 0 || dfeat <= 0 ||
         hssvd_mean_feat_.size() != dfeat)
         return {};
+    if (ntrain > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return {};
 
     Eigen::MatrixXd query_qtil(positions.rows(), dfeat);
     for (Eigen::Index r = 0; r < positions.rows(); ++r) {
@@ -1387,7 +1620,8 @@ GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
         InverseDistanceDescriptor::computeWithJacobian(
             xr, sexpat_cov_func->getConfInfo(), q, J,
             sexpat_cov_func->farFieldRadius());
-        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof ||
+            !q.allFinite() || !J.allFinite())
             return {};
         for (Eigen::Index k = 0; k < dfeat; ++k) {
             if (!(hssvd_l_feat_(k) > 0.0)) return {};
@@ -1431,9 +1665,15 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = R_matrix.cols() - 1;
+    if (dof <= 0 || dof >= std::numeric_limits<Eigen::Index>::max() ||
+        selected.size() >
+            static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()))
+        return false;
     const Eigen::Index repeat = dof + 1;
     const Eigen::Index nlocal = static_cast<Eigen::Index>(selected.size());
-    if (nlocal <= 0 || dof <= 0 || repeat <= 1 ||
+    if (nlocal <= 0 || repeat <= 1 ||
+        ntrain > std::numeric_limits<Eigen::Index>::max() / repeat ||
+        nlocal > std::numeric_limits<Eigen::Index>::max() / repeat ||
         R_matrix.rows() != ntrain * repeat ||
         R_indices.size() != R_matrix.rows() ||
         energy_and_gradient.size() != R_matrix.rows() ||
@@ -1461,9 +1701,15 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
     mutable_self->evaluateTrainingCovarianceMatrix(local_x, local_ind,
                                                    local_kernel,
                                                    /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr && local_kernel.rows() == local_kernel.cols()) {
+    if (lik_gaussian != nullptr && local_kernel.rows() == local_kernel.cols() &&
+        std::isfinite(lik_gaussian->getSigma2())) {
         local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
     }
+    if (local_kernel.rows() <= 0 ||
+        local_kernel.rows() != local_kernel.cols() ||
+        !local_kernel.allFinite() ||
+        (lik_gaussian != nullptr && !std::isfinite(lik_gaussian->getSigma2())))
+        return false;
 
     // Local active-set Schur complements subtract full Kstar/Kqq blocks.
     // The active-set eigensystem therefore keeps every positive local
@@ -2827,6 +3073,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     }
     if (obs_tile_size <= 0 || n <= 0) {
         discard_factor();
+        is_training_cov_matrix_evaluated = false;
+        is_decomposed_succesfully = false;
         return false;
     }
 
@@ -2844,6 +3092,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     int desc[9];
     st.make_desc(n, n, desc);
+    // pdpotrf and the equilibration index columns by desc[8]. That
+    // leading dimension is 1 when this rank owns no rows, so a buffer
+    // of local_rows * local_cols is empty and the call reads a null
+    // pointer. Idle ranks still enter the factorization.
+    const int leading = desc[8];
 
     auto owns_any_entry = [&](const int row_start, const Index_t row_count,
                               const int col_start, const Index_t col_count) {
@@ -2867,8 +3120,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
             cov_dist[static_cast<size_t>(local_row_start) +
-                     static_cast<size_t>(local_col_start) * local_rows] +=
-                shift;
+                     static_cast<size_t>(local_col_start) * leading] += shift;
         }
     };
 
@@ -2882,9 +3134,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            sum.add(
-                cov_dist[static_cast<size_t>(local_row_start) +
-                         static_cast<size_t>(local_col_start) * local_rows]);
+            sum.add(cov_dist[static_cast<size_t>(local_row_start) +
+                             static_cast<size_t>(local_col_start) * leading]);
         }
         if (st.nprocs() > 1) backend().exact_sum_bcast(&sum, 1);
         return sum.value();
@@ -2943,7 +3194,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     auto build_distributed_covariance = [&](Index_t first_obs) {
         std::vector<double> cov_dist(
-            static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
+            static_cast<std::size_t>(leading) *
+                static_cast<std::size_t>(st.local_cols(n)),
+            0.0);
+        // A rank with no local columns still passes a pointer into
+        // pdpotrf. One zero entry keeps that pointer non-null.
+        if (cov_dist.empty()) cov_dist.resize(1, 0.0);
         if (!rectangular) {
             EigenMatrix covariance;
             evaluateTrainingCovarianceMatrix(x, x_ind, covariance,
@@ -2960,8 +3216,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     const int local_column = st.local_index_for_global(
                         column, st.block_size(), st.mycol(), st.npcol());
                     cov_dist[local_row +
-                             static_cast<std::size_t>(local_column) *
-                                 local_rows] = covariance(row, column);
+                             static_cast<std::size_t>(local_column) * leading] =
+                        covariance(row, column);
                 }
             return cov_dist;
         }
@@ -3018,9 +3274,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                         col_start, st.block_size(), st.mycol(), st.npcol());
                     Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
                         cov_dist.data() + static_cast<size_t>(dist_i) +
-                            static_cast<size_t>(dist_j) * local_rows,
+                            static_cast<size_t>(dist_j) * leading,
                         obs_tile_size, obs_tile_size,
-                        Eigen::OuterStride<>(local_rows));
+                        Eigen::OuterStride<>(leading));
                     target = tile_cov;
                     continue;
                 }
@@ -3038,7 +3294,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                         const int dist_j = st.local_index_for_global(
                             global_j, st.block_size(), st.mycol(), st.npcol());
                         cov_dist[static_cast<size_t>(dist_i) +
-                                 static_cast<size_t>(dist_j) * local_rows] =
+                                 static_cast<size_t>(dist_j) * leading] =
                             tile_cov(local_i, local_j);
                     }
                 }
@@ -3057,46 +3313,94 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     // a count-dependent nugget requires a full rebuild.
     auto attempt_append = [&]() -> bool {
         auto& signature = scalapack_state_->distributed_factor_signature;
-        const double nugget = kernelNuggetCoefficient(n);
-        if (!rectangular || !signature.valid || use_correction_ ||
-            (principled_nugget_ && !principledNuggetFrozen()) ||
-            signature.nugget_coefficient != nugget || lik_gaussian == nullptr ||
-            sexpat_cov_func->usesManifoldChart() ||
-            sexpat_cov_func->usesGeodesicHeatKernel() ||
-            signature.configured_jitter != jitter_sigma2 ||
-            !detail::sameSexpatGeometry(
-                signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
-                signature.far_field_radius, sexpat_cov_func->farFieldRadius()))
-            return false;
-        const int n_old = static_cast<int>(signature.rows.rows());
-        if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
-            return false;
-        if (!st.cached_L_owned_by(this) || st.cached_n() != n_old) return false;
-        if (signature.rows.cols() != x_tiled.cols() ||
-            !(x_tiled.topRows(n_old).array() == signature.rows.array()).all())
-            return false;
-        if (signature.indices.size() != n_old ||
-            !(x_ind_tiled.head(n_old).array() == signature.indices.array())
-                 .all())
-            return false;
-        if (signature.constant.size() != n_old ||
-            !(constant_update.head(n_old).array() == signature.constant.array())
-                 .all())
-            return false;
-        if (signature.theta.size() == 0 ||
-            signature.theta != sexpat_cov_func->combineParameters())
-            return false;
-        const Eigen::VectorXd noise_now = training_noise(n_old);
-        if (signature.noise.size() != n_old ||
-            !(noise_now.array() == signature.noise.array()).all())
-            return false;
+        int n_old = 0;
+        const auto append_ready = [&]() {
+            const double nugget = kernelNuggetCoefficient(n);
+            if (!rectangular || !signature.valid || use_correction_ ||
+                (principled_nugget_ && !principledNuggetFrozen()) ||
+                signature.nugget_coefficient != nugget ||
+                lik_gaussian == nullptr ||
+                sexpat_cov_func->usesManifoldChart() ||
+                sexpat_cov_func->usesGeodesicHeatKernel() ||
+                signature.configured_jitter != jitter_sigma2 ||
+                !detail::sameSexpatGeometry(signature.kernel_configuration,
+                                            sexpat_cov_func->getConfInfo(),
+                                            signature.far_field_radius,
+                                            sexpat_cov_func->farFieldRadius()))
+                return false;
+            n_old = static_cast<int>(signature.rows.rows());
+            if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
+                return false;
+            if (!st.cached_L_owned_by(this) || st.cached_n() != n_old)
+                return false;
+            if (signature.rows.cols() != x_tiled.cols() ||
+                !(x_tiled.topRows(n_old).array() == signature.rows.array())
+                     .all())
+                return false;
+            if (signature.indices.size() != n_old ||
+                !(x_ind_tiled.head(n_old).array() == signature.indices.array())
+                     .all())
+                return false;
+            if (signature.constant.size() != n_old ||
+                !(constant_update.head(n_old).array() ==
+                  signature.constant.array())
+                     .all())
+                return false;
+            if (signature.theta.size() == 0 ||
+                signature.theta != sexpat_cov_func->combineParameters())
+                return false;
+            const Eigen::VectorXd noise_now = training_noise(n_old);
+            if (signature.noise.size() != n_old ||
+                !(noise_now.array() == signature.noise.array()).all())
+                return false;
+            return true;
+        };
+        // Same rule as the reuse decision above. A rank that leaves
+        // before the others skips Cpdgemr2d, pdtrsm, pdpotrf and the
+        // distributed triangular solves in extendTrainingInverseDiagonal.
+        int append_factor = append_ready() ? 1 : 0;
+        if (st.nprocs() > 1)
+            MPI_Allreduce(MPI_IN_PLACE, &append_factor, 1, MPI_INT, MPI_MIN,
+                          st.world_comm());
+        if (append_factor == 0) return false;
+        int n_old_min = n_old;
+        int n_old_max = n_old;
+        if (st.nprocs() > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, &n_old_min, 1, MPI_INT, MPI_MIN,
+                          st.world_comm());
+            MPI_Allreduce(MPI_IN_PLACE, &n_old_max, 1, MPI_INT, MPI_MAX,
+                          st.world_comm());
+        }
+        if (n_old_min != n_old_max) return false;
         auto snapshot = st.take_cached_L(this);
-        // Every derived copy of the old factor (the redistributed solve
-        // layout, the inverse) is stale at the new order; the full path
-        // clears them before factorizing and so must the append.
+        int snapshot_ok = snapshot.valid() ? 1 : 0;
+        if (st.nprocs() > 1)
+            MPI_Allreduce(MPI_IN_PLACE, &snapshot_ok, 1, MPI_INT, MPI_MIN,
+                          st.world_comm());
+        if (snapshot_ok == 0) {
+            if (snapshot.valid())
+                (void)st.restore_cached_L(std::move(snapshot), this);
+            return false;
+        }
+        // A rejected border has to leave the factor that was taken
+        // above. Commit stays false until the new factor, its signature
+        // and the inverse-diagonal update have all been stored, so a
+        // false return or a throw from require_lp64 restores it.
+        struct FactorRestore {
+            linalg::DistributedState& state;
+            linalg::DistributedState::CholeskyFactorSnapshot& snapshot;
+            const GaussianProcessRegression* owner;
+            bool commit = false;
+            ~FactorRestore()
+            {
+                if (!commit && snapshot.valid())
+                    (void)state.restore_cached_L(std::move(snapshot), owner);
+            }
+        } factor_restore{st, snapshot, this, false};
+        // take_cached_L moved the buffer into the snapshot. Releasing
+        // the empty cache drops the transpose and the inverse copy.
         st.invalidate_L();
         st.invalidate_inv();
-        if (!snapshot.valid()) return false;
         if (snapshot.values.empty()) snapshot.values.resize(1, 0.0);
         const int k = n - n_old;
 #ifdef GPR_LINALG_SLATE
@@ -3119,7 +3423,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             const int local_j = st.local_index_for_global(
                 j, st.block_size(), st.mycol(), st.npcol());
             return static_cast<size_t>(local_i) +
-                   static_cast<size_t>(local_j) * local_rows;
+                   static_cast<size_t>(local_j) * leading;
         };
         const bool constant_active = !constant_update.isZero(0.0);
         const double shift = jitter_sigma2 + signature.jitter;
@@ -3160,12 +3464,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             linalg::slate_kernels::configure_nested_blas_threading(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
                                                n_keep)) {
-                signature.valid = false;
                 return false;
             }
         } else if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
                        factor.data(), desc, n, n_old, st)) {
-            signature.valid = false;
             return false;
         }
 #else
@@ -3175,7 +3477,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             linalg::ScopedTileKernelThreads tile_threads(st);
             if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
                                                n_keep)) {
-                signature.valid = false;
                 return false;
             }
         } else {
@@ -3190,8 +3491,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     desc);
             int info = 0;
             pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
+            // INFO is documented to agree across the grid. Reduce it
+            // anyway so one rank cannot commit while another restores.
+            if (st.nprocs() > 1)
+                MPI_Allreduce(MPI_IN_PLACE, &info, 1, MPI_INT, MPI_MAX,
+                              st.world_comm());
             if (info != 0) {
-                signature.valid = false;
                 return false;
             }
         }
@@ -3211,6 +3516,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             log_man << "ScaLAPACK decompose: appended " << k
                     << " rows to the cached factor of order " << n_old << ".\n";
         }
+        factor_restore.commit = true;
         return true;
     };
     if (attempt_append()) {
@@ -3304,8 +3610,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     }
 
     C.resize(0, 0);
-    is_training_cov_matrix_evaluated = true;
+    is_training_cov_matrix_evaluated = false;
+    is_decomposed_succesfully = false;
+    // A failed pdpotrf does not cache, but a failed rank update can
+    // return after cholesky_distributed has cached a factor of the
+    // Gram without the constant kernel. Drop that factor.
+    st.invalidate_L();
+    st.invalidate_inv();
     scalapack_state_->training_cholesky_is_distributed = false;
+    scalapack_state_->distributed_factor_signature.valid = false;
     return false;
 }
 #endif

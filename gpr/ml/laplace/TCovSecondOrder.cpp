@@ -35,7 +35,10 @@
 #include "TCovSecondOrder.h"
 
 #include <Eigen/Dense>
+#include <cmath>
 #include <cstddef>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include "../../../backend/Macros.h"
@@ -78,6 +81,7 @@ void TCovSecondOrder::assembleCrossCovDirectional(
     const Eigen::VectorXd& q_ind, const Eigen::VectorXd& dir,
     Eigen::MatrixXd* K_first_out, Eigen::MatrixXd* K_second_out)
 {
+    if (gpr.sexpat_cov_func == nullptr) return;
     const EigenMatrix& x1 = gpr.getRMatrix();
     const Eigen::VectorXd& ind1 = gpr.getRIndices();
     SexpatCF& cov = *gpr.sexpat_cov_func;
@@ -126,8 +130,11 @@ void TCovSecondOrder::assembleCrossCovDirectional(
     // dims2) returns dK/d theta of k(d_j(x_q), x1_loc_0); assign transposed.
     if (cnt1_0 > 0) {
         for (Eigen::Index i = 0; i < uDdim2.size(); ++i) {
+            // Index 0 is the energy block, already filled above.
+            if (static_cast<Index_t>(uDdim2[i]) == 0) continue;
             dims2(0, 0) = static_cast<Index_t>(uDdim2[i]);
             const Eigen::Index cnt2_j = (ind2_arr == uDdim2[i]).count();
+            if (cnt2_j <= 0) continue;
             x2_loc_1.resize(cnt2_j, x_q.cols() + 1);
             x2_loc_1.setZero();
             gpr.extractCoordinatesByIndex(
@@ -152,8 +159,10 @@ void TCovSecondOrder::assembleCrossCovDirectional(
     // Block (i, 0): gradient-i train x energy query.
     if (cnt2_0 > 0) {
         for (Eigen::Index i = 0; i < uDdim1.size(); ++i) {
+            if (static_cast<Index_t>(uDdim1[i]) == 0) continue;
             dims1(0, 0) = static_cast<Index_t>(uDdim1[i]);
             const Eigen::Index cnt1_i = (ind1_arr == uDdim1[i]).count();
+            if (cnt1_i <= 0) continue;
             x1_loc_1.resize(cnt1_i, x1.cols() + 1);
             x1_loc_1.setZero();
             gpr.extractCoordinatesByIndex(
@@ -175,15 +184,19 @@ void TCovSecondOrder::assembleCrossCovDirectional(
 
     // Block (i, j): gradient-i train x gradient-j query.
     for (Eigen::Index i = 0; i < uDdim1.size(); ++i) {
+        if (static_cast<Index_t>(uDdim1[i]) == 0) continue;
         dims1(0, 0) = static_cast<Index_t>(uDdim1[i]);
         const Eigen::Index cnt1_i = (ind1_arr == uDdim1[i]).count();
+        if (cnt1_i <= 0) continue;
         x1_loc_1.resize(cnt1_i, x1.cols() + 1);
         x1_loc_1.setZero();
         gpr.extractCoordinatesByIndex(x1, ind1, static_cast<Index_t>(uDdim1[i]),
                                       x1_loc_1);
         for (Eigen::Index j = 0; j < uDdim2.size(); ++j) {
+            if (static_cast<Index_t>(uDdim2[j]) == 0) continue;
             dims2(0, 0) = static_cast<Index_t>(uDdim2[j]);
             const Eigen::Index cnt2_j = (ind2_arr == uDdim2[j]).count();
+            if (cnt2_j <= 0) continue;
             x2_loc_1.resize(cnt2_j, x_q.cols() + 1);
             x2_loc_1.setZero();
             gpr.extractCoordinatesByIndex(
@@ -238,8 +251,16 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
     const int p_expected = 1 + static_cast<int>(n_ls) + 1;  // magn + ls + sn
     if (p != p_expected) return false;
     if (H_inv.cols() != p) return false;
-
-    H_inv_ = H_inv;
+    // The correction contracts H_inv as a covariance. An indefinite
+    // matrix flips the sign of the second-order term inside the trust cap.
+    if (!H_inv.allFinite()) return false;
+    Eigen::MatrixXd H_sym = 0.5 * (H_inv + H_inv.transpose());
+    Eigen::LDLT<Eigen::MatrixXd> precision(H_sym);
+    if (!H_sym.allFinite() || precision.info() != Eigen::Success ||
+        !precision.isPositive()) {
+        return false;
+    }
+    H_inv_ = std::move(H_sym);
     alpha_star_ = gpr.getAlpha();
 
     Eigen::VectorXd uDdim;
@@ -319,11 +340,44 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
     }
 
     // z_d = K^{-1} K_d alpha_star for d = 0..n_ls.
+    // A shape mismatch asserts inside the product ("invalid matrix product").
+    const Eigen::Index n_alpha = alpha_star_.size();
+    auto square_factor = [n_alpha](const EigenMatrix& block) {
+        return block.rows() == n_alpha && block.cols() == n_alpha;
+    };
+    if (n_alpha <= 0 || K_d_.size() != p_eff ||
+        K_ij_full_.size() != p_eff * (p_eff + 1) / 2) {
+        invalidate();
+        return false;
+    }
+    for (std::size_t i = 0; i < p_eff; ++i) {
+        if (!square_factor(K_d_[i]) ||
+            !square_factor(K_ij_full_[ijFlatIndex(i, i)])) {
+            invalidate();
+            return false;
+        }
+        for (std::size_t j = i + 1; j < p_eff; ++j) {
+            if (!square_factor(K_ij_full_[ijFlatIndex(i, j)])) {
+                invalidate();
+                return false;
+            }
+        }
+    }
     z_.clear();
     z_.reserve(p_eff);
     for (std::size_t d = 0; d < p_eff; ++d) {
         const Eigen::VectorXd Kd_alpha = K_d_[d] * alpha_star_;
-        z_.push_back(gpr.solveTrainingCovarianceInFactorLayout(Kd_alpha));
+        if (!Kd_alpha.allFinite()) {
+            invalidate();
+            return false;
+        }
+        Eigen::VectorXd z_d =
+            gpr.solveTrainingCovarianceInFactorLayout(Kd_alpha);
+        if (z_d.size() != n_alpha || !z_d.allFinite()) {
+            invalidate();
+            return false;
+        }
+        z_.push_back(std::move(z_d));
     }
 
     // beta_{ij} = K^{-1} (K_i z_j + K_j z_i - K_{ij} alpha_star) for
@@ -339,8 +393,17 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
             } else {
                 rhs = K_d_[i] * z_[j] + K_d_[j] * z_[i] - K_ij * alpha_star_;
             }
-            beta_full_[ijFlatIndex(i, j)] =
+            if (!rhs.allFinite()) {
+                invalidate();
+                return false;
+            }
+            Eigen::VectorXd beta_ij =
                 gpr.solveTrainingCovarianceInFactorLayout(rhs);
+            if (beta_ij.size() != n_alpha || !beta_ij.allFinite()) {
+                invalidate();
+                return false;
+            }
+            beta_full_[ijFlatIndex(i, j)] = std::move(beta_ij);
         }
     }
 
@@ -439,6 +502,21 @@ void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
     // all cross-cov log_sn derivatives are zero).
     Eigen::VectorXd corr = Eigen::VectorXd::Zero(m_q);
 
+    const Eigen::Index n_alpha = alpha_star_.size();
+    if (n_alpha <= 0 || z_.size() != p_eff ||
+        beta_full_.size() != dk2_cross.size() || dk_cross.size() != p_eff ||
+        H_inv_.rows() < p_sex || H_inv_.cols() < p_sex ||
+        k_star.rows() != n_alpha || k_star.cols() != m_q) {
+        return;
+    }
+    for (std::size_t d = 0; d < p_eff; ++d) {
+        if (z_[d].size() != n_alpha || dk_cross[d].rows() != n_alpha ||
+            dk_cross[d].cols() != m_q ||
+            beta_full_[ijFlatIndex(d, d)].size() != n_alpha) {
+            return;
+        }
+    }
+
     // Pre-compute the m_q-length inner-product row vectors for each d:
     //   z_dot_k[d][e][q] = z_[e]^T * dk_cross[d].col(q)
     std::vector<std::vector<Eigen::RowVectorXd>> z_dot_k(p_eff);
@@ -501,13 +579,28 @@ void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
     // N_im are gradient-dim-1, ..., last N_im are gradient-dim-D. Add
     // element-wise to image1.E (RowVector, size N_im) and image1.G
     // (N_im x D), with per-component trust-region cap.
+    const Eigen::Index n_im = static_cast<Eigen::Index>(N_im);
+    const Eigen::Index n_d = static_cast<Eigen::Index>(D);
+    const Eigen::Index index_max = std::numeric_limits<Eigen::Index>::max();
+    // Check the product before multiplying: signed overflow is undefined.
+    if (n_im <= 0 || n_d < 0 || n_d > index_max - 1 ||
+        n_im > index_max / (n_d + 1)) {
+        return;
+    }
+    const Eigen::Index expected = n_im * (n_d + 1);
+    if (m_q != expected || corr.size() != expected) return;
+    if (image1.E.rows() < 1 || image1.E.cols() < n_im) return;
+    const bool gradients_ok = image1.G.rows() >= n_im && image1.G.cols() >= n_d;
     for (Index_t i = 0; i < N_im; ++i) {
         if (!std::isfinite(image1.E(0, i))) {
-            image1.G.row(i).setZero();
+            if (gradients_ok) image1.G.row(i).setZero();
             continue;
         }
-        image1.E(0, i) += cap(image1.E(0, i), corr(i));
+        const Eigen::Index iq = static_cast<Eigen::Index>(i);
+        if (iq < 0 || iq >= corr.size()) continue;
+        image1.E(0, i) += cap(image1.E(0, i), corr(iq));
     }
+    if (!gradients_ok) return;
     for (Index_t d = 0; d < D; ++d) {
         for (Index_t i = 0; i < N_im; ++i) {
             if (!std::isfinite(image1.E(0, i))) continue;
@@ -516,9 +609,10 @@ void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
                 image1.G(i, d) = 0.0;
                 continue;
             }
-            const double c =
-                corr(static_cast<Eigen::Index>((d + 1) * N_im + i));
-            image1.G(i, d) += cap(component, c);
+            const Eigen::Index idx = (static_cast<Eigen::Index>(d) + 1) * n_im +
+                                     static_cast<Eigen::Index>(i);
+            if (idx < 0 || idx >= corr.size()) continue;
+            image1.G(i, d) += cap(component, corr(idx));
         }
     }
 }

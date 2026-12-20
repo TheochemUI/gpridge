@@ -273,9 +273,11 @@ public:
             return;
         }
         const Eigen::VectorXd scale = profileScale(lengthscales);
+        if (!scale.allFinite()) return;
         const Eigen::MatrixXd unit = unitTrainingCovariance(design_, scale);
         EigenMatrix covariance = signal * unit;
         covariance.diagonal() += design_.noise;
+        if (!unit.allFinite() || !covariance.allFinite()) return;
         EigenMatrix factor;
         if (!gpr::linalg::cholesky(covariance, factor)) return;
         const Eigen::VectorXd alpha = gpr::linalg::back_solve(
@@ -471,7 +473,15 @@ Eigen::VectorXd addedGradientNoise(const Eigen::MatrixXd& points,
             "explicitly");
     }
     const double added = config.noise_variance + config.jitter_variance;
-    return spread_squared.cwiseInverse() * added;
+    const Eigen::VectorXd gradient_noise =
+        spread_squared.cwiseInverse() * added;
+    if (!gradient_noise.allFinite()) {
+        throw std::invalid_argument(
+            "free-energy points have no spread along a coordinate with "
+            "observed gradients; set the gradient noise variances "
+            "explicitly");
+    }
+    return gradient_noise;
 }
 
 TrainingSet buildTrainingSet(const FreeEnergyObservations& observations,
@@ -985,17 +995,29 @@ double quantile(std::vector<double> values, double probability)
     return values[lower] + fraction * (values[upper] - values[lower]);
 }
 
-void meanAndStd(const std::vector<double>& values, double& mean, double& std)
+void meanAndStd(const std::vector<double>& values, double& mean,
+                double& deviation)
 {
     const double count = static_cast<double>(values.size());
-    mean = 0.0;
+    double max_abs = 0.0;
     for (const double value: values)
-        mean += value;
-    mean /= count;
-    double squares = 0.0;
+        max_abs = std::max(max_abs, std::abs(value));
+    if (!(max_abs > 0.0)) {
+        mean = 0.0;
+        deviation = 0.0;
+        return;
+    }
+    double scaled_sum = 0.0;
     for (const double value: values)
-        squares += (value - mean) * (value - mean);
-    std = std::sqrt(squares / (count - 1.0));
+        scaled_sum += value / max_abs;
+    const double scaled_mean = scaled_sum / count;
+    mean = scaled_mean * max_abs;
+    double scaled_squares = 0.0;
+    for (const double value: values) {
+        const double centered = value / max_abs - scaled_mean;
+        scaled_squares += centered * centered;
+    }
+    deviation = max_abs * std::sqrt(scaled_squares / (count - 1.0));
 }
 
 Eigen::MatrixXd unpackHessian(const Eigen::VectorXd& sample, Eigen::Index start,
@@ -1023,19 +1045,14 @@ struct SignedLogDet {
 SignedLogDet choleskyLogDet(const Eigen::MatrixXd& matrix)
 {
     const Eigen::LLT<Eigen::MatrixXd> llt(matrix);
-    if (llt.info() != Eigen::Success) {
-        throw std::runtime_error(
-            "reactant Hessian has no Cholesky factor for its determinant");
-    }
+    if (llt.info() != Eigen::Success) return {};
     double sum = 0.0;
     for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
         const double pivot = llt.matrixL().coeff(i, i);
-        if (!(pivot > 0.0) || !std::isfinite(pivot)) {
-            throw std::runtime_error(
-                "reactant Hessian Cholesky diagonal is not positive");
-        }
+        if (!(pivot > 0.0) || !std::isfinite(pivot)) return {};
         sum += std::log(pivot);
     }
+    if (!std::isfinite(sum)) return {};
     return {2.0 * sum, 1};
 }
 
@@ -1044,21 +1061,16 @@ SignedLogDet luLogDet(const Eigen::MatrixXd& matrix)
     const Eigen::PartialPivLU<Eigen::MatrixXd> lu(matrix);
     const Eigen::MatrixXd& factor = lu.matrixLU();
     const double permutation = lu.permutationP().determinant();
-    if (!std::isfinite(permutation) || std::abs(permutation) != 1.0) {
-        throw std::runtime_error(
-            "saddle Hessian LU permutation sign is not available");
-    }
+    if (!std::isfinite(permutation) || std::abs(permutation) != 1.0) return {};
     int sign = permutation < 0.0 ? -1 : 1;
     double sum = 0.0;
     for (Eigen::Index i = 0; i < factor.rows(); ++i) {
         const double pivot = factor(i, i);
-        if (pivot == 0.0 || !std::isfinite(pivot)) {
-            throw std::runtime_error(
-                "saddle Hessian LU diagonal is not finite and nonzero");
-        }
+        if (pivot == 0.0 || !std::isfinite(pivot)) return {};
         sum += std::log(std::abs(pivot));
         if (pivot < 0.0) sign = -sign;
     }
+    if (!std::isfinite(sum)) return {};
     return {sum, sign};
 }
 
@@ -1270,25 +1282,28 @@ KramersRateSummary FreeEnergySurrogate::pathRate(
             continue;
         }
         // The unstable rate is the negative eigenvalue of beta D H, which
-        // shares its spectrum with beta D^1/2 H D^1/2.
-        const double unstable =
-            -Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
-                 diffusion_root.asDiagonal() * saddle_hessian *
-                     diffusion_root.asDiagonal(),
-                 Eigen::EigenvaluesOnly)
-                 .eigenvalues()[0];
+        // shares its spectrum with beta D^1/2 H D^1/2. A non-positive
+        // computed eigenvalue is roundoff, not an escape rate.
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> rate_eigen(
+            diffusion_root.asDiagonal() * saddle_hessian *
+                diffusion_root.asDiagonal(),
+            Eigen::EigenvaluesOnly);
+        if (rate_eigen.info() != Eigen::Success) continue;
+        const double unstable = -rate_eigen.eigenvalues()[0];
+        if (!(unstable > 0.0) || !std::isfinite(unstable)) continue;
         const SignedLogDet reactant_det = choleskyLogDet(reactant_hessian);
         const SignedLogDet saddle_det = luLogDet(saddle_hessian);
-        if (reactant_det.sign != 1 || saddle_det.sign != -1) {
-            throw std::runtime_error(
-                "free-energy Hessian determinant sign disagrees with its "
-                "inertia");
-        }
-        const double determinant_ratio =
-            std::exp(reactant_det.log_abs - saddle_det.log_abs);
-        const double prefactor =
-            config.beta * unstable / two_pi * std::sqrt(determinant_ratio);
-        const double rate = prefactor * std::exp(-config.beta * barrier);
+        if (reactant_det.sign != 1 || saddle_det.sign != -1) continue;
+        // log(prefactor) and log(rate). sqrt(exp(dlog)) and
+        // prefactor * exp(-beta * barrier) overflow or flush to zero
+        // while both results are still finite.
+        const double log_prefactor =
+            std::log(config.beta) + std::log(unstable) - std::log(two_pi) +
+            0.5 * (reactant_det.log_abs - saddle_det.log_abs);
+        const double log_rate = log_prefactor - config.beta * barrier;
+        if (!std::isfinite(log_prefactor) || !std::isfinite(log_rate)) continue;
+        const double prefactor = std::exp(log_prefactor);
+        const double rate = std::exp(log_rate);
         if (!std::isfinite(prefactor) || !std::isfinite(rate)) continue;
         barriers.push_back(barrier);
         prefactors.push_back(prefactor);

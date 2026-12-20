@@ -113,8 +113,13 @@ SCHEME_I_HD int scheme_i_slice_cap(const double* values, int length, int bits)
         any = true;
     }
     if (!any) return 1;
+    // frexp exponents ignore the 53-bit significand below the leading
+    // bit. span/step + 4 therefore drops a slice when that tail is not
+    // aligned with the slice grid (bits == 14 and span == 4 with full
+    // mantissas needs 5 slices, and the old cap is 4). The split then
+    // fails a finite product.
     const int span = hi - lo;
-    const int cap = span / step + 4;
+    const int cap = (span + 53) / step + 2;
     return cap < 1 ? 1 : cap;
 }
 

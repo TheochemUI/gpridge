@@ -209,9 +209,11 @@ public:
             tangent_projector_.noalias() =
                 tangent_basis_ * tangent_basis_.transpose();
         } else {
-            tangent_basis_ = Eigen::MatrixXd::Identity(active_anchor_.size(),
+            // row(J_0) is {0}. Identity would mark every Cartesian
+            // direction as tangent to a locally constant descriptor.
+            tangent_basis_.resize(active_anchor_.size(), 0);
+            tangent_projector_ = Eigen::MatrixXd::Zero(active_anchor_.size(),
                                                        active_anchor_.size());
-            tangent_projector_ = tangent_basis_;
         }
     }
 

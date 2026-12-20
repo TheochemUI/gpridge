@@ -355,8 +355,12 @@ public:
 
     [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
     {
-        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
-                                                     : MeanCurvature::Refused;
+        if (!chart().providesDirectionalJacobian())
+            return MeanCurvature::Refused;
+        if (squared_exponential_->derivative() !=
+            ManifoldEnergyForceKernel::Derivative::Value)
+            return MeanCurvature::Unknown;
+        return MeanCurvature::Exact;
     }
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const

@@ -48,6 +48,9 @@ namespace gpr {
 inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
     const Eigen::VectorXd& ind_Ddim) const
 {
+    if (ind_Ddim.rows() == 0) {
+        return 0;
+    }
     Index_t counter = 1;
     Index_t first_elt = ind_Ddim(0);
 
@@ -96,9 +99,9 @@ GaussianProcessRegression::applyCovarianceFunction(
     // One dimensional input
     if (x.cols() < 2) {
         // NOTE: This 1D path is correct (matches MATLAB gp_trvar for 1D)
-        // but is untested in integration tests — CuH2 always takes the
+        // but is untested in integration tests -- CuH2 always takes the
         // multi-dimensional branch.
-        dims1(0, 0) = 0;
+        dims1(0, 0) = (uDdim.size() > 0) ? uDdim[0] : 1;
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
         extractCoordinatesByIndex(x, ind_Ddim, 1, x_loc_1);
@@ -110,7 +113,7 @@ GaussianProcessRegression::applyCovarianceFunction(
         // Assembles block matrix [Kff Kdf{1}'; Kdf{1} D{1}]
         Index_t r_kff = Kff.rows(), c_kff = Kff.cols();
         Index_t r_kdf = Kdf[0].rows(), c_kdf = Kdf[0].cols();
-        Ktemp.resize(r_kff + r_kdf, c_kff + c_kdf);
+        Ktemp.resize(r_kff + r_kdf, c_kff + r_kdf);
         Ktemp.setZero();
 
         Ktemp.block(0, 0, r_kff, c_kff) = Kff;
@@ -151,18 +154,9 @@ GaussianProcessRegression::applyCovarianceFunction(
             Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
         }
 
-        // Parallelism is over the per-pairtype outer index n. Each (n, *)
-        // tuple writes to disjoint blocks of Ktemp via assignBlockToMatrix.
-        // Per-iteration work buffers are firstprivate. On a distributed
-        // reduce the team stays off so the owner ids stay in loop order.
-#if (defined(GPR_OPENMP_LOCAL_ORACLE) || defined(USE_OPENMP)) && \
-    defined(_OPENMP)
-#pragma omp parallel for schedule(                                 \
-        dynamic) if (assembly_team && omp_get_max_threads() > 1 && \
-                         uDdim.size() >= 4096)                     \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)     \
-    shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0, _mpi_blk)
-#endif
+        // Outer OpenMP team is disabled because SexpatCF::ginput* mutates
+        // shared Distance scratch buffers (scratch_invr1_/scratch_invr2_).
+        (void)assembly_team;
         for (Index_t n = 0; n < uDdim.size(); ++n) {
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
@@ -2659,12 +2653,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
 #endif
 
-            // Hutchinson trace normalisation: the block walk accumulated the
-            // un-normalised estimator sum_j w_j^T dK z_j into Cdl; divide by
-            // the probe count m to obtain the tr(K^-1 dK) estimate. Only the
-            // trace term is affected; the quadratic (alpha-K) term is exact.
+            // Serial Hutchinson walks store sum_j w_j^T dK z_j in Cdl and
+            // divide by the probe count. A ScaLAPACK distributed trace is
+            // already tr(K^{-1} dK) (serial_per_rank is false there) and
+            // must stay unscaled. The quadratic term is exact either way.
             const double hutch_inv_m =
-                hutch_trace_W_ != nullptr
+#ifdef GPR_LINALG_SCALAPACK
+                (serial_per_rank && hutch_trace_W_ != nullptr &&
+                 hutch_trace_W_->cols() > 0)
+#else
+                (hutch_trace_W_ != nullptr && hutch_trace_W_->cols() > 0)
+#endif
                     ? 1.0 / static_cast<double>(hutch_trace_W_->cols())
                     : 1.0;
             for (Index_t elt = 0; elt < n_hp; ++elt) {

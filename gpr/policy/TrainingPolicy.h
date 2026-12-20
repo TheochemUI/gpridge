@@ -391,7 +391,9 @@ template <typename Fn>
         double best_distance = -1.0;
         for (int i = 1; i < n; ++i) {
             if (chosen[static_cast<std::size_t>(i)]) continue;
+            if (!rows[static_cast<std::size_t>(i)].allFinite()) continue;
             const double distance = nearest[static_cast<std::size_t>(i)];
+            if (std::isnan(distance)) continue;
             if (best < 0 || distance > best_distance) {
                 best = i;
                 best_distance = distance;
@@ -457,7 +459,9 @@ public:
     explicit DistanceDedupPolicy(double min_distance)
         : min_distance_(min_distance)
     {
-        if (!(std::isfinite(min_distance) && min_distance > 0.0)) {
+        const double squared = min_distance * min_distance;
+        if (!(std::isfinite(min_distance) && min_distance > 0.0 &&
+              std::isfinite(squared) && squared > 0.0)) {
             throw std::invalid_argument(
                 "DistanceDedupPolicy min_distance must be finite and "
                 "positive");
@@ -480,6 +484,7 @@ public:
         for (int i = 0; i < static_cast<int>(candidates.size()); ++i) {
             const Eigen::VectorXd& point =
                 candidates[static_cast<std::size_t>(i)].positions;
+            if (!point.allFinite()) continue;
             bool close = false;
             for (const Eigen::VectorXd& kept: accepted) {
                 if (squaredDistance(point, kept) < limit) {

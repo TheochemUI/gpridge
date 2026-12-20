@@ -371,7 +371,11 @@ public:
         }
         if (modes_.size())
             response = (modes_ * response * modes_.transpose()).eval();
-        return M(.5 * response + .5 * response.transpose());
+        response = M(.5 * response + .5 * response.transpose());
+        if (!response.allFinite())
+            throw std::runtime_error(
+                "Harmonic marginal response is not finite");
+        return response;
     }
     M marginalCovariance(std::size_t node, double hbar) const
     {
@@ -381,7 +385,11 @@ public:
             throw std::domain_error(
                 "A real Gaussian covariance requires a stable transverse "
                 "subspace");
-        return hbar * marginalResponse(node);
+        const M covariance = hbar * marginalResponse(node);
+        if (!covariance.allFinite())
+            throw std::runtime_error(
+                "Harmonic marginal covariance is not finite");
+        return covariance;
     }
 };
 }  // namespace gpr::quantum

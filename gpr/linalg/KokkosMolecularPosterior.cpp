@@ -275,6 +275,12 @@ struct KokkosMolecularPosterior::Impl {
             moving <= 0 || types < 0)
             throw std::invalid_argument(
                 "invalid molecular descriptor configuration");
+        // Pair tables are indexed by signed int: a * moving + b.
+        if (conf.atoms_mov.type.size() > std::numeric_limits<int>::max() ||
+            static_cast<long long>(moving) * moving - 1 >
+                static_cast<long long>(std::numeric_limits<int>::max()))
+            throw std::invalid_argument(
+                "moving atom count exceeds the pair index range");
         if (cutoff > 0.0) {
             if (width == 0.0) width = std::min(1.0, .2 * cutoff);
             if (width >= cutoff)
@@ -399,6 +405,10 @@ struct KokkosMolecularPosterior::Impl {
         std::size_t adjacency = 0;
         for (const auto& list: of_atom)
             adjacency += list.size();
+        if (adjacency >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw std::invalid_argument(
+                "molecular pair adjacency exceeds the index range");
         atom_offsets = V::ivector("gpr atom pair offsets", moving + 1);
         atom_pairs = V::ivector("gpr atom pairs", adjacency);
         shared_pair = V::ivector("gpr shared pair", shared.size());
@@ -650,6 +660,7 @@ double KokkosMolecularPosterior::condition(
             });
         // The handle of the old factor is dropped first: should the factor
         // storage have to grow through the host, the old storage is freed.
+        // A rejected border leaves that factor in place.
         s.factor.reset();
         const double result =
             s.posterior.append(cross, diagonal, device_targets);
@@ -665,6 +676,9 @@ double KokkosMolecularPosterior::condition(
             ++s.stats.appends;
             return result;
         }
+        if (s.posterior.valid())
+            s.factor = std::shared_ptr<const KokkosFactor>(new KokkosFactor(
+                detail::KokkosDeviceFactor{s.posterior.factor()}));
         if (append_only) return result;
     } else if (append_only)
         return std::numeric_limits<double>::infinity();
@@ -908,8 +922,9 @@ void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
 {
     auto& s = *impl_;
     if (sameVector(s.target_witness, targets)) return;
-    s.targets = s.upload(targets, "gpr observation targets");
-    s.posterior.set_targets(s.targets);
+    auto device_targets = s.upload(targets, "gpr observation targets");
+    s.posterior.set_targets(device_targets);
+    s.targets = device_targets;
     s.target_witness = targets;
     s.predicted = false;
 }

@@ -42,6 +42,41 @@ MeshGeometry meshGeometry(const V& previous, const V& point, const V& next,
     require(curvature.allFinite(), "Finite graded geodesic curvature required");
     return {tangent, curvature, speed, left, right};
 }
+double kahanDiffOfProducts(double a, double b, double c, double d)
+{
+    const double product = c * d;
+    const double productError = std::fma(-c, d, product);
+    return std::fma(a, b, -product) + productError;
+}
+double blueNorm2(const V& row)
+{
+    double peak = 0.;
+    for (Eigen::Index i = 0; i < row.size(); ++i) {
+        const double magnitude = std::abs(row[i]);
+        if (!std::isfinite(magnitude)) return magnitude;
+        peak = std::max(peak, magnitude);
+    }
+    if (peak == 0.) return 0.;
+    double sum = 0.;
+    for (Eigen::Index i = 0; i < row.size(); ++i) {
+        const double scaled = row[i] / peak;
+        sum = std::fma(scaled, scaled, sum);
+    }
+    return peak * std::sqrt(sum);
+}
+double blueNorm2(const std::vector<V>& rows)
+{
+    Eigen::Index count = 0;
+    for (const auto& row: rows)
+        count += row.size();
+    V stacked(count);
+    Eigen::Index cursor = 0;
+    for (const auto& row: rows) {
+        stacked.segment(cursor, row.size()) = row;
+        cursor += row.size();
+    }
+    return blueNorm2(stacked);
+}
 }  // namespace
 ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(
     const M& omega, double radius, const std::vector<V>& path,
@@ -116,8 +151,11 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(
             "Nonzero harmonic matching cut required");
     const V radial = path.front() / r, t0 = unit.front();
     const M pr = identity - radial * radial.transpose();
-    const double p = std::sqrt(2 * native.front().energy),
-                 frequency = omega.trace() / d;
+    const double radicand = 2 * native.front().energy;
+    if (!(radicand > 0) || !std::isfinite(radicand))
+        throw std::domain_error(
+            "Entrance momentum radicand is not finite and positive");
+    const double p = std::sqrt(radicand), frequency = omega.trace() / d;
     const V momentum = omega * path.front() - p * t0;
     const V angular = pr * momentum;
     out.residual.front() = angular + frequency * (r - radius) * radial;
@@ -158,7 +196,7 @@ ZeroEnergyGeodesicEvaluation evaluateZeroEnergyGeodesic(
                                   meshWeights[j - 1], meshWeights[j]);
             t = graded.tangent;
             kappa = graded.curvature;
-            mesh = 2 * (graded.right * a - graded.left * b) /
+            mesh = 2 * kahanDiffOfProducts(graded.right, a, graded.left, b) /
                    (graded.left + graded.right);
         }
         const V g = native[j].gradient;
@@ -281,16 +319,17 @@ std::vector<V> solveZeroEnergyGeodesicStep(
     }
     for (std::size_t j = n; j-- > 0;)
         step[j] = j + 1 == n ? rhs[j] : V(rhs[j] - forward[j] * step[j + 1]);
-    double error = 0, scale = 0;
+    std::vector<V> equationResidual, equationSource;
     for (std::size_t j = 0; j < n; ++j) {
         V r = state.diagonal[j] * step[j] + state.residual[j];
         if (j) r += state.lower[j] * step[j - 1];
         if (j + 1 < n) r += state.upper[j] * step[j + 1];
-        error += r.squaredNorm();
-        scale += state.residual[j].squaredNorm();
+        equationResidual.push_back(std::move(r));
+        equationSource.push_back(state.residual[j]);
     }
-    if (!std::isfinite(error) ||
-        std::sqrt(error) > 1e-8 * std::max(1., std::sqrt(scale)))
+    const double error = blueNorm2(equationResidual);
+    const double scale = blueNorm2(equationSource);
+    if (!std::isfinite(error) || error > 1e-8 * std::max(1., scale))
         throw std::runtime_error(
             "Geodesic step fails its original block equations");
     return step;
@@ -375,18 +414,18 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                                                      options.meshWeights[j])
                                             .tangent;
                 const double along = e.residual[j].dot(tangent);
-                norm =
-                    std::hypot(norm, (e.residual[j] - along * tangent).norm() /
-                                         options.forceTolerance);
+                const V transverse = e.residual[j] - along * tangent;
+                norm = std::hypot(
+                    norm, blueNorm2(transverse) / options.forceTolerance);
                 norm = std::hypot(norm, along / (options.meshStiffness *
                                                  options.meshTolerance));
             }
             const V chord = q.back() - q[q.size() - 2],
                     tangent = chord.normalized();
             const double along = e.residual.back().dot(tangent);
-            norm =
-                std::hypot(norm, (e.residual.back() - along * tangent).norm() /
-                                     options.forceTolerance);
+            const V transverse = e.residual.back() - along * tangent;
+            norm = std::hypot(norm,
+                              blueNorm2(transverse) / options.forceTolerance);
             return includeTurningEnergy
                        ? std::hypot(norm, along * chord.norm() /
                                               options.energyTolerance)
@@ -400,11 +439,15 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                            std::size_t maximumBacktracks, const V& meshChange,
                            bool returnAfterObservation = false) {
             double maximum = 0;
-            for (const auto& value: step)
-                maximum = std::max(maximum, value.norm());
+            for (const auto& value: step) {
+                const double length = value.norm();
+                if (!std::isfinite(length)) return false;
+                maximum = std::max(maximum, length);
+            }
             double scale =
                 maximum > trialStepLimit ? trialStepLimit / maximum : 1.;
-            for (std::size_t trial = 0; trial < maximumBacktracks;
+            if (!std::isfinite(scale) || !(scale > 0)) return false;
+            for (std::size_t trial = 0; trial < maximumBacktracks && scale > 0;
                  ++trial, scale *= .5) {
                 auto q = state.path;
                 for (std::size_t j = 0; j < q.size(); ++j)
@@ -471,6 +514,9 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                         return true;
                     }
                     if (returnAfterObservation) return false;
+                } catch (const std::invalid_argument&) {
+                    if (returnAfterObservation && observed) return false;
+                    continue;
                 } catch (const std::domain_error&) {
                     if (returnAfterObservation && observed) return false;
                     continue;
@@ -493,13 +539,25 @@ ZeroEnergyGeodesicResult optimizeZeroEnergyGeodesic(
                             "Geodesic model proposal image count differs");
                     std::vector<V> step;
                     double maximum = 0;
+                    bool finiteProposal = true;
                     for (std::size_t j = 0; j < proposed.size(); ++j) {
-                        require(proposed[j].size() == state.path[j].size() &&
-                                    proposed[j].allFinite(),
+                        require(proposed[j].size() == state.path[j].size(),
                                 "Invalid geodesic model proposal metric or "
                                 "coordinate");
-                        step.push_back(proposed[j] - state.path[j]);
-                        maximum = std::max(maximum, step.back().norm());
+                        const V delta = proposed[j] - state.path[j];
+                        const double length = delta.norm();
+                        if (!proposed[j].allFinite() ||
+                            !std::isfinite(length)) {
+                            finiteProposal = false;
+                            break;
+                        }
+                        step.push_back(delta);
+                        maximum = std::max(maximum, length);
+                    }
+                    if (!finiteProposal) {
+                        ++proposals;
+                        ++rejectedProposals;
+                        continue;
                     }
                     if (maximum > 0) {
                         ++proposals;

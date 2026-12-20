@@ -115,7 +115,9 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // evaluated fresh on every invocation.
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const double ls_star =
-        (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
+        (ls_ref.size() > 0 && std::isfinite(ls_ref(0, 0)) && ls_ref(0, 0) > 0.0)
+            ? ls_ref(0, 0)
+            : 1.0;
     const double training_noise = physicalToTrainingNoiseVariance(sigma2);
     const double sn2_star = modelAveragingNoiseCentre(
         sigma2, training_noise, lik_gaussian != nullptr,
@@ -215,7 +217,7 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
 void GaussianProcessRegression::calculatePotentialBMA(Observation& image1)
 {
     BMAPrediction pred;
-    if (!runBMAGrid(image1, pred)) {
+    if (!runBMAGrid(image1, pred) || !pred.mean.allFinite()) {
         calculatePotential(image1);
         return;
     }
@@ -227,7 +229,7 @@ void GaussianProcessRegression::calculatePotentialBMA(Observation& image1)
 void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
 {
     BMAPrediction pred;
-    if (!runBMAGrid(image1, pred)) {
+    if (!runBMAGrid(image1, pred) || !pred.variance.allFinite()) {
         calculateMapVarianceInTrainingUnits(image1);
         return;
     }
@@ -262,7 +264,10 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
                                          lik_gaussian.get());
         const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
         const double ls_star =
-            (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
+            (ls_ref.size() > 0 && std::isfinite(ls_ref(0, 0)) &&
+             ls_ref(0, 0) > 0.0)
+                ? ls_ref(0, 0)
+                : 1.0;
         // Same centre as runBMAGrid.
         const double training_noise = physicalToTrainingNoiseVariance(sigma2);
         const double sn2_star = modelAveragingNoiseCentre(
@@ -301,12 +306,19 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
         const std::vector<double>& weights = bma.getWeights();
         if (weights.size() != static_cast<std::size_t>(n_ls * n_noise))
             return MixtureMeanHessianStatus::Refused;
+        bool weights_finite = true;
+        for (double weight: weights) {
+            if (!std::isfinite(weight)) {
+                weights_finite = false;
+                break;
+            }
+        }
 
         const Eigen::VectorXd position = R.row(0).transpose();
         Eigen::VectorXd sum = Eigen::VectorXd::Zero(dof);
         bool visited = false;
         std::size_t idx = 0;
-        for (int i = 0; i < n_ls; ++i) {
+        for (int i = 0; i < n_ls && weights_finite; ++i) {
             const double log_ls =
                 log_ls_min + (log_ls_max - log_ls_min) * i / (n_ls - 1);
             for (int j = 0; j < n_noise; ++j, ++idx) {

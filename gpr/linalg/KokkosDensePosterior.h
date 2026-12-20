@@ -551,6 +551,9 @@ public:
                 "target extent does not match posterior");
         exec_.fence("gpr refresh resident targets");
         state_->objective_valid = false;
+        // Mean and variance were contracted with the previous alpha.
+        state_->mean = vector_type();
+        state_->variance = vector_type();
         state_->rhs = matrix_type("resident_gp_target_rhs", n, 1);
         const auto rhs = state_->rhs;
         const auto whitened = state_->whitened_targets;

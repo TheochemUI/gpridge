@@ -24,6 +24,7 @@
 
 #include "Backend.h"
 #include "DistributedState.h"
+#include "Lp64Limits.h"
 #include "TeamFactor.h"
 #include "TrainingCholesky.h"
 #ifdef GPR_LINALG_SLATE
@@ -122,6 +123,66 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
 #endif
     return result;
 }
+#ifdef GPR_LINALG_SLATE
+// A local false return must not skip the second triangular solve: both
+// calls are collectives, so every rank has to agree before continuing.
+bool slateTriangularSolve(DistributedState& state, const double* factor,
+                          const int* factor_desc, int n, double* rhs,
+                          int* rhs_desc, int columns)
+{
+    int ok = slate_kernels::trsm_left_lower(factor, factor_desc, n, rhs,
+                                            rhs_desc, columns,
+                                            /*transpose=*/false, state)
+                 ? 1
+                 : 0;
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
+                      state.world_comm());
+    if (ok == 0) return false;
+    ok = slate_kernels::trsm_left_lower(factor, factor_desc, n, rhs, rhs_desc,
+                                        columns, /*transpose=*/true, state)
+             ? 1
+             : 0;
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
+                      state.world_comm());
+    return ok != 0;
+}
+#endif
+
+// Leading dimensions are local, so the LP64 decision is reduced before any
+// rank branches on it.
+bool exceedsCollectiveLp64(const DistributedState& state, const int* desc)
+{
+    const bool linear = desc[1] == state.lin_context();
+    const int grid_rows = linear ? state.nprocs() : state.nprow();
+    const int grid_cols = linear ? 1 : state.npcol();
+    int exceed = exceedsLp64(desc, grid_rows, grid_cols) ? 1 : 0;
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &exceed, 1, MPI_INT, MPI_MAX,
+                      state.world_comm());
+    return exceed != 0;
+}
+
+// Reject a right-hand side that does not match the factor or does not fit
+// in an LP64 ScaLAPACK count. Every rank throws, or none do.
+int lp64ColumnCount(const DistributedState& state, Eigen::Index rows,
+                    Eigen::Index cols, int order)
+{
+    const auto max_index =
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max());
+    int ok = (rows == static_cast<Eigen::Index>(order) && cols >= 0 &&
+              cols <= max_index)
+                 ? 1
+                 : 0;
+    if (state.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
+                      state.world_comm());
+    if (ok == 0)
+        throw std::invalid_argument(
+            "distributed right-hand side exceeds the LP64 index range");
+    return static_cast<int>(cols);
+}
 }  // namespace
 
 ScalapackPDPotrfInverse::ScalapackPDPotrfInverse(
@@ -150,12 +211,19 @@ void ScalapackPDPotrfInverse::require_factor() const
 
 bool ScalapackPDPotrfInverse::factorise(const EigenMatrix& covariance)
 {
-    if (covariance.rows() <= 0 || covariance.rows() != covariance.cols() ||
-        covariance.rows() > std::numeric_limits<int>::max() ||
-        !covariance.allFinite())
-        return factorise({}, nullptr, 0);
     auto& st = state();
     st.initialize();
+    int proceed =
+        (covariance.rows() > 0 && covariance.rows() == covariance.cols() &&
+         covariance.rows() <=
+             static_cast<Eigen::Index>(std::numeric_limits<int>::max()) &&
+         covariance.allFinite())
+            ? 1
+            : 0;
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &proceed, 1, MPI_INT, MPI_MIN,
+                      st.world_comm());
+    if (!proceed) return factorise({}, nullptr, 0);
     const int order = static_cast<int>(covariance.rows());
     int descriptor[9];
     auto values = st.scatter(covariance, order, order, descriptor);
@@ -234,6 +302,9 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
                                         inverse_values);
         work = std::move(inverse_values);
     } else {
+        if (exceedsCollectiveLp64(state(), L_desc_))
+            throw std::runtime_error(
+                "distributed Cholesky inverse exceeds the LP64 index range");
         int info = 0, one = 1;
         pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
         if (info != 0)
@@ -260,14 +331,23 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     n_ = 0;
     std::fill_n(L_desc_, 9, 0);
 
-    if (n <= 0) return false;
-
     auto& st = state();
     st.initialize();
-    if (desc == nullptr ||
-        (desc[1] != st.context() && desc[1] != st.lin_context()) ||
-        desc[2] != n || desc[3] != n)
-        return false;
+    int proceed = n > 0 ? 1 : 0;
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &proceed, 1, MPI_INT, MPI_MIN,
+                      st.world_comm());
+    if (!proceed) return false;
+
+    proceed = (desc != nullptr &&
+               (desc[1] == st.context() || desc[1] == st.lin_context()) &&
+               desc[2] == n && desc[3] == n)
+                  ? 1
+                  : 0;
+    if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &proceed, 1, MPI_INT, MPI_MIN,
+                      st.world_comm());
+    if (!proceed) return false;
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
@@ -292,6 +372,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
             if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
                 return false;
         } else {
+            if (exceedsCollectiveLp64(st, local_desc)) return false;
             KernelWall wall(KernelWall::Kind::Factor);
             int info = 0;
             int one = 1;
@@ -320,7 +401,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
     auto& st = state();
     int desc_b[9];
-    int ncols = 1;
+    int ncols = lp64ColumnCount(st, b.size(), 1, n_);
     const bool linear = L_desc_[1] == st.lin_context();
     std::vector<double> work =
         linear ? st.scatter_lin_colvector_root(b, n_, desc_b)
@@ -332,12 +413,8 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
-    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_b, ncols,
-                                               /*transpose=*/false, st) ||
-               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_b, ncols,
-                                               /*transpose=*/true, st)) {
+    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
+                                     work.data(), desc_b, ncols)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -348,6 +425,10 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
     } else {
+        if (exceedsCollectiveLp64(st, L_desc_) ||
+            exceedsCollectiveLp64(st, desc_b))
+            throw std::runtime_error(
+                "distributed triangular solve exceeds the LP64 index range");
         KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;
@@ -368,7 +449,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     // solve L^T X = Y. At np=1 this matches DenseLLT to 1e-10.
     auto& st = state();
     int desc_b[9];
-    int ncols = static_cast<int>(B.cols());
+    int ncols = lp64ColumnCount(st, B.rows(), B.cols(), n_);
     const bool linear = L_desc_[1] == st.lin_context();
     std::vector<double> work = linear ? st.scatter_lin(B, n_, ncols, desc_b)
                                       : st.scatter(B, n_, ncols, desc_b);
@@ -379,12 +460,8 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
-    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_b, ncols,
-                                               /*transpose=*/false, st) ||
-               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_b, ncols,
-                                               /*transpose=*/true, st)) {
+    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
+                                     work.data(), desc_b, ncols)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -395,6 +472,10 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
                                           L_desc_, work.data(), desc_b, n_,
                                           ncols);
     } else {
+        if (exceedsCollectiveLp64(st, L_desc_) ||
+            exceedsCollectiveLp64(st, desc_b))
+            throw std::runtime_error(
+                "distributed triangular solve exceeds the LP64 index range");
         KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;
@@ -439,7 +520,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     // exploitation on A; matches the base KernelInverse contract.
     auto& st = state();
     int desc_a[9];
-    int ncols = static_cast<int>(A.cols());
+    int ncols = lp64ColumnCount(st, A.rows(), A.cols(), n_);
     const bool linear = L_desc_[1] == st.lin_context();
     std::vector<double> work = linear ? st.scatter_lin(A, n_, ncols, desc_a)
                                       : st.scatter(A, n_, ncols, desc_a);
@@ -450,12 +531,8 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
         canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);
-    } else if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_a, ncols,
-                                               /*transpose=*/false, st) ||
-               !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
-                                               work.data(), desc_a, ncols,
-                                               /*transpose=*/true, st)) {
+    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
+                                     work.data(), desc_a, ncols)) {
         throw std::runtime_error(
             "ScalapackPDPotrfInverse: SLATE triangular solve failed");
     }
@@ -466,6 +543,10 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
                                           L_desc_, work.data(), desc_a, n_,
                                           ncols);
     } else {
+        if (exceedsCollectiveLp64(st, L_desc_) ||
+            exceedsCollectiveLp64(st, desc_a))
+            throw std::runtime_error(
+                "distributed triangular solve exceeds the LP64 index range");
         KernelWall wall(KernelWall::Kind::Solve);
         int one = 1;
         double alpha = 1.0;

@@ -344,6 +344,13 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         throw std::invalid_argument(
             "Reflected primitive path, native forces and matching rigid gauge "
             "required");
+    if (d <= 0 || metric.roots().size() != d)
+        throw std::invalid_argument(
+            "Mass roots do not match the reflected coordinate dimension");
+    for (Eigen::Index root = 0; root < d; ++root)
+        if (!std::isfinite(metric.roots()[root]) ||
+            !(std::abs(metric.roots()[root]) > 0))
+            throw std::invalid_argument("Nonzero finite mass roots required");
     const double h = options.duration / (2 * m), spring = 1 / (h * h);
     M normals(nd, k);
     V path(nd);
@@ -477,6 +484,24 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                          options.hessianStep, potential,
                          options.linearTolerance);
     auto state = evaluate(path);
+    auto blueNorm2 = [](const V& row) {
+        double peak = 0.;
+        for (Eigen::Index i = 0; i < row.size(); ++i) {
+            const double magnitude = std::abs(row[i]);
+            if (!std::isfinite(magnitude))
+                return std::numeric_limits<double>::infinity();
+            peak = std::max(peak, magnitude);
+        }
+        if (peak == 0.) return 0.;
+        double sum = 0.;
+        for (Eigen::Index i = 0; i < row.size(); ++i) {
+            const double scaled = row[i] / peak;
+            sum = std::fma(scaled, scaled, sum);
+        }
+        const double norm = peak * std::sqrt(sum);
+        return std::isfinite(norm) ? norm
+                                   : std::numeric_limits<double>::infinity();
+    };
     for (std::size_t iteration = 0; iteration <= options.maximumIterations;
          ++iteration) {
         result.iterations = iteration;
@@ -533,12 +558,17 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
             auto next = evaluate(candidate);
             searchCache.recordProbe();
             const double target = options.nativeJacobianProbeContraction;
-            const bool decreases =
-                next.gradient.squaredNorm() < state.gradient.squaredNorm();
+            const double nextNorm = blueNorm2(next.gradient);
+            const double stateNorm = blueNorm2(state.gradient);
+            const bool decreases = std::isfinite(nextNorm) &&
+                                   std::isfinite(stateNorm) &&
+                                   nextNorm < stateNorm;
+            const bool contracted =
+                decreases && (stateNorm == 0. ? nextNorm == 0.
+                                              : nextNorm / stateNorm <= target);
             const bool useful =
-                next.gradient.squaredNorm() <=
-                    target * target * state.gradient.squaredNorm() ||
-                next.force <= options.forceTolerance;
+                contracted || (std::isfinite(next.force) &&
+                               next.force <= options.forceTolerance);
             if (decreases && useful &&
                 next.constraint <= options.constraintTolerance) {
                 path = std::move(candidate);
@@ -569,8 +599,15 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                                            metric.roots().array())
                                               .abs()
                                               .maxCoeff());
-                if (size == 0) return V::Zero(nd);
+                if (!(size > 0) || !std::isfinite(size)) {
+                    if (size == 0) return V::Zero(nd);
+                    throw std::runtime_error(
+                        "Reflected Jacobian probe scale is nonfinite");
+                }
                 const double delta = options.hessianStep / size;
+                if (!(delta > 0) || !std::isfinite(delta))
+                    throw std::runtime_error(
+                        "Reflected Jacobian probe step vanished");
                 const auto plus = evaluate(path + delta * direction),
                            minus = evaluate(path - delta * direction);
                 V response(nd);
@@ -598,6 +635,10 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 nativeAction, precondition, -project(state.gradient),
                 project(V(step.head(nd))));
             step.head(nd) = refined.step;
+            if (!step.head(nd).allFinite()) {
+                result.failure = "Reflected Newton refinement is nonfinite";
+                break;
+            }
             result.history.back().linearResidual = refined.residualNorm;
             // Reuse an owned search matrix while its native Krylov response
             // remains effective. Native Jacobian actions follow every path.
@@ -610,16 +651,21 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
         double scale =
             largest > options.maximumStep ? options.maximumStep / largest : 1.;
         bool accepted = false;
-        for (std::size_t trial = 0; trial < options.maximumBacktracks;
+        for (std::size_t trial = 0;
+             scale > 0 && trial < options.maximumBacktracks;
              ++trial, scale *= .5) {
             V candidate = path + scale * step.head(nd);
             candidate -=
                 normals * (normals.transpose() * candidate - gauge.target);
             auto next = evaluateTrial(candidate);
+            const double nextNorm = blueNorm2(next.gradient);
+            const double stateNorm = blueNorm2(state.gradient);
             const bool decreases =
                 potential.searchHessian
-                    ? next.gradient.squaredNorm() < state.gradient.squaredNorm()
-                    : next.force < state.force;
+                    ? std::isfinite(nextNorm) && std::isfinite(stateNorm) &&
+                          nextNorm < stateNorm
+                    : std::isfinite(next.force) && std::isfinite(state.force) &&
+                          next.force < state.force;
             if (decreases && next.constraint <= options.constraintTolerance) {
                 path = std::move(candidate);
                 state = std::move(next);
@@ -639,7 +685,8 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                                    metric.roots().array())
                                       .abs()
                                       .maxCoeff());
-            if (physicalSize > 0) {
+            if (physicalSize > 0 && std::isfinite(physicalSize) &&
+                options.hessianStep / physicalSize > 0) {
                 const double delta = options.hessianStep / physicalSize;
                 const auto plus = evaluate(path + delta * state.gradient);
                 const auto minus = evaluate(path - delta * state.gradient);
@@ -682,16 +729,33 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                 scale = largest > options.maximumStep
                             ? options.maximumStep / largest
                             : 1.;
-                for (std::size_t trial = 0;
-                     slope < 0 && trial < options.maximumBacktracks;
+                for (std::size_t trial = 0; slope < 0 && scale > 0 &&
+                                            trial < options.maximumBacktracks;
                      ++trial, scale *= .5) {
                     V candidate = path + scale * descent;
                     candidate -= normals * (normals.transpose() * candidate -
                                             gauge.target);
                     auto next = evaluateTrial(candidate);
-                    if (.5 * next.gradient.squaredNorm() <=
-                            .5 * state.gradient.squaredNorm() +
-                                1e-4 * scale * slope &&
+                    const double nextNorm = blueNorm2(next.gradient);
+                    const double stateNorm = blueNorm2(state.gradient);
+                    const double margin = 2e-4 * scale * slope;
+                    bool sufficient = false;
+                    if (std::isfinite(nextNorm) && std::isfinite(stateNorm) &&
+                        std::isfinite(margin)) {
+                        if (stateNorm == 0.)
+                            sufficient = nextNorm == 0. && !(margin < 0);
+                        else {
+                            const double ratio = nextNorm / stateNorm;
+                            const double scaledMargin =
+                                margin / (stateNorm * stateNorm);
+                            sufficient =
+                                std::isfinite(ratio) &&
+                                (std::isfinite(scaledMargin)
+                                     ? ratio * ratio <= 1. + scaledMargin
+                                     : ratio < 1.);
+                        }
+                    }
+                    if (sufficient &&
                         next.constraint <= options.constraintTolerance) {
                         path = std::move(candidate);
                         state = std::move(next);

@@ -92,6 +92,11 @@ public:
             throw std::invalid_argument(
                 "invalid training shapes for SparseWendlandGP");
         }
+        if (!X.allFinite() || !y.allFinite()) {
+            throw std::invalid_argument(
+                "SparseWendlandGP training data must be finite");
+        }
+        fitted_ = false;
         X_ = X;
         y_mean_ = y.mean();
         const Eigen::VectorXd yc = (y.array() - y_mean_).matrix();
@@ -119,15 +124,18 @@ public:
                     return h;
                 }
             };
+            auto cellCoord = [&](double q) -> std::int64_t {
+                if (!std::isfinite(q) || std::abs(q) > 9.0e18) {
+                    throw std::invalid_argument(
+                        "SparseWendlandGP coordinates are not finite or are "
+                        "too large");
+                }
+                return static_cast<std::int64_t>(std::floor(q));
+            };
             auto cellOf = [&](Eigen::Index row) -> CellKey {
-                const auto cx =
-                    static_cast<std::int64_t>(std::floor(X(row, 0) / cutoff_));
-                const auto cy = d >= 2 ? static_cast<std::int64_t>(
-                                             std::floor(X(row, 1) / cutoff_))
-                                       : 0;
-                const auto cz = d >= 3 ? static_cast<std::int64_t>(
-                                             std::floor(X(row, 2) / cutoff_))
-                                       : 0;
+                const auto cx = cellCoord(X(row, 0) / cutoff_);
+                const auto cy = d >= 2 ? cellCoord(X(row, 1) / cutoff_) : 0;
+                const auto cz = d >= 3 ? cellCoord(X(row, 2) / cutoff_) : 0;
                 return {cx, cy, cz};
             };
 
@@ -304,14 +312,22 @@ public:
             throw std::invalid_argument(
                 "invalid training shapes for ScaledVecchiaGP");
         }
+        if (!X.allFinite() || !y.allFinite()) return false;
+        fitted_ = false;
 
         // Scaled coordinates for maximin ordering & nearest-neighbor selection.
         Eigen::MatrixXd Xs = X;
         scales_ = metric_scales.size() == d ? metric_scales
                                             : Eigen::VectorXd::Ones(d);
         for (Eigen::Index j = 0; j < d; ++j) {
+            if (!(scales_[j] > 0.0) || !std::isfinite(scales_[j])) {
+                throw std::invalid_argument(
+                    "ScaledVecchiaGP metric scales must be positive and "
+                    "finite");
+            }
             Xs.col(j) /= scales_[j];
         }
+        if (!Xs.allFinite()) return false;
 
         // 1. Maximin (Farthest-Point Sampling) ordering.
         order_.resize(static_cast<std::size_t>(n));
@@ -397,6 +413,7 @@ public:
             for (Eigen::Index j = 0; j < i; ++j) {
                 const double d2 =
                     (Xs_ord_.row(i) - Xs_ord_.row(j)).squaredNorm();
+                if (!std::isfinite(d2)) return false;
                 dists.emplace_back(d2, j);
             }
             if (k < i) {
@@ -423,7 +440,11 @@ public:
             Eigen::LLT<Eigen::MatrixXd> llt(K_nn);
             if (llt.info() != Eigen::Success) return false;
             const Eigen::VectorXd c = llt.solve(k_ni);
-            const double cond_var = std::max(1e-14, k_ii - k_ni.dot(c));
+            const double raw = k_ii - k_ni.dot(c);
+            const double scale =
+                std::max(std::abs(k_ii), std::numeric_limits<double>::min());
+            if (!std::isfinite(raw) || raw < -1e-8 * scale) return false;
+            const double cond_var = std::max(raw, 1e-14 * scale);
             const double inv_sd = 1.0 / std::sqrt(cond_var);
 
             for (Eigen::Index a = 0; a < k; ++a) {
@@ -466,6 +487,19 @@ public:
 
         mean.resize(m_test);
         if (std_dev) std_dev->resize(m_test);
+        if (max_neighbors_ == 0) {
+            mean.setZero();
+            if (std_dev) {
+                for (Eigen::Index t = 0; t < m_test; ++t) {
+                    const double k_tt =
+                        kernel_.covariance(Xtest.row(t), Xtest.row(t));
+                    (*std_dev)[t] = (std::isfinite(k_tt) && k_tt > 0.0)
+                                        ? std::sqrt(k_tt)
+                                        : 0.0;
+                }
+            }
+            return;
+        }
         std::vector<std::pair<double, Eigen::Index>> dists(
             static_cast<std::size_t>(n));
 
@@ -474,8 +508,12 @@ public:
             for (Eigen::Index j = 0; j < d; ++j)
                 qs[j] /= scales_[j];
             for (Eigen::Index i = 0; i < n; ++i) {
-                dists[static_cast<std::size_t>(i)] = {
-                    (Xs_ord_.row(i) - qs).squaredNorm(), i};
+                const double d2 = (Xs_ord_.row(i) - qs).squaredNorm();
+                if (!std::isfinite(d2)) {
+                    throw std::invalid_argument(
+                        "ScaledVecchiaGP query distances are not finite");
+                }
+                dists[static_cast<std::size_t>(i)] = {d2, i};
             }
             if (k < n) {
                 std::nth_element(dists.begin(), dists.begin() + k, dists.end());
@@ -500,6 +538,10 @@ public:
                 K_nn(a, a) += noise_;
             }
             Eigen::LLT<Eigen::MatrixXd> llt(K_nn);
+            if (llt.info() != Eigen::Success) {
+                throw std::runtime_error(
+                    "ScaledVecchiaGP prediction factor failed");
+            }
             const Eigen::VectorXd w = llt.solve(k_nt);
             mean[t] = w.dot(y_loc);
             if (std_dev) {
@@ -591,12 +633,13 @@ public:
                 "KroneckerKissGP supports 1D, 2D, or 3D");
         }
         for (Eigen::Index m: grid_sizes_) {
-            if (m < 6) {
+            if (m < 6 || m > 16384) {
                 throw std::invalid_argument(
-                    "KroneckerKissGP grid size must be >= 6 per axis");
+                    "KroneckerKissGP grid size must be in [6, 16384]");
             }
         }
-        if (!(variance_ > 0.0) || !(noise_ > 0.0)) {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_) ||
+            !(noise_ > 0.0) || !std::isfinite(noise_)) {
             throw std::invalid_argument(
                 "KroneckerKissGP variance and noise must be positive");
         }
@@ -612,11 +655,24 @@ public:
             throw std::invalid_argument(
                 "KroneckerKissGP training shape mismatch");
         }
+        if (!X.allFinite() || !y.allFinite()) {
+            throw std::invalid_argument(
+                "KroneckerKissGP training data must be finite");
+        }
+        fitted_ = false;
         if (length_scales_.size() == 1 && d > 1) {
             length_scales_ = Eigen::VectorXd::Constant(d, length_scales_[0]);
         }
         if (length_scales_.size() != d) {
             throw std::invalid_argument("length_scales size mismatch");
+        }
+        for (int k = 0; k < d; ++k) {
+            if (!(length_scales_[k] > 0.0) ||
+                !std::isfinite(length_scales_[k])) {
+                throw std::invalid_argument(
+                    "KroneckerKissGP length scales must be positive and "
+                    "finite");
+            }
         }
 
         // Build padded uniform grids per axis (2-cell padding for 4-pt cubic
@@ -633,6 +689,10 @@ public:
             const double h = span / static_cast<double>(mk - 5);
             origin_[k] = lo - 2.0 * h;
             spacing_[k] = h;
+            if (total_grid_ > std::numeric_limits<Eigen::Index>::max() / mk) {
+                throw std::overflow_error(
+                    "KroneckerKissGP inducing-grid product overflows");
+            }
             total_grid_ *= mk;
 
             // Unit-variance 1D factor K_k (product kernel carries
@@ -668,18 +728,24 @@ public:
         double rr = r.squaredNorm();
         const double rhs_norm = std::sqrt(rr);
         int it = 0;
+        bool converged = !(rhs_norm > 0.0);
         if (rhs_norm > 0.0) {
             for (; it < max_iter; ++it) {
-                if (std::sqrt(rr) <= cg_tol * rhs_norm) break;
+                if (std::sqrt(rr) <= cg_tol * rhs_norm) {
+                    converged = true;
+                    break;
+                }
                 const Eigen::VectorXd Ap = applyA(p);
                 const double pAp = p.dot(Ap);
-                if (!(pAp > 0.0)) break;
+                if (!(pAp > 0.0) || !std::isfinite(pAp)) break;
                 const double step = rr / pAp;
                 alpha.noalias() += step * p;
                 r.noalias() -= step * Ap;
                 const double rr_next = r.squaredNorm();
+                if (!std::isfinite(rr_next)) break;
                 if (std::sqrt(rr_next) <= cg_tol * rhs_norm) {
                     ++it;
+                    converged = true;
                     break;
                 }
                 p = r + (rr_next / rr) * p;
@@ -691,6 +757,9 @@ public:
         // Precompute cached grid weights u_ = variance * K_UU * W^T * alpha
         // so test predictions cost O(4^d) per query point!
         u_weights_ = variance_ * applyKroneckerK(W_.transpose() * alpha);
+        // The iteration cap is not a failed fit. The caller checks the
+        // prediction; a non-finite weight vector is the failure.
+        (void)converged;
         fitted_ = u_weights_.allFinite();
         return fitted_;
     }
@@ -728,7 +797,13 @@ private:
             for (int k = 0; k < d; ++k) {
                 const Eigen::Index mk =
                     grid_sizes_[static_cast<std::size_t>(k)];
-                const double u = (pts(row, k) - origin_[k]) / spacing_[k];
+                const double u_raw = (pts(row, k) - origin_[k]) / spacing_[k];
+                if (!std::isfinite(u_raw)) {
+                    throw std::invalid_argument(
+                        "KroneckerKissGP query coordinate is not finite");
+                }
+                const double u = std::min(std::max(u_raw, -1.0),
+                                          static_cast<double>(mk) + 1.0);
                 const Eigen::Index base =
                     static_cast<Eigen::Index>(std::floor(u));
                 for (int s = 0; s < 4; ++s) {
@@ -838,7 +913,7 @@ public:
                       const Eigen::VectorXd& upper)
         : dim_(dim), level_(level), lower_(lower), upper_(upper)
     {
-        if (dim_ < 1 || level_ < 0 || lower_.size() != dim_ ||
+        if (dim_ < 1 || level_ < 0 || level_ > 30 || lower_.size() != dim_ ||
             upper_.size() != dim_) {
             throw std::invalid_argument("invalid SmolyakSparseGrid parameters");
         }
@@ -861,12 +936,20 @@ public:
     {
         return nodes_.rows();
     }
-    [[nodiscard]] Eigen::Index fullTensorEquivalent() const noexcept
+    [[nodiscard]] Eigen::Index fullTensorEquivalent() const
     {
+        if (level_ < 0 || level_ >= 63) {
+            throw std::invalid_argument(
+                "Smolyak level exceeds the full-tensor shift range");
+        }
         const Eigen::Index m = level_ == 0 ? 1 : ((1LL << level_) + 1);
         Eigen::Index prod = 1;
-        for (int k = 0; k < dim_; ++k)
+        for (int k = 0; k < dim_; ++k) {
+            if (m != 0 && prod > std::numeric_limits<Eigen::Index>::max() / m) {
+                throw std::overflow_error("Smolyak full-tensor size overflows");
+            }
             prod *= m;
+        }
         return prod;
     }
 
@@ -931,7 +1014,7 @@ public:
 private:
     struct Subgrid {
         std::vector<int> levels;
-        int comb_coeff = 1;
+        long long comb_coeff = 1;
         std::vector<Eigen::Index> node_ids;
         std::vector<std::vector<int>> local_idx;
     };
@@ -939,6 +1022,10 @@ private:
     static std::vector<double> clenshawCurtisNodes(int lv)
     {
         if (lv <= 1) return {0.0};
+        if (lv - 1 >= 31) {
+            throw std::invalid_argument(
+                "Clenshaw-Curtis level exceeds the signed shift range");
+        }
         const int m = (1 << (lv - 1)) + 1;
         std::vector<double> pts(static_cast<std::size_t>(m));
         for (int i = 0; i < m; ++i) {
@@ -978,12 +1065,18 @@ private:
         return w / denom;
     }
 
-    static int binom(int n, int k)
+    static long long binom(int n, int k)
     {
         if (k < 0 || k > n) return 0;
-        int res = 1;
+        long long res = 1;
         for (int i = 1; i <= std::min(k, n - k); ++i) {
-            res = res * (n - i + 1) / i;
+            const long long factor = static_cast<long long>(n - i + 1);
+            if (factor != 0 &&
+                res > std::numeric_limits<long long>::max() / factor) {
+                throw std::overflow_error(
+                    "Smolyak binomial coefficient overflows int64");
+            }
+            res = res * factor / i;
         }
         return res;
     }
@@ -994,7 +1087,8 @@ private:
         if (pos == dim_) {
             if (current_sum >= min_sum && current_sum <= max_sum) {
                 const int q = dim_ + level_ - current_sum;
-                const int coeff = (q % 2 == 0 ? 1 : -1) * binom(dim_ - 1, q);
+                const long long mag = binom(dim_ - 1, q);
+                const long long coeff = (q % 2 == 0 ? mag : -mag);
                 if (coeff != 0) {
                     Subgrid sg;
                     sg.levels = cur;
@@ -1011,6 +1105,20 @@ private:
             generateMultiIndices(pos + 1, current_sum + lv, min_sum, max_sum,
                                  cur);
         }
+    }
+
+    static std::int64_t ccNodeKey(int lv, int local_i, int level_max)
+    {
+        if (level_max < 1 || level_max > 31 || lv < 1 || lv > level_max ||
+            local_i < 0) {
+            throw std::invalid_argument(
+                "Clenshaw-Curtis level is out of range");
+        }
+        if (lv <= 1) {
+            return level_max <= 1 ? 0 : (1LL << (level_max - 2));
+        }
+        const int shift = level_max - lv;
+        return static_cast<std::int64_t>(local_i) << shift;
     }
 
     void buildGrid()
@@ -1044,7 +1152,13 @@ private:
             for (int k = 0; k < dim_; ++k) {
                 axis_pts[static_cast<std::size_t>(k)] =
                     clenshawCurtisNodes(sg.levels[static_cast<std::size_t>(k)]);
-                total *= axis_pts[static_cast<std::size_t>(k)].size();
+                const std::size_t n_axis =
+                    axis_pts[static_cast<std::size_t>(k)].size();
+                if (n_axis != 0 &&
+                    total > std::numeric_limits<std::size_t>::max() / n_axis) {
+                    throw std::overflow_error("Smolyak subgrid size overflows");
+                }
+                total *= n_axis;
             }
             sg.node_ids.reserve(total);
             sg.local_idx.reserve(total);
@@ -1059,7 +1173,8 @@ private:
                                 [static_cast<std::size_t>(
                                     idx[static_cast<std::size_t>(k)])];
                     key[static_cast<std::size_t>(k)] =
-                        static_cast<std::int64_t>(std::llround(xi * 1e12));
+                        ccNodeKey(sg.levels[static_cast<std::size_t>(k)],
+                                  idx[static_cast<std::size_t>(k)], level_ + 1);
                     phys[k] = 0.5 * (lower_[k] + upper_[k]) +
                               0.5 * (upper_[k] - lower_[k]) * xi;
                 }

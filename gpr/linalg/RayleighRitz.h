@@ -127,8 +127,10 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
         for (const Eigen::VectorXd& v: basis)
             q -= v.dot(q) * v;
         const double norm = q.norm();
-        if (norm <= orth_tol) return false;
-        basis.push_back(q / norm);
+        if (!std::isfinite(norm) || !(norm > orth_tol)) return false;
+        q /= norm;
+        if (!q.allFinite()) return false;
+        basis.push_back(q);
         return true;
     };
 
@@ -165,7 +167,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
             return false;
 
         const Eigen::VectorXd y = es.eigenvectors().col(0);
-        result.eigenvalue = es.eigenvalues()(0);
+        const double candidate = es.eigenvalues()(0);
+        if (!std::isfinite(candidate) || !y.allFinite()) return false;
         Eigen::VectorXd mode = Eigen::VectorXd::Zero(dimension);
         Eigen::VectorXd A_mode = Eigen::VectorXd::Zero(dimension);
         for (Eigen::Index i = 0; i < k_dim; ++i) {
@@ -175,16 +178,18 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
         }
 
         const double mode_norm = mode.norm();
-        if (mode_norm <= orth_tol || !std::isfinite(result.eigenvalue))
-            return false;
-        result.eigenvector = mode / mode_norm;
+        if (!std::isfinite(mode_norm) || !(mode_norm > orth_tol)) return false;
+        Eigen::VectorXd eigenvector = mode / mode_norm;
         A_mode /= mode_norm;
+        if (!eigenvector.allFinite() || !A_mode.allFinite()) return false;
+        result.eigenvalue = candidate;
+        result.eigenvector = eigenvector;
 
         Eigen::VectorXd residual =
             A_mode - result.eigenvalue * result.eigenvector;
+        result.residual_norm = residual.norm();
         for (const Eigen::VectorXd& v: basis)
             residual -= v.dot(residual) * v;
-        result.residual_norm = residual.norm();
         result.basis_size = k_dim;
         current_residual = residual;
 
@@ -217,7 +222,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
                              options.eigenvector_angle_tolerance * ritz_gap);
         }
 
-        result.converged = result.residual_norm <= residual_tol;
+        result.converged = std::isfinite(result.residual_norm) &&
+                           result.residual_norm <= residual_tol;
         return true;
     };
 
@@ -250,7 +256,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
     if (!solve_current_subspace()) return result;
     result.converged = result.eigenvector.size() == dimension &&
                        result.eigenvector.allFinite() &&
-                       std::isfinite(result.eigenvalue);
+                       std::isfinite(result.eigenvalue) &&
+                       std::isfinite(result.residual_norm);
     return result;
 }
 

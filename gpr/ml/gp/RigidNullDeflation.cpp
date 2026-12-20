@@ -78,7 +78,7 @@ void RigidDeflationState::reset() noexcept
 
 EigenMatrix RigidDeflationState::projectRows(const EigenMatrix& full_mat) const
 {
-    EigenMatrix out(deflated_rows, full_mat.cols());
+    EigenMatrix out = EigenMatrix::Zero(deflated_rows, full_mat.cols());
     if (factor_order) {
         for (Eigen::Index i = 0; i < num_geometries; ++i) {
             const auto& blk = blocks[static_cast<std::size_t>(i)];
@@ -113,7 +113,7 @@ EigenMatrix RigidDeflationState::projectRows(const EigenMatrix& full_mat) const
 Eigen::VectorXd RigidDeflationState::projectVector(
     const Eigen::VectorXd& full_vec) const
 {
-    Eigen::VectorXd out(deflated_rows);
+    Eigen::VectorXd out = Eigen::VectorXd::Zero(deflated_rows);
     if (factor_order) {
         for (Eigen::Index i = 0; i < num_geometries; ++i) {
             const auto& blk = blocks[static_cast<std::size_t>(i)];
@@ -332,6 +332,10 @@ Eigen::VectorXd RigidDeflationState::fullInverseDiagonalFromFactor(
 
 void RigidDeflationState::updateTargetStats(const Eigen::VectorXd& y_layout)
 {
+    if (y_layout.size() != full_rows) {
+        throw std::invalid_argument(
+            "rigid deflation target length does not match full_rows");
+    }
     rigid_nlml_logdet_term = 0.0;
     rigid_logdet_only = 0.0;
     rigid_quad_term = 0.0;
@@ -375,7 +379,7 @@ bool buildRigidMotionBasisForGeometry(const Eigen::RowVectorXd& coords,
 {
     const Eigen::Index D = coords.size();
     const Eigen::Index A = D / 3;
-    if (D <= 0 || D != 3 * A) return false;
+    if (D <= 0 || D != 3 * A || !coords.allFinite()) return false;
 
     Eigen::MatrixXd T_trans = Eigen::MatrixXd::Zero(D, 3);
     const double inv_sqrt_a = 1.0 / std::sqrt(static_cast<double>(A));
@@ -392,6 +396,7 @@ bool buildRigidMotionBasisForGeometry(const Eigen::RowVectorXd& coords,
         centroid(2) += coords(3 * a + 2);
     }
     centroid /= static_cast<double>(A);
+    if (!centroid.allFinite()) return false;
 
     std::vector<Eigen::VectorXd> rot_cols;
     rot_cols.reserve(3);
@@ -412,12 +417,13 @@ bool buildRigidMotionBasisForGeometry(const Eigen::RowVectorXd& coords,
             G_rot(3 * a + 0, 2) = -dx(1);
             G_rot(3 * a + 1, 2) = dx(0);
         }
-        if (G_rot.norm() > 1e-12) {
+        const double grot_norm = G_rot.norm();
+        if (std::isfinite(grot_norm) && grot_norm > 0.0) {
             Eigen::JacobiSVD<Eigen::MatrixXd> svd(G_rot, Eigen::ComputeThinU);
             const auto& sv = svd.singularValues();
             const double s0 = sv.size() > 0 ? sv(0) : 0.0;
             for (Eigen::Index j = 0; j < sv.size(); ++j) {
-                if (sv(j) > 1e-10 * s0 && sv(j) > 1e-12) {
+                if (s0 > 0.0 && sv(j) > 1e-10 * s0) {
                     rot_cols.push_back(svd.matrixU().col(j));
                 }
             }
@@ -432,46 +438,71 @@ bool buildRigidMotionBasisForGeometry(const Eigen::RowVectorXd& coords,
                                      cell[3 * axis_row + 1],
                                      cell[3 * axis_row + 2]);
             const double axis_norm = axis_vec.norm();
-            if (axis_norm > 1e-12) {
+            if (std::isfinite(axis_norm) && axis_norm > 0.0) {
                 axis_vec /= axis_norm;
                 Eigen::VectorXd g_ax(D);
+                double extent2 = 0.0;
                 for (Eigen::Index a = 0; a < A; ++a) {
                     const Eigen::Vector3d dx(coords(3 * a + 0) - centroid(0),
                                              coords(3 * a + 1) - centroid(1),
                                              coords(3 * a + 2) - centroid(2));
+                    extent2 += dx.squaredNorm();
                     const Eigen::Vector3d cross = axis_vec.cross(dx);
                     g_ax(3 * a + 0) = cross(0);
                     g_ax(3 * a + 1) = cross(1);
                     g_ax(3 * a + 2) = cross(2);
                 }
                 const double nrm = g_ax.norm();
-                if (nrm > 1e-12) {
-                    rot_cols.push_back(g_ax / nrm);
+                const double extent = std::sqrt(extent2);
+                if (std::isfinite(nrm) && extent > 0.0 &&
+                    nrm > 1e-10 * extent) {
+                    rot_cols.push_back(g_ax);
                 }
             }
         }
     }
 
-    const Eigen::Index r_i = 3 + static_cast<Eigen::Index>(rot_cols.size());
-    if (r_i > D) return false;
-
-    Eigen::MatrixXd R_raw(D, r_i);
-    R_raw.leftCols(3) = T_trans;
+    std::vector<Eigen::VectorXd> rigid_cols;
+    rigid_cols.reserve(3 + rot_cols.size());
+    for (Eigen::Index k = 0; k < 3; ++k) {
+        rigid_cols.push_back(T_trans.col(k));
+    }
     for (Eigen::Index j = 0; j < static_cast<Eigen::Index>(rot_cols.size());
          ++j) {
         Eigen::VectorXd v = rot_cols[static_cast<std::size_t>(j)];
+        const double v_before = v.norm();
         v.noalias() -= T_trans * (T_trans.transpose() * v);
         const double vn = v.norm();
-        if (vn <= 1e-12) return false;
-        R_raw.col(3 + j) = v / vn;
+        if (!(vn > 0.0) || !std::isfinite(vn)) continue;
+        if (v_before > 0.0 && vn <= 1e-10 * v_before) continue;
+        rigid_cols.push_back(v / vn);
     }
+    if (rigid_cols.empty() ||
+        static_cast<Eigen::Index>(rigid_cols.size()) > D) {
+        return false;
+    }
+    Eigen::MatrixXd R_raw(D, static_cast<Eigen::Index>(rigid_cols.size()));
+    for (Eigen::Index j = 0; j < static_cast<Eigen::Index>(rigid_cols.size());
+         ++j) {
+        R_raw.col(j) = rigid_cols[static_cast<std::size_t>(j)];
+    }
+    if (!R_raw.allFinite()) return false;
 
-    Eigen::HouseholderQR<Eigen::MatrixXd> qr(R_raw);
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(R_raw);
+    qr.setThreshold(1e-10);
+    const Eigen::Index rank = qr.rank();
+    if (rank <= 0 || rank > D) return false;
+    auto sequence = qr.householderQ();
+    sequence.setLength(rank);
+    const Eigen::MatrixXd rigid =
+        (sequence * Eigen::MatrixXd::Identity(D, rank)).eval();
+    if (rigid.cols() != rank || !rigid.allFinite()) return false;
+    Eigen::HouseholderQR<Eigen::MatrixXd> complete(rigid);
     const Eigen::MatrixXd Q =
-        qr.householderQ() * Eigen::MatrixXd::Identity(D, D);
-    R_out = Q.leftCols(r_i);
-    B_out = Q.rightCols(D - r_i);
-    return true;
+        complete.householderQ() * Eigen::MatrixXd::Identity(D, D);
+    R_out = Q.leftCols(rank);
+    B_out = Q.rightCols(D - rank);
+    return R_out.allFinite() && B_out.allFinite();
 }
 
 bool prepareRigidDeflationState(
@@ -647,10 +678,15 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
             const auto& blk = state.blocks[static_cast<std::size_t>(i)];
             const auto K_cols =
                 signal_kernel.middleCols(blk.full_row_offset + 1, D);
-            k_grad_sq += K_cols.squaredNorm();
+            const double blk_k_sq = K_cols.squaredNorm();
+            k_grad_sq += blk_k_sq;
             const EigenMatrix KR = K_cols * blk.R;
             const double blk_kr_sq = KR.squaredNorm();
             kr_sq += blk_kr_sq;
+            if (!(blk.grad_noise_variance > 0.0)) {
+                diag.reason = "kernel_nullspace_check_failed";
+                return false;
+            }
             schur_err += blk_kr_sq / blk.grad_noise_variance;
         }
     } else {
@@ -660,10 +696,15 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
             for (Eigen::Index c = 0; c < D; ++c) {
                 K_cols.col(c) = signal_kernel.col((c + 1) * M + i);
             }
-            k_grad_sq += K_cols.squaredNorm();
+            const double blk_k_sq = K_cols.squaredNorm();
+            k_grad_sq += blk_k_sq;
             const EigenMatrix KR = K_cols * blk.R;
             const double blk_kr_sq = KR.squaredNorm();
             kr_sq += blk_kr_sq;
+            if (!(blk.grad_noise_variance > 0.0)) {
+                diag.reason = "kernel_nullspace_check_failed";
+                return false;
+            }
             schur_err += blk_kr_sq / blk.grad_noise_variance;
         }
     }
@@ -672,6 +713,9 @@ bool verifySignalKernelRigidNullspace(const EigenMatrix& signal_kernel,
     const double k_grad_norm = std::sqrt(k_grad_sq);
     const double scale = std::max(1.0e-30, k_grad_norm);
     const double rel_norm = kr_norm / scale;
+    // ||KR||^2 / sigma2 grows as the noise shrinks. Dividing by ||K||, not
+    // by ||K||^2 / sigma2, is what separates deflated_exact from
+    // deflated_projected.
     const double rel_schur_err = schur_err / scale;
     diag.kernel_null_norm = kr_norm;
     diag.kernel_relative_null_norm = rel_norm;
@@ -714,10 +758,16 @@ bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
         const auto& blk = tail_state.blocks[static_cast<std::size_t>(i)];
         const auto K_rows =
             cross_kernel.middleRows(blk.full_row_offset + 1, blk.full_grad_dim);
-        left_grad_sq += K_rows.squaredNorm();
+        const double blk_k_sq = K_rows.squaredNorm();
+        left_grad_sq += blk_k_sq;
         const EigenMatrix RK = blk.R.transpose() * K_rows;
         const double blk_sq = RK.squaredNorm();
         left_kr_sq += blk_sq;
+        if (!(blk.grad_noise_variance > 0.0)) {
+            diag.applied = false;
+            diag.reason = "kernel_nullspace_check_failed";
+            return false;
+        }
         left_schur_err += blk_sq / blk.grad_noise_variance;
     }
 
@@ -728,10 +778,16 @@ bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
         const auto& blk = old_state.blocks[static_cast<std::size_t>(j)];
         const auto K_cols =
             cross_kernel.middleCols(blk.full_row_offset + 1, blk.full_grad_dim);
-        right_grad_sq += K_cols.squaredNorm();
+        const double blk_k_sq = K_cols.squaredNorm();
+        right_grad_sq += blk_k_sq;
         const EigenMatrix KR = K_cols * blk.R;
         const double blk_sq = KR.squaredNorm();
         right_kr_sq += blk_sq;
+        if (!(blk.grad_noise_variance > 0.0)) {
+            diag.applied = false;
+            diag.reason = "kernel_nullspace_check_failed";
+            return false;
+        }
         right_schur_err += blk_sq / blk.grad_noise_variance;
     }
 
@@ -759,9 +815,11 @@ bool verifyCrossBlockRigidNullspace(const EigenMatrix& cross_kernel,
         return false;
     }
 
-    if (rel_schur_err > rel_tol) {
-        diag.reason = "deflated_projected";
-    }
+    diag.applied = true;
+    diag.reason = (std::max(diag.kernel_relative_schur_null_error,
+                            rel_schur_err) <= rel_tol)
+                      ? "deflated_exact"
+                      : "deflated_projected";
     return true;
 }
 

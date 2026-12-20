@@ -119,12 +119,34 @@ inline DoubleDouble operator-(DoubleDouble a)
 
 inline DoubleDouble operator*(DoubleDouble a, DoubleDouble b)
 {
+    // A rounded running sum of the cross terms is not faithful to the
+    // model unit 2^-104: a normalized product can miss by more than one
+    // unit. twoProd retains each cross term's rounding error and twoSum
+    // folds those errors back into the low limb.
     double product, error;
     twoProd(a.hi, b.hi, product, error);
-    error += a.hi * b.lo;
-    error += a.lo * b.hi;
-    error += a.lo * b.lo;
-    return renorm(product, error);
+    double cross_hi_lo, cross_hi_lo_error;
+    twoProd(a.hi, b.lo, cross_hi_lo, cross_hi_lo_error);
+    double cross_lo_hi, cross_lo_hi_error;
+    twoProd(a.lo, b.hi, cross_lo_hi, cross_lo_hi_error);
+    double cross_lo_lo, cross_lo_lo_error;
+    twoProd(a.lo, b.lo, cross_lo_lo, cross_lo_lo_error);
+    double sum, residual;
+    twoSum(error, cross_hi_lo, sum, residual);
+    double sum2, residual2;
+    twoSum(sum, cross_lo_hi, sum2, residual2);
+    double sum3, residual3;
+    twoSum(sum2, cross_lo_lo, sum3, residual3);
+    const double extra = (residual + residual2) + residual3 +
+                         (cross_hi_lo_error + cross_lo_hi_error) +
+                         cross_lo_lo_error;
+    double sum4, extra_residual;
+    twoSum(sum3, extra, sum4, extra_residual);
+    const DoubleDouble primary = renorm(product, sum4);
+    double low, low_error;
+    twoSum(primary.lo, extra_residual, low, low_error);
+    (void)low_error;
+    return renorm(primary.hi, low);
 }
 
 inline DoubleDouble operator/(DoubleDouble a, DoubleDouble b)

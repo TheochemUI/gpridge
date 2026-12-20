@@ -72,12 +72,24 @@ inline void requireLikelihoodInputs(const ScalarLikelihoodData& data,
     if (n == 0 || data.x.cols() == 0 || data.y.size() != n) {
         throw std::invalid_argument("likelihood observations are invalid");
     }
+    if (!data.x.allFinite() || !data.y.allFinite()) {
+        throw std::invalid_argument("likelihood observations are invalid");
+    }
     if (data.noise_variances.size() != 0 && data.noise_variances.size() != n) {
         throw std::invalid_argument(
             "observation noise count differs from observations");
     }
+    if (data.noise_variances.size() != 0 &&
+        (!data.noise_variances.allFinite() ||
+         (data.noise_variances.array() < 0.0).any())) {
+        throw std::invalid_argument(
+            "observation noise variances must be non-negative");
+    }
     if (data.basis.cols() != 0 && data.basis.rows() != n) {
         throw std::invalid_argument("mean basis rows differ from observations");
+    }
+    if (data.basis.cols() != 0 && !data.basis.allFinite()) {
+        throw std::invalid_argument("mean basis entries must be finite");
     }
     if (hyper.length_scales.size() != data.x.cols()) {
         throw std::invalid_argument("length scales do not match the vector");
@@ -257,10 +269,11 @@ struct ScalarFitResult {
 /**
  * @brief Default box of the fit, from the spread of the observations.
  *
- * Length scale of an axis: 0.02 to 20 times the range of that column of
- * x. Signal variance: 1e-4 to 1e3 times the sample variance of y. Noise
- * variance: 1e-8 to 10 times the sample variance of y. A column or a y
- * without spread uses one as its scale.
+ * Length scale of an ordered axis: 0.02 to 20 times the range of that
+ * column of x. A categorical axis uses range one, the mismatch distance,
+ * not the span of its labels. Signal variance: 1e-4 to 1e3 times the
+ * sample variance of y. Noise variance: 1e-8 to 10 times the sample
+ * variance of y. A column or a y without spread uses one as its scale.
  */
 ScalarFitBounds defaultScalarFitBounds(const ScalarLikelihoodData& data);
 

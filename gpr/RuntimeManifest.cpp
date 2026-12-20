@@ -39,8 +39,18 @@ std::string quote(const std::string& value)
             case '\t':
                 out += "\\t";
                 break;
-            default:
-                out += c;
+            default: {
+                const unsigned char byte = static_cast<unsigned char>(c);
+                if (byte < 0x20u) {
+                    constexpr char hex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[byte >> 4];
+                    out += hex[byte & 0x0fu];
+                } else {
+                    out += c;
+                }
+                break;
+            }
         }
     }
     return out + '"';

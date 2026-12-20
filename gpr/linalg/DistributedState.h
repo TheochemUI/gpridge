@@ -75,6 +75,10 @@ public:
         std::vector<double> values;
         std::array<int, 9> descriptor{};
         int order = 0;
+        // Generations this factor was computed under. restore_cached_L
+        // rejects a snapshot whose generations differ from this state.
+        std::uint64_t factorization_generation = 0;
+        std::uint64_t grid_generation = 0;
 
         [[nodiscard]] bool valid() const noexcept
         {
@@ -88,6 +92,8 @@ public:
             values.clear();
             descriptor.fill(0);
             order = 0;
+            factorization_generation = 0;
+            grid_generation = 0;
         }
     };
 
@@ -361,6 +367,11 @@ public:
                                    nprow_ == next_nprow && npcol_ == next_npcol;
             if (same_grid) return;
 
+            {
+                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+                desc_cache_.clear();
+                initialized_ = false;
+            }
             release_grids();
             has_L_ = false;
             L_owner_ = nullptr;
@@ -374,8 +385,18 @@ public:
             L_lin_cache_.clear();
             L_lin_n_ = 0;
             has_L_lin_ = false;
-            desc_cache_.clear();
-            initialized_ = false;
+        }
+
+        // A previous attempt may have published BLACS handles and then
+        // thrown before initialized_ was set. Drop those before creating
+        // new ones.
+        if (ictxt_ >= 0 || lin_ictxt_ >= 0 || col_ictxt_ >= 0 ||
+            system_handle_ >= 0 || blacs_communication_) {
+            {
+                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+                desc_cache_.clear();
+            }
+            release_grids();
         }
 
         nprocs_ = next_nprocs;
@@ -416,16 +437,33 @@ public:
                         &col_mycol_);
 
         // Ranks sharing this node's memory, for the per-rank memory budget
-        // of large workspaces (MemoryBudget.h).
-        MPI_Comm node = MPI_COMM_NULL;
+        // of large workspaces (MemoryBudget.h). Free the split communicator
+        // on every exit, including an exception from the affinity gather.
+        struct NodeComm {
+            MPI_Comm comm = MPI_COMM_NULL;
+            void reset()
+            {
+                if (comm != MPI_COMM_NULL) MPI_Comm_free(&comm);
+            }
+            ~NodeComm()
+            {
+                reset();
+            }
+            NodeComm() = default;
+            NodeComm(const NodeComm&) = delete;
+            NodeComm& operator=(const NodeComm&) = delete;
+        } node;
         MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
-                            MPI_INFO_NULL, &node);
-        MPI_Comm_size(node, &node_ranks_);
-        cpu_share_ = node_cpu_share(node);
-        MPI_Comm_free(&node);
+                            MPI_INFO_NULL, &node.comm);
+        MPI_Comm_size(node.comm, &node_ranks_);
+        cpu_share_ = node_cpu_share(node.comm);
+        node.reset();
 
-        initialized_ = true;
-        ++grid_generation_;
+        {
+            std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+            initialized_ = true;
+            ++grid_generation_;
+        }
     }
 
     /// Ranks of this process group on this node (one before initialize).
@@ -469,7 +507,11 @@ public:
     // must match so each rank computes only its own modes.
     int col_block_nb(int n) const
     {
-        return (n + nprocs_ - 1) / nprocs_;
+        // ceil(n / nprocs) without signed overflow when n is near INT_MAX.
+        if (nprocs_ <= 1) return n;
+        const long long span =
+            static_cast<long long>(n) + static_cast<long long>(nprocs_) - 1;
+        return static_cast<int>(span / nprocs_);
     }
 
     // This rank's contiguous global column range [start, start+count) on the
@@ -477,12 +519,17 @@ public:
     void col_block_range(int n, int& start, int& count) const
     {
         const int nb = col_block_nb(n);
-        start = col_mycol_ * nb;
-        if (start >= n) {
+        const long long start64 =
+            static_cast<long long>(col_mycol_) * static_cast<long long>(nb);
+        if (start64 >= n) {
             start = n;
             count = 0;
         } else {
-            count = std::min(nb, n - start);
+            start = static_cast<int>(start64);
+            const long long count64 =
+                std::min(static_cast<long long>(nb),
+                         static_cast<long long>(n) - start64);
+            count = static_cast<int>(count64);
         }
     }
 
@@ -624,10 +671,12 @@ public:
         // call, ~10 ns); under multi-threaded callers it serialises
         // cache access without affecting the cached descinit_ output.
         std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-        for (const auto& entry: desc_cache_) {
-            if (entry.m == m && entry.n == n) {
-                std::copy_n(entry.desc, 9, desc);
-                return;
+        if (initialized_) {
+            for (const auto& entry: desc_cache_) {
+                if (entry.m == m && entry.n == n) {
+                    std::copy_n(entry.desc, 9, desc);
+                    return;
+                }
             }
         }
         int lld = std::max(1, local_rows(m));
@@ -635,6 +684,8 @@ public:
         int zero = 0;
         descinit_(desc, &m, &n, &mb_, &mb_, &zero, &zero, &ictxt_, &lld, &info);
         assert(info == 0);
+        // A failed or pre-init descriptor must not stick in the cache.
+        if (info != 0 || !initialized_) return;
         DescCacheEntry entry;
         entry.m = m;
         entry.n = n;
@@ -1078,6 +1129,8 @@ public:
         snapshot.values = std::move(L_cache_);
         std::copy_n(L_desc_, 9, snapshot.descriptor.begin());
         snapshot.order = L_n_;
+        snapshot.factorization_generation = L_generation_;
+        snapshot.grid_generation = grid_generation_;
         has_L_ = false;
         L_owner_ = nullptr;
         L_n_ = 0;
@@ -1090,6 +1143,9 @@ public:
     bool restore_cached_L(CholeskyFactorSnapshot snapshot, const void* owner)
     {
         if (!snapshot.valid() || owner == nullptr) return false;
+        if (snapshot.factorization_generation != factorization_generation() ||
+            snapshot.grid_generation != grid_generation_)
+            return false;
         cache_L(std::move(snapshot.values), snapshot.descriptor.data(),
                 snapshot.order);
         L_owner_ = owner;
@@ -1106,9 +1162,10 @@ public:
     }
     double* cached_L_mut()
     {
-        has_L_lin_ = false;
-        // The caller may write the factor, so the transpose is stale.
+        // The caller may write the factor, so every derived cache is stale.
         has_U_ = false;
+        release(U_cache_);
+        invalidate_derived_cholesky();
         return L_cache_.data();
     }
     // Transpose of the cached factor in the tile layout of L, built on

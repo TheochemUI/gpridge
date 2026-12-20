@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "../BackendContext.h"
+#include "gpr/linalg/SafeMath.h"
 
 namespace gpr::linalg::linop {
 
@@ -251,7 +252,8 @@ KrylovCovarianceSolver::KrylovCovarianceSolver(
       added_diagonal_(std::move(added_diagonal))
 {
     if (!covariance_ || added_diagonal_.size() != covariance_->order() ||
-        added_diagonal_.size() == 0 || !(added_diagonal_.array() > 0.0).all())
+        added_diagonal_.size() == 0 || !(added_diagonal_.array() > 0.0).all() ||
+        !added_diagonal_.allFinite())
         throw std::invalid_argument(
             "Krylov covariance solver needs a positive added diagonal");
     noise_floor_ = added_diagonal_.minCoeff();
@@ -260,7 +262,13 @@ KrylovCovarianceSolver::KrylovCovarianceSolver(
 double KrylovCovarianceSolver::residualTolerance(double objective_tolerance,
                                                  double noise_floor)
 {
-    return std::sqrt(objective_tolerance * noise_floor);
+    // sqrt(a * b) overflows to infinity when the product does, even if the
+    // mathematical result is finite (1e200 * 1e200). An infinite tolerance
+    // makes every finite residual look converged.
+    if (!(objective_tolerance > 0.0) || !(noise_floor > 0.0) ||
+        !std::isfinite(objective_tolerance) || !std::isfinite(noise_floor))
+        return std::numeric_limits<double>::quiet_NaN();
+    return std::sqrt(objective_tolerance) * std::sqrt(noise_floor);
 }
 
 bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
@@ -410,7 +418,7 @@ double KrylovCovarianceSolver::logDeterminant() const
 
 double KrylovCovarianceSolver::inverseQuadratic(const Eigen::VectorXd& y) const
 {
-    return y.dot(solve(y));
+    return gpr::safemath::dot2(y, solve(y));
 }
 
 double KrylovCovarianceSolver::traceInverse() const
@@ -434,12 +442,18 @@ Eigen::VectorXd KrylovCovarianceSolver::quadraticDiagonal(
     const auto cached = variance_cache_->quadraticDiagonal(
         B, variance_tolerance_, noise_floor_, budget);
     if (cached.within_tolerance) return cached.value;
+    // Same overflow-safe residual as residualTolerance. sqrt of the
+    // product is infinite for large finite arguments and then every
+    // finite residual looks converged.
     const BatchSolve solved =
-        solveColumns(B, std::sqrt(variance_tolerance_ * noise_floor_));
+        solveColumns(B, residualTolerance(variance_tolerance_, noise_floor_));
     if (!solved.converged)
         throw std::runtime_error(
             "Krylov variance solve missed its residual tolerance");
-    return (B.array() * solved.X.array()).colwise().sum().transpose();
+    Eigen::VectorXd quad(solved.X.cols());
+    for (Eigen::Index j = 0; j < solved.X.cols(); ++j)
+        quad(j) = gpr::safemath::dot2(B.col(j), solved.X.col(j));
+    return quad;
 }
 
 BatchSolve KrylovCovarianceSolver::solveColumns(const Eigen::MatrixXd& B,
@@ -450,7 +464,7 @@ BatchSolve KrylovCovarianceSolver::solveColumns(const Eigen::MatrixXd& B,
     settings.tolerance = Eigen::VectorXd::Constant(m, residual);
     const double per = covariance_->applyFlops(m) +
                        preconditioner_.solveFlops(m) +
-                       10.0 * static_cast<double>(n * m);
+                       10.0 * static_cast<double>(n) * static_cast<double>(m);
     // n CG iterations, plus one explicit product so the last iteration can
     // be certified without spending a sibling column's step.
     settings.flop_budget = preconditioner_.solveFlops(m) +

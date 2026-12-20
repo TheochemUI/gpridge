@@ -58,16 +58,27 @@ inline void legendre(int order, double x, double& p, double& dp)
         return;
     }
     for (int n = 2; n <= order; ++n) {
-        const double pn = ((2 * n - 1) * x * p1 - (n - 1) * p0) / n;
+        const double dn = static_cast<double>(n);
+        const double pn = ((2.0 * dn - 1.0) * x * p1 - (dn - 1.0) * p0) / dn;
         p0 = p1;
         p1 = pn;
     }
     p = p1;
-    dp = order * (x * p1 - p0) / (x * x - 1);
+    const double den = x * x - 1.0;
+    const double ord = static_cast<double>(order);
+    if (den == 0.0) {
+        // P_n'(1) = n(n+1)/2, P_n'(-1) = (-1)^(n+1) * n(n+1)/2.
+        const double endpoint = 0.5 * ord * (ord + 1.0);
+        dp = (x >= 0.0) ? endpoint : ((order % 2 == 0) ? -endpoint : endpoint);
+        return;
+    }
+    dp = ord * (x * p1 - p0) / den;
 }
 
 inline Lobatto lobatto(int order)
 {
+    if (order > 2147483646)
+        throw std::invalid_argument("Element order is out of range");
     if (order < 1)
         throw std::invalid_argument("Element order must be at least 1");
     Lobatto rule;
@@ -82,13 +93,22 @@ inline Lobatto lobatto(int order)
         double x = -gpr::safemath::cospi(static_cast<double>(i) /
                                          static_cast<double>(order));
         for (int it = 0; it < 100; ++it) {
+            if (!(std::abs(x) < 1.0) || !std::isfinite(x)) break;
             double p, dp;
             legendre(order, x, p, dp);
-            const double d2p =
-                (2 * x * dp - order * (order + 1) * p) / (1 - x * x);
+            const double den = 1.0 - x * x;
+            if (!(den > 0.0) || !std::isfinite(dp)) break;
+            const double ord = static_cast<double>(order);
+            const double d2p = (2.0 * x * dp - ord * (ord + 1.0) * p) / den;
+            if (!(d2p != 0.0) || !std::isfinite(d2p)) break;
             const double step = dp / d2p;
+            if (!std::isfinite(step)) break;
             x -= step;
             if (std::abs(step) < 1e-15) break;
+        }
+        if (!std::isfinite(x) || !(std::abs(x) < 1.0)) {
+            x = -gpr::safemath::cospi(static_cast<double>(i) /
+                                      static_cast<double>(order));
         }
         rule.nodes(i) = x;
     }
@@ -99,16 +119,27 @@ inline Lobatto lobatto(int order)
         else
             legendre(order, rule.nodes(i), p, dp);
         value(i) = p;
-        rule.weights(i) = 2. / (order * (order + 1) * p * p);
+        const double ord_w = static_cast<double>(order);
+        const double pp = p * p;
+        const double weight = 2.0 / (ord_w * (ord_w + 1.0) * pp);
+        if (!(pp > 0.0) || !std::isfinite(weight))
+            throw std::runtime_error("Lobatto weight is undefined");
+        rule.weights(i) = weight;
     }
     rule.derivative = Matrix::Zero(order + 1, order + 1);
+    const double ord = static_cast<double>(order);
     for (int i = 0; i <= order; ++i)
         for (int j = 0; j <= order; ++j)
-            if (i != j)
-                rule.derivative(i, j) =
-                    value(i) / (value(j) * (rule.nodes(i) - rule.nodes(j)));
-    rule.derivative(0, 0) = -order * (order + 1) / 4.;
-    rule.derivative(order, order) = order * (order + 1) / 4.;
+            if (i != j) {
+                const double gap = rule.nodes(i) - rule.nodes(j);
+                const double denom = value(j) * gap;
+                if (!(denom != 0.0) || !std::isfinite(denom) ||
+                    !std::isfinite(value(i)))
+                    throw std::runtime_error("Lobatto derivative is undefined");
+                rule.derivative(i, j) = value(i) / denom;
+            }
+    rule.derivative(0, 0) = -ord * (ord + 1.0) / 4.0;
+    rule.derivative(order, order) = ord * (ord + 1.0) / 4.0;
     return rule;
 }
 
@@ -118,10 +149,13 @@ struct Mesh {
     int order = 8;
     double period() const
     {
+        if (boundaries.empty())
+            throw std::invalid_argument("Mesh has no boundaries");
         return boundaries.back();
     }
     Eigen::Index elements() const
     {
+        if (boundaries.empty()) return 0;
         return static_cast<Eigen::Index>(boundaries.size()) - 1;
     }
     Eigen::Index nodes() const
@@ -154,12 +188,19 @@ inline Mesh kinkMesh(double period, const std::vector<double>& centres,
     std::vector<std::pair<double, double>>
         intervals;  // fine windows, sorted, unwrapped
     for (double c: centres) {
-        double a = std::fmod(c - window, period), b;
+        if (!std::isfinite(c))
+            throw std::invalid_argument("Kink centre must be finite");
+        double a = std::fmod(c - window, period);
+        if (!std::isfinite(a))
+            throw std::invalid_argument("Kink centre must be finite");
         if (a < 0) a += period;
-        b = a + 2 * window;
+        if (!(a < period)) a = 0.0;
+        double b = a + 2 * window;
         if (b > period) {
+            double wrapped = b - period;
+            if (wrapped > period) wrapped = period;
             intervals.push_back({a, period});
-            intervals.push_back({0, b - period});
+            intervals.push_back({0, wrapped});
         } else {
             intervals.push_back({a, b});
         }
@@ -170,8 +211,15 @@ inline Mesh kinkMesh(double period, const std::vector<double>& centres,
     const auto fill = [&](double to, double length) {
         const double span = to - cursor;
         if (span <= 0) return;
-        const auto n =
-            static_cast<Eigen::Index>(std::ceil(span / length - 1e-12));
+        const double pieces = std::ceil(span / length - 1e-12);
+        if (!std::isfinite(pieces) || pieces > 2.0e9)
+            throw std::invalid_argument(
+                "Element length does not cover the span");
+        if (!(pieces >= 1.0)) {
+            cursor = to;
+            return;
+        }
+        const auto n = static_cast<Eigen::Index>(pieces);
         for (Eigen::Index i = 1; i <= n; ++i)
             cuts.push_back(cursor + span * static_cast<double>(i) / n);
         cursor = to;
@@ -306,16 +354,29 @@ inline double tailCorrection(
         .5 * (reference + reference.transpose()));
     if (modes.info() != Eigen::Success || !(modes.eigenvalues().minCoeff() > 0))
         throw std::domain_error("A positive reference curvature is required");
+    const double beta = mesh.period();
+    if (!(beta > 0.0) || !std::isfinite(beta))
+        throw std::invalid_argument("Positive period required");
     const Nodes nodes = meshNodes(mesh);
     const Eigen::Index n = nodes.tau.size();
     std::vector<Matrix> delta(n);
-    for (Eigen::Index g = 0; g < n; ++g)
-        delta[g] = curvature(g) - reference;
+    for (Eigen::Index g = 0; g < n; ++g) {
+        const Matrix h = curvature(g);
+        if (h.rows() != d || h.cols() != d || !h.allFinite())
+            throw std::invalid_argument("Finite d x d curvature required");
+        delta[g] = h - reference;
+    }
     double correction = 0;
     for (Eigen::Index a = 0; a < d; ++a) {
         const double w2 = modes.eigenvalues()(a), w = std::sqrt(w2);
         const Vector v = modes.eigenvectors().col(a);
-        const double continuum = 1 / (2 * w * std::tanh(mesh.period() * w / 2));
+        const double th = std::tanh(0.5 * beta * w);
+        double denom = (2.0 * w) * th;
+        // 2*w*tanh(beta*w/2) underflows to 0 before beta*w*w does.
+        if (denom == 0.0) denom = beta * w2;
+        if (!(denom > 0.0) || !std::isfinite(denom))
+            throw std::domain_error("Continuum kernel denominator vanished");
+        const double continuum = 1.0 / denom;
         const Pencil scalar = assemble(
             mesh, 1, [&](Eigen::Index) { return Matrix::Constant(1, 1, w2); });
         Eigen::SimplicialLDLT<Sparse> ldlt(scalar.operatorMatrix);
@@ -378,6 +439,8 @@ inline PrimedLogDet primedLogDeterminant(const Pencil& p, const Vector& u)
         throw std::runtime_error("Bordered fluctuation factorisation failed");
     PrimedLogDet out;
     out.norm = u.dot(mu);
+    if (!(out.norm > 0.0) || !std::isfinite(out.norm))
+        throw std::domain_error("Zero mode mass norm must be positive");
     out.logAbs = lu.logAbsDeterminant() - std::log(out.norm);
     return out;
 }
@@ -403,9 +466,20 @@ inline PrimedLogDet primedLogDeterminant(const Pencil& p, const Vector& u)
 // from its corner at t = 0.
 inline double periodicKernel(double w, double period, double separation)
 {
+    if (!(w > 0.0) || !(period > 0.0) || !std::isfinite(w) ||
+        !std::isfinite(period) || !std::isfinite(separation))
+        throw std::invalid_argument(
+            "periodicKernel needs a positive frequency and period");
     double t = std::fmod(std::abs(separation), period);
-    return (std::exp(-w * t) + std::exp(-w * (period - t))) /
-           (2 * w * -std::expm1(-period * w));
+    if (!std::isfinite(t) || t < 0.0) t = 0.0;
+    const double bw = period * w;
+    double decay = -std::expm1(-bw);
+    if (decay == 0.0) decay = bw;
+    double denom = (2.0 * w) * decay;
+    if (denom == 0.0) denom = (2.0 * period) * (w * w);
+    if (!(denom > 0.0) || !std::isfinite(denom))
+        throw std::domain_error("periodicKernel denominator vanished");
+    return (std::exp(-w * t) + std::exp(-w * (period - t))) / denom;
 }
 
 struct FredholmRatio {
@@ -427,8 +501,8 @@ inline FredholmRatio fredholmLogRatio(
         support.empty())
         throw std::invalid_argument(
             "A d x d reference and a nonempty support are required");
-    Eigen::SelfAdjointEigenSolver<Matrix> modes(
-        .5 * (reference + reference.transpose()));
+    const Matrix href = 0.5 * (reference + reference.transpose());
+    Eigen::SelfAdjointEigenSolver<Matrix> modes(href);
     if (modes.info() != Eigen::Success || !(modes.eigenvalues().minCoeff() > 0))
         throw std::domain_error("A positive reference curvature is required");
     const Matrix& R = modes.eigenvectors();
@@ -451,9 +525,8 @@ inline FredholmRatio fredholmLogRatio(
         const Matrix h = curvature(support[i]);
         if (h.rows() != d || h.cols() != d || !h.allFinite())
             throw std::invalid_argument("Finite d x d curvature required");
-        weighted[i] =
-            nodes.mass(support[i]) *
-            (R.transpose() * (.5 * (h + h.transpose()) - reference) * R);
+        weighted[i] = nodes.mass(support[i]) *
+                      (R.transpose() * (.5 * (h + h.transpose()) - href) * R);
     }
     // columns[a] holds J_a^-1 e_g for every support node g, scalar pencil of
     // mode a.
@@ -518,12 +591,14 @@ inline FredholmRatio fredholmLogRatio(
     const Matrix& U = lu.matrixLU();
     out.sign = lu.permutationP().determinant() > 0 ? 1 : -1;
     for (Eigen::Index i = 0; i < N; ++i) {
-        if (!(U(i, i) != 0))
+        if (!(U(i, i) != 0.0) || !std::isfinite(U(i, i)))
             throw std::domain_error("Singular Fredholm matrix");
         out.logAbs += std::log(std::abs(U(i, i)));
         if (U(i, i) < 0) out.sign = -out.sign;
     }
     if (primed) {
+        if (!(out.norm > 0.0) || !std::isfinite(out.norm))
+            throw std::domain_error("Zero mode mass norm must be positive");
         out.logAbs -= std::log(out.norm);
         out.sign = -out.sign;
     }

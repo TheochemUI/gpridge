@@ -89,7 +89,13 @@ gpr::Coord movingColumns(const gpr::Coord& R,
     const Eigen::Index n_atoms = atoms_config.is_frozen.size();
     const Eigen::Index n_moving = atoms_config.atoms_mov.positions.cols() / 3;
     if (n_moving == n_atoms || R.cols() != 3 * n_atoms) return R;
+    Eigen::Index flags = 0;
+    for (Eigen::Index a = 0; a < n_atoms; ++a)
+        if (*(atoms_config.is_frozen.data() + a) == MOVING_ATOM) ++flags;
+    if (flags != n_moving)
+        throw std::runtime_error("moving-atom mask does not match atoms_mov");
     gpr::Coord packed(R.rows(), 3 * n_moving);
+    packed.setZero();
     for (Eigen::Index i = 0; i < R.rows(); ++i) {
         Eigen::Index m = 0;
         for (Eigen::Index a = 0; a < n_atoms; ++a) {
@@ -356,7 +362,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
     //! of them must be either active or inactive: all of them already active
     //! (every frozen atom within the activation distance from the start) is a
     //! complete state with nothing left to activate, not an error.
-    if (moving_atoms->positions.size() != atoms_config.positions.size()) {
+    if (moving_atoms->positions.cols() != atoms_config.positions.cols()) {
         gpr::assertMsg(
             inactive_atoms->type.size() != 0 || active_atoms->type.size() != 0,
             "Error! Frozen atoms exist but neither the active nor the "
@@ -718,8 +724,25 @@ void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
 {
     const Eigen::Index num_atoms = atoms_config.is_frozen.size();
     const Eigen::Index num_images = unfreezed_atoms.rows();
+    const Eigen::Index full_cols = atoms_config.positions.cols();
+    const Eigen::Index moving_cols = unfreezed_atoms.cols();
+    if (full_cols % 3 != 0 || full_cols / 3 != num_atoms ||
+        moving_cols % 3 != 0)
+        throw std::runtime_error("moving-atom mask does not match atoms_mov");
+    Eigen::Index flags = 0;
+    for (Eigen::Index n = 0; n < num_atoms; ++n)
+        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) ++flags;
+    if (flags != moving_cols / 3)
+        throw std::runtime_error("moving-atom mask does not match atoms_mov");
+    if (num_images > 0 && atoms_config.positions.rows() == 0) {
+        if (num_atoms == 0) {
+            coord_atom_new.resize(num_images, 0);
+            return;
+        }
+        throw std::runtime_error("atom positions are uninitialized");
+    }
 
-    coord_atom_new.resize(num_images, atoms_config.positions.cols());
+    coord_atom_new.resize(num_images, full_cols);
     for (Eigen::Index row = 0; row < num_images; ++row) {
         const Eigen::Index source_row =
             atoms_config.positions.rows() == num_images ? row : 0;
@@ -840,12 +863,12 @@ void ProblemSetUp::calculateGeneralPotential(
     box[7] = cell_dimensions[2](1);
     box[8] = cell_dimensions[2](2);
 
+    updateConf(middle_point.R, atoms_config, coord_atom_new);
+
     middle_point.E.resize(num_im, 1);
     middle_point.E.setZero();
     middle_point.G.resize(num_im, dim);
     middle_point.G.setZero();
-
-    updateConf(middle_point.R, atoms_config, coord_atom_new);
     const Eigen::Index full_dim = coord_atom_new.cols();
 
     pot::OracleBatchLayout layout = pot::OracleBatchLayout::world(batch_chunk);
@@ -988,6 +1011,7 @@ void ProblemSetUp::initializeEnergyAndGradient(
     pot::PotentialWrapper& general_potential, gpr::Index_t& num_of_calls)
 {
     middle_point.E.resize(E_reference.rows(), E_reference.cols());
+    middle_point.E.setZero();
     calculateGeneralPotential(atoms_config, system_size, middle_point,
                               general_potential, num_of_calls);
 }

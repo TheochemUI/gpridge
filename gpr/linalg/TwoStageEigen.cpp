@@ -135,20 +135,36 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
         }
     }
 
-    evals.resize(n);
+    Eigen::VectorXd values(n);
     Eigen::MatrixXd z(n, n);
     char jobz = 'V', uplo = 'L';
     int lwork = -1, liwork = -1, info = 0;
     double wq = 0.0;
     int iwq = 0;
-    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
+    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, values.data(), z.data(),
               &n, &wq, &lwork, &iwq, &liwork, &info);
     if (info != 0) return false;
-    lwork = std::max(1, static_cast<int>(wq));
-    liwork = std::max(1, iwq);
+    // DSBEVD computes LWORK and LIWORK with 32-bit integers. For JOBZ='V'
+    // those sizes are 1+5*n+2*n*n and 3+5*n. From n = 32767 the workspace
+    // query wraps: it comes back negative, or as a small positive that is
+    // not the real length. Casting that and allocating it overruns the
+    // buffer. A size that does not fit in the int passed back to LAPACK
+    // cannot be used, so this path reports failure and leaves the outputs
+    // untouched.
+    const double min_lwork =
+        n <= 1 ? 1.0
+               : 1.0 + 5.0 * static_cast<double>(n) +
+                     2.0 * static_cast<double>(n) * static_cast<double>(n);
+    const double min_liwork = n <= 1 ? 1.0 : 3.0 + 5.0 * static_cast<double>(n);
+    if (!(wq >= min_lwork) ||
+        wq > static_cast<double>(std::numeric_limits<int>::max()) ||
+        !(static_cast<double>(iwq) >= min_liwork))
+        return false;
+    lwork = static_cast<int>(wq);
+    liwork = iwq;
     std::vector<double> dwork(static_cast<std::size_t>(lwork));
     std::vector<int> iwork(static_cast<std::size_t>(liwork));
-    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, evals.data(), z.data(),
+    ::dsbevd_(&jobz, &uplo, &n, &kd, ab.data(), &ldab, values.data(), z.data(),
               &n, dwork.data(), &lwork, iwork.data(), &liwork, &info);
     if (info != 0) return false;
 
@@ -156,9 +172,11 @@ bool TwoStageEigenLib::allEigenpairs(const Eigen::MatrixXd& sym,
     // inherits that ordering and matches the one-stage contract. The
     // signs and any near-tie order are then fixed, so a reference LAPACK
     // and OpenBLAS hand the caller the same basis.
-    evecs.noalias() = q1 * z;
-    if (!evals.allFinite() || !evecs.allFinite()) return false;
-    canonicalizeEigenpairs(evals, evecs);
+    Eigen::MatrixXd vectors = q1 * z;
+    if (!values.allFinite() || !vectors.allFinite()) return false;
+    canonicalizeEigenpairs(values, vectors);
+    evals = values;
+    evecs = vectors;
     return true;
 }
 

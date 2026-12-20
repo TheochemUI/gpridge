@@ -105,8 +105,10 @@ public:
             throw std::invalid_argument("length scales are empty");
         }
         for (Eigen::Index i = 0; i < length_scales_.size(); ++i) {
-            if (!(length_scales_[i] > 0.0) ||
-                !std::isfinite(length_scales_[i])) {
+            const double scale = length_scales_[i];
+            const double inv_sq = 1.0 / (scale * scale);
+            if (!(scale > 0.0) || !std::isfinite(scale) ||
+                !std::isfinite(inv_sq)) {
                 throw std::invalid_argument("length scale must be positive");
             }
         }
@@ -134,7 +136,14 @@ public:
         for (Eigen::Index d = 0; d < count; ++d) {
             const double ls = length_scales_.size() == 1 ? length_scales_[0]
                                                          : length_scales_[d];
-            dot += (left.coeff(d) / ls) * (right.coeff(d) / ls);
+            const double xi = left.coeff(d);
+            const double yi = right.coeff(d);
+            // A zero feature contributes nothing. Multiplying the scaled
+            // values is NaN when one quotient overflows and the other is zero.
+            if (!std::isfinite(xi) || !std::isfinite(yi)) return std::nan("");
+            if (xi != 0.0 && yi != 0.0) {
+                dot += (xi / ls) * (yi / ls);
+            }
         }
         const double base = offset_ + dot;
         double power = 1.0;
@@ -194,7 +203,9 @@ public:
             throw std::invalid_argument("periodic parameters are empty");
         }
         for (Eigen::Index i = 0; i < periods_.size(); ++i) {
-            if (!(periods_[i] > 0.0) || !std::isfinite(periods_[i])) {
+            const double period = periods_[i];
+            if (!(period > 0.0) || !std::isfinite(period) ||
+                !std::isfinite(1.0 / period)) {
                 throw std::invalid_argument("period must be positive");
             }
         }
@@ -231,9 +242,15 @@ public:
             const double p = periods_.size() == 1 ? periods_[0] : periods_[d];
             const double l = length_scales_.size() == 1 ? length_scales_[0]
                                                         : length_scales_[d];
-            const double s =
-                gpr::safemath::sinpi((left.coeff(d) - right.coeff(d)) / p) / l;
-            exponent += 2.0 * s * s;
+            const double delta = left.coeff(d) - right.coeff(d);
+            if (!std::isfinite(delta)) return std::nan("");
+            if (delta == 0.0) continue;
+            const double phase = delta / p;
+            if (!std::isfinite(phase)) return 0.0;
+            const double s = gpr::safemath::sinpi(phase) / l;
+            const double term = s * s;
+            if (!std::isfinite(term)) return 0.0;
+            exponent += 2.0 * term;
         }
         return variance_ * std::exp(-exponent);
     }
@@ -481,8 +498,11 @@ public:
             throw std::invalid_argument(
                 "Helmholtz variances must be nonnegative with positive sum");
         }
+        const double inv_lp2 = 1.0 / (ls_p_ * ls_p_);
+        const double inv_ls2 = 1.0 / (ls_s_ * ls_s_);
         if (!(ls_p_ > 0.0) || !std::isfinite(ls_p_) || !(ls_s_ > 0.0) ||
-            !std::isfinite(ls_s_)) {
+            !std::isfinite(ls_s_) || !std::isfinite(inv_lp2) ||
+            !std::isfinite(inv_ls2)) {
             throw std::invalid_argument(
                 "Helmholtz length scales must be positive");
         }
@@ -518,6 +538,9 @@ public:
         }
         const Eigen::VectorXd r = left - right;
         const double r2 = r.squaredNorm();
+        if (std::isnan(r2)) {
+            return Eigen::MatrixXd::Constant(dim_, dim_, std::nan(""));
+        }
         const Eigen::MatrixXd I = Eigen::MatrixXd::Identity(dim_, dim_);
         const Eigen::MatrixXd rr = r * r.transpose();
         Eigen::MatrixXd K = Eigen::MatrixXd::Zero(dim_, dim_);
@@ -525,14 +548,29 @@ public:
         if (sigma_p2_ > 0.0) {
             const double inv_lp2 = 1.0 / (ls_p_ * ls_p_);
             const double qp = r2 * inv_lp2;
-            K += sigma_p2_ * std::exp(-0.5 * qp) * (I - inv_lp2 * rr);
+            const double decay = std::exp(-0.5 * qp);
+            // Keep the original product while it is finite. A zero separation
+            // with an underflowed inverse square is sigma^2 I. An overflowed
+            // separation decays to zero, which avoids Inf * 0.
+            if (std::isfinite(inv_lp2) && std::isfinite(qp) &&
+                std::isfinite(decay) && decay > 0.0) {
+                K += sigma_p2_ * decay * (I - inv_lp2 * rr);
+            } else if (r2 == 0.0) {
+                K += sigma_p2_ * I;
+            }
         }
         if (sigma_s2_ > 0.0) {
             const double inv_ls2 = 1.0 / (ls_s_ * ls_s_);
             const double qs = r2 * inv_ls2;
+            const double decay = std::exp(-0.5 * qs);
             const double dm1 = static_cast<double>(dim_ - 1);
-            K += (sigma_s2_ / dm1) * std::exp(-0.5 * qs) *
-                 ((dm1 - qs) * I + inv_ls2 * rr);
+            if (std::isfinite(inv_ls2) && std::isfinite(qs) &&
+                std::isfinite(decay) && decay > 0.0) {
+                K +=
+                    (sigma_s2_ / dm1) * decay * ((dm1 - qs) * I + inv_ls2 * rr);
+            } else if (r2 == 0.0) {
+                K += sigma_s2_ * I;
+            }
         }
         return K;
     }

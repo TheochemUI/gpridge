@@ -22,6 +22,8 @@ Eigen::Index DenseOperator::order() const
 
 void DenseOperator::apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const
 {
+    if (X.rows() != matrix_.rows())
+        throw std::invalid_argument("DenseOperator apply dimension mismatch");
     Y.noalias() = matrix_ * X;
 }
 
@@ -32,6 +34,8 @@ Eigen::VectorXd DenseOperator::diagonal() const
 
 Eigen::VectorXd DenseOperator::column(Eigen::Index j) const
 {
+    if (j < 0 || j >= matrix_.cols())
+        throw std::invalid_argument("DenseOperator column index out of range");
     return matrix_.col(j);
 }
 
@@ -60,6 +64,8 @@ Eigen::Index ShiftedOperator::order() const
 
 void ShiftedOperator::apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const
 {
+    if (X.rows() != order())
+        throw std::invalid_argument("ShiftedOperator apply dimension mismatch");
     base_->apply(X, Y);
     Y.noalias() += added_diagonal_.asDiagonal() * X;
     if (rank_one_.size() != 0)
@@ -75,6 +81,9 @@ Eigen::VectorXd ShiftedOperator::diagonal() const
 
 Eigen::VectorXd ShiftedOperator::column(Eigen::Index j) const
 {
+    if (j < 0 || j >= order())
+        throw std::invalid_argument(
+            "ShiftedOperator column index out of range");
     Eigen::VectorXd c = base_->column(j);
     c(j) += added_diagonal_(j);
     if (rank_one_.size() != 0) c.noalias() += rank_one_(j) * rank_one_;
@@ -109,7 +118,13 @@ Eigen::Index CallbackOperator::order() const
 
 void CallbackOperator::apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const
 {
+    if (X.rows() != order_)
+        throw std::invalid_argument(
+            "CallbackOperator apply dimension mismatch");
     apply_(X, Y);
+    if (Y.rows() != order_ || Y.cols() != X.cols())
+        throw std::invalid_argument(
+            "CallbackOperator apply wrote the wrong shape");
 }
 
 Eigen::VectorXd CallbackOperator::diagonal() const
@@ -119,7 +134,14 @@ Eigen::VectorXd CallbackOperator::diagonal() const
 
 Eigen::VectorXd CallbackOperator::column(Eigen::Index j) const
 {
-    return column_(j);
+    if (j < 0 || j >= order_)
+        throw std::invalid_argument(
+            "CallbackOperator column index out of range");
+    Eigen::VectorXd column = column_(j);
+    if (column.size() != order_)
+        throw std::invalid_argument(
+            "CallbackOperator column has the wrong length");
+    return column;
 }
 
 double CallbackOperator::applyFlops(Eigen::Index rhs) const

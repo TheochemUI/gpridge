@@ -23,28 +23,13 @@ double PriorGaussian::calculateLogPrior(const FieldMatrixd& x)
 {
     requirePositiveFinitePriorParameter("Gaussian prior", "s2", s2);
     requireFinitePriorParameter("Gaussian prior", "mu", mu);
+    const double log_two_pi_s2 = numerics::log(2 * M_PI) + numerics::log(s2);
+    const double s2_rec = 1. / s2;
     double lp = 0.;
-    double log_2_pi = numerics::log(2 * M_PI);
-    double s2_rec = 1. / s2;
-    FieldMatrixd sum_x_min_mu;
-    double sum_all = 0.;
-
-    sum_x_min_mu.resize(1, x.cols());
-    sum_x_min_mu.setZero();
-
-    for (Eigen::Index i = 0; i < x.rows(); ++i) {
-        for (Eigen::Index j = 0; j < x.cols(); ++j) {
-            sum_x_min_mu(0, j) += (x(i, j) - mu) * (x(i, j) - mu);
-        }
+    for (Eigen::Index n = 0; n < x.size(); ++n) {
+        const double dx = *(x.data() + n) - mu;
+        lp += -0.5 * log_two_pi_s2 - 0.5 * s2_rec * dx * dx;
     }
-
-    for (Eigen::Index n = 0; n < sum_x_min_mu.size(); ++n) {
-        sum_all +=
-            -log_2_pi - numerics::log(s2) - s2_rec * *(sum_x_min_mu.data() + n);
-    }
-
-    lp = 0.5 * sum_all;
-
     return lp;
 }
 

@@ -24,7 +24,8 @@ namespace bo {
  *
  * EI = (mu - mu_best) Phi(z) + sigma phi(z), with
  * z = (mu - mu_best) / sigma. The score is zero when sigma is not
- * positive or the inputs are not finite.
+ * positive, an input is not finite, or z is below -40. A non-finite
+ * positive improvement returns +infinity.
  */
 inline double expectedImprovementScore(double mu, double mu_best, double sigma)
 {
@@ -32,10 +33,15 @@ inline double expectedImprovementScore(double mu, double mu_best, double sigma)
         !std::isfinite(mu_best)) {
         return 0.0;
     }
-    const double z = (mu - mu_best) / sigma;
-    const double phi = std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
+    const double diff = mu - mu_best;
+    if (!std::isfinite(diff)) return diff > 0.0 ? diff : 0.0;
+    const double z = diff / sigma;
+    if (!std::isfinite(z)) return z > 0.0 ? diff : 0.0;
+    if (!(z > -40.0)) return 0.0;
+    const double phi =
+        std::exp(-0.5 * z * z) / std::sqrt(2.0 * std::acos(-1.0));
     const double Phi = 0.5 * gpr::safemath::erfcCertified(-z / std::sqrt(2.0));
-    const double ei = (mu - mu_best) * Phi + sigma * phi;
+    const double ei = diff * Phi + sigma * phi;
     return (std::isfinite(ei) && ei > 0.0) ? ei : 0.0;
 }
 
@@ -67,8 +73,9 @@ inline double probabilityOfFeasibility(double mu, double sigma,
         return 0.0;
     }
     if (sigma == 0.0) return mu <= threshold ? 1.0 : 0.0;
-    return 0.5 * gpr::safemath::erfcCertified(-(threshold - mu) /
-                                              (sigma * std::sqrt(2.0)));
+    const double z = (threshold - mu) / sigma;
+    if (!std::isfinite(z)) return z > 0.0 ? 1.0 : 0.0;
+    return 0.5 * gpr::safemath::erfcCertified(-z / std::sqrt(2.0));
 }
 
 /**

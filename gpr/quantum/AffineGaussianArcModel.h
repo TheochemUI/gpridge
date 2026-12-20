@@ -353,8 +353,15 @@ public:
         std::vector<PointVariance> result;
         for (const auto& point: q) {
             const auto predicted = posterior_->predict(metric_.physical(point));
-            const double scale =
-                options_.signalVariance / (fittedLength_ * fittedLength_);
+            const double lengthSquared = fittedLength_ * fittedLength_;
+            require(fittedLength_ > 0. && std::isfinite(fittedLength_) &&
+                        lengthSquared > 0.,
+                    "Gaussian length underflows the posterior variance scale");
+            const double scale = std::isfinite(lengthSquared)
+                                     ? options_.signalVariance / lengthSquared
+                                     : 0.;
+            require(std::isfinite(scale),
+                    "Gaussian length underflows the posterior variance scale");
             require(predicted.energyVariance >=
                             -1e-12 * std::max(1., options_.signalVariance) &&
                         predicted.gradientVariance.minCoeff() >=

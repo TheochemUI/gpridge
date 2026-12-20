@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace gpr {
@@ -345,9 +346,22 @@ void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
     // Stable-basis variance includes the output transform. The mixture
     // dispatcher applies that transform to its final moments exactly once.
     if (physical_units && y_scale_ != 1.0) {
+        if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0))
+            throw std::domain_error(
+                "MAP variance in training units needs a finite positive "
+                "output scale");
         const double scale2 = y_scale_ * y_scale_;
-        image.E /= scale2;
-        image.G /= scale2;
+        // A square that overflowed or underflowed is not the inverse of
+        // the chained product used when that square is not a normal value.
+        if (std::isfinite(scale2) && scale2 > 0.0) {
+            image.E /= scale2;
+            image.G /= scale2;
+        } else {
+            image.E /= y_scale_;
+            image.E /= y_scale_;
+            image.G /= y_scale_;
+            image.G /= y_scale_;
+        }
     }
 }
 
@@ -617,6 +631,34 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
     if (n <= 0 || D <= 0) return false;
+    // Publish a training-unit energy row. A non-finite scale or calibration
+    // is rejected. When roundoff is allowed, a residue below -1e-8 is past
+    // the cancellation band of a reported energy variance.
+    const auto publish_training_energy =
+        [&](const Eigen::VectorXd& training_units,
+            bool allow_roundoff_negative) {
+            if (training_units.size() != n || !training_units.allFinite() ||
+                !std::isfinite(y_scale_) ||
+                !std::isfinite(hssvd_variance_calibration_factor_))
+                return false;
+            energy_variance =
+                (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
+                training_units.transpose();
+            apply_predictive_scale();
+            if (energy_variance.size() != n || !energy_variance.allFinite()) {
+                energy_variance.resize(0);
+                return false;
+            }
+            if (allow_roundoff_negative) {
+                for (Eigen::Index i = 0; i < energy_variance.size(); ++i) {
+                    if (energy_variance(i) < -1.0e-8) {
+                        energy_variance.resize(0);
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
     if (atomic_environment_model_) {
         if (!atomicEnvironmentPosteriorBuilt())
             throw std::logic_error(
@@ -715,11 +757,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             if (!std::isfinite(var_e(row)) || !(var_e(row) >= 0.0))
                 return false;
         }
-        const double s2 = y_scale_ * y_scale_;
-        var_e *= s2 * hssvd_variance_calibration_factor_;
-        energy_variance = var_e.transpose();
-        apply_predictive_scale();
-        return energy_variance.size() == n;
+        return publish_training_energy(var_e, false);
     }
 
 #ifdef GPR_LINALG_KOKKOS
@@ -756,29 +794,39 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         EigenMatrix prior_matrix;
         evaluateTrainingCovarianceMatrix(R_e, R_e_ind, prior_matrix,
                                          /*serial_per_rank=*/true);
-        if (prior_matrix.rows() != n || prior_matrix.cols() != n) return false;
+        // Every rank must take the same branch around the triangular solve.
+        int prior_ok =
+            (prior_matrix.rows() == n && prior_matrix.cols() == n) ? 1 : 0;
+        const auto communication = backend().mpi();
+        if (communication.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, &prior_ok, 1, MPI_INT, MPI_MIN,
+                          communication.comm);
+        if (prior_ok == 0) return false;
         Eigen::VectorXd prior_diag = prior_matrix.diagonal();
         priorFromTrainingDiagonal(R_e, prior_diag);
         Eigen::VectorXd var_e;
+        int solved_ok = 0;
         if (linalg::stablePosteriorVarianceEnabled()) {
             var_e = backend().bordered_cholesky_diagonal_distributed(
                 L, std::move(KK_dist), desc_kk,
                 static_cast<int>(R_train.rows()), static_cast<int>(n),
                 prior_diag);
+            solved_ok = (var_e.size() == n && var_e.allFinite()) ? 1 : 0;
         } else {
             const Eigen::VectorXd projected =
                 backend().forward_solve_mat_colwise_squared_norm_distributed(
                     L, std::move(KK_dist), desc_kk,
                     static_cast<int>(R_train.rows()), static_cast<int>(n));
-            if (projected.size() != n) return false;
-            var_e = prior_diag - projected;
+            if (projected.size() == n) {
+                var_e = prior_diag - projected;
+                solved_ok = (var_e.size() == n && var_e.allFinite()) ? 1 : 0;
+            }
         }
-        if (var_e.size() != n || !var_e.allFinite()) return false;
-        energy_variance =
-            (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
-            var_e.transpose();
-        apply_predictive_scale();
-        return true;
+        if (communication.is_distributed())
+            MPI_Allreduce(MPI_IN_PLACE, &solved_ok, 1, MPI_INT, MPI_MIN,
+                          communication.comm);
+        if (solved_ok == 0) return false;
+        return publish_training_energy(var_e, true);
     }
 #endif
 
@@ -799,12 +847,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         var_e = trainingSolver().posteriorVarianceDiagonal(kk_eval, prior_diag);
     else
         var_e = prior_diag - trainingSolver().quadraticDiagonal(kk_eval);
-    if (var_e.size() != n || !var_e.allFinite()) return false;
-    energy_variance =
-        (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
-        var_e.transpose();
-    apply_predictive_scale();
-    return true;
+    return publish_training_energy(var_e, true);
 }
 
 bool GaussianProcessRegression::canCertifyEnergyVarianceInterval() const
@@ -1827,6 +1870,7 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
             K_post = prior.col(0) - cross.colwise().squaredNorm().transpose();
         else
             K_post = prior - cross.transpose() * cross;
+        if (!K_post.allFinite()) return false;
         ++variance_subset_queries_;
         return true;
     }

@@ -76,11 +76,21 @@ double Matern52::covariance(const ChartPoint& left, const ChartPoint& right,
     const double radius = std::sqrt(delta.squaredNorm());
     const double rho = std::sqrt(5.0) / length_scale_;
     const double scaled = rho * radius;
+    // Past u ~ 700, exp(-u) is 0 in double. Past u ~ 1e154, u*u is Inf and
+    // Inf*0 is NaN. Flush that range to 0. Coincident points stay on the
+    // exact limit below.
+    if (radius != 0.0 && (!std::isfinite(scaled) || !(scaled < 1.0e8))) {
+        return 0.0;
+    }
     const double decay = std::exp(-scaled);
     // sf2 * (1 + sqrt(5) r/l + 5 r^2 / (3 l^2)) * exp(-sqrt(5) r/l).
     const double kernel =
         magnitude_variance_ * (1.0 + scaled + (scaled * scaled) / 3.0) * decay;
-    if (left_channel < 0 && right_channel < 0) return kernel;
+    if (left_channel < 0 && right_channel < 0) {
+        // Coincident energy is the signal variance even if rho overflowed.
+        if (radius == 0.0) return magnitude_variance_;
+        return std::isnan(kernel) ? 0.0 : kernel;
+    }
 
     const double phi =
         magnitude_variance_ * (rho * rho / 3.0) * (1.0 + scaled) * decay;
@@ -88,13 +98,35 @@ double Matern52::covariance(const ChartPoint& left, const ChartPoint& right,
         left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
     const double right_delta =
         right_channel < 0 ? 0.0 : right.jacobian.col(right_channel).dot(delta);
-    if (left_channel < 0) return phi * right_delta;
-    if (right_channel < 0) return -phi * left_delta;
+    if (left_channel < 0) {
+        const double cross = phi * right_delta;
+        return std::isnan(cross) ? 0.0 : cross;
+    }
+    if (right_channel < 0) {
+        const double cross = -phi * left_delta;
+        return std::isnan(cross) ? 0.0 : cross;
+    }
     const double tangent =
         left.jacobian.col(left_channel).dot(right.jacobian.col(right_channel));
-    const double outer =
-        magnitude_variance_ * (rho * rho * rho * rho / 3.0) * decay;
-    return phi * tangent - outer * left_delta * right_delta;
+    const double rho4 = rho * rho * rho * rho;
+    if (std::isfinite(rho4)) {
+        const double outer = magnitude_variance_ * (rho4 / 3.0) * decay;
+        return phi * tangent - outer * left_delta * right_delta;
+    }
+    // rho^4 overflows near length 1e-77. outer * dl * dr is then NaN on the
+    // coincident diagonal (Inf*0) and Inf for a short separation whose true
+    // value is still finite. Rebuild as
+    // (sf2 * rho^2 / 3 * exp(-u)) * (rho * dl) * (rho * dr).
+    if (left_delta == 0.0 || right_delta == 0.0) {
+        const double diagonal = phi * tangent;
+        if (!std::isnan(diagonal)) return diagonal;
+        if (tangent == 0.0 || std::isnan(tangent)) return 0.0;
+        return std::copysign(std::numeric_limits<double>::infinity(), tangent);
+    }
+    const double common = magnitude_variance_ * (rho * rho / 3.0) * decay;
+    const double radial = common * (rho * left_delta) * (rho * right_delta);
+    const double rebuilt = phi * tangent - radial;
+    return std::isnan(rebuilt) ? 0.0 : rebuilt;
 }
 
 Eigen::VectorXd Matern52::energyDiagonal(const Eigen::MatrixXd& positions) const

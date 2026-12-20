@@ -107,14 +107,14 @@ public:
         const auto& types = conf.type.size() == conf.atomicNrs.size()
                                 ? conf.type
                                 : conf.atoms_mov.type;
-        const Eigen::Index count =
-            std::min(types.size(), conf.atomicNrs.size());
-        for (Eigen::Index atom = 0; atom < count; ++atom) {
-            const auto type = static_cast<Eigen::Index>(types.data()[atom]);
-            if (type < 0 || type >= n_types) continue;
-            if (type_to_Z[static_cast<std::size_t>(type)] == -1)
-                type_to_Z[static_cast<std::size_t>(type)] =
-                    conf.atomicNrs.data()[atom];
+        if (types.size() == conf.atomicNrs.size()) {
+            for (Eigen::Index atom = 0; atom < types.size(); ++atom) {
+                const auto type = static_cast<Eigen::Index>(types.data()[atom]);
+                if (type < 0 || type >= n_types) continue;
+                if (type_to_Z[static_cast<std::size_t>(type)] == -1)
+                    type_to_Z[static_cast<std::size_t>(type)] =
+                        conf.atomicNrs.data()[atom];
+            }
         }
         for (Eigen::Index ti = 0; ti < n_types; ++ti) {
             for (Eigen::Index tj = ti; tj < n_types; ++tj) {
@@ -124,7 +124,7 @@ public:
                 if (k < 0 || k >= conf.n_pt) continue;
                 const int za = type_to_Z[static_cast<std::size_t>(ti)];
                 const int zb = type_to_Z[static_cast<std::size_t>(tj)];
-                if (za < 0 || zb < 0) continue;
+                if (za <= 0 || zb <= 0) continue;
                 if (entries[static_cast<std::size_t>(k)] == nullptr)
                     entries[static_cast<std::size_t>(k)] = find(za, zb);
             }

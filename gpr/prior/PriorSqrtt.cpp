@@ -34,7 +34,10 @@ double PriorSqrtt::calculateLogPrior(const FieldMatrixd& x)
     double half_nu_p1 = 0.5 * (nu + 1);
 
     for (Eigen::Index n = 0; n < x.size(); ++n) {
-        double sqrt_x = sqrt(*(x.data() + n));
+        const double xn = *(x.data() + n);
+        if (!(xn > 0.0) || !std::isfinite(xn))
+            return -std::numeric_limits<double>::infinity();
+        double sqrt_x = sqrt(xn);
         lp += lg_half_nu_p1 - lg_half_nu - log_nu_pi_s2 -
               half_nu_p1 * numerics::log(1. + (sqrt_x - mu) * (sqrt_x - mu) *
                                                   nu_rec * s2_rec) -
@@ -54,12 +57,17 @@ FieldMatrixd PriorSqrtt::calculateLogPriorGradient(const FieldMatrixd& x)
     lpg.resize(x.rows(), x.cols());
 
     for (Eigen::Index n = 0; n < x.size(); ++n) {
-        double sqrt_x = sqrt(*(x.data() + n));
+        const double xn = *(x.data() + n);
+        if (!(xn > 0.0) || !std::isfinite(xn)) {
+            *(lpg.data() + n) = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
+        double sqrt_x = sqrt(xn);
         double sqrt_x_2_rec = 0.5 / sqrt_x;
         *(lpg.data() + n) =
             sqrt_x_2_rec * (-(nu + 1) * (sqrt_x - mu) /
                             (nu * s2 + (sqrt_x - mu) * (sqrt_x - mu))) -
-            0.5 / *(x.data() + n);
+            0.5 / xn;
     }
 
     return lpg;

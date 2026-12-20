@@ -30,6 +30,9 @@ PartialCholesky partialPivotedCholesky(
     const Eigen::Index n = kernel.order();
     PartialCholesky result;
     result.residual_diagonal = kernel.diagonal();
+    if (result.residual_diagonal.size() != n)
+        throw std::invalid_argument(
+            "pivoted Cholesky diagonal has the wrong length");
     result.residual_trace.push_back(result.residual_diagonal.sum());
     const double column_flops = kernel.applyFlops(1);
 
@@ -51,6 +54,9 @@ PartialCholesky partialPivotedCholesky(
             F.conservativeResize(n, capacity);
         }
         Eigen::VectorXd l = kernel.column(pivot);
+        if (l.size() != n)
+            throw std::invalid_argument(
+                "pivoted Cholesky column has the wrong length");
         if (rank > 0) {
             l.noalias() -=
                 F.leftCols(rank) * F.row(pivot).head(rank).transpose();
@@ -58,6 +64,10 @@ PartialCholesky partialPivotedCholesky(
         l /= std::sqrt(d);
         for (const Eigen::Index p: result.pivots)
             l(p) = 0.0;
+        // An infinite column, or a finite column whose square overflows,
+        // becomes NaN in the residual update and cwiseMax then wipes every
+        // later pivot. Stop on the last finite column instead of storing it.
+        if (!l.allFinite() || !l.array().square().allFinite()) break;
         result.residual_diagonal.array() -= l.array().square();
         result.residual_diagonal(pivot) = 0.0;
         result.residual_diagonal = result.residual_diagonal.cwiseMax(0.0);
@@ -175,6 +185,9 @@ PivotedCholeskyPreconditioner randomizedNystromPreconditioner(
 
 std::vector<double> schurResidualTraces(const Eigen::MatrixXd& L)
 {
+    if (L.rows() != L.cols())
+        throw std::invalid_argument(
+            "Schur residual traces need a square factor");
     const Eigen::Index n = L.rows();
     std::vector<double> traces(static_cast<std::size_t>(n + 1), 0.0);
     long double tail = 0.0L;
@@ -189,10 +202,14 @@ PivotedCholeskyPreconditioner::PivotedCholeskyPreconditioner(
     Eigen::MatrixXd factor, Eigen::VectorXd shift)
     : factor_(std::move(factor)), shift_(std::move(shift))
 {
-    if (factor_.rows() != shift_.size() || !(shift_.array() > 0.0).all())
+    if (factor_.rows() != shift_.size() || !(shift_.array() > 0.0).all() ||
+        !shift_.allFinite() || !factor_.allFinite())
         throw std::invalid_argument(
             "pivoted-Cholesky preconditioner needs a positive shift");
     inv_shift_ = shift_.cwiseInverse();
+    if (!inv_shift_.allFinite())
+        throw std::invalid_argument(
+            "pivoted-Cholesky preconditioner needs a positive shift");
     const Eigen::Index r = factor_.cols();
     Eigen::MatrixXd capacitance = Eigen::MatrixXd::Identity(r, r);
     capacitance.noalias() +=
@@ -204,6 +221,9 @@ PivotedCholeskyPreconditioner::PivotedCholeskyPreconditioner(
 Eigen::MatrixXd PivotedCholeskyPreconditioner::solve(
     const Eigen::MatrixXd& X) const
 {
+    if (!valid_ || X.rows() != order())
+        throw std::invalid_argument(
+            "pivoted-Cholesky solve dimension or factorization is invalid");
     Eigen::MatrixXd scaled = inv_shift_.asDiagonal() * X;
     if (factor_.cols() == 0) return scaled;
     const Eigen::MatrixXd inner =
@@ -215,6 +235,9 @@ Eigen::MatrixXd PivotedCholeskyPreconditioner::solve(
 Eigen::MatrixXd PivotedCholeskyPreconditioner::apply(
     const Eigen::MatrixXd& X) const
 {
+    if (X.rows() != order())
+        throw std::invalid_argument(
+            "pivoted-Cholesky apply dimension mismatch");
     Eigen::MatrixXd Y = shift_.asDiagonal() * X;
     if (factor_.cols() != 0) Y.noalias() += factor_ * (factor_.transpose() * X);
     return Y;
@@ -222,6 +245,7 @@ Eigen::MatrixXd PivotedCholeskyPreconditioner::apply(
 
 double PivotedCholeskyPreconditioner::logDeterminant() const
 {
+    if (!valid_) return std::numeric_limits<double>::quiet_NaN();
     double logdet = shift_.array().log().sum();
     if (factor_.cols() != 0)
         logdet += 2.0 * capacitance_.matrixLLT().diagonal().array().log().sum();
@@ -272,6 +296,8 @@ DeflatedPreconditioner::DeflatedPreconditioner(
 
 Eigen::MatrixXd DeflatedPreconditioner::solve(const Eigen::MatrixXd& X) const
 {
+    if (!valid_ || X.rows() != order())
+        throw std::invalid_argument("DeflatedPreconditioner solve is invalid");
     if (W_.cols() == 0) return base_->solve(X);
     // Symmetric balanced deflation (BNN / A-DEF2):
     //   M^{-1} X = (I - W E^{-1} (KW)^T) P^{-1} (I - (KW) E^{-1} W^T) X

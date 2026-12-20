@@ -820,6 +820,10 @@ DerivativeReport conditionFixed(
             return refuse(DerivativeStatus::Unsupported,
                           "posterior mean is unavailable");
         }
+        if (!std::isfinite(query.E(0, 0)) || !query.G.allFinite()) {
+            return refuse(DerivativeStatus::Unsupported,
+                          "posterior mean is not finite");
+        }
         e(b) = query.E(0, 0);
         g.row(b) = query.G.row(0);
     }

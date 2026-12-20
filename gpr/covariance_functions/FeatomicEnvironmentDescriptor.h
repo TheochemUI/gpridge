@@ -166,7 +166,9 @@ private:
         // metatensor's noncopyable array wrapper.
         const auto& sample_labels = samples.values();
         for (std::size_t row = 0; row < samples.count(); ++row) {
-            const auto atom = sample_labels(row, atom_column);
+            const Eigen::Index atom = sample_labels(row, atom_column);
+            if (atom < 0 || atom >= n_atoms)
+                throw std::runtime_error("SOAP sample atom is out of range");
             for (Eigen::Index feature = 0; feature < n_features; ++feature)
                 result.values(atom, feature) = values(row, feature);
         }
@@ -185,10 +187,21 @@ private:
             const auto gradient_sample = column(gradient_samples, "sample");
             const auto& gradient_labels = gradient_samples.values();
             for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
-                const auto sample = gradient_labels(row, gradient_sample);
-                const auto center = sample_labels(sample, atom_column);
+                const Eigen::Index sample =
+                    gradient_labels(row, gradient_sample);
+                const Eigen::Index moved = gradient_labels(row, gradient_atom);
+                if (sample < 0 ||
+                    static_cast<std::size_t>(sample) >= samples.count() ||
+                    moved < 0 || moved >= n_atoms)
+                    throw std::runtime_error(
+                        "SOAP gradient sample is out of range");
+                const Eigen::Index center = sample_labels(
+                    static_cast<std::size_t>(sample), atom_column);
+                if (center < 0 || center >= n_atoms)
+                    throw std::runtime_error(
+                        "SOAP gradient atom is out of range");
                 const auto atom =
-                    derivative_index[gradient_labels(row, gradient_atom)];
+                    derivative_index[static_cast<std::size_t>(moved)];
                 if (atom < 0) continue;
                 for (Eigen::Index xyz = 0; xyz < 3; ++xyz)
                     result.support[center].push_back(3 * atom + xyz);
@@ -204,10 +217,21 @@ private:
             // Repeated labels accumulate in tensor order, including periodic
             // images of the same physical atom.
             for (std::size_t row = 0; row < gradient_samples.count(); ++row) {
-                const auto sample = gradient_labels(row, gradient_sample);
-                const auto center = sample_labels(sample, atom_column);
+                const Eigen::Index sample =
+                    gradient_labels(row, gradient_sample);
+                const Eigen::Index moved = gradient_labels(row, gradient_atom);
+                if (sample < 0 ||
+                    static_cast<std::size_t>(sample) >= samples.count() ||
+                    moved < 0 || moved >= n_atoms)
+                    throw std::runtime_error(
+                        "SOAP gradient sample is out of range");
+                const Eigen::Index center = sample_labels(
+                    static_cast<std::size_t>(sample), atom_column);
+                if (center < 0 || center >= n_atoms)
+                    throw std::runtime_error(
+                        "SOAP gradient atom is out of range");
                 const auto atom =
-                    derivative_index[gradient_labels(row, gradient_atom)];
+                    derivative_index[static_cast<std::size_t>(moved)];
                 if (atom < 0) continue;
                 const auto& support = result.support[center];
                 const auto first =
@@ -232,6 +256,9 @@ private:
                     jacobian * result.values.row(atom).transpose();
                 jacobian.noalias() -= projection * result.values.row(atom);
                 jacobian /= norm;
+                if (!jacobian.allFinite())
+                    throw std::runtime_error(
+                        "SOAP environment derivative must be finite");
             }
         }
         return result;
@@ -294,6 +321,9 @@ private:
                 Eigen::Vector3d v = cell_.row(axis).transpose();
                 for (int j = 0; j < rank; ++j)
                     v -= orthogonal.col(j).dot(v) * orthogonal.col(j);
+                if (!(v.squaredNorm() > 0.0) || !v.allFinite())
+                    throw std::invalid_argument(
+                        "periodic SOAP cell vectors must be independent");
                 orthogonal.col(rank++) = v.normalized();
             }
             for (int axis = 0; axis < 3; ++axis) {
@@ -305,8 +335,12 @@ private:
                         v -= orthogonal.col(j).dot(v) * orthogonal.col(j);
                     if (v.squaredNorm() > best.squaredNorm()) best = v;
                 }
-                orthogonal.col(rank++) = best.normalized();
-                cell_metadata_.row(axis) = best.normalized().transpose();
+                if (!(best.squaredNorm() > 0.0) || !best.allFinite())
+                    throw std::invalid_argument(
+                        "periodic SOAP cell vectors must be independent");
+                const Eigen::Vector3d direction = best.normalized();
+                orthogonal.col(rank++) = direction;
+                cell_metadata_.row(axis) = direction.transpose();
             }
         }
 
@@ -355,8 +389,12 @@ private:
                     cell_.transpose() *
                         Eigen::Vector3d(shift[0], shift[1], shift[2]);
                 const double distance = vector.norm();
-                if (!(distance > 0.0))
-                    throw std::invalid_argument("SOAP neighbor atoms overlap");
+                if (!(distance > 0.0) || !std::isfinite(distance)) {
+                    if (first != second || !std::isfinite(distance))
+                        throw std::invalid_argument(
+                            "SOAP neighbor atoms overlap");
+                    continue;
+                }
                 featomic_pair_t pair{};
                 pair.first = first;
                 pair.second = second;

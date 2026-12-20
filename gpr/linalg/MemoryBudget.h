@@ -130,7 +130,8 @@ inline std::int64_t availableHostBytes()
 constexpr bool fitsRankShare(std::int64_t needed, AvailableMemory available,
                              int node_ranks) noexcept
 {
-    return !available || needed <= *available / std::max(1, node_ranks);
+    return !available ||
+           (needed >= 0 && needed <= *available / std::max(1, node_ranks));
 }
 
 /// True when needed bytes fit this rank's share of available bytes split
@@ -138,7 +139,8 @@ constexpr bool fitsRankShare(std::int64_t needed, AvailableMemory available,
 constexpr bool fitsRankShare(std::int64_t needed, std::int64_t available,
                              int node_ranks) noexcept
 {
-    return available <= 0 || needed <= available / std::max(1, node_ranks);
+    return available <= 0 ||
+           (needed >= 0 && needed <= available / std::max(1, node_ranks));
 }
 
 /// Throws std::runtime_error naming what, the bytes it needs per rank and

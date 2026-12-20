@@ -72,13 +72,16 @@ private:
 // so a range sees each entry with the micro-kernel of the full call.
 std::vector<Index> alignedStarts(Index extent, Index unit)
 {
-    const Index units = (extent + unit - 1) / unit;
-    const Index per_range =
-        std::max<Index>(kMinRangeBlocks, (units + kMaxItems - 1) / kMaxItems);
+    const Index units = extent / unit + (extent % unit != 0 ? 1 : 0);
+    const Index per_range = std::max<Index>(
+        kMinRangeBlocks, units / kMaxItems + (units % kMaxItems != 0 ? 1 : 0));
     const Index width = per_range * unit;
     std::vector<Index> starts;
-    for (Index start = 0; start == 0 || start + width <= extent; start += width)
-        starts.push_back(start);
+    starts.push_back(0);
+    if (width > 0 && width <= extent) {
+        for (Index start = width; start <= extent - width; start += width)
+            starts.push_back(start);
+    }
     starts.push_back(extent);
     return starts;
 }
@@ -130,9 +133,10 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
     ei::gemm_blocking_space<Eigen::ColMajor, double, double, Eigen::Dynamic,
                             Eigen::Dynamic, Eigen::Dynamic>
         blocking(size, size, depth, 1, false);
-    const Index kc = blocking.kc();
+    const Index kc = std::max<Index>(blocking.kc(), 1);
     Index mc = std::min(size, blocking.mc());
     if (mc > Traits::nr) mc = (mc / Traits::nr) * Traits::nr;
+    if (mc < 1) mc = 1;
 
     const LhsMapper lhs(A21.data(), A21.outerStride());
     const RhsMapper rhs(A21.data(), A21.outerStride());
@@ -150,30 +154,37 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
         gebp_buffer;
     const double alpha = -1.0;
 
-    const Index row_blocks = (size + mc - 1) / mc;
-    Aligned blockB(static_cast<std::size_t>(kc * size));
-    Aligned blockA(static_cast<std::size_t>(kc * mc * row_blocks));
+    const Index row_blocks = size / mc + (size % mc != 0 ? 1 : 0);
+    Aligned blockB(static_cast<std::size_t>(kc) *
+                   static_cast<std::size_t>(size));
+    Aligned blockA(static_cast<std::size_t>(kc) * static_cast<std::size_t>(mc) *
+                   static_cast<std::size_t>(row_blocks));
     struct Task {
         Index i2, mc, j;  // j < 0: the rectangle left of the row block
     };
     std::vector<Task> tasks;
 
-    for (Index k2 = 0; k2 < depth; k2 += kc) {
-        const Index actual_kc = std::min(k2 + kc, depth) - k2;
+    for (Index k2 = 0; k2 < depth;) {
+        const Index actual_kc = std::min(kc, depth - k2);
         pack_rhs(blockB.data(), rhs.getSubMapper(k2, 0), actual_kc, size);
         tasks.clear();
         for (Index b = 0; b < row_blocks; ++b) {
             const Index i2 = b * mc;
-            const Index actual_mc = std::min(i2 + mc, size) - i2;
-            pack_lhs(blockA.data() + b * kc * mc, lhs.getSubMapper(i2, k2),
-                     actual_kc, actual_mc);
+            const Index actual_mc = std::min(mc, size - i2);
+            pack_lhs(blockA.data() + static_cast<std::size_t>(b) *
+                                         static_cast<std::size_t>(kc) *
+                                         static_cast<std::size_t>(mc),
+                     lhs.getSubMapper(i2, k2), actual_kc, actual_mc);
             if (i2 > 0) tasks.push_back({i2, actual_mc, -1});
             for (Index j = 0; j < actual_mc; j += BlockSize)
                 tasks.push_back({i2, actual_mc, j});
         }
         auto item = [&](Index t) {
             const Task& task = tasks[static_cast<std::size_t>(t)];
-            const double* packed_a = blockA.data() + (task.i2 / mc) * kc * mc;
+            const double* packed_a =
+                blockA.data() + static_cast<std::size_t>(task.i2 / mc) *
+                                    static_cast<std::size_t>(kc) *
+                                    static_cast<std::size_t>(mc);
             if (task.j < 0) {
                 gebp(res.getSubMapper(task.i2, 0), packed_a, blockB.data(),
                      task.mc, actual_kc, std::min(size, task.i2), alpha, -1, -1,
@@ -183,24 +194,31 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
             // tribb_kernel, one column block of the diagonal block.
             const Index j = task.j;
             const Index width = std::min<Index>(BlockSize, task.mc - j);
-            const double* actual_b =
-                blockB.data() + actual_kc * task.i2 + j * actual_kc;
+            const double* actual_b = blockB.data() +
+                                     static_cast<std::size_t>(actual_kc) *
+                                         static_cast<std::size_t>(task.i2) +
+                                     static_cast<std::size_t>(j) *
+                                         static_cast<std::size_t>(actual_kc);
             const ResMapper diagonal = res.getSubMapper(task.i2, task.i2);
             Eigen::Matrix<double, BlockSize, BlockSize, Eigen::ColMajor> buffer;
             buffer.setZero();
             gebp_buffer(BufferMapper(buffer.data(), BlockSize),
-                        packed_a + actual_kc * j, actual_b, width, actual_kc,
-                        width, alpha, -1, -1, 0, 0);
+                        packed_a + static_cast<std::size_t>(actual_kc) *
+                                       static_cast<std::size_t>(j),
+                        actual_b, width, actual_kc, width, alpha, -1, -1, 0, 0);
             for (Index j1 = 0; j1 < width; ++j1) {
                 auto r = diagonal.getLinearMapper(j, j + j1);
                 for (Index i1 = j1; i1 < width; ++i1)
                     r(i1) += buffer(i1, j1);
             }
             const Index i = j + width;
-            gebp(diagonal.getSubMapper(i, j), packed_a + actual_kc * i,
+            gebp(diagonal.getSubMapper(i, j),
+                 packed_a + static_cast<std::size_t>(actual_kc) *
+                                static_cast<std::size_t>(i),
                  actual_b, task.mc - i, actual_kc, width, alpha, -1, -1, 0, 0);
         };
         items(static_cast<Index>(tasks.size()), item);
+        k2 += actual_kc;
     }
 }
 
@@ -215,7 +233,7 @@ Index blockedLowerLLT(DenseRef& m, const Items& items)
     blockSize = (blockSize / 16) * 16;
     blockSize = std::min(std::max(blockSize, Index(8)), Index(128));
 
-    for (Index k = 0; k < size; k += blockSize) {
+    for (Index k = 0; k < size;) {
         const Index bs = std::min(blockSize, size - k);
         const Index rs = size - k - bs;
         DenseBlock A11(m, k, k, bs, bs);
@@ -226,6 +244,7 @@ Index blockedLowerLLT(DenseRef& m, const Items& items)
         if (ret >= 0) return k + ret;
         if (rs > 0) solvePanelRows(A11, A21, items);
         if (rs > 0) rankUpdateLower(A22, A21, items);
+        k += bs;
     }
     return -1;
 }

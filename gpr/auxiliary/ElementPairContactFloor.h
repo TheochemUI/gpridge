@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -43,13 +44,17 @@ public:
     ElementPairContactFloor() = default;
     ElementPairContactFloor(double scalar_floor,
                             std::vector<int> atomic_numbers)
-        : scalar_(scalar_floor > 0.0 ? scalar_floor : 0.0),
-          atomic_numbers_(std::move(atomic_numbers))
+        : atomic_numbers_(std::move(atomic_numbers))
     {
+        if (!std::isfinite(scalar_floor))
+            throw std::invalid_argument("contact floor must be finite");
+        scalar_ = scalar_floor > 0.0 ? scalar_floor : 0.0;
         for (std::size_t i = 0; i < atomic_numbers_.size(); ++i)
             for (std::size_t j = i + 1; j < atomic_numbers_.size(); ++j)
                 cutoff_ = std::max(cutoff_, floor(i, j));
         cutoff_ = std::max(cutoff_, scalar_);
+        if (!std::isfinite(cutoff_))
+            throw std::invalid_argument("contact floor must be finite");
     }
 
     [[nodiscard]] bool active() const noexcept
@@ -105,7 +110,9 @@ public:
                                const std::array<double, 9>& cell,
                                Eigen::Index moving_count = -1)
     {
-        if (atomic_numbers_.empty()) return;
+        if (atomic_numbers_.empty() || !(cutoff_ > 0.0) ||
+            !std::isfinite(cutoff_))
+            return;
         std::vector<std::pair<std::pair<int, int>, double>> shortest;
         for (const Eigen::VectorXd& positions: references) {
             if (positions.size() % 3 != 0 || !positions.allFinite() ||
@@ -153,6 +160,7 @@ public:
             const double onset = priors::ZBLPriorMean::repulsionOnsetRadius(
                 key.first, key.second);
             const double calibrated = onset * contact / covalent_sum;
+            if (!(calibrated > 0.0) || !std::isfinite(calibrated)) continue;
             auto it = std::find_if(
                 calibrated_.begin(), calibrated_.end(),
                 [&](const auto& entry) { return entry.first == key; });
@@ -188,6 +196,8 @@ public:
         // the minimum-image distance below, so the list reaches past the
         // largest floor. A pair beyond its floor leaves the minimum at one.
         const double candidate_cutoff = 1.125 * cutoff_;
+        if (!(candidate_cutoff > 0.0) || !std::isfinite(candidate_cutoff))
+            return 0.0;
         for (const auto& pair: cutoffNeighbors(positions.data(), count, cell,
                                                periodic, candidate_cutoff)) {
             if (pair.first == pair.second ||

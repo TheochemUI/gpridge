@@ -141,7 +141,7 @@ inline ReducedGaussianSegmentResult reduceGaussianSegmentsGLE(
             "The finite-path eliminated Gaussian bath is not positive "
             "definite");
     const Matrix diagonal = bathFactor.matrixL().toDenseMatrix().diagonal();
-    const double scale = std::max(1., bb.cwiseAbs().maxCoeff());
+    const double scale = bb.cwiseAbs().maxCoeff();
     if ((diagonal.array() <= std::sqrt(unresolvedTolerance * scale)).any())
         throw std::domain_error(
             "The finite-path eliminated Gaussian bath is unresolved");
@@ -160,8 +160,7 @@ inline ReducedGaussianSegmentResult reduceGaussianSegmentsGLE(
     if (eigen.info() != Eigen::Success || !eigen.eigenvalues().allFinite())
         throw std::runtime_error(
             "Finite-path reduced Gaussian eigensolve failed");
-    const double effectiveScale =
-        std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+    const double effectiveScale = eigen.eigenvalues().cwiseAbs().maxCoeff();
     double effectiveLog = 0.;
     Index negative = 0, unresolved = 0;
     for (double value: eigen.eigenvalues()) {
@@ -197,6 +196,7 @@ inline gaussian::TwistedTraceResult reducedGaussianSegmentGLETrace(
         throw std::invalid_argument(
             "A finite reduced Gaussian segment result is required");
     gaussian::TwistedTraceResult trace;
+    trace.logAbsNormalizedDet = std::numeric_limits<double>::quiet_NaN();
     trace.dimension = reduced.fullDimension;
     trace.duration = reduced.duration;
     trace.inertia.positive = static_cast<std::size_t>(
@@ -268,11 +268,11 @@ reducedGaussianSegmentGLERestrictedTrace(
         throw std::runtime_error(
             "Finite-path restricted Gaussian eigensolve failed");
     gaussian::TwistedRestrictedResult trace;
+    trace.logAbsNormalizedDet = std::numeric_limits<double>::quiet_NaN();
     trace.dimension = activeTotal - 1 + reduced.bathDimension;
     trace.codimension = 1;
     trace.duration = reduced.duration;
-    const double scale =
-        std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+    const double scale = eigen.eigenvalues().cwiseAbs().maxCoeff();
     double logAbs =
         reduced.bathLogAbsDeterminant - reduced.linkNormalizationLogDeterminant;
     trace.inertia.positive = static_cast<std::size_t>(reduced.bathDimension);
@@ -334,9 +334,18 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
         const double sine = gpr::safemath::sinpi(static_cast<double>(mode) /
                                                  static_cast<double>(beads));
         const double lambda = 4. * sine * sine / (step * step);
+        if (!std::isfinite(lambda))
+            throw std::overflow_error(
+                "Periodic Gaussian GLE kinetic weight is not finite");
         Eigen::VectorXd weights(bath);
-        for (Eigen::Index k = 0; k < bath; ++k)
-            weights[k] = lambda / (frequencies[k] * (frequencies[k] + lambda));
+        for (Eigen::Index k = 0; k < bath; ++k) {
+            const double weight =
+                lambda / (frequencies[k] * (frequencies[k] + lambda));
+            if (!std::isfinite(weight))
+                throw std::overflow_error(
+                    "Periodic Gaussian GLE memory weight is not finite");
+            weights[k] = weight;
+        }
         memory.push_back(modalCoupling * weights.asDiagonal() *
                          modalCoupling.transpose());
     }
@@ -377,8 +386,7 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
             throw std::runtime_error("Periodic Gaussian GLE eigensolve failed");
         Eigen::Index negative = 0, unresolved = 0;
         double logAbs = 0.;
-        const double scale =
-            std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+        const double scale = eigen.eigenvalues().cwiseAbs().maxCoeff();
         for (double value: eigen.eigenvalues()) {
             if (std::abs(value) <= unresolvedTolerance * scale) {
                 ++unresolved;
@@ -393,13 +401,23 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
 
     double bathLogAbs = 0.;
     Eigen::Index bathNegative = 0, bathUnresolved = 0;
+    const double curvatureScale = frequencies.maxCoeff();
     for (Eigen::Index mode = 0; mode < beads; ++mode) {
         const double sine = gpr::safemath::sinpi(static_cast<double>(mode) /
                                                  static_cast<double>(beads));
         const double lambda = 4. * sine * sine / (step * step);
+        if (!std::isfinite(lambda))
+            throw std::overflow_error(
+                "Periodic Gaussian GLE kinetic weight is not finite");
+        const double kinetic = lambda * step;
+        const double blockScale =
+            std::max(step * curvatureScale, std::abs(kinetic));
         for (Eigen::Index k = 0; k < bath; ++k) {
             const double value = step * (frequencies[k] + lambda);
-            if (std::abs(value) <= unresolvedTolerance)
+            if (!std::isfinite(value))
+                throw std::overflow_error(
+                    "Periodic Gaussian GLE bath weight is not finite");
+            if (!(std::abs(value) > unresolvedTolerance * blockScale))
                 ++bathUnresolved;
             else {
                 bathNegative += value < 0.;
@@ -475,7 +493,7 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
             throw std::domain_error(
                 "Frequency-mode Gaussian GLE bath is not positive definite");
         const Matrix diagonal = factor.matrixL().toDenseMatrix();
-        const double scale = std::max(1., bathBlock.cwiseAbs().maxCoeff());
+        const double scale = bathBlock.cwiseAbs().maxCoeff();
         if ((diagonal.diagonal().array() <=
              std::sqrt(unresolvedTolerance * scale))
                 .any())
@@ -527,8 +545,7 @@ inline ReducedGaussianGLEResult reducePeriodicGaussianGLE(
     if (eigen.info() != Eigen::Success || !eigen.eigenvalues().allFinite())
         throw std::runtime_error(
             "Reduced frequency-fitted GLE eigensolve failed");
-    const double scale =
-        std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+    const double scale = eigen.eigenvalues().cwiseAbs().maxCoeff();
     Index negative = 0, unresolved = 0;
     double effectiveLogAbs = 0.;
     for (const double value: eigen.eigenvalues()) {
@@ -569,12 +586,13 @@ inline gaussian::TwistedTraceResult reducedGaussianGLETrace(
     if (eigen.info() != Eigen::Success || !eigen.eigenvalues().allFinite())
         throw std::runtime_error("Reduced Gaussian trace eigensolve failed");
     gaussian::TwistedTraceResult trace;
+    trace.logAbsNormalizedDet = std::numeric_limits<double>::quiet_NaN();
     trace.dimension = dimension;
     trace.duration = duration;
+    const double scale = eigen.eigenvalues().cwiseAbs().maxCoeff();
+    double resolvedLogAbs = 0.;
     for (double value: eigen.eigenvalues()) {
-        if (std::abs(value) <=
-            unresolvedTolerance *
-                std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff())) {
+        if (!(std::abs(value) > unresolvedTolerance * scale)) {
             ++trace.unresolvedSchurEigenvalues;
             ++trace.inertia.zero;
         } else {
@@ -582,10 +600,11 @@ inline gaussian::TwistedTraceResult reducedGaussianGLETrace(
                 ++trace.inertia.positive;
             else
                 ++trace.inertia.negative;
+            resolvedLogAbs += std::log(std::abs(value));
         }
     }
     if (!trace.unresolvedSchurEigenvalues && !trace.inertia.negative)
-        trace.logAbsNormalizedDet = reduced.effectiveLogAbsDeterminant;
+        trace.logAbsNormalizedDet = resolvedLogAbs;
     return trace;
 }
 
@@ -617,12 +636,12 @@ inline gaussian::TwistedRestrictedResult reducedGaussianGLERestrictedTrace(
         throw std::runtime_error(
             "Reduced restricted Gaussian eigensolve failed");
     gaussian::TwistedRestrictedResult trace;
+    trace.logAbsNormalizedDet = std::numeric_limits<double>::quiet_NaN();
     trace.dimension = fullDimension - 1;
     trace.codimension = 1;
     trace.duration = duration;
     double logAbs = 0.;
-    const double scale =
-        std::max(1., eigen.eigenvalues().cwiseAbs().maxCoeff());
+    const double scale = eigen.eigenvalues().cwiseAbs().maxCoeff();
     for (double value: eigen.eigenvalues()) {
         if (std::abs(value) <= unresolvedTolerance * scale) {
             ++trace.unresolvedBorderEigenvalues;

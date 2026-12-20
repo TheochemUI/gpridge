@@ -49,7 +49,12 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
     Eigen::MatrixXd R = B;
     Eigen::MatrixXd Z = P.solve(R);
     Eigen::MatrixXd D = Z;
-    Eigen::VectorXd rz = (R.array() * Z.array()).colwise().sum().transpose();
+    // r^T P^{-1} r is a sum of mixed-sign products. A naive sum can
+    // underflow or change sign and the beta update then divides by zero.
+    Eigen::VectorXd rz(m);
+    for (Eigen::Index j = 0; j < m; ++j)
+        rz(j) = gpr::safemath::dot2(R.col(j).data(), Z.col(j).data(),
+                                    static_cast<std::size_t>(n));
     out.initial_norm = rz;
     out.residual_norm = R.colwise().norm().transpose();
     std::vector<bool> active(static_cast<std::size_t>(m));
@@ -75,9 +80,20 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             out.converged = true;
             break;
         }
-        const double per_iteration = K.applyFlops(m_act) + P.solveFlops(m_act) +
-                                     10.0 * static_cast<double>(n * m_act);
-        if (out.flops + per_iteration > settings.flop_budget) break;
+        const double per_iteration =
+            K.applyFlops(m_act) + P.solveFlops(m_act) +
+            10.0 * static_cast<double>(n) * static_cast<double>(m_act);
+        // A non-finite budget never satisfies the flop test. Cap it at 64 n
+        // iterations so a stalled residual cannot spin forever, and so
+        // ++iterations cannot overflow int. NaN budgets stop immediately.
+        if (!std::isfinite(settings.flop_budget)) {
+            if (!(settings.flop_budget > 0.0) || n <= 0 ||
+                static_cast<unsigned long long>(out.iterations) >=
+                    64ULL * static_cast<unsigned long long>(n))
+                break;
+        } else if (out.flops + per_iteration > settings.flop_budget) {
+            break;
+        }
         if (m_act == m) {
             K.apply(D, KD);
         } else {
@@ -93,13 +109,22 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             const Eigen::Index j = act_idx[static_cast<std::size_t>(c)];
             const auto s = static_cast<std::size_t>(j);
             const auto kd_col = m_act == m ? KD.col(j) : KD_act.col(c);
-            const double curvature = D.col(j).dot(kd_col);
-            if (!(curvature > 0.0)) {
+            const double curvature = gpr::safemath::dot2(
+                D.col(j).data(), kd_col.data(), static_cast<std::size_t>(n));
+            // SPD curvature and a positive P-norm are required. A zero or
+            // non-finite denominator is a breakdown, not a step.
+            if (!(curvature > 0.0) || !std::isfinite(curvature) ||
+                !(rz(j) > 0.0) || !std::isfinite(rz(j))) {
                 active[s] = false;
                 out.residual_norm(j) = std::numeric_limits<double>::infinity();
                 continue;
             }
             const double a = rz(j) / curvature;
+            if (!std::isfinite(a)) {
+                active[s] = false;
+                out.residual_norm(j) = std::numeric_limits<double>::infinity();
+                continue;
+            }
             out.X.col(j).noalias() += a * D.col(j);
             R.col(j).noalias() -= a * kd_col;
             if (record[s]) out.step[s].push_back(a);
@@ -183,7 +208,8 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             const Eigen::Index j = act_idx[static_cast<std::size_t>(c)];
             const auto s = static_cast<std::size_t>(j);
             const auto z_col = m_next == m ? Z.col(j) : Z_act.col(c);
-            const double rz_new = R.col(j).dot(z_col);
+            const double rz_new = gpr::safemath::dot2(
+                R.col(j).data(), z_col.data(), static_cast<std::size_t>(n));
             if (restart[s]) {
                 if (!(rz_new > 0.0) || !std::isfinite(rz_new)) {
                     active[s] = false;
@@ -195,7 +221,18 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                 D.col(j) = z_col;
                 continue;
             }
+            if (!(rz(j) > 0.0) || !std::isfinite(rz(j)) ||
+                !std::isfinite(rz_new)) {
+                active[s] = false;
+                out.residual_norm(j) = std::numeric_limits<double>::infinity();
+                continue;
+            }
             const double b = rz_new / rz(j);
+            if (!std::isfinite(b)) {
+                active[s] = false;
+                out.residual_norm(j) = std::numeric_limits<double>::infinity();
+                continue;
+            }
             rz(j) = rz_new;
             if (record[s]) out.update[s].push_back(b);
             D.col(j) = z_col + b * D.col(j);
@@ -274,9 +311,20 @@ Eigen::MatrixXd standardNormalProbes(Eigen::Index rows, Eigen::Index cols,
 Eigen::Index probesForStandardError(double sample_variance, double target,
                                     Eigen::Index taken)
 {
-    if (!(target > 0.0) || !std::isfinite(sample_variance))
+    if (!(target > 0.0) || !std::isfinite(sample_variance) ||
+        !std::isfinite(target))
         return std::numeric_limits<Eigen::Index>::max();
-    const double needed = std::ceil(sample_variance / (target * target));
+    // A non-positive sample variance has nothing left to average down.
+    // Check it before dividing: a tiny target underflows target^2 to 0.
+    if (sample_variance <= 0.0) return taken;
+    const double denom = target * target;
+    if (!(denom > 0.0) || !std::isfinite(denom))
+        return std::numeric_limits<Eigen::Index>::max();
+    const double needed = std::ceil(sample_variance / denom);
+    // NaN and negatives are not representable Index values (the cast is
+    // undefined). A non-positive forecast means the draws already suffice.
+    if (!std::isfinite(needed)) return std::numeric_limits<Eigen::Index>::max();
+    if (needed <= 0.0) return taken;
     if (needed >= static_cast<double>(std::numeric_limits<Eigen::Index>::max()))
         return std::numeric_limits<Eigen::Index>::max();
     return std::max(taken, static_cast<Eigen::Index>(needed));
@@ -401,20 +449,38 @@ LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
         BatchSolveSettings settings;
         settings.tolerance = Eigen::VectorXd::Constant(m, 0.0);
         // Budget enough for `steps` iterations exactly.
-        const double iter_flops = K.applyFlops(m) + P.solveFlops(m) +
-                                  10.0 * static_cast<double>(n * m);
+        const double iter_flops =
+            K.applyFlops(m) + P.solveFlops(m) +
+            10.0 * static_cast<double>(n) * static_cast<double>(m);
         settings.flop_budget =
             P.solveFlops(m) + iter_flops * static_cast<double>(steps) * 1.0001;
         const BatchSolve solved = batchConjugateGradients(K, P, Z, settings);
-        Eigen::VectorXd draws(m);
+        // A failed quadrature is not log|P|. Substituting the preconditioner
+        // determinant biases the estimator toward log|P| and can report a
+        // tiny standard error when every probe failed the same way.
+        std::vector<double> draws;
+        draws.reserve(static_cast<std::size_t>(m));
         for (Eigen::Index j = 0; j < m; ++j) {
             const double q = lanczosLogQuadrature(solved, j);
-            draws[j] = std::isfinite(q) ? (logdet_p + q) : logdet_p;
+            if (!std::isfinite(q)) continue;
+            const double draw = logdet_p + q;
+            if (std::isfinite(draw)) draws.push_back(draw);
         }
-        out.logdet = draws.mean();
-        out.std_error =
-            m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m))
-                   : 0.0;
+        if (draws.empty()) {
+            out.logdet = std::numeric_limits<double>::quiet_NaN();
+            out.std_error = std::numeric_limits<double>::quiet_NaN();
+            out.probes = 0;
+            out.flops = solved.flops;
+            return out;
+        }
+        const Eigen::VectorXd draw_vec = Eigen::Map<const Eigen::VectorXd>(
+            draws.data(), static_cast<Eigen::Index>(draws.size()));
+        out.probes = draw_vec.size();
+        out.logdet = draw_vec.mean();
+        out.std_error = draw_vec.size() >= 2
+                            ? std::sqrt(sampleVariance(draw_vec) /
+                                        static_cast<double>(draw_vec.size()))
+                            : 0.0;
         out.flops = solved.flops;
         return out;
     }
@@ -441,7 +507,8 @@ LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
 
     for (Eigen::Index t = 0; t < steps; ++t) {
         K.apply(Q_cur, W);
-        out.flops += K.applyFlops(m) + 6.0 * static_cast<double>(n * m);
+        out.flops += K.applyFlops(m) +
+                     6.0 * static_cast<double>(n) * static_cast<double>(m);
         actual_steps = t + 1;
         if (t > 0) {
             for (Eigen::Index j = 0; j < m; ++j) {
@@ -450,26 +517,33 @@ LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
         }
         Eigen::VectorXd alpha_t(m);
         for (Eigen::Index j = 0; j < m; ++j) {
-            alpha_t[j] = Q_cur.col(j).dot(W.col(j));
+            alpha_t[j] =
+                gpr::safemath::dot2(Q_cur.col(j).data(), W.col(j).data(),
+                                    static_cast<std::size_t>(n));
             alphas[static_cast<std::size_t>(j)][t] = alpha_t[j];
             W.col(j).noalias() -= alpha_t[j] * Q_cur.col(j);
         }
         if (t + 1 < steps) {
             Q_prev = Q_cur;
             for (Eigen::Index j = 0; j < m; ++j) {
-                const double b = W.col(j).norm();
-                beta_prev[j] = b;
-                betas[static_cast<std::size_t>(j)][t] = b;
-                if (b > 1e-14) {
-                    Q_cur.col(j) = W.col(j) / b;
-                } else {
+                const double b = W.col(j).stableNorm();
+                // A non-finite or vanished direction is a happy breakdown.
+                // Keep a zero beta and do not divide.
+                if (!(b > 1e-14) || !std::isfinite(b)) {
+                    beta_prev[j] = 0.0;
+                    betas[static_cast<std::size_t>(j)][t] = 0.0;
                     Q_cur.col(j).setZero();
+                } else {
+                    beta_prev[j] = b;
+                    betas[static_cast<std::size_t>(j)][t] = b;
+                    Q_cur.col(j) = W.col(j) / b;
                 }
             }
         }
     }
 
-    Eigen::VectorXd draws(m);
+    std::vector<double> draws;
+    draws.reserve(static_cast<std::size_t>(m));
     for (Eigen::Index j = 0; j < m; ++j) {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es;
         es.computeFromTridiagonal(
@@ -477,20 +551,29 @@ LogDetEstimate stochasticLanczosLogDet(const SymmetricOperator& K,
             betas[static_cast<std::size_t>(j)].head(
                 std::max<Eigen::Index>(0, actual_steps - 1)),
             Eigen::ComputeEigenvectors);
-        if (es.info() == Eigen::Success &&
-            (es.eigenvalues().array() > 0.0).all()) {
-            const Eigen::VectorXd e1 = es.eigenvectors().row(0).transpose();
-            draws[j] =
-                static_cast<double>(n) *
-                (e1.array().square() * es.eigenvalues().array().log()).sum();
-        } else {
-            draws[j] = std::numeric_limits<double>::quiet_NaN();
-        }
+        if (es.info() != Eigen::Success ||
+            !(es.eigenvalues().array() > 0.0).all())
+            continue;
+        const Eigen::VectorXd e1 = es.eigenvectors().row(0).transpose();
+        const double draw =
+            static_cast<double>(n) *
+            (e1.array().square() * es.eigenvalues().array().log()).sum();
+        if (std::isfinite(draw)) draws.push_back(draw);
     }
-    out.logdet = draws.mean();
-    out.std_error =
-        m >= 2 ? std::sqrt(sampleVariance(draws) / static_cast<double>(m))
-               : 0.0;
+    if (draws.empty()) {
+        out.logdet = std::numeric_limits<double>::quiet_NaN();
+        out.std_error = std::numeric_limits<double>::quiet_NaN();
+        out.probes = 0;
+        return out;
+    }
+    const Eigen::VectorXd draw_vec = Eigen::Map<const Eigen::VectorXd>(
+        draws.data(), static_cast<Eigen::Index>(draws.size()));
+    out.probes = draw_vec.size();
+    out.logdet = draw_vec.mean();
+    out.std_error = draw_vec.size() >= 2
+                        ? std::sqrt(sampleVariance(draw_vec) /
+                                    static_cast<double>(draw_vec.size()))
+                        : 0.0;
     return out;
 }
 
@@ -523,7 +606,8 @@ bool LanczosVarianceCache::extend()
         v.noalias() -= Q_ * (Q_.transpose() * v);
     const double b = gpr::safemath::blueNorm2(v);
     beta_.push_back(b);
-    flops_ += K_.applyFlops(1) + 8.0 * static_cast<double>(n * (k + 1));
+    flops_ += K_.applyFlops(1) +
+              8.0 * static_cast<double>(n) * static_cast<double>(k + 1);
     if (!(b > std::numeric_limits<double>::epsilon() * std::abs(a))) {
         exhausted_ = true;
         next_.setZero();
@@ -541,7 +625,25 @@ LanczosVarianceCache::Quadratic LanczosVarianceCache::evaluate(
     const Eigen::Index k = steps(), m = C.cols();
     Quadratic out;
     out.value = Eigen::VectorXd::Zero(m);
-    out.error_bound = C.colwise().squaredNorm().transpose() / lambda_min;
+    out.error_bound =
+        Eigen::VectorXd::Constant(m, std::numeric_limits<double>::infinity());
+    if (m == 0) return out;
+    // ||e||^2 / lambda_min without squaring a huge norm first.
+    const auto residual_bound = [&](const Eigen::MatrixXd& E) {
+        const double root_lambda = std::sqrt(lambda_min);
+        for (Eigen::Index j = 0; j < m; ++j) {
+            const double nr = gpr::safemath::blueNorm2(E.col(j));
+            if (!std::isfinite(nr) || !(root_lambda > 0.0) ||
+                !std::isfinite(root_lambda)) {
+                out.error_bound(j) = std::numeric_limits<double>::infinity();
+                continue;
+            }
+            const double scaled = nr / root_lambda;
+            out.error_bound(j) = scaled * scaled;
+        }
+    };
+    // No basis: x = 0, e = c, and c^T K^{-1} c <= ||c||^2 / lambda_min.
+    residual_bound(C);
     if (k == 0) return out;
     Eigen::MatrixXd T = Eigen::MatrixXd::Zero(k, k);
     for (Eigen::Index i = 0; i < k; ++i) {
@@ -553,14 +655,39 @@ LanczosVarianceCache::Quadratic LanczosVarianceCache::evaluate(
     if (llt.info() != Eigen::Success) return out;
     const Eigen::MatrixXd G = Q_.transpose() * C;
     const Eigen::MatrixXd Y = llt.solve(G);
-    out.value = (G.array() * Y.array()).colwise().sum().transpose();
-    Eigen::MatrixXd R = C - Q_ * G;
-    const double last = exhausted_ ? 0.0 : beta_.back();
-    R.noalias() -= (last * next_) * Y.row(k - 1);
-    out.error_bound = R.colwise().squaredNorm().transpose() / lambda_min;
-    out.flops = 6.0 * static_cast<double>(C.rows() * k * m) +
-                static_cast<double>(k * k * k) / 3.0 +
-                4.0 * static_cast<double>(k * k * m);
+    // For any x, with e = c - K x and K SPD with eigenvalues >= lambda_min:
+    //   c^T K^{-1} c = x^T c + x^T e + e^T K^{-1} e
+    // so L = x^T c + x^T e is a lower bound and the gap is at most
+    // ||e||^2 / lambda_min. The Lanczos residual Q-projection is that gap
+    // only while K Q = Q T + beta q e_k^T still holds. Ill-conditioned
+    // reorthogonalised bases violate it and the projection residual
+    // collapses to 0 while L is still far from c^T K^{-1} c.
+    const Eigen::MatrixXd X = Q_ * Y;
+    Eigen::MatrixXd KX;
+    K_.apply(X, KX);
+    const Eigen::MatrixXd E = C - KX;
+    residual_bound(E);
+    const auto nrm = static_cast<std::size_t>(C.rows());
+    for (Eigen::Index j = 0; j < m; ++j) {
+        const double xc =
+            gpr::safemath::dot2(X.col(j).data(), C.col(j).data(), nrm);
+        const double xe =
+            gpr::safemath::dot2(X.col(j).data(), E.col(j).data(), nrm);
+        const double lower = xc + xe;
+        if (!std::isfinite(lower)) {
+            out.value(j) = 0.0;
+            out.error_bound(j) = std::numeric_limits<double>::infinity();
+        } else {
+            out.value(j) = lower;
+        }
+    }
+    out.flops = K_.applyFlops(m) +
+                6.0 * static_cast<double>(C.rows()) * static_cast<double>(k) *
+                    static_cast<double>(m) +
+                static_cast<double>(k) * static_cast<double>(k) *
+                    static_cast<double>(k) / 3.0 +
+                4.0 * static_cast<double>(k) * static_cast<double>(k) *
+                    static_cast<double>(m);
     return out;
 }
 
@@ -568,8 +695,16 @@ LanczosVarianceCache::Quadratic LanczosVarianceCache::quadraticDiagonal(
     const Eigen::MatrixXd& C, double tolerance, double lambda_min,
     double flop_budget)
 {
-    if (C.rows() != K_.order() || !(lambda_min > 0.0))
+    if (C.rows() != K_.order() || !(lambda_min > 0.0) ||
+        !std::isfinite(lambda_min))
         throw std::invalid_argument("invalid Lanczos variance query");
+    if (C.cols() == 0) {
+        Quadratic empty;
+        empty.value = Eigen::VectorXd::Zero(0);
+        empty.error_bound = Eigen::VectorXd::Zero(0);
+        empty.within_tolerance = true;
+        return empty;
+    }
     const double start_flops = flops_;
     double spent_on_queries = 0.0;
     Quadratic out = evaluate(C, lambda_min);
@@ -580,7 +715,8 @@ LanczosVarianceCache::Quadratic LanczosVarianceCache::quadraticDiagonal(
     while (!(out.error_bound.maxCoeff() <= tolerance)) {
         target = std::min<Eigen::Index>(K_.order(), 2 * target);
         const double step_flops =
-            K_.applyFlops(1) + 8.0 * static_cast<double>(K_.order() * target);
+            K_.applyFlops(1) +
+            8.0 * static_cast<double>(K_.order()) * static_cast<double>(target);
         bool grew = false;
         while (steps() < target) {
             if (flops_ - start_flops + spent_on_queries + step_flops >

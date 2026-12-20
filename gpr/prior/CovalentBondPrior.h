@@ -80,18 +80,21 @@ public:
         // Full atom types and atomic numbers share the input atom order.
         // Moving-only types cannot index that sequence when frozen atoms are
         // interleaved. Minimal molecular callers may supply only moving types.
-        const Eigen::Index n_types = conf_.pairtype.rows();
+        const Eigen::Index n_rows = conf_.pairtype.rows();
+        const Eigen::Index n_cols = conf_.pairtype.cols();
+        const Eigen::Index n_types = n_rows > n_cols ? n_rows : n_cols;
         std::vector<int> type_to_Z(static_cast<std::size_t>(n_types), -1);
         const auto& types = conf_.type.size() == conf_.atomicNrs.size()
                                 ? conf_.type
                                 : conf_.atoms_mov.type;
-        const Eigen::Index count =
-            std::min(types.size(), conf_.atomicNrs.size());
-        for (Eigen::Index atom = 0; atom < count; ++atom) {
-            const auto type = static_cast<Eigen::Index>(types.data()[atom]);
-            if (type < 0 || type >= n_types) continue;
-            if (type_to_Z[type] == -1)
-                type_to_Z[type] = conf_.atomicNrs.data()[atom];
+        if (types.size() == conf_.atomicNrs.size()) {
+            for (Eigen::Index atom = 0; atom < types.size(); ++atom) {
+                const auto type = static_cast<Eigen::Index>(types.data()[atom]);
+                if (type < 0 || type >= n_types) continue;
+                if (type_to_Z[static_cast<std::size_t>(type)] == -1)
+                    type_to_Z[static_cast<std::size_t>(type)] =
+                        conf_.atomicNrs.data()[atom];
+            }
         }
 
         // For each pairtype k, find a representative (i, j) with
@@ -99,13 +102,15 @@ public:
         // is O(n_pt * n_types^2); n_types is small (typically <= 4).
         for (Index_t k = 0; k < n_pt; ++k) {
             for (Eigen::Index ti = 0;
-                 ti < n_types && ls(k) == default_fallback_angstrom_(); ++ti) {
-                for (Eigen::Index tj = 0; tj < n_types; ++tj) {
+                 ti < n_rows && ls(k) == default_fallback_angstrom_(); ++ti) {
+                for (Eigen::Index tj = 0; tj < n_cols; ++tj) {
                     if (conf_.pairtype(ti, tj) != static_cast<int>(k)) continue;
                     const int Za = type_to_Z[static_cast<std::size_t>(ti)];
                     const int Zb = type_to_Z[static_cast<std::size_t>(tj)];
                     if (Za <= 0 || Zb <= 0) continue;
-                    ls(k) = bond_length_angstrom(Za, Zb, alpha_);
+                    const double bond = bond_length_angstrom(Za, Zb, alpha_);
+                    if (!(bond > 0.0)) continue;
+                    ls(k) = bond;
                     break;
                 }
             }

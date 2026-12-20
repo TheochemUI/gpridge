@@ -164,7 +164,10 @@ public:
     {
         const double radius = std::sqrt(std::max(0.0, squared_distance));
         const double scaled = std::sqrt(3.0) * radius;
-        return variance_ * (1.0 + scaled) * std::exp(-scaled);
+        const double decay = std::exp(-scaled);
+        // (1 + scaled) is Inf once the distance overflows, and Inf * 0 is NaN.
+        if (decay == 0.0) return 0.0;
+        return variance_ * (1.0 + scaled) * decay;
     }
 
     [[nodiscard]] double derivative(double squared_distance) const
@@ -214,9 +217,12 @@ public:
     {
         const double radius = std::sqrt(std::max(0.0, squared_distance));
         const double root_five = std::sqrt(5.0);
+        const double decay = std::exp(-root_five * radius);
+        // The polynomial overflows to Inf while the exponential is already 0.
+        if (decay == 0.0) return 0.0;
         const double polynomial =
             1.0 + root_five * radius + (5.0 / 3.0) * squared_distance;
-        return variance_ * polynomial * std::exp(-root_five * radius);
+        return variance_ * polynomial * decay;
     }
 
     /// Right-hand derivative on a nonnegative squared distance. At zero the
@@ -600,6 +606,11 @@ inline double matern32Primitive(double value)
         primitive = scaled * polynomial;
     } else {
         primitive = -scaled - (2.0 + scaled) * std::expm1(-scaled);
+        // (2 + scaled) collapses onto scaled past 2^54, and +Inf is NaN.
+        // The limit of this branch, before dividing by sqrt(3), is 2.
+        if (!std::isfinite(primitive) || !(primitive > 0.0)) {
+            primitive = 2.0;
+        }
     }
     return std::copysign(primitive / std::sqrt(3.0), value);
 }
@@ -628,6 +639,13 @@ inline double matern52Primitive(double value)
         primitive =
             -(5.0 * scaled + scaled * scaled) -
             (8.0 + 5.0 * scaled + scaled * scaled) * std::expm1(-scaled);
+        // Past about 2^27 the form collapses to 0, then to 16, 32, ...
+        // +Inf is NaN. The limit of this branch, before dividing by
+        // 3 * sqrt(5), is 8. One ulp above 8 is kept.
+        if (!std::isfinite(primitive) || !(primitive > 0.0) ||
+            primitive > 8.0 * (1.0 + 1.0e-8)) {
+            primitive = 8.0;
+        }
     }
     return std::copysign(primitive / (3.0 * std::sqrt(5.0)), value);
 }
@@ -642,11 +660,40 @@ inline double kernelMean1D(const SquaredExponential& radial, double point,
         throw std::invalid_argument("kernel integral point must be finite");
     }
     const double root_two_length = std::sqrt(2.0) * lengthscale;
-    const double alpha = (lower - point) / root_two_length;
-    const double beta = (upper - point) / root_two_length;
-    return radial.variance() * lengthscale * std::sqrt(std::acos(-1.0) / 2.0) *
-           detail::stableErfDifference(alpha, beta,
-                                       (upper - lower) / root_two_length);
+    if (std::isfinite(root_two_length)) {
+        const double alpha = (lower - point) / root_two_length;
+        const double beta = (upper - point) / root_two_length;
+        return radial.variance() * lengthscale *
+               std::sqrt(std::acos(-1.0) / 2.0) *
+               detail::stableErfDifference(alpha, beta,
+                                           (upper - lower) / root_two_length);
+    }
+    // sqrt(2) * lengthscale overflowed, so the quotient above is Inf * 0.
+    const double width = upper - lower;
+    if (!std::isfinite(width)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double sqrt_two = std::sqrt(2.0);
+    const double span = width / lengthscale / sqrt_two;
+    const double alpha = (lower - point) / lengthscale / sqrt_two;
+    const double beta = (upper - point) / lengthscale / sqrt_two;
+    const double mass =
+        !(span > 0.0) ? 0.0 : detail::stableErfDifference(alpha, beta, span);
+    if (!(mass > 0.0)) {
+        double gap = 0.0;
+        if (point < lower) {
+            gap = lower - point;
+        } else if (point > upper) {
+            gap = point - upper;
+        }
+        const double scaled_gap = gap / lengthscale;
+        const double squared = scaled_gap * scaled_gap;
+        const double kernel =
+            std::isfinite(squared) ? std::exp(-0.5 * squared) : 0.0;
+        return radial.variance() * kernel * width;
+    }
+    return radial.variance() * std::sqrt(std::acos(-1.0) / 2.0) *
+           (lengthscale * mass);
 }
 
 inline double kernelMean1D(const Matern32& radial, double point, double lower,
@@ -690,9 +737,17 @@ inline double kernelDoubleIntegral1D(const SquaredExponential& radial,
                                             squared * (-1.0 / 1344.0 +
                                                        squared / 17280.0))));
     } else {
+        const double half_sq = 0.5 * scaled_width * scaled_width;
+        if (!std::isfinite(half_sq)) {
+            // lengthscale^2 underflows and the scaled width overflows, so
+            // the product below is Inf * 0. The exp term has vanished.
+            return radial.variance() * (2.0 * (upper - lower) * lengthscale *
+                                            std::sqrt(std::acos(-1.0) / 2.0) -
+                                        2.0 * lengthscale * lengthscale);
+        }
         unit = 2.0 * (scaled_width * std::sqrt(std::acos(-1.0) / 2.0) *
                           numerics::erf(scaled_width / std::sqrt(2.0)) +
-                      std::expm1(-0.5 * scaled_width * scaled_width));
+                      std::expm1(-half_sq));
     }
     return radial.variance() * lengthscale * lengthscale * unit;
 }
@@ -718,7 +773,17 @@ inline double kernelDoubleIntegral1D(const Matern32& radial, double lower,
         unit =
             (2.0 / 3.0) * (3.0 * scaled + (scaled + 3.0) * std::expm1(-scaled));
     }
-    return radial.variance() * lengthscale * lengthscale * unit;
+    const double integrated =
+        radial.variance() * lengthscale * lengthscale * unit;
+    // A huge scaled width makes unit overflow and lengthscale^2 underflow,
+    // so the product is NaN or a hard zero. The exp term has vanished.
+    if (!std::isfinite(integrated) ||
+        ((upper > lower) && !(scaled < threshold) && !(integrated > 0.0))) {
+        return radial.variance() *
+               ((4.0 / 3.0) * std::sqrt(3.0) * (upper - lower) * lengthscale -
+                2.0 * lengthscale * lengthscale);
+    }
+    return integrated;
 }
 
 inline double kernelDoubleIntegral1D(const Matern52& radial, double lower,
@@ -740,11 +805,30 @@ inline double kernelDoubleIntegral1D(const Matern52& radial, double lower,
                                              scaled * (1.0 / 20160.0 -
                                                        scaled / 113400.0)))));
     } else {
+        const bool saturated =
+            !std::isfinite(scaled) ||
+            (std::exp(-scaled) == 0.0 &&
+             !(scaled * scaled < 1.0 / std::numeric_limits<double>::epsilon()));
+        if (saturated) {
+            // scaled^2 no longer fits in a double mantissa, so the
+            // polynomial in scaled is thousands of ulps off, then zero.
+            return radial.variance() * ((16.0 / 15.0) * std::sqrt(5.0) *
+                                            (upper - lower) * lengthscale -
+                                        2.0 * lengthscale * lengthscale);
+        }
         unit = (2.0 / 15.0) *
                (scaled * scaled + 15.0 * scaled +
                 (scaled * scaled + 7.0 * scaled + 15.0) * std::expm1(-scaled));
     }
-    return radial.variance() * lengthscale * lengthscale * unit;
+    const double integrated =
+        radial.variance() * lengthscale * lengthscale * unit;
+    if (!std::isfinite(integrated) ||
+        ((upper > lower) && !(scaled < threshold) && !(integrated > 0.0))) {
+        return radial.variance() *
+               ((16.0 / 15.0) * std::sqrt(5.0) * (upper - lower) * lengthscale -
+                2.0 * lengthscale * lengthscale);
+    }
+    return integrated;
 }
 
 template <class Radial>
@@ -754,10 +838,18 @@ double kernelMean1DLogLengthDerivative(const Radial& radial, double point,
 {
     const double left = (point - lower) / lengthscale;
     const double right = (upper - point) / lengthscale;
+    auto endpoint = [&](double signed_width) {
+        if (!std::isfinite(signed_width)) return 0.0;
+        const double squared = signed_width * signed_width;
+        // An overflowing square is far past where these radials decay to 0.
+        // Evaluating radial(Inf) is Inf * 0 for Matern polynomials.
+        if (!std::isfinite(squared)) return 0.0;
+        const double density = radial(squared) / radial.variance();
+        if (!std::isfinite(density)) return 0.0;
+        return signed_width * density;
+    };
     return kernelMean1D(radial, point, lower, upper, lengthscale) -
-           radial.variance() * lengthscale *
-               (left * (radial(left * left) / radial.variance()) +
-                right * (radial(right * right) / radial.variance()));
+           radial.variance() * lengthscale * (endpoint(left) + endpoint(right));
 }
 
 template <class Radial>
@@ -767,12 +859,19 @@ double kernelDoubleIntegral1DLogLengthDerivative(const Radial& radial,
 {
     detail::requireIntegralBounds(lower, upper, lengthscale);
     const double scaled_width = (upper - lower) / lengthscale;
-    const double primitive =
-        kernelMean1D(radial, lower, lower, upper, lengthscale) /
-        (radial.variance() * lengthscale);
-    return 2.0 * (kernelDoubleIntegral1D(radial, lower, upper, lengthscale) -
-                  radial.variance() * lengthscale * lengthscale * scaled_width *
-                      primitive);
+    const double mean = kernelMean1D(radial, lower, lower, upper, lengthscale);
+    const double integral =
+        kernelDoubleIntegral1D(radial, lower, upper, lengthscale);
+    const double primitive = mean / (radial.variance() * lengthscale);
+    const double correction = radial.variance() * lengthscale * lengthscale *
+                              scaled_width * primitive;
+    // correction equals (upper - lower) * mean. The long product underflows
+    // or becomes NaN when lengthscale^2 does.
+    if (!std::isfinite(correction) || !std::isfinite(scaled_width) ||
+        !std::isfinite(primitive) || lengthscale * lengthscale == 0.0) {
+        return 2.0 * (integral - (upper - lower) * mean);
+    }
+    return 2.0 * (integral - correction);
 }
 
 /// c * f. The scale is finite and may be negative. The leaf keeps its variance.
@@ -794,11 +893,15 @@ public:
 
     [[nodiscard]] double derivative(double squared_distance) const
     {
+        // A zero scale is an identically zero radial, including where the
+        // leaf derivative is infinite (Matern 3/2 and Wendland C2 at 0).
+        if (scale_ == 0.0) return 0.0;
         return scale_ * radial_.derivative(squared_distance);
     }
 
     [[nodiscard]] double secondDerivative(double squared_distance) const
     {
+        if (scale_ == 0.0) return 0.0;
         return scale_ * radial_.secondDerivative(squared_distance);
     }
 

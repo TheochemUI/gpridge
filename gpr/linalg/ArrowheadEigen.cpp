@@ -62,7 +62,7 @@ struct Secular {
 /// Bisection brackets, then safeguarded Newton finishes. Newton is
 /// quadratic here, so a few evaluations reach the last bit where
 /// bisection needs one per bit.
-double solveShifted(const Secular& f, double lo, double hi)
+double solveShiftedLinear(const Secular& f, double lo, double hi)
 {
     double a = lo, b = hi;
     for (int i = 0; i < 6; ++i) {
@@ -100,6 +100,136 @@ double solveShifted(const Secular& f, double lo, double hi)
         if (b - a <= 4.0 * std::numeric_limits<double>::epsilon() *
                          std::max(1.0, std::abs(x)))
             break;
+    }
+    return x;
+}
+
+// |f(delta)| against the sum of absolute secular terms. A root the linear
+// search actually converged has a residual of a few units in the last place
+// of that sum; a bracket that never reached the root does not.
+bool secularRootOk(const Secular& f, double delta, double lo, double hi)
+{
+    if (!(delta > lo && delta < hi) || !std::isfinite(delta)) return false;
+    const double value = f(delta);
+    if (!std::isfinite(value)) return false;
+    double scale = std::abs(f.alpha - f.origin - delta);
+    for (int i = 0; i < f.p; ++i) {
+        const double den = (f.d[i] - f.origin) - delta;
+        if (!(den != 0.0) || !std::isfinite(den)) return false;
+        const double term = f.z2[i] / den;
+        if (!std::isfinite(term)) return false;
+        scale += std::abs(term);
+    }
+    return std::abs(value) <= 1e-9 * std::max(1.0, scale);
+}
+
+// One Newton step of the local model
+//   (alpha - origin - sum_{i != pole} z_i^2/(d_i - origin)) - delta
+//     - z_pole^2 / (-delta) = 0,
+// solved as a quadratic so a root that sits many orders of magnitude closer
+// to its pole than the Gershgorin bracket is still the starting point.
+double quadraticDelta(const Secular& f, bool positive)
+{
+    int pole = -1;
+    for (int i = 0; i < f.p; ++i)
+        if (f.d[i] == f.origin) {
+            pole = i;
+            break;
+        }
+    double rest = f.alpha - f.origin;
+    for (int i = 0; i < f.p; ++i) {
+        if (i == pole) continue;
+        const double den = f.d[i] - f.origin;
+        if (!(den != 0.0) || !std::isfinite(den)) continue;
+        rest -= f.z2[i] / den;
+    }
+    const double z2 = pole >= 0 ? f.z2[pole] : 0.0;
+    if (!(z2 >= 0.0) || !std::isfinite(z2) || !std::isfinite(rest))
+        return std::numeric_limits<double>::quiet_NaN();
+    const double disc = std::hypot(rest, 2.0 * std::sqrt(z2));
+    if (!std::isfinite(disc)) return std::numeric_limits<double>::quiet_NaN();
+    if (rest >= 0.0) {
+        const double pos = 0.5 * (rest + disc);
+        if (positive) return pos;
+        return pos == 0.0 ? 0.0 : -z2 / pos;
+    }
+    const double neg = 0.5 * (rest - disc);
+    if (!positive) return neg;
+    return neg == 0.0 ? 0.0 : -z2 / neg;
+}
+
+double bracketMid(double a, double b)
+{
+    if (!(a < b)) return a;
+    if (a < 0.0 && b <= 0.0) {
+        const double mid =
+            -std::sqrt(std::max(-a, 0.0) *
+                       std::max(-b, std::numeric_limits<double>::min()));
+        if (mid > a && mid < b) return mid;
+    } else if (a >= 0.0 && b > 0.0) {
+        const double mid = std::sqrt(std::max(a, 0.0) * b);
+        if (mid > a && mid < b) return mid;
+    }
+    const double mid = 0.5 * (a + b);
+    if (mid > a && mid < b) return mid;
+    return std::nextafter(a, b);
+}
+
+double polishShifted(const Secular& f, double lo, double hi, double x)
+{
+    if (!(x > lo && x < hi) || !std::isfinite(x)) x = bracketMid(lo, hi);
+    double a = lo, b = hi;
+    for (int it = 0; it < 80; ++it) {
+        const double fx = f(x);
+        if (!std::isfinite(fx)) {
+            x = bracketMid(a, b);
+            continue;
+        }
+        if (fx == 0.0) return x;
+        if (fx > 0.0)
+            a = x;
+        else
+            b = x;
+        const double dfx = f.derivative(x);
+        double nx = (std::isfinite(dfx) && dfx != 0.0) ? x - fx / dfx : x;
+        if (!(nx > a && nx < b) || !std::isfinite(nx)) nx = bracketMid(a, b);
+        const double step = std::abs(nx - x);
+        x = nx;
+        if (step <= 4.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(x)))
+            break;
+        if (b - a <= 4.0 * std::numeric_limits<double>::epsilon() *
+                         std::max(1.0, std::abs(x)))
+            break;
+    }
+    return x;
+}
+
+double solveShifted(const Secular& f, double lo, double hi)
+{
+    const double linear = solveShiftedLinear(f, lo, hi);
+    if (secularRootOk(f, linear, lo, hi)) return linear;
+    const bool positive = !(hi <= 0.0);
+    double guess = quadraticDelta(f, positive);
+    if (!(guess > lo && guess < hi) || !std::isfinite(guess))
+        guess = bracketMid(lo, hi);
+    const double polished = polishShifted(f, lo, hi, guess);
+    if (secularRootOk(f, polished, lo, hi)) return polished;
+    double a = lo, b = hi, x = polished;
+    for (int i = 0; i < 256 && a < b; ++i) {
+        const double mid = bracketMid(a, b);
+        const double fm = f(mid);
+        if (!std::isfinite(fm)) {
+            if (!(mid > a && mid < b)) break;
+            b = mid;
+            continue;
+        }
+        if (fm > 0.0)
+            a = mid;
+        else
+            b = mid;
+        x = mid;
+        if (secularRootOk(f, x, lo, hi)) return x;
     }
     return x;
 }
@@ -187,8 +317,35 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     for (Eigen::Index i = 0; i < m; ++i) {
         dk(i) = d(keep[static_cast<std::size_t>(i)]);
         zk(i) = z(keep[static_cast<std::size_t>(i)]);
-        z2k(i) = zk(i) * zk(i);
     }
+    // z^2 of a finite coupling can overflow. Scale the kept secular problem,
+    // and the eigenvalues already deflated, by one power of two and undo it
+    // on the way out. Powers of two leave the deflation tests unchanged.
+    int rescale = 0;
+    {
+        double zpeak = 0.0;
+        for (Eigen::Index i = 0; i < m; ++i)
+            zpeak = std::max(zpeak, std::abs(zk(i)));
+        const double limit = std::sqrt(
+            std::numeric_limits<double>::max() /
+            std::max(1.0, static_cast<double>(std::max(m, Eigen::Index{1}))));
+        if (std::isfinite(zpeak) && zpeak > limit) {
+            int zexp = 0, lexp = 0;
+            std::frexp(zpeak, &zexp);
+            std::frexp(limit, &lexp);
+            rescale = std::max(0, zexp - lexp + 2);
+            const double s = std::ldexp(1.0, -rescale);
+            for (Eigen::Index i = 0; i < m; ++i) {
+                dk(i) *= s;
+                zk(i) *= s;
+            }
+            for (auto& entry: deflated)
+                entry.second *= s;
+            alpha *= s;
+        }
+    }
+    for (Eigen::Index i = 0; i < m; ++i)
+        z2k(i) = zk(i) * zk(i);
 
     // Roots. Interlacing for an arrowhead is
     //   lam_0 <= d_0 <= lam_1 <= d_1 <= ... <= d_{m-1} <= lam_m,
@@ -204,26 +361,34 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     // input poles instead, which is as good as the data allows.
     std::vector<Eigen::Index> root_org(static_cast<std::size_t>(m + 1));
     Eigen::VectorXd root_del(m + 1);
-    Secular f{dk.data(), z2k.data(), static_cast<int>(m), alpha, 0.0};
-    const double zsum = z2k.sum();
-    const double span = std::abs(alpha) + zsum + dk.cwiseAbs().maxCoeff() + 1.0;
-    {
-        Secular fs = f;
-        fs.origin = dk(0);
-        root_org[0] = 0;
-        root_del(0) = solveShifted(fs, -span, 0.0);
-    }
-    for (Eigen::Index k = 0; k + 1 < m; ++k) {
-        Secular fs = f;
-        fs.origin = dk(k);
-        root_org[static_cast<std::size_t>(k + 1)] = k;
-        root_del(k + 1) = solveShifted(fs, 0.0, dk(k + 1) - dk(k));
-    }
-    {
-        Secular fs = f;
-        fs.origin = dk(m - 1);
-        root_org[static_cast<std::size_t>(m)] = m - 1;
-        root_del(m) = solveShifted(fs, 0.0, span);
+    // Every coupling deflated: the secular matrix is the 1x1 [alpha].
+    // maxCoeff and dk(0) on the empty kept set are out of bounds.
+    if (m > 0) {
+        Secular f{dk.data(), z2k.data(), static_cast<int>(m), alpha, 0.0};
+        const double zsum = z2k.sum();
+        const double span =
+            std::abs(alpha) + zsum + dk.cwiseAbs().maxCoeff() + 1.0;
+        // An infinite bracket makes the shifted solve return an infinity.
+        // Reject it before any output is written.
+        if (!std::isfinite(span)) return false;
+        {
+            Secular fs = f;
+            fs.origin = dk(0);
+            root_org[0] = 0;
+            root_del(0) = solveShifted(fs, -span, 0.0);
+        }
+        for (Eigen::Index k = 0; k + 1 < m; ++k) {
+            Secular fs = f;
+            fs.origin = dk(k);
+            root_org[static_cast<std::size_t>(k + 1)] = k;
+            root_del(k + 1) = solveShifted(fs, 0.0, dk(k + 1) - dk(k));
+        }
+        {
+            Secular fs = f;
+            fs.origin = dk(m - 1);
+            root_org[static_cast<std::size_t>(m)] = m - 1;
+            root_del(m) = solveShifted(fs, 0.0, span);
+        }
     }
 
     /// lam_j - d_i, from shifts rather than from reconstructed values.
@@ -233,8 +398,12 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     };
 
     Eigen::VectorXd lam(m + 1);
-    for (Eigen::Index j = 0; j <= m; ++j)
-        lam(j) = dk(root_org[static_cast<std::size_t>(j)]) + root_del(j);
+    if (m == 0) {
+        lam(0) = alpha;
+    } else {
+        for (Eigen::Index j = 0; j <= m; ++j)
+            lam(j) = dk(root_org[static_cast<std::size_t>(j)]) + root_del(j);
+    }
 
     // Lowner reconstruction: the coupling that makes the COMPUTED
     // eigenvalues exact. Eigenvectors built from this are orthogonal to
@@ -260,7 +429,10 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     }
 
     Eigen::MatrixXd Vk(m + 1, m + 1);
-    for (Eigen::Index j = 0; j <= m; ++j) {
+    if (m == 0) {
+        Vk(0, 0) = 1.0;
+    }
+    for (Eigen::Index j = 0; j <= m && m > 0; ++j) {
         Eigen::VectorXd x(m + 1);
         // d_i - lam_j through the shift, for the same reason as above:
         // this denominator is what the eigenvector is made of, and it is
@@ -273,6 +445,9 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
 
     // Reassemble: deflated directions are unit vectors at their own
     // diagonal value, then the rotations are undone, then the sort is.
+    // A zero denominator or an overflow is non-finite. Leave the caller's
+    // outputs untouched so the dense fallback still has them.
+    if (!lam.allFinite() || !zhat.allFinite() || !Vk.allFinite()) return false;
     evals_asc.resize(n);
     evecs = Eigen::MatrixXd::Zero(n, n);
     Eigen::Index col = 0;
@@ -321,6 +496,7 @@ bool arrowheadEigenRankOne(const Eigen::VectorXd& d_in,
     }
     evals_asc = ev_sorted;
     evecs = V_sorted;
+    if (rescale != 0) evals_asc *= std::ldexp(1.0, rescale);
     return evals_asc.allFinite() && evecs.allFinite();
 }
 

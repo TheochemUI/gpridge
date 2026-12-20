@@ -16,6 +16,7 @@
 #include <stdexcept>
 
 #include "../../backend/Macros.h"
+#include "Distance.h"
 #include "FarField.h"
 #include "MinImage.h"
 #include "PairCutoff.h"
@@ -26,6 +27,27 @@
 
 namespace aux {
 namespace {
+
+// Distance::kMinPairDistanceSq is the Sexpat inverse-distance floor.
+// Below it the cached kernel value is the constant 1/r_min, so the
+// coordinate derivative is zero. At and above the floor the arithmetic
+// is the original 1/sqrt and left-associated cube.
+void floorPairSquare(double& r2, double& numerator)
+{
+    if (std::isfinite(r2) && r2 < Distance::kMinPairDistanceSq) {
+        r2 = Distance::kMinPairDistanceSq;
+        numerator = 0.0;
+    }
+}
+
+void inverseDistanceFactors(double r2, double numerator, double& invr,
+                            double& deriv)
+{
+    floorPairSquare(r2, numerator);
+    const double inv = 1.0 / std::sqrt(r2);
+    invr = inv;
+    deriv = numerator * inv * inv * inv;
+}
 
 void calculateCutoffDerivativeFields(
     const gpr::Coord& x1, const gpr::Coord& x2,
@@ -185,10 +207,13 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     }
     gpr::Index_t pt = conf_info.pairtype(type_i, type_j);
     // Index_t is unsigned, so a `pt < 0` test here is dead: EMPTY (-1)
-    // arrives as UINT32_MAX and the equality catches it. The bound on the
-    // next line is what keeps the lengthScale index in range.
-    if (pt == static_cast<gpr::Index_t>(EMPTY)) return;
-    if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
+    // arrives as UINT32_MAX and the equality catches it. n_pt bounds the
+    // pair-type derivative vector; the length-scale test only applies when
+    // each pair type has its own length.
+    if (pt == static_cast<gpr::Index_t>(EMPTY) || pt >= conf_info.n_pt) return;
+    if (lengthScale.size() != 1 &&
+        static_cast<Eigen::Index>(pt) >= lengthScale.size())
+        return;
 
     const double length_scale = lengthScale.size() == 1
                                     ? lengthScale(0, 0)
@@ -223,8 +248,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double* p2i = x2_data + m * x2_cols + x2_off_i;
         double dr[3];
         box.displacement(p2i, p2j, dr);
-        invr2[m] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];  // r^2
-        deriv2[m] = -dr[dx2];  // numerator: i - j
+        double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        double num = -dr[dx2];  // numerator: i - j
+        floorPairSquare(r2, num);
+        invr2[m] = r2;
+        deriv2[m] = num;
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
@@ -302,9 +330,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
             const double* p1i = x1_data + n * x1_cols + x1_off_i;
             double dr[3];
             box.displacement(p1i, p1j, dr);
-            invr1_arr[static_cast<size_t>(n)] =
-                dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
-            deriv_x1_arr[static_cast<size_t>(n)] = -dr[dx1];
+            double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+            double num = -dr[dx1];
+            floorPairSquare(r2, num);
+            invr1_arr[static_cast<size_t>(n)] = r2;
+            deriv_x1_arr[static_cast<size_t>(n)] = num;
         }
         // Both branches need invr1 = 1/sqrt(r2) and num*invr1^3 over the same
         // array; the pairtype branch was doing it scalar while the branch
@@ -333,10 +363,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double* p1i = x1_data + n * x1_cols + x1_off_i;
         double dr[3];
         box.displacement(p1i, p1j, dr);
-        const double r_ij_1 =
-            std::sqrt(dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
-        const double invr1 = 1.0 / r_ij_1;
-        const double deriv_x1 = (-dr[dx1]) * invr1 * invr1 * invr1;
+        const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        double invr1 = 0.0;
+        double deriv_x1 = 0.0;
+        inverseDistanceFactors(r2, -dr[dx1], invr1, deriv_x1);
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
@@ -376,14 +406,39 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
 
-    gpr::Index_t pt =
-        conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
-                           conf_info.atoms_froz_active.type(0, ind.j));
+    const Eigen::Index n_mov = conf_info.atoms_mov.type.cols();
+    const Eigen::Index n_fro = conf_info.atoms_froz_active.type.cols();
+    if (n_mov <= 0 || n_fro <= 0 || static_cast<Eigen::Index>(ind.i) >= n_mov ||
+        static_cast<Eigen::Index>(ind.j) >= n_fro || direction_x1 > 2 ||
+        direction_x2 > 2) {
+        throw std::invalid_argument(
+            "moving-frozen gradient index is outside the geometry");
+    }
+    const Eigen::Index off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    if (conf_info.atoms_mov.type.rows() < 1 ||
+        conf_info.atoms_froz_active.type.rows() < 1 || off_i + 2 >= x1.cols() ||
+        off_i + 2 >= x2.cols() ||
+        conf_info.atoms_froz_active.positions.size() <
+            3 * (static_cast<Eigen::Index>(ind.j) + 1)) {
+        throw std::invalid_argument(
+            "moving-frozen gradient coordinate is outside the geometry row");
+    }
+    const gpr::Index_t type_i = conf_info.atoms_mov.type(0, ind.i);
+    const gpr::Index_t type_j = conf_info.atoms_froz_active.type(0, ind.j);
+    if (static_cast<Eigen::Index>(type_i) >= conf_info.pairtype.rows() ||
+        static_cast<Eigen::Index>(type_j) >= conf_info.pairtype.cols()) {
+        throw std::invalid_argument(
+            "moving-frozen gradient pair type is outside the pair-type table");
+    }
+    gpr::Index_t pt = conf_info.pairtype(type_i, type_j);
     // Index_t is unsigned, so a `pt < 0` test here is dead: EMPTY (-1)
-    // arrives as UINT32_MAX and the equality catches it. The bound on the
-    // next line is what keeps the lengthScale index in range.
-    if (pt == static_cast<gpr::Index_t>(EMPTY)) return;
-    if (lengthScale.size() != 1 && pt >= lengthScale.size()) return;
+    // arrives as UINT32_MAX and the equality catches it. n_pt bounds the
+    // pair-type derivative vector; the length-scale test only applies when
+    // each pair type has its own length.
+    if (pt == static_cast<gpr::Index_t>(EMPTY) || pt >= conf_info.n_pt) return;
+    if (lengthScale.size() != 1 &&
+        static_cast<Eigen::Index>(pt) >= lengthScale.size())
+        return;
 
     const double length_scale = lengthScale.size() == 1
                                     ? lengthScale(0, 0)
@@ -424,8 +479,11 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         const double* p2 = x2_data + m * x2_cols + x2_off_i;
         double dr[3];
         box.displacement(froz_pos, p2, dr);
-        invr2[m] = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];  // r^2
-        deriv2[m] = dr[dx2];  // numerator: moving - frozen
+        double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        double num = dr[dx2];  // numerator: moving - frozen
+        floorPairSquare(r2, num);
+        invr2[m] = r2;
+        deriv2[m] = num;
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
@@ -447,9 +505,11 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         const double* p1 = x1_data + n * x1_cols + x1_off_i;
         double dr[3];
         box.displacement(froz_pos, p1, dr);
-        invr1_scratch[static_cast<std::size_t>(n)] =
-            dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
-        deriv1_scratch[static_cast<std::size_t>(n)] = dr[dx1];
+        double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
+        double num = dr[dx1];
+        floorPairSquare(r2, num);
+        invr1_scratch[static_cast<std::size_t>(n)] = r2;
+        deriv1_scratch[static_cast<std::size_t>(n)] = num;
     }
 #ifdef USE_HIGHWAY
     gpr::hwy_kernels::recip_sqrt_cube(
@@ -613,6 +673,12 @@ void Gradient::calculateDerivativesSameDim(
         D2.setZero();
         D12.setZero();
         gpr::Index_t i_dim = *(dims.data() + dim_counter);
+        const Eigen::Index n_coords = 3 * N_mov;
+        if ((N_mov > 0 || N_fro > 0) &&
+            (i_dim < 1 || static_cast<Eigen::Index>(i_dim) > n_coords)) {
+            throw std::invalid_argument(
+                "derivative coordinate is outside the moving-atom geometry");
+        }
         gpr::Index_t i = ceil(i_dim / 3.) - 1;
         gpr::Index_t xyz = i_dim - i * 3 - 1;
 
@@ -673,14 +739,13 @@ void Gradient::calculateDerivativesDiffDim(
         return;
     }
 
-    // thread_local scratch: D1/D2/D12/s2 are resized + (re)initialized
+    // thread_local scratch: D1/D2/D12 are resized + (re)initialized
     // on every call below, so their Eigen storage is reused across
     // calls value-identically; thread_local keeps each thread private
     // under the OpenMP serial-oracle region.
     thread_local gpr::FieldMatrixd D1;
     thread_local gpr::FieldMatrixd D2;
     thread_local gpr::FieldMatrixd D12;
-    thread_local gpr::FieldMatrixd s2;
     thread_local std::vector<double> invr2_scratch;
     thread_local std::vector<double> deriv2_scratch;
     Eigen::Index n1 = x1.rows();
@@ -694,7 +759,6 @@ void Gradient::calculateDerivativesDiffDim(
     D2.setZero();
     D12.resize(n1, n2);
     D12.setZero();
-    s2.resize(1, lengthScale.size());
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -718,10 +782,6 @@ void Gradient::calculateDerivativesDiffDim(
     if (calc_options & OptionsForGradCalculation::D12)
         derivatives.D12.reserve(total_dims);
 
-    for (Eigen::Index n = 0; n < s2.size(); ++n)
-        *(s2.data() + n) =
-            1. / (*(lengthScale.data() + n) * *(lengthScale.data() + n));
-
     for (Eigen::Index dim_counter_1 = 0; dim_counter_1 < dims1.size();
          ++dim_counter_1) {
         for (Eigen::Index dim_counter_2 = 0; dim_counter_2 < dims2.size();
@@ -733,8 +793,17 @@ void Gradient::calculateDerivativesDiffDim(
             D2.setZero();
             D12.setZero();
             gpr::Index_t i_dim_1 = *(dims1.data() + dim_counter_1);
-            gpr::Index_t i_1 = ceil(i_dim_1 / 3.) - 1;
             gpr::Index_t i_dim_2 = *(dims2.data() + dim_counter_2);
+            const Eigen::Index n_coords = 3 * N_mov;
+            if ((N_mov > 0 || N_fro > 0) &&
+                (i_dim_1 < 1 || i_dim_2 < 1 ||
+                 static_cast<Eigen::Index>(i_dim_1) > n_coords ||
+                 static_cast<Eigen::Index>(i_dim_2) > n_coords)) {
+                throw std::invalid_argument(
+                    "derivative coordinate is outside the moving-atom "
+                    "geometry");
+            }
+            gpr::Index_t i_1 = ceil(i_dim_1 / 3.) - 1;
             gpr::Index_t i_2 = ceil(i_dim_2 / 3.) - 1;
             gpr::Index_t xyz_1 = i_dim_1 - i_1 * 3 - 1;
             gpr::Index_t xyz_2 = i_dim_2 - i_2 * 3 - 1;

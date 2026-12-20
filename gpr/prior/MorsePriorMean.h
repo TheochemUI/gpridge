@@ -217,78 +217,103 @@ private:
         constexpr bool need_hessian =
             !std::is_same_v<std::decay_t<HessianConsumer>, std::nullptr_t>;
         // jx < 0 is a fixed partner: the pair moves atom ix alone.
-        frame_.forEachPair(
-            positions, [&](Eigen::Index ix, Eigen::Index jx, int Zi, int Zj,
-                           const Eigen::Vector3d& delta) {
-                const double r_e = equilibriumBondLength(Zi, Zj);
-                if (!(r_e > 0.0)) return;
+        frame_.forEachPair(positions, [&](Eigen::Index ix, Eigen::Index jx,
+                                          int Zi, int Zj,
+                                          const Eigen::Vector3d& delta) {
+            const double r_e = equilibriumBondLength(Zi, Zj);
+            if (!(r_e > 0.0)) return;
 
-                const double dx = delta.x();
-                const double dy = delta.y();
-                const double dz = delta.z();
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (!(r2 > 0.0)) {
-                    energy_consumer(std::numeric_limits<double>::infinity());
-                    if constexpr (need_hessian)
-                        hessian_consumer(
-                            ix, jx,
-                            Eigen::Matrix3d::Constant(
-                                std::numeric_limits<double>::quiet_NaN()));
-                    return;
-                }
-                const double r = std::sqrt(r2);
-                const double r_off = kSwitchOffFactor * r_e;
-                if (r >= r_off) return;
-                const double r_on = kSwitchOnFactor * r_e;
-                double sw = 1.0;
-                double dsw_dr = 0.0;
-                double d2sw_dr2 = 0.0;
-                if (r > r_on) {
-                    const double t = (r - r_on) / (r_off - r_on);
-                    const double u = 1.0 - t;
-                    sw = u * u * u * (1.0 + 3.0 * t + 6.0 * t * t);
-                    dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
-                    if constexpr (need_hessian)
-                        d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
-                                   ((r_off - r_on) * (r_off - r_on));
-                }
-                const double expo = std::exp(-range_per_angstrom_ * (r - r_e));
-                const double d = 1.0 - expo;
-                const double pair_energy = well_depth_ev_ * d * d;
-                energy_consumer(sw * pair_energy);
-
-                // dV/dr = 2 De a d (1 - d); V = De d^2, d = 1 - exp(-a(r-re)).
-                const double dV_dr =
-                    2.0 * well_depth_ev_ * range_per_angstrom_ * d * expo;
-                const double scale = (sw * dV_dr + dsw_dr * pair_energy) / r;
-                const double gx = scale * dx;
-                const double gy = scale * dy;
-                const double gz = scale * dz;
-                gradient_consumer(ix, gx);
-                gradient_consumer(ix + 1, gy);
-                gradient_consumer(ix + 2, gz);
+            const double dx = delta.x();
+            const double dy = delta.y();
+            const double dz = delta.z();
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (!(r2 > 0.0) || !std::isfinite(r2)) {
+                // Coincident and non-finite pairs are outside the Morse
+                // support. Callers detect that as a non-finite energy.
+                energy_consumer(std::numeric_limits<double>::infinity());
+                const double undefined =
+                    std::numeric_limits<double>::quiet_NaN();
+                gradient_consumer(ix, undefined);
+                gradient_consumer(ix + 1, undefined);
+                gradient_consumer(ix + 2, undefined);
                 if (jx >= 0) {
-                    gradient_consumer(jx, -gx);
-                    gradient_consumer(jx + 1, -gy);
-                    gradient_consumer(jx + 2, -gz);
+                    gradient_consumer(jx, undefined);
+                    gradient_consumer(jx + 1, undefined);
+                    gradient_consumer(jx + 2, undefined);
                 }
-                if constexpr (need_hessian) {
-                    // d2V/dr2 = 2 De a^2 (1-d)(1-2d) = 2 De a^2 expo (2 expo -
-                    // 1).
-                    const double d2V_dr2 =
-                        2.0 * well_depth_ev_ * range_per_angstrom_ *
-                        range_per_angstrom_ * expo * (2.0 * expo - 1.0);
-                    const double radial_curvature = sw * d2V_dr2 +
-                                                    2.0 * dsw_dr * dV_dr +
-                                                    d2sw_dr2 * pair_energy;
-                    const Eigen::Vector3d direction(dx / r, dy / r, dz / r);
-                    const Eigen::Matrix3d block =
-                        scale * Eigen::Matrix3d::Identity() +
-                        (radial_curvature - scale) * direction *
-                            direction.transpose();
-                    hessian_consumer(ix, jx, block);
+                if constexpr (need_hessian)
+                    hessian_consumer(ix, jx,
+                                     Eigen::Matrix3d::Constant(undefined));
+                return;
+            }
+            const double r = std::sqrt(r2);
+            const double r_off = kSwitchOffFactor * r_e;
+            if (r >= r_off) return;
+            const double r_on = kSwitchOnFactor * r_e;
+            double sw = 1.0;
+            double dsw_dr = 0.0;
+            double d2sw_dr2 = 0.0;
+            if (r > r_on) {
+                const double t = (r - r_on) / (r_off - r_on);
+                const double u = 1.0 - t;
+                sw = u * u * u * (1.0 + 3.0 * t + 6.0 * t * t);
+                dsw_dr = -30.0 * t * t * u * u / (r_off - r_on);
+                if constexpr (need_hessian)
+                    d2sw_dr2 = -60.0 * t * u * (1.0 - 2.0 * t) /
+                               ((r_off - r_on) * (r_off - r_on));
+            }
+            const double exponent = -range_per_angstrom_ * (r - r_e);
+            const double log_well = std::log(well_depth_ev_);
+            double pair_energy;
+            double dV_dr;
+            double d2V_dr2 = 0.0;
+            if (exponent <= 0.0 || log_well + 2.0 * exponent < 700.0) {
+                const double expo = std::exp(exponent);
+                const double d = 1.0 - expo;
+                pair_energy = well_depth_ev_ * d * d;
+                // dV/dr = 2 De a d (1 - d); V = De d^2, d = 1 - exp(-a(r-re)).
+                dV_dr = 2.0 * well_depth_ev_ * range_per_angstrom_ * d * expo;
+                // d2V/dr2 = 2 De a^2 expo (2 expo - 1).
+                d2V_dr2 = 2.0 * well_depth_ev_ * range_per_angstrom_ *
+                          range_per_angstrom_ * expo * (2.0 * expo - 1.0);
+            } else {
+                const double log_v = log_well + 2.0 * exponent;
+                if (!(log_v < 709.0)) {
+                    pair_energy = std::numeric_limits<double>::infinity();
+                    dV_dr = -std::numeric_limits<double>::infinity();
+                    d2V_dr2 = std::numeric_limits<double>::infinity();
+                } else {
+                    pair_energy = std::exp(log_v);
+                    dV_dr = -2.0 * range_per_angstrom_ * pair_energy;
+                    d2V_dr2 = 4.0 * range_per_angstrom_ * range_per_angstrom_ *
+                              pair_energy;
                 }
-            });
+            }
+            energy_consumer(sw * pair_energy);
+            const double scale = (sw * dV_dr + dsw_dr * pair_energy) / r;
+            const double gx = scale * dx;
+            const double gy = scale * dy;
+            const double gz = scale * dz;
+            gradient_consumer(ix, gx);
+            gradient_consumer(ix + 1, gy);
+            gradient_consumer(ix + 2, gz);
+            if (jx >= 0) {
+                gradient_consumer(jx, -gx);
+                gradient_consumer(jx + 1, -gy);
+                gradient_consumer(jx + 2, -gz);
+            }
+            if constexpr (need_hessian) {
+                const double radial_curvature = sw * d2V_dr2 +
+                                                2.0 * dsw_dr * dV_dr +
+                                                d2sw_dr2 * pair_energy;
+                const Eigen::Vector3d direction(dx / r, dy / r, dz / r);
+                const Eigen::Matrix3d block =
+                    scale * Eigen::Matrix3d::Identity() +
+                    (radial_curvature - scale) * direction *
+                        direction.transpose();
+                hessian_consumer(ix, jx, block);
+            }
+        });
     }
 
     PriorPairFrame frame_;

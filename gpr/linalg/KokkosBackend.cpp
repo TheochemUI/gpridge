@@ -185,6 +185,18 @@ void requireKokkosRuntime()
     // otherwise keep factoring. ensure_kokkos() starts the runtime on first
     // use and throws std::logic_error once it has been finalized, the same
     // contract as a view allocation.
+    // Two threads can hit the first start together. Serialize that
+    // start, then keep calling ensure_kokkos() so a later finalize
+    // still throws.
+    static std::atomic<bool> ready{false};
+    if (!ready.load(std::memory_order_acquire)) {
+        static std::mutex init_mutex;
+        std::lock_guard<std::mutex> lock(init_mutex);
+        detail::ensure_kokkos();
+        if (!Kokkos::is_finalized())
+            ready.store(true, std::memory_order_release);
+        return;
+    }
     detail::ensure_kokkos();
 }
 
@@ -261,6 +273,7 @@ bool cholesky(const EigenMatrix& C, EigenMatrix& L)
             });
         if (!trainingCholeskyLower(lower)) return false;
         scaling.restoreFactor(lower);
+        if (!lower.allFinite()) return false;
         L = std::move(lower);
         return true;
     }
@@ -272,6 +285,7 @@ bool cholesky(const EigenMatrix& C, EigenMatrix& L)
             });
         if (!teamCholeskyLower(lower)) return false;
         scaling.restoreFactor(lower);
+        if (!lower.allFinite()) return false;
         L = std::move(lower);
         return true;
     }
@@ -420,6 +434,13 @@ double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 double log_det_cholesky(const EigenMatrix& L)
 {
     // The physical host factor supplies its diagonal without a matrix transfer.
+    // Negative or non-finite pivots make log() NaN. A zero pivot stays -inf.
+    const Eigen::Index n = L.rows() < L.cols() ? L.rows() : L.cols();
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double piv = L(i, i);
+        if (piv < 0.0 || !std::isfinite(piv))
+            throw std::domain_error("Cholesky diagonal must be non-negative");
+    }
     return L.diagonal().array().log().sum();
 }
 
@@ -462,11 +483,14 @@ struct KokkosWorkspace::Impl {
 
     void requireRuntime()
     {
-        detail::ensure_kokkos();
+        requireKokkosRuntime();
         if (hook_registered) return;
         // Kokkos keeps its finalize hooks in an unsynchronized container.
         static std::mutex hook_mutex;
         std::lock_guard<std::mutex> lock(hook_mutex);
+        if (hook_registered) return;
+        if (Kokkos::is_finalized())
+            throw std::logic_error("cannot use a finalized Kokkos runtime");
         Kokkos::push_finalize_hook([weak = self]() {
             if (const std::shared_ptr<Impl> owner = weak.lock()) {
                 std::lock_guard<std::mutex> guard(owner->mutex);
@@ -647,6 +671,14 @@ void KokkosWorkspace::clear()
 {
     ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    // Assigning views after Kokkos::finalize() is illegal. The finalize
+    // hook already released them while deallocation was still valid.
+    if (impl_->finalized || Kokkos::is_finalized()) {
+        impl_->finalized = true;
+        impl_->resident = false;
+        impl_->witness.resize(0, 0);
+        return;
+    }
     impl_->release();
 }
 
@@ -696,6 +728,12 @@ double KokkosFactor::halfLogDeterminant() const
                    Eigen::OuterStride<Eigen::Dynamic>>
             host(factor.data(), n, n,
                  Eigen::OuterStride<Eigen::Dynamic>(leading));
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double piv = host(i, i);
+            if (piv < 0.0 || !std::isfinite(piv))
+                throw std::domain_error(
+                    "Cholesky diagonal must be non-negative");
+        }
         return host.diagonal().array().log().sum();
     }
     const auto factor = state.factor;
@@ -749,6 +787,8 @@ double KokkosFactor::halfLogDeterminant() const
     detail::audited_deep_copy(host, Kokkos::subview(total_view, 0),
                               sizeof(double), detail::CopyRole::ToHost);
     state.stats.result_download_bytes += sizeof(double);
+    if (std::isnan(result))
+        throw std::domain_error("Cholesky log determinant is not a number");
     return result;
 }
 

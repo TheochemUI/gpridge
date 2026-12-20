@@ -62,8 +62,12 @@ public:
     /// Cordero single-bond covalent radius (Angstrom) of atomic number Z.
     [[nodiscard]] static double covalentRadius(int Z) noexcept
     {
-        if (Z < 1 || Z > kLastCorderoElement) return kDefaultCovalentRadius;
-        return geometry::kCorderoRadiusPm[static_cast<std::size_t>(Z)] / 100.0;
+        if (Z < 1 ||
+            static_cast<std::size_t>(Z) >= geometry::kCorderoRadiusPm.size())
+            return kDefaultCovalentRadius;
+        const double radius =
+            geometry::kCorderoRadiusPm[static_cast<std::size_t>(Z)] / 100.0;
+        return radius > 0.0 ? radius : kDefaultCovalentRadius;
     }
 
     /// Pair distance below which the switched repulsion is nonzero: the
@@ -195,7 +199,6 @@ private:
     // Quintic switch bounds as fractions of the pair covalent-radii sum.
     static constexpr double kSwitchOnFactor = 0.55;
     static constexpr double kSwitchOffFactor = 0.75;
-    static constexpr int kLastCorderoElement = 36;
     static constexpr double kDefaultCovalentRadius = 1.50;
 
     [[nodiscard]] bool hasActivePair() const noexcept
@@ -235,11 +238,19 @@ private:
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0.0)) {
                 energy_consumer(std::numeric_limits<double>::infinity());
+                const double undefined =
+                    std::numeric_limits<double>::quiet_NaN();
+                gradient_consumer(ix, undefined);
+                gradient_consumer(ix + 1, undefined);
+                gradient_consumer(ix + 2, undefined);
+                if (jx >= 0) {
+                    gradient_consumer(jx, undefined);
+                    gradient_consumer(jx + 1, undefined);
+                    gradient_consumer(jx + 2, undefined);
+                }
                 if constexpr (need_hessian)
-                    hessian_consumer(
-                        ix, jx,
-                        Eigen::Matrix3d::Constant(
-                            std::numeric_limits<double>::quiet_NaN()));
+                    hessian_consumer(ix, jx,
+                                     Eigen::Matrix3d::Constant(undefined));
                 return;
             }
             const double r = std::sqrt(r2);

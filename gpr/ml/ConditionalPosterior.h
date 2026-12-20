@@ -376,8 +376,11 @@ private:
         const auto& panels = lower_;
         for (Eigen::Index i = 0; i < panels.panelCount(); ++i) {
             const auto panel = panels.panel(i);
-            half_log_det +=
-                panel.topRows(panel.cols()).diagonal().array().log().sum();
+            if (panel.rows() < panel.cols()) return false;
+            const auto diagonal = panel.topRows(panel.cols()).diagonal();
+            if (!diagonal.allFinite() || (diagonal.array() <= 0.0).any())
+                return false;
+            half_log_det += diagonal.array().log().sum();
         }
         negative_log_likelihood_ =
             0.5 * residual_.dot(alpha_) + half_log_det +

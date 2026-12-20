@@ -281,7 +281,8 @@ KOKKOS_INLINE_FUNCTION Sums indexed_total_sums(const Rows& left, index_type i,
             if (current >= 0) r.C += part * s(current);
         } else {
             // Two different atoms share at most one pair.
-            const int p = left.shared_pair(a * left.atoms() + b);
+            const int p =
+                left.shared_pair(static_cast<index_type>(a) * left.atoms() + b);
             if (p >= 0)
                 r.C = left.derivative(i, p) * right.derivative(j, p) *
                       s(left.pair_types(p));
@@ -813,7 +814,9 @@ struct ContractPairFunctor {
         const int begin = in.rows.atom_offsets(x);
         const int end = in.rows.atom_offsets(x + 1);
         const int shared =
-            x == y ? -1 : in.rows.shared_pair(x * in.rows.atoms() + y);
+            x == y ? -1
+                   : in.rows.shared_pair(
+                         static_cast<index_type>(x) * in.rows.atoms() + y);
         if (x == y)
             for (int q = begin; q < end; ++q)
                 own_pair(i, q - begin) = 0.0;
@@ -1069,7 +1072,13 @@ struct ValidateFunctor {
         }
         idx -= e_feat;
         if (idx < e_chan) {
-            if (channel(idx) < 0) ++acc.v[2];
+            const int ch = channel(idx);
+            // Indexed rows use channel as 1 + 3*atom + component.
+            if (ch < 0 || (rows.indexed() &&
+                           static_cast<index_type>(ch) >
+                               static_cast<index_type>(3) * rows.atoms())) {
+                ++acc.v[2];
+            }
             return;
         }
         idx -= e_chan;
@@ -1531,11 +1540,16 @@ void contract_kernel_derivatives(
         const index_type n = rows.rows();
         const std::size_t geometries = rows.q.extent(0);
         int degree = 0;
-        Kokkos::parallel_reduce(
-            "gpr::linalg::kokkos_joint::contract_degree",
-            Kokkos::RangePolicy<ExecSpace>(exec, 0, rows.atoms()),
-            detail::DegreeFunctor<ExecSpace>{rows.atom_offsets},
-            Kokkos::Max<int>(degree));
+        // An empty Max reduction writes INT_MIN, not the initial 0.
+        // Zero moving atoms is a valid energy-only topology.
+        if (rows.atoms() > 0) {
+            Kokkos::parallel_reduce(
+                "gpr::linalg::kokkos_joint::contract_degree",
+                Kokkos::RangePolicy<ExecSpace>(exec, 0, rows.atoms()),
+                detail::DegreeFunctor<ExecSpace>{rows.atom_offsets},
+                Kokkos::Max<int>(degree));
+        }
+        detail::require(degree >= 0, "negative atom degree");
         const auto without = [&exec](const char* label) {
             return Kokkos::view_alloc(exec, Kokkos::WithoutInitializing,
                                       std::string(label));

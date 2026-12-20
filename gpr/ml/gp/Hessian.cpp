@@ -100,14 +100,16 @@ private:
     linalg::BackendContext& backend_ctx, const Eigen::VectorXd& alpha,
     const EigenMatrix& first, const EigenMatrix& second)
 {
-    const EigenMatrix solve_first = kernel_inverse.solve_mat(first);
+    const EigenMatrix sym_first = 0.5 * (first + first.transpose());
+    const EigenMatrix sym_second = 0.5 * (second + second.transpose());
+    const EigenMatrix solve_first = kernel_inverse.solve_mat(sym_first);
     const double trace_adad =
         backend_ctx.trace_product(solve_first, solve_first.transpose());
-    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd v = sym_first * alpha;
     const Eigen::VectorXd z = kernel_inverse.solve(v);
-    const double trace_ae = kernel_inverse.trace_inv_times(second);
+    const double trace_ae = kernel_inverse.trace_inv_times(sym_second);
     const double quad = v.dot(z);
-    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double alpha_e_alpha = alpha.dot(sym_second * alpha);
     return 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha);
 }
 
@@ -133,7 +135,9 @@ bool composeChartDirection(const std::vector<EigenMatrix>& terms,
     first = EigenMatrix::Zero(n, n);
     const Eigen::Index n_terms = std::min(direction.size(), n_covariance);
     for (Eigen::Index i = 0; i < n_terms; ++i) {
-        first.noalias() += direction(i) * terms[static_cast<std::size_t>(i)];
+        const EigenMatrix& term = terms[static_cast<std::size_t>(i)];
+        if (term.rows() != n || term.cols() != n) return false;
+        first.noalias() += direction(i) * term;
     }
     if (learn_noise && direction.size() > n_covariance && noise > 0.0) {
         const double noise_direction = direction(n_covariance);
@@ -192,7 +196,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         return false;
     }
 
-    if (!is_decomposed_succesfully || direction.size() == 0) return false;
+    if (!is_decomposed_succesfully || direction.size() == 0 ||
+        !direction.allFinite())
+        return false;
     if (sexpat_cov_func == nullptr) return false;
     // The analytic oracle is valid for single-pair-type systems:
     // the closed-form derivation
@@ -417,7 +423,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvatureWithInverse(
 {
     curvature = std::numeric_limits<double>::quiet_NaN();
 
-    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+    if (!hyperparameterEnergyIsGaussian() ||
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
             HyperparameterObjectiveMode::LOCAL_LOO) {
         return false;
@@ -433,15 +440,18 @@ bool GaussianProcessRegression::evaluateDirectionalCurvatureWithInverse(
     if (sexpat_cov_func->usesManifoldChart()) {
         std::vector<EigenMatrix> dC;
         EigenMatrix Cpp;
+        EigenMatrix Cp;
         if (!assembleCompositeJointCovarianceDerivatives(
                 x, x_ind, *sexpat_cov_func, dC) ||
-            dC.size() < 2 ||
             !assembleCompositeJointCovarianceSecondDerivative(
-                x, x_ind, *sexpat_cov_func, direction, Cpp)) {
+                x, x_ind, *sexpat_cov_func, direction, Cpp) ||
+            !composeChartDirection(
+                dC, covarianceParameterCount(), likelihoodNoiseVariance(),
+                lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+                direction, Cp, Cpp) ||
+            Cp.rows() != y.size() || Cpp.rows() != y.size()) {
             return false;
         }
-        if (dC[0].rows() != y.size() || Cpp.rows() != y.size()) return false;
-        const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
         const Eigen::VectorXd alpha = kernel_inverse.solve(y);
         if (alpha.size() != y.size() || !alpha.allFinite()) return false;
         curvature = directionalCurvatureFromKernelInverse(
@@ -576,6 +586,14 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
 #endif
 
     const Eigen::Index p = direction.size();
+    Eigen::VectorXd probe_direction = direction;
+    double probe_scale = 1.0;
+    const double dir_inf = direction.lpNorm<Eigen::Infinity>();
+    if (dir_inf > 0.0 && dir_inf != 1.0) {
+        probe_scale = dir_inf;
+        probe_direction /= dir_inf;
+        if (!probe_direction.allFinite()) return false;
+    }
     const bool permute = hasTrainingPermutation();
     const auto factor_frame = [&](EigenMatrix& matrix) {
         if (permute) {
@@ -593,7 +611,8 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     auto contract = [&](auto&& assemble) -> bool {
         EigenMatrix directional;
         EigenMatrix second_direction;
-        if (!assemble(direction, directional, second_direction)) return false;
+        if (!assemble(probe_direction, directional, second_direction))
+            return false;
         factor_frame(directional);
         const Eigen::VectorXd beta =
             trainingSolver().solve(directional * alpha);
@@ -605,7 +624,7 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         const EigenMatrix metric = (inverse * directional) * inverse;
 #endif
         const auto [noise_first, noise_second] =
-            rigidNoiseDerivatives(direction);
+            rigidNoiseDerivatives(probe_direction);
         for (Eigen::Index i = 0; i < p; ++i) {
             const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, i);
             EigenMatrix kernel_i;
@@ -613,7 +632,7 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
             EigenMatrix unused;
             EigenMatrix second_sum;
             if (!assemble(axis, kernel_i, second_i) ||
-                !assemble(direction + axis, unused, second_sum)) {
+                !assemble(probe_direction + axis, unused, second_sum)) {
                 return false;
             }
             EigenMatrix mixed =
@@ -639,7 +658,7 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                 const auto [axis_first, axis_second] =
                     rigidNoiseDerivatives(axis);
                 const double sum_second =
-                    rigidNoiseDerivatives(direction + axis).second;
+                    rigidNoiseDerivatives(probe_direction + axis).second;
                 data(i) += rigid_deflation_.rigidCurvature(
                     noise_first, axis_first,
                     0.5 * (sum_second - noise_second - axis_second));
@@ -708,12 +727,18 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     }
     if (!contracted) return false;
 
+    const double prior_direction =
+        sexpat_cov_func->calculateDirectionalLogPriorCurvature(probe_direction);
     for (Eigen::Index i = 0; i < p; ++i) {
         const Eigen::VectorXd axis = Eigen::VectorXd::Unit(p, i);
-        data(i) -=
-            sexpat_cov_func->calculateDirectionalLogPriorCurvature(axis) *
-            direction(i);
+        const double prior_axis =
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(axis);
+        const double prior_sum =
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(
+                probe_direction + axis);
+        data(i) -= 0.5 * (prior_sum - prior_direction - prior_axis);
     }
+    data *= probe_scale;
     if (!data.allFinite()) return false;
     product = std::move(data);
     return true;
@@ -1012,7 +1037,12 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     //                             ordered (0,1), (0,2), .., (0,p-1),
     //                                     (1,2), .., (p-2, p-1).
     const int n_diag = p;
-    const int n_off = p * (p - 1) / 2;
+    const long long n_off_ll =
+        static_cast<long long>(p) * static_cast<long long>(p - 1) / 2;
+    if (n_off_ll > static_cast<long long>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    const int n_off = static_cast<int>(n_off_ll);
     const int n_probes = n_diag + n_off;
 
     auto direction_for_probe = [p, n_diag, &directions](int probe_idx) {
@@ -1036,8 +1066,106 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         return direction;
     };
 
+    auto pair_curvature = [&](const Eigen::VectorXd& u,
+                              const Eigen::VectorXd& v) -> double {
+        if (use_hssvd_curvature) {
+            const double qs = probe(u + v);
+            const double qu = probe(u);
+            const double qv = probe(v);
+            if (!std::isfinite(qs) || !std::isfinite(qu) ||
+                !std::isfinite(qv)) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+            return 0.5 * (qs - qu - qv);
+        }
+        const double su = u.lpNorm<Eigen::Infinity>();
+        const double sv = v.lpNorm<Eigen::Infinity>();
+        if (!(su > 0.0) || !(sv > 0.0)) return 0.0;
+        const Eigen::VectorXd us = u / su;
+        const Eigen::VectorXd vs = v / sv;
+        auto load = [&](const Eigen::VectorXd& dir, EigenMatrix& first,
+                        EigenMatrix& second) -> bool {
+            if (!geometry_ready ||
+                !assembleDirectionalCovarianceDerivativesFromGeometry(
+                    training_geometry, x, x_ind, uDdim, dir, first, second,
+                    /*serial_per_rank=*/false)) {
+                assembleDirectionalCovarianceDerivatives(
+                    x, x_ind, uDdim, dir, first, second,
+                    /*serial_per_rank=*/false);
+            }
+            if (first.size() == 0 || second.size() == 0 || !first.allFinite() ||
+                !second.allFinite()) {
+                return false;
+            }
+            first = 0.5 * (first + first.transpose());
+            second = 0.5 * (second + second.transpose());
+            if (hasTrainingPermutation()) {
+                first =
+                    gpr::permuteSymmetricMatrix(first, training_permutation_);
+                second =
+                    gpr::permuteSymmetricMatrix(second, training_permutation_);
+            }
+            if (deflated) {
+                first = rigid_deflation_.projectSymmetric(first);
+                second = rigid_deflation_.projectSymmetric(second);
+            }
+            return true;
+        };
+        EigenMatrix Du;
+        EigenMatrix Eu;
+        EigenMatrix Dv;
+        EigenMatrix Ev;
+        EigenMatrix Dsum;
+        EigenMatrix Esum;
+        if (!load(us, Du, Eu) || !load(vs, Dv, Ev) ||
+            !load(us + vs, Dsum, Esum)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const EigenMatrix mixed = 0.5 * (Esum - Eu - Ev);
+        const EigenMatrix solve_u = trainingSolver().solveColumns(Du);
+        const EigenMatrix solve_v = trainingSolver().solveColumns(Dv);
+        const double trace_cross =
+            backend().trace_product(solve_u, solve_v.transpose());
+        const double trace_second = backend().trace_product(invC, mixed);
+        const double quad =
+            (Du * alpha).dot(trainingSolver().solve(Dv * alpha));
+        const double second_quad = alpha.dot(mixed * alpha);
+        double rigid_b = 0.0;
+        if (deflated) {
+            const auto nu = rigidNoiseDerivatives(us);
+            const auto nv = rigidNoiseDerivatives(vs);
+            const double n2s = rigidNoiseDerivatives(us + vs).second;
+            rigid_b = rigid_deflation_.rigidCurvature(
+                nu.first, nv.first, 0.5 * (n2s - nu.second - nv.second));
+        }
+        const double cu =
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(us);
+        const double cv =
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(vs);
+        const double cs =
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(us + vs);
+        const double prior_b = -0.5 * (cs - cu - cv);
+        const double kernel_b =
+            -0.5 * trace_cross + 0.5 * trace_second + quad - 0.5 * second_quad;
+        const double value = (kernel_b + rigid_b + prior_b) * su * sv;
+        return std::isfinite(value) ? value
+                                    : std::numeric_limits<double>::quiet_NaN();
+    };
+
     const std::function<double(int)> probe_by_index = [&](int probe_idx) {
-        return probe(direction_for_probe(probe_idx));
+        if (probe_idx < n_diag || use_hssvd_curvature) {
+            return probe(direction_for_probe(probe_idx));
+        }
+        int off_idx = probe_idx - n_diag;
+        for (int i = 0; i < p; ++i) {
+            const int row_count = p - i - 1;
+            if (off_idx < row_count) {
+                const int j = i + 1 + off_idx;
+                return pair_curvature(directions.col(i), directions.col(j));
+            }
+            off_idx -= row_count;
+        }
+        return std::numeric_limits<double>::quiet_NaN();
     };
 
     linalg::MpiContext probe_ctx = linalg::MpiContext::local();
@@ -1076,7 +1204,8 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     for (int i = 0; i < p; ++i) {
         for (int j = i + 1; j < p; ++j, ++off_idx) {
             const double h_sum = probe_values(n_diag + off_idx);
-            const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
+            const double h_ij =
+                use_hssvd_curvature ? 0.5 * (h_sum - H(i, i) - H(j, j)) : h_sum;
             H(i, j) = h_ij;
             H(j, i) = h_ij;
         }
@@ -1089,9 +1218,11 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     // after a one-time install. The Laplace predict path has its own posterior
     // cache (ensureLaplacePosterior) and is unaffected; the MAP path assembles
     // the Hessian once per fit, so no reuse is lost.
-    hssvd_objective_basis_valid_ = false;
-    clearHssvdPendingCovariance();
-    hssvd_objective_trace_via_cholesky_ = false;
+    if (use_hssvd_curvature) {
+        hssvd_objective_basis_valid_ = false;
+        clearHssvdPendingCovariance();
+        hssvd_objective_trace_via_cholesky_ = false;
+    }
 
     return true;
 }
@@ -1101,11 +1232,13 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
 {
     const int p = n_hyperparameters;
-    H = Eigen::MatrixXd::Constant(p, p,
-                                  std::numeric_limits<double>::quiet_NaN());
-    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
+    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows() ||
+        rigid_deflation_.isActiveForFullOrder(y.rows())) {
+        H.resize(0, 0);
         return false;
     }
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
     if (!hyperparameterEnergyIsGaussian() ||
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
         hyperparameter_objective_mode_ ==
@@ -1176,7 +1309,12 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     };
 
     const int n_diag = p;
-    const int n_off = p * (p - 1) / 2;
+    const long long n_off_ll =
+        static_cast<long long>(p) * static_cast<long long>(p - 1) / 2;
+    if (n_off_ll > static_cast<long long>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    const int n_off = static_cast<int>(n_off_ll);
     const int n_probes = n_diag + n_off;
 
     auto direction_for_probe = [p, n_diag](int probe_idx) {

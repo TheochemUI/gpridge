@@ -80,7 +80,7 @@ struct TileGeometry {
     int nb = 0, nprow = 1, npcol = 1, myrow = 0, mycol = 0;
     int tiles(int extent) const
     {
-        return (extent + nb - 1) / nb;
+        return static_cast<int>((static_cast<long long>(extent) + nb - 1) / nb);
     }
     int span(int tile, int extent) const
     {
@@ -201,6 +201,7 @@ public:
           storage_(AlignedBlockCache::acquire(bytes_))
     {
         if (storage_ == nullptr) throw std::bad_alloc();
+        std::memset(storage_, 0, bytes_);
         map() = source;
     }
     AlignedTile(const AlignedTile&) = delete;
@@ -253,6 +254,7 @@ public:
                 std::aligned_alloc(64, doubles * sizeof(double))));
             if (!storage_) throw std::bad_alloc();
             capacity_ = doubles;
+            std::memset(storage_.get(), 0, doubles * sizeof(double));
         }
         return storage_.get();
     }
@@ -278,6 +280,76 @@ inline TileMap tileAt(double* base, int lld, const TileGeometry& g,
                        static_cast<std::size_t>(col_tile / g.npcol) * g.nb *
                            static_cast<std::size_t>(lld),
                    rows, cols, Eigen::OuterStride<>(lld));
+}
+
+inline void copyStoredTriangle(double* dest, int ld, const TileMap& src,
+                               bool lower)
+{
+    const int n = static_cast<int>(src.rows());
+    for (int c = 0; c < n; ++c) {
+        for (int r = 0; r < n; ++r) {
+            const bool stored = lower ? (r >= c) : (r <= c);
+            dest[static_cast<std::size_t>(c) * static_cast<std::size_t>(ld) +
+                 static_cast<std::size_t>(r)] = stored ? src(r, c) : 0.0;
+        }
+    }
+}
+
+/// Finite stored triangle with a positive diagonal. NaN fails the range
+/// test because it does not compare less than or equal to the limit.
+inline bool storedLowerOk(const double* tile, int ld, int n)
+{
+    const double limit = std::numeric_limits<double>::max();
+    for (int c = 0; c < n; ++c) {
+        for (int r = c; r < n; ++r) {
+            const double v = tile[static_cast<std::size_t>(c) *
+                                      static_cast<std::size_t>(ld) +
+                                  static_cast<std::size_t>(r)];
+            if (!(v <= limit && v >= -limit)) return false;
+            if (r == c && !(v > 0.0)) return false;
+        }
+    }
+    return true;
+}
+
+inline void broadcastDoubles(double* data, std::int64_t count, int root,
+                             MPI_Comm comm)
+{
+    const std::int64_t limit = std::numeric_limits<int>::max();
+    for (std::int64_t offset = 0; offset < count;) {
+        const std::int64_t chunk =
+            std::min<std::int64_t>(count - offset, limit);
+        MPI_Bcast(data + static_cast<std::size_t>(offset),
+                  static_cast<int>(chunk), MPI_DOUBLE, root, comm);
+        offset += chunk;
+    }
+}
+
+inline void sendDoubles(const double* data, std::int64_t count, int dest,
+                        int tag, MPI_Comm comm)
+{
+    const std::int64_t limit = std::numeric_limits<int>::max();
+    for (std::int64_t offset = 0; offset < count;) {
+        const std::int64_t chunk =
+            std::min<std::int64_t>(count - offset, limit);
+        MPI_Send(data + static_cast<std::size_t>(offset),
+                 static_cast<int>(chunk), MPI_DOUBLE, dest, tag, comm);
+        offset += chunk;
+    }
+}
+
+inline void recvDoubles(double* data, std::int64_t count, int source, int tag,
+                        MPI_Comm comm)
+{
+    const std::int64_t limit = std::numeric_limits<int>::max();
+    for (std::int64_t offset = 0; offset < count;) {
+        const std::int64_t chunk =
+            std::min<std::int64_t>(count - offset, limit);
+        MPI_Recv(data + static_cast<std::size_t>(offset),
+                 static_cast<int>(chunk), MPI_DOUBLE, source, tag, comm,
+                 MPI_STATUS_IGNORE);
+        offset += chunk;
+    }
 }
 
 enum class Triangle { Lower, Upper };
@@ -339,7 +411,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     // A wider group updates the next group's rows, then applies later rows
     // while that next group is solved into the other panel set. Each tile
     // still receives the panels one at a time, in solution order.
-    const auto local_rows = (row_tiles + g.nprow - 1LL) / g.nprow;
+    const auto local_rows =
+        (static_cast<long long>(row_tiles) + g.nprow - 1) / g.nprow;
     const int requested_group =
         std::clamp(choleskyPanelGroup().load(), 1, row_tiles);
     const long double max_prefetch =
@@ -370,7 +443,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
     std::vector<int> counts(g.npcol), displacements(g.npcol);
     std::vector<std::size_t> factor_offsets(static_cast<std::size_t>(group));
     if (group > 1) {
-        const auto local_cols = (col_tiles + g.npcol - 1LL) / g.npcol;
+        const auto local_cols =
+            (static_cast<long long>(col_tiles) + g.npcol - 1) / g.npcol;
         const long double bytes =
             (lookahead ? 2.0L : 1.0L) * static_cast<long double>(group) *
             (local_rows + 1 + local_cols) *
@@ -514,11 +588,12 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                         tileAt(const_cast<double*>(T), lld_t, g, i, p.k, bi,
                                bk);
                 }
-                if (g.myrow == g.ownerRow(p.k))
-                    Eigen::Map<Eigen::MatrixXd>(p.panel + p.diagonal_offset, bk,
-                                                bk) =
-                        tileAt(const_cast<double*>(T), lld_t, g, p.k, p.k, bk,
-                               bk);
+                if (g.myrow == g.ownerRow(p.k)) {
+                    TileMap source = tileAt(const_cast<double*>(T), lld_t, g,
+                                            p.k, p.k, bk, bk);
+                    copyStoredTriangle(p.panel + p.diagonal_offset, bk, source,
+                                       forward);
+                }
             }
             if (total > 0)
                 MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, data, counts.data(),
@@ -563,18 +638,17 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                 if (g.mycol == kc) {
                     TileMap source =
                         tileAt(const_cast<double*>(T), lld_t, g, k, k, bk, bk);
-                    Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) =
-                        source;
+                    copyStoredTriangle(diagonal.data(), bk, source, forward);
                 }
+                const std::int64_t diag_count =
+                    static_cast<std::int64_t>(bk) * bk;
                 if (!single)
-                    MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kc,
-                              comms.row);
+                    broadcastDoubles(diagonal.data(), diag_count, kc,
+                                     comms.row);
                 else if (sends_diagonal)
-                    MPI_Send(diagonal.data(), bk * bk, MPI_DOUBLE, 0, 0,
-                             comms.row);
+                    sendDoubles(diagonal.data(), diag_count, 0, 0, comms.row);
                 else if (kc != 0)
-                    MPI_Recv(diagonal.data(), bk * bk, MPI_DOUBLE, kc, 0,
-                             comms.row, MPI_STATUS_IGNORE);
+                    recvDoubles(diagonal.data(), diag_count, kc, 0, comms.row);
             }
             Eigen::Map<const Eigen::MatrixXd> d(diagonal.data(), bk, bk);
             // One aligned copy of the diagonal tile serves every column.
@@ -600,8 +674,8 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
             });
         }
         if (solved_size > 0)
-            MPI_Bcast(solved, static_cast<int>(solved_size), MPI_DOUBLE, kr,
-                      comms.col);
+            broadcastDoubles(solved, static_cast<std::int64_t>(solved_size), kr,
+                             comms.col);
 
         // Panel of T below (forward) or above (backward) the diagonal tile,
         // restricted to the tile rows of this process row.
@@ -632,16 +706,14 @@ inline void trsm(DistributedState& st, Triangle triangle, const double* T,
                     }
                 }
                 if (panel_size > 0) {
+                    const std::int64_t panel_count =
+                        static_cast<std::int64_t>(panel_size);
                     if (!single)
-                        MPI_Bcast(panel, static_cast<int>(panel_size),
-                                  MPI_DOUBLE, kc, comms.row);
+                        broadcastDoubles(panel, panel_count, kc, comms.row);
                     else if (kc != 0 && g.mycol == kc)
-                        MPI_Send(panel, static_cast<int>(panel_size),
-                                 MPI_DOUBLE, 0, 1, comms.row);
+                        sendDoubles(panel, panel_count, 0, 1, comms.row);
                     else if (kc != 0 && g.mycol == 0)
-                        MPI_Recv(panel, static_cast<int>(panel_size),
-                                 MPI_DOUBLE, kc, 1, comms.row,
-                                 MPI_STATUS_IGNORE);
+                        recvDoubles(panel, panel_count, kc, 1, comms.row);
                 }
             }
         }
@@ -847,9 +919,16 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     const int np = st.nprocs();
     const int local_cols = g.localColumns(n);
     const std::size_t local_size = static_cast<std::size_t>(lld) * local_cols;
+    const std::int64_t tile_entries = static_cast<std::int64_t>(g.nb) * g.nb;
     if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
-    batch_entries = std::max<std::int64_t>(
-        batch_entries, static_cast<std::int64_t>(g.nb) * g.nb);
+    batch_entries = std::max<std::int64_t>(batch_entries, tile_entries);
+    // One message carries at most one full tile. Refuse a tile that cannot
+    // fit in an int MPI count, and cap a larger batch to that count.
+    if (np > 1 && tile_entries > std::numeric_limits<int>::max())
+        throw std::length_error(
+            "canonical transpose tile exceeds MPI count range");
+    if (np > 1 && batch_entries > std::numeric_limits<int>::max())
+        batch_entries = std::numeric_limits<int>::max();
     requireWorkspaceBudget(
         st, "the transposed Cholesky factor",
         transposeWorkspaceBytes(desc, local_cols, np > 1 ? batch_entries : 0),
@@ -1071,27 +1150,35 @@ inline Eigen::MatrixXd gramTiles(const Eigen::MatrixXd& x, int nb)
                 gram(i, j) = gram(j, i);
         return gram;
     }
-    const int row_tiles = (rows + nb - 1) / nb;
-    const int col_tiles = (cols + nb - 1) / nb;
+    const int row_tiles =
+        static_cast<int>((static_cast<long long>(rows) + nb - 1) / nb);
+    const int col_tiles =
+        static_cast<int>((static_cast<long long>(cols) + nb - 1) / nb);
     for (int k = 0; k < row_tiles; ++k) {
         const int bk = std::min(nb, rows - k * nb);
         const Eigen::MatrixXd slab = x.middleRows(k * nb, bk);
-        parallelFor(static_cast<long>(col_tiles) * (col_tiles + 1) / 2,
-                    [&](long pair) {
-                        int i = 0;
-                        while ((i + 1) * (i + 2) / 2 <= pair)
-                            ++i;
-                        const int j = pair - i * (i + 1) / 2;
-                        const int bi = std::min(nb, cols - i * nb);
-                        const int bj = std::min(nb, cols - j * nb);
-                        AlignedTile left(slab.middleCols(i * nb, bi)),
-                            right(slab.middleCols(j * nb, bj)),
-                            sum(gram.block(i * nb, j * nb, bi, bj));
-                        portable_tiles::addTransposeProduct(
-                            sum.map().data(), left.map().data(),
-                            right.map().data(), bi, bj, bk);
-                        gram.block(i * nb, j * nb, bi, bj) = sum.map();
-                    });
+        const long long tile_pairs = static_cast<long long>(col_tiles) *
+                                     (static_cast<long long>(col_tiles) + 1) /
+                                     2;
+        parallelFor(static_cast<long>(tile_pairs), [&](long pair) {
+            int i = 0;
+            while ((static_cast<long long>(i) + 1) *
+                       (static_cast<long long>(i) + 2) / 2 <=
+                   pair)
+                ++i;
+            const int j = static_cast<int>(
+                pair - static_cast<long long>(i) *
+                           (static_cast<long long>(i) + 1) / 2);
+            const int bi = std::min(nb, cols - i * nb);
+            const int bj = std::min(nb, cols - j * nb);
+            AlignedTile left(slab.middleCols(i * nb, bi)),
+                right(slab.middleCols(j * nb, bj)),
+                sum(gram.block(i * nb, j * nb, bi, bj));
+            portable_tiles::addTransposeProduct(sum.map().data(),
+                                                left.map().data(),
+                                                right.map().data(), bi, bj, bk);
+            gram.block(i * nb, j * nb, bi, bj) = sum.map();
+        });
     }
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < j; ++i)
@@ -1198,6 +1285,20 @@ inline void extendBorder(DistributedState& st,
         };
         // Tile row j of the factor goes from its owners (jr, column) to the
         // border-owning ranks of process column jc.
+        std::int64_t column_bytes_sum = 0;
+        std::int64_t column_bytes_max = 0;
+        for (int column = 0; column < g.npcol; ++column) {
+            const int count = tiles_in_column(column);
+            if (count == 0) continue;
+            const std::int64_t elems =
+                static_cast<std::int64_t>(count) * nb * nb;
+            column_bytes_sum += elems;
+            if (elems > column_bytes_max) column_bytes_max = elems;
+        }
+        if (column_bytes_max > std::numeric_limits<int>::max() ||
+            column_bytes_sum > std::numeric_limits<int>::max())
+            throw std::length_error(
+                "canonical border exchange exceeds MPI count range");
         std::fill(send_counts.begin(), send_counts.end(), 0);
         std::fill(recv_counts.begin(), recv_counts.end(), 0);
         for (int column = 0; column < g.npcol; ++column) {
@@ -1207,7 +1308,8 @@ inline void extendBorder(DistributedState& st,
             for (int row = 0; row < g.nprow; ++row) {
                 if (!row_has_border[static_cast<std::size_t>(row)]) continue;
                 const int target = world_rank(row, jc);
-                const int size = count * nb * nb;
+                const int size = static_cast<int>(
+                    static_cast<std::int64_t>(count) * nb * nb);
                 if (source == st.myrank()) send_counts[target] = size;
                 if (target == st.myrank()) recv_counts[source] = size;
             }
@@ -1226,8 +1328,7 @@ inline void extendBorder(DistributedState& st,
                 TileMap tile = tileAt(A, lld, g, j, k, nb, nb);
                 Eigen::Map<Eigen::MatrixXd> out(send.data() + at, nb, nb);
                 if (k == j)
-                    out = Eigen::MatrixXd(
-                        Eigen::MatrixXd(tile).triangularView<Eigen::Lower>());
+                    copyStoredTriangle(out.data(), nb, tile, true);
                 else
                     out = tile;
                 at += static_cast<std::size_t>(nb) * nb;
@@ -1287,8 +1388,8 @@ inline void extendBorder(DistributedState& st,
                     at += static_cast<std::size_t>(bi) * nb;
                 }
             }
-            MPI_Bcast(row_buffer.data(), static_cast<int>(size), MPI_DOUBLE, jc,
-                      comms.row);
+            broadcastDoubles(row_buffer.data(), static_cast<std::int64_t>(size),
+                             jc, comms.row);
             if (g.mycol != jc) {
                 std::size_t at = 0;
                 for (std::size_t q = 0; q < mine.size(); ++q) {
@@ -1315,8 +1416,8 @@ inline void extendBorder(DistributedState& st,
             for (std::size_t q = 0; q < mine.size(); ++q)
                 if (mine[q] == i2) block = xrow[q];
         }
-        MPI_Bcast(block.data(), static_cast<int>(block.size()), MPI_DOUBLE,
-                  g.ownerRow(i2), comms.col);
+        broadcastDoubles(block.data(), static_cast<std::int64_t>(block.size()),
+                         g.ownerRow(i2), comms.col);
     }
     std::vector<std::pair<int, int>> pairs;
     for (std::size_t q = 0; q < mine.size(); ++q)
@@ -1431,7 +1532,12 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
                 if (g.myrow == kr) {
                     double* tile = A + local_row(k) + local_col(k) * lld;
                     if (!final_diagonal) {
-                        if (!fixed::choleskyLower(tile, lld, bk)) {
+                        for (int c = 1; c < bk; ++c)
+                            for (int r = 0; r < c; ++r)
+                                tile[r + static_cast<std::size_t>(c) * lld] =
+                                    0.0;
+                        if (!storedLowerOk(tile, lld, bk) ||
+                            !fixed::choleskyLower(tile, lld, bk)) {
                             healthy = 0;
                             for (int c = 0; c < bk; ++c)
                                 for (int r = 0; r < bk; ++r)
@@ -1444,12 +1550,21 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
                                 tile[r + static_cast<std::size_t>(c) * lld] =
                                     0.0;
                     }
+                    if (!storedLowerOk(tile, lld, bk)) {
+                        healthy = 0;
+                        for (int c = 0; c < bk; ++c)
+                            for (int r = 0; r < bk; ++r)
+                                tile[r + static_cast<std::size_t>(c) * lld] =
+                                    r == c ? 1.0 : 0.0;
+                    }
                     for (int c = 0; c < bk; ++c)
                         for (int r = c; r < bk; ++r)
                             diagonal[r + static_cast<std::size_t>(c) * bk] =
                                 tile[r + static_cast<std::size_t>(c) * lld];
                 }
-                MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kr, comms.col);
+                broadcastDoubles(diagonal.data(),
+                                 static_cast<std::int64_t>(bk) * bk, kr,
+                                 comms.col);
             }
 
             // Panel tiles below the diagonal in my process row: rows from
@@ -1487,8 +1602,9 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
                                     static_cast<std::size_t>(c) * panel_rows);
             }
             if (panel_rows > 0)
-                MPI_Bcast(row_panel.data(), static_cast<int>(panel_rows * bk),
-                          MPI_DOUBLE, kc, comms.row);
+                broadcastDoubles(row_panel.data(),
+                                 static_cast<std::int64_t>(panel_rows) * bk, kc,
+                                 comms.row);
 
             // Column panel: L_jk for my column tiles j > k, stacked by
             // ascending j. Process row r holds the tiles it owns in its row
@@ -1524,8 +1640,9 @@ inline bool potrfLowerExact(DistributedState& st, const schemeii::Context& ctx,
                         at += static_cast<std::size_t>(bj);
                     }
                 }
-                MPI_Bcast(chunk.data(), static_cast<int>(rows * bk), MPI_DOUBLE,
-                          r, comms.col);
+                broadcastDoubles(chunk.data(),
+                                 static_cast<std::int64_t>(rows) * bk, r,
+                                 comms.col);
                 std::size_t at = 0;
                 for (const int j: mine) {
                     const std::size_t offset =
@@ -1690,18 +1807,27 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             diagonal.assign(static_cast<std::size_t>(bk) * bk, 0.0);
             if (g.myrow == kr) {
                 TileMap tile = tileAt(A, lld, g, k, k, bk, bk);
-                scratch = tile;
+                scratch.resize(bk, bk);
+                copyStoredTriangle(scratch.data(), bk, tile, true);
                 AlignedTile block(scratch);
-                if (portable_tiles::factorLower(block.map().data(), bk)) {
-                    scratch = block.map().triangularView<Eigen::Lower>();
-                } else {
+                if (!storedLowerOk(scratch.data(), bk, bk) ||
+                    !portable_tiles::factorLower(block.map().data(), bk)) {
                     healthy = 0;
                     scratch.setIdentity(bk, bk);
+                } else {
+                    TileMap factored(block.map().data(), bk, bk,
+                                     Eigen::OuterStride<>(bk));
+                    copyStoredTriangle(scratch.data(), bk, factored, true);
+                    if (!storedLowerOk(scratch.data(), bk, bk)) {
+                        healthy = 0;
+                        scratch.setIdentity(bk, bk);
+                    }
                 }
                 tile = scratch;
                 Eigen::Map<Eigen::MatrixXd>(diagonal.data(), bk, bk) = scratch;
             }
-            MPI_Bcast(diagonal.data(), bk * bk, MPI_DOUBLE, kr, comms.col);
+            broadcastDoubles(diagonal.data(),
+                             static_cast<std::int64_t>(bk) * bk, kr, comms.col);
         }
 
         // Panel tiles below the diagonal tile in this process row.
@@ -1737,8 +1863,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
             });
         }
         if (row_size > 0)
-            MPI_Bcast(p.row, static_cast<int>(row_size), MPI_DOUBLE, kc,
-                      comms.row);
+            broadcastDoubles(p.row, static_cast<std::int64_t>(row_size), kc,
+                             comms.row);
 
         // The process column that owns tile column j needs panel tile j,
         // which the row broadcast delivered to process (j mod nprow, any
@@ -1780,8 +1906,8 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
                         p.col + p.col_slot[static_cast<std::size_t>(j)]);
                 }
             }
-            MPI_Bcast(p.col + begin, static_cast<int>(chunk), MPI_DOUBLE, r,
-                      comms.col);
+            broadcastDoubles(p.col + begin, static_cast<std::int64_t>(chunk), r,
+                             comms.col);
         }
     };
 

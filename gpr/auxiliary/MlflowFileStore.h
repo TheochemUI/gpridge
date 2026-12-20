@@ -162,6 +162,8 @@ private:
     void uploadRecordStreams();
     void appendLocal(const std::filesystem::path& file,
                      const std::string& text);
+    void flushIfRoom(std::size_t add_metrics, std::size_t add_params,
+                     std::size_t add_tags);
     std::filesystem::path store_;
     std::filesystem::path run_dir_;
     std::string experiment_id_;

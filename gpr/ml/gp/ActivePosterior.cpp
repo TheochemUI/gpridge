@@ -97,6 +97,9 @@ bool hasFullFitPrefix(const Observation& full, const Observation& background)
     const Eigen::Index n = background.R.rows();
     if (n == 0 || full.R.rows() <= n || full.R.cols() != background.R.cols())
         return false;
+    if (full.G.rows() < n || background.G.rows() != n ||
+        full.G.cols() != background.G.cols())
+        return false;
     if (!(full.R.topRows(n).array() == background.R.array()).all() ||
         !(full.G.topRows(n).array() == background.G.array()).all())
         return false;

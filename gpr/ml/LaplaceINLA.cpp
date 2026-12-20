@@ -198,6 +198,10 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     // Both rules preserve the Gaussian mean and covariance; the corner
     // points change the higher mixed moments of the quadrature.
     if (include_corners && p >= 2) {
+        if (p >= 31) {
+            throw std::invalid_argument(
+                "LaplaceINLA::buildGrid: corner count is not representable");
+        }
         const int n_corner = 1 << p;
         const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
         for (int bits = 0; bits < n_corner; ++bits) {
@@ -254,17 +258,30 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
                 "ObservationLikelihood attached (setObservationLikelihood)");
         }
         const Eigen::VectorXd f_mode = findFMode(K_XX, y, *ol_);
-        return -laplaceMarginalLogLik(K_XX, y, f_mode, *ol_);
+        const double marginal = -laplaceMarginalLogLik(K_XX, y, f_mode, *ol_);
+        if (std::isnan(marginal)) {
+            return std::numeric_limits<double>::infinity();
+        }
+        return marginal;
     }
 
     Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
+    if (solver.info() != Eigen::Success) {
+        return std::numeric_limits<double>::infinity();
+    }
     const Eigen::VectorXd D = solver.eigenvalues();
     const EigenMatrix U = solver.eigenvectors();
+    if (D.size() != K_XX.rows() || !D.allFinite() || !U.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     FactorizedLikelihood fl;
     fl.setEigendecomposition(D, U, y);
 
     const double noise = std::exp(theta(theta.size() - 1));
+    if (!std::isfinite(noise) || !(noise > 0.0)) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     // FactorizedLikelihood::evaluateGP and evaluateTP are negative log
     // marginal likelihoods (lower is better). phi is that NLML minus the
@@ -285,8 +302,15 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
         throw std::runtime_error("LaplaceINLA::fit: buildGrid first");
     }
     const int n = static_cast<int>(theta_k_.size());
+    if (w_grid_.size() != n) {
+        throw std::runtime_error("LaplaceINLA::fit: grid weights are stale");
+    }
     const double phi_star =
         evaluateNLMLAtTheta(y, kb, theta_star_) - log_prior(theta_star_);
+    if (!std::isfinite(phi_star)) {
+        throw std::runtime_error(
+            "LaplaceINLA::fit: mode evidence is not finite");
+    }
 
     // Compute delta_phi_k in parallel: each grid point is an independent
     // NLML evaluation + log-prior call (same cost model as BMA's fit loop).
@@ -303,22 +327,52 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
         delta_phi[k] = phi_k - phi_star - quad;
     }
 
-    // rho_k := exp(-delta_phi_k). Subtract the minimum for numerical
-    // stability before the exp (same log-sum-exp trick BMA uses).
-    const double dmin = *std::min_element(delta_phi.begin(), delta_phi.end());
+    // rho_k := exp(-delta_phi_k). NaN and +inf evidence contribute no
+    // weight. -inf evidence means the Laplace correction has collapsed.
+    // Finite nodes are shifted by their minimum so the largest factor is 1.
+    bool any_finite = false;
+    double dmin = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < n; ++k) {
+        const double delta = delta_phi[static_cast<std::size_t>(k)];
+        if (std::isnan(delta) ||
+            delta == std::numeric_limits<double>::infinity()) {
+            continue;
+        }
+        if (!(delta > -std::numeric_limits<double>::infinity()) ||
+            !std::isfinite(delta)) {
+            throw std::runtime_error(
+                "LaplaceINLA::fit: grid evidence is infinite");
+        }
+        any_finite = true;
+        if (delta < dmin) dmin = delta;
+    }
+    if (!any_finite) {
+        throw std::runtime_error(
+            "LaplaceINLA::fit: all grid weights collapsed to 0");
+    }
     Eigen::VectorXd rho(n);
     for (int k = 0; k < n; ++k) {
-        rho(k) = std::exp(-(delta_phi[k] - dmin));
+        const double delta = delta_phi[static_cast<std::size_t>(k)];
+        if (!std::isfinite(delta)) {
+            rho(k) = 0.0;
+            continue;
+        }
+        rho(k) = std::exp(-(delta - dmin));
     }
 
     // Final posterior weights: w_k = w_k^grid * rho_k / Z.
     w_final_.resize(n);
     double Z = 0.0;
     for (int k = 0; k < n; ++k) {
-        w_final_(k) = w_grid_(k) * rho(k);
-        Z += w_final_(k);
+        const double wk = w_grid_(k) * rho(k);
+        if (!std::isfinite(wk)) {
+            w_final_(k) = 0.0;
+            continue;
+        }
+        w_final_(k) = wk;
+        Z += wk;
     }
-    if (!(Z > 0.0)) {
+    if (!(Z > 0.0) || !std::isfinite(Z)) {
         throw std::runtime_error(
             "LaplaceINLA::fit: all grid weights collapsed to 0");
     }
@@ -351,7 +405,8 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y, KernelBuilder kb,
     double retained_weight = 0.0;
 
     for (size_t k = 0; k < theta_k_.size(); ++k) {
-        if (w_final_(k) < 1e-15) continue;
+        if (!std::isfinite(w_final_(k)) || std::abs(w_final_(k)) < 1e-15)
+            continue;
         retained_weight += w_final_(k);
         const Eigen::VectorXd& theta_k = theta_k_[k];
         auto [K_XX, K_cross, k_diag] = kb(theta_k);

@@ -60,7 +60,12 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         slice_laplace_state_.reset();
         return false;
     }
+    // A delta-method or PSIS cache shares this slot and the same stamp.
+    // Reusing either one would report a one-point or importance-weighted
+    // posterior as the uniform slice mixture.
     if (slice_laplace_state_ && slice_laplace_state_->valid &&
+        !slice_laplace_state_->delta_method &&
+        slice_laplace_state_->sample_weights.empty() &&
         slice_laplace_state_->stamp.matches(stamp)) {
         return true;
     }
@@ -158,9 +163,63 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     fit_guard.restore();
     theta_includes_likelihood_noise_ = saved_theta_includes_noise;
 
-    bool any_failed =
-        !ok_local || sampler_state.theta_samples.empty() ||
-        sampler_state.alpha_cache.size() != sampler_state.theta_samples.size();
+    const Eigen::Index p_dim = theta_init.size();
+    const Eigen::Index n_dim = y_train.size();
+    bool gather_counts = false;
+#ifdef GPR_LINALG_SCALAPACK
+    gather_counts = mpi_up && mpi_size > 1;
+#endif
+    const std::size_t n_theta = sampler_state.theta_samples.size();
+    bool shape_ok = ok_local && n_theta > 0 &&
+                    sampler_state.alpha_cache.size() == n_theta &&
+                    L_per_sample.size() == n_theta;
+    // Allgather indexes exactly M_per_rank samples on every rank. A short
+    // cache is safe only when this rank does not enter the collective.
+    if (gather_counts && shape_ok &&
+        n_theta != static_cast<std::size_t>(M_per_rank)) {
+        shape_ok = false;
+    }
+    if (shape_ok) {
+        for (std::size_t k = 0; k < n_theta; ++k) {
+            const auto& theta_k = sampler_state.theta_samples[k];
+            const auto& alpha_k = sampler_state.alpha_cache[k];
+            const auto& L_k = L_per_sample[k];
+            if (theta_k.size() != p_dim || alpha_k.size() != n_dim ||
+                !theta_k.allFinite() || !alpha_k.allFinite() ||
+                L_k.rows() != n_dim || L_k.cols() != n_dim) {
+                shape_ok = false;
+                break;
+            }
+            for (Eigen::Index r = 0; r < L_k.rows(); ++r) {
+                const double piv = L_k(r, r);
+                // A non-positive pivot makes the later triangular solve
+                // divide by zero and return Inf.
+                if (!std::isfinite(piv) || !(piv > 0.0)) {
+                    shape_ok = false;
+                    break;
+                }
+            }
+            if (!shape_ok) break;
+        }
+    }
+    bool counts_fit = true;
+    if (gather_counts) {
+        const unsigned long long lim =
+            static_cast<unsigned long long>(std::numeric_limits<int>::max());
+        const unsigned long long mcount =
+            static_cast<unsigned long long>(M_per_rank > 0 ? M_per_rank : 0);
+        const unsigned long long pcount =
+            static_cast<unsigned long long>(p_dim > 0 ? p_dim : 0);
+        const unsigned long long ncount =
+            static_cast<unsigned long long>(n_dim > 0 ? n_dim : 0);
+        // MPI_Allgather takes an int count. A truncated count overruns
+        // the send and receive buffers.
+        if (pcount == 0 || ncount == 0 || mcount == 0 || mcount > lim ||
+            mcount > lim / pcount || mcount > lim / ncount) {
+            counts_fit = false;
+        }
+    }
+    bool any_failed = !shape_ok || !counts_fit;
 
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_up && mpi_size > 1) {
@@ -249,6 +308,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // available everywhere; L's are partitioned.
     auto state = std::make_unique<SliceLaplaceState>();
     state->stamp = stamp;
+    state->delta_method = false;
     state->theta_samples = std::move(sampler_state.theta_samples);
     state->alpha_samples = std::move(sampler_state.alpha_cache);
     state->L_samples = std::move(L_per_sample);
@@ -278,7 +338,13 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         slice_laplace_state_.reset();
         return false;
     }
+    // Do not reuse a slice cache (uniform, empty weights) or a delta
+    // cache as if it were an importance-sampled posterior.
     if (slice_laplace_state_ && slice_laplace_state_->valid &&
+        !slice_laplace_state_->delta_method &&
+        !slice_laplace_state_->sample_weights.empty() &&
+        slice_laplace_state_->sample_weights.size() ==
+            slice_laplace_state_->theta_samples.size() &&
         slice_laplace_state_->stamp.matches(stamp)) {
         return true;
     }
@@ -313,6 +379,35 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     if (!symmetrizeObservedInformation(H)) {
         slice_laplace_state_.reset();
         return false;
+    }
+    // q(theta) = N(theta_MAP, H^{-1}) exists only for a finite SPD H.
+    // The same absolute jitter ladder as the delta cache repairs a
+    // borderline factor; an indefinite Hessian is not a proposal.
+    if (!H.allFinite()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    {
+        Eigen::LLT<Eigen::MatrixXd> llt_probe(H);
+        if (llt_probe.info() != Eigen::Success) {
+            double jitter = 1.0e-9;
+            bool repaired = false;
+            while (jitter <= 1.0e-3) {
+                Eigen::MatrixXd Hj = H;
+                Hj.diagonal().array() += jitter;
+                llt_probe.compute(Hj);
+                if (llt_probe.info() == Eigen::Success) {
+                    H = std::move(Hj);
+                    repaired = true;
+                    break;
+                }
+                jitter *= 10.0;
+            }
+            if (!repaired) {
+                slice_laplace_state_.reset();
+                return false;
+            }
+        }
     }
 
     // Snapshot kernel state; log_target / alpha_fn mutate the kernel
@@ -393,8 +488,69 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     fit_guard.restore();
     theta_includes_likelihood_noise_ = saved_theta_includes_noise;
 
-    bool any_failed =
-        !ok_local || !psis_state.valid || psis_state.theta_samples.empty();
+    const Eigen::Index p_expect = theta_map.size();
+    const Eigen::Index n_expect = y_train.size();
+    bool gather_counts = false;
+#ifdef GPR_LINALG_SCALAPACK
+    gather_counts = !deterministic && mpi_up && mpi_size > 1;
+#endif
+    const std::size_t n_theta = psis_state.theta_samples.size();
+    bool shape_ok = ok_local && psis_state.valid && n_theta > 0 &&
+                    psis_state.alpha_samples.size() == n_theta &&
+                    psis_state.log_weights_raw.size() == n_theta &&
+                    L_per_sample.size() == n_theta;
+    if (gather_counts && shape_ok &&
+        n_theta != static_cast<std::size_t>(K_per_rank)) {
+        shape_ok = false;
+    }
+    bool saw_finite_logw = false;
+    if (shape_ok) {
+        for (std::size_t k = 0; k < n_theta; ++k) {
+            const auto& theta_k = psis_state.theta_samples[k];
+            const auto& alpha_k = psis_state.alpha_samples[k];
+            const auto& L_k = L_per_sample[k];
+            const double lw = psis_state.log_weights_raw[k];
+            // -inf is a zero importance weight. NaN and +inf are not.
+            if (!std::isfinite(lw) && !(lw < 0.0)) {
+                shape_ok = false;
+                break;
+            }
+            if (std::isfinite(lw)) saw_finite_logw = true;
+            if (theta_k.size() != p_expect || alpha_k.size() != n_expect ||
+                !theta_k.allFinite() || !alpha_k.allFinite() ||
+                L_k.rows() != n_expect || L_k.cols() != n_expect) {
+                shape_ok = false;
+                break;
+            }
+            for (Eigen::Index r = 0; r < L_k.rows(); ++r) {
+                const double piv = L_k(r, r);
+                if (!std::isfinite(piv) || !(piv > 0.0)) {
+                    shape_ok = false;
+                    break;
+                }
+            }
+            if (!shape_ok) break;
+        }
+    }
+    // A gathered rank may hold only -inf weights; the global sum is
+    // checked after Allgather. A non-gathered cache is the published one.
+    if (shape_ok && !gather_counts && !saw_finite_logw) shape_ok = false;
+    bool counts_fit = true;
+    if (gather_counts) {
+        const unsigned long long lim =
+            static_cast<unsigned long long>(std::numeric_limits<int>::max());
+        const unsigned long long mcount =
+            static_cast<unsigned long long>(K_per_rank > 0 ? K_per_rank : 0);
+        const unsigned long long pcount =
+            static_cast<unsigned long long>(p_expect > 0 ? p_expect : 0);
+        const unsigned long long ncount =
+            static_cast<unsigned long long>(n_expect > 0 ? n_expect : 0);
+        if (pcount == 0 || ncount == 0 || mcount == 0 || mcount > lim ||
+            mcount > lim / pcount || mcount > lim / ncount) {
+            counts_fit = false;
+        }
+    }
+    bool any_failed = !shape_ok || !counts_fit;
 
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_up && mpi_size > 1) {
@@ -413,6 +569,7 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
 
     auto state = std::make_unique<SliceLaplaceState>();
     state->stamp = stamp;
+    state->delta_method = false;
     state->theta_samples = std::move(psis_state.theta_samples);
     state->alpha_samples = std::move(psis_state.alpha_samples);
     state->L_samples = std::move(L_per_sample);
@@ -492,6 +649,35 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         state->sample_weights = std::move(psis_state.weights);
         state->k_hat = psis_state.k_hat;
     }
+    if (state->sample_weights.size() != state->theta_samples.size()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    {
+        double weight_sum = 0.0;
+        bool weights_ok = !state->sample_weights.empty();
+        for (double& wk: state->sample_weights) {
+            if (!std::isfinite(wk) || wk < -1.0e-10) {
+                weights_ok = false;
+                break;
+            }
+            if (wk < 0.0) wk = 0.0;
+            weight_sum += wk;
+        }
+        // selfNormalisedWeights divides by the sum of exp(log w). A zero
+        // or non-finite sum is the underflow / overflow failure mode.
+        if (!weights_ok || !std::isfinite(weight_sum) || !(weight_sum > 0.0)) {
+            slice_laplace_state_.reset();
+            return false;
+        }
+        if (std::abs(weight_sum - 1.0) > 1.0e-8) {
+            for (double& wk: state->sample_weights)
+                wk /= weight_sum;
+        }
+    }
+    if (!std::isfinite(state->k_hat)) {
+        state->k_hat = std::numeric_limits<double>::infinity();
+    }
     state->psis_reliable = (state->k_hat <= psis_laplace_opts_.k_hat_threshold);
     state->n_target_evals = psis_state.n_target_evals;
     // Stash the upper Cholesky of the hyperparameter Hessian H = U^T U
@@ -546,10 +732,35 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     // python/tests/test_sympy_psis_laplace.py.
     const auto& w_in = slice_laplace_state_->sample_weights;
     std::vector<double> w(M);
-    if (w_in.size() == M) {
+    bool weights_ok = w_in.size() == M;
+    bool weights_clamped = false;
+    double weight_sum = 0.0;
+    if (weights_ok) {
+        for (double wk: w_in) {
+            if (!std::isfinite(wk)) {
+                weights_ok = false;
+                break;
+            }
+            if (wk < 0.0) {
+                if (wk < -1.0e-10) {
+                    weights_ok = false;
+                    break;
+                }
+                weights_clamped = true;
+                continue;
+            }
+            weight_sum += wk;
+        }
+    }
+    if (!weights_ok || !std::isfinite(weight_sum) || !(weight_sum > 0.0)) {
+        std::fill(w.begin(), w.end(), 1.0 / static_cast<double>(M));
+    } else if (!weights_clamped && std::abs(weight_sum - 1.0) <= 1.0e-12) {
         std::copy(w_in.begin(), w_in.end(), w.begin());
     } else {
-        std::fill(w.begin(), w.end(), 1.0 / static_cast<double>(M));
+        for (std::size_t k = 0; k < M; ++k) {
+            const double wk = w_in[k] < 0.0 ? 0.0 : w_in[k];
+            w[k] = wk / weight_sum;
+        }
     }
 
     // Per-sample mean: mu_k = K_train_query(theta_k)^T * alpha_k.
@@ -569,10 +780,12 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     const Eigen::Index num_train_pts =
         (D_im > 0) ? R_matrix.rows() / (D_im + 1) : R_matrix.rows();
     const bool alpha_k_slice_mean =
-        !want_variance && sexpat_cov_func != nullptr && num_train_pts > 0 &&
+        !want_variance && sexpat_cov_func != nullptr &&
+        const_cov_fun != nullptr && num_train_pts > 0 &&
         full_cartesian_training_dimension_ == D_im &&
         R_matrix.rows() == num_train_pts * (D_im + 1);
 
+    bool mean_finite = true;
     for (std::size_t k = 0; k < M; ++k) {
         if (thetas[k].size() == 0 || alphas[k].size() == 0) continue;
         setParameters(thetas[k]);
@@ -616,11 +829,16 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             if (K_train_query.rows() != alphas[k].size()) continue;
             mu_k = K_train_query.transpose() * alphas[k];
         }
-        if (mu_k.size() != n_query) continue;
+        if (mu_k.size() != n_query || !mu_k.allFinite()) {
+            mean_finite = false;
+            continue;
+        }
 
         mu_sum += w[k] * mu_k;
         if (want_variance) mu_sq_sum.array() += w[k] * mu_k.array().square();
     }
+
+    if (!mean_finite) return false;
 
     const Eigen::VectorXd mu_avg = mu_sum;
 
@@ -685,34 +903,54 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             if (theta_k.size() == 0 || L_k.rows() == 0) continue;
             setParameters(theta_k);
 
-            // Cross-cov K(X_train, X_query; theta_k): n_train x n_query.
+            // Both kernel evaluations run before any sample-dependent
+            // return so every rank makes the same collective calls.
             EigenMatrix K_train_query;
             evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
                                      K_train_query);
-
-            // Within-sample variance per query point:
-            //   sigma2_k(x*) = k(x*, x*; theta_k)
-            //                - k_cross^T K(theta_k)^-1 k_cross
-            // Compute K(theta_k)^-1 k_cross via two triangular solves
-            // on cached L_k. Then take per-column squared norms of the
-            // intermediate forward-solve vector for the quadratic
-            // term: ||L^-1 k_cross||^2 = k_cross^T K^-1 k_cross.
-            const EigenMatrix beta =
-                L_k.template triangularView<Eigen::Lower>().solve(
-                    K_train_query);
-            // Per query point j: k_diag(j) - sum_i beta(i,j)^2
-            const Eigen::VectorXd quad_form =
-                beta.colwise().squaredNorm().transpose();
-
-            // Diagonal kernel evaluation at the query points.
             EigenMatrix K_query_query;
             evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query,
                                              /*serial_per_rank=*/true);
-            Eigen::VectorXd k_diag = K_query_query.diagonal();
-            removeKernelNuggetFromDiagonal(R_mod, k_diag);
 
-            const Eigen::VectorXd sigma2_k = (k_diag - quad_form).cwiseMax(0.0);
-            const double wk = w[k_global];
+            Eigen::VectorXd sigma2_k = Eigen::VectorXd::Zero(n_query);
+            const bool dims_ok = L_k.rows() == K_train_query.rows() &&
+                                 L_k.cols() == L_k.rows() &&
+                                 K_train_query.cols() == n_query &&
+                                 K_query_query.rows() == n_query &&
+                                 K_query_query.cols() == n_query;
+            bool pivots_ok = dims_ok;
+            if (pivots_ok) {
+                for (Eigen::Index r = 0; r < L_k.rows(); ++r) {
+                    const double piv = L_k(r, r);
+                    if (!std::isfinite(piv) || !(piv > 0.0)) {
+                        pivots_ok = false;
+                        break;
+                    }
+                }
+            }
+            if (pivots_ok) {
+                // sigma2_k(x*) = k(x*, x*) - ||L^{-1} k_cross||^2.
+                const EigenMatrix beta =
+                    L_k.template triangularView<Eigen::Lower>().solve(
+                        K_train_query);
+                const Eigen::VectorXd quad_form =
+                    beta.colwise().squaredNorm().transpose();
+                Eigen::VectorXd k_diag = K_query_query.diagonal();
+                if (beta.allFinite() && quad_form.size() == n_query &&
+                    k_diag.size() == n_query && k_diag.allFinite() &&
+                    quad_form.allFinite()) {
+                    removeKernelNuggetFromDiagonal(R_mod, k_diag);
+                    for (Eigen::Index j = 0; j < n_query; ++j) {
+                        const double v = k_diag(j) - quad_form(j);
+                        // cwiseMax(0) keeps NaN. Store only finite variance.
+                        sigma2_k(j) = (std::isfinite(v) && v > 0.0) ? v : 0.0;
+                    }
+                }
+            }
+            const double wk = (k_global < w.size() &&
+                               std::isfinite(w[k_global]) && w[k_global] >= 0.0)
+                                  ? w[k_global]
+                                  : 0.0;
             for (Eigen::Index j = 0; j < n_query; ++j) {
                 within_sample_exact[static_cast<std::size_t>(j)].addProduct(
                     wk, sigma2_k(j));
@@ -736,12 +974,18 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
 
         // Between-sample variance: sum_k w_k mu_k^2 - (sum_k w_k mu_k)^2.
         // Sympy proof: test_P2_weighted_LOTV_identity_K3.
+        auto finite_positive = [](Eigen::VectorXd& v) {
+            for (Eigen::Index j = 0; j < v.size(); ++j) {
+                // Inf - Inf is NaN, and cwiseMax(0) does not clear NaN.
+                if (!(v(j) > 0.0) || !std::isfinite(v(j))) v(j) = 0.0;
+            }
+        };
         Eigen::VectorXd between_sample =
             mu_sq_sum - mu_avg.array().square().matrix();
-        between_sample = between_sample.cwiseMax(0.0);
-
+        finite_positive(between_sample);
+        finite_positive(within_sample_avg);
         Eigen::VectorXd var_avg = within_sample_avg + between_sample;
-        var_avg = var_avg.cwiseMax(0.0);  // clip round-off negatives
+        finite_positive(var_avg);  // clip round-off negatives and overflow
         writeBMAOutput(var_avg, N_im, D, image1);
     } else {
         writeBMAOutput(mu_avg, N_im, D, image1);
@@ -1087,14 +1331,29 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
             R_train_coord, R_train_coord_copy, dK_dtheta);
     }
 
-    // dalpha/dtheta_j = -L^{-T} L^{-1} (dK/dtheta_j alpha).
-    // Cached training Cholesky L gives both solves in O(N^2) each.
+    // dalpha/dtheta_j = -K^{-1} (dK/dtheta_j) alpha.
+    // Triangular solve on an empty or singular L aborts or returns Inf.
+    // An empty dense factor is valid when the ScaLAPACK factor is the
+    // one hasTrainingCholeskyFactor accepted; that path goes through
+    // solveTrainingCovarianceInFactorLayout.
     std::vector<Eigen::VectorXd> dalpha_dtheta;
     dalpha_dtheta.reserve(dK_dtheta.size());
     const Eigen::Index n_train = b.size();
-    const auto L_lower = L.template triangularView<Eigen::Lower>();
-    const auto L_upper_T =
-        L.transpose().template triangularView<Eigen::Upper>();
+    const bool dense_factor = L.rows() == n_train && L.cols() == n_train;
+    bool dense_pivots_ok = dense_factor;
+    if (dense_factor) {
+        for (Eigen::Index r = 0; r < n_train; ++r) {
+            const double piv = L(r, r);
+            if (!std::isfinite(piv) || !(piv > 0.0)) {
+                dense_pivots_ok = false;
+                break;
+            }
+        }
+    }
+    if (dense_factor && !dense_pivots_ok) {
+        slice_laplace_state_.reset();
+        return false;
+    }
     for (std::size_t j = 0; j < dK_dtheta.size(); ++j) {
         const FieldMatrixd& dKj = dK_dtheta[j];
         if (dKj.rows() != n_train || dKj.cols() != n_train) {
@@ -1103,9 +1362,35 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
             slice_laplace_state_.reset();
             return false;
         }
-        const Eigen::VectorXd v = dKj * b;              // (dK/dtheta_j) alpha
-        const Eigen::VectorXd t = L_lower.solve(v);     // L^{-1} v
-        Eigen::VectorXd dalpha_j = L_upper_T.solve(t);  // L^{-T} L^{-1} v
+        Eigen::VectorXd dalpha_j;
+        if (dense_pivots_ok) {
+            const Eigen::VectorXd v = dKj * b;  // (dK/dtheta_j) alpha
+            if (v.size() != n_train || !v.allFinite()) {
+                slice_laplace_state_.reset();
+                return false;
+            }
+            const Eigen::VectorXd t =
+                L.template triangularView<Eigen::Lower>().solve(v);
+            dalpha_j =
+                L.transpose().template triangularView<Eigen::Upper>().solve(t);
+        } else {
+            EigenMatrix dK_factor = dKj;
+            dK_factor = symmetricMatrixInTrainingFactorLayout(dK_factor);
+            if (dK_factor.rows() != b.size() || dK_factor.cols() != b.size()) {
+                slice_laplace_state_.reset();
+                return false;
+            }
+            const Eigen::VectorXd v_factor = dK_factor * b;
+            if (v_factor.size() != b.size() || !v_factor.allFinite()) {
+                slice_laplace_state_.reset();
+                return false;
+            }
+            dalpha_j = solveTrainingCovarianceInFactorLayout(v_factor);
+        }
+        if (dalpha_j.size() != b.size() || !dalpha_j.allFinite()) {
+            slice_laplace_state_.reset();
+            return false;
+        }
         dalpha_j *= -1.0;
         dalpha_dtheta.push_back(std::move(dalpha_j));
     }
@@ -1200,21 +1485,31 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // correction and clip per-query to delta_max_ratio_ * magnSigma2
     // so even a marginal H cannot push the corrected variance past a
     // physically sensible cap.
-    const auto U_H_T_lower = state.hessian_chol_U.transpose()
-                                 .template triangularView<Eigen::Lower>();
     Eigen::VectorXd delta_var = Eigen::VectorXd::Zero(n_query);
-    const double min_uh_diag =
-        state.hessian_chol_U.diagonal().cwiseAbs().minCoeff();
-    if (!(delta_uh_min_diag_ > 0.0) || min_uh_diag >= delta_uh_min_diag_) {
-        const Eigen::MatrixXd X =
-            U_H_T_lower.solve(G.transpose());               // (p x n_q)
-        delta_var = X.colwise().squaredNorm().transpose();  // (n_query)
-        delta_var = delta_var.cwiseMax(0.0);
-        if (delta_max_ratio_ > 0.0 && sexpat_cov_func != nullptr) {
-            const double magn = sexpat_cov_func->getMagnSigma2();
-            const double cap = delta_max_ratio_ * std::max(magn, 1e-12);
-            if (std::isfinite(cap)) {
-                delta_var = delta_var.cwiseMin(cap);
+    // minCoeff on an empty diagonal aborts. A non-positive U pivot
+    // makes the triangular solve divide by zero.
+    if (state.hessian_chol_U.rows() > 0 &&
+        state.hessian_chol_U.rows() == state.hessian_chol_U.cols()) {
+        const double min_uh_diag =
+            state.hessian_chol_U.diagonal().cwiseAbs().minCoeff();
+        if (std::isfinite(min_uh_diag) && min_uh_diag > 0.0 &&
+            (!(delta_uh_min_diag_ > 0.0) ||
+             min_uh_diag >= delta_uh_min_diag_)) {
+            const Eigen::MatrixXd X =
+                state.hessian_chol_U.transpose()
+                    .template triangularView<Eigen::Lower>()
+                    .solve(G.transpose());  // (p x n_q)
+            if (X.allFinite()) {
+                delta_var = X.colwise().squaredNorm().transpose();
+                for (Eigen::Index j = 0; j < delta_var.size(); ++j) {
+                    if (!(delta_var(j) > 0.0) || !std::isfinite(delta_var(j)))
+                        delta_var(j) = 0.0;
+                }
+                if (delta_max_ratio_ > 0.0 && sexpat_cov_func != nullptr) {
+                    const double magn = sexpat_cov_func->getMagnSigma2();
+                    const double cap = delta_max_ratio_ * std::max(magn, 1e-12);
+                    if (std::isfinite(cap)) delta_var = delta_var.cwiseMin(cap);
+                }
             }
         }
     }
@@ -1225,8 +1520,17 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // Layout follows the BMA writer: first N_im entries = energy,
     // next N_im * D entries = gradient (col-major).
     if (delta_var.size() < static_cast<Eigen::Index>(N_im)) return;
+    if (image1.E.rows() < 1 ||
+        image1.E.cols() < static_cast<Eigen::Index>(N_im)) {
+        return;
+    }
     for (Index_t i = 0; i < N_im; ++i) {
-        image1.E(0, i) += delta_var(static_cast<Eigen::Index>(i));
+        const double dv = delta_var(static_cast<Eigen::Index>(i));
+        if (std::isfinite(dv) && dv > 0.0) image1.E(0, i) += dv;
+    }
+    if (image1.G.rows() < static_cast<Eigen::Index>(N_im) ||
+        image1.G.cols() < static_cast<Eigen::Index>(D)) {
+        return;
     }
     if (delta_var.size() == static_cast<Eigen::Index>(N_im) * (D + 1)) {
         for (Index_t i = 0; i < N_im; ++i) {
@@ -1236,7 +1540,8 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
                                              static_cast<Eigen::Index>(N_im) +
                                          static_cast<Eigen::Index>(i);
                 if (idx < delta_var.size()) {
-                    image1.G(i, d) += delta_var(idx);
+                    const double dv = delta_var(idx);
+                    if (std::isfinite(dv) && dv > 0.0) image1.G(i, d) += dv;
                 }
             }
         }

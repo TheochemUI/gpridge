@@ -535,8 +535,13 @@ public:
                 throw std::invalid_argument(
                     "invalid Kronecker factor operator");
             }
-            dims_.push_back(f->order());
-            order_ *= f->order();
+            const Eigen::Index dim = f->order();
+            if (order_ > Eigen::NumTraits<Eigen::Index>::highest() / dim) {
+                throw std::invalid_argument(
+                    "KroneckerOperator order overflows");
+            }
+            dims_.push_back(dim);
+            order_ *= dim;
         }
     }
 
@@ -917,6 +922,13 @@ public:
             throw std::invalid_argument(
                 "SparseMatrixOperator input size mismatch");
         }
+        Eigen::MatrixXd x_copy;
+        const Eigen::MatrixXd* input = &X;
+        if (X.data() != nullptr && X.data() == Y.data()) {
+            x_copy = X;
+            input = &x_copy;
+        }
+        const Eigen::MatrixXd& xin = *input;
         Y.resize(n, rhs);
         const int* outer = mat_.outerIndexPtr();
         const int* inner = mat_.innerIndexPtr();
@@ -931,7 +943,7 @@ public:
             for (Eigen::Index c = 0; c < rhs; ++c) {
                 double s = 0.0;
                 for (int p = start; p < end; ++p) {
-                    s += vals[p] * X(inner[p], c);
+                    s += vals[p] * xin(inner[p], c);
                 }
                 Y(i, c) = s;
             }
@@ -950,7 +962,7 @@ public:
         }
         Eigen::VectorXd col = Eigen::VectorXd::Zero(mat_.rows());
         for (RowSparse::InnerIterator it(mat_, j); it; ++it) {
-            col[it.col()] = it.value();
+            col[it.col()] += it.value();
         }
         return col;
     }
@@ -1030,6 +1042,10 @@ public:
     /// solves.
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const override
     {
+        if (!valid_) {
+            throw std::domain_error(
+                "VecchiaPrecisionOperator factor is singular or non-finite");
+        }
         if (X.rows() != U_col_.rows()) {
             throw std::invalid_argument(
                 "VecchiaPrecisionOperator solve size mismatch");
@@ -1064,6 +1080,10 @@ public:
 
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override
     {
+        if (j < 0 || j >= U_col_.rows()) {
+            throw std::out_of_range(
+                "VecchiaPrecisionOperator column out of range");
+        }
         Eigen::MatrixXd ej = Eigen::MatrixXd::Zero(U_col_.rows(), 1);
         ej(j, 0) = 1.0;
         Eigen::MatrixXd out;
@@ -1073,6 +1093,10 @@ public:
 
     [[nodiscard]] double logDeterminant() const override
     {
+        if (!valid_) {
+            throw std::domain_error(
+                "VecchiaPrecisionOperator factor is singular or non-finite");
+        }
         return logdet_;
     }
 
@@ -1182,7 +1206,7 @@ public:
             Eigen::MatrixXd Wr = Eigen::MatrixXd::Zero(m, rc);
             for (Eigen::Index c = 0; c < rc; ++c) {
                 for (int p = outer[r0 + c]; p < outer[r0 + c + 1]; ++p) {
-                    Wr(inner[p], c) = vals[p];
+                    Wr(inner[p], c) += vals[p];
                 }
             }
             Eigen::MatrixXd KWr;
@@ -1202,7 +1226,7 @@ public:
         }
         Eigen::MatrixXd wj = Eigen::MatrixXd::Zero(W_row_.cols(), 1);
         for (RowSparse::InnerIterator it(W_row_, j); it; ++it) {
-            wj(it.col(), 0) = it.value();
+            wj(it.col(), 0) += it.value();
         }
         Eigen::MatrixXd Kwj;
         grid_op_->apply(wj, Kwj);
@@ -1275,7 +1299,12 @@ public:
     using SymmetricOperator::apply;
     void apply(const Eigen::MatrixXd& X, Eigen::MatrixXd& Y) const override
     {
+        if (X.rows() != phi_.rows()) {
+            throw std::invalid_argument(
+                "LowRankFeatureOperator input size mismatch");
+        }
         const Eigen::MatrixXd tmp = phi_.transpose() * X;
+        Y.resize(phi_.rows(), X.cols());
         Y.noalias() = phi_ * tmp;
     }
 
@@ -1286,6 +1315,10 @@ public:
 
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override
     {
+        if (j < 0 || j >= phi_.rows()) {
+            throw std::out_of_range(
+                "LowRankFeatureOperator column out of range");
+        }
         return phi_ * phi_.row(j).transpose();
     }
 
@@ -1329,17 +1362,24 @@ public:
         order_ = 1;
         nz_blocks_.resize(cores_.size());
         for (std::size_t k = 0; k < cores_.size(); ++k) {
-            if (cores_[k].n <= 0 ||
-                static_cast<Eigen::Index>(cores_[k].blocks.size()) !=
-                    cores_[k].r_left * cores_[k].r_right) {
+            const Eigen::Index nk_core = cores_[k].n;
+            const Eigen::Index rl = cores_[k].r_left;
+            const Eigen::Index rr = cores_[k].r_right;
+            if (nk_core <= 0 || rl <= 0 || rr <= 0 ||
+                rl > Eigen::NumTraits<Eigen::Index>::highest() / rr ||
+                static_cast<Eigen::Index>(cores_[k].blocks.size()) != rl * rr) {
                 throw std::invalid_argument("MPO core block count mismatch");
             }
             if (k + 1 < cores_.size() &&
                 cores_[k].r_right != cores_[k + 1].r_left) {
                 throw std::invalid_argument("MPO adjacent TT ranks disagree");
             }
-            dims_.push_back(cores_[k].n);
-            order_ *= cores_[k].n;
+            if (order_ > Eigen::NumTraits<Eigen::Index>::highest() / nk_core) {
+                throw std::invalid_argument(
+                    "TensorTrainMpoOperator order overflows");
+            }
+            dims_.push_back(nk_core);
+            order_ *= nk_core;
             // Pre-index non-zero blocks and detect diagonal / narrow-banded
             // structure (FVM TPFA bw=0/1, FEM/IGA B-spline bw=1..4) once!
             const Eigen::Index nk = cores_[k].n;
@@ -1348,6 +1388,10 @@ public:
                     const auto idx =
                         static_cast<std::size_t>(a * cores_[k].r_right + b);
                     const auto& W = cores_[k].blocks[idx];
+                    if (W.rows() != nk || W.cols() != nk) {
+                        throw std::invalid_argument(
+                            "MPO core block shape mismatch");
+                    }
                     if (W.isZero(0.0)) continue;
                     Eigen::Index bw = 0;
                     for (Eigen::Index j = 0; j < nk; ++j) {
@@ -1871,7 +1915,12 @@ public:
 
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override
     {
-        Eigen::VectorXd e = Eigen::VectorXd::Zero(field_->size());
+        const Eigen::Index n = field_->size();
+        if (j < 0 || j >= n) {
+            throw std::out_of_range(
+                "KroneckerSpdeOperator column out of range");
+        }
+        Eigen::VectorXd e = Eigen::VectorXd::Zero(n);
         e[j] = 1.0;
         return kind_ == SpdeOperatorKind::Covariance
                    ? field_->solvePrior(e)

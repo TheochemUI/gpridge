@@ -56,10 +56,7 @@ public:
     {
         ++evaluations;
         const double failed = std::numeric_limits<double>::infinity();
-        if (gradient != nullptr) {
-            gradient->setConstant(parameters.size(),
-                                  std::numeric_limits<double>::quiet_NaN());
-        }
+        if (gradient != nullptr) gradient->setZero(parameters.size());
         if (!parameters.allFinite()) return failed;
         const ScalarHyperparameters hyper =
             fromLogParameters(data_, parameters);
@@ -75,7 +72,9 @@ public:
             data_, hyper, gradient != nullptr ? &ascent : nullptr);
         if (!std::isfinite(likelihood)) return failed;
         if (gradient != nullptr) {
-            if (!ascent.allFinite()) return failed;
+            if (ascent.size() != parameters.size() || !ascent.allFinite()) {
+                return failed;
+            }
             *gradient = -ascent;
         }
         return -likelihood;
@@ -92,7 +91,11 @@ double sampleVariance(const Eigen::VectorXd& values)
     if (values.size() < 2) return 1.0;
     const double variance = (values.array() - values.mean()).square().sum() /
                             static_cast<double>(values.size() - 1);
-    return variance > 0.0 && std::isfinite(variance) ? variance : 1.0;
+    if (!std::isfinite(variance)) {
+        throw std::invalid_argument(
+            "observation sample variance is not finite");
+    }
+    return variance > 0.0 ? variance : 1.0;
 }
 
 void requirePositiveInterval(double lower, double upper, const char* what)
@@ -111,12 +114,30 @@ ScalarFitBounds defaultScalarFitBounds(const ScalarLikelihoodData& data)
         data.y.size() != data.x.rows()) {
         throw std::invalid_argument("likelihood observations are invalid");
     }
+    if (!data.x.allFinite() || !data.y.allFinite()) {
+        throw std::invalid_argument("likelihood observations are invalid");
+    }
+    if (!data.categorical.empty() &&
+        static_cast<Eigen::Index>(data.categorical.size()) != dimension) {
+        throw std::invalid_argument(
+            "categorical flags do not match the length scales");
+    }
     ScalarFitBounds bounds;
     bounds.length_scale_lower.resize(dimension);
     bounds.length_scale_upper.resize(dimension);
     for (Eigen::Index dim = 0; dim < dimension; ++dim) {
-        double range = data.x.col(dim).maxCoeff() - data.x.col(dim).minCoeff();
-        if (!(range > 0.0) || !std::isfinite(range)) range = 1.0;
+        const bool categorical =
+            !data.categorical.empty() &&
+            data.categorical[static_cast<std::size_t>(dim)];
+        double range = 1.0;
+        if (!categorical) {
+            range = data.x.col(dim).maxCoeff() - data.x.col(dim).minCoeff();
+            if (!std::isfinite(range)) {
+                throw std::invalid_argument(
+                    "observation coordinate range is not finite");
+            }
+            if (!(range > 0.0)) range = 1.0;
+        }
         bounds.length_scale_lower[dim] = 0.02 * range;
         bounds.length_scale_upper[dim] = 20.0 * range;
     }

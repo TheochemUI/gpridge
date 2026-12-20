@@ -8,6 +8,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -43,24 +44,37 @@ public:
 
     [[nodiscard]] RadialPairFeature operator()(double radius) const
     {
-        if (!(radius > 0.0) || !std::isfinite(radius))
-            throw std::invalid_argument(
-                "pair distance must be finite and positive");
+        // A coincident pair is a pole. A non-finite separation stays
+        // non-finite so the caller can refuse the image.
+        if (!(radius > 0.0) || !std::isfinite(radius)) {
+            const double pole = radius == 0.0
+                                    ? std::numeric_limits<double>::infinity()
+                                    : std::numeric_limits<double>::quiet_NaN();
+            return {pole, -pole, pole};
+        }
         if (radius_ > 0.0 && radius >= radius_) return {0.0, 0.0, 0.0};
         const double inverse = 1.0 / radius;
-        if (radius_ == 0.0 || radius <= radius_ - width_)
-            return {inverse, -inverse * inverse,
-                    2.0 * inverse * inverse * inverse};
-        const double u = (radius_ - radius) / width_;
-        const double v = 1.0 - u;
-        const double value =
-            u * u * u * std::fma(v, std::fma(6.0, v, 3.0), 1.0);
-        const double first = -30.0 * u * u * v * v / width_;
-        const double second = 60.0 * u * v * (v - u) / (width_ * width_);
-        return {
-            value * inverse, (first - value * inverse) * inverse,
-            (second - 2.0 * first * inverse + 2.0 * value * inverse * inverse) *
-                inverse};
+        RadialPairFeature feature{0.0, 0.0, 0.0};
+        if (radius_ == 0.0 || radius <= radius_ - width_) {
+            feature = {inverse, -inverse * inverse,
+                       2.0 * inverse * inverse * inverse};
+        } else {
+            const double u = (radius_ - radius) / width_;
+            const double v = 1.0 - u;
+            const double value =
+                u * u * u * std::fma(v, std::fma(6.0, v, 3.0), 1.0);
+            const double first = -30.0 * u * u * v * v / width_;
+            const double second = 60.0 * u * v * (v - u) / (width_ * width_);
+            feature = {value * inverse, (first - value * inverse) * inverse,
+                       (second - 2.0 * first * inverse +
+                        2.0 * value * inverse * inverse) *
+                           inverse};
+        }
+        if (!std::isfinite(feature.value) || !std::isfinite(feature.first) ||
+            !std::isfinite(feature.second))
+            throw std::invalid_argument(
+                "pair distance underflows the inverse-distance feature");
+        return feature;
     }
 
 private:
@@ -80,9 +94,11 @@ struct CutoffPairFeature {
 
     [[nodiscard]] double derivative(Eigen::Index coordinate) const
     {
+        if (coordinate < 0) return 0.0;
         const Eigen::Index atom = coordinate / 3;
-        if (atom == first) return gradient(coordinate % 3);
-        if (atom == second) return -gradient(coordinate % 3);
+        const int axis = static_cast<int>(coordinate % 3);
+        if (atom == first) return gradient(axis);
+        if (atom == second) return -gradient(axis);
         return 0.0;
     }
 };

@@ -1552,8 +1552,13 @@ std::vector<Eigen::Index> localLooNeighborIndices(
 
     std::vector<Eigen::Index> nearest;
     nearest.reserve(static_cast<std::size_t>(n_geom - 1));
-    for (Eigen::Index j = 0; j < n_geom; ++j)
-        if (j != i) nearest.push_back(j);
+    for (Eigen::Index j = 0; j < n_geom; ++j) {
+        if (j == i) continue;
+        // NaN is unordered. std::sort requires a strict weak ordering, and a
+        // NaN distance compares equivalent to every finite value.
+        if (std::isnan(geom_dist(i, j))) continue;
+        nearest.push_back(j);
+    }
     std::sort(nearest.begin(), nearest.end(),
               [&](Eigen::Index a, Eigen::Index b) {
                   return geom_dist(i, a) < geom_dist(i, b);
@@ -2208,7 +2213,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // of contracting the full dense inverse, leaving the quadratic (alpha-K)
     // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
     // across NLML evaluations. w_j = K^{-1} z_j is a solve against the
-    // factor, in observation order. The distributed path keeps its own trace.
+    // factor, in observation order. A ScaLAPACK/SLATE build keeps the exact
+    // distributed trace, so probes are not installed there: the shared 1/m
+    // normalisation would divide that exact trace by the probe count.
+#ifndef GPR_LINALG_SCALAPACK
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
@@ -2243,6 +2251,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             hutch_trace_Z_ = &hutch_Z;
         }
     }
+#endif
 
     // Surrogate fits take tr(K^{-1} dK) from a solve, so two factors of one
     // Gram do not each grow an inverse by cond(K) * eps. That is the

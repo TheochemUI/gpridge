@@ -179,11 +179,36 @@ inline double unitToParameter(double unit, const ParameterBound& bound)
     }
     double value = 0.0;
     if (bound.logarithmic) {
-        value =
-            std::exp(std::log(bound.lower) +
-                     clamped * (std::log(bound.upper) - std::log(bound.lower)));
+        const double plain = std::log(bound.upper) - std::log(bound.lower);
+        if (plain > 0.0 && std::isfinite(plain)) {
+            value = std::exp(std::log(bound.lower) + clamped * plain);
+        } else {
+            // The difference of logs cancelled. Rebuild the width with log1p
+            // and pin the endpoints, which exp(log(lower) + tiny) misses.
+            const double stable =
+                std::log1p((bound.upper - bound.lower) / bound.lower);
+            if (!(stable > 0.0) || !std::isfinite(stable) || !(clamped > 0.0)) {
+                value = bound.lower;
+            } else if (!(clamped < 1.0)) {
+                value = bound.upper;
+            } else {
+                value = bound.lower * std::exp(clamped * stable);
+                if (!(value > bound.lower)) value = bound.lower;
+                if (!(value < bound.upper)) value = bound.upper;
+            }
+        }
     } else {
-        value = bound.lower + clamped * (bound.upper - bound.lower);
+        const double width = bound.upper - bound.lower;
+        if (std::isfinite(width)) {
+            value = bound.lower + clamped * width;
+        } else if (!(clamped > 0.0)) {
+            // 0 * Inf is NaN when the endpoints are opposite infinities.
+            value = bound.lower;
+        } else if (!(clamped < 1.0)) {
+            value = bound.upper;
+        } else {
+            value = bound.lower * (1.0 - clamped) + bound.upper * clamped;
+        }
     }
     if (bound.integer) {
         value = std::min(std::floor(bound.upper),
@@ -217,10 +242,44 @@ inline double parameterToUnit(double parameter, const ParameterBound& bound)
     }
     double unit = 0.0;
     if (bound.logarithmic) {
-        unit = (std::log(parameter) - std::log(bound.lower)) /
-               (std::log(bound.upper) - std::log(bound.lower));
+        const double plain = std::log(bound.upper) - std::log(bound.lower);
+        if (plain > 0.0 && std::isfinite(plain)) {
+            unit = (std::log(parameter) - std::log(bound.lower)) / plain;
+        } else if (!(parameter > bound.lower)) {
+            unit = 0.0;
+        } else if (!(parameter < bound.upper)) {
+            // 0 / 0 is NaN when the logs cancel, and the clamp reports 0.
+            unit = 1.0;
+        } else {
+            const double stable =
+                std::log1p((bound.upper - bound.lower) / bound.lower);
+            const double here =
+                std::log1p((parameter - bound.lower) / bound.lower);
+            unit = (stable > 0.0 && std::isfinite(stable) && here > 0.0 &&
+                    std::isfinite(here))
+                       ? here / stable
+                       : 0.0;
+        }
     } else {
-        unit = (parameter - bound.lower) / (bound.upper - bound.lower);
+        const double width = bound.upper - bound.lower;
+        if (std::isfinite(width)) {
+            unit = (parameter - bound.lower) / width;
+        } else if (!(parameter > bound.lower)) {
+            unit = 0.0;
+        } else if (!(parameter < bound.upper)) {
+            // Inf / Inf is NaN, and the clamp below would report the lower end.
+            unit = 1.0;
+        } else {
+            const double neg_lower = -bound.lower;
+            if (parameter <= 0.0) {
+                const double numer = parameter + neg_lower;
+                unit = 1.0 / (neg_lower / numer + bound.upper / numer);
+            } else {
+                const double to_upper = bound.upper - parameter;
+                unit =
+                    1.0 - 1.0 / (neg_lower / to_upper + bound.upper / to_upper);
+            }
+        }
     }
     if (!(unit >= 0.0)) return 0.0;
     return std::min(1.0, unit);
@@ -254,12 +313,12 @@ inline std::vector<int> firstPrimes(int count)
     return primes;
 }
 
-inline double radicalInverse(int index, int base)
+inline double radicalInverse(long long index, int base)
 {
     double inverse = 1.0 / static_cast<double>(base);
     double digit_scale = inverse;
     double result = 0.0;
-    int rest = index;
+    long long rest = index;
     while (rest > 0) {
         result += static_cast<double>(rest % base) * digit_scale;
         rest /= base;
@@ -268,7 +327,7 @@ inline double radicalInverse(int index, int base)
     return result;
 }
 
-inline Eigen::VectorXd haltonPoint(int index, int dimension,
+inline Eigen::VectorXd haltonPoint(long long index, int dimension,
                                    const std::vector<int>& primes)
 {
     Eigen::VectorXd point(dimension);
@@ -508,6 +567,68 @@ void nelderMead(Evaluate&& evaluate, Eigen::VectorXd start, double start_loss,
     }
 }
 
+struct CenteredSample {
+    double mean = 0.0;
+    double scale = 0.0;
+};
+
+/// Mean and sample standard deviation of read(0) .. read(count - 1).
+/// Finite inputs match the direct sum. Overflowing sums are rescaled by
+/// the largest magnitude so the second moment is not Inf.
+template <typename Read>
+CenteredSample centerAndScale(int count, Read read)
+{
+    CenteredSample sample;
+    if (count <= 0) return sample;
+    double sum = 0.0;
+    for (int i = 0; i < count; ++i)
+        sum += read(i);
+    const double denom = static_cast<double>(std::max(count - 1, 1));
+    bool overflow = !std::isfinite(sum);
+    double mean = 0.0;
+    if (!overflow) {
+        mean = sum / static_cast<double>(count);
+        double moment = 0.0;
+        for (int i = 0; i < count; ++i) {
+            const double delta = read(i) - mean;
+            const double square = delta * delta;
+            if (!std::isfinite(square)) overflow = true;
+            moment += square;
+        }
+        if (!overflow && std::isfinite(moment)) {
+            sample.mean = mean;
+            sample.scale = std::sqrt(moment / denom);
+            return sample;
+        }
+    }
+    double max_abs = 0.0;
+    for (int i = 0; i < count; ++i) {
+        max_abs = std::max(max_abs, std::abs(read(i)));
+    }
+    if (!(max_abs > 0.0) || !std::isfinite(max_abs)) return sample;
+    double scaled_sum = 0.0;
+    for (int i = 0; i < count; ++i)
+        scaled_sum += read(i) / max_abs;
+    mean = (scaled_sum / static_cast<double>(count)) * max_abs;
+    double dev_max = 0.0;
+    for (int i = 0; i < count; ++i) {
+        dev_max = std::max(dev_max, std::abs(read(i) - mean));
+    }
+    if (!(dev_max > 0.0) || !std::isfinite(dev_max)) {
+        sample.mean = mean;
+        return sample;
+    }
+    double acc = 0.0;
+    for (int i = 0; i < count; ++i) {
+        const double z = (read(i) - mean) / dev_max;
+        acc += z * z;
+    }
+    sample.mean = mean;
+    const double scale = dev_max * std::sqrt(acc / denom);
+    sample.scale = std::isfinite(scale) ? scale : 0.0;
+    return sample;
+}
+
 }  // namespace detail
 
 template <typename Objective, typename Kernel>
@@ -520,7 +641,9 @@ ParameterSearchResult minimize(Objective&& objective,
     if (dimension <= 0) {
         throw std::invalid_argument("parameter search needs a bound");
     }
-    if (config.candidate_count <= 0 || config.acquisition_evaluations < 0) {
+    if (config.candidate_count <= 0 || config.acquisition_evaluations < 0 ||
+        !(config.noise_variance >= 0.0) ||
+        !std::isfinite(config.noise_variance)) {
         throw std::invalid_argument("parameter search config is invalid");
     }
     bool discrete = false;
@@ -560,9 +683,10 @@ ParameterSearchResult minimize(Objective&& objective,
     // A discrete box can hold fewer points than the initial design asks
     // for: Halton points that round to a visited lattice point are skipped
     // and the scan gives up after 64 points per requested evaluation.
-    int halton_used = 0;
-    for (int index = 1;
-         static_cast<int>(losses.size()) < initial && index <= 64 * initial;
+    long long halton_used = 0;
+    const long long halton_limit = 64LL * static_cast<long long>(initial);
+    for (long long index = 1; static_cast<long long>(losses.size()) < initial &&
+                              index <= halton_limit;
          ++index) {
         halton_used = index;
         const Eigen::VectorXd point = detail::snapToLattice(
@@ -595,21 +719,15 @@ ParameterSearchResult minimize(Objective&& objective,
         const int n = static_cast<int>(losses.size());
         Eigen::MatrixXd inputs(n, dimension);
         Eigen::VectorXd outputs(n);
-        double mean = 0.0;
         for (int i = 0; i < n; ++i) {
             inputs.row(i) = units[static_cast<std::size_t>(i)].transpose();
             outputs[i] = losses[static_cast<std::size_t>(i)];
-            mean += outputs[i];
         }
-        mean /= static_cast<double>(n);
-        double variance = 0.0;
-        for (int i = 0; i < n; ++i) {
-            const double delta = outputs[i] - mean;
-            variance += delta * delta;
-        }
-        variance /= static_cast<double>(std::max(n - 1, 1));
-        const double scale = std::sqrt(variance);
-        if (!(scale > 1e-14)) break;
+        const detail::CenteredSample centered =
+            detail::centerAndScale(n, [&](int i) { return outputs[i]; });
+        const double mean = centered.mean;
+        const double scale = centered.scale;
+        if (!(scale > 1e-14) || !std::isfinite(scale)) break;
         outputs = (outputs.array() - mean) / scale;
         const double best_standardized =
             (losses[static_cast<std::size_t>(best)] - mean) / scale;
@@ -622,11 +740,13 @@ ParameterSearchResult minimize(Objective&& objective,
         std::vector<Eigen::VectorXd> candidates;
         candidates.reserve(static_cast<std::size_t>(config.candidate_count) +
                            16);
-        const int halton_start =
-            halton_used + 1 + step * config.candidate_count;
+        const long long halton_start =
+            halton_used + 1LL +
+            static_cast<long long>(step) *
+                static_cast<long long>(config.candidate_count);
         for (int k = 0; k < config.candidate_count; ++k) {
-            candidates.push_back(
-                detail::haltonPoint(halton_start + k, dimension, primes));
+            candidates.push_back(detail::haltonPoint(
+                halton_start + static_cast<long long>(k), dimension, primes));
         }
         detail::appendLocalCandidates(units[static_cast<std::size_t>(best)],
                                       bounds, &candidates);
@@ -898,8 +1018,11 @@ public:
         }
         std::vector<Eigen::VectorXd> chosen;
         if (losses_.empty()) {
-            for (int attempt = 0; static_cast<int>(chosen.size()) < count &&
-                                  attempt < 64 * count;
+            const long long attempt_limit =
+                64LL * static_cast<long long>(count);
+            for (long long attempt = 0;
+                 static_cast<long long>(chosen.size()) < count &&
+                 attempt < attempt_limit;
                  ++attempt) {
                 const Eigen::VectorXd point = nextHalton();
                 if (detail::nearObserved(point, chosen, kDuplicateTolerance)) {
@@ -1108,7 +1231,10 @@ private:
             inputs.row(i) = units_[row].transpose();
             outputs[i] = (losses_[row] - model->mean) / model->scale;
             if (row_noise_) {
-                noise[i] = noises_[row] / (model->scale * model->scale);
+                const double scale_sq = model->scale * model->scale;
+                noise[i] = std::isfinite(scale_sq)
+                               ? noises_[row] / scale_sq
+                               : (noises_[row] / model->scale) / model->scale;
                 scaled_noise.push_back(noise[i]);
             }
         }
@@ -1165,27 +1291,24 @@ private:
             throw std::logic_error("parameter search has no observations");
         }
         Model model{ScalarSurrogate(dimension(), config_.radial)};
-        int count = 0;
+        std::vector<double> finite_losses;
+        finite_losses.reserve(losses_.size());
         for (double loss: losses_) {
-            if (!std::isfinite(loss)) continue;
-            model.mean += loss;
-            ++count;
+            if (std::isfinite(loss)) finite_losses.push_back(loss);
         }
+        const int count = static_cast<int>(finite_losses.size());
+        const detail::CenteredSample centered = detail::centerAndScale(
+            count,
+            [&](int i) { return finite_losses[static_cast<std::size_t>(i)]; });
         ScalarHyperparameters hyper;
         hyper.length_scales =
             Eigen::VectorXd::Constant(dimension(), config_.length_scale);
         hyper.signal_variance = 1.0;
         hyper.noise_variance = config_.noise_variance;
         if (count > 0) {
-            model.mean /= static_cast<double>(count);
-            double variance = 0.0;
-            for (double loss: losses_) {
-                if (!std::isfinite(loss)) continue;
-                variance += (loss - model.mean) * (loss - model.mean);
-            }
-            variance /= static_cast<double>(std::max(count - 1, 1));
+            model.mean = centered.mean;
             // Equal losses keep the unit scale.
-            if (std::sqrt(variance) > 1e-14) model.scale = std::sqrt(variance);
+            if (centered.scale > 1e-14) model.scale = centered.scale;
             model.surrogate.setCategorical(categorical_);
             model.surrogate.setHyperparameters(hyper);
             loadObservations(&model, {}, 0.0);
@@ -1203,17 +1326,35 @@ private:
             Eigen::MatrixXd inputs(rows, dimension());
             Eigen::VectorXd outputs(rows);
             double square = 0.0;
+            double max_abs = 0.0;
+            bool square_overflow = false;
             for (Eigen::Index i = 0; i < rows; ++i) {
                 const std::size_t row =
                     constrained[static_cast<std::size_t>(i)];
                 inputs.row(i) = units_[row].transpose();
                 outputs[i] = constraints_[row];
-                square += outputs[i] * outputs[i];
+                max_abs = std::max(max_abs, std::abs(outputs[i]));
+                const double term = outputs[i] * outputs[i];
+                if (!std::isfinite(term)) square_overflow = true;
+                square += term;
             }
             // The threshold is zero, so the values are scaled and not
-            // shifted.
-            const double rms = std::sqrt(square / static_cast<double>(rows));
-            if (rms > 1e-14) model.constraint_scale = rms;
+            // shifted. A finite sum of squares keeps the direct root mean
+            // square. An overflowing sum is rescaled by the largest magnitude.
+            double rms = 0.0;
+            if (!square_overflow && std::isfinite(square)) {
+                rms = std::sqrt(square / static_cast<double>(rows));
+            } else if (max_abs > 0.0 && std::isfinite(max_abs)) {
+                double acc = 0.0;
+                for (Eigen::Index i = 0; i < rows; ++i) {
+                    const double z = outputs[i] / max_abs;
+                    acc += z * z;
+                }
+                const double scaled_rms =
+                    max_abs * std::sqrt(acc / static_cast<double>(rows));
+                if (std::isfinite(scaled_rms)) rms = scaled_rms;
+            }
+            if (rms > 1e-14 && std::isfinite(rms)) model.constraint_scale = rms;
             outputs /= model.constraint_scale;
             ScalarSurrogate feasibility_model(dimension(), config_.radial);
             feasibility_model.setCategorical(categorical_);
@@ -1365,7 +1506,7 @@ private:
     /// NaN for a row without a constraint value.
     std::vector<double> constraints_;
     bool row_noise_ = false;
-    int halton_index_ = 1;
+    long long halton_index_ = 1;
     std::optional<Model> model_;
 };
 

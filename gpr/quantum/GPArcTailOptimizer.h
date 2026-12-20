@@ -94,11 +94,13 @@ std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
                 V plus = point, minus = point;
                 plus[column] += step;
                 minus[column] -= step;
-                if (plus[column] == point[column] ||
+                if (!std::isfinite(plus[column]) ||
+                    !std::isfinite(minus[column]) ||
+                    plus[column] == point[column] ||
                     minus[column] == point[column])
                     throw std::domain_error(
-                        "GP Hessian displacement is below coordinate "
-                        "resolution");
+                        "GP Hessian displacement is not a finite nonzero "
+                        "step");
                 probes.push_back(std::move(plus));
                 probes.push_back(std::move(minus));
             }
@@ -124,6 +126,10 @@ std::vector<Eigen::MatrixXd> gpArcTailSearchHessians(
                         "dimension");
                 const double spacing =
                     probes[offset][column] - probes[offset + 1][column];
+                if (!std::isfinite(spacing) || spacing == 0.)
+                    throw std::domain_error(
+                        "GP Hessian displacement is not a finite nonzero "
+                        "step");
                 hessian.col(column) =
                     (plus.gradient - minus.gradient) / spacing;
             }
@@ -156,10 +162,11 @@ GPArcTailResult optimizeGPArcTail(
         !(options.maximumProposalDisplacement > 0) ||
         !std::isfinite(options.maximumProposalDisplacement) ||
         options.maximumAttempts == 0 || !(options.surrogateHessianStep > 0) ||
-        !std::isfinite(options.surrogateHessianStep))
+        !std::isfinite(options.surrogateHessianStep) || initial.size() < 2 ||
+        !(duration > 0) || !std::isfinite(duration))
         throw std::invalid_argument(
-            "Native callbacks and positive finite GP arc search scales are "
-            "required");
+            "Native callbacks, a band of at least two nodes, and positive "
+            "finite GP arc search scales are required");
     if (options.maximumLearningBatches &&
         (!options.fixedTimeQuadrature ||
          options.native.referenceForceGradient ||
@@ -255,6 +262,11 @@ GPArcTailResult optimizeGPArcTail(
         const double force = options.native.requireFullStationarity
                                  ? state.fullForce
                                  : state.conditionalForce;
+        if (!(referenceDuration > 0) || !std::isfinite(referenceDuration) ||
+            !std::isfinite(force) || !std::isfinite(state.arcDuration) ||
+            !std::isfinite(state.energyResidual) ||
+            !std::isfinite(state.constraintResidual))
+            return std::nan("");
         return std::hypot(
             std::hypot(
                 force * state.arcDuration /
@@ -276,8 +288,14 @@ GPArcTailResult optimizeGPArcTail(
     if (!result.native.converged && !options.initialNativeTrialPoints.empty()) {
         auto trial = measure(options.initialNativeTrialPoints, duration);
         ++result.resumedNativeTrials;
-        if (trial.converged ||
-            merit(trial, duration) < merit(result.native, duration)) {
+        const double trialMerit = merit(trial, duration);
+        const double currentMerit = merit(result.native, duration);
+        const double trialForce = options.native.requireFullStationarity
+                                      ? trial.fullForce
+                                      : trial.conditionalForce;
+        if (std::isfinite(trialMerit) &&
+            ((trial.converged && std::isfinite(trialForce)) ||
+             !std::isfinite(currentMerit) || trialMerit < currentMerit)) {
             trial.acceptedSteps = result.native.acceptedSteps + 1;
             result.native = std::move(trial);
             initialMandatory = false;
@@ -383,27 +401,61 @@ GPArcTailResult optimizeGPArcTail(
                     : optimizeArcTail(action, result.native.path,
                                       result.native.arcDuration, constraints,
                                       surrogate, inner);
+            if (proposal.path.size() != result.native.path.size())
+                throw std::invalid_argument(
+                    "GP proposal band length does not match the native band");
             double displacement = 0;
-            for (std::size_t j = 0; j < proposal.path.size(); ++j)
-                displacement =
-                    std::max(displacement,
-                             (proposal.path[j] - result.native.path[j]).norm());
+            bool nonfiniteProposal = !std::isfinite(proposal.arcDuration) ||
+                                     !std::isfinite(result.native.arcDuration);
+            for (std::size_t j = 0; j < proposal.path.size(); ++j) {
+                const double length =
+                    (proposal.path[j] - result.native.path[j]).norm();
+                if (!std::isfinite(length))
+                    nonfiniteProposal = true;
+                else
+                    displacement = std::max(displacement, length);
+            }
+            if (nonfiniteProposal) {
+                ++result.rejectedProposals;
+                ++attempt;
+                radius *= .5;
+                continue;
+            }
             const double dt = proposal.arcDuration - result.native.arcDuration;
             if (displacement <= 1e-14 && std::abs(dt) <= 1e-14) break;
             double fraction =
                 displacement > radius ? radius / displacement : 1.;
-            if (dt != 0)
-                fraction = std::min(
-                    fraction,
-                    options.native.maximumDurationFraction *
-                        std::min(result.native.arcDuration,
-                                 action.period() - result.native.arcDuration) /
-                        std::abs(dt));
+            if (dt != 0 && std::isfinite(dt)) {
+                const double slack =
+                    std::min(result.native.arcDuration,
+                             action.period() - result.native.arcDuration);
+                if (slack > 0) {
+                    const double durationFraction =
+                        options.native.maximumDurationFraction * slack /
+                        std::abs(dt);
+                    if (std::isfinite(durationFraction))
+                        fraction =
+                            std::min(fraction, std::max(0., durationFraction));
+                } else
+                    fraction = 0.;
+            }
+            if (!(fraction > 0) || fraction > 1. || !std::isfinite(fraction)) {
+                ++result.rejectedProposals;
+                ++attempt;
+                radius *= .5;
+                continue;
+            }
             auto candidate = result.native.path;
             for (std::size_t j = 0; j < candidate.size(); ++j)
                 candidate[j] += fraction * (proposal.path[j] - candidate[j]);
             const double candidateDuration =
                 result.native.arcDuration + fraction * dt;
+            if (!(candidateDuration > 0) || !std::isfinite(candidateDuration)) {
+                ++result.rejectedProposals;
+                ++attempt;
+                radius *= .5;
+                continue;
+            }
             if (options.reflectionEvenProposals) {
                 result.maximumReflectionCorrection =
                     std::max(result.maximumReflectionCorrection,
@@ -441,8 +493,14 @@ GPArcTailResult optimizeGPArcTail(
                         options.learningBatchSize);
                     if (!selected.empty()) {
                         std::vector<Eigen::VectorXd> queries;
-                        for (const auto& item: selected)
+                        for (const auto& item: selected) {
+                            if (item.node >= candidate.size() ||
+                                item.node >= latestLearning.size())
+                                throw std::runtime_error(
+                                    "Band acquisition node is outside the "
+                                    "path");
                             queries.push_back(candidate[item.node]);
+                        }
                         const auto values = observe(queries);
                         for (std::size_t j = 0; j < selected.size(); ++j)
                             latestLearning[selected[j].node] =
@@ -485,9 +543,15 @@ GPArcTailResult optimizeGPArcTail(
                 arcActionChangeAgrees(
                     next.evaluation.action - result.native.evaluation.action,
                     predictedChange, result.native.evaluation.action);
-            if (merit(next, result.native.arcDuration) <
-                    merit(result.native, result.native.arcDuration) ||
-                agreement) {
+            const double nextMerit = merit(next, result.native.arcDuration);
+            const double haveMerit =
+                merit(result.native, result.native.arcDuration);
+            const bool improved =
+                std::isfinite(nextMerit) &&
+                (!std::isfinite(haveMerit) || nextMerit < haveMerit);
+            const bool agreed = std::isfinite(nextMerit) && agreement &&
+                                std::isfinite(predictedChange);
+            if (improved || agreed) {
                 next.acceptedSteps = result.native.acceptedSteps + 1;
                 result.native = std::move(next);
                 initialMandatory = false;
@@ -496,6 +560,10 @@ GPArcTailResult optimizeGPArcTail(
                 break;
             }
             // Rejected native bands are mandatory observations in local refits.
+            if (next.path.size() != latestLearning.size() ||
+                next.native.size() != next.path.size())
+                throw std::runtime_error(
+                    "Rejected GP band does not match the path");
             for (std::size_t j = 0; j < next.path.size(); ++j)
                 latestLearning[j] =
                     LearningSample{next.path[j], next.native[j]};

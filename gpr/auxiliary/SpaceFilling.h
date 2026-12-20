@@ -27,7 +27,9 @@
 #define GPR_AUXILIARY_SPACEFILLING_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #ifdef __BMI2__
@@ -97,8 +99,16 @@ inline constexpr uint8_t MORTON_TO_HILBERT_LUT[96] = {
  * @param bits Number of bits per dimension (max 10 for 32-bit output)
  * @return Hilbert index
  */
+inline void require_hilbert_bits(uint32_t bits)
+{
+    if (bits == 0 || bits > 10)
+        throw std::invalid_argument(
+            "Hilbert bits per axis must be between 1 and 10");
+}
+
 inline uint32_t morton_to_hilbert_3d(uint32_t morton, uint32_t bits)
 {
+    require_hilbert_bits(bits);
     uint32_t transform = 0;
     uint32_t hilbert = 0;
     for (int32_t i = 3 * static_cast<int32_t>(bits - 1); i >= 0; i -= 3) {
@@ -124,6 +134,10 @@ inline uint32_t morton_to_hilbert_3d(uint32_t morton, uint32_t bits)
 inline uint32_t hilbert_3d(double x, double y, double z, double min_coord,
                            double scale, uint32_t bits = 10)
 {
+    require_hilbert_bits(bits);
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(min_coord) || !std::isfinite(scale))
+        throw std::invalid_argument("Hilbert coordinates must be finite");
     // Normalize to [0, 1] then scale to integer grid
     const double inv_scale = (scale > 1e-12) ? 1.0 / scale : 1.0;
     const uint32_t grid_size = (1u << bits) - 1;
@@ -160,6 +174,8 @@ inline std::vector<size_t> hilbert_permutation(const double* coords,
     if (n_atoms == 0) {
         return {};
     }
+    if (coords == nullptr)
+        throw std::invalid_argument("Hilbert permutation requires coordinates");
 
     // Find bounding box
     double min_x = coords[0], max_x = coords[0];

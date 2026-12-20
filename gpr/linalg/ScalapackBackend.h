@@ -75,20 +75,30 @@ inline void requireRebuildableDenseL(
     const EigenMatrix& L, int m, const char* fn,
     DistributedState& st = DistributedState::instance())
 {
-    if (L.rows() != 0 && L.cols() != 0) {
+    if (L.rows() == m && L.cols() == m && L.size() != 0) {
         st.initialize();
         return;
     }
     if (st.is_root()) {
-        std::fprintf(
-            stderr,
-            "[gpr::linalg::%s] cache miss with empty dense L: "
-            "requested m=%d, cached_n=%d, has_cached_L=%d. "
-            "Upstream cholesky_distributed resized this->L to 0x0 "
-            "and the cache now belongs to a different GP instance. "
-            "Caller must refresh the model (e.g. updateModelWithFullData "
-            "or refreshCovarianceCache) before this solve.\n",
-            fn, m, st.cached_n(), st.has_cached_L() ? 1 : 0);
+        if (L.rows() == 0 || L.cols() == 0) {
+            std::fprintf(
+                stderr,
+                "[gpr::linalg::%s] cache miss with empty dense L: "
+                "requested m=%d, cached_n=%d, has_cached_L=%d. "
+                "Upstream cholesky_distributed resized this->L to 0x0 "
+                "and the cache now belongs to a different GP instance. "
+                "Caller must refresh the model (e.g. updateModelWithFullData "
+                "or refreshCovarianceCache) before this solve.\n",
+                fn, m, st.cached_n(), st.has_cached_L() ? 1 : 0);
+        } else {
+            std::fprintf(
+                stderr,
+                "[gpr::linalg::%s] cache miss with dense L shape %ldx%ld; "
+                "requested m=%d. The dense factor must be m by m before "
+                "it can be scattered.\n",
+                fn, static_cast<long>(L.rows()), static_cast<long>(L.cols()),
+                m);
+        }
     }
     std::abort();
 }
@@ -152,39 +162,46 @@ inline bool distributed_gemm_nn(
         return false;
 
     st.initialize();
-    C.setZero(A.rows(), B.cols());
-    if (C.size() == 0 || A.cols() == 0) return true;
-    constexpr Eigen::Index kColTile = 64;
-    const Eigen::Index n_tiles = (B.cols() + kColTile - 1) / kColTile;
-    const bool device_product = trainingProductConfigured();
-    const bool global_device_product =
-        device_product && std::min({A.rows(), A.cols(), B.cols()}) >= 128;
     int failed = 0;
     std::string failure;
-    for (Eigen::Index tile = st.myrank(); tile < n_tiles; tile += st.nprocs()) {
-        const Eigen::Index start = tile * kColTile;
-        const Eigen::Index count = std::min(kColTile, B.cols() - start);
-        try {
-            auto output = C.middleCols(start, count);
-            if (!global_device_product ||
-                !tryTrainingProduct(A, B.middleCols(start, count), output,
-                                    false, false, 1.0, 0.0, true))
-                output.noalias() = A * B.middleCols(start, count);
-        } catch (const std::exception& exception) {
-            failed = 1;
-            failure = exception.what();
-            break;
+    try {
+        C.setZero(A.rows(), B.cols());
+    } catch (const std::exception& exception) {
+        failed = 1;
+        failure = exception.what();
+    }
+    if (failed == 0 && C.size() != 0 && A.cols() != 0) {
+        constexpr Eigen::Index kColTile = 64;
+        const Eigen::Index n_tiles = (B.cols() + kColTile - 1) / kColTile;
+        const bool device_product = trainingProductConfigured();
+        const bool global_device_product =
+            device_product && std::min({A.rows(), A.cols(), B.cols()}) >= 128;
+        for (Eigen::Index tile = st.myrank(); tile < n_tiles;
+             tile += st.nprocs()) {
+            const Eigen::Index start = tile * kColTile;
+            const Eigen::Index count = std::min(kColTile, B.cols() - start);
+            try {
+                auto output = C.middleCols(start, count);
+                if (!global_device_product ||
+                    !tryTrainingProduct(A, B.middleCols(start, count), output,
+                                        false, false, 1.0, 0.0, true))
+                    output.noalias() = A * B.middleCols(start, count);
+            } catch (const std::exception& exception) {
+                failed = 1;
+                failure = exception.what();
+                break;
+            }
         }
     }
     // Every rank reaches the same error decision before the output gather.
-    if (device_product && st.nprocs() > 1)
+    if (st.nprocs() > 1)
         MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
                       st.world_comm());
     if (failed)
         throw std::runtime_error(failure.empty()
                                      ? "training product failed on another rank"
                                      : failure);
-    if (st.nprocs() == 1) return true;
+    if (st.nprocs() == 1 || C.size() == 0 || A.cols() == 0) return true;
 
     replicate_owned_values(C.data(), static_cast<std::size_t>(C.size()),
                            st.communication()->view());
@@ -238,25 +255,222 @@ private:
 };
 
 /**
- * LP64 INTEGER workspace length from the ScaLAPACK workspace query result
- * query. The largest query over the grid decides, so every process either
- * proceeds or throws std::length_error naming routine. Collective.
+ * LP64 INTEGER workspace length from a ScaLAPACK workspace query.
+ * A query that is not finite, is below 1, or is above the signed
+ * 32-bit index limit is unusable. Every rank adopts that decision, so
+ * a wrapped Fortran INTEGER length cannot become a one-entry buffer
+ * on only some ranks. When every query is usable, the grid keeps the
+ * largest one, which is legal when it is at least the routine lower
+ * bound (LWORK >= LWMIN). Collective.
  */
-inline int lp64Workspace(double query, const char* routine,
-                         const DistributedState& st)
+inline double lp64WorkspaceLimit()
 {
-    double size = std::ceil(std::max(1.0, query));
+    return std::min(static_cast<double>(kLp64IndexLimit),
+                    static_cast<double>(std::numeric_limits<int>::max()));
+}
+
+inline bool collective_ok(bool ok, const DistributedState& st)
+{
+    int flag = ok ? 1 : 0;
     if (st.nprocs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, &flag, 1, MPI_INT, MPI_MIN,
+                      st.world_comm());
+    return flag == 1;
+}
+
+inline long long satAdd(long long a, long long b)
+{
+    if (b > 0 && a > std::numeric_limits<long long>::max() - b)
+        return std::numeric_limits<long long>::max();
+    if (b < 0 && a < std::numeric_limits<long long>::min() - b)
+        return std::numeric_limits<long long>::min();
+    return a + b;
+}
+
+inline long long satMul(long long a, long long b)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (a > std::numeric_limits<long long>::max() / b)
+        return std::numeric_limits<long long>::max();
+    return a * b;
+}
+
+inline int gridProcessCount(const DistributedState& st)
+{
+    const int nprow = st.nprow();
+    const int npcol = st.npcol();
+    if (nprow <= 0 || npcol <= 0) return 0;
+    const long long prod = static_cast<long long>(nprow) * npcol;
+    if (prod <= 0 || prod > std::numeric_limits<int>::max()) return 0;
+    return static_cast<int>(prod);
+}
+
+inline int callNumroc(int n, int nb, int iproc, int isrc, int nprocs)
+{
+    if (n <= 0 || nb <= 0 || nprocs <= 0 || iproc < 0 || isrc < 0) return 0;
+    return numroc_(&n, &nb, &iproc, &isrc, &nprocs);
+}
+
+inline int wrappedSource(int src, int nprocs)
+{
+    if (nprocs <= 0) return 0;
+    int wrapped = src % nprocs;
+    if (wrapped < 0) wrapped += nprocs;
+    return wrapped;
+}
+
+// Lower bound of PDGESVD LWMIN for JOBU=JOBVT='V' and IA=JA=1.
+// Coordinate 0 of both 1D grids owns NUMROC(., 1, 0, 0, NPROCS)
+// rows and columns, and WBDTOSVD on that process is at least
+// SIZE*(NRU+NCVT) + MAX(1, 4*SIZE).
+inline double pdgesvdWorkspaceFloor(int m, int n, const DistributedState& st)
+{
+    const int nprocs = gridProcessCount(st);
+    if (m <= 0 || n <= 0 || nprocs <= 0) return 1.0;
+    const long long size = std::min(m, n);
+    const long long sizeb = std::max(m, n);
+    const long long nru = callNumroc(m, 1, 0, 0, nprocs);
+    const long long ncvt = callNumroc(n, 1, 0, 0, nprocs);
+    const long long bidiag = std::max(1LL, satMul(4, size));
+    long long bound = 1;
+    bound = satAdd(bound, satMul(6, sizeb));
+    bound = satAdd(bound, satMul(size, satAdd(nru, ncvt)));
+    bound = satAdd(bound, bidiag);
+    return static_cast<double>(bound);
+}
+
+// Lower bound of PDSYEV LWMIN for JOBZ='V', UPLO='L', IA=JA=1.
+// LDC is largest at 1D coordinate 0. SIZEMQRLEFT is nonnegative,
+// so QRMEM = MAX(0, 2*N-2) does not overstate that process.
+inline double pdsyevWorkspaceFloor(int n, const int* desc,
+                                   const DistributedState& st)
+{
+    const int nprocs = gridProcessCount(st);
+    const int nb = desc != nullptr ? desc[5] : 0;
+    if (n <= 0 || nb <= 0 || nprocs <= 0) return 1.0;
+    const long long ldc =
+        std::max(1LL, static_cast<long long>(callNumroc(n, nb, 0, 0, nprocs)));
+    const long long qrmem = std::max(0LL, satAdd(satMul(2, n), -2));
+    long long bound = satMul(5, n);
+    bound = satAdd(bound, satMul(n, ldc));
+    bound = satAdd(bound, qrmem);
+    bound = satAdd(bound, 1);
+    return static_cast<double>(bound);
+}
+
+// Exact PDSYEVD LWMIN maximum over the grid for IA=JA=1.
+// LWMIN = MAX(1+6*N+2*NP*NQ, 3*N+MAX(NB*(NP+1), 3*NB)) + 2*N.
+inline double pdsyevdWorkspaceFloor(int n, const int* desc,
+                                    const DistributedState& st)
+{
+    const int nprow = st.nprow();
+    const int npcol = st.npcol();
+    const int nb = desc != nullptr ? desc[5] : 0;
+    if (n <= 0 || nb <= 0 || nprow <= 0 || npcol <= 0) return 1.0;
+    const int src_row = wrappedSource(desc[6], nprow);
+    const int src_col = wrappedSource(desc[7], npcol);
+    long long best = 1;
+    for (int row = 0; row < nprow; ++row) {
+        const long long np = callNumroc(n, nb, row, src_row, nprow);
+        for (int col = 0; col < npcol; ++col) {
+            const long long nq = callNumroc(n, nb, col, src_col, npcol);
+            const long long tril =
+                satAdd(satMul(3, n),
+                       std::max(satMul(nb, satAdd(np, 1)), satMul(3, nb)));
+            const long long gram =
+                satAdd(satAdd(1, satMul(6, n)), satMul(2, satMul(np, nq)));
+            const long long length = satAdd(std::max(gram, tril), satMul(2, n));
+            if (length > best) best = length;
+        }
+    }
+    return static_cast<double>(best);
+}
+
+inline long long pdsyevdIworkspaceFloor(int n, const DistributedState& st)
+{
+    if (n <= 0) return 1;
+    const int npcol = st.npcol() > 0 ? st.npcol() : 1;
+    return satAdd(satAdd(satMul(7, n), satMul(8, npcol)), 2);
+}
+
+// PDSYEVR LWMIN for JOBZ='V', RANGE='A', UPLO='L' before the
+// PJLAENV optimum bump. The same value is computed on every rank.
+inline double pdsyevrWorkspaceFloor(int n, const int* desc,
+                                    const DistributedState& st)
+{
+    const int nprow = st.nprow();
+    const int npcol = st.npcol();
+    const int nprocs = gridProcessCount(st);
+    const int nb = desc != nullptr ? desc[5] : 0;
+    if (n <= 0 || nb <= 0 || nprow <= 0 || npcol <= 0 || nprocs <= 0)
+        return 1.0;
+    const long long indwork = satAdd(satMul(5, n), 3);
+    const long long np00 = callNumroc(n, nb, 0, 0, nprow);
+    const long long mq00 = callNumroc(n, nb, 0, 0, npcol);
+    const long long panel = std::max(
+        satMul(18, n), satAdd(satMul(np00, mq00), satMul(2, satMul(nb, nb))));
+    const long long iceil = (static_cast<long long>(n) + nprocs - 1) / nprocs;
+    long long lwmin = satAdd(indwork, panel);
+    if (lwmin > 0) --lwmin;
+    lwmin = satAdd(lwmin, satMul(satAdd(iceil, 2), n));
+    if (lwmin < 3) lwmin = 3;
+    return static_cast<double>(lwmin);
+}
+
+inline long long pdsyevrIworkspaceFloor(int n, const DistributedState& st)
+{
+    const int nprocs = gridProcessCount(st);
+    if (n <= 0 || nprocs <= 0) return 1;
+    const long long nnp =
+        std::max(static_cast<long long>(n),
+                 std::max(static_cast<long long>(nprocs) + 1, 4LL));
+    return satAdd(satMul(12, nnp), satMul(2, n));
+}
+
+inline int lp64Workspace(double query, const char* routine,
+                         const DistributedState& st, double least = 1.0)
+{
+    const double limit = lp64WorkspaceLimit();
+    if (!std::isfinite(least) || !(least >= 1.0)) least = 1.0;
+    const bool usable = std::isfinite(query) && query >= 1.0 && query <= limit;
+    double size = usable ? std::ceil(query) : 0.0;
+    int ok = usable ? 1 : 0;
+    if (st.nprocs() > 1) {
         MPI_Allreduce(MPI_IN_PLACE, &size, 1, MPI_DOUBLE, MPI_MAX,
                       st.world_comm());
-    if (!(size <= static_cast<double>(kLp64IndexLimit)))
+        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, st.world_comm());
+    }
+    if (ok == 0 || !std::isfinite(size) || !(size >= least) || !(size <= limit))
         throw std::length_error(
             std::string(routine) + " asks for a workspace of " +
-            std::to_string(size) + " entries, past the " +
+            std::to_string(std::isfinite(query) ? query : 0.0) +
+            " entries, past the " + std::to_string(kLp64IndexLimit) +
+            " an LP64 ScaLAPACK indexes; run on more processes");
+    return static_cast<int>(size);
+}
+
+inline int lp64Iworkspace(int query, long long least, const char* routine,
+                          const DistributedState& st)
+{
+    const double limit = lp64WorkspaceLimit();
+    if (least < 1) least = 1;
+    const bool usable = static_cast<long long>(query) >= least &&
+                        static_cast<double>(query) <= limit;
+    double size = usable ? static_cast<double>(query) : 0.0;
+    int ok = usable ? 1 : 0;
+    if (st.nprocs() > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, &size, 1, MPI_DOUBLE, MPI_MAX,
+                      st.world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, st.world_comm());
+    }
+    if (ok == 0 || !std::isfinite(size) ||
+        !(size >= static_cast<double>(least)) || !(size <= limit))
+        throw std::length_error(
+            std::string(routine) + " asks for an integer workspace of " +
+            std::to_string(query) + " entries, past the " +
             std::to_string(kLp64IndexLimit) +
             " an LP64 ScaLAPACK indexes; run on more processes");
-    // This process's own query is at most the grid's largest, so it fits.
-    return static_cast<int>(std::ceil(std::max(1.0, query)));
+    return static_cast<int>(size);
 }
 
 inline void cached_trsm_left_lower(
@@ -368,7 +582,9 @@ inline bool equilibrateDistributedLower(std::vector<double>& buffer,
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
                      DistributedState& st = DistributedState::instance())
 {
-    if (C.rows() != C.cols()) return false;
+    if (C.rows() != C.cols() ||
+        C.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
     st.initialize();
 
     const int n = static_cast<int>(C.rows());
@@ -461,6 +677,10 @@ inline EigenMatrix forward_solve_mat(
     const EigenMatrix& L, const EigenMatrix& B,
     DistributedState& st = DistributedState::instance())
 {
+    if (B.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()) ||
+        B.cols() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        throw std::length_error(
+            "forward_solve_mat order exceeds an LP64 ScaLAPACK index");
     const int m = static_cast<int>(B.rows());
     const int ncols = static_cast<int>(B.cols());
 
@@ -489,6 +709,9 @@ inline bool distributed_thin_svd(
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
+    if (A.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()) ||
+        A.cols() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
     const int m = static_cast<int>(A.rows());
     const int n = static_cast<int>(A.cols());
     const int k = std::min(m, n);
@@ -505,18 +728,19 @@ inline bool distributed_thin_svd(
     std::vector<double> VTloc = st.alloc_local(k, n, descVT);  // k x n
     std::vector<double> Svec(static_cast<size_t>(k), 0.0);
 
+    const double svd_work_floor = pdgesvdWorkspaceFloor(m, n, st);
     int one = 1, info = 0, lwork = -1;
     double wq = 0.0;
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              &wq, &lwork, &info);  // workspace query
-    if (info != 0) return false;
-    lwork = lp64Workspace(wq, "pdgesvd", st);
+    if (!collective_ok(info == 0, st)) return false;
+    lwork = lp64Workspace(wq, "pdgesvd", st, svd_work_floor);
     std::vector<double> work(static_cast<size_t>(lwork), 0.0);
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              work.data(), &lwork, &info);
-    if (info != 0) return false;
+    if (!collective_ok(info == 0, st)) return false;
 
     U = st.gather(Uloc.data(), descU, m, k);
     const EigenMatrix VT = st.gather(VTloc.data(), descVT, k, n);
@@ -536,7 +760,9 @@ inline bool distributed_symmetric_eigen(
     DistributedState& st = DistributedState::instance())
 {
     st.initialize();
-    if (A.rows() != A.cols()) return false;
+    if (A.rows() != A.cols() ||
+        A.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
     const int n = static_cast<int>(A.rows());
     if (n == 0) {
         eigenvalues.resize(0);
@@ -547,7 +773,9 @@ inline bool distributed_symmetric_eigen(
     int descA[9], descZ[9];
     // The eigensolvers have no 64-bit counterpart here; refuse before work.
     st.make_desc(n, n, descA);
+    st.make_desc(n, n, descZ);
     st.require_lp64(descA, "pdsyev");
+    st.require_lp64(descZ, "pdsyev");
     std::vector<double> Aloc = st.scatter(A, n, n, descA);
     const std::vector<double> Aloc_input = Aloc;
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
@@ -561,14 +789,15 @@ inline bool distributed_symmetric_eigen(
         double wq = 0.0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                 Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
-        if (info != 0) return false;
-        lwork = lp64Workspace(wq, "pdsyev", st);
+        if (!collective_ok(info == 0, st)) return false;
+        lwork =
+            lp64Workspace(wq, "pdsyev", st, pdsyevWorkspaceFloor(n, descA, st));
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
         Aloc = Aloc_input;
         info = 0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                 Zloc.data(), &one, &one, descZ, work.data(), &lwork, &info);
-        return info == 0;
+        return collective_ok(info == 0, st);
     };
 
     auto pdsyevd_symmetric_eigen = [&]() {
@@ -582,17 +811,19 @@ inline bool distributed_symmetric_eigen(
         pdsyevd_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                  Zloc.data(), &one, &one, descZ, &wq, &lwork, &iwq, &liwork,
                  &info);
-        if (info != 0) return false;
-        lwork = lp64Workspace(wq, "pdsyev", st);
-        liwork = std::max(1, iwq);
+        if (!collective_ok(info == 0, st)) return false;
+        lwork = lp64Workspace(wq, "pdsyevd", st,
+                              pdsyevdWorkspaceFloor(n, descA, st));
+        liwork =
+            lp64Iworkspace(iwq, pdsyevdIworkspaceFloor(n, st), "pdsyevd", st);
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
-        std::vector<int> iwork(static_cast<size_t>(liwork), 0);
+        std::vector<int> iwork(static_cast<std::size_t>(liwork), 0);
         Aloc = Aloc_input;
         info = 0;
         pdsyevd_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                  Zloc.data(), &one, &one, descZ, work.data(), &lwork,
                  iwork.data(), &liwork, &info);
-        return info == 0;
+        return collective_ok(info == 0, st);
     };
 
     auto pdsyevr_symmetric_eigen = [&]() {
@@ -607,11 +838,13 @@ inline bool distributed_symmetric_eigen(
         pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
                  &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one, descZ,
                  &wq, &lwork, &iwq, &liwork, &info);
-        if (info != 0) return false;
-        lwork = lp64Workspace(wq, "pdsyev", st);
-        liwork = std::max(1, iwq);
+        if (!collective_ok(info == 0, st)) return false;
+        lwork = lp64Workspace(wq, "pdsyevr", st,
+                              pdsyevrWorkspaceFloor(n, descA, st));
+        liwork =
+            lp64Iworkspace(iwq, pdsyevrIworkspaceFloor(n, st), "pdsyevr", st);
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
-        std::vector<int> iwork(static_cast<size_t>(liwork), 0);
+        std::vector<int> iwork(static_cast<std::size_t>(liwork), 0);
         Aloc = Aloc_input;
         info = 0;
         m = 0;
@@ -619,15 +852,17 @@ inline bool distributed_symmetric_eigen(
         pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
                  &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one, descZ,
                  work.data(), &lwork, iwork.data(), &liwork, &info);
-        return info == 0 && m == n && nz == n;
+        return collective_ok(info == 0 && m == n && nz == n, st);
     };
 
     const char* selected_driver = nullptr;
 #ifdef GPR_LINALG_SLATE
     if (!unconstrainedLibraryReductions()) {
         Aloc = Aloc_input;
-        if (slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
-                                      Wvec, st))
+        if (collective_ok(
+                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
+                                          descZ, Wvec, st),
+                st))
             selected_driver = "slate_heev_canonical";
     }
 #endif
@@ -646,8 +881,10 @@ inline bool distributed_symmetric_eigen(
 #ifdef GPR_LINALG_SLATE
     if (selected_driver == nullptr) {
         Aloc = Aloc_input;
-        if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                       descZ, Wvec, st)) {
+        if (!collective_ok(
+                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
+                                          descZ, Wvec, st),
+                st)) {
             return false;
         }
         selected_driver = "slate_heev";
@@ -718,18 +955,19 @@ inline bool distributed_thin_svd_colblock(
     Cpdgemr2d(m, n, src, 1, 1, descSrc, Aloc.data(), 1, 1, descA,
               st.compute_ictxt());
 
+    const double svd_work_floor = pdgesvdWorkspaceFloor(m, n, st);
     int one = 1, info = 0, lwork = -1;
     double wq = 0.0;
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              &wq, &lwork, &info);  // workspace query
-    if (info != 0) return false;
-    lwork = lp64Workspace(wq, "pdgesvd", st);
+    if (!collective_ok(info == 0, st)) return false;
+    lwork = lp64Workspace(wq, "pdgesvd", st, svd_work_floor);
     std::vector<double> work(static_cast<size_t>(lwork), 0.0);
     pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
              Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
              work.data(), &lwork, &info);
-    if (info != 0) return false;
+    if (!collective_ok(info == 0, st)) return false;
 
     U = st.gather(Uloc.data(), descU, m, k);
     const EigenMatrix VT = st.gather(VTloc.data(), descVT, k, n);

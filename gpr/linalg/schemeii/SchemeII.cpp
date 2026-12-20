@@ -95,14 +95,39 @@ __attribute__((target("avx2,fma"))) std::int64_t signedInt8ResiduesAvx2(
     const __m256d lower = _mm256_set1_pd(low);
     const __m256d upper = _mm256_set1_pd(high);
     const __m256d negative_zero = _mm256_set1_pd(-0.0);
+    // packs_epi16 saturates. +128 and -128 are the same residue modulo
+    // 256, and a non-finite value must not become a finite int8.
+    const bool wrap128 = p == 256.0;
+    const __m256d pos128 = _mm256_set1_pd(128.0);
+    const __m256d neg128d = _mm256_set1_pd(-128.0);
+    const __m128i lowest = _mm_set1_epi32(-128);
+    const __m128i highest = _mm_set1_epi32(127);
     std::int64_t q = 0;
     for (; length - q >= 8; q += 8) {
         __m256d first, second;
         GPR_SIGNED_RESIDUE_PACKET(first, values + q);
         GPR_SIGNED_RESIDUE_PACKET(second, values + q + 4);
-        // Centered residues lie in [-128, 127], so both packs are exact.
+        if ((_mm256_movemask_pd(_mm256_cmp_pd(first, first, _CMP_UNORD_Q)) |
+             _mm256_movemask_pd(_mm256_cmp_pd(second, second, _CMP_UNORD_Q))) !=
+            0)
+            throw std::invalid_argument(
+                "Scheme II INT8 residue input is not finite");
+        if (wrap128) {
+            first = _mm256_blendv_pd(first, neg128d,
+                                     _mm256_cmp_pd(first, pos128, _CMP_EQ_OQ));
+            second = _mm256_blendv_pd(
+                second, neg128d, _mm256_cmp_pd(second, pos128, _CMP_EQ_OQ));
+        }
         const __m128i first_ints = _mm256_cvttpd_epi32(first);
         const __m128i second_ints = _mm256_cvttpd_epi32(second);
+        const int outside = _mm_movemask_ps(_mm_castsi128_ps(
+            _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi32(lowest, first_ints),
+                                      _mm_cmpgt_epi32(first_ints, highest)),
+                         _mm_or_si128(_mm_cmpgt_epi32(lowest, second_ints),
+                                      _mm_cmpgt_epi32(second_ints, highest)))));
+        if (outside != 0)
+            throw std::invalid_argument(
+                "Scheme II INT8 residue is outside int8");
         const __m128i words = _mm_packs_epi32(first_ints, second_ints);
         const __m128i bytes = _mm_packs_epi16(words, _mm_setzero_si128());
         _mm_storeu_si64(output + q, bytes);
@@ -422,6 +447,8 @@ const std::vector<std::uint32_t>& int8Moduli()
 // magnitude at most 2^53 and is exact in binary64.
 std::vector<std::uint32_t> fp64Moduli(std::int64_t chunk)
 {
+    if (chunk < 1)
+        throw std::invalid_argument("Scheme II FP64 chunk must be positive");
     const long double half = std::floor(
         std::sqrt(std::ldexp(1.0L, 53) / static_cast<long double>(chunk)));
     std::uint64_t p = static_cast<std::uint64_t>(2 * half + 1);
@@ -477,10 +504,11 @@ Options parseOptions(std::string_view spec)
         throw std::invalid_argument(
             "Scheme II specification must start with scheme2");
     bool engine_seen = false;
-    const auto integer = [](const std::string& text, const char* what) {
+    const auto integer = [](const std::string& text, const char* what,
+                            long limit = std::numeric_limits<long>::max()) {
         std::size_t used = 0;
         const long value = std::stol(text, &used);
-        if (used != text.size() || value < 0)
+        if (used != text.size() || value < 0 || value > limit)
             throw std::invalid_argument(std::string("invalid Scheme II ") +
                                         what);
         return value;
@@ -500,15 +528,19 @@ Options parseOptions(std::string_view spec)
         }
         const std::string key = part.substr(0, eq), value = part.substr(eq + 1);
         if (key == "bits")
-            options.bits = static_cast<int>(integer(value, "bits"));
+            options.bits = static_cast<int>(
+                integer(value, "bits", std::numeric_limits<int>::max()));
         else if (key == "moduli")
-            options.moduli = static_cast<int>(integer(value, "moduli"));
+            options.moduli = static_cast<int>(
+                integer(value, "moduli", std::numeric_limits<int>::max()));
         else if (key == "threads")
-            options.threads = static_cast<int>(integer(value, "threads"));
+            options.threads = static_cast<int>(
+                integer(value, "threads", std::numeric_limits<int>::max()));
         else if (key == "library")
             options.library = value;
         else if (key == "device")
-            options.device = static_cast<int>(integer(value, "device"));
+            options.device = static_cast<int>(
+                integer(value, "device", std::numeric_limits<int>::max()));
         else if (key == "device_min")
             options.device_min =
                 static_cast<double>(integer(value, "device_min"));
@@ -698,6 +730,31 @@ void* openFirst(const std::string& requested,
     return nullptr;
 }
 
+// vpmaddubsw adds a pair of u8*s8 products in int16 and saturates.
+// oneDNN s8s8s32 and MKL s8u8s32 use that sequence on AVX2 and on
+// AVX-512 without VNNI. Full-range Scheme II residues overflow it.
+// VPDPBUSD accumulates in int32, so either VNNI form is exact.
+bool vendorInt8GemmSaturates()
+{
+#if defined(__x86_64__) && defined(__GNUC__)
+    if (!__builtin_cpu_supports("avx2") && !__builtin_cpu_supports("avx512f"))
+        return false;
+    if (__builtin_cpu_supports("avx512vnni")) return false;
+    unsigned int eax = 7, ebx = 0, ecx = 0, edx = 0;
+    __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
+    if (eax >= 1) {
+        eax = 7;
+        ecx = 1;
+        __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
+        // CPUID.(EAX=07H, ECX=1):EAX[4] is AVX-VNNI.
+        if ((eax & 0x10u) != 0) return false;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 // oneDNN dnnl_gemm_s8s8s32 (row-major). The column-major product
 // C = R S is the row-major C^T = S^T R^T, so S is passed first.
 struct OnednnInt8 final : Int8Gemm {
@@ -713,6 +770,10 @@ struct OnednnInt8 final : Int8Gemm {
 
     explicit OnednnInt8(const std::string& library)
     {
+        if (vendorInt8GemmSaturates())
+            throw std::runtime_error(
+                "oneDNN s8s8s32 saturates full-range INT8 products on this "
+                "CPU");
         handle = openFirst(library, {"libdnnl.so.3", "libdnnl.so"}, path);
         if (!handle) throw std::runtime_error("oneDNN library not found");
         fn = reinterpret_cast<Fn>(dlsym(handle, "dnnl_gemm_s8s8s32"));
@@ -777,10 +838,15 @@ struct MklInt8 final : Int8Gemm {
 
     explicit MklInt8(const std::string& library)
     {
+        // libmkl_rt is refused before the CPU check so the symbol-isolation
+        // test still sees invalid_argument on a saturating CPU.
         if (library.find("mkl_rt") != std::string::npos)
             throw std::invalid_argument(
                 "libmkl_rt loads MKL's BLAS into the global symbol scope; "
                 "select the libgpr_scheme2_mkl.so shim instead");
+        if (vendorInt8GemmSaturates())
+            throw std::runtime_error(
+                "MKL s8u8s32 saturates full-range INT8 products on this CPU");
         handle = openFirst(library, {"libgpr_scheme2_mkl.so"}, path);
         if (!handle) throw std::runtime_error("MKL shim library not found");
         fn = reinterpret_cast<Fn>(dlsym(handle, "cblas_gemm_s8u8s32"));
@@ -805,7 +871,8 @@ struct MklInt8 final : Int8Gemm {
               std::int32_t* c, std::int64_t ldc, const std::int32_t* zero) const
     {
         constexpr std::int64_t limit = std::numeric_limits<int>::max();
-        if (std::max({m, n, k, ldr, lds, ldc}) > limit)
+        if (m < 0 || n < 0 || k < 0 || ldr < 0 || lds < 0 || ldc < 0 ||
+            std::max({m, n, k, ldr, lds, ldc}) > limit)
             throw std::length_error("MKL LP64 dimension overflow");
         const auto i = [](std::int64_t v) { return static_cast<int>(v); };
         if (!swap)
@@ -1028,7 +1095,14 @@ struct Operand::Data {
     std::mutex materialize_mutex;
     std::size_t stride() const
     {
-        return static_cast<std::size_t>(extent * depth);
+        if (extent < 0 || depth < 0)
+            throw std::length_error("Scheme II operand size is negative");
+        if (extent == 0 || depth == 0) return 0;
+        const auto rows = static_cast<std::uint64_t>(extent);
+        const auto cols = static_cast<std::uint64_t>(depth);
+        if (rows > std::numeric_limits<std::size_t>::max() / cols)
+            throw std::length_error("Scheme II operand stride overflows");
+        return static_cast<std::size_t>(rows * cols);
     }
 };
 
@@ -1149,6 +1223,7 @@ struct Context::Impl {
         // Unique reconstruction with a margin for the floating-point
         // quotient estimate: 2 k 2^(2 bits - 2) (1 + 2^-16) < M.
         const auto supports = [&](int bits, const BigUInt& m) {
+            if (bits <= 0 || bits > 1024) return false;
             const BigUInt bound = BigUInt::from(static_cast<std::uint64_t>(k))
                                       .shifted(2 * bits - 1);
             return bound.shifted(16).plus(bound).compare(m.shifted(16)) < 0;
@@ -1402,6 +1477,41 @@ struct Context::Impl {
                     "Scheme II operand exceeds its scale exponent");
             return out;
         }
+        // Two fma steps are exact only while |v| <= 2^53. Larger slices
+        // rebuild the integer from its significand and reduce mod p.
+        const auto modularResidue = [](double v, double p, double inverse,
+                                       double low, double high, bool positive) {
+            const auto center = [&](double r) {
+                if (positive) return r < 0.0 ? r + p : r;
+                r = r > high ? r - p : r;
+                r = r < low ? r + p : r;
+                return r;
+            };
+            if (!std::isfinite(v) || std::abs(v) <= std::ldexp(1.0, 53)) {
+                double r = std::fma(-std::rint(v * inverse), p, v);
+                r = std::fma(-std::rint(r * inverse), p, r);
+                return center(r);
+            }
+            int exp2 = 0;
+            const double mag = std::frexp(std::abs(v), &exp2);
+            std::uint64_t sig = static_cast<std::uint64_t>(std::ldexp(mag, 53));
+            int shift = exp2 - 53;
+            if (shift < 0) {
+                const int drop = -shift;
+                sig = drop >= 64 ? 0 : sig >> static_cast<unsigned>(drop);
+                shift = 0;
+            }
+            const auto mod = static_cast<std::uint64_t>(p);
+            std::uint64_t reduced = sig % mod;
+            std::uint64_t base = 2 % mod;
+            while (shift > 0) {
+                if ((shift & 1) != 0) reduced = (reduced * base) % mod;
+                shift >>= 1;
+                if (shift != 0) base = (base * base) % mod;
+            }
+            if (v < 0.0 && reduced != 0) reduced = mod - reduced;
+            return center(static_cast<double>(reduced));
+        };
         TilePool::instance().runWith(threads, pieces, [&](long piece) {
             const PhaseTimer piece_timer(profile, Phase::Prepare);
             std::vector<double>& y = scratch();
@@ -1443,29 +1553,23 @@ struct Context::Impl {
                     const std::size_t base =
                         static_cast<std::size_t>(t) * d.stride() +
                         static_cast<std::size_t>(col * length);
-                    // r = y - p round(y / p) twice: the first step leaves a
-                    // few p, the second is exact. fma returns y - q p exactly
-                    // because the true value is a small integer.
+                    // |y| <= 2^53 keeps the two fma steps. Larger slices reduce
+                    // the significand modulo p.
                     if (int8_engine) {
                         std::int8_t* out_i8 = d.i8.data() + base;
                         const bool positive = d.unsigned_values;
                         std::int64_t q = 0;
 #if defined(__x86_64__) && defined(__GNUC__)
                         if (!positive && length >= 8 &&
+                            limit <= std::ldexp(1.0, 53) &&
                             signedResidueSimdAvailable())
                             q = signedInt8ResiduesAvx2(y.data(), out_i8, length,
                                                        p, inverse, low, high);
 #endif
                         for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
-                            double r = std::fma(-std::rint(v * inverse), p, v);
-                            r = std::fma(-std::rint(r * inverse), p, r);
-                            if (positive)
-                                r = r < 0.0 ? r + p : r;
-                            else {
-                                r = r > high ? r - p : r;
-                                r = r < low ? r + p : r;
-                            }
+                            const double r = modularResidue(v, p, inverse, low,
+                                                            high, positive);
                             out_i8[q] = static_cast<std::int8_t>(
                                 static_cast<std::uint8_t>(static_cast<int>(r)));
                         }
@@ -1473,18 +1577,16 @@ struct Context::Impl {
                         double* out_f64 = d.f64.data() + base;
                         std::int64_t q = 0;
 #if defined(__x86_64__) && defined(__GNUC__)
-                        if (length >= 4 && signedResidueSimdAvailable())
+                        if (length >= 4 && limit <= std::ldexp(1.0, 53) &&
+                            signedResidueSimdAvailable())
                             q = signedFp64ResiduesAvx2(y.data(), out_f64,
                                                        length, p, inverse, low,
                                                        high);
 #endif
                         for (; q < length; ++q) {
                             const double v = y[static_cast<std::size_t>(q)];
-                            double r = std::fma(-std::rint(v * inverse), p, v);
-                            r = std::fma(-std::rint(r * inverse), p, r);
-                            r = r > high ? r - p : r;
-                            r = r < low ? r + p : r;
-                            out_f64[q] = r;
+                            out_f64[q] =
+                                modularResidue(v, p, inverse, low, high, false);
                         }
                     }
                 }
@@ -1543,7 +1645,14 @@ struct Context::Impl {
         const Plan& plan = table.plan;
         const int count = static_cast<int>(plan.moduli.size());
         const std::int64_t k = r.depth;
-        const std::size_t size = static_cast<std::size_t>(m * n);
+        if (m < 0 || n < 0 || (m > 0 && n > 0 && !productFits(m, n)))
+            throw std::invalid_argument("invalid Scheme II task");
+        const std::size_t size =
+            m > 0 && n > 0 ? static_cast<std::size_t>(m * n) : 0;
+        if (count < 0 ||
+            (count > 0 && size > std::numeric_limits<std::size_t>::max() /
+                                     static_cast<std::size_t>(count)))
+            throw std::invalid_argument("invalid Scheme II task");
         w.residue.assign(static_cast<std::size_t>(count) * size, 0.0);
         if (k == 0) return;
         const bool int8_engine = options.engine == Engine::Int8;
@@ -1554,12 +1663,25 @@ struct Context::Impl {
             w.integer.resize(size);
         }
         w.product.resize(size);
+        // Signed int8 products reach 128*128; an unsigned column reaches
+        // 128*255. Keep each int32 dot product inside INT32_MAX.
+        std::int64_t step = plan.chunk < 1 ? k : plan.chunk;
+        if (int8_engine) {
+            const std::int64_t term =
+                128 * (s.unsigned_values ? static_cast<std::int64_t>(255)
+                                         : static_cast<std::int64_t>(128));
+            const std::int64_t safe =
+                std::numeric_limits<std::int32_t>::max() / term;
+            if (step > safe) step = safe;
+        }
+        if (step < 1) step = 1;
         for (int t = 0; t < count; ++t) {
             const double p = plan.moduli[static_cast<std::size_t>(t)];
             const double inverse = table.inverse_p[static_cast<std::size_t>(t)];
             double* acc = w.residue.data() + static_cast<std::size_t>(t) * size;
-            for (std::int64_t first = 0; first < k; first += plan.chunk) {
-                const std::int64_t depth = std::min(plan.chunk, k - first);
+            for (std::int64_t first = 0;
+                 first<k; first = first> k - step ? k : first + step) {
+                const std::int64_t depth = std::min(step, k - first);
                 const double* values;
                 {
                     const PhaseTimer gemm_timer(profile, Phase::Gemm);
@@ -1622,9 +1744,16 @@ struct Context::Impl {
         const int limbs = table.limbs;
         const double radix = std::ldexp(1.0, table.beta_bits);
         const double inverse_radix = std::ldexp(1.0, -table.beta_bits);
-        const std::size_t size = static_cast<std::size_t>(m * n);
+        const std::int64_t limb_rows = static_cast<std::int64_t>(limbs) + 4;
+        if (m < 0 || n < 0 || limbs < 1 ||
+            (m > 0 && n > 0 && !productFits(m, n)) ||
+            (m > 0 && m > std::numeric_limits<std::int64_t>::max() / limb_rows))
+            throw std::invalid_argument("invalid Scheme II reconstruction");
+        const std::size_t size =
+            m > 0 && n > 0 ? static_cast<std::size_t>(m * n) : 0;
         // Limb arrays x[l * m + i], plus sign, scale and value per row.
-        w.limbs.resize(static_cast<std::size_t>(limbs + 4) * m);
+        w.limbs.resize(static_cast<std::size_t>(limb_rows) *
+                       static_cast<std::size_t>(m > 0 ? m : 0));
         double* x = w.limbs.data();
         double* sign = x + limbs * m;
         double* hi = sign + m;
@@ -1718,11 +1847,15 @@ struct Context::Impl {
                     static_cast<std::int64_t>((bits >> 52) & 0x7FF);
                 const std::int64_t target = biased + shift;
                 double scaled;
-                if (v != 0.0 && biased > 0 && target > 0 && target < 0x7FF)
+                if (v != 0.0 && biased > 0 && biased < 0x7FF && target > 0 &&
+                    target < 0x7FF)
                     scaled = std::bit_cast<double>(
                         bits + (static_cast<std::uint64_t>(shift) << 52));
-                else
-                    scaled = std::ldexp(v, static_cast<int>(shift));
+                else {
+                    const std::int64_t exp =
+                        shift > 2098 ? 2098 : (shift < -2099 ? -2099 : shift);
+                    scaled = std::ldexp(v, static_cast<int>(exp));
+                }
                 hi[i] = scaled * sign[i];
             }
             finite = finishColumn(hi, m, alpha, beta, output) & finite;
@@ -1929,6 +2062,7 @@ struct Context::Impl {
             // above and forms no pointer.
             if (!task.rows || !task.cols || !task.rows->data_ ||
                 !task.cols->data_ || !task.c || task.ldc < task.m ||
+                !productFits(task.m, task.n) ||
                 !columnMajorSpanFits(task.m, task.n, task.ldc))
                 throw std::invalid_argument("invalid Scheme II task");
             const auto& r = *task.rows->data_;
@@ -1952,19 +2086,25 @@ struct Context::Impl {
             if (task.m > 0 && task.n > 0)
                 entries +=
                     static_cast<double>(task.m) * static_cast<double>(task.n);
-        const double area = std::clamp(
-            entries / (3.0 * workers), 64.0 * 32.0,
-            static_cast<double>(options.block_rows * options.block_cols));
+        if (options.block_rows < 1 || options.block_cols < 1)
+            throw std::invalid_argument("invalid Scheme II task");
+        const double block_area = static_cast<double>(options.block_rows) *
+                                  static_cast<double>(options.block_cols);
+        const double area_floor = 64.0 * 32.0;
+        const double area =
+            std::clamp(entries / (3.0 * workers),
+                       std::min(area_floor, block_area), block_area);
         for (const Task& task: tasks) {
             if (task.m <= 0 || task.n <= 0) continue;
             const std::int64_t rows = std::min<std::int64_t>(
                 {task.m, options.block_rows,
                  std::max<std::int64_t>(
-                     64, static_cast<std::int64_t>(2.0 * std::sqrt(area)))});
+                     64, static_cast<std::int64_t>(
+                             std::min(9.0e18, 2.0 * std::sqrt(area))))});
             const std::int64_t cols = std::min<std::int64_t>(
                 {task.n, options.block_cols,
-                 std::max<std::int64_t>(
-                     32, static_cast<std::int64_t>(area / rows))});
+                 std::max<std::int64_t>(32, static_cast<std::int64_t>(std::min(
+                                                9.0e18, area / rows)))});
             for (std::int64_t i = 0; i < task.m; i += rows)
                 for (std::int64_t j = 0; j < task.n; j += cols)
                     items.push_back({&task, i, j, std::min(rows, task.m - i),
@@ -2092,7 +2232,7 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
 {
     if (m < 0 || n < 0 || k < 0 || ldc < std::max<std::int64_t>(1, m) ||
         !std::isfinite(alpha) || !std::isfinite(beta) ||
-        !columnMajorSpanFits(m, n, ldc))
+        !columnMajorSpanFits(m, n, ldc) || (m > 0 && n > 0 && !c))
         throw std::invalid_argument("invalid Scheme II product");
     if (m == 0 || n == 0) return;
     if (k == 0 || alpha == 0.0) {
@@ -2111,23 +2251,33 @@ void Context::gemm(bool transpose_a, bool transpose_b, std::int64_t m,
                       : columnMajorSpanFits(k, n, ldb)))
         throw std::invalid_argument("invalid Scheme II product");
     const Plan p = plan(k);
-    const std::size_t per_entry =
-        p.moduli.size() *
-        (impl_->options.engine == Engine::Int8 ? 1 : sizeof(double)) *
-        static_cast<std::size_t>(k);
+    const std::size_t mod_n = p.moduli.size();
+    const std::size_t elem =
+        impl_->options.engine == Engine::Int8 ? 1 : sizeof(double);
+    const std::size_t kk = static_cast<std::size_t>(k);
+    if (mod_n == 0 ||
+        kk > std::numeric_limits<std::size_t>::max() / mod_n / elem)
+        throw std::invalid_argument("invalid Scheme II product");
+    const std::size_t per_entry = mod_n * elem * kk;
     // Panels of op(A) rows and op(B) columns whose residues fit the budget:
     // whole operands when they fit, else one whole operand and panels of
     // the other, else panels of both (op(B) panels are then prepared once
     // per op(A) panel).
     const std::size_t budget = impl_->options.panel_bytes;
-    const std::size_t a_bytes = static_cast<std::size_t>(m) * per_entry;
-    const std::size_t b_bytes = static_cast<std::size_t>(n) * per_entry;
+    const auto byte_count = [](std::int64_t count, std::size_t each) {
+        const std::size_t n = static_cast<std::size_t>(count);
+        if (each != 0 && n > std::numeric_limits<std::size_t>::max() / each)
+            return std::numeric_limits<std::size_t>::max();
+        return n * each;
+    };
+    const std::size_t a_bytes = byte_count(m, per_entry);
+    const std::size_t b_bytes = byte_count(n, per_entry);
     const auto entries = [&](std::size_t bytes, std::int64_t floor) {
         return std::max<std::int64_t>(
             floor, static_cast<std::int64_t>(bytes / per_entry));
     };
     std::int64_t row_panel = m, col_panel = n;
-    if (a_bytes + b_bytes > budget) {
+    if (a_bytes > budget || b_bytes > budget - a_bytes) {
         if (a_bytes <= budget / 2)
             col_panel = entries(budget - a_bytes, impl_->options.block_cols);
         else if (b_bytes <= budget / 2)
@@ -2203,10 +2353,16 @@ void Context::reconstruct(const Plan& plan,
     // The column step ldc * sizeof(double) has to fit in a pointer offset.
     // A leading dimension of 2^61 wraps that step onto column 0. With
     // ldc >= m the span check also bounds m * n, so these terms come first.
+    if (m > 0 && n > 0 && !productFits(m, n))
+        throw std::invalid_argument("invalid Scheme II reconstruction");
+    const std::size_t cells =
+        m > 0 && n > 0 ? static_cast<std::size_t>(m * n) : 0;
+    if (!plan.moduli.empty() &&
+        cells > std::numeric_limits<std::size_t>::max() / plan.moduli.size())
+        throw std::invalid_argument("invalid Scheme II reconstruction");
     if (m < 0 || n < 0 || ldc < std::max<std::int64_t>(1, m) ||
         !columnMajorSpanFits(m, n, ldc) || table->plan.moduli != plan.moduli ||
-        residues.size() !=
-            plan.moduli.size() * static_cast<std::size_t>(m * n) ||
+        residues.size() != plan.moduli.size() * cells ||
         row_exponents.size() != static_cast<std::size_t>(m) ||
         column_exponents.size() != static_cast<std::size_t>(n))
         throw std::invalid_argument("invalid Scheme II reconstruction");
@@ -2217,8 +2373,8 @@ void Context::reconstruct(const Plan& plan,
     if (m == 0 || n == 0) return;
     std::vector<double> values(residues.begin(), residues.end());
     for (std::size_t t = 0; t < plan.moduli.size(); ++t)
-        for (std::size_t i = 0; i < static_cast<std::size_t>(m * n); ++i)
-            if (residues[t * m * n + i] >= plan.moduli[t])
+        for (std::size_t i = 0; i < cells; ++i)
+            if (residues[t * cells + i] >= plan.moduli[t])
                 throw std::invalid_argument("Scheme II residue out of range");
     Impl::Workspace w;
     impl_->blockReconstruct(*table, values.data(), row_exponents.data(),

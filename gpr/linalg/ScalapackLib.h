@@ -209,7 +209,35 @@ private:
         ok &= bind(pdgemv, "pdgemv_");
         ok &= bind(pdsyrk, "pdsyrk_");
         ok &= bind(pdtran, "pdtran_");
-        available_ = ok;
+        if (!ok) {
+            Cblacs_pinfo = nullptr;
+            Cblacs_get = nullptr;
+            Cblacs_gridinit = nullptr;
+            Cblacs_gridinfo = nullptr;
+            Cblacs_gridexit = nullptr;
+            Cblacs_exit = nullptr;
+            Cblacs2sys_handle = nullptr;
+            Csys2blacs_handle = nullptr;
+            Cfree_blacs_system_handle = nullptr;
+            descinit = nullptr;
+            numroc = nullptr;
+            Cpdgemr2d = nullptr;
+            pdgesvd = nullptr;
+            pdsyev = nullptr;
+            pdsyevd = nullptr;
+            pdsyevr = nullptr;
+            pdpotrf = nullptr;
+            pdpotri = nullptr;
+            pdtrtri = nullptr;
+            pdtrsm = nullptr;
+            pdgemv = nullptr;
+            pdsyrk = nullptr;
+            pdtran = nullptr;
+            dlclose(handle_);
+            handle_ = nullptr;
+            return;
+        }
+        available_ = true;
     }
 };
 
@@ -222,67 +250,76 @@ private:
 // the runtime-loaded function pointer. Callers MUST gate on
 // gpr::linalg::ScalapackLib::available() before reaching any of these (the
 // distributed-vs-Eigen dispatch already does); a forwarder reached while
-// unavailable asserts rather than dereferencing a null pointer.
+// unavailable aborts rather than dereferencing a null pointer.
 #include <cassert>
+#include <cstdlib>
+
+inline gpr::linalg::ScalapackLib& ScalapackChecked()
+{
+    auto& lib = gpr::linalg::ScalapackLib::instance();
+    if (!lib.available()) {
+#ifndef NDEBUG
+        assert(lib.available());
+#endif
+        std::abort();
+    }
+    return lib;
+}
 
 inline void Cblacs_pinfo(int* a, int* b)
 {
-    auto& L = gpr::linalg::ScalapackLib::instance();
-    assert(L.available());
-    L.Cblacs_pinfo(a, b);
+    ScalapackChecked().Cblacs_pinfo(a, b);
 }
 inline void Cblacs_get(int a, int b, int* c)
 {
-    gpr::linalg::ScalapackLib::instance().Cblacs_get(a, b, c);
+    ScalapackChecked().Cblacs_get(a, b, c);
 }
 inline void Cblacs_gridinit(int* a, const char* b, int c, int d)
 {
-    gpr::linalg::ScalapackLib::instance().Cblacs_gridinit(a, b, c, d);
+    ScalapackChecked().Cblacs_gridinit(a, b, c, d);
 }
 inline void Cblacs_gridinfo(int a, int* b, int* c, int* d, int* e)
 {
-    gpr::linalg::ScalapackLib::instance().Cblacs_gridinfo(a, b, c, d, e);
+    ScalapackChecked().Cblacs_gridinfo(a, b, c, d, e);
 }
 inline void Cblacs_gridexit(int a)
 {
-    gpr::linalg::ScalapackLib::instance().Cblacs_gridexit(a);
+    ScalapackChecked().Cblacs_gridexit(a);
 }
 inline void Cblacs_exit(int a)
 {
-    gpr::linalg::ScalapackLib::instance().Cblacs_exit(a);
+    ScalapackChecked().Cblacs_exit(a);
 }
 inline MPI_Comm Cblacs2sys_handle(int a)
 {
-    return gpr::linalg::ScalapackLib::instance().Cblacs2sys_handle(a);
+    return ScalapackChecked().Cblacs2sys_handle(a);
 }
 inline int Csys2blacs_handle(MPI_Comm communicator)
 {
-    return gpr::linalg::ScalapackLib::instance().Csys2blacs_handle(
-        communicator);
+    return ScalapackChecked().Csys2blacs_handle(communicator);
 }
 inline void Cfree_blacs_system_handle(int handle)
 {
-    gpr::linalg::ScalapackLib::instance().Cfree_blacs_system_handle(handle);
+    ScalapackChecked().Cfree_blacs_system_handle(handle);
 }
 inline void descinit_(int* desc, const int* m, const int* n, const int* mb,
                       const int* nb, const int* irsrc, const int* icsrc,
                       const int* ictxt, const int* lld, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().descinit(desc, m, n, mb, nb, irsrc,
-                                                   icsrc, ictxt, lld, info);
+    ScalapackChecked().descinit(desc, m, n, mb, nb, irsrc, icsrc, ictxt, lld,
+                                info);
 }
 inline int numroc_(const int* n, const int* nb, const int* iproc,
                    const int* isrcproc, const int* nprocs)
 {
-    return gpr::linalg::ScalapackLib::instance().numroc(n, nb, iproc, isrcproc,
-                                                        nprocs);
+    return ScalapackChecked().numroc(n, nb, iproc, isrcproc, nprocs);
 }
 inline void Cpdgemr2d(int m, int n, const double* a, int ia, int ja,
                       const int* desca, double* b, int ib, int jb,
                       const int* descb, int ictxt)
 {
-    gpr::linalg::ScalapackLib::instance().Cpdgemr2d(m, n, a, ia, ja, desca, b,
-                                                    ib, jb, descb, ictxt);
+    ScalapackChecked().Cpdgemr2d(m, n, a, ia, ja, desca, b, ib, jb, descb,
+                                 ictxt);
 }
 inline void pdgesvd_(const char* jobu, const char* jobvt, const int* m,
                      const int* n, double* a, const int* ia, const int* ja,
@@ -291,22 +328,22 @@ inline void pdgesvd_(const char* jobu, const char* jobvt, const int* m,
                      const int* ivt, const int* jvt, const int* descvt,
                      double* work, const int* lwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdgesvd(
-        jobu, jobvt, m, n, a, ia, ja, desca, s, u, iu, ju, descu, vt, ivt, jvt,
-        descvt, work, lwork, info);
+    ScalapackChecked().pdgesvd(jobu, jobvt, m, n, a, ia, ja, desca, s, u, iu,
+                               ju, descu, vt, ivt, jvt, descvt, work, lwork,
+                               info);
 }
 inline void pdsyev_(const char* jobz, const char* uplo, const int* n, double* a,
                     const int* ia, const int* ja, const int* desca, double* w,
                     double* z, const int* iz, const int* jz, const int* descz,
                     double* work, const int* lwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyev(jobz, uplo, n, a, ia, ja,
-                                                 desca, w, z, iz, jz, descz,
-                                                 work, lwork, info);
+    ScalapackChecked().pdsyev(jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz,
+                              descz, work, lwork, info);
 }
 inline bool pdsyevd_available_()
 {
-    return gpr::linalg::ScalapackLib::instance().pdsyevd != nullptr;
+    const auto& lib = gpr::linalg::ScalapackLib::instance();
+    return lib.available() && lib.pdsyevd != nullptr;
 }
 inline void pdsyevd_(const char* jobz, const char* uplo, const int* n,
                      double* a, const int* ia, const int* ja, const int* desca,
@@ -314,13 +351,20 @@ inline void pdsyevd_(const char* jobz, const char* uplo, const int* n,
                      const int* descz, double* work, const int* lwork,
                      int* iwork, const int* liwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyevd(
-        jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
-        iwork, liwork, info);
+    auto& lib = ScalapackChecked();
+    if (lib.pdsyevd == nullptr) {
+#ifndef NDEBUG
+        assert(lib.pdsyevd != nullptr);
+#endif
+        std::abort();
+    }
+    lib.pdsyevd(jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work,
+                lwork, iwork, liwork, info);
 }
 inline bool pdsyevr_available_()
 {
-    return gpr::linalg::ScalapackLib::instance().pdsyevr != nullptr;
+    const auto& lib = gpr::linalg::ScalapackLib::instance();
+    return lib.available() && lib.pdsyevr != nullptr;
 }
 inline void pdsyevr_(const char* jobz, const char* range, const char* uplo,
                      const int* n, double* a, const int* ia, const int* ja,
@@ -330,21 +374,31 @@ inline void pdsyevr_(const char* jobz, const char* range, const char* uplo,
                      double* work, const int* lwork, int* iwork,
                      const int* liwork, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyevr(
-        jobz, range, uplo, n, a, ia, ja, desca, vl, vu, il, iu, m, nz, w, z, iz,
-        jz, descz, work, lwork, iwork, liwork, info);
+    auto& lib = ScalapackChecked();
+    if (lib.pdsyevr == nullptr) {
+#ifndef NDEBUG
+        assert(lib.pdsyevr != nullptr);
+#endif
+        std::abort();
+    }
+    lib.pdsyevr(jobz, range, uplo, n, a, ia, ja, desca, vl, vu, il, iu, m, nz,
+                w, z, iz, jz, descz, work, lwork, iwork, liwork, info);
 }
 inline void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
                      const int* ja, const int* desca, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdpotrf(uplo, n, a, ia, ja, desca,
-                                                  info);
+    ScalapackChecked().pdpotrf(uplo, n, a, ia, ja, desca, info);
 }
 inline void pdpotri_(const char* uplo, const int* n, double* a, const int* ia,
                      const int* ja, const int* desca, int* info)
 {
-    gpr::linalg::ScalapackLib::instance().pdpotri(uplo, n, a, ia, ja, desca,
-                                                  info);
+    ScalapackChecked().pdpotri(uplo, n, a, ia, ja, desca, info);
+}
+inline void pdtrtri_(const char* uplo, const char* diag, const int* n,
+                     double* a, const int* ia, const int* ja, const int* desca,
+                     int* info)
+{
+    ScalapackChecked().pdtrtri(uplo, diag, n, a, ia, ja, desca, info);
 }
 inline void pdtrsm_(const char* side, const char* uplo, const char* trans,
                     const char* diag, const int* m, const int* n,
@@ -352,9 +406,8 @@ inline void pdtrsm_(const char* side, const char* uplo, const char* trans,
                     const int* ja, const int* desca, double* b, const int* ib,
                     const int* jb, const int* descb)
 {
-    gpr::linalg::ScalapackLib::instance().pdtrsm(side, uplo, trans, diag, m, n,
-                                                 alpha, a, ia, ja, desca, b, ib,
-                                                 jb, descb);
+    ScalapackChecked().pdtrsm(side, uplo, trans, diag, m, n, alpha, a, ia, ja,
+                              desca, b, ib, jb, descb);
 }
 inline void pdgemv_(const char* trans, const int* m, const int* n,
                     const double* alpha, const double* a, const int* ia,
@@ -364,9 +417,8 @@ inline void pdgemv_(const char* trans, const int* m, const int* n,
                     const int* iy, const int* jy, const int* descy,
                     const int* incy)
 {
-    gpr::linalg::ScalapackLib::instance().pdgemv(trans, m, n, alpha, a, ia, ja,
-                                                 desca, x, ix, jx, descx, incx,
-                                                 beta, y, iy, jy, descy, incy);
+    ScalapackChecked().pdgemv(trans, m, n, alpha, a, ia, ja, desca, x, ix, jx,
+                              descx, incx, beta, y, iy, jy, descy, incy);
 }
 inline void pdsyrk_(const char* uplo, const char* trans, const int* n,
                     const int* k, const double* alpha, const double* a,
@@ -374,16 +426,16 @@ inline void pdsyrk_(const char* uplo, const char* trans, const int* n,
                     const double* beta, double* c, const int* ic, const int* jc,
                     const int* descc)
 {
-    gpr::linalg::ScalapackLib::instance().pdsyrk(
-        uplo, trans, n, k, alpha, a, ia, ja, desca, beta, c, ic, jc, descc);
+    ScalapackChecked().pdsyrk(uplo, trans, n, k, alpha, a, ia, ja, desca, beta,
+                              c, ic, jc, descc);
 }
 inline void pdtran_(const int* m, const int* n, const double* alpha,
                     const double* a, const int* ia, const int* ja,
                     const int* desca, const double* beta, double* c,
                     const int* ic, const int* jc, const int* descc)
 {
-    gpr::linalg::ScalapackLib::instance().pdtran(m, n, alpha, a, ia, ja, desca,
-                                                 beta, c, ic, jc, descc);
+    ScalapackChecked().pdtran(m, n, alpha, a, ia, ja, desca, beta, c, ic, jc,
+                              descc);
 }
 
 #endif  // GPR_LINALG_SCALAPACK_LIB_H_

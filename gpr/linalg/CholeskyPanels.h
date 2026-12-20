@@ -5,6 +5,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -146,6 +147,14 @@ public:
             const auto block = panel(i);
             const Eigen::Index columns = block.cols();
             const Eigen::Index trailing = block.rows() - columns;
+            for (Eigen::Index col = 0; col < columns; ++col) {
+                for (Eigen::Index row = col; row < block.rows(); ++row) {
+                    const double value = block(row, col);
+                    if (!std::isfinite(value) || (row == col && !(value > 0.0)))
+                        throw std::runtime_error(
+                            "Cholesky panel is not a positive finite factor");
+                }
+            }
             auto current = right.derived().middleRows(first, columns);
             block.topRows(columns).triangularView<Eigen::Lower>().solveInPlace(
                 current);

@@ -60,7 +60,11 @@ public:
             throw std::invalid_argument(
                 "chart kernel requires a valid coordinate chart");
         }
-        if (!(length_scale_ > 0.0) || !std::isfinite(length_scale_)) {
+        const double length_squared = length_scale_ * length_scale_;
+        const double inverse_length_squared = 1.0 / length_squared;
+        if (!(length_scale_ > 0.0) || !std::isfinite(length_scale_) ||
+            !std::isfinite(length_squared) || !(inverse_length_squared > 0.0) ||
+            !std::isfinite(inverse_length_squared)) {
             throw std::invalid_argument(
                 "chart kernel length scale must be positive");
         }
@@ -154,24 +158,72 @@ private:
                 ? 0.0
                 : left.jacobian.col(left_channel)
                       .dot(right.jacobian.col(right_channel));
+        const bool coincident = squared_distance == 0.0;
         if (left_channel < 0 && right_channel < 0) {
+            if (std::isnan(value))
+                throw std::runtime_error(
+                    "chart kernel covariance entry is not a number");
             return value;
         }
+        // EG and GE are odd in delta, so a coincident pair is zero even when
+        // the radial slope is not finite.
         if (left_channel < 0) {
-            return -2.0 * inverse_length_squared * right_delta * slope;
+            if (coincident || right_delta == 0.0) return 0.0;
+            const long double eg =
+                -2.0L * static_cast<long double>(inverse_length_squared) *
+                static_cast<long double>(right_delta) *
+                static_cast<long double>(slope);
+            const double result = static_cast<double>(eg);
+            if (std::isnan(result))
+                throw std::runtime_error(
+                    "chart kernel covariance entry is not a number");
+            return result;
         }
         if (right_channel < 0) {
-            return 2.0 * inverse_length_squared * left_delta * slope;
+            if (coincident || left_delta == 0.0) return 0.0;
+            const long double ge =
+                2.0L * static_cast<long double>(inverse_length_squared) *
+                static_cast<long double>(left_delta) *
+                static_cast<long double>(slope);
+            const double result = static_cast<double>(ge);
+            if (std::isnan(result))
+                throw std::runtime_error(
+                    "chart kernel covariance entry is not a number");
+            return result;
         }
-        const double scale = inverse_length_squared;
-        // q * phi''(q) vanishes for the radials this operator evaluates,
-        // including a curvature that is infinite at zero separation. The
-        // product with the two chart contractions is then zero.
-        const bool removable = squared_distance == 0.0 && std::isinf(curvature);
-        const double singular = removable ? 0.0
-                                          : -4.0 * scale * scale * left_delta *
-                                                right_delta * curvature;
-        return singular - 2.0 * scale * tangent * slope;
+        const long double scale =
+            static_cast<long double>(inverse_length_squared);
+        long double singular = 0.0L;
+        if (!(coincident && !std::isfinite(curvature))) {
+            if (left_delta == 0.0 || right_delta == 0.0) {
+                singular = 0.0L;
+            } else if (coincident) {
+                singular = -4.0L * scale * scale *
+                           static_cast<long double>(left_delta) *
+                           static_cast<long double>(right_delta) *
+                           static_cast<long double>(curvature);
+            } else {
+                // q * rho''(q) * (d_L d_R) / ||delta||^2, with q = a
+                // ||delta||^2.
+                const long double separation =
+                    static_cast<long double>(delta.squaredNorm());
+                singular = -4.0L * scale *
+                           (static_cast<long double>(squared_distance) *
+                            static_cast<long double>(curvature)) *
+                           static_cast<long double>(left_delta) *
+                           static_cast<long double>(right_delta) / separation;
+            }
+        }
+        long double slope_term = 0.0L;
+        if (!(tangent == 0.0 && !std::isfinite(slope))) {
+            slope_term = -2.0L * scale * static_cast<long double>(tangent) *
+                         static_cast<long double>(slope);
+        }
+        const double result = static_cast<double>(singular + slope_term);
+        if (std::isnan(result))
+            throw std::runtime_error(
+                "chart kernel covariance entry is not a number");
+        return result;
     }
 
     std::shared_ptr<const geometry::CoordinateChart> chart_;

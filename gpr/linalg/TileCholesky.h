@@ -58,7 +58,8 @@ public:
           nprocs_(nprocs > 0 ? nprocs : 1),
           rank_(rank)
     {
-        n_tiles_ = (n_ + mb_ - 1) / mb_;
+        n_tiles_ =
+            static_cast<int>((static_cast<long long>(n_) + mb_ - 1) / mb_);
         tiles_.assign(static_cast<size_t>(n_tiles_) * n_tiles_, EigenMatrix());
     }
 
@@ -106,13 +107,25 @@ public:
             const int diag_owner = owner_of(j);
             const int bj = rows_of(j);
             EigenMatrix L_jj(bj, bj);
+            int panel_ok = 1;
             if (diag_owner == rank_) {
                 EigenMatrix& A_jj = tiles_[index(j, j)];
                 Eigen::LLT<EigenMatrix> llt(A_jj);
-                if (llt.info() == Eigen::NumericalIssue) return false;
-                A_jj = llt.matrixL();
-                L_jj = A_jj;
+                if (llt.info() == Eigen::NumericalIssue)
+                    panel_ok = 0;
+                else {
+                    A_jj = llt.matrixL();
+                    L_jj = A_jj;
+                }
             }
+#ifdef GPR_HAVE_MPI
+            // Every rank has to learn about a failed pivot. Returning on the
+            // owner before this broadcast leaves the other ranks blocked in
+            // the factor broadcast below.
+            if (nprocs_ > 1)
+                MPI_Bcast(&panel_ok, 1, MPI_INT, diag_owner, MPI_COMM_WORLD);
+#endif
+            if (!panel_ok) return false;
 #ifdef GPR_HAVE_MPI
             if (nprocs_ > 1) {
                 MPI_Bcast(L_jj.data(), bj * bj, MPI_DOUBLE, diag_owner,
@@ -236,25 +249,27 @@ public:
             const int row_start = i * mb_;
             const int owner = owner_of(i);
             Eigen::VectorXd x_i(br);
-            if (owner == rank_) {
-                Eigen::VectorXd rhs = x.segment(row_start, br);
-                for (int j = i + 1; j < n_tiles_; ++j) {
-                    const int bc = rows_of(j);
-                    const int col_start = j * mb_;
-                    // L^T_ij = L_ji^T (we own L_ji because owner_of(j) may
-                    // differ; broadcast required if not owned)
-                    EigenMatrix L_ji_T(br, bc);
-                    if (owner_of(j) == rank_) {
-                        L_ji_T = tiles_[index(j, i)].transpose();
-                    }
+            Eigen::VectorXd rhs(br);
+            if (owner == rank_) rhs = x.segment(row_start, br);
+            for (int j = i + 1; j < n_tiles_; ++j) {
+                const int bc = rows_of(j);
+                const int col_start = j * mb_;
+                // L^T_ij = L_ji^T. The row owner may not own L_ji, so every
+                // rank takes part in the broadcast. The previous form called
+                // MPI_Bcast only on the row owner and deadlocked.
+                EigenMatrix L_ji_T(br, bc);
+                if (owner_of(j) == rank_)
+                    L_ji_T = tiles_[index(j, i)].transpose();
 #ifdef GPR_HAVE_MPI
-                    if (nprocs_ > 1) {
-                        MPI_Bcast(L_ji_T.data(), br * bc, MPI_DOUBLE,
-                                  owner_of(j), MPI_COMM_WORLD);
-                    }
-#endif
-                    rhs.noalias() -= L_ji_T * x.segment(col_start, bc);
+                if (nprocs_ > 1) {
+                    MPI_Bcast(L_ji_T.data(), br * bc, MPI_DOUBLE, owner_of(j),
+                              MPI_COMM_WORLD);
                 }
+#endif
+                if (owner == rank_)
+                    rhs.noalias() -= L_ji_T * x.segment(col_start, bc);
+            }
+            if (owner == rank_) {
                 x_i = tiles_[index(i, i)]
                           .template triangularView<Eigen::Lower>()
                           .transpose()

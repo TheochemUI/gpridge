@@ -145,14 +145,26 @@ void broadcastAtomicBasis(AtomicBasisSelection& selected,
                           static_cast<long long>(selected.lengths.size())};
     if (MPI_Bcast(shape, 3, MPI_LONG_LONG, 0, context.comm) != MPI_SUCCESS)
         throw std::runtime_error("could not share atomic inducing dimensions");
+    const long long index_max =
+        static_cast<long long>(std::numeric_limits<Eigen::Index>::max());
     if (shape[0] <= 0 || shape[1] <= 0 || shape[2] <= 0 ||
-        shape[0] > std::numeric_limits<int>::max() ||
-        shape[2] > std::numeric_limits<int>::max())
+        shape[0] > std::numeric_limits<int>::max() || shape[1] > index_max ||
+        shape[2] > std::numeric_limits<int>::max() ||
+        shape[0] > index_max / shape[1])
         throw std::length_error("invalid atomic inducing dimensions");
-    selected.basis.values.resize(shape[0], shape[1]);
-    selected.basis.atomic_numbers.resize(shape[0]);
-    std::vector<int> species(shape[2]);
-    std::vector<double> lengths(shape[2]);
+    std::exception_ptr allocation_failure;
+    std::vector<int> species;
+    std::vector<double> lengths;
+    try {
+        selected.basis.values.resize(shape[0], shape[1]);
+        selected.basis.atomic_numbers.resize(
+            static_cast<std::size_t>(shape[0]));
+        species.resize(static_cast<std::size_t>(shape[2]));
+        lengths.resize(static_cast<std::size_t>(shape[2]));
+    } catch (...) {
+        allocation_failure = std::current_exception();
+    }
+    shareAtomicSetupFailure(context, allocation_failure);
     if (context.rank == 0) {
         std::size_t index = 0;
         for (const auto& [element, length]: selected.lengths) {
@@ -402,18 +414,38 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     }
     Observation residual = observations;
     Eigen::VectorXd targets;
-    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
-        observations, targets);
-    subtractPriorMeanFromTargets(observations.R, observations.E.size(),
-                                 targets);
     const Eigen::Index count = observations.R.rows();
-    residual.E = targets.head(count).transpose();
-    for (Eigen::Index column = 0; column < observations.R.cols(); ++column)
-        residual.G.col(column) = targets.segment(count * (column + 1), count);
-    const double energy_reference =
-        prior_mean_statistic_ == PriorMeanStatistic::Maximum
-            ? residual.E.maxCoeff()
-            : residual.E.mean();
+    double energy_reference = 0.0;
+    std::exception_ptr layout_failure;
+    try {
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            observations, targets);
+        subtractPriorMeanFromTargets(observations.R, observations.E.size(),
+                                     targets);
+        const Eigen::Index width = observations.R.cols();
+        if (count <= 0 || width < 0 ||
+            (width > 0 &&
+             count > std::numeric_limits<Eigen::Index>::max() / (width + 1)) ||
+            observations.E.size() != count || observations.G.rows() != count ||
+            observations.G.cols() != width ||
+            targets.size() != count * (width + 1))
+            throw std::invalid_argument(
+                "atomic target layout does not match positions");
+        residual.E = targets.head(count).transpose();
+        residual.G.resize(count, width);
+        for (Eigen::Index column = 0; column < width; ++column)
+            residual.G.col(column) =
+                targets.segment(count * (column + 1), count);
+        energy_reference = prior_mean_statistic_ == PriorMeanStatistic::Maximum
+                               ? residual.E.maxCoeff()
+                               : residual.E.mean();
+        if (!std::isfinite(energy_reference))
+            throw std::invalid_argument(
+                "atomic energy reference is not finite");
+    } catch (...) {
+        layout_failure = std::current_exception();
+    }
+    shareAtomicSetupFailure(context, layout_failure);
     // Fixed relative jitter is differentiated with the magnitude variance.
     constexpr double relative_jitter = 1e-10;
     atomic_environment_posterior_->prepare(

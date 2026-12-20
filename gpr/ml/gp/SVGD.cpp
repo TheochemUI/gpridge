@@ -30,7 +30,9 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
     // hands the resulting object here).
     const auto& theta_star = laplace.theta0();
     const auto& L_scale = laplace.lScale();
-    if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
+    if (sexpat_cov_func == nullptr || theta_star.size() == 0 ||
+        L_scale.rows() == 0)
+        return false;
     try {
         out.initFromCCD(theta_star, L_scale);
     } catch (const std::exception&) {
@@ -79,9 +81,19 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
     // compute, never inside the SCG/MAP distributed Cholesky path.
     SexpatLocalOracleScope omp_scope;
 
-    const int t_done = out.fit(grad_oracle, svgd_config_, mpiContext());
-    (void)t_done;
-    return out.fitted();
+    try {
+        const int t_done = out.fit(grad_oracle, svgd_config_, mpiContext());
+        (void)t_done;
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (!out.fitted()) return false;
+    for (const auto& particle: out.particles()) {
+        if (particle.size() == 0 || particle.data() == nullptr ||
+            !particle.allFinite())
+            return false;
+    }
+    return true;
 }
 
 void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
@@ -166,6 +178,10 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
 
 void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
 {
+    // Same rebuild as calculatePotentialSVGD: the particle oracle leaves
+    // the factor at another theta, and this mixture needs the caller theta.
+    if (R_matrix.rows() > 0 && R_indices.size() == R_matrix.rows())
+        is_decomposed_succesfully = decomposeForFittedTargets();
     // Variance via the law of total variance over SVGD particles.
     LaplaceINLA local_laplace;
     if (!fitLaplaceFromScratch(local_laplace)) {

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -116,11 +117,16 @@ std::string experimentIdFor(std::string_view name)
 std::string newRunId()
 {
     std::random_device device;
-    std::mt19937_64 engine(device());
-    std::uniform_int_distribution<unsigned long long> uniform;
+    auto word = [&device]() {
+        const unsigned long long hi =
+            static_cast<unsigned long long>(device()) & 0xffffffffULL;
+        const unsigned long long lo =
+            static_cast<unsigned long long>(device()) & 0xffffffffULL;
+        return (hi << 32) | lo;
+    };
     std::ostringstream out;
-    out << std::hex << std::setfill('0') << std::setw(16) << uniform(engine)
-        << std::setw(16) << uniform(engine);
+    out << std::hex << std::setfill('0') << std::setw(16) << word()
+        << std::setw(16) << word();
     return out.str();
 }
 
@@ -131,9 +137,80 @@ std::string fileUri(const std::filesystem::path& path)
 
 void writeText(const std::filesystem::path& file, const std::string& text)
 {
-    std::ofstream out(file, std::ios::trunc);
-    if (!out) throw std::runtime_error("cannot write " + file.string());
-    out << text;
+    static std::atomic<unsigned> sequence{0};
+    const std::filesystem::path tmp =
+        file.parent_path() /
+        (file.filename().string() + "." + std::to_string(::getpid()) + "." +
+         std::to_string(sequence.fetch_add(1)) + ".tmp");
+    std::error_code ignored;
+    try {
+        {
+            std::ofstream out(tmp, std::ios::trunc);
+            if (!out) throw std::runtime_error("cannot write " + file.string());
+            out << text;
+            out.flush();
+            if (!out) throw std::runtime_error("cannot write " + file.string());
+        }
+        std::filesystem::rename(tmp, file);
+    } catch (...) {
+        std::filesystem::remove(tmp, ignored);
+        throw std::runtime_error("cannot write " + file.string());
+    }
+}
+
+bool containedIn(const std::filesystem::path& root,
+                 const std::filesystem::path& candidate)
+{
+    const std::filesystem::path base = root.lexically_normal();
+    const std::filesystem::path path = candidate.lexically_normal();
+    auto path_it = path.begin();
+    for (auto base_it = base.begin(); base_it != base.end(); ++base_it) {
+        if (base_it->empty() || *base_it == ".") continue;
+        if (path_it == path.end() || *path_it != *base_it) return false;
+        ++path_it;
+    }
+    return true;
+}
+
+std::filesystem::path keyPath(const std::filesystem::path& dir,
+                              std::string_view key)
+{
+    const std::filesystem::path relative(sanitizeKey(key));
+    if (relative.empty() || relative.is_absolute() ||
+        relative.has_root_name() || relative.has_root_directory())
+        throw std::invalid_argument("key escapes the run directory");
+    const std::filesystem::path file = dir / relative;
+    const std::filesystem::path name = file.filename();
+    if (!containedIn(dir, file) || name.empty() || name == "." || name == "..")
+        throw std::invalid_argument("key escapes the run directory");
+    return file;
+}
+
+std::string urlEncode(std::string_view text)
+{
+    std::string encoded;
+    encoded.reserve(text.size());
+    for (const unsigned char c: text) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' ||
+            c == '/') {
+            encoded += static_cast<char>(c);
+        } else {
+            char buffer[4];
+            std::snprintf(buffer, sizeof(buffer), "%%%02X", c);
+            encoded += buffer;
+        }
+    }
+    return encoded;
+}
+
+bool acceptableRunId(std::string_view id)
+{
+    if (id.size() != 32) return false;
+    if (!std::isalnum(static_cast<unsigned char>(id.front()))) return false;
+    for (const unsigned char c: id) {
+        if (!(std::isalnum(c) || c == '_' || c == '-')) return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -142,13 +219,27 @@ std::string sanitizeKey(std::string_view key)
 {
     std::string out;
     out.reserve(key.size());
-    for (const char c: key) {
-        const bool ok = std::isalnum(static_cast<unsigned char>(c)) ||
-                        c == '_' || c == '-' || c == '.' || c == ' ' ||
-                        c == '/';
-        out += ok ? c : '_';
+    std::string component;
+    auto flush = [&]() {
+        if (component.empty())
+            component = "_";
+        else if (component == "." || component == "..")
+            component = "_" + component + "_";
+        if (!out.empty()) out.push_back('/');
+        out += component;
+        component.clear();
+    };
+    for (const unsigned char uc: key) {
+        const char c = static_cast<char>(uc);
+        if (c == '/') {
+            flush();
+            continue;
+        }
+        const bool ok =
+            std::isalnum(uc) || c == '_' || c == '-' || c == '.' || c == ' ';
+        component.push_back(ok ? c : '_');
     }
-    if (out.empty()) out = "_";
+    flush();
     return out;
 }
 
@@ -198,14 +289,51 @@ MlflowRestClient::MlflowRestClient(std::string_view tracking_uri,
         while (!prefix_.empty() && prefix_.back() == '/')
             prefix_.pop_back();
     }
-    const std::size_t colon = authority.rfind(':');
-    if (colon != std::string_view::npos) {
-        host_ = std::string(authority.substr(0, colon));
-        port_ = std::atoi(std::string(authority.substr(colon + 1)).c_str());
+    auto parse_port = [](std::string_view text, int& port) {
+        if (text.empty()) return false;
+        int value = 0;
+        for (const unsigned char c: text) {
+            if (c < '0' || c > '9') return false;
+            value = value * 10 + (c - '0');
+            if (value > 65535) return false;
+        }
+        if (value <= 0) return false;
+        port = value;
+        return true;
+    };
+    if (!authority.empty() && authority.front() == '[') {
+        const std::size_t end = authority.find(']');
+        if (end == std::string_view::npos)
+            throw std::invalid_argument(
+                "mlflow tracking uri has no host:port: " +
+                std::string(tracking_uri));
+        host_ = std::string(authority.substr(1, end - 1));
+        if (end + 1 < authority.size()) {
+            if (authority[end + 1] != ':' ||
+                !parse_port(authority.substr(end + 2), port_))
+                throw std::invalid_argument(
+                    "mlflow tracking uri has no host:port: " +
+                    std::string(tracking_uri));
+        }
     } else {
-        host_ = std::string(authority);
+        const std::size_t colon = authority.rfind(':');
+        if (colon != std::string_view::npos) {
+            host_ = std::string(authority.substr(0, colon));
+            if (!parse_port(authority.substr(colon + 1), port_))
+                throw std::invalid_argument(
+                    "mlflow tracking uri has no host:port: " +
+                    std::string(tracking_uri));
+        } else {
+            host_ = std::string(authority);
+        }
     }
-    if (host_.empty() || port_ <= 0)
+    const auto illegal = [](std::string_view text) {
+        for (const unsigned char c: text)
+            if (c <= 0x20 || c == 0x7f) return true;
+        return false;
+    };
+    if (host_.empty() || port_ <= 0 || port_ > 65535 || illegal(host_) ||
+        illegal(prefix_))
         throw std::invalid_argument("mlflow tracking uri has no host:port: " +
                                     std::string(tracking_uri));
 }
@@ -479,7 +607,7 @@ void MlflowRun::connectRemote(const Options& options)
             .addRaw("tags", tags.str());
         auto run = rest_->post("/api/2.0/mlflow/runs/create", create_run.str());
         const std::string remote_id = jsonStringField(run.body, "run_id");
-        if (run.status / 100 != 2 || remote_id.size() != 32)
+        if (run.status / 100 != 2 || !acceptableRunId(remote_id))
             throw std::runtime_error("runs/create failed with status " +
                                      std::to_string(run.status) + ": " +
                                      run.body.substr(0, 200));
@@ -559,10 +687,10 @@ void MlflowRun::uploadRecordStreams()
             std::ifstream in(file, std::ios::binary);
             std::stringstream contents;
             contents << in.rdbuf();
-            const auto response =
-                rest_->put("/api/2.0/mlflow-artifacts/artifacts/" + base + "/" +
-                               stream + ".jsonl",
-                           contents.str(), "application/octet-stream");
+            const auto response = rest_->put(
+                "/api/2.0/mlflow-artifacts/artifacts/" + urlEncode(base) + "/" +
+                    urlEncode(stream) + ".jsonl",
+                contents.str(), "application/octet-stream");
             if (response.status / 100 != 2)
                 throw std::runtime_error("artifact upload of " + stream +
                                          " failed with status " +
@@ -607,11 +735,30 @@ void MlflowRun::writeMeta(Status status, long end_time_ms) const
     writeText(run_dir_ / "meta.yaml", meta.str());
 }
 
+void MlflowRun::flushIfRoom(std::size_t add_metrics, std::size_t add_params,
+                            std::size_t add_tags)
+{
+    if (!rest_) return;
+    const std::size_t metrics = pending_metrics_.size();
+    const std::size_t params = pending_params_.size();
+    const std::size_t tags = pending_tags_.size();
+    if (metrics + params + tags == 0) return;
+    if (metrics + add_metrics > 1000 || params + add_params > 100 ||
+        tags + add_tags > 100 ||
+        metrics + params + tags + add_metrics + add_params + add_tags > 1000)
+        flush();
+}
+
 void MlflowRun::logParam(std::string_view key, std::string_view value)
 {
-    writeText(run_dir_ / "params" / sanitizeKey(key), std::string(value));
-    if (rest_)
-        pending_params_.emplace_back(sanitizeKey(key), std::string(value));
+    const std::string safe = sanitizeKey(key);
+    const std::filesystem::path file = keyPath(run_dir_ / "params", safe);
+    std::filesystem::create_directories(file.parent_path());
+    writeText(file, std::string(value));
+    if (rest_) {
+        flushIfRoom(0, 1, 0);
+        if (rest_) pending_params_.emplace_back(safe, std::string(value));
+    }
 }
 
 void MlflowRun::logParam(std::string_view key, double value)
@@ -645,33 +792,65 @@ void MlflowRun::appendLocal(const std::filesystem::path& file,
 void MlflowRun::logMetric(std::string_view key, double value, long step)
 {
     if (!std::isfinite(value)) return;
+    const std::string safe = sanitizeKey(key);
+    const std::filesystem::path file = keyPath(run_dir_ / "metrics", safe);
     std::ostringstream line;
     line << nowMilliseconds() << ' ' << shortestDecimal(value) << ' ' << step
          << '\n';
-    appendLocal(run_dir_ / "metrics" / sanitizeKey(key), line.str());
+    appendLocal(file, line.str());
     if (rest_) {
-        pending_metrics_.push_back(
-            {sanitizeKey(key), value, nowMilliseconds(), step});
-        // The REST log-batch call accepts at most 1000 metrics per
-        // request (MLflow API limit); send a full batch as it fills.
-        if (pending_metrics_.size() >= 1000) flush();
+        flushIfRoom(1, 0, 0);
+        if (!rest_) return;
+        pending_metrics_.push_back({safe, value, nowMilliseconds(), step});
     }
 }
 
 void MlflowRun::setTag(std::string_view key, std::string_view value)
 {
-    writeText(run_dir_ / "tags" / sanitizeKey(key), std::string(value));
-    if (rest_) pending_tags_.emplace_back(sanitizeKey(key), std::string(value));
+    const std::string safe = sanitizeKey(key);
+    const std::filesystem::path file = keyPath(run_dir_ / "tags", safe);
+    std::filesystem::create_directories(file.parent_path());
+    writeText(file, std::string(value));
+    if (rest_) {
+        flushIfRoom(0, 0, 1);
+        if (rest_) pending_tags_.emplace_back(safe, std::string(value));
+    }
 }
 
 void MlflowRun::logArtifact(const std::filesystem::path& file,
                             const std::string& name)
 {
-    if (!std::filesystem::exists(file)) return;
-    const std::filesystem::path target =
-        run_dir_ / "artifacts" /
-        (name.empty() ? file.filename().string() : name);
+    if (!std::filesystem::is_regular_file(file)) return;
+    const std::filesystem::path relative =
+        name.empty() ? file.filename() : std::filesystem::path(name);
+    if (relative.empty() || relative.is_absolute() ||
+        relative.has_root_name() || relative.has_root_directory())
+        throw std::invalid_argument("artifact name escapes the run directory");
+    for (const std::filesystem::path& part: relative) {
+        if (part.empty() || part == "." || part == "..")
+            throw std::invalid_argument(
+                "artifact name escapes the run directory");
+    }
+    const std::filesystem::path artifacts = run_dir_ / "artifacts";
+    const std::filesystem::path target = artifacts / relative;
+    if (!containedIn(artifacts, target))
+        throw std::invalid_argument("artifact name escapes the run directory");
+    std::filesystem::path ancestor = target.parent_path();
+    while (!ancestor.empty() &&
+           std::filesystem::symlink_status(ancestor).type() ==
+               std::filesystem::file_type::not_found)
+        ancestor = ancestor.parent_path();
+    const std::filesystem::path canon_root =
+        std::filesystem::weakly_canonical(artifacts);
+    if (ancestor.empty() ||
+        !containedIn(canon_root, std::filesystem::weakly_canonical(ancestor)))
+        throw std::invalid_argument("artifact name escapes the run directory");
     std::filesystem::create_directories(target.parent_path());
+    const std::filesystem::path landed =
+        std::filesystem::weakly_canonical(target.parent_path()) /
+        target.filename();
+    if (!containedIn(canon_root, landed))
+        throw std::invalid_argument("artifact name escapes the run directory");
     std::filesystem::copy_file(
         file, target, std::filesystem::copy_options::overwrite_existing);
 }
@@ -680,7 +859,7 @@ void MlflowRun::appendRecord(std::string_view stream, const JsonRecord& record)
 {
     const std::string name = sanitizeKey(stream);
     const std::filesystem::path file =
-        run_dir_ / "artifacts" / (name + ".jsonl");
+        keyPath(run_dir_ / "artifacts", name + ".jsonl");
     appendLocal(file, record.str() + "\n");
     if (std::find(record_streams_.begin(), record_streams_.end(), name) ==
         record_streams_.end())

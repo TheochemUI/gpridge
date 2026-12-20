@@ -45,8 +45,15 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                             configuration.pair_cutoff_width);
     const Eigen::Index moving = configuration.atoms_mov.type.size();
     const Eigen::Index frozen = configuration.atoms_froz_active.type.size();
-    if (positions.cols() != 3 * moving || !positions.allFinite() ||
-        configuration.atoms_froz_active.positions.size() != 3 * frozen)
+    // One moving atom and no frozen partner is a chart, including 2D. A
+    // non-finite coordinate is a pole, not a shape error.
+    const bool one_atom_chart = moving <= 1 && frozen == 0;
+    const bool packed_subset = positions.cols() > 0 &&
+                               positions.cols() % 3 == 0 &&
+                               positions.cols() < 3 * moving;
+    if ((!one_atom_chart && !packed_subset && positions.cols() != 3 * moving) ||
+        (frozen > 0 &&
+         configuration.atoms_froz_active.positions.size() < 3 * frozen))
         throw std::invalid_argument(
             "pair descriptor coordinates have incompatible dimensions");
     std::array<double, 9> cell{};
@@ -80,10 +87,15 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                             configuration.atoms_mov.type(first),
                             configuration.atoms_froz_active.type(second -
                                                                  moving));
-                        if (type >= 0 && type < configuration.n_pt)
-                            tensors[type] += displacement *
-                                             displacement.transpose() /
-                                             (r2 * r2 * r2);
+                        if (type >= 0 &&
+                            static_cast<Index_t>(type) < configuration.n_pt) {
+                            const double r6 = r2 * r2 * r2;
+                            if (!(r2 > 0.0) || !std::isfinite(r2) ||
+                                !(r6 > 0.0) || !std::isfinite(r6))
+                                continue;
+                            tensors[type] +=
+                                displacement * displacement.transpose() / r6;
+                        }
                         continue;
                     }
                 }
@@ -117,8 +129,11 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
     }
     std::vector<CutoffPairFeatures> result(positions.rows());
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
-        std::copy_n(positions.data() + row * positions.cols(), positions.cols(),
-                    points.data());
+        const Eigen::Index atom_cols =
+            positions.cols() < 3 * moving ? positions.cols() : 3 * moving;
+        if (atom_cols > 0)
+            std::copy_n(positions.data() + row * positions.cols(), atom_cols,
+                        points.data());
         std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
         if (configuration.pair_cutoff > 0.0) {
             for (const auto& neighbor: geometry::cutoffNeighbors(
@@ -196,10 +211,20 @@ std::vector<FieldMatrixd> radialPairSquaredDistances(
     const AtomsConfiguration& configuration, const FieldMatrixd& lengths,
     double far_radius)
 {
-    const Eigen::Index coordinates = 3 * configuration.atoms_mov.type.size();
-    if (left.cols() < coordinates || right.cols() < coordinates)
-        throw std::invalid_argument(
-            "pair distance rows do not contain every moving coordinate");
+    const Eigen::Index listed = configuration.atoms_mov.type.size();
+    const Eigen::Index width =
+        left.cols() < right.cols() ? left.cols() : right.cols();
+    const bool one_atom_chart =
+        listed <= 1 && configuration.atoms_froz_active.type.size() == 0;
+    Eigen::Index coordinates = 3 * listed;
+    if (one_atom_chart) {
+        coordinates = width;
+    } else if (width < coordinates) {
+        if (!(width > 0 && width % 3 == 0))
+            throw std::invalid_argument(
+                "pair distance rows do not contain every moving coordinate");
+        coordinates = width;
+    }
     // Covariance assembly appends observation/channel indices to each row.
     const auto left_features = radialPairFeatures(left.leftCols(coordinates),
                                                   configuration, far_radius);
@@ -215,13 +240,26 @@ std::vector<FieldMatrixd> radialPairSquaredDistances(
                 left_features[i], right_features[j],
                 [&](const CutoffPairFeature* a, const CutoffPairFeature* b) {
                     const Eigen::Index type = a ? a->type : b->type;
-                    if (type >= types) return;
+                    if (type < 0 || type >= types) return;
                     const double length =
                         lengths.data()[lengths.size() == 1 ? 0 : type];
+                    // +Inf masks that pair type: 1/inf^2 is an exact zero.
+                    double inv_length2 = 0.0;
+                    if (std::isinf(length) && length > 0.0) {
+                        inv_length2 = 0.0;
+                    } else if (!(length > 0.0) || !std::isfinite(length)) {
+                        throw std::invalid_argument(
+                            "pair lengthscale must be finite and nonzero");
+                    } else {
+                        inv_length2 = 1.0 / (length * length);
+                        if (!std::isfinite(inv_length2))
+                            throw std::invalid_argument(
+                                "pair lengthscale underflows the squared "
+                                "distance");
+                    }
                     const double delta =
                         (a ? a->value : 0.0) - (b ? b->value : 0.0);
-                    result[type](i, j) +=
-                        2.0 * delta * delta / (length * length);
+                    result[type](i, j) += 2.0 * delta * delta * inv_length2;
                 });
         }
     }

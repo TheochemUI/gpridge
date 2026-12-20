@@ -66,41 +66,60 @@ public:
                     "Finite matching native GP observations required");
         std::vector<Eigen::VectorXd> pending;
         std::vector<std::size_t> source;
-        for (std::size_t j = 0; j < q.size(); ++j) {
-            const Eigen::VectorXd x = metric_.physical(q[j]);
-            if (!x.allFinite())
-                throw std::invalid_argument(
-                    "Finite physical native GP coordinates required");
-            if (findPhysicalObservation(x, &pending) >= 0) continue;
-            if (before == 0 && pending.empty()) observationAnchor_ = x;
-            const auto row = before + static_cast<Eigen::Index>(pending.size());
-            pending.push_back(x);
-            source.push_back(j);
-            observationScale_ =
-                std::max(observationScale_, x.cwiseAbs().maxCoeff());
-            if (inObservationChart(x))
-                observationCoordinates_.emplace(x[0], row);
-            else
-                outsideObservationChart_.push_back(row);
-        }
-        if (!pending.empty()) {
-            Observation added;
-            added.R.resize(pending.size(), metric_.dimension());
-            added.G.resize(pending.size(), metric_.dimension());
-            added.E.resize(pending.size(), 1);
-            for (std::size_t row = 0; row < pending.size(); ++row) {
-                added.R.row(row) = pending[row].transpose();
-                added.G.row(row) = (metric_.roots().array() *
-                                    values[source[row]].gradient.array())
-                                       .matrix()
-                                       .transpose();
-                added.E(row, 0) = values[source[row]].energy;
+        const double savedScale = observationScale_;
+        const Eigen::VectorXd savedAnchor = observationAnchor_;
+        const std::size_t savedOutside = outsideObservationChart_.size();
+        std::vector<std::multimap<double, Eigen::Index>::iterator> inserted;
+        bool committed = false;
+        try {
+            for (std::size_t j = 0; j < q.size(); ++j) {
+                const Eigen::VectorXd x = metric_.physical(q[j]);
+                if (!x.allFinite())
+                    throw std::invalid_argument(
+                        "Finite physical native GP coordinates required");
+                if (findPhysicalObservation(x, &pending) >= 0) continue;
+                if (before == 0 && pending.empty()) observationAnchor_ = x;
+                const auto row =
+                    before + static_cast<Eigen::Index>(pending.size());
+                pending.push_back(x);
+                source.push_back(j);
+                observationScale_ =
+                    std::max(observationScale_, x.cwiseAbs().maxCoeff());
+                if (inObservationChart(x))
+                    inserted.push_back(
+                        observationCoordinates_.emplace(x[0], row));
+                else
+                    outsideObservationChart_.push_back(row);
             }
-            fitted_ = false;
-            if (before == 0)
-                archive_ = std::move(added);
-            else
-                archive_.append(added);
+            if (!pending.empty()) {
+                Observation added;
+                added.R.resize(pending.size(), metric_.dimension());
+                added.G.resize(pending.size(), metric_.dimension());
+                added.E.resize(pending.size(), 1);
+                for (std::size_t row = 0; row < pending.size(); ++row) {
+                    added.R.row(row) = pending[row].transpose();
+                    added.G.row(row) = (metric_.roots().array() *
+                                        values[source[row]].gradient.array())
+                                           .matrix()
+                                           .transpose();
+                    added.E(row, 0) = values[source[row]].energy;
+                }
+                fitted_ = false;
+                if (before == 0)
+                    archive_ = std::move(added);
+                else
+                    archive_.append(added);
+                committed = true;
+            }
+        } catch (...) {
+            if (!committed) {
+                for (auto it = inserted.rbegin(); it != inserted.rend(); ++it)
+                    observationCoordinates_.erase(*it);
+                outsideObservationChart_.resize(savedOutside);
+                observationScale_ = savedScale;
+                observationAnchor_ = savedAnchor;
+            }
+            throw;
         }
         return static_cast<std::size_t>(archive_.R.rows() - before);
     }
@@ -494,6 +513,9 @@ public:
                 "Native GP observations require fitting before prediction");
         std::vector<PotentialEvaluation> values;
         for (const auto& p: q) {
+            if (p.size() != metric_.dimension() || !p.allFinite())
+                throw std::invalid_argument(
+                    "Finite mass-coordinate GP prediction sites required");
             Observation prediction;
             prediction.R.resize(1, p.size());
             prediction.R.row(0) = metric_.physical(p).transpose();
@@ -504,9 +526,12 @@ public:
             if (!std::isfinite(prediction.E(0, 0)))
                 throw std::runtime_error(
                     "Nonfinite LI-NEB GP energy prediction");
-            values.push_back(
-                {prediction.E(0, 0),
-                 metric_.gradient(prediction.G.row(0).transpose())});
+            const Eigen::VectorXd gradient =
+                metric_.gradient(prediction.G.row(0).transpose());
+            if (gradient.size() != p.size() || !gradient.allFinite())
+                throw std::runtime_error(
+                    "Nonfinite LI-NEB GP gradient prediction");
+            values.push_back({prediction.E(0, 0), gradient});
         }
         return values;
     }
@@ -751,6 +776,11 @@ public:
         const Eigen::Index atoms = configuration_.atoms_mov.type.size();
         auto squaredFeatureDistance = [&](const Eigen::VectorXd& site) {
             double squared = 0.;
+            if (atoms < 0 || site.size() < 3 * atoms ||
+                point.size() < 3 * atoms)
+                throw std::invalid_argument(
+                    "GP trust metric dimension is not three coordinates per "
+                    "atom");
             for (Eigen::Index i = 0; i < atoms; ++i)
                 for (Eigen::Index j = i + 1; j < atoms; ++j) {
                     const auto pair = configuration_.pairtype(
@@ -811,7 +841,8 @@ private:
         if (!(observationChartRadius_ > 0.) ||
             !std::isfinite(observationChartRadius_))
             return false;
-        for (Eigen::Index atom = 0; atom < x.size(); atom += 3)
+        if (observationAnchor_.size() != x.size()) return false;
+        for (Eigen::Index atom = 0; atom + 2 < x.size(); atom += 3)
             if (!((x.segment<3>(atom) - observationAnchor_.segment<3>(atom))
                       .stableNorm() < observationChartRadius_))
                 return false;
@@ -834,10 +865,17 @@ private:
         Eigen::Index first = -1;
         auto consider = [&](Eigen::Index row) {
             if (first >= 0 && row >= first) return;
+            if (row >= archive_.R.rows() &&
+                (pending == nullptr || row - archive_.R.rows() < 0 ||
+                 static_cast<std::size_t>(row - archive_.R.rows()) >=
+                     pending->size()))
+                throw std::logic_error(
+                    "LI-NEB observation index is outside the archive");
             const Eigen::VectorXd point =
                 row < archive_.R.rows()
                     ? Eigen::VectorXd(archive_.R.row(row).transpose())
-                    : pending->at(row - archive_.R.rows());
+                    : (*pending)[static_cast<std::size_t>(row -
+                                                          archive_.R.rows())];
             ++observationIdentityComparisons_;
             if (samePhysical(point, x)) first = row;
         };
@@ -962,6 +1000,23 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
         return observe(q);
     };
     LineIntegralFIREState fireState;
+    std::vector<Eigen::VectorXd> fireAnchor;
+    auto fireMotionMatches = [&](const std::vector<Eigen::VectorXd>& path) {
+        if (!fireState.initialized || fireAnchor.size() != path.size())
+            return false;
+        for (std::size_t j = 0; j < path.size(); ++j) {
+            if (fireAnchor[j].size() != path[j].size()) return false;
+            if ((fireAnchor[j] - path[j]).squaredNorm() != 0.) return false;
+        }
+        return true;
+    };
+    auto resetFireMotion = [&] {
+        if (!fireState.initialized) return;
+        for (auto& v: fireState.velocity)
+            v.setZero();
+        fireState.positiveSteps = 0;
+        fireState.negativeSteps = 0;
+    };
     auto measured = [&](const auto& q, const auto& v) {
         const auto& o = options.path;
         double spring = o.spring, contour = o.contour,
@@ -1013,8 +1068,15 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
                     throw std::domain_error(
                         "Native turning contour has no finite normal");
                 Eigen::VectorXd step = -residual / norm2 * value.gradient;
-                if (step.norm() > options.maximumProposalDisplacement)
-                    step *= options.maximumProposalDisplacement / step.norm();
+                if (!step.allFinite())
+                    throw std::domain_error(
+                        "Native turning contour step is not finite");
+                const double length = step.norm();
+                if (!std::isfinite(length))
+                    throw std::domain_error(
+                        "Native turning contour step is not finite");
+                if (length > options.maximumProposalDisplacement)
+                    step *= options.maximumProposalDisplacement / length;
                 endpoints.push_back(current.path[j] + step);
                 indices.push_back(j);
             }
@@ -1027,7 +1089,14 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
                 current.native[indices[k]] = values[k];
             }
         }
-        current.state = measured(current.path, current.native);
+        try {
+            current.state = measured(current.path, current.native);
+        } catch (const std::domain_error& error) {
+            current.failure = error.what();
+            current.converged = false;
+            if (retain) retain(result);
+            return result;
+        }
         current.converged = nativeCriteria(current.state);
         if (retain) retain(result);
         if (!current.state.turningOrientationsQualified &&
@@ -1054,14 +1123,21 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
         auto propose = [&]() {
             auto path = current.path;
             try {
-                path = (options.stringMethod
-                            ? optimizeLineIntegralString(current.path,
-                                                         surrogate, inner)
-                            : optimizeLineIntegralNEB(
-                                  current.path, surrogate, inner, {},
-                                  options.path.jctcCompatible ? &fireState
-                                                              : nullptr))
-                           .path;
+                if (!options.stringMethod && options.path.jctcCompatible &&
+                    !fireMotionMatches(current.path))
+                    resetFireMotion();
+                if (options.stringMethod)
+                    path = optimizeLineIntegralString(current.path, surrogate,
+                                                      inner)
+                               .path;
+                else {
+                    auto optimized = optimizeLineIntegralNEB(
+                        current.path, surrogate, inner, {},
+                        options.path.jctcCompatible ? &fireState : nullptr);
+                    if (options.path.jctcCompatible)
+                        fireAnchor = optimized.path;
+                    path = std::move(optimized.path);
+                }
             } catch (const std::domain_error&) {
             }
             return path;
@@ -1070,10 +1146,16 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
         bool accepted = false;
         double radius = options.maximumProposalDisplacement;
         for (int attempt = 0; attempt < 12; ++attempt) {
+            if (proposal.size() != current.path.size())
+                throw std::runtime_error("LI-NEB proposal image count differs");
             double maximum = 0;
-            for (std::size_t j = 0; j < proposal.size(); ++j)
+            for (std::size_t j = 0; j < proposal.size(); ++j) {
+                if (proposal[j].size() != current.path[j].size())
+                    throw std::runtime_error(
+                        "LI-NEB proposal image dimension differs");
                 maximum =
                     std::max(maximum, (proposal[j] - current.path[j]).norm());
+            }
             if (maximum <= 1e-12) break;
             const double fraction = maximum > radius ? radius / maximum : 1.;
             auto trial = current.path;
@@ -1121,9 +1203,12 @@ GPLineIntegralNEBResult optimizeGPLineIntegralNEB(
             recovery.maximumIterations = options.nativeRecoveryIterations;
             const auto savedCalls = current.evaluations,
                        savedBatches = current.batchEvaluations;
+            if (options.path.jctcCompatible && !fireMotionMatches(current.path))
+                resetFireMotion();
             auto recovered = optimizeLineIntegralNEB(
                 current.path, observe, recovery, {},
                 options.path.jctcCompatible ? &fireState : nullptr);
+            if (options.path.jctcCompatible) fireAnchor = recovered.path;
             recovered.evaluations += savedCalls;
             recovered.batchEvaluations += savedBatches;
             current = std::move(recovered);

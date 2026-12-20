@@ -74,9 +74,24 @@ inline void ordered_sum_bcast(double* data, int count,
     MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM, context.comm);
 #else
     std::vector<double> gathered;
-    if ((context.rank == 0))
-        gathered.resize(static_cast<size_t>(count) *
-                        static_cast<size_t>(context.nprocs));
+    int failed = 0;
+    if (context.rank == 0) {
+        try {
+            const auto ranks = static_cast<std::size_t>(context.nprocs);
+            const auto entries = static_cast<std::size_t>(count);
+            if (ranks != 0 &&
+                entries <= std::numeric_limits<std::size_t>::max() / ranks)
+                gathered.resize(entries * ranks);
+            else
+                failed = 1;
+        } catch (...) {
+            failed = 1;
+        }
+    }
+    if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                      context.comm) != MPI_SUCCESS ||
+        failed)
+        throw std::runtime_error("ordered reduction exceeds memory");
 
     MPI_Gather(data, count, MPI_DOUBLE,
                (context.rank == 0) ? gathered.data() : nullptr, count,
@@ -108,18 +123,33 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
                                   const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
-    if (count > std::numeric_limits<int>::max() / 2)
-        throw std::length_error("compensated reduction exceeds MPI count");
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    std::vector<double> parts(2 * static_cast<std::size_t>(count));
+    int failed = 0;
+    std::vector<double> parts;
+    std::vector<double> gathered;
+    try {
+        if (count > std::numeric_limits<int>::max() / 2)
+            throw std::length_error("compensated reduction exceeds MPI count");
+        parts.resize(2 * static_cast<std::size_t>(count));
+        if (context.rank == 0) {
+            const auto ranks = static_cast<std::size_t>(context.nprocs);
+            if (ranks != 0 &&
+                parts.size() <= std::numeric_limits<std::size_t>::max() / ranks)
+                gathered.resize(parts.size() * ranks);
+            else
+                failed = 1;
+        }
+    } catch (...) {
+        failed = 1;
+    }
+    if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
+                      context.comm) != MPI_SUCCESS ||
+        failed)
+        throw std::length_error("compensated reduction exceeds memory");
     for (int i = 0; i < count; ++i) {
         parts[i] = data[i].sum;
         parts[count + i] = data[i].corr;
     }
-    std::vector<double> gathered;
-    if (context.rank == 0)
-        gathered.resize(parts.size() *
-                        static_cast<std::size_t>(context.nprocs));
     MPI_Gather(parts.data(), static_cast<int>(parts.size()), MPI_DOUBLE,
                context.rank == 0 ? gathered.data() : nullptr,
                static_cast<int>(parts.size()), MPI_DOUBLE, 0, context.comm);
@@ -158,6 +188,8 @@ inline void exact_sum_bcast(ExactSum* sums, int count,
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     constexpr int kDigits = ExactSum::kLimbs;
+    if (kDigits < 1 || count > std::numeric_limits<int>::max() / kDigits)
+        throw std::length_error("exact reduction exceeds MPI count");
     std::vector<std::int64_t> digits(static_cast<std::size_t>(count) * kDigits);
     std::vector<double> nonfinite(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {

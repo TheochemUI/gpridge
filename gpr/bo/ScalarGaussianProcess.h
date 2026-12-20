@@ -161,6 +161,9 @@ public:
         fitted_ = false;
         const Eigen::Index n = x_.rows();
         if (n == 0) return false;
+        if (!x_.allFinite() || !y_.allFinite()) {
+            throw std::invalid_argument("observations are not finite");
+        }
         if (observation_noise_variances_.size() != 0 &&
             observation_noise_variances_.size() != n) {
             throw std::invalid_argument(
@@ -168,12 +171,14 @@ public:
         }
         EigenMatrix kernel(n, n);
         fillKernel(kernel);
+        if (!kernel.allFinite()) return false;
 
         Eigen::SelfAdjointEigenSolver<EigenMatrix> eigenvalues(
             kernel, Eigen::EigenvaluesOnly);
         if (eigenvalues.info() != Eigen::Success) return false;
         const double smallest = eigenvalues.eigenvalues()[0];
         const double largest = eigenvalues.eigenvalues()[n - 1];
+        if (!std::isfinite(smallest) || !std::isfinite(largest)) return false;
         const double epsilon = std::numeric_limits<double>::epsilon();
         const double limit =
             condition_number_limit_ > 0.0
@@ -248,6 +253,9 @@ public:
             gpr::linalg::log_det_cholesky(factor_) -
             0.5 * information_log_determinant_ -
             0.5 * static_cast<double>(n - basis_.cols()) * std::log(two_pi);
+        if (!alpha_.allFinite() || !std::isfinite(log_marginal_likelihood_)) {
+            return false;
+        }
         fitted_ = true;
         return true;
     }
@@ -372,8 +380,9 @@ public:
         }
 
         Eigen::VectorXd cross(n);
+        const Eigen::RowVectorXd query_row = query.transpose();
         for (Eigen::Index i = 0; i < n; ++i) {
-            cross[i] = covariance(x_.row(i), query);
+            cross[i] = covariance(x_.row(i), query_row);
         }
         Eigen::VectorXd weights = gpr::linalg::back_solve(
             factor_, gpr::linalg::forward_solve(factor_, cross));
@@ -395,7 +404,7 @@ public:
         }
 
         // The affine correction projects out the fitted mean directions
-        // from the precision. The diagonal update then uses Sherman–Morrison.
+        // from the precision. The diagonal update then uses Sherman-Morrison.
         Eigen::VectorXd gains(n);
         for (Eigen::Index i = 0; i < n; ++i) {
             const double denominator =
@@ -490,7 +499,11 @@ public:
                     precision_basis_.transpose() * cross.col(j);
                 variance += mean_residual.dot(mean_covariance_ * mean_residual);
             }
-            standard_deviation[j] = std::sqrt(std::max(0.0, variance));
+            if (!std::isfinite(prior) || !std::isfinite(variance)) {
+                throw std::domain_error("posterior variance is not finite");
+            }
+            const double variance_floor = std::max(0.0, variance);
+            standard_deviation[j] = std::sqrt(variance_floor);
         }
     }
 

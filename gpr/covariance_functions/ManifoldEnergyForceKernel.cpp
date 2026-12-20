@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -15,6 +16,7 @@
 #include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/LocalExecutor.h"
+#include "../linalg/SafeMath.h"
 #include "../ml/PhaseTimers.h"
 
 namespace gpr {
@@ -55,6 +57,38 @@ void requirePositiveFinite(double value, const char* name)
     }
 }
 
+struct SeAmplitude {
+    double kernel = 0.0;
+    double s = 0.0;
+    bool vanished = false;
+};
+
+SeAmplitude seAmplitude(double magnitude, double a, double r2)
+{
+    SeAmplitude out;
+    if (!std::isfinite(magnitude) || !std::isfinite(a) || !(a >= 0.0) ||
+        !std::isfinite(r2) || !(r2 >= 0.0)) {
+        out.vanished = true;
+        return out;
+    }
+    if (magnitude == 0.0 || a == 0.0 || r2 == 0.0) {
+        out.kernel = magnitude;
+        return out;
+    }
+    if (!(a <= std::numeric_limits<double>::max() / r2)) {
+        out.vanished = true;
+        return out;
+    }
+    out.s = a * r2;
+    out.kernel = magnitude * gpr::safemath::expCertified(-0.5 * out.s);
+    if (!std::isfinite(out.kernel) || !std::isfinite(out.s)) {
+        out.vanished = true;
+        out.kernel = 0.0;
+        out.s = 0.0;
+    }
+    return out;
+}
+
 }  // namespace
 
 ManifoldEnergyForceKernel::ManifoldEnergyForceKernel(
@@ -87,6 +121,10 @@ void ManifoldEnergyForceKernel::setMagnitudeVariance(double value)
 void ManifoldEnergyForceKernel::setLengthScale(double value)
 {
     requirePositiveFinite(value, "kernel length scale");
+    if (!(value * value > 0.0)) {
+        throw std::invalid_argument(
+            "kernel length scale must be positive and finite");
+    }
     length_scale_ = value;
 }
 
@@ -132,8 +170,11 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
 {
     const Eigen::VectorXd delta = left.coordinates - right.coordinates;
     const double a = 1.0 / (length_scale_ * length_scale_);
-    const double r2 = delta.squaredNorm();
-    const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
+    const double separation = gpr::safemath::blueNorm2(delta);
+    const SeAmplitude amp =
+        seAmplitude(magnitude_variance_, a, separation * separation);
+    const double kernel = amp.vanished ? 0.0 : amp.kernel;
+    const double r2 = amp.vanished ? 0.0 : separation * separation;
     const double left_delta =
         left_channel < 0 ? 0.0 : left.jacobian.col(left_channel).dot(delta);
     const double right_delta =
@@ -143,9 +184,9 @@ double ManifoldEnergyForceKernel::covariance(const ChartPoint& left,
             ? 0.0
             : left.jacobian.col(left_channel)
                   .dot(right.jacobian.col(right_channel));
-    return covarianceEntry(kernel, a, a * r2, left_delta, right_delta,
-                           tangent_inner, left_channel, right_channel,
-                           derivative_);
+    return covarianceEntry(kernel, a, amp.vanished ? 0.0 : amp.s, left_delta,
+                           right_delta, tangent_inner, left_channel,
+                           right_channel, derivative_);
 }
 
 double ManifoldEnergyForceKernel::covarianceEntry(
@@ -314,9 +355,11 @@ void ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance(
             const auto& left_point = left[static_cast<std::size_t>(i)];
             const Eigen::VectorXd delta =
                 left_point.coordinates - right_point.coordinates;
-            const double r2 = delta.squaredNorm();
-            const double kernel = magnitude_variance_ * std::exp(-0.5 * a * r2);
-            const double s = a * r2;
+            const double separation = gpr::safemath::blueNorm2(delta);
+            const SeAmplitude amp =
+                seAmplitude(magnitude_variance_, a, separation * separation);
+            const double kernel = amp.vanished ? 0.0 : amp.kernel;
+            const double s = amp.vanished ? 0.0 : amp.s;
             const auto emit = [&](Eigen::Index row, Eigen::Index col, double dl,
                                   double dr, double tangent, Eigen::Index c,
                                   Eigen::Index b) {
@@ -599,10 +642,12 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
                         const Eigen::VectorXd delta =
                             points[static_cast<std::size_t>(i)].coordinates -
                             points[static_cast<std::size_t>(j)].coordinates;
-                        const double r2 = delta.squaredNorm();
-                        const double kernel =
-                            magnitude_variance_ * std::exp(-0.5 * a * r2);
-                        const double s = a * r2;
+                        const double separation =
+                            gpr::safemath::blueNorm2(delta);
+                        const SeAmplitude amp = seAmplitude(
+                            magnitude_variance_, a, separation * separation);
+                        const double kernel = amp.vanished ? 0.0 : amp.kernel;
+                        const double s = amp.vanished ? 0.0 : amp.s;
                         p.noalias() = l.gradient.transpose() * delta;
                         z.noalias() = r.gradient.transpose() * delta;
                         const auto ee =

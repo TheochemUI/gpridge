@@ -4,6 +4,8 @@
 
 #include "RFFModel.h"
 
+#include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 
@@ -47,6 +49,11 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     inverse_.reset();
     detail::requireJointTrainingObservation(training_data, "RFFModel::build");
     D_rff_ = D_rff;
+    if (D_rff <= 0 || !std::isfinite(noise_var) || !(noise_var > 0.0) ||
+        !std::isfinite(grad_noise_var) || !(grad_noise_var > 0.0)) {
+        throw std::invalid_argument(
+            "RFFModel::build: D_rff and noise variances must be positive");
+    }
     normal_equation_backend_ = NormalEquationBackend::Eigen;
     conf_info_.copy(kernel.getConfInfo());
     far_field_radius_ = kernel.farFieldRadius();
@@ -69,6 +76,10 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     Eigen::VectorXd s2(n_pt);
     for (Eigen::Index p = 0; p < n_pt; ++p) {
         double l = *(ls.data() + p);
+        if (!std::isfinite(l) || l == 0.0) {
+            throw std::invalid_argument(
+                "RFFModel::build: lengthscale must be finite and non-zero");
+        }
         s2(p) = 1.0 / (l * l);
     }
     // If single lengthscale (non-ARD), replicate to all pairtypes
@@ -83,21 +94,30 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     std::normal_distribution<double> normal(0.0, 1.0);
     std::uniform_real_distribution<double> uniform(0.0, 2.0 * M_PI);
 
+    if (d_feat < 0 || pt.size() != static_cast<std::size_t>(d_feat)) {
+        throw std::invalid_argument(
+            "RFFModel::build: feature pairtype table has the wrong length");
+    }
     W_.resize(D_rff, d_feat);
+    W_.setZero();
     b_.resize(D_rff);
     for (int f = 0; f < d_feat; ++f) {
         const int ptf = pt[static_cast<std::size_t>(f)];
         double s2_f = 0.0;
-        if (ptf >= 0 && ptf < s2.size()) {
+        bool usable = false;
+        if (ptf >= 0 && static_cast<Eigen::Index>(ptf) < s2.size() &&
+            std::isfinite(s2(ptf)) && s2(ptf) >= 0.0) {
             s2_f = s2(ptf);
-        } else if (s2.size() == 1) {
+            usable = true;
+        } else if (s2.size() == 1 && std::isfinite(s2(0)) && s2(0) >= 0.0) {
             s2_f = s2(0);
-        } else {
-            continue;
+            usable = true;
         }
-        const double std_dev = std::sqrt(2.0 * s2_f);
+        const double std_dev = usable ? std::sqrt(2.0 * s2_f) : 0.0;
+        if (!std::isfinite(std_dev)) usable = false;
         for (int r = 0; r < D_rff; ++r) {
-            W_(r, f) = normal(rng) * std_dev;
+            const double sample = normal(rng);
+            W_(r, f) = usable ? sample * std_dev : 0.0;
         }
     }
     for (int r = 0; r < D_rff; ++r) {
@@ -105,7 +125,15 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     }
 
     double sigma = std::sqrt(kernel.getMagnSigma2());
-    c_ = sigma * std::sqrt(2.0 / D_rff);
+    if (!std::isfinite(sigma)) {
+        throw std::invalid_argument(
+            "RFFModel::build: kernel magnitude must be non-negative");
+    }
+    c_ = sigma * std::sqrt(2.0 / static_cast<double>(D_rff));
+    if (!std::isfinite(c_)) {
+        throw std::invalid_argument(
+            "RFFModel::build: feature scale is not finite");
+    }
 
     // --- Build design matrix Z ---
     // Layout: [energy rows (N); gradient rows (N*D)]
@@ -123,7 +151,10 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     // (rg_main/Rust/ChemGP/crates/chemgp-core/src/rff.rs lines 91-93).
     // The constant feature is 1.0 on energy rows and 0.0 on gradient
     // rows (the constant kernel has no spatial derivative).
-    const Eigen::Index D_eff = D_rff + 1;
+    const Eigen::Index D_eff = static_cast<Eigen::Index>(D_rff) + 1;
+    if (D_eff > static_cast<Eigen::Index>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument("RFFModel::build: D_rff is too large");
+    }
 
     // --- MPI distribution of Z assembly + ZtP*Z ----------------------
     //
@@ -209,6 +240,12 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             xi.row(0) = training_data.R.row(i);
             InverseDistanceDescriptor::computeWithJacobian(
                 xi, conf_info_, phi, J_phi, far_field_radius_);
+            if (phi.size() != d_feat || J_phi.rows() != d_feat ||
+                J_phi.cols() != D) {
+                throw std::logic_error(
+                    "RFFModel::build: descriptor shape does not match "
+                    "frequencies");
+            }
 
             Eigen::VectorXd u = W_ * phi + b_;
             Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -308,6 +345,12 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             }
         }
     }
+    A = (0.5 * (A + A.transpose())).eval();
+    if (A.rows() != D_eff || A.cols() != D_eff || rhs.size() != D_eff ||
+        !A.allFinite() || !rhs.allFinite()) {
+        throw std::runtime_error(
+            "RFFModel::build: normal equations are non-finite");
+    }
     if (mpi_nprocs > 1 && mpi_rank != 0) {
         A.resize(0, 0);
         rhs.resize(0);
@@ -375,6 +418,20 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
     // solve_mat under eigen.
     alpha_ = inverse_->solve(rhs);
+    int solve_ok = (alpha_.size() == D_eff && alpha_.allFinite()) ? 1 : 0;
+#ifdef GPR_HAVE_MPI
+    if (mpi_nprocs > 1) {
+        MPI_Bcast(&solve_ok, 1, MPI_INT, 0, communication_->view().comm);
+        if (solve_ok) {
+            if (mpi_rank != 0) alpha_.resize(D_eff);
+            MPI_Bcast(alpha_.data(), static_cast<int>(D_eff), MPI_DOUBLE, 0,
+                      communication_->view().comm);
+        }
+    }
+#endif
+    if (!solve_ok) {
+        throw std::runtime_error("RFFModel::build: linear solve failed");
+    }
 
     built_ = true;
 }
@@ -410,6 +467,11 @@ void RFFModel::calculatePotential(Observation& image) const
 
         InverseDistanceDescriptor::computeWithJacobian(
             xi, conf_info_, phi, J_phi, far_field_radius_);
+        if (phi.size() != W_.cols() || J_phi.rows() != phi.size() ||
+            J_phi.cols() != D) {
+            throw std::logic_error(
+                "RFFModel::calculatePotential: descriptor shape");
+        }
 
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -445,7 +507,10 @@ bool RFFModel::meanHessianVector(const Eigen::VectorXd& x,
     EigenMatrix J_phi, H_phi_direction;
     InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         xi, conf_info_, v, phi, J_phi, H_phi_direction, far_field_radius_);
-    if (phi.size() != W_.cols()) return false;
+    if (phi.size() != W_.cols() || J_phi.rows() != phi.size() ||
+        J_phi.cols() != x.size() || H_phi_direction.rows() != phi.size() ||
+        H_phi_direction.cols() != x.size())
+        return false;
     // m = c alpha^T cos(u), u = W phi + b, so with s = alpha o sin(u):
     // H v = J^T W^T (-c alpha o cos(u) o (W J v)) + (D_v J)^T W^T (-c s).
     const Eigen::Index D_rff = W_.rows();
@@ -485,6 +550,11 @@ void RFFModel::calculateVariance(Observation& image) const
 
         InverseDistanceDescriptor::computeWithJacobian(
             xi, conf_info_, phi, J_phi, far_field_radius_);
+        if (phi.size() != W_.cols() || J_phi.rows() != phi.size() ||
+            J_phi.cols() != D) {
+            throw std::logic_error(
+                "RFFModel::calculateVariance: descriptor shape");
+        }
 
         Eigen::VectorXd u = W_ * phi + b_;
 
@@ -501,7 +571,12 @@ void RFFModel::calculateVariance(Observation& image) const
         // on a single-column RHS through the per-instance L_dist_;
         // under eigen it's an Eigen::LLT solve.
         const Eigen::VectorXd Ainv_z = inverse_->solve(z_eff);
-        image.E(0, i) = z_eff.dot(Ainv_z);
+        const double energy_variance = z_eff.dot(Ainv_z);
+        if (!std::isfinite(energy_variance)) {
+            throw std::runtime_error(
+                "RFFModel::calculateVariance: non-finite variance");
+        }
+        image.E(0, i) = energy_variance;
 
         // Gradient variance: constant column has zero spatial
         // derivative, so the gradient feature vector is
@@ -514,7 +589,12 @@ void RFFModel::calculateVariance(Observation& image) const
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
             jz_d_eff(D_rff) = 0.0;
             const Eigen::VectorXd Ainv_jz = inverse_->solve(jz_d_eff);
-            image.G(i, d) = jz_d_eff.dot(Ainv_jz);
+            const double gradient_variance = jz_d_eff.dot(Ainv_jz);
+            if (!std::isfinite(gradient_variance)) {
+                throw std::runtime_error(
+                    "RFFModel::calculateVariance: non-finite variance");
+            }
+            image.G(i, d) = gradient_variance;
         }
     }
 }
@@ -572,6 +652,10 @@ void RFFModel::calculateObservationCovariance(const EigenMatrix& positions,
         solved.col(column) = inverse_->solve(features.col(column));
     covariance.noalias() = features.transpose() * solved;
     covariance = 0.5 * (covariance + covariance.transpose());
+    if (!covariance.allFinite()) {
+        throw std::runtime_error(
+            "RFFModel::calculateObservationCovariance: non-finite covariance");
+    }
 }
 
 }  // namespace gpr

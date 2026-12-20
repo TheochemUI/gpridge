@@ -97,6 +97,7 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         !std::isfinite(options.linearTolerance) || !(options.maximumStep > 0) ||
         !std::isfinite(options.maximumStep) || !(options.hessianStep > 0) ||
         !std::isfinite(options.hessianStep) ||
+        !std::isfinite(2. * options.hessianStep) ||
         !std::isfinite(options.energyShift) || !options.maximumBacktracks ||
         boundary.twist.rows() != d || boundary.twist.cols() != d ||
         !boundary.twist.allFinite() ||
@@ -124,7 +125,8 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         throw std::invalid_argument(
             "Global constraint columns must be orthonormal");
     const double h = options.duration / n;
-    if (!(h > 0) || !std::isfinite(h))
+    if (!(h > 0) || !std::isfinite(h) || !std::isfinite(h * h) ||
+        !std::isfinite(2. / h))
         throw std::invalid_argument("Finite positive time step required");
     const bool split = options.harmonicReferenceHessian.size() != 0;
     const Matrix referenceHessian =
@@ -292,6 +294,8 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                              gm = point(minus).gradient;
                 physical.col(axis) = (gp - gm) / (2 * options.hessianStep);
             }
+        if (!physical.allFinite())
+            throw std::runtime_error("Potential curvature is not finite");
         result.maximumHessianAsymmetry =
             std::max(result.maximumHessianAsymmetry,
                      (physical - physical.transpose()).norm());
@@ -408,8 +412,6 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
     } catch (const std::exception& error) {
         result.failure = error.what();
     }
-    for (const auto& q: result.path)
-        result.physicalPath.push_back(metric.physical(q));
     if (hasState) {
         result.action = state.action;
         result.actionOverHbar = state.action / options.hbar;
@@ -431,7 +433,13 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
         result.converged = options.requireFullStationarity
                                ? result.fullStationarityQualified
                                : result.conditionalStationarityQualified;
-        if (!result.converged && result.failure.empty())
+        if (!std::isfinite(result.actionOverHbar)) {
+            result.converged = false;
+            result.fullStationarityQualified = false;
+            result.conditionalStationarityQualified = false;
+            if (result.failure.empty())
+                result.failure = "Path action over hbar is not finite";
+        } else if (!result.converged && result.failure.empty())
             result.failure = "Maximum path iterations reached";
         if (options.retainQuadratic) {
             try {
@@ -441,6 +449,16 @@ PotentialPathResult optimizePotentialPath(const Nodes& initial,
                 result.converged = false;
             }
         }
+    }
+    try {
+        for (const auto& q: result.path)
+            result.physicalPath.push_back(metric.physical(q));
+    } catch (const std::exception& error) {
+        result.physicalPath.clear();
+        result.converged = false;
+        result.fullStationarityQualified = false;
+        result.conditionalStationarityQualified = false;
+        if (result.failure.empty()) result.failure = error.what();
     }
     return result;
 }
