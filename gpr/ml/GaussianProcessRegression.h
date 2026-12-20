@@ -34,6 +34,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -607,6 +608,17 @@ public:
     /// and is selected only if NLML and geometry LOO improve. With `only`,
     /// the kernel alone is the correction whenever it conditions.
     void setMetricKernel(MetricKernelChart chart, bool only = false);
+    /// The chart a driver option names: off, soap, ace or morse.
+    [[nodiscard]] static MetricKernelChart metricKernelChartFromName(
+        std::string_view name)
+    {
+        if (name == "off") return MetricKernelChart::Off;
+        if (name == "soap") return MetricKernelChart::Soap;
+        if (name == "ace") return MetricKernelChart::Ace;
+        if (name == "morse") return MetricKernelChart::Morse;
+        throw std::invalid_argument(
+            "the metric kernel must be off, soap, ace or morse");
+    }
     [[nodiscard]] MetricKernelChart metricKernelChart() const noexcept
     {
         return metric_kernel_chart_;
