@@ -215,7 +215,10 @@ public:
      *         finite, the forecast's variance is not finite or the count
      *         does not fit in an index, the forecast exceeds the size cap
      *         above, or the remaining probes would exceed @p flop_budget.
-     *         Probe columns written before that return stay stored.
+     *         Probe columns and weights() written before that return stay
+     *         stored. When the preconditioner is not valid, no probe is
+     *         written: the probe matrices and log-determinant draws still
+     *         hold the previous call's values.
      * @throws std::invalid_argument when @p y has the wrong length or
      *         `tolerances.objective` is not positive.
      */
