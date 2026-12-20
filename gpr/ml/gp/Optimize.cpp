@@ -696,6 +696,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         chart_objective.emplace(hyperparameter_objective_mode_,
                                 HyperparameterObjectiveMode::NLML);
     }
+    const bool previously_optimized = has_been_optimized_;
     has_been_optimized_ = true;
     last_warm_start_infeasible_ = false;
     // A length scale held for a pooled subset is held for that fit only.
@@ -769,18 +770,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                      optimization_observation, &no_length_scales_resolved))
                 held_length_scales.slots.push_back(slot);
         }
-        if (no_length_scales_resolved && has_been_optimized_) {
-            ++unchanged_subset_fit_skips_;
-            last_fit_evaluations_ = 0;
-            last_fit_budget_evaluations_ = 0;
-            failedOptimizer = false;
-            last_failed_fit_improved_ = false;
-            if (report_level >= 1) {
-                log_man << "Hyperparameter subset: none of the length scales "
-                           "are resolved; conditioning at the fitted theta.\n";
-            }
-            break;
-        }
 
         // The minimizer depends on the selected rows and the start alone: an
         // append that leaves both as the last converged fit left them has no
@@ -798,6 +787,32 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                            "converged fit; holding its hyperparameters.\n";
             }
             break;
+        }
+
+        // When pooling dropped the rows that resolved the length scales, the
+        // remaining local footprint cannot identify either length scales or
+        // signal variance (at a stationary point it is a critical-point jet
+        // that collapses magnSigma2). Condition at the already-fitted theta
+        // without charging the unchanged-subset-fit skip counter.
+        if (!retry_full_observation && no_length_scales_resolved &&
+            previously_optimized &&
+            optimization_observation.R.rows() < observation.R.rows() &&
+            sexpat_cov_func != nullptr) {
+            const std::vector<bool> full_resolved =
+                lengthScalesResolvedByRows(*sexpat_cov_func, observation.R);
+            if (std::any_of(full_resolved.begin(), full_resolved.end(),
+                            [](bool value) { return value; })) {
+                last_fit_evaluations_ = 0;
+                last_fit_budget_evaluations_ = 0;
+                failedOptimizer = false;
+                last_failed_fit_improved_ = false;
+                if (report_level >= 1) {
+                    log_man
+                        << "Hyperparameter subset: none of the length scales "
+                           "are resolved; conditioning at the fitted theta.\n";
+                }
+                break;
+            }
         }
         const std::vector<bool> entry_mask = scg_opt_settings.active_parameters;
         if (optimizer_attempted) PhaseTimers::recordFitRestart();
