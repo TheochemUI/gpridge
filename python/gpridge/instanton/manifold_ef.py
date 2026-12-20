@@ -98,7 +98,11 @@ class ManifoldEnergyForce:
         """Log marginal likelihood of the stored rows, including dw = l dz."""
         if self.n == 0:
             return -np.inf
-        chol, lower, y, _ = self._factors(length_scale)
+        ell = float(length_scale)
+        # w = z/ell and log(ell) are undefined for a non-positive length.
+        if not np.isfinite(ell) or ell <= 0.0:
+            return -np.inf
+        chol, lower, y, _ = self._factors(ell)
         alpha = cho_solve((chol, lower), y, check_finite=False)
         quad = float(y @ alpha)
         logdet = 2.0 * float(np.sum(np.log(np.diag(chol))))
@@ -106,7 +110,11 @@ class ManifoldEnergyForce:
         # Relative nugget: K = sigma^2 K1, optimal sigma^2 = quad/n_obs.
         # Plus the Jacobian of g_w = l g_z, one factor l per gradient row.
         sigma2 = quad / n_obs
-        jac = self.n * self.dimension * np.log(length_scale)
+        if sigma2 <= 0.0:
+            # Exact zero residual: -0.5 n log(sigma2) -> +inf. A negative
+            # quadratic form means the factorization failed.
+            return float("inf") if quad == 0.0 else -np.inf
+        jac = self.n * self.dimension * np.log(ell)
         return float(
             -0.5 * n_obs * np.log(2.0 * np.pi)
             - 0.5 * n_obs * np.log(sigma2)
@@ -141,7 +149,10 @@ class ManifoldEnergyForce:
         return ell, float(self.log_marginal)
 
     def set_length_scale(self, length_scale):
-        self.length_scale = float(length_scale)
+        ell = float(length_scale)
+        if not np.isfinite(ell) or ell <= 0.0:
+            raise ValueError("length_scale must be positive")
+        self.length_scale = ell
         if self.n == 0:
             self._ready = False
             return
@@ -156,19 +167,24 @@ class ManifoldEnergyForce:
         chol, lower, y, w = self._factors(self.length_scale)
         alpha = cho_solve((chol, lower), y, check_finite=False)
         quad = float(y @ alpha)
-        self.sigma2 = quad / y.size
         # The factor already computed is the marginal likelihood. A second
         # call would rebuild K and refactor it.
         logdet = 2.0 * float(np.sum(np.log(np.diag(chol))))
         n_obs = y.size
         jac = self.n * self.dimension * np.log(self.length_scale)
-        self.log_marginal = float(
-            -0.5 * n_obs * np.log(2.0 * np.pi)
-            - 0.5 * n_obs * np.log(self.sigma2)
-            - 0.5 * logdet
-            - 0.5 * n_obs
-            + jac
-        )
+        if quad <= 0.0:
+            # Do not evaluate log(0) on an exact zero residual.
+            self.sigma2 = 0.0
+            self.log_marginal = float("inf") if quad == 0.0 else float("-inf")
+        else:
+            self.sigma2 = quad / n_obs
+            self.log_marginal = float(
+                -0.5 * n_obs * np.log(2.0 * np.pi)
+                - 0.5 * n_obs * np.log(self.sigma2)
+                - 0.5 * logdet
+                - 0.5 * n_obs
+                + jac
+            )
         self._chol = chol
         self._lower = lower
         self._alpha = alpha
@@ -186,6 +202,10 @@ class ManifoldEnergyForce:
         grad = np.zeros((nq, self.dimension))
         hess = np.zeros((nq, self.dimension, self.dimension)) if hessian else None
         std = np.full(nq, np.inf) if variance else None
+        if variance:
+            # Publish a same-length energy std even when there is nothing to
+            # condition on, so callers do not read a stale or missing value.
+            self._energy_std = np.full(nq, np.inf)
         if nq == 0 or not self._ready:
             return mean, grad, hess, std
         ell = self.length_scale
@@ -249,7 +269,11 @@ class ManifoldEnergyForce:
             gsol = solved[:, : nq * d].T.reshape(nq, d, nobs)
             quad = np.einsum("qdi,qdi->qd", cross, gsol)
             var_w = np.maximum(1.0 - quad, 0.0)
-            std = np.sqrt(np.mean(var_w, axis=1)) / ell
+            # K = sigma^2 K1, so the z-gradient std carries sqrt(sigma^2)/ell.
+            signal = float(self.sigma2)
+            if not np.isfinite(signal) or signal < 0.0:
+                signal = 0.0
+            std = np.sqrt(signal * np.mean(var_w, axis=1)) / ell
             esol = solved[:, nq * d :].T
             var_e = self.sigma2 * np.maximum(
                 1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0

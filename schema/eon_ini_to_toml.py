@@ -3,13 +3,13 @@
 
 When the ``rgconf`` Python package is installed, values come from
 ``rgconf.resolve_ini_detailed`` on the ``eonLegacyIni`` profile. Otherwise
-a standard-library ``configparser`` fallback resolves the same keys. Keys
-the job file omits keep the historical gpridge dimer defaults this script
-has always emitted, which are not the schema defaults.
+a standard-library fallback resolves the same keys: no interpolation, one
+``=`` per assignment, quotes stripped, and duplicate sections merged.
+Keys the job file omits keep the historical gpridge dimer defaults this
+script has always emitted, which are not the schema defaults.
 """
 
 import argparse
-import configparser
 import math
 import sys
 from pathlib import Path
@@ -19,7 +19,7 @@ try:
 except ImportError:
     rgconf = None
 
-_USER = {"explicitlySet", "layeredOverride", "mutatedMidRun"}
+_USER = {"explicitlySet", "layeredOverride", "mutatedMidRun", "deprecatedAlias"}
 
 _LEGACY_DIMER_KEYS = {
     "active_radius": "saddleSearch.gprDimer.activeRadiusAngstrom",
@@ -50,6 +50,7 @@ _LEGACY_DIMER_KEYS = {
     "opt_tol_func": "saddleSearch.gprDimer.gp.functionTolerance",
     "opt_tol_sol": "saddleSearch.gprDimer.gp.solutionTolerance",
     "scg_lambda_limit": "saddleSearch.gprDimer.gp.lambdaLimit",
+    "opt_lambda_limit": "saddleSearch.gprDimer.gp.lambdaLimit",
     "scg_lambda_init": "saddleSearch.gprDimer.scgLambdaInit",
     "es_dist_metric": "saddleSearch.gprDimer.esDistMetric",
     "es_threshold": "saddleSearch.gprDimer.esThreshold",
@@ -62,23 +63,107 @@ _LEGACY_DIMER_KEYS = {
 }
 
 
+_BOOL_KEYS = {
+    "nogp_initial_rotations",
+    "has_many_iterations",
+    "use_prune",
+}
+_STRING_KEYS = {
+    "rotation_opt_method",
+    "translation_opt_method",
+    "es_dist_metric",
+}
+_TRUE_TOKENS = {"1", "true", "yes", "on"}
+_FALSE_TOKENS = {"0", "false", "no", "off"}
+_FORCE_KEY = "optimizer.convergence.forceToleranceEvPerAngstrom"
+
+
+def _scalar_text(raw: str) -> str:
+    """Trim, then strip wrapping double quotes and single quotes."""
+    return raw.strip().strip('"').strip("'").strip()
+
+
+def _parse_number(text: str, key: str) -> str:
+    try:
+        float(text)
+    except ValueError as exc:
+        msg = f"{key}: expected a number, found {text!r}"
+        raise ValueError(msg) from exc
+    return text
+
+
+def _parse_bool(text: str, key: str) -> bool:
+    token = text.lower()
+    if token in _TRUE_TOKENS:
+        return True
+    if token in _FALSE_TOKENS:
+        return False
+    msg = f"{key}: expected a boolean, found {text!r}"
+    raise ValueError(msg)
+
+
+def _parse_dimer_value(key: str, value: str):
+    if key in _BOOL_KEYS:
+        return _parse_bool(value, key)
+    if key in _STRING_KEYS:
+        return value
+    return _parse_number(value, key)
+
+
+def _values_agree(left: object, right: object) -> bool:
+    if left == right:
+        return True
+    if isinstance(left, bool) or isinstance(right, bool):
+        return False
+    try:
+        left_f = float(left)
+        right_f = float(right)
+    except (TypeError, ValueError):
+        return False
+    if math.isnan(left_f) and math.isnan(right_f):
+        return True
+    return left_f == right_f
+
+
 def _resolve_fields_stdlib(text: str) -> dict:
-    cp = configparser.ConfigParser()
-    cp.read_string(text)
+    """Resolve the keys this script emits without configparser interpolation.
+
+    Unknown keys are ignored: the fallback has no schema catalog. A line
+    without ``=``, a bad boolean, a bad number, or two disagreeing values
+    for one canonical key is an error. Repeated sections merge, and an
+    identical second assignment keeps the first value.
+    """
     fields: dict = {}
-    if "GPR Dimer" in cp:
-        for key, raw in cp["GPR Dimer"].items():
-            canonical = _LEGACY_DIMER_KEYS.get(key.lower())
-            if canonical is not None:
-                val: object = raw
-                if key.lower() == "nogp_initial_rotations":
-                    val = raw.strip().lower() in {"1", "true", "yes", "on"}
-                fields[canonical] = {"status": "explicitlySet", "value": val}
-    if "Optimizer" in cp and "converged_force" in cp["Optimizer"]:
-        fields["optimizer.convergence.forceToleranceEvPerAngstrom"] = {
-            "status": "explicitlySet",
-            "value": cp["Optimizer"]["converged_force"],
-        }
+    section = ""
+    for lineno, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped[0] in "#;":
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip()
+            continue
+        if "=" not in stripped:
+            msg = f"line {lineno}: expected key = value, found {stripped!r}"
+            raise ValueError(msg)
+        key, raw = stripped.split("=", 1)
+        key = key.strip().lower()
+        value = _scalar_text(raw)
+        if section == "GPR Dimer":
+            canonical = _LEGACY_DIMER_KEYS.get(key)
+            if canonical is None:
+                continue
+            parsed = _parse_dimer_value(key, value)
+        elif section == "Optimizer" and key == "converged_force":
+            canonical = _FORCE_KEY
+            parsed = _parse_number(value, key)
+        else:
+            continue
+        previous = fields.get(canonical)
+        if previous is not None and not _values_agree(previous["value"], parsed):
+            msg = f"{key}: contradictory values {previous['value']!r} and {parsed!r}"
+            raise ValueError(msg)
+        if previous is None:
+            fields[canonical] = {"status": "explicitlySet", "value": parsed}
     return fields
 
 
@@ -118,7 +203,7 @@ def _bool(value, default: str) -> str:
     if value is None:
         return default
     if isinstance(value, str):
-        return "true" if value.lower() in {"1", "true", "yes", "on"} else "false"
+        return "true" if _parse_bool(value, "boolean") else "false"
     return "true" if value else "false"
 
 
@@ -140,33 +225,17 @@ def _gp(fields: dict, name: str):
     )
 
 
-def convert(ini_path: str, con_path: str | None = None) -> str:
+def convert(ini_path: str | Path, con_path: str | Path | None = None) -> str:
     text = Path(ini_path).read_text(encoding="utf-8")
     if rgconf is not None:
-        detailed = rgconf.resolve_ini_detailed("eonLegacyIni", text, ini_path)
+        detailed = rgconf.resolve_ini_detailed("eonLegacyIni", text, str(ini_path))
         fields = detailed.get("fields")
         if not isinstance(fields, dict):
             raise RuntimeError("rgconf detailed envelope has no fields object")
     else:
         fields = _resolve_fields_stdlib(text)
 
-    cell = [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
-    if con_path:
-        with open(con_path) as handle:
-            lines = handle.readlines()
-            parts = lines[2].split()
-            if len(parts) >= 3:
-                cell = [
-                    float(parts[0]),
-                    0,
-                    0,
-                    0,
-                    float(parts[1]),
-                    0,
-                    0,
-                    0,
-                    float(parts[2]),
-                ]
+    cell = _read_cell(con_path) if con_path else [25.0, 0, 0, 0, 25.0, 0, 0, 0, 25.0]
 
     cell_str = "[" + ", ".join(f"{v}" for v in cell) + "]"
 
@@ -177,7 +246,9 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
     if nogp is None:
         use_gpr = "false"
     else:
-        use_gpr = "false" if nogp else "true"
+        # Inverse of nogp_initial_rotations. Strings use the same tokens as
+        # the stdlib parser so "false" / "0" do not count as true.
+        use_gpr = "false" if _bool(nogp, "false") == "true" else "true"
 
     # methodRot / methodTrans stay "lbfgs" unless the dimer keys are set.
     # optimizer.method is the eOn minimizer, not those two dimer axes.
@@ -307,18 +378,56 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-if __name__ == "__main__":
+def _read_cell(con_path: str) -> list[float]:
+    """Diagonal cell from the first three lengths on line 3 of a pos.con."""
+    lines = Path(con_path).read_text(encoding="utf-8").splitlines()
+    if len(lines) < 3:
+        msg = f"{con_path}: expected at least 3 lines for cell lengths"
+        raise ValueError(msg)
+    parts = lines[2].split()
+    if len(parts) < 3:
+        msg = f"{con_path}: line 3 needs three cell lengths"
+        raise ValueError(msg)
+    try:
+        lengths = [float(parts[0]), float(parts[1]), float(parts[2])]
+    except ValueError as exc:
+        msg = f"{con_path}: line 3 cell lengths are not numbers"
+        raise ValueError(msg) from exc
+    if not all(math.isfinite(length) for length in lengths):
+        msg = f"{con_path}: line 3 cell lengths must be finite"
+        raise ValueError(msg)
+    return [
+        lengths[0],
+        0,
+        0,
+        0,
+        lengths[1],
+        0,
+        0,
+        0,
+        lengths[2],
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Convert eOn config.ini to gpridge TOML")
     ap.add_argument("ini", help="Path to eOn config.ini")
     ap.add_argument(
         "-o", "--output", default="-", help="Output TOML path (- for stdout)"
     )
     ap.add_argument("--con", default=None, help="Path to pos.con for cell dimensions")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+    try:
+        toml_str = convert(args.ini, args.con)
+        if args.output == "-":
+            sys.stdout.write(toml_str)
+        else:
+            Path(args.output).write_text(toml_str, encoding="utf-8")
+    except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+        print(f"eon_ini_to_toml: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
-    toml_str = convert(args.ini, args.con)
-    if args.output == "-":
-        sys.stdout.write(toml_str)
-    else:
-        with open(args.output, "w") as handle:
-            handle.write(toml_str)
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -51,7 +51,7 @@ fn run_build() -> Result<(), String> {
 
     let (header, libdir) = if link_enabled {
         let probed = pkg_config::Config::new()
-            .atleast_version("0.6.0")
+            .atleast_version(env!("CARGO_PKG_VERSION"))
             .probe("gpridge");
         if let Ok(lib) = &probed {
             let header =
@@ -94,7 +94,10 @@ fn run_build() -> Result<(), String> {
     } else {
         let mut cfg = pkg_config::Config::new();
         cfg.cargo_metadata(false);
-        if let Ok(lib) = cfg.atleast_version("0.6.0").probe("gpridge") {
+        if let Ok(lib) = cfg
+            .atleast_version(env!("CARGO_PKG_VERSION"))
+            .probe("gpridge")
+        {
             let header = header_resolver::resolve_header(&lib.include_paths, None)?;
             (header, None)
         } else {
@@ -114,7 +117,18 @@ fn run_build() -> Result<(), String> {
     }
     println!("cargo:rerun-if-changed={}", header.display());
     if let Some(dir) = &libdir {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,{}", dir.display());
+        let text = dir.to_string_lossy();
+        // A comma or quote splits -Wl, and whitespace splits the link line.
+        let unsafe_rpath = text.contains(',')
+            || text.contains('\'')
+            || text.chars().any(|item| item.is_whitespace());
+        if unsafe_rpath {
+            println!(
+                "cargo:warning=skipping gpridge rpath; libdir contains whitespace, a comma, or a quote"
+            );
+        } else {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,{text}");
+        }
     }
 
     ensure_libclang();

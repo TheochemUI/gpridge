@@ -210,7 +210,19 @@ class GPRCalculator(_CALC_BASE):
         if self._rgpot_wrapper is not None:
             positions = np.asarray(atoms.get_positions(), dtype=np.float64)
             atomic_nrs = np.asarray(atoms.get_atomic_numbers(), dtype=np.int32)
-            cell = np.asarray(atoms.get_cell(), dtype=np.float64).reshape(3, 3)
+            cell = np.array(
+                np.asarray(atoms.get_cell(), dtype=np.float64).reshape(3, 3),
+                dtype=np.float64,
+                copy=True,
+            )
+            if not np.all(np.isfinite(cell)):
+                raise ValueError("cell contains a non-finite component")
+            pbc = np.asarray(atoms.get_pbc(), dtype=bool).reshape(-1)
+            if pbc.shape != (3,):
+                raise ValueError("get_pbc() must return three flags")
+            # Zero row = open axis. pbc False zeros a container vector.
+            periodic = pbc & np.any(cell != 0.0, axis=1)
+            cell[~periodic] = 0.0
             energy, forces = self._rgpot_wrapper.force(positions, atomic_nrs, cell)
             self._inner_calls += 1
             self.results = {

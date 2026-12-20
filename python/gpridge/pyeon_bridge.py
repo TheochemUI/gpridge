@@ -79,7 +79,7 @@ def matter_to_ase(
             if calculator is not None:
                 atoms.calc = calculator
             return atoms
-        except Exception:
+        except (ImportError, TypeError, AttributeError):
             pass
 
     from gpridge.ase_bridge import require_ase
@@ -94,12 +94,22 @@ def matter_to_ase(
     if cell is not None:
         cell_a = np.asarray(cell, dtype=np.float64)
         if cell_a.size == 9:
-            cell_a = cell_a.reshape(3, 3)
-        kwargs["cell"] = cell_a
-        if pbc is None:
-            kwargs["pbc"] = True
-        else:
-            kwargs["pbc"] = pbc
+            cell_a = np.ascontiguousarray(cell_a.reshape(3, 3))
+        if getattr(cell_a, "shape", None) == (3, 3) and not np.all(np.isfinite(cell_a)):
+            raise ValueError("cell contains a non-finite component")
+        # A zero row is an open axis. An all-zero matrix is not a cell.
+        if pbc is None and getattr(cell_a, "shape", None) == (3, 3):
+            derived = np.any(cell_a != 0.0, axis=1)
+            if bool(np.any(derived)):
+                pbc = derived
+            else:
+                cell_a = None
+        if cell_a is not None:
+            kwargs["cell"] = cell_a
+            if pbc is None:
+                kwargs["pbc"] = True
+            else:
+                kwargs["pbc"] = pbc
     elif pbc is not None:
         kwargs["pbc"] = pbc
     atoms = Atoms(numbers=numbers, positions=pos, **kwargs)
@@ -145,11 +155,24 @@ def apply_path_matrix_to_matters(
 ) -> None:
     """Write path matrix into Matter/Atoms positions in place."""
     path = np.asarray(path, dtype=np.float64)
+    if path.ndim == 3 and path.shape[-1] == 3:
+        path = np.ascontiguousarray(path).reshape(path.shape[0], -1)
+    if path.ndim != 2:
+        raise ValueError(f"path must be 2D, got shape {path.shape}")
     if path.shape[0] != len(matters):
         raise ValueError(f"path rows {path.shape[0]} != n_matters {len(matters)}")
+    if path.shape[1] % 3 != 0:
+        raise ValueError(f"path width {path.shape[1]} is not a multiple of 3")
+    width_atoms = path.shape[1] // 3
+    for i, m in enumerate(matters):
+        current = _positions_n3(m).shape[0]
+        if current != width_atoms:
+            raise ValueError(
+                f"frame {i} has {current} atoms, path width implies {width_atoms}"
+            )
     for i, m in enumerate(matters):
         n3 = path[i]
-        n_atoms = n3.size // 3
+        n_atoms = width_atoms
         if hasattr(m, "positions") and not hasattr(m, "set_positions"):
             # pyeonclient Matter: property setter
             m.positions = n3.reshape(n_atoms, 3)
@@ -211,12 +234,18 @@ def oracle_from_matter_potential(
 
     def _oracle(positions_flat):
         pos = np.asarray(positions_flat, dtype=np.float64).reshape(n_atoms, 3)
+        previous = np.array(_positions_n3(template), dtype=np.float64, copy=True)
         template.positions = pos
-        energy = float(template.potential_energy)
-        forces = np.asarray(template.forces, dtype=np.float64)
-        if gp is not None:
-            a = matter_to_ase(template)
-            gp.add_evaluated_observation(a, energy, forces)
+        try:
+            energy = float(template.potential_energy)
+            forces = np.array(np.asarray(template.forces), dtype=np.float64, copy=True)
+            if forces.size != pos.size:
+                raise ValueError(f"forces size {forces.size} != 3*n_atoms={pos.size}")
+            if gp is not None:
+                observed = matter_to_ase(template)
+                gp.add_evaluated_observation(observed, energy, forces)
+        finally:
+            template.positions = previous
         return energy, (-forces).reshape(-1).astype(np.float64)
 
     return _oracle

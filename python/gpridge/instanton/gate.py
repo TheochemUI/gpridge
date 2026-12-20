@@ -51,7 +51,9 @@ class Gate:
         length_grid=None,
         budget=256,
     ):
-        masses = np.asarray(masses, dtype=np.float64)
+        masses = np.asarray(masses, dtype=np.float64).reshape(-1)
+        if masses.size == 0 or not np.isfinite(masses).all() or np.any(masses <= 0.0):
+            raise ValueError("masses must be positive and finite")
         self.raw = raw
         self.x_s = np.asarray(x_s, dtype=np.float64).reshape(-1)
         self.sqrt_m = np.sqrt(masses)

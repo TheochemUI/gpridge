@@ -213,6 +213,15 @@ def dimer_force_fn_from_calculator(
     def _force_callback(positions, atomic_numbers, forces, box):
         local = template.copy()
         local.set_positions(np.asarray(positions, dtype=np.float64))
+        if box is not None:
+            cell = np.asarray(box, dtype=np.float64).reshape(3, 3)
+            if not np.all(np.isfinite(cell)):
+                raise ValueError("cell contains a non-finite component")
+            # cellPeriodicAxes in MinImage.h; gpr_dimer_config_t.cell.
+            periodic = np.any(cell != 0.0, axis=1)
+            if np.any(periodic):
+                local.set_cell(cell)
+                local.set_pbc(periodic)
         local.calc = calculator
         energy = float(local.get_potential_energy())
         force_values = np.asarray(local.get_forces(), dtype=np.float64)

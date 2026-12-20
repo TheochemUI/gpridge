@@ -95,6 +95,8 @@ def _session(**kwargs):
 
 def test_acquisition_accepts_an_enum_member_name_and_rejects_the_rest():
     assert map_acquisition("MaxVariance") == core.AcquisitionType.MaxVariance
+    assert map_acquisition("maxvariance") == core.AcquisitionType.MaxVariance
+    assert map_acquisition("prioritycascade") == core.AcquisitionType.PriorityCascade
     with pytest.raises(ValueError, match="unknown acquisition"):
         map_acquisition("not-an-acquisition")
 

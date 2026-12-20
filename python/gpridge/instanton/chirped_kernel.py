@@ -183,23 +183,72 @@ class ChirpSchedule:
             return v, dv
         return u, 1.0
 
+    def _hyperbolic_parts(self, u: float, half_period: float) -> tuple[float, float]:
+        """Return tau and dtau/du without overflowing sinh or cosh.
+
+        tau/P = (sinh C - sinh(-A)) / (sinh B - sinh(-A)) with
+        A = alpha * u0, B = alpha * (1 - u0), and C = alpha * (v(u) - u0).
+        math.sinh and math.cosh raise OverflowError past ~710, and
+        alpha * cosh(alpha) becomes inf near 704 while alpha * coth(alpha)
+        is still the finite derivative.  A huge half-period overflows the
+        same product at moderate alpha.  Arguments that fit in the unscaled
+        expression use it unchanged.
+        """
+        v, dv = self._deformed_v(u)
+        amplitude = self.alpha
+        origin = self.u0
+        offset = amplitude * origin
+        right = amplitude * (1.0 - origin)
+        center = amplitude * (v - origin)
+        largest = max(abs(offset), abs(right), abs(center))
+        scaled = largest > 700.0
+        if (
+            not scaled
+            and half_period > 0.0
+            and amplitude != 0.0
+            and largest > 0.0
+            and math.log(half_period) + math.log(abs(amplitude)) + largest > 700.0
+        ):
+            scaled = True
+        if not scaled:
+            left = math.sinh(-amplitude * origin)
+            right_sinh = math.sinh(amplitude * (1.0 - origin))
+            center_sinh = math.sinh(amplitude * (v - origin))
+            denominator = right_sinh - left
+            tau = half_period * (center_sinh - left) / denominator
+            slope = (
+                half_period
+                * amplitude
+                * math.cosh(amplitude * (v - origin))
+                * dv
+                / denominator
+            )
+            return tau, slope
+        scale = largest
+
+        def scaled_sinh(value: float) -> float:
+            return 0.5 * (math.exp(value - scale) - math.exp(-value - scale))
+
+        def scaled_cosh(value: float) -> float:
+            magnitude = abs(value)
+            return 0.5 * (math.exp(magnitude - scale) + math.exp(-magnitude - scale))
+
+        denominator = scaled_sinh(right) - scaled_sinh(-offset)
+        ratio = (scaled_sinh(center) - scaled_sinh(-offset)) / denominator
+        slope = amplitude * scaled_cosh(center) * dv / denominator
+        return half_period * ratio, half_period * slope
+
     def tau(self, u: float, half_period: float) -> float:
         if self.kind == "uniform" or self.alpha == 0.0:
             return u * half_period
-        v, _ = self._deformed_v(u)
-        s0 = math.sinh(-self.alpha * self.u0)
-        s1 = math.sinh(self.alpha * (1.0 - self.u0))
-        su = math.sinh(self.alpha * (v - self.u0))
-        return half_period * (su - s0) / (s1 - s0)
+        value, _slope = self._hyperbolic_parts(u, half_period)
+        return value
 
     def dtau_du(self, u: float, half_period: float) -> float:
         if self.kind == "uniform" or self.alpha == 0.0:
             return half_period
-        v, dv = self._deformed_v(u)
-        s0 = math.sinh(-self.alpha * self.u0)
-        s1 = math.sinh(self.alpha * (1.0 - self.u0))
-        cu = math.cosh(self.alpha * (v - self.u0))
-        return half_period * self.alpha * cu * dv / (s1 - s0)
+        _value, slope = self._hyperbolic_parts(u, half_period)
+        return slope
 
     def invert_tau(self, tau_target: float, half_period: float) -> float:
         if tau_target <= 0.0:
@@ -212,7 +261,10 @@ class ChirpSchedule:
         u = float(np.clip(tau_target / half_period, 0.0, 1.0))
         for _ in range(64):
             f = self.tau(u, half_period) - tau_target
-            if abs(f) <= 1e-15 * half_period:
+            # Residual against tau, not against the period.  For alpha >= 40
+            # the wing satisfies tau(u) << 1 ulp of P, so the old absolute
+            # test accepted the uniform guess and returned the wrong coordinate.
+            if abs(f) <= 1e-15 * tau_target:
                 break
             if f < 0.0:
                 lo = u
@@ -235,8 +287,11 @@ class ChirpedPathHessianGP:
         length: float = 0.4,
         jitter: float = 1e-10,
     ) -> None:
+        half_period = float(half_period)
+        if not math.isfinite(half_period) or half_period <= 0.0:
+            raise ValueError("half_period must be positive")
         self.schedule = schedule
-        self.half_period = float(half_period)
+        self.half_period = half_period
         self.d = int(d)
         self.length = float(length)
         self.jitter = float(jitter)
@@ -387,8 +442,18 @@ def goswami_factor_two_moment(
     delta_v = barrier_energy - reactant_energy
     delta_e_top = barrier_energy - energy
     delta_e_react = energy - reactant_energy
-    if not (delta_v > 0.0 and delta_e_top > 0.0 and delta_e_react > 0.0 and hbar > 0.0):
-        raise ValueError("invalid energies or hbar for goswami_factor_two_moment")
+    if not (
+        delta_v > 0.0
+        and delta_e_top > 0.0
+        and delta_e_react > 0.0
+        and hbar > 0.0
+        and math.isfinite(hbar)
+        and math.isfinite(half_period)
+        and half_period > 0.0
+    ):
+        raise ValueError(
+            "invalid energies, half_period, or hbar for goswami_factor_two_moment"
+        )
     eps = delta_e_top / delta_v
     r = math.sqrt(max(0.0, min(1.0, delta_e_react / delta_v)))
     zeta = (1.0 - r) / (1.0 + r)
@@ -396,6 +461,10 @@ def goswami_factor_two_moment(
     eta1 = one_way_action / (2.0 * delta_e_top * half_period)
     d1 = 1.0 - 2.0 * eta1
     if moment_i3 is not None:
+        if not math.isfinite(one_way_action) or one_way_action == 0.0:
+            raise ValueError(
+                "one_way_action must be finite and non-zero when moment_i3 is set"
+            )
         eta2 = moment_i3 / (3.0 * delta_e_top * one_way_action)
         d2 = 1.0 - 2.0 * eta2
         eckart_null = d1 - 3.0 * d2

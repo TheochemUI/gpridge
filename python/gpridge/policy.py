@@ -45,7 +45,8 @@ def farthest_point_indices(rows, max_size):
     """Indices of a farthest-point subset, in the original order.
 
     Row 0 stays. Each later row is the one whose Euclidean distance to the
-    nearest kept row is largest. Ties take the lowest index. ``max_size``
+    nearest kept row is largest. Ties among finite distances take the lowest
+    index. A non-finite row and a NaN distance are skipped. ``max_size``
     is at least 1. A set that is already small enough is returned unchanged.
     """
     points = [_flat(row) for row in rows]
@@ -66,10 +67,16 @@ def farthest_point_indices(rows, max_size):
         for i in range(1, n):
             if chosen[i]:
                 continue
+            if not np.isfinite(points[i]).all():
+                continue
             distance = nearest[i]
+            if math.isnan(distance):
+                continue
             if best < 0 or distance > best_distance:
                 best = i
                 best_distance = distance
+        if best < 0:
+            break
         chosen[best] = True
         kept.append(best)
         for i in range(1, n):
@@ -125,12 +132,19 @@ class DistanceDedupPolicy:
     the same length unit as the coordinates. A candidate is kept when that
     distance is greater than or equal to ``min_distance``, measured against
     the current training set and against candidates accepted earlier in the
-    same call. ``min_distance`` is finite and positive.
+    same call. A non-finite candidate is refused. ``min_distance`` is finite
+    and positive, and its square is finite and positive.
     """
 
     def __init__(self, min_distance):
         distance = float(min_distance)
-        if not math.isfinite(distance) or distance <= 0.0:
+        squared = distance * distance
+        if not (
+            math.isfinite(distance)
+            and distance > 0.0
+            and math.isfinite(squared)
+            and squared > 0.0
+        ):
             raise ValueError("min_distance must be finite and positive")
         self.min_distance = distance
 
@@ -140,6 +154,8 @@ class DistanceDedupPolicy:
         indices = []
         for i, candidate in enumerate(candidates):
             point = _flat(candidate)
+            if not np.isfinite(point).all():
+                continue
             close = any(_squared_distance(point, kept) < limit for kept in accepted)
             if close:
                 continue

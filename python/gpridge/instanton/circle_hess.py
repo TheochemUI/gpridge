@@ -98,6 +98,8 @@ class PathHessianGP:
         return kern
 
     def fit(self, grid=None):
+        if self.n == 0:
+            raise RuntimeError("PathHessianGP.fit: no samples")
         if self.n < 2:
             self.length = 0.5
             self._factor()

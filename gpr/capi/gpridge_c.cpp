@@ -347,7 +347,7 @@ bool finite_training_rows(const double* R, const double* E, const double* G,
     if (n_rows <= 0 || n_coords <= 0) return true;
     if (static_cast<long long>(n_rows) >
         static_cast<long long>(std::numeric_limits<long>::max()) / n_coords)
-        return true;
+        return false;
     const long count = static_cast<long>(n_rows) * n_coords;
     return all_finite(R, count) && all_finite(E, n_rows) &&
            all_finite(G, count);
@@ -356,6 +356,11 @@ bool finite_training_rows(const double* R, const double* E, const double* G,
 int refuse_nonfinite_training(const double* R, const double* E, const double* G,
                               int n_rows, int n_coords)
 {
+    if (n_rows > 0 && n_coords > 0 &&
+        static_cast<long long>(n_rows) >
+            static_cast<long long>(std::numeric_limits<long>::max()) / n_coords)
+        return fail(GPR_ERR_SIZE_LIMIT,
+                    "training extent does not fit in a signed long");
     if (finite_training_rows(R, E, G, n_rows, n_coords)) return GPR_SUCCESS;
     return fail(GPR_ERR_INVALID_ARG,
                 "GaussianProcessRegression::setHyperparameters requires finite "
@@ -500,17 +505,23 @@ template <class T>
 static bool usable_or_null(const char* function, const char* kind,
                            const std::unordered_set<T*>& table, T* pointer)
 {
-    if (!pointer) {
-        clear_error();
+    try {
+        if (!pointer) {
+            clear_error();
+            return false;
+        }
+        if (handle_is_live(table, pointer)) return true;
+        const std::string message =
+            std::string(function) + ": " + kind + " handle is not live";
+        (void)fail(GPR_ERR_NULL_HANDLE, message.c_str());
+        return false;
+    } catch (const std::bad_alloc&) {
+        (void)fail(GPR_ERR_ALLOC, "memory allocation failed");
+        return false;
+    } catch (...) {
+        (void)fail(GPR_ERR_INTERNAL, "unknown C++ exception");
         return false;
     }
-    if (handle_is_live(table, pointer)) {
-        return true;
-    }
-    const std::string message =
-        std::string(function) + ": " + kind + " handle is not live";
-    (void)fail(GPR_ERR_NULL_HANDLE, message.c_str());
-    return false;
 }
 
 static int guard_model(const char* function, gpr_model_t model)
@@ -572,6 +583,22 @@ static void destroy_retired(const char* function, const char* kind,
     (void)fail(GPR_ERR_INVALID_ARG, message.c_str());
 }
 
+#define GPR_DESTROY(kind_literal, table_member, handle)               \
+    do {                                                              \
+        try {                                                         \
+            clear_non_oracle_error();                                 \
+            auto* handle_ = (handle);                                 \
+            if (!handle_) break;                                      \
+            destroy_retired(                                          \
+                __func__, kind_literal, handle_,                      \
+                retire_handle(live_handles().table_member, handle_)); \
+        } catch (const std::bad_alloc&) {                             \
+            (void)fail(GPR_ERR_ALLOC, "memory allocation failed");    \
+        } catch (...) {                                               \
+            (void)fail(GPR_ERR_INTERNAL, "unknown C++ exception");    \
+        }                                                             \
+    } while (0)
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -585,8 +612,13 @@ static pot::PotentialWrapper make_force_wrapper(gpr_force_fn fn,
         [fn, user_data, failed](long N, const double* R, const int* aNrs,
                                 double* F, double* U, double* energy_noise_rms,
                                 const double* box) {
+            if (!fn) throw_oracle_failure(failed, "null force callback");
             fn(N, R, aNrs, F, U, energy_noise_rms, box, user_data);
-            if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
+            if (F && (N < 0 || N > std::numeric_limits<long>::max() / 3))
+                throw_oracle_failure(failed, "invalid force length");
+            if ((U && !std::isfinite(*U)) ||
+                (energy_noise_rms && !std::isfinite(*energy_noise_rms)) ||
+                (F && !all_finite(F, 3 * N)))
                 throw_oracle_failure(failed, "non-finite energy or force");
         });
 }
@@ -636,6 +668,11 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
             "belong in the atomic_nrs field");
     }
     int n_types = max_type + 1;
+    const long long n_pair = static_cast<long long>(n_types) *
+                             (static_cast<long long>(n_types) + 1) / 2;
+    if (n_pair > std::numeric_limits<int>::max()) {
+        throw std::length_error("pairtype count does not fit in a signed int");
+    }
 
     // Build pairtype matrix (upper triangle, symmetric)
     ac.pairtype.resize(n_types, n_types);
@@ -678,6 +715,8 @@ static gpr::AtomsConfiguration make_atoms_config(const gpr_atoms_config_t* cfg)
 
     // Positions
     if (cfg->positions) {
+        if (!all_finite(cfg->positions, 3L * static_cast<long>(n)))
+            throw std::invalid_argument("positions must be finite");
         ac.positions.resize(1, 3 * n);
         for (int i = 0; i < 3 * n; ++i) {
             ac.positions(0, i) = cfg->positions[i];
@@ -826,12 +865,18 @@ int gpr_abi_check(int header_major, int header_minor)
     if (header_major == GPR_C_ABI_MAJOR && header_minor >= 0 &&
         header_minor <= GPR_C_ABI_MINOR)
         return GPR_SUCCESS;
-    const std::string message =
-        "gpridge C ABI mismatch: caller compiled against " +
-        std::to_string(header_major) + "." + std::to_string(header_minor) +
-        ", loaded library implements " + std::to_string(GPR_C_ABI_MAJOR) + "." +
-        std::to_string(GPR_C_ABI_MINOR);
-    return fail(GPR_ERR_ABI, message.c_str());
+    try {
+        const std::string message =
+            "gpridge C ABI mismatch: caller compiled against " +
+            std::to_string(header_major) + "." + std::to_string(header_minor) +
+            ", loaded library implements " + std::to_string(GPR_C_ABI_MAJOR) +
+            "." + std::to_string(GPR_C_ABI_MINOR);
+        return fail(GPR_ERR_ABI, message.c_str());
+    } catch (const std::bad_alloc&) {
+        return fail(GPR_ERR_ALLOC, "memory allocation failed");
+    } catch (...) {
+        return fail(GPR_ERR_INTERNAL, "unknown C++ exception");
+    }
 }
 
 const char* gpr_last_error(void)
@@ -1399,10 +1444,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
 
 void gpr_atoms_destroy(gpr_atoms_t atoms)
 {
-    clear_non_oracle_error();
-    if (!atoms) return;
-    destroy_retired(__func__, "atoms", atoms,
-                    retire_handle(live_handles().atoms, atoms));
+    GPR_DESTROY("atoms", atoms, atoms);
 }
 
 gpr_atoms_t gpr_atoms_create_simple(int n_atoms)
@@ -1450,10 +1492,7 @@ gpr_model_t gpr_model_create(gpr_model_type_t type)
 
 void gpr_model_destroy(gpr_model_t model)
 {
-    clear_non_oracle_error();
-    if (!model) return;
-    destroy_retired(__func__, "model", model,
-                    retire_handle(live_handles().models, model));
+    GPR_DESTROY("model", models, model);
 }
 
 gpr_model_type_t gpr_model_type(gpr_model_t model)
@@ -1484,6 +1523,18 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                     "use_hssvd_backend must be GPR_HSSVD_BACKEND_DEFAULT, "
                     "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
     }
+    if (!std::isfinite(config->sigma2) ||
+        !std::isfinite(config->jitter_sigma2) ||
+        !std::isfinite(config->magn_sigma2) ||
+        !std::isfinite(config->const_sigma2) ||
+        !std::isfinite(config->prior_mu) || !std::isfinite(config->prior_nu) ||
+        !std::isfinite(config->prior_s2) || !std::isfinite(config->tol_func) ||
+        !std::isfinite(config->tol_sol) ||
+        !std::isfinite(config->tp_hyperprior_a) ||
+        !std::isfinite(config->tp_hyperprior_b)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model hyperparameters must be finite");
+    }
 
     gpr::InputParameters params = make_input_params(config);
 
@@ -1494,6 +1545,11 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     // state a fresh handle has. The old model stays in place on failure.
     auto replacement = make_model_instance(model->type);
     gpr::AtomsConfiguration atoms_config = atoms->config;
+    if (atoms->actdist_fro > 0.0 && atoms->n_moving < atoms->n_total &&
+        atoms_config.positions.size() == 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "actdist_fro requires reference positions");
+    }
     if (atoms->n_moving < atoms->n_total && atoms_config.positions.size() &&
         atoms->actdist_fro > 0.0) {
         atoms_config =
@@ -1694,13 +1750,20 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
     model->model->calculatePotentialDispatched(query);
 
+    if (query.E.size() < 1 || query.G.size() < n_coords)
+        return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+    if (!std::isfinite(query.E(0, 0)) || !all_finite(query.G.data(), n_coords))
+        return fail(GPR_ERR_INTERNAL, "prediction is not finite");
     *E_out = query.E(0, 0);
-    std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
+    std::memcpy(G_out, query.G.data(),
+                static_cast<std::size_t>(n_coords) * sizeof(double));
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1719,6 +1782,8 @@ int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords || capacity <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
@@ -1732,10 +1797,16 @@ int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
         return GPR_FAIL(GPR_ERR_INTERNAL);
     if (design.size() > capacity) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const int n = static_cast<int>(design.size());
+    const double out_scale = model->model->outputScale();
+    const double out_mean = model->model->outputMean();
+    if (!std::isfinite(out_scale) || !std::isfinite(out_mean))
+        return GPR_FAIL(GPR_ERR_INTERNAL);
     *order = n;
-    *scale = model->model->outputScale();
-    *mean = model->model->outputMean();
+    *scale = out_scale;
+    *mean = out_mean;
     for (int i = 0; i < n; ++i) {
+        if (!std::isfinite(design(i)) || !std::isfinite(coeff(i)))
+            return GPR_FAIL(GPR_ERR_INTERNAL);
         kstar[i] = design(i);
         weights[i] = coeff(i);
     }
@@ -1755,13 +1826,20 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
     model->model->calculateVarianceDispatched(query);
 
+    if (query.E.size() < 1 || query.G.size() < n_coords)
+        return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+    if (!std::isfinite(query.E(0, 0)) || !all_finite(query.G.data(), n_coords))
+        return fail(GPR_ERR_INTERNAL, "prediction variance is not finite");
     *var_E_out = query.E(0, 0);
-    std::memcpy(var_G_out, query.G.data(), n_coords * sizeof(double));
+    std::memcpy(var_G_out, query.G.data(),
+                static_cast<std::size_t>(n_coords) * sizeof(double));
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1774,7 +1852,7 @@ int gpr_model_predict_energy_variance_interval(gpr_model_t model,
                                                double* var_E_upper_out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained || model->model == nullptr)
         return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_queries || !var_E_lower_out || !var_E_upper_out || n_queries <= 0)
@@ -1782,6 +1860,10 @@ int gpr_model_predict_energy_variance_interval(gpr_model_t model,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    const long long n_values = static_cast<long long>(n_queries) * n_coords;
+    if (n_values > std::numeric_limits<long>::max() ||
+        !all_finite(R_queries, static_cast<long>(n_values)))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
@@ -1797,11 +1879,18 @@ int gpr_model_predict_energy_variance_interval(gpr_model_t model,
                         "energy variance interval requires an exact-kernel "
                         "HS-SVD MAP model");
         }
+    } catch (const std::bad_alloc&) {
+        return fail(GPR_ERR_ALLOC, "memory allocation failed");
+    } catch (const std::length_error& err) {
+        return fail(GPR_ERR_SIZE_LIMIT, err.what());
     } catch (const std::domain_error& err) {
         return fail(GPR_ERR_CHOLESKY, err.what());
     } catch (const std::exception& err) {
         return fail(GPR_ERR_INTERNAL, err.what());
     }
+    if (!all_finite(lower.data(), n_queries) ||
+        !all_finite(upper.data(), n_queries))
+        return fail(GPR_ERR_INTERNAL, "energy variance interval is not finite");
     std::memcpy(var_E_lower_out, lower.data(),
                 static_cast<std::size_t>(n_queries) * sizeof(double));
     std::memcpy(var_E_upper_out, upper.data(),
@@ -1821,23 +1910,39 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     // Predict mean
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
     model->model->calculatePotentialDispatched(query);
 
+    if ((E_out && query.E.size() < 1) || (G_out && query.G.size() < n_coords))
+        return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+    if ((E_out && !std::isfinite(query.E(0, 0))) ||
+        (G_out && !all_finite(query.G.data(), n_coords)))
+        return fail(GPR_ERR_INTERNAL, "prediction is not finite");
     if (E_out) *E_out = query.E(0, 0);
-    if (G_out) std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
+    if (G_out)
+        std::memcpy(G_out, query.G.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
 
     // Predict variance (dispatched: MAP or Laplace mixture)
     gpr::Observation var_query;
     var_query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
     model->model->calculateVarianceDispatched(var_query);
 
+    if ((var_E_out && var_query.E.size() < 1) ||
+        (var_G_out && var_query.G.size() < n_coords))
+        return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+    if ((var_E_out && !std::isfinite(var_query.E(0, 0))) ||
+        (var_G_out && !all_finite(var_query.G.data(), n_coords)))
+        return fail(GPR_ERR_INTERNAL, "prediction variance is not finite");
     if (var_E_out) *var_E_out = var_query.E(0, 0);
     if (var_G_out)
-        std::memcpy(var_G_out, var_query.G.data(), n_coords * sizeof(double));
+        std::memcpy(var_G_out, var_query.G.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1854,6 +1959,11 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    // A non-finite query is unsupported for the mean Hessian: the model
+    // refuses it before assembly, and the checked callers expect that
+    // status rather than an argument error.
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_UNSUPPORTED, "query coordinates must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
@@ -1862,10 +1972,15 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
         return fail(GPR_ERR_UNSUPPORTED,
                     "mean Hessian unavailable for this model");
     }
+    if (hessian.rows() != n_coords || hessian.cols() != n_coords)
+        return fail(GPR_ERR_INTERNAL, "mean Hessian has the wrong shape");
     const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
     for (int i = 0; i < n_coords; ++i) {
         for (int j = 0; j < n_coords; ++j) {
-            H_out[static_cast<std::size_t>(i) * n_coords + j] = symmetric(i, j);
+            const double value = symmetric(i, j);
+            if (!std::isfinite(value))
+                return fail(GPR_ERR_INTERNAL, "mean Hessian is not finite");
+            H_out[static_cast<std::size_t>(i) * n_coords + j] = value;
         }
     }
     return GPR_SUCCESS;
@@ -1884,6 +1999,8 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    if (!all_finite(R_query, n_coords) || !all_finite(v, n_coords))
+        return fail(GPR_ERR_UNSUPPORTED, "query and direction must be finite");
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
@@ -1899,7 +2016,7 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
         return fail(GPR_ERR_UNSUPPORTED,
                     "mean Hessian action unavailable for this model");
     }
-    if (product.size() != n_coords) {
+    if (product.size() != n_coords || !all_finite(product.data(), n_coords)) {
         return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
     }
     Eigen::Map<Eigen::VectorXd>(Hv_out, n_coords) = product;
@@ -1922,6 +2039,8 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    if (!all_finite(R_query, n_coords))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     const Eigen::VectorXd position =
         Eigen::Map<const Eigen::VectorXd>(R_query, n_coords);
@@ -1946,6 +2065,10 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
     if (n_coords != model->n_coords) {
         return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
     }
+    const long long n_values = static_cast<long long>(n_queries) * n_coords;
+    if (n_values > std::numeric_limits<long>::max() ||
+        !all_finite(R_queries, static_cast<long>(n_values)))
+        return fail(GPR_ERR_INVALID_ARG, "query coordinates must be finite");
 
     // One stacked potential evaluates every test point together. Each
     // point keeps the descriptor and force dot it would have alone, and
@@ -1956,39 +2079,64 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
         stacked.R =
             Eigen::Map<const gpr::FieldMatrixd>(R_queries, n_queries, n_coords);
         model->model->calculatePotentialDispatched(stacked);
-        if (stacked.E.cols() != n_queries || stacked.G.rows() != n_queries ||
-            stacked.G.cols() != n_coords) {
+        if (stacked.G.rows() != n_queries || stacked.G.cols() != n_coords ||
+            stacked.E.size() != static_cast<Eigen::Index>(n_queries) ||
+            (stacked.E.rows() != 1 && stacked.E.cols() != 1)) {
             return fail(GPR_ERR_INVALID_ARG, "batch predict shape mismatch");
         }
-        for (int q = 0; q < n_queries; ++q)
-            E_out[q] = stacked.E(0, q);
-        std::memcpy(
-            G_out, stacked.G.data(),
-            static_cast<std::size_t>(n_queries) * n_coords * sizeof(double));
+        for (int q = 0; q < n_queries; ++q) {
+            const double energy = stacked.E(q);
+            if (!std::isfinite(energy))
+                return fail(GPR_ERR_INTERNAL, "prediction is not finite");
+            E_out[q] = energy;
+        }
+        if (!all_finite(stacked.G.data(), static_cast<long>(n_values)))
+            return fail(GPR_ERR_INTERNAL, "prediction is not finite");
+        const std::size_t nq = static_cast<std::size_t>(n_queries);
+        const std::size_t nc = static_cast<std::size_t>(n_coords);
+        if (nc != 0 && (nq > std::numeric_limits<std::size_t>::max() / nc ||
+                        nq * nc > std::numeric_limits<std::size_t>::max() /
+                                      sizeof(double)))
+            return fail(GPR_ERR_SIZE_LIMIT, "batch gradient extent overflows");
+        std::memcpy(G_out, stacked.G.data(), nq * nc * sizeof(double));
         return GPR_SUCCESS;
     }
 
     for (int q = 0; q < n_queries; ++q) {
-        const double* rq = R_queries + q * n_coords;
+        const std::size_t offset =
+            static_cast<std::size_t>(q) * static_cast<std::size_t>(n_coords);
+        const double* rq = R_queries + offset;
 
         gpr::Observation query;
         query.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
         model->model->calculatePotentialDispatched(query);
 
+        if (query.E.size() < 1 || query.G.size() < n_coords)
+            return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+        if (!std::isfinite(query.E(0, 0)) ||
+            !all_finite(query.G.data(), n_coords))
+            return fail(GPR_ERR_INTERNAL, "prediction is not finite");
         E_out[q] = query.E(0, 0);
-        std::memcpy(G_out + q * n_coords, query.G.data(),
-                    n_coords * sizeof(double));
+        std::memcpy(G_out + offset, query.G.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
 
         if (var_E_out || var_G_out) {
             gpr::Observation vq;
             vq.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
             model->model->calculateVarianceDispatched(vq);
 
+            if ((var_E_out && vq.E.size() < 1) ||
+                (var_G_out && vq.G.size() < n_coords))
+                return fail(GPR_ERR_INTERNAL, "prediction has the wrong shape");
+            if ((var_E_out && !std::isfinite(vq.E(0, 0))) ||
+                (var_G_out && !all_finite(vq.G.data(), n_coords)))
+                return fail(GPR_ERR_INTERNAL,
+                            "prediction variance is not finite");
             if (var_E_out) var_E_out[q] = vq.E(0, 0);
-            if (var_G_out) {
-                std::memcpy(var_G_out + q * n_coords, vq.G.data(),
-                            n_coords * sizeof(double));
-            }
+            if (var_G_out)
+                std::memcpy(
+                    var_G_out + offset, vq.G.data(),
+                    static_cast<std::size_t>(n_coords) * sizeof(double));
         }
     }
 
@@ -2012,10 +2160,17 @@ static int check_extent(const char* function, const char* name,
         have >= static_cast<unsigned long long>(need)) {
         return GPR_SUCCESS;
     }
-    const std::string message =
-        std::string(function) + ": " + name + " holds " + std::to_string(have) +
-        " doubles but the call touches " + std::to_string(need);
-    return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    try {
+        const std::string message = std::string(function) + ": " + name +
+                                    " holds " + std::to_string(have) +
+                                    " doubles but the call touches " +
+                                    std::to_string(need);
+        return fail(GPR_ERR_INVALID_ARG, message.c_str());
+    } catch (const std::bad_alloc&) {
+        return fail(GPR_ERR_ALLOC, "memory allocation failed");
+    } catch (...) {
+        return fail(GPR_ERR_INTERNAL, "unknown C++ exception");
+    }
 }
 
 static long long extent_product(int rows, int cols)
@@ -2036,9 +2191,17 @@ static int checked_count(const char* function, long long& out,
             out = -1;
             return GPR_SUCCESS;
         }
-        if (acc > std::numeric_limits<long long>::max() / factor)
-            return fail(GPR_ERR_INVALID_ARG,
-                        (std::string(function) + ": extent overflows").c_str());
+        if (acc > std::numeric_limits<long long>::max() / factor) {
+            try {
+                return fail(
+                    GPR_ERR_INVALID_ARG,
+                    (std::string(function) + ": extent overflows").c_str());
+            } catch (const std::bad_alloc&) {
+                return fail(GPR_ERR_ALLOC, "memory allocation failed");
+            } catch (...) {
+                return fail(GPR_ERR_INTERNAL, "unknown C++ exception");
+            }
+        }
         acc *= factor;
     }
     out = acc;
@@ -2083,8 +2246,8 @@ int gpr_model_train_marginal_likelihood_checked(
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
     if (const int live = guard_model(__func__, model)) return live;
-    if (!model->initialized || model->type != GPR_MODEL_GP || !report ||
-        !lengthscales || n_obs <= 0 || n_coords <= 0)
+    if (!R || !E || !G || !model->initialized || model->type != GPR_MODEL_GP ||
+        !report || !lengthscales || n_obs <= 0 || n_coords <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != 3 * model->atoms_config.atoms_mov.type.size())
         return fail(GPR_ERR_INVALID_ARG,
@@ -2112,10 +2275,19 @@ int gpr_model_train_marginal_likelihood_checked(
     } catch (const std::runtime_error& error) {
         return fail(GPR_ERR_OPTIMIZER, error.what());
     }
-    if (!std::isfinite(fitted.objective) ||
-        fitted.length_scales.size() != n_lengthscales)
+    bool finite_parameters = std::isfinite(fitted.objective) &&
+                             std::isfinite(fitted.log_determinant) &&
+                             std::isfinite(fitted.quadratic) &&
+                             std::isfinite(fitted.signal_variance) &&
+                             std::isfinite(fitted.noise_variance) &&
+                             fitted.length_scales.size() == n_lengthscales;
+    for (int i = 0; finite_parameters && i < n_lengthscales; ++i)
+        finite_parameters = std::isfinite(fitted.length_scales(i));
+    if (!finite_parameters) {
+        model->trained = false;
         return fail(GPR_ERR_OPTIMIZER,
                     "marginal-likelihood fit did not return finite parameters");
+    }
 
     report->objective = fitted.objective;
     report->log_determinant = fitted.log_determinant;
@@ -2160,6 +2332,9 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_new || !E_new || !G_new || n_new <= 0 || n_coords != model->n_coords)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (const int finite =
+            refuse_nonfinite_training(R_new, E_new, G_new, n_new, n_coords))
+        return finite;
 
     gpr::Observation appended;
     appended.R = Eigen::Map<const gpr::FieldMatrixd>(R_new, n_new, n_coords);
@@ -2194,8 +2369,15 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
                     "Gaussian calibration requires a GP model");
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_holdout || !G_true || !report || n_holdout <= 0 ||
-        n_coords != model->n_coords)
+        n_coords != model->n_coords ||
+        !(nominal_probability > 0.0 && nominal_probability < 1.0) ||
+        !std::isfinite(nominal_probability))
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (grid <= 0 || grid > std::numeric_limits<long>::max() ||
+        !all_finite(R_holdout, static_cast<long>(grid)) ||
+        !all_finite(G_true, static_cast<long>(grid)))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "holdout coordinates and gradients must be finite");
 
     gpr::Observation held_out;
     held_out.R =
@@ -2204,6 +2386,15 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
         Eigen::Map<const gpr::FieldMatrixd>(G_true, n_holdout, n_coords);
     const auto calibration =
         model->model->calibrateHeldOutForces(held_out, nominal_probability);
+    if (!std::isfinite(calibration.nominal_probability) ||
+        !std::isfinite(calibration.empirical_coverage) ||
+        !std::isfinite(calibration.calibrated_coverage) ||
+        !std::isfinite(calibration.posterior_variance_scale) ||
+        !std::isfinite(calibration.calibration_scale) ||
+        !std::isfinite(calibration.mean_standardized_residual) ||
+        !std::isfinite(calibration.rms_standardized_residual) ||
+        !std::isfinite(calibration.mean_log_predictive_density))
+        return fail(GPR_ERR_INTERNAL, "calibration result is not finite");
     report->components = calibration.components;
     report->nominal_probability = calibration.nominal_probability;
     report->empirical_coverage = calibration.empirical_coverage;
@@ -2236,6 +2427,14 @@ int gpr_model_calibrate_loo_checked(gpr_model_t model,
 
     const auto calibration =
         model->model->calibrateLeaveOneOut(nominal_probability);
+    if (!std::isfinite(calibration.nominal_probability) ||
+        !std::isfinite(calibration.empirical_coverage) ||
+        !std::isfinite(calibration.calibrated_coverage) ||
+        !std::isfinite(calibration.calibration_scale) ||
+        !std::isfinite(calibration.mean_standardized_residual) ||
+        !std::isfinite(calibration.rms_standardized_residual) ||
+        !std::isfinite(calibration.mean_log_predictive_density))
+        return fail(GPR_ERR_INTERNAL, "calibration result is not finite");
     report->components = calibration.components;
     report->nominal_probability = calibration.nominal_probability;
     report->empirical_coverage = calibration.empirical_coverage;
@@ -5041,6 +5240,9 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
                 const double* box) {
                 fn(N, R, aNrs, F, U, energy_noise_rms, force_noise_rms, box,
                    user_data);
+                if (N > std::numeric_limits<long>::max() / 3 ||
+                    N < std::numeric_limits<long>::min() / 3)
+                    throw_oracle_failure(failed, "atom count overflows");
                 if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
                     throw_oracle_failure(failed, "non-finite energy or force");
             }),
@@ -5081,15 +5283,22 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
         return fail(GPR_ERR_NULL_HANDLE,
                     "gpr_potential_force: potential handle is not live");
     }
-    if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
+    if (n_atoms <= 0 || n_atoms > std::numeric_limits<long>::max() / 3 || !R ||
+        !atomic_nrs || !F || !energy || !box || !all_finite(R, 3 * n_atoms) ||
+        !all_finite(box, 9)) {
         return fail(GPR_ERR_INVALID_ARG,
-                    "gpr_potential_force needs n_atoms > 0 and non-null R, "
+                    "gpr_potential_force needs a positive n_atoms whose "
+                    "3 * n_atoms fits, finite R and box, and non-null R, "
                     "atomic_nrs, F, energy and box");
     }
     run_search(pot->failed, [&] {
         pot->wrapper.force(n_atoms, R, atomic_nrs, F, energy, energy_noise_rms,
                            box);
     });
+    if (!std::isfinite(*energy) || !all_finite(F, 3 * n_atoms)) {
+        return fail(GPR_ERR_ORACLE,
+                    "gpr_potential_force: non-finite energy or force");
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -5108,16 +5317,24 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
                     "gpr_potential_force_with_uncertainty: potential handle "
                     "is not live");
     }
-    if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
+    if (n_atoms <= 0 || n_atoms > std::numeric_limits<long>::max() / 3 || !R ||
+        !atomic_nrs || !F || !energy || !box || !all_finite(R, 3 * n_atoms) ||
+        !all_finite(box, 9)) {
         return fail(GPR_ERR_INVALID_ARG,
-                    "gpr_potential_force_with_uncertainty needs n_atoms > 0 "
-                    "and non-null R, atomic_nrs, F, energy and box");
+                    "gpr_potential_force_with_uncertainty needs a positive "
+                    "n_atoms whose 3 * n_atoms fits, finite R and box, and "
+                    "non-null R, atomic_nrs, F, energy and box");
     }
     run_search(pot->failed, [&] {
         pot->wrapper.forceWithUncertainty(n_atoms, R, atomic_nrs, F, energy,
                                           energy_noise_rms, force_noise_rms,
                                           box);
     });
+    if (!std::isfinite(*energy) || !all_finite(F, 3 * n_atoms)) {
+        return fail(GPR_ERR_ORACLE,
+                    "gpr_potential_force_with_uncertainty: non-finite energy "
+                    "or force");
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -5212,6 +5429,11 @@ static int gpr_dimer_search_impl(
 {
     int n_total = atoms->n_total;
     int n_moving = atoms->n_moving;
+    if (n_total <= 0 || n_moving < 0 || n_moving > n_total ||
+        n_total > std::numeric_limits<int>::max() / 3) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "dimer search atoms have no usable coordinate count");
+    }
     int n_coords_mov = 3 * n_moving;
 
     // A config that skipped gpr_dimer_config_defaults() has a zero dimer
@@ -5220,6 +5442,22 @@ static int gpr_dimer_search_impl(
         return fail(GPR_ERR_INVALID_ARG,
                     "dimer_sep must be finite and positive; start from "
                     "gpr_dimer_config_defaults()");
+    }
+    double orient_norm2 = 0.0;
+    for (int i = 0; i < n_total; ++i) {
+        const bool is_frozen = atoms->config.is_frozen.size() > 0 &&
+                               atoms->config.is_frozen(0, i) == FROZEN_ATOM;
+        if (is_frozen) continue;
+        for (int d = 0; d < 3; ++d) {
+            const double component = orient_init[3 * i + d];
+            orient_norm2 += component * component;
+        }
+    }
+    if (!all_finite(R_init, 3 * n_total) || !all_finite(config->cell, 9) ||
+        !std::isfinite(orient_norm2) || !(orient_norm2 > 0.0)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "R_init and cell must be finite and orient_init must "
+                    "have a finite non-zero moving orientation");
     }
     // A dimer does not compute harmonic halves. Drop a previous search's
     // thread-local halves once this search is actually going to run.
@@ -5610,6 +5848,12 @@ static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg);
 static void apply_c_neb_config(const gpr_neb_config_t* config,
                                gpr::neb::GPNEBConfig& neb_cfg)
 {
+    if (!std::isfinite(config->conv_tol) ||
+        !std::isfinite(config->spring_constant) ||
+        !std::isfinite(config->inner_step_size)) {
+        throw std::invalid_argument(
+            "conv_tol, spring_constant and inner_step_size must be finite");
+    }
     neb_cfg.mode = static_cast<gpr::neb::NEBMode>(config->mode);
     neb_cfg.conv_tol = config->conv_tol;
     neb_cfg.max_outer_iter = config->max_outer_iter;
@@ -5817,6 +6061,10 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                    "n_coords and n_images must be positive");
         return nullptr;
     }
+    if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords)) {
+        (void)fail(GPR_ERR_INVALID_ARG, "R_initial and R_final must be finite");
+        return nullptr;
+    }
     if (is_gp_neb_mode(config->mode)) {
         /* The default config is GPR_NEB_GP_OIE. A length that names atoms
          * runs that mode with every atom moving and the gprn GP settings.
@@ -5885,6 +6133,12 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     if (n_coords <= 0 || n_coords % 3 != 0 || n_images <= 0) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "n_coords must be a positive multiple of 3");
+        return nullptr;
+    }
+    if (!all_finite(box, 9) || !all_finite(R_initial, n_coords) ||
+        !all_finite(R_final, n_coords)) {
+        (void)fail(GPR_ERR_INVALID_ARG,
+                   "box, R_initial and R_final must be finite");
         return nullptr;
     }
     if (is_gp_neb_mode(config->mode)) {
@@ -6429,6 +6683,7 @@ gpr_neb_t searchLocalWithState(gpr_oracle_fn oracle, void* user_data,
                                const gpr::io::TrainedGpState* seed)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "searchLocalWithState needs a non-null oracle, R_initial "
@@ -7272,6 +7527,13 @@ void gpr_oracle_lj(int n_coords, const double* positions, double* energy,
         oracle_failed(energy);
         return;
     }
+    if (params->n_atoms > std::numeric_limits<int>::max() / 3) {
+        (void)fail(GPR_ERR_SIZE_LIMIT,
+                   "gpr_oracle_lj: 3 * n_atoms does not fit in the "
+                   "coordinate index");
+        oracle_failed(energy);
+        return;
+    }
     if (oracle_coords_mismatch(n_coords, 3 * params->n_atoms, "gpr_oracle_lj",
                                energy))
         return;
@@ -7937,7 +8199,7 @@ namespace gpr::capi {
 NebPosteriorFactorizations neb_posterior_factorizations(gpr_neb_t result)
 {
     NebPosteriorFactorizations out;
-    if (!result) return out;
+    if (!result || !handle_is_live(live_handles().neb, result)) return out;
     out.hssvd = result->hssvd_factorizations;
     out.cholesky = result->cholesky_factorizations;
     return out;

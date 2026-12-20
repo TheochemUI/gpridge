@@ -193,8 +193,8 @@ class JointEFH:
         self.forms.append(
             (
                 int(index),
-                np.asarray(u, dtype=np.float64),
-                np.asarray(v, dtype=np.float64),
+                np.array(u, dtype=np.float64, copy=True),
+                np.array(v, dtype=np.float64, copy=True),
                 float(value),
             )
         )

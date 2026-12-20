@@ -90,6 +90,8 @@ class _GprGate(ctypes.Structure):
 
 _GPR_GATE_MAGIC = 0x47505247
 _GPR_GATE_VERSION = 1
+# Major from rgpot_engine_abi_version. Not the gate version above.
+_ENGINE_ABI_VERSION = 1
 # Mirrors ActiveGPConfig, so passing one setting does not silently reset
 # the others to zero.
 _GPR_GATE_DEFAULTS = (1.0, 20.0, 0.0, 5)
@@ -154,6 +156,13 @@ class ActiveGPEngine:
         self._oracle = oracle
         self._lib = ctypes.CDLL(library or _default_library_path())
         self._bind()
+        # restype is c_int, so a real library returns a Python int.
+        # A non-int stand-in is not an ABI major.
+        version = self._lib.rgpot_engine_abi_version()
+        if type(version) is int and version != _ENGINE_ABI_VERSION:
+            raise EngineError(
+                f"rgpot_engine_abi_version {version} != {_ENGINE_ABI_VERSION}"
+            )
         self.model_updates = 0
         self.acquisitions = 0
 
@@ -233,13 +242,26 @@ class ActiveGPEngine:
     def _invoke_oracle(self, _ctx, n_atoms, positions, atomic_nrs, forces, energy, box):
         try:
             n = int(n_atoms)
+            if n <= 0 or not positions or not atomic_nrs or not forces or not energy:
+                return 1
             pos = np.ctypeslib.as_array(positions, shape=(n, 3))
             znums = np.ctypeslib.as_array(atomic_nrs, shape=(n,))
             cell = np.ctypeslib.as_array(box, shape=(3, 3)).copy() if box else None
             true_energy, true_forces = self._oracle(pos.copy(), znums.copy(), cell)
+            energy_value = float(true_energy)
+            force_rows = np.asarray(true_forces, dtype=np.float64)
+            if force_rows.shape == (n, 3):
+                force_rows = np.ascontiguousarray(force_rows)
+            elif force_rows.shape == (3 * n,):
+                force_rows = np.ascontiguousarray(force_rows.reshape(n, 3))
+            else:
+                return 1
+            # ActiveGP learns every rc==0 sample and does not check finiteness.
+            if not np.isfinite(energy_value) or not np.isfinite(force_rows).all():
+                return 1
             out = np.ctypeslib.as_array(forces, shape=(n, 3))
-            out[:] = np.asarray(true_forces, dtype=np.float64).reshape(n, 3)
-            energy[0] = float(true_energy)
+            out[:] = force_rows
+            energy[0] = energy_value
             return 0
         except Exception:  # a failed oracle is recoverable, not fatal
             return 1
@@ -279,11 +301,40 @@ class ActiveGPEngine:
         ``incorporate=False`` for evaluations sharing one fixed posterior,
         then call :meth:`incorporate` at the host's update boundary.
         """
-        pos = np.ascontiguousarray(positions, dtype=np.float64).reshape(-1, 3)
+        raw = np.asarray(positions, dtype=np.float64)
+        if raw.ndim == 2 and raw.shape[1] == 3 and raw.shape[0] > 0:
+            pos = np.ascontiguousarray(raw)
+        elif raw.ndim == 1 and raw.size % 3 == 0 and raw.size > 0:
+            pos = np.ascontiguousarray(raw.reshape(-1, 3))
+        else:
+            raise EngineError(
+                f"positions must have shape (N, 3) or (3N,), got {tuple(raw.shape)}"
+            )
+        if not np.isfinite(pos).all():
+            raise EngineError("positions contain a non-finite value")
         n = pos.shape[0]
-        znums = np.ascontiguousarray(atomic_numbers, dtype=np.int32)
-        cell = np.ascontiguousarray(
-            np.eye(3) * 0.0 if box is None else box, dtype=np.float64
+        znums = np.ascontiguousarray(atomic_numbers, dtype=np.int32).reshape(-1)
+        if znums.shape != (n,):
+            raise EngineError(f"atomic_numbers must have length {n}, got {znums.size}")
+        # A null box is no cell. A zero matrix is a cell of volume zero,
+        # and the engine copies every non-null box.
+        cell = None
+        if box is not None:
+            cell = np.asarray(box, dtype=np.float64)
+            if cell.shape == (9,):
+                cell = np.ascontiguousarray(cell.reshape(3, 3))
+            elif cell.shape == (3, 3):
+                cell = np.ascontiguousarray(cell)
+            else:
+                raise EngineError(
+                    f"box must have shape (3, 3) or (9,), got {tuple(cell.shape)}"
+                )
+            if not np.isfinite(cell).all():
+                raise EngineError("box contains a non-finite value")
+        box_ptr = (
+            None
+            if cell is None
+            else cell.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
         )
         forces = np.zeros((n, 3), dtype=np.float64)
         energy = ctypes.c_double(0.0)
@@ -296,7 +347,7 @@ class ActiveGPEngine:
             forces.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             ctypes.byref(energy),
             ctypes.byref(variance),
-            cell.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            box_ptr,
             None,
             None,
         )
@@ -309,9 +360,12 @@ class ActiveGPEngine:
     def close(self):
         """Destroy the native engine handle. Safe to call more than once."""
         handle = getattr(self, "_handle", None)
-        if handle:
-            self._lib.rgpot_engine_destroy(handle)
-            self._handle = None
+        if not handle:
+            return
+        # Clear first so a destroy that raises cannot be retried on the
+        # same pointer from a later close or __del__.
+        self._handle = None
+        self._lib.rgpot_engine_destroy(handle)
 
     def __del__(self):
         try:

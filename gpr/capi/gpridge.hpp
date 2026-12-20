@@ -309,6 +309,11 @@ public:
     {
     }
 
+    Error(int status_code, const char* msg)
+        : Error(status_code, std::string(msg != nullptr ? msg : ""))
+    {
+    }
+
     [[nodiscard]] int status() const noexcept
     {
         return status_;
@@ -368,12 +373,14 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 
 [[nodiscard]] inline std::string last_error()
 {
-    return gpr_last_error();
+    const char* text = gpr_last_error();
+    return text != nullptr ? text : "";
 }
 
 [[nodiscard]] inline std::string last_error_message()
 {
-    return gpr_last_error_message();
+    const char* text = gpr_last_error_message();
+    return text != nullptr ? text : "";
 }
 
 [[nodiscard]] inline std::size_t last_error_copy(char* buf,
@@ -741,6 +748,9 @@ public:
         const std::vector<double>& upper_limits, int n_limits, int n_dims,
         int n_draws, std::uint64_t seed) const
     {
+        if (n_limits < 0 || n_draws < 0)
+            throw Error(GPR_ERR_INVALID_ARG,
+                        "n_limits and n_draws must not be negative");
         std::vector<double> draws(static_cast<std::size_t>(n_limits) *
                                   static_cast<std::size_t>(n_draws));
         check(gpr_bq_sample_cumulative_checked(
@@ -799,7 +809,10 @@ public:
         std::vector<double> z(static_cast<std::size_t>(n_observations()));
         check(gpr_bq_calibrate_loo_scores_checked(handle_, nominal, &report,
                                                   z.data(), z.size()));
-        z.resize(report.z_score_count);
+        const auto n_scores = static_cast<std::size_t>(report.z_score_count);
+        if (n_scores > z.size())
+            throw Error(GPR_ERR_INTERNAL, "LOO z-score count exceeds buffer");
+        z.resize(n_scores);
         return {report, std::move(z)};
     }
 
@@ -914,11 +927,15 @@ public:
 
     [[nodiscard]] int dimension() const
     {
-        return gpr_fes_dimension(require_handle());
+        const int value = gpr_fes_dimension(require_handle());
+        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        return value;
     }
     [[nodiscard]] int n_observations() const
     {
-        return gpr_fes_n_observations(require_handle());
+        const int value = gpr_fes_n_observations(require_handle());
+        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        return value;
     }
 
     /// Values only when grad_F is empty; otherwise grad_F, grad_noise_var
@@ -1003,7 +1020,10 @@ private:
 class ScalarSurrogate {
 public:
     ScalarSurrogate() = default;
-    ScalarSurrogate(gpr_sgp_t h, adopt_t) noexcept : handle_(h) { }
+    ScalarSurrogate(gpr_sgp_t h, adopt_t, int dimension) noexcept
+        : handle_(h), dimension_(dimension)
+    {
+    }
     ~ScalarSurrogate()
     {
         reset();
@@ -1015,6 +1035,7 @@ public:
         : handle_(other.handle_), dimension_(other.dimension_)
     {
         other.handle_ = nullptr;
+        other.dimension_ = 0;
     }
     ScalarSurrogate& operator=(ScalarSurrogate&& other) noexcept
     {
@@ -1023,6 +1044,7 @@ public:
             handle_ = other.handle_;
             dimension_ = other.dimension_;
             other.handle_ = nullptr;
+            other.dimension_ = 0;
         }
         return *this;
     }
@@ -1032,15 +1054,14 @@ public:
     {
         gpr_sgp_t h = gpr_sgp_create(dimension, static_cast<int>(kernel));
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        ScalarSurrogate out(h, adopt);
-        out.dimension_ = dimension;
-        return out;
+        return ScalarSurrogate(h, adopt, dimension);
     }
 
     void reset() noexcept
     {
         if (handle_) gpr_sgp_destroy(handle_);
         handle_ = nullptr;
+        dimension_ = 0;
     }
 
     [[nodiscard]] gpr_sgp_t handle() const noexcept
@@ -1057,7 +1078,9 @@ public:
     }
     [[nodiscard]] int n_observations() const
     {
-        return gpr_sgp_n_observations(require_handle());
+        const int value = gpr_sgp_n_observations(require_handle());
+        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        return value;
     }
 
     void set_kernel(BqKernel kernel)
@@ -1165,7 +1188,10 @@ private:
 class ParameterSearch {
 public:
     ParameterSearch() = default;
-    ParameterSearch(gpr_psearch_t h, adopt_t) noexcept : handle_(h) { }
+    ParameterSearch(gpr_psearch_t h, adopt_t, int dimension) noexcept
+        : handle_(h), dimension_(dimension)
+    {
+    }
     ~ParameterSearch()
     {
         reset();
@@ -1177,6 +1203,7 @@ public:
         : handle_(other.handle_), dimension_(other.dimension_)
     {
         other.handle_ = nullptr;
+        other.dimension_ = 0;
     }
     ParameterSearch& operator=(ParameterSearch&& other) noexcept
     {
@@ -1185,6 +1212,7 @@ public:
             handle_ = other.handle_;
             dimension_ = other.dimension_;
             other.handle_ = nullptr;
+            other.dimension_ = 0;
         }
         return *this;
     }
@@ -1206,15 +1234,14 @@ public:
             kinds.empty() ? nullptr : kinds.data(), kinds.size(), dimension,
             static_cast<int>(kernel), noisy ? 1 : 0);
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        ParameterSearch out(h, adopt);
-        out.dimension_ = dimension;
-        return out;
+        return ParameterSearch(h, adopt, dimension);
     }
 
     void reset() noexcept
     {
         if (handle_) gpr_psearch_destroy(handle_);
         handle_ = nullptr;
+        dimension_ = 0;
     }
 
     [[nodiscard]] gpr_psearch_t handle() const noexcept
@@ -1366,14 +1393,28 @@ public:
 
     [[nodiscard]] int n_moving() const
     {
-        return gpr_atoms_n_moving(handle_);
+        return checked_count(gpr_atoms_n_moving(require_handle()));
     }
     [[nodiscard]] int n_pairtypes() const
     {
-        return gpr_atoms_n_pairtypes(handle_);
+        return checked_count(gpr_atoms_n_pairtypes(require_handle()));
     }
 
 private:
+    gpr_atoms_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE, "Atoms wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    static int checked_count(int value)
+    {
+        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        return value;
+    }
+
     gpr_atoms_t handle_ = nullptr;
     bool owns_ = false;
 };
@@ -1690,6 +1731,9 @@ public:
     std::pair<double, std::vector<double>> predict(
         const std::vector<double>& R_query) const
     {
+        if (R_query.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
         const int n_coords = static_cast<int>(R_query.size());
         double e = 0.0;
         std::vector<double> g(static_cast<std::size_t>(n_coords));
@@ -1716,6 +1760,9 @@ public:
     std::pair<double, std::vector<double>> predict_variance(
         const std::vector<double>& R_query) const
     {
+        if (R_query.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
         const int n_coords = static_cast<int>(R_query.size());
         double ve = 0.0;
         std::vector<double> vg(static_cast<std::size_t>(n_coords));
@@ -1780,6 +1827,9 @@ public:
     [[nodiscard]] std::vector<double> predict_hessian(
         const std::vector<double>& R_query) const
     {
+        if (R_query.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
         const int n_coords = static_cast<int>(R_query.size());
         std::vector<double> H(static_cast<std::size_t>(n_coords) * n_coords);
         predict_hessian(R_query.data(), R_query.size(), H.data(), H.size(),
@@ -1847,10 +1897,15 @@ public:
     predict_energy_variance_interval(const std::vector<double>& R_queries,
                                      int n_coords) const
     {
-        const int n_queries =
-            n_coords > 0 ? static_cast<int>(R_queries.size() /
-                                            static_cast<std::size_t>(n_coords))
-                         : 0;
+        if (n_coords <= 0 ||
+            R_queries.size() % static_cast<std::size_t>(n_coords) != 0)
+            throw Error(GPR_ERR_INVALID_ARG,
+                        "point arrays must be a positive multiple of n_coords");
+        const std::size_t nq =
+            R_queries.size() / static_cast<std::size_t>(n_coords);
+        if (nq > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "point count exceeds int");
+        const int n_queries = static_cast<int>(nq);
         std::vector<double> lower(static_cast<std::size_t>(n_queries));
         std::vector<double> upper(static_cast<std::size_t>(n_queries));
         predict_energy_variance_interval(
@@ -1879,6 +1934,9 @@ public:
     [[nodiscard]] bool prediction_supported(
         const std::vector<double>& R_query) const
     {
+        if (R_query.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
         int supported = 0;
         check(gpr_model_prediction_supported_checked(
             handle_, R_query.data(), R_query.size(),
@@ -1951,6 +2009,9 @@ public:
 
     void set_lengthscales(const std::vector<double>& values)
     {
+        if (values.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "lengthscale count exceeds int");
         check(gpr_model_set_lengthscales(handle_, values.data(),
                                          static_cast<int>(values.size())));
     }
@@ -2032,6 +2093,9 @@ public:
 
     [[nodiscard]] std::vector<double> alpha(int capacity) const
     {
+        if (capacity < 0)
+            throw Error(GPR_ERR_INVALID_ARG,
+                        "alpha capacity must be non-negative");
         std::vector<double> out(static_cast<std::size_t>(capacity));
         check(gpr_model_get_alpha(handle_, out.data(), capacity));
         return out;
@@ -2055,6 +2119,9 @@ public:
         DerivativeReport* report = nullptr) const
     {
         const int n = rows_of(R, n_coords);
+        if (R.size() > std::numeric_limits<std::size_t>::max() /
+                           static_cast<std::size_t>(n_coords))
+            throw Error(GPR_ERR_INVALID_ARG, "hessian size overflows");
         std::vector<double> H(R.size() * static_cast<std::size_t>(n_coords));
         double* res = nullptr;
         std::size_t res_len = 0;
@@ -2115,9 +2182,23 @@ public:
         DerivativeReport* report = nullptr) const
     {
         const int n = rows_of(R, n_coords);
-        const std::size_t pairs = static_cast<std::size_t>(n_left) *
-                                  static_cast<std::size_t>(n_right);
-        std::vector<double> cov(static_cast<std::size_t>(n) * pairs * pairs);
+        if (n_left < 0 || n_right < 0)
+            throw Error(GPR_ERR_INVALID_ARG,
+                        "direction counts must be non-negative");
+        const std::size_t left = static_cast<std::size_t>(n_left);
+        const std::size_t right = static_cast<std::size_t>(n_right);
+        if (right != 0 &&
+            left > std::numeric_limits<std::size_t>::max() / right)
+            throw Error(GPR_ERR_INVALID_ARG, "covariance size overflows");
+        const std::size_t pairs = left * right;
+        if (pairs != 0 &&
+            pairs > std::numeric_limits<std::size_t>::max() / pairs)
+            throw Error(GPR_ERR_INVALID_ARG, "covariance size overflows");
+        const std::size_t block = pairs * pairs;
+        const std::size_t nn = static_cast<std::size_t>(n);
+        if (block != 0 && nn > std::numeric_limits<std::size_t>::max() / block)
+            throw Error(GPR_ERR_INVALID_ARG, "covariance size overflows");
+        std::vector<double> cov(nn * block);
         check(gpr_model_hessian_bilinear_covariance_checked(
             handle_, options, R.data(), R.size(), n, n_coords, V.data(),
             V.size(), n_left, W.data(), W.size(), n_right, cov.data(),
@@ -2198,8 +2279,14 @@ public:
         DerivativeReport* report = nullptr) const
     {
         const int n = rows_of(R, n_coords);
-        const std::size_t order = static_cast<std::size_t>(n) *
-                                  (static_cast<std::size_t>(n_coords) + 1U);
+        const std::size_t cols = static_cast<std::size_t>(n_coords) + 1U;
+        const std::size_t nn = static_cast<std::size_t>(n);
+        if (cols != 0 && nn > std::numeric_limits<std::size_t>::max() / cols)
+            throw Error(GPR_ERR_INVALID_ARG, "covariance size overflows");
+        const std::size_t order = nn * cols;
+        if (order != 0 &&
+            order > std::numeric_limits<std::size_t>::max() / order)
+            throw Error(GPR_ERR_INVALID_ARG, "covariance size overflows");
         std::vector<double> cov(order * order);
         check(gpr_model_posterior_covariance_batch_checked(
             handle_, options, R.data(), R.size(), n, n_coords, cov.data(),
@@ -2315,7 +2402,10 @@ private:
             R.size() % static_cast<std::size_t>(n_coords) != 0)
             throw Error(GPR_ERR_INVALID_ARG,
                         "point arrays must be a positive multiple of n_coords");
-        return static_cast<int>(R.size() / static_cast<std::size_t>(n_coords));
+        const std::size_t rows = R.size() / static_cast<std::size_t>(n_coords);
+        if (rows > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw Error(GPR_ERR_INVALID_ARG, "point count exceeds int");
+        return static_cast<int>(rows);
     }
 
     gpr_model_t handle_ = nullptr;
@@ -2431,6 +2521,8 @@ public:
     [[nodiscard]] std::vector<double> image_positions(int image_idx,
                                                       int n_coords) const
     {
+        if (n_coords < 0)
+            throw Error(GPR_ERR_INVALID_ARG, "n_coords must be non-negative");
         std::vector<double> out(static_cast<std::size_t>(n_coords));
         check(gpr_neb_result_image_positions(handle_, image_idx, out.data(),
                                              n_coords));
@@ -2447,6 +2539,7 @@ public:
     [[nodiscard]] std::vector<double> all_energies() const
     {
         const int n = n_images();
+        if (n < 0) throw Error(gpr_last_status(), gpr_last_error_message());
         std::vector<double> out(static_cast<std::size_t>(n));
         // An empty vector has no buffer. A non-null dummy lets
         // gpr_neb_result_all_energies reject a null or empty result.
@@ -2713,6 +2806,11 @@ inline void minimize(gpr_oracle_fn oracle, void* user_data,
     const HtstOptions* options = nullptr,
     const std::vector<double>* masses = nullptr)
 {
+    if (x.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
+    if (masses && masses->size() >
+                      static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw Error(GPR_ERR_INVALID_ARG, "mass count exceeds int");
     HtstHalf out;
     out.frequencies.resize(x.size());
     check(gpr_htst_half_from_hessian_checked(
@@ -2749,6 +2847,11 @@ inline void htst_half_from_hessian_unchecked(const HtstOptions* options,
     const HtstOptions* options = nullptr,
     const std::vector<double>* masses = nullptr)
 {
+    if (x.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw Error(GPR_ERR_INVALID_ARG, "coordinate count exceeds int");
+    if (masses && masses->size() >
+                      static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw Error(GPR_ERR_INVALID_ARG, "mass count exceeds int");
     HtstHalf out;
     out.frequencies.resize(x.size());
     out.measured.resize(x.size());
@@ -2789,6 +2892,9 @@ inline void htst_half_unchecked(const Model* model, gpr_oracle_fn oracle,
 inline void request_prefactor(const HtstOptions* options = nullptr,
                               const std::vector<double>* masses = nullptr)
 {
+    if (masses && masses->size() >
+                      static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw Error(GPR_ERR_INVALID_ARG, "mass count exceeds int");
     check(gpr_request_prefactor(options, masses ? masses->data() : nullptr,
                                 masses ? static_cast<int>(masses->size()) : 0));
 }
@@ -2819,8 +2925,13 @@ inline std::pair<double, std::vector<double>> potential_lj(
     const std::vector<double>& x, int n_atoms, double epsilon = 1.0,
     double sigma = 1.0)
 {
+    if (n_atoms < 0 || n_atoms > std::numeric_limits<int>::max() / 3)
+        throw Error(GPR_ERR_INVALID_ARG, "n_atoms out of range");
+    const std::size_t need = static_cast<std::size_t>(n_atoms) * 3;
+    if (x.size() < need)
+        throw Error(GPR_ERR_INVALID_ARG, "LJ positions shorter than 3*n_atoms");
     double e = 0.0;
-    std::vector<double> g(static_cast<std::size_t>(3 * n_atoms));
+    std::vector<double> g(need);
     check(gpr_potential_lj(x.data(), n_atoms, epsilon, sigma, &e, g.data()));
     return {e, std::move(g)};
 }
@@ -2828,6 +2939,8 @@ inline std::pair<double, std::vector<double>> potential_lj(
 inline std::pair<double, std::vector<double>> potential_muller_brown(
     const std::vector<double>& xy)
 {
+    if (xy.size() < 2)
+        throw Error(GPR_ERR_INVALID_ARG, "Muller-Brown expects 2 coordinates");
     double e = 0.0;
     std::vector<double> g(2);
     check(gpr_potential_muller_brown(xy.data(), &e, g.data()));
@@ -2837,6 +2950,8 @@ inline std::pair<double, std::vector<double>> potential_muller_brown(
 inline std::pair<double, std::vector<double>> potential_leps(
     const std::vector<double>& r)
 {
+    if (r.size() < 2)
+        throw Error(GPR_ERR_INVALID_ARG, "LEPS expects 2 coordinates");
     double e = 0.0;
     std::vector<double> g(2);
     check(gpr_potential_leps(r.data(), &e, g.data()));

@@ -3458,7 +3458,15 @@ contains
       rc = c_gpr_model_prediction_factors(self%handle, R_query, &
           int(n_coords, c_int), energy, scale, mean, kstar, weights, cap, &
           c_order)
-      if (rc == GPR_SUCCESS) order = int(c_order)
+      if (rc == GPR_SUCCESS) then
+        order = int(c_order)
+      else
+        energy = 0.0_c_double
+        scale = 0.0_c_double
+        mean = 0.0_c_double
+        kstar = 0.0_c_double
+        weights = 0.0_c_double
+      end if
     end if
     call report_status(rc, ierr)
   end subroutine
@@ -3678,7 +3686,11 @@ contains
 
     value = 0_c_int
     rc = c_gpr_model_get_hssvd_backend(self%handle, value)
-    enabled = value /= GPR_HSSVD_BACKEND_CHOLESKY
+    if (rc == GPR_SUCCESS) then
+      enabled = value /= GPR_HSSVD_BACKEND_CHOLESKY
+    else
+      enabled = .false.
+    end if
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -3977,6 +3989,16 @@ contains
     real(c_double), intent(out) :: energy
     real(c_double), intent(out) :: gradient(:)
     type(c_ptr), intent(in) :: user_data
+    real(c_double) :: pos_pad(1), grad_pad(1)
+
+    if (n_coords < 1 .or. size(positions) < n_coords .or. &
+        size(gradient) < n_coords) then
+      gradient = 0.0_c_double
+      pos_pad = 0.0_c_double
+      grad_pad = 0.0_c_double
+      call c_gpr_oracle_lj(0_c_int, pos_pad, energy, grad_pad, user_data)
+      return
+    end if
     call c_gpr_oracle_lj(int(n_coords, c_int), positions, energy, gradient, &
         user_data)
   end subroutine
@@ -3990,8 +4012,17 @@ contains
     real(c_double), intent(out) :: gradient(:)
     type(c_ptr), intent(in), optional :: user_data
     type(c_ptr) :: ud
+    real(c_double) :: pos_pad(1), grad_pad(1)
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
+    if (n_coords < 1 .or. size(positions) < n_coords .or. &
+        size(gradient) < n_coords) then
+      gradient = 0.0_c_double
+      pos_pad = 0.0_c_double
+      grad_pad = 0.0_c_double
+      call c_gpr_oracle_muller_brown(0_c_int, pos_pad, energy, grad_pad, ud)
+      return
+    end if
     call c_gpr_oracle_muller_brown(int(n_coords, c_int), positions, energy, &
         gradient, ud)
   end subroutine
@@ -4004,8 +4035,17 @@ contains
     real(c_double), intent(out) :: gradient(:)
     type(c_ptr), intent(in), optional :: user_data
     type(c_ptr) :: ud
+    real(c_double) :: pos_pad(1), grad_pad(1)
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
+    if (n_coords < 1 .or. size(positions) < n_coords .or. &
+        size(gradient) < n_coords) then
+      gradient = 0.0_c_double
+      pos_pad = 0.0_c_double
+      grad_pad = 0.0_c_double
+      call c_gpr_oracle_leps(0_c_int, pos_pad, energy, grad_pad, ud)
+      return
+    end if
     call c_gpr_oracle_leps(int(n_coords, c_int), positions, energy, &
         gradient, ud)
   end subroutine
@@ -4074,8 +4114,13 @@ contains
     real(c_double), target :: zero_box(9)
     integer(c_int) :: rc
 
-    if (n_atoms <= 0 .or. size(R) < 3 * n_atoms .or. &
-        size(F) < 3 * n_atoms .or. size(atomic_nrs) < n_atoms) then
+    if (n_atoms <= 0 .or. n_atoms > huge(n_atoms) / 3 .or. &
+        size(atomic_nrs) < n_atoms) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'PotentialHandle%force: array sizes do not match n_atoms')
+      return
+    end if
+    if (size(R) < 3 * n_atoms .or. size(F) < 3 * n_atoms) then
       call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
           'PotentialHandle%force: array sizes do not match n_atoms')
       return
@@ -4112,8 +4157,13 @@ contains
     real(c_double), target :: zero_box(9)
     integer(c_int) :: rc
 
-    if (n_atoms <= 0 .or. size(R) < 3 * n_atoms .or. &
-        size(F) < 3 * n_atoms .or. size(atomic_nrs) < n_atoms) then
+    if (n_atoms <= 0 .or. n_atoms > huge(n_atoms) / 3 .or. &
+        size(atomic_nrs) < n_atoms) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'PotentialHandle%force_with_uncertainty: array sizes do not match')
+      return
+    end if
+    if (size(R) < 3 * n_atoms .or. size(F) < 3 * n_atoms) then
       call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
           'PotentialHandle%force_with_uncertainty: array sizes do not match')
       return
@@ -5170,6 +5220,13 @@ contains
       call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
           'gpr_minimize: R_init and R_final differ in size')
       return
+    end if
+    if (present(G_final)) then
+      if (size(G_final) /= size(R_init)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_minimize: G_final differs in size from R_init')
+        return
+      end if
     end if
     allocate(gradient(size(R_init)))
     ud = c_null_ptr

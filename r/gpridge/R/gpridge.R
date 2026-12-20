@@ -41,6 +41,151 @@ NULL
   if (is.null(value)) NULL else as.numeric(value)
 }
 
+.positive_atoms <- function(n_atoms) {
+  if (length(n_atoms) != 1L || is.na(n_atoms) || !is.finite(n_atoms)) {
+    stop("`n_atoms` must be one positive integer", call. = FALSE)
+  }
+  if (is.numeric(n_atoms) && n_atoms != trunc(n_atoms)) {
+    stop("`n_atoms` must be a whole number", call. = FALSE)
+  }
+  if (n_atoms > .Machine$integer.max / 3) {
+    stop("`n_atoms` is too large for 3 * n_atoms coordinates", call. = FALSE)
+  }
+  n <- as.integer(n_atoms)
+  if (is.na(n) || n <= 0L) {
+    stop("`n_atoms` must be a positive integer", call. = FALSE)
+  }
+  n
+}
+
+.atomic_numbers <- function(z) {
+  z <- as.integer(z)
+  if (!length(z) || anyNA(z)) {
+    stop("`atomic_numbers` must be non-missing integers", call. = FALSE)
+  }
+  if (length(z) > .Machine$integer.max %/% 3L) {
+    stop("`atomic_numbers` is too long for 3 coordinates per atom", call. = FALSE)
+  }
+  z
+}
+
+.int_vec <- function(x, what) {
+  if (is.null(x)) return(NULL)
+  x <- as.integer(x)
+  if (anyNA(x)) stop("`", what, "` must not contain NA", call. = FALSE)
+  x
+}
+
+.finite_real <- function(x, what) {
+  if (is.null(x)) return(NULL)
+  x <- as.numeric(x)
+  if (any(!is.finite(x))) stop("`", what, "` must be finite", call. = FALSE)
+  x
+}
+
+.cell9 <- function(box) {
+  if (is.null(box)) return(NULL)
+  if (is.matrix(box)) {
+    stop(
+      "box must be 9 row-major entries, not a matrix; use c(t(box)) when each row is a cell vector",
+      call. = FALSE
+    )
+  }
+  box <- as.numeric(box)
+  if (length(box) != 9L || any(!is.finite(box))) {
+    stop("box must be 9 finite row-major cell entries", call. = FALSE)
+  }
+  box
+}
+
+.noise_rms <- function(x, what) {
+  x <- as.numeric(x)
+  if (length(x) != 1L || !is.finite(x)) {
+    stop(what, " must be one finite number", call. = FALSE)
+  }
+  x
+}
+
+.bq_matrix <- function(x, what) {
+  if (is.null(x)) stop("`", what, "` is required", call. = FALSE)
+  if (!is.matrix(x)) x <- as.matrix(x)
+  storage.mode(x) <- "double"
+  x
+}
+
+.bq_real <- function(x, what, required = TRUE) {
+  if (is.null(x)) {
+    if (required) stop("`", what, "` is required", call. = FALSE)
+    return(numeric())
+  }
+  if (is.matrix(x)) {
+    storage.mode(x) <- "double"
+    as.numeric(x)
+  } else {
+    as.numeric(x)
+  }
+}
+
+.bq_int1 <- function(x, what) {
+  if (is.null(x) || length(x) != 1L || is.na(x) || !is.finite(x)) {
+    stop("`", what, "` must be one non-missing integer", call. = FALSE)
+  }
+  if (is.numeric(x) && x != trunc(x)) {
+    stop("`", what, "` must be a whole number", call. = FALSE)
+  }
+  out <- as.integer(x)
+  if (is.na(out)) stop("`", what, "` must be a whole number", call. = FALSE)
+  out
+}
+
+.bq_prepare <- function(operation, payload) {
+  if (operation %in% c("train", "append", "train_bounded", "predict", "kernel_mean")) {
+    payload$x <- .bq_matrix(payload$x, "x")
+  }
+  if (operation %in% c("integrate_cumulative", "sample_cumulative")) {
+    payload$upper_limits <- .bq_matrix(payload$upper_limits, "upper_limits")
+  }
+  if (operation %in% c("candidate_variance_reduction", "select_batch_candidates")) {
+    payload$candidates <- .bq_matrix(payload$candidates, "candidates")
+    if (!is.null(payload$noise_var)) payload$noise_var <- as.numeric(payload$noise_var)
+  }
+  if (operation %in% c("train", "append", "train_bounded")) {
+    payload$y <- .bq_real(payload$y, "y")
+    payload$noise_var <- .bq_real(payload$noise_var, "noise_var")
+  }
+  if (operation %in% c(
+    "integrate", "integrate_report", "kernel_double_integral", "kernel_mean",
+    "candidate_variance_reduction", "select_batch_candidates", "train_bounded"
+  )) {
+    payload$lower <- .bq_real(payload$lower, "lower")
+    payload$upper <- .bq_real(payload$upper, "upper")
+  }
+  if (operation %in% c("integrate_cumulative", "sample_cumulative")) {
+    payload$lower <- .bq_real(payload$lower, "lower")
+  }
+  if (operation == "set_lengthscales") {
+    payload$values <- .bq_real(payload$values, "values")
+  }
+  if (operation == "set_basis") payload$basis <- .bq_int1(payload$basis, "basis")
+  if (operation %in% c("integrate_measure", "integrate_uncertainty")) {
+    payload$kind <- .bq_int1(payload$kind, "kind")
+    payload$lower <- .bq_real(payload$lower, "lower", required = FALSE)
+    payload$upper <- .bq_real(payload$upper, "upper", required = FALSE)
+    payload$mean <- .bq_real(payload$mean, "mean", required = FALSE)
+    payload$covariance <- .bq_real(payload$covariance, "covariance", required = FALSE)
+  }
+  if (operation == "sample_cumulative") {
+    if (is.null(payload$seed)) payload$seed <- 0
+    seed <- as.numeric(payload$seed)
+    if (length(seed) != 1L || !is.finite(seed) || seed < 0 ||
+        seed > 9007199254740992 || seed != floor(seed)) {
+      stop("`seed` must be an integer in [0, 2^53]", call. = FALSE)
+    }
+    payload$seed <- seed
+  }
+  payload
+}
+
 .safe_oracle <- function(fn) {
   force(fn)
   function(positions) {
@@ -96,10 +241,10 @@ NULL
         if (length(energy) != 1L) stop("energy must be a single number")
         res <- list(ok = TRUE, energy = energy, forces = forces)
         if (!is.null(out$energy_noise_rms)) {
-          res$energy_noise_rms <- as.numeric(out$energy_noise_rms)[1L]
+          res$energy_noise_rms <- .noise_rms(out$energy_noise_rms, "energy_noise_rms")
         }
         if (!is.null(out$force_noise_rms)) {
-          res$force_noise_rms <- as.numeric(out$force_noise_rms)[1L]
+          res$force_noise_rms <- .noise_rms(out$force_noise_rms, "force_noise_rms")
         }
         res
       },
@@ -170,7 +315,7 @@ linalg_mode <- function() .Call("gpridge_linalg_mode", PACKAGE = "gpridge")
 #' atoms <- atoms_simple(2)
 #' atoms_n_moving(atoms)
 atoms_simple <- function(n_atoms) {
-  .Call("gpridge_atoms_simple", as.integer(n_atoms), PACKAGE = "gpridge")
+  .Call("gpridge_atoms_simple", .positive_atoms(n_atoms), PACKAGE = "gpridge")
 }
 
 #' Atoms descriptor
@@ -190,11 +335,11 @@ atoms_create <- function(n_atoms, frozen = NULL, types = NULL,
                          actdist_fro = NULL) {
   .Call(
     "gpridge_atoms_create",
-    as.integer(n_atoms),
-    if (is.null(frozen)) NULL else as.integer(frozen),
-    if (is.null(types)) NULL else as.integer(types),
-    if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
-    if (is.null(positions)) NULL else as.numeric(positions),
+    .positive_atoms(n_atoms),
+    .int_vec(frozen, "frozen"),
+    .int_vec(types, "types"),
+    .int_vec(atomic_numbers, "atomic_numbers"),
+    .finite_real(positions, "positions"),
     .opt_num(actdist_fro), PACKAGE = "gpridge")
 }
 
@@ -370,7 +515,7 @@ muller_brown <- function(xy) .Call("gpridge_muller_brown", as.numeric(xy), PACKA
 #' @export
 lennard_jones <- function(x, n_atoms, epsilon = 1, sigma = 1) {
   .Call(
-    "gpridge_lj", as.numeric(x), as.integer(n_atoms),
+    "gpridge_lj", as.numeric(x), .positive_atoms(n_atoms),
     as.numeric(epsilon), as.numeric(sigma), PACKAGE = "gpridge")
 }
 
@@ -453,7 +598,7 @@ neb_search_periodic <- function(oracle, atoms, box, reactant, product, n_images,
                                 convergence_norm = NULL) {
   .Call(
     "gpridge_neb_periodic",
-    .safe_oracle(oracle), atoms, as.numeric(box),
+    .safe_oracle(oracle), atoms, .cell9(box),
     as.numeric(reactant), as.numeric(product), as.integer(n_images),
     .opt_num(fmax), .opt_int(steps), .opt_int(verbose),
     .pick(convergence_norm, .norms, "convergence_norm"), PACKAGE = "gpridge")
@@ -478,6 +623,7 @@ neb_search_periodic <- function(oracle, atoms, box, reactant, product, n_images,
 #' @export
 dimer_search <- function(force, atoms, positions, orientation,
                          force_tol = NULL, report_level = NULL) {
+  atoms_n_moving(atoms)
   .Call(
     "gpridge_dimer_search",
     .safe_force(force), atoms,
@@ -516,6 +662,7 @@ training_config_defaults <- function() {
 dimer_search_training <- function(force, atoms, positions, orientation,
                                   max_observations = 0, force_tol = NULL,
                                   report_level = NULL) {
+  atoms_n_moving(atoms)
   .Call(
     "gpridge_dimer_search_training",
     .safe_force(force), atoms,
@@ -570,7 +717,11 @@ bq_create <- function(config = list()) {
 #' @return The operation result.
 #' @export
 bq_call <- function(bq, operation, ...) {
-  .Call("gpridge_bq_call", bq, as.character(operation), list(...),
+  operation <- as.character(operation)
+  if (length(operation) != 1L || is.na(operation)) {
+    stop("`operation` must be one name", call. = FALSE)
+  }
+  .Call("gpridge_bq_call", bq, operation, .bq_prepare(operation, list(...)),
         PACKAGE = "gpridge")
 }
 
@@ -1782,7 +1933,7 @@ potential_from_force_with_uncertainty <- function(force) {
 #' @export
 potential_force <- function(pot, positions, atomic_numbers, box = NULL) {
   .Call("gpridge_potential_force", pot, as.numeric(positions),
-        as.integer(atomic_numbers), .opt_num(box), PACKAGE = "gpridge")
+        .atomic_numbers(atomic_numbers), .cell9(box), PACKAGE = "gpridge")
 }
 
 #' Energy, forces, and uncertainty from a potential
@@ -1796,7 +1947,7 @@ potential_force <- function(pot, positions, atomic_numbers, box = NULL) {
 #' @export
 potential_force_with_uncertainty <- function(pot, positions, atomic_numbers, box = NULL) {
   .Call("gpridge_potential_force_with_uncertainty", pot, as.numeric(positions),
-        as.integer(atomic_numbers), .opt_num(box), PACKAGE = "gpridge")
+        .atomic_numbers(atomic_numbers), .cell9(box), PACKAGE = "gpridge")
 }
 
 #' LEPS potential
@@ -1815,7 +1966,7 @@ leps <- function(r) .Call("gpridge_leps", as.numeric(r), PACKAGE = "gpridge")
 #' @return A list with `energy` and `gradient`.
 #' @export
 oracle_lj <- function(x, n_atoms, epsilon = 1, sigma = 1) {
-  .Call("gpridge_oracle_lj", as.numeric(x), as.integer(n_atoms),
+  .Call("gpridge_oracle_lj", as.numeric(x), .positive_atoms(n_atoms),
         as.numeric(epsilon), as.numeric(sigma), PACKAGE = "gpridge")
 }
 
@@ -1882,8 +2033,8 @@ neb_request_vibrational_stencil <- function(mode) {
 neb_search_potential <- function(pot, atomic_numbers, box, reactant, product, n_images,
                                  mode = NULL, max_outer_iter = NULL, conv_tol = NULL,
                                  verbose = NULL) {
-  .Call("gpridge_neb_search_potential", pot, as.integer(atomic_numbers),
-        as.numeric(box), as.numeric(reactant), as.numeric(product),
+  .Call("gpridge_neb_search_potential", pot, .atomic_numbers(atomic_numbers),
+        .cell9(box), as.numeric(reactant), as.numeric(product),
         as.integer(n_images), .pick(mode, .neb_modes, "mode"),
         .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
 }
@@ -1922,7 +2073,7 @@ neb_search_gp_potential <- function(pot, atoms, reactant, product, n_images,
                                     box = NULL, mode = "gp_oie", max_outer_iter = NULL,
                                     conv_tol = NULL, verbose = NULL) {
   .Call("gpridge_neb_search_gp_potential", pot, atoms,
-        if (is.null(box)) NULL else as.numeric(box),
+        .cell9(box),
         as.numeric(reactant), as.numeric(product), as.integer(n_images),
         .pick(mode, .neb_modes, "mode"), .opt_int(max_outer_iter),
         .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
@@ -1945,8 +2096,8 @@ neb_search_local_potential <- function(pot, atomic_numbers, reactant, product, n
                                        max_outer_iter = NULL, conv_tol = NULL, verbose = NULL,
                                        initial_sweep = NULL, inner_max = NULL, refit_iters = NULL) {
   .Call("gpridge_neb_local_potential", pot,
-        if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
-        if (is.null(box)) NULL else as.numeric(box), atoms,
+        if (is.null(atomic_numbers)) NULL else .atomic_numbers(atomic_numbers),
+        .cell9(box), atoms,
         as.numeric(reactant), as.numeric(product), as.integer(n_images),
         .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose),
         .opt_int(initial_sweep), .opt_int(inner_max), .opt_int(refit_iters), PACKAGE = "gpridge")
@@ -1968,8 +2119,8 @@ neb_search_periodic_potential <- function(pot, atomic_numbers, box, reactant, pr
                                           atoms = NULL, fmax = NULL, steps = NULL,
                                           verbose = NULL, convergence_norm = NULL) {
   .Call("gpridge_neb_periodic_potential", pot,
-        if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
-        if (is.null(box)) NULL else as.numeric(box), atoms,
+        if (is.null(atomic_numbers)) NULL else .atomic_numbers(atomic_numbers),
+        .cell9(box), atoms,
         as.numeric(reactant), as.numeric(product), as.integer(n_images),
         .opt_num(fmax), .opt_int(steps), .opt_int(verbose),
         .pick(convergence_norm, .norms, "convergence_norm"), PACKAGE = "gpridge")
@@ -2060,7 +2211,12 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
 # matrices with one point per row; see ?prefactors.
 
 .points <- function(x) {
-  if (is.matrix(x)) x else matrix(as.numeric(x), nrow = 1L)
+  if (is.matrix(x)) {
+    storage.mode(x) <- "double"
+    x
+  } else {
+    matrix(as.numeric(x), nrow = 1L)
+  }
 }
 
 #' Defaults of the posterior-derivative options (ABI 1.20).

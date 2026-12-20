@@ -675,7 +675,10 @@ end
 function zero_struct(::Type{T}) where {T}
     field_zero(::Type{F}) where {F} =
         hasmethod(zero, Tuple{Type{F}}) ? zero(F) : zero_struct(F)
-    T(ntuple(i -> field_zero(fieldtype(T, i)), fieldcount(T))...)
+    if T isa DataType && isconcretetype(T) && T <: Tuple
+        return ntuple(i -> field_zero(fieldtype(T, i)), fieldcount(T))
+    end
+    return T(ntuple(i -> field_zero(fieldtype(T, i)), fieldcount(T))...)
 end
 
 """Replace fields of an isbits C struct. Values are converted to the field types."""

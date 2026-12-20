@@ -7,12 +7,17 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#include <stdlib.h>
+#include <unistd.h>
 
 #include <nanobind/eigen/dense.h>
 #include <nanobind/nanobind.h>
@@ -2015,18 +2020,37 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
       nb::hasattr(gp, "_is_fit") && nb::cast<bool>(gp.attr("_is_fit"));
   if (fitted && nb::hasattr(gp, "_gp") && nb::hasattr(gp, "_atoms_config")) {
     recognized = true;
+    nb::object gp_obj = gp.attr("_gp");
+    nb::object atoms_obj = gp.attr("_atoms_config");
     const auto &model =
-        nb::cast<const gpr::GaussianProcessRegression &>(gp.attr("_gp"));
-    const auto &atoms =
-        nb::cast<const gpr::AtomsConfiguration &>(gp.attr("_atoms_config"));
+        nb::cast<const gpr::GaussianProcessRegression &>(gp_obj);
+    const auto &atoms = nb::cast<const gpr::AtomsConfiguration &>(atoms_obj);
     const auto rows = nb::cast<gpr::Observation>(gp.attr("to_observation")());
-    const auto temporary =
-        std::filesystem::temp_directory_path() /
-        ("gpridge-gp-seed-" +
-         std::to_string(reinterpret_cast<std::uintptr_t>(&model)) + ".npz");
-    gpr::io::saveTrainedGpState(temporary.string(), model, rows, atoms);
-    auto loaded = gpr::io::loadTrainedGpState(temporary.string());
-    std::filesystem::remove(temporary);
+    // Unique private directory per call; saveTrainedGpState writes
+    // "<path>.writing" beside seed.npz, and TempNpzDir removes all of it.
+    struct TempNpzDir {
+      std::filesystem::path dir;
+      explicit TempNpzDir(std::filesystem::path created)
+          : dir(std::move(created)) {}
+      ~TempNpzDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+      }
+      TempNpzDir(const TempNpzDir &) = delete;
+      TempNpzDir &operator=(const TempNpzDir &) = delete;
+    };
+    std::string pattern =
+        (std::filesystem::temp_directory_path() / "gpridge-gp-seed-XXXXXX")
+            .string();
+    std::vector<char> name_buffer(pattern.begin(), pattern.end());
+    name_buffer.push_back('\0');
+    if (::mkdtemp(name_buffer.data()) == nullptr)
+      throw std::runtime_error(
+          "failed to create a temporary directory for gp-state seeding");
+    TempNpzDir temporary_dir{std::filesystem::path(name_buffer.data())};
+    const auto seed_path = (temporary_dir.dir / "seed.npz").string();
+    gpr::io::saveTrainedGpState(seed_path, model, rows, atoms);
+    auto loaded = gpr::io::loadTrainedGpState(seed_path);
     state.has_pair_kernel = loaded.has_pair_kernel;
     state.kernel_text = std::move(loaded.kernel_text);
     state.identity = std::move(loaded.identity);
@@ -3973,7 +3997,10 @@ NB_MODULE(_core, m) {
       .def(
           "mean_hessian_batch",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
-             const posterior::DerivativeOptions &options, bool residuals) {
+             std::optional<posterior::DerivativeOptions> options_in,
+             bool residuals) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             std::vector<Eigen::MatrixXd> hessians;
             Eigen::MatrixXd rigid;
             const auto report = posterior::meanHessians(
@@ -3984,8 +4011,7 @@ NB_MODULE(_core, m) {
               rigid_out = nb::cast(rigid);
             return nb::make_tuple(stack_blocks(hessians), rigid_out, report);
           },
-          "points"_a, "options"_a = posterior::DerivativeOptions(),
-          "residuals"_a = false,
+          "points"_a, "options"_a = nb::none(), "residuals"_a = false,
           "Exact posterior-mean Hessians at the rows of points.\n\n"
           "Returns (hessians (B, d, d), residuals (B, 6) or None, report). "
           "residuals holds ||H t|| for the three translation and three "
@@ -3994,7 +4020,9 @@ NB_MODULE(_core, m) {
           "mean_hessian_action_batch",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
              const Blocks &vectors,
-             const posterior::DerivativeOptions &options) {
+             std::optional<posterior::DerivativeOptions> options_in) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             const auto directions =
                 split_blocks(vectors, points.rows(), points.cols(), "vectors");
             std::vector<Eigen::MatrixXd> actions;
@@ -4003,14 +4031,16 @@ NB_MODULE(_core, m) {
             check_derivative(report);
             return nb::make_tuple(stack_blocks(actions), report);
           },
-          "points"_a, "vectors"_a, "options"_a = posterior::DerivativeOptions(),
+          "points"_a, "vectors"_a, "options"_a = nb::none(),
           "Posterior-mean Hessian actions H(x_b) v for vectors of shape "
           "(B, k, d). Returns (actions (B, k, d), report).")
       .def(
           "hessian_bilinear_covariance",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
              const Blocks &left, const Blocks &right,
-             const posterior::DerivativeOptions &options) {
+             std::optional<posterior::DerivativeOptions> options_in) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             const auto v =
                 split_blocks(left, points.rows(), points.cols(), "left");
             const auto w =
@@ -4021,8 +4051,7 @@ NB_MODULE(_core, m) {
             check_derivative(report);
             return nb::make_tuple(stack_blocks(covariance), report);
           },
-          "points"_a, "left"_a, "right"_a,
-          "options"_a = posterior::DerivativeOptions(),
+          "points"_a, "left"_a, "right"_a, "options"_a = nb::none(),
           "Posterior covariance of v_i^T H w_j per point, entry index "
           "i * kr + j. A probabilistic estimate, never a certificate. "
           "Returns (covariance (B, kl kr, kl kr), report).")
@@ -4030,7 +4059,9 @@ NB_MODULE(_core, m) {
           "hessian_trace_variance",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
              const Blocks &weights,
-             const posterior::DerivativeOptions &options) {
+             std::optional<posterior::DerivativeOptions> options_in) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             const auto a =
                 split_blocks(weights, points.rows(), points.cols(), "weights");
             Eigen::VectorXd variances;
@@ -4039,14 +4070,16 @@ NB_MODULE(_core, m) {
             check_derivative(report);
             return nb::make_tuple(variances, report);
           },
-          "points"_a, "weights"_a, "options"_a = posterior::DerivativeOptions(),
+          "points"_a, "weights"_a, "options"_a = nb::none(),
           "Posterior variance of tr(A dH) for a symmetric A (B, d, d) per "
           "point. A probabilistic estimate. Returns (variances (B,), "
           "report).")
       .def(
           "posterior_variance_batch",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
-             const posterior::DerivativeOptions &options) {
+             std::optional<posterior::DerivativeOptions> options_in) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             Eigen::VectorXd energy_variance;
             Eigen::MatrixXd gradient_variance;
             const auto report = posterior::posteriorVariances(
@@ -4054,21 +4087,23 @@ NB_MODULE(_core, m) {
             check_derivative(report);
             return nb::make_tuple(energy_variance, gradient_variance, report);
           },
-          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "points"_a, "options"_a = nb::none(),
           "Posterior energy and gradient variance at the rows of points. "
           "Returns (energy_variance (B,), gradient_variance (B, d), "
           "report).")
       .def(
           "posterior_covariance_batch",
           [](gpr::GaussianProcessRegression &gp, const Eigen::MatrixXd &points,
-             const posterior::DerivativeOptions &options) {
+             std::optional<posterior::DerivativeOptions> options_in) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             Eigen::MatrixXd covariance;
             const auto report = posterior::posteriorJointCovariance(
                 gp, points, options, covariance);
             check_derivative(report);
             return nb::make_tuple(covariance, report);
           },
-          "points"_a, "options"_a = posterior::DerivativeOptions(),
+          "points"_a, "options"_a = nb::none(),
           "Joint latent posterior covariance of the energy and gradient "
           "channels over the rows of points: every energy first, then each "
           "gradient column. No observation noise and no calibration, so its "
@@ -4078,8 +4113,10 @@ NB_MODULE(_core, m) {
           "condition_fixed",
           [](gpr::GaussianProcessRegression &gp, gpr::Observation &training,
              const gpr::Observation &added, const Eigen::MatrixXd &queries,
-             const posterior::DerivativeOptions &options,
+             std::optional<posterior::DerivativeOptions> options_in,
              std::optional<Eigen::MatrixXd> hessian, nb::object hvp) {
+            const posterior::DerivativeOptions options =
+                options_in.value_or(posterior::DerivativeOptions{});
             Eigen::VectorXd energy;
             Eigen::MatrixXd gradient;
             Eigen::VectorXd energy_variance;
@@ -4150,8 +4187,7 @@ NB_MODULE(_core, m) {
             return nb::make_tuple(energy, gradient, energy_variance,
                                   gradient_variance, report);
           },
-          "training"_a, "added"_a, "queries"_a,
-          "options"_a = posterior::DerivativeOptions(),
+          "training"_a, "added"_a, "queries"_a, "options"_a = nb::none(),
           "hessian"_a.none() = nb::none(), "hvp"_a.none() = nb::none(),
           "Condition the fitted posterior on added (energies, gradients, and "
           "optional exact Hessian or HVP callback at a fixed point) at its "
@@ -5159,8 +5195,10 @@ NB_MODULE(_core, m) {
          nb::ndarray<const int, nb::numpy> atomic_numbers,
          nb::ndarray<const double, nb::numpy> box,
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_images,
-         const gpr::neb::GPNEBConfig &config) -> gpr::neb::GPNEBResult {
+         int n_images, std::optional<gpr::neb::GPNEBConfig> config_in)
+          -> gpr::neb::GPNEBResult {
+        const gpr::neb::GPNEBConfig config =
+            std::move(config_in).value_or(gpr::neb::GPNEBConfig{});
         const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
@@ -5203,7 +5241,7 @@ NB_MODULE(_core, m) {
         return neb_result_from_c(raw, n_coords);
       },
       "potential"_a, "atomic_numbers"_a, "box"_a, "initial"_a, "final_state"_a,
-      "n_images"_a, "config"_a = gpr::neb::GPNEBConfig(),
+      "n_images"_a, "config"_a = nb::none(),
       "Run gpr_neb_search_potential through a PotentialWrapper.");
 
   m.def(
@@ -5211,8 +5249,10 @@ NB_MODULE(_core, m) {
       [](pot::PotentialWrapper &potential,
          const gpr::AtomsConfiguration &atoms_config,
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_images, const gpr::neb::GPNEBConfig &config, nb::object box,
-         nb::object gp_params) -> gpr::neb::GPNEBResult {
+         int n_images, std::optional<gpr::neb::GPNEBConfig> config_in,
+         nb::object box, nb::object gp_params) -> gpr::neb::GPNEBResult {
+        const gpr::neb::GPNEBConfig config =
+            std::move(config_in).value_or(gpr::neb::GPNEBConfig{});
         const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
@@ -5278,7 +5318,7 @@ NB_MODULE(_core, m) {
         return neb_result_from_c(raw, n_coords);
       },
       "potential"_a, "atoms_config"_a, "initial"_a, "final_state"_a,
-      "n_images"_a, "config"_a = gpr::neb::GPNEBConfig(), "box"_a = nb::none(),
+      "n_images"_a, "config"_a = nb::none(), "box"_a = nb::none(),
       "gp_params"_a = nb::none(),
       "Run gpr_neb_search_gp_potential through a PotentialWrapper.");
 
@@ -5608,9 +5648,11 @@ NB_MODULE(_core, m) {
       "gp_neb",
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
-         gpr::neb::GPNEBConfig config, nb::object gp_params,
+         std::optional<gpr::neb::GPNEBConfig> config_in, nb::object gp_params,
          nb::object atoms_config, nb::object policy, nb::object gp,
          nb::object init_data) -> gpr::neb::GPNEBResult {
+        gpr::neb::GPNEBConfig config =
+            std::move(config_in).value_or(gpr::neb::GPNEBConfig{});
         const gpr::capi::detail::NebRequestScope request_scope;
         std::optional<gpr::InputParameters> search_params;
         std::optional<gpr::AtomsConfiguration> search_atoms;
@@ -5691,7 +5733,7 @@ NB_MODULE(_core, m) {
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
-      "config"_a = gpr::neb::GPNEBConfig(), "gp_params"_a = nb::none(),
+      "config"_a = nb::none(), "gp_params"_a = nb::none(),
       "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
       "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run the gpr::neb::gpNEB driver.\n\n"
@@ -5832,9 +5874,14 @@ NB_MODULE(_core, m) {
       "run_ocineb",
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
-         gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
+         std::optional<gpr::neb::GPNEBConfig> config_in,
+         std::optional<gpr::neb::OCINEBConfig> oci_config_in,
          nb::object gp_params, nb::object atoms_config, nb::object policy,
          nb::object gp, nb::object init_data) -> gpr::neb::OCINEBResult {
+        gpr::neb::GPNEBConfig config =
+            std::move(config_in).value_or(gpr::neb::GPNEBConfig{});
+        gpr::neb::OCINEBConfig oci_config =
+            std::move(oci_config_in).value_or(gpr::neb::OCINEBConfig{});
         const gpr::capi::detail::NebRequestScope request_scope;
         std::optional<gpr::InputParameters> search_params;
         std::optional<gpr::AtomsConfiguration> search_atoms;
@@ -5916,10 +5963,9 @@ NB_MODULE(_core, m) {
         }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
-      "config"_a = gpr::neb::GPNEBConfig(),
-      "oci_config"_a = gpr::neb::OCINEBConfig(), "gp_params"_a = nb::none(),
-      "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
-      "gp"_a = nb::none(), "init_data"_a = nb::none(),
+      "config"_a = nb::none(), "oci_config"_a = nb::none(),
+      "gp_params"_a = nb::none(), "atoms_config"_a = nb::none(),
+      "policy"_a = nb::none(), "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
 
@@ -6226,9 +6272,11 @@ NB_MODULE(_core, m) {
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
-         const gpr::optim::MinimizationConfig &config, nb::object policy,
-         nb::object gp,
+         std::optional<gpr::optim::MinimizationConfig> config_in,
+         nb::object policy, nb::object gp,
          nb::object init_data) -> gpr::optim::MinimizationResult {
+        const gpr::optim::MinimizationConfig config =
+            std::move(config_in).value_or(gpr::optim::MinimizationConfig{});
         try {
           gpr::optim::requireMinimizationLayout();
         } catch (const std::exception &e) {
@@ -6272,9 +6320,8 @@ NB_MODULE(_core, m) {
           return result;
         }
       },
-      "oracle"_a, "x_init"_a, "atoms_config"_a,
-      "config"_a = gpr::optim::MinimizationConfig(), "policy"_a = nb::none(),
-      "gp"_a = nb::none(), "init_data"_a = nb::none(),
+      "oracle"_a, "x_init"_a, "atoms_config"_a, "config"_a = nb::none(),
+      "policy"_a = nb::none(), "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run GP-accelerated geometry minimization. policy is a training "
       "policy, or None for the engine's own decisions. gp and init_data "
       "are prior observations and are not counted as oracle calls. A "
@@ -6284,15 +6331,16 @@ NB_MODULE(_core, m) {
   m.def(
       "htst_half_from_hessian",
       [](const Eigen::MatrixXd &hessian, const Eigen::VectorXd &x,
-         htst::Kind kind, const HtstOptions &options,
+         htst::Kind kind, std::optional<HtstOptions> options_in,
          std::optional<Eigen::VectorXd> masses) {
+        const HtstOptions options = options_in.value_or(HtstOptions{});
         if (hessian.rows() != x.size() || hessian.cols() != x.size())
           raise_gpridge("InvalidArgumentError",
                         "hessian must be n_coords x n_coords");
         return padded(htst::fromHessian(hessian, x, kind, options.core(masses)),
                       x.size());
       },
-      "hessian"_a, "x"_a, "kind"_a, "options"_a = HtstOptions(),
+      "hessian"_a, "x"_a, "kind"_a, "options"_a = nb::none(),
       "masses"_a = nb::none(),
       "HTST half of a caller-supplied Hessian (source MEASURED).");
 
@@ -6300,7 +6348,9 @@ NB_MODULE(_core, m) {
       "htst_half",
       [](const Eigen::VectorXd &x, htst::Kind kind,
          gpr::GaussianProcessRegression *model, nb::object oracle,
-         const HtstOptions &options, std::optional<Eigen::VectorXd> masses) {
+         std::optional<HtstOptions> options_in,
+         std::optional<Eigen::VectorXd> masses) {
+        const HtstOptions options = options_in.value_or(HtstOptions{});
         const bool needs_model = options.mode != htst::Mode::Measured;
         if (needs_model && model == nullptr)
           raise_gpridge("InvalidArgumentError", "this mode needs a model");
@@ -6343,7 +6393,7 @@ NB_MODULE(_core, m) {
         return padded(htst::refined(*model, gradient, x, kind, core), x.size());
       },
       "x"_a, "kind"_a, "model"_a.none() = nb::none(), "oracle"_a = nb::none(),
-      "options"_a = HtstOptions(), "masses"_a = nb::none(),
+      "options"_a = nb::none(), "masses"_a = nb::none(),
       "HTST half at x. REFINED starts from the model's posterior-mean "
       "Hessian and measures soft or uncertain directions with the oracle "
       "(x -> (energy, gradient)) until ln_sum moves less than tolerance; "
@@ -6708,8 +6758,14 @@ NB_MODULE(_core, m) {
 
   nb::class_<PyBayesianQuadrature>(m, "BayesianQuadrature",
                                    "Bayesian quadrature handle (`gpr_bq_t`).")
-      .def(nb::init<const gpr_bq_config_t &>(),
-           "config"_a = gpr_bq_config_defaults())
+      .def(
+          "__init__",
+          [](PyBayesianQuadrature *self,
+             std::optional<gpr_bq_config_t> config) {
+            new (self)
+                PyBayesianQuadrature(config.value_or(gpr_bq_config_defaults()));
+          },
+          "config"_a = nb::none())
       .def(
           "reset",
           [](PyBayesianQuadrature &self, const gpr_bq_config_t &cfg) {

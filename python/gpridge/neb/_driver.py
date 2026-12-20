@@ -122,6 +122,11 @@ class GPNEB(ObservableDriver):
     theta_shift_skip_auto : bool, default False
         Use the GP optimiser's displacement tolerance as the stationarity
         threshold.
+    vibrational_stencil : {"full", "vibrational"}, default "full"
+        Coordinates the band index stencil displaces. ``"full"`` measures
+        every Cartesian coordinate. ``"vibrational"`` measures the
+        vibrational directions. Forwarded to
+        ``GPNEBConfig.vibrational_stencil``.
     logfile : str, os.PathLike, file-like or None
         One line per oracle call. A string or path-like object is a file
         name and ``"-"`` is standard output.
@@ -176,6 +181,7 @@ class GPNEB(ObservableDriver):
         dimer_imspe_soft_threshold: float = 0.0,
         theta_shift_skip_tol: float = 0.0,
         theta_shift_skip_auto: bool = False,
+        vibrational_stencil: str = "full",
         logfile: Any = None,
         trajectory: Any = None,
         init_data=None,
@@ -206,6 +212,7 @@ class GPNEB(ObservableDriver):
             dimer_imspe_soft_threshold=dimer_imspe_soft_threshold,
             theta_shift_skip_tol=theta_shift_skip_tol,
             theta_shift_skip_auto=theta_shift_skip_auto,
+            vibrational_stencil=vibrational_stencil,
             logfile=logfile,
             trajectory=trajectory,
             init_data=init_data,
@@ -234,6 +241,7 @@ class GPNEB(ObservableDriver):
         self.dimer_imspe_soft_threshold = self._session.dimer_imspe_soft_threshold
         self.theta_shift_skip_tol = self._session.theta_shift_skip_tol
         self.theta_shift_skip_auto = self._session.theta_shift_skip_auto
+        self.vibrational_stencil = self._session.vibrational_stencil
 
         self.converged = False
         """True when the band met the force criterion ``fmax``."""
@@ -329,6 +337,8 @@ class GPNEB(ObservableDriver):
             dimer_imspe_soft_threshold=sess.dimer_imspe_soft_threshold,
             theta_shift_skip_tol=sess.theta_shift_skip_tol,
             theta_shift_skip_auto=sess.theta_shift_skip_auto,
+            vibrational_stencil=sess.vibrational_stencil,
+            init_data=sess.init_data,
         )
         # The session opened any log or trajectory; share it, do not reopen.
         neb._session.observers = sess.observers

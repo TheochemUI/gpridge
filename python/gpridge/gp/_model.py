@@ -104,6 +104,26 @@ def _rff_feature_count(value: int | str) -> int:
     return count
 
 
+def _cartesian_block(values, n_atoms: int, name: str) -> np.ndarray:
+    """C-contiguous float64 rows with one atom per row, in x, y, z order.
+
+    ``(n_atoms, 3)`` is the ASE layout and a flat vector of length
+    ``3 * n_atoms`` is the core layout. Every other shape is refused.
+    """
+    array = np.asarray(values, dtype=np.float64)
+    count = int(n_atoms)
+    width = 3 * count
+    if array.shape == (count, 3):
+        return np.ascontiguousarray(array)
+    if array.shape in ((width,), (width, 1), (1, width)):
+        flat = np.ascontiguousarray(array.reshape(width))
+        return flat.reshape(count, 3)
+    raise ValueError(
+        f"{name} must have shape ({count}, 3) or ({width},), "
+        f"got {tuple(int(axis) for axis in array.shape)}"
+    )
+
+
 class GaussianProcess(_CALC_BASE):
     """First-class GP surrogate. Acts as an ASE Calculator + a trainable model.
 
@@ -314,9 +334,15 @@ class GaussianProcess(_CALC_BASE):
         self._validate_geometry(atoms)
         if self._template_atoms is None:
             self._template_atoms = atoms.copy()
-        self._positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
+        n_atoms = len(atoms)
+        position = _cartesian_block(
+            atoms.get_positions(), n_atoms, "positions"
+        ).reshape(-1)
+        self._positions.append(position)
         self._energies.append(float(energy))
-        self._gradients.append((-np.asarray(forces, dtype=np.float64)).reshape(-1))
+        self._gradients.append(
+            (-_cartesian_block(forces, n_atoms, "forces")).reshape(-1)
+        )
 
     def _validate_geometry(self, atoms) -> None:
         periodic = np.asarray(atoms.pbc, dtype=bool)
@@ -461,10 +487,14 @@ class GaussianProcess(_CALC_BASE):
         atoms_values = []
         for atoms in atoms_list:
             self._validate_geometry(atoms)
+            n_atoms = len(atoms)
             energy = float(atoms.get_potential_energy())
-            forces = np.asarray(atoms.get_forces(), dtype=np.float64)
-            position = atoms.get_positions().reshape(-1).astype(np.float64)
-            gradient = (-forces).reshape(-1)
+            position = _cartesian_block(
+                atoms.get_positions(), n_atoms, "positions"
+            ).reshape(-1)
+            gradient = (
+                -_cartesian_block(atoms.get_forces(), n_atoms, "forces")
+            ).reshape(-1)
             positions.append(position)
             energies.append(energy)
             gradients.append(gradient)
@@ -496,10 +526,15 @@ class GaussianProcess(_CALC_BASE):
         gradients = []
         for atoms in atoms_list:
             self._validate_geometry(atoms)
-            positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
+            n_atoms = len(atoms)
+            positions.append(
+                _cartesian_block(atoms.get_positions(), n_atoms, "positions").reshape(
+                    -1
+                )
+            )
             energies.append(float(atoms.get_potential_energy()))
             gradients.append(
-                (-np.asarray(atoms.get_forces(), dtype=np.float64)).reshape(-1)
+                (-_cartesian_block(atoms.get_forces(), n_atoms, "forces")).reshape(-1)
             )
         if not positions:
             raise ValueError("atoms_list must contain at least one geometry")
@@ -528,14 +563,9 @@ class GaussianProcess(_CALC_BASE):
             return x
         if self._template_atoms is None:
             raise RuntimeError("a position-array query requires template_atoms")
-        positions = np.asarray(x, dtype=np.float64)
-        expected = (len(self._template_atoms), 3)
-        if positions.size != expected[0] * expected[1]:
-            raise ValueError(
-                f"positions must contain {expected[0] * expected[1]} values"
-            )
+        n_atoms = len(self._template_atoms)
         atoms = self._template_atoms.copy()
-        atoms.positions = positions.reshape(expected)
+        atoms.positions = _cartesian_block(x, n_atoms, "positions")
         return atoms
 
     def energy(self, x) -> float:
@@ -562,7 +592,7 @@ class GaussianProcess(_CALC_BASE):
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
             [
-                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                _cartesian_block(a.get_positions(), len(a), "positions").reshape(1, -1)
                 for a in items
             ]
         )
@@ -626,7 +656,9 @@ class GaussianProcess(_CALC_BASE):
 
         n_atoms = len(atoms)
         obs = Observation()
-        obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)
+        obs.R = _cartesian_block(atoms.get_positions(), n_atoms, "positions").reshape(
+            1, -1
+        )
         obs.E = np.zeros((1, 1), dtype=np.float64)
         obs.G = np.zeros((1, 3 * n_atoms), dtype=np.float64)
         return obs
@@ -654,20 +686,25 @@ class GaussianProcess(_CALC_BASE):
         """Return the symmetric (3N, 3N) posterior-mean Hessian at ``atoms``."""
         self._require_fit()
         self._validate_geometry(atoms)
-        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        pos = _cartesian_block(atoms.get_positions(), len(atoms), "positions").reshape(
+            -1
+        )
         return np.asarray(self._gp.predict_hessian(pos), dtype=np.float64)
 
     def predict_hessian_action(self, atoms, direction) -> np.ndarray:
         """Return H(atoms) @ direction for the posterior mean."""
         self._require_fit()
         self._validate_geometry(atoms)
-        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
-        dir_arr = np.asarray(direction, dtype=np.float64)
+        n_atoms = len(atoms)
+        pos = _cartesian_block(atoms.get_positions(), n_atoms, "positions").reshape(-1)
+        direction_rows = _cartesian_block(direction, n_atoms, "direction")
         out = np.asarray(
-            self._gp.predict_hessian_action(pos, dir_arr.reshape(-1)),
+            self._gp.predict_hessian_action(
+                pos, np.ascontiguousarray(direction_rows.reshape(-1))
+            ),
             dtype=np.float64,
         )
-        return out.reshape(dir_arr.shape)
+        return out.reshape(np.shape(direction))
 
     def predict_energy_variance_interval(
         self, atoms_list: Sequence
@@ -709,7 +746,9 @@ class GaussianProcess(_CALC_BASE):
         if not self._is_fit:
             return False
         self._validate_geometry(atoms)
-        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        pos = _cartesian_block(atoms.get_positions(), len(atoms), "positions").reshape(
+            -1
+        )
         return bool(
             self._gp.prediction_supported(
                 pos, self._atoms_config, self.to_observation()
@@ -720,7 +759,9 @@ class GaussianProcess(_CALC_BASE):
         """Return the prediction factors (energy, scale, mean, kstar, weights)."""
         self._require_fit()
         self._validate_geometry(atoms)
-        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        pos = _cartesian_block(atoms.get_positions(), len(atoms), "positions").reshape(
+            -1
+        )
         energy, scale, mean, kstar, weights = self._gp.prediction_factors(pos)
         return {
             "energy": float(energy),

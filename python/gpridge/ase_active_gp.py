@@ -149,7 +149,20 @@ class ActiveGPCalculator(_CALC_BASE):
                 atoms, properties or self.implemented_properties, system_changes or []
             )
         target = atoms if atoms is not None else self.atoms
-        box = np.array(target.get_cell()) if target.get_cell().any() else None
+        cell = np.asarray(target.get_cell(), dtype=float).reshape(3, 3)
+        if not np.all(np.isfinite(cell)):
+            raise ValueError("cell contains a non-finite component")
+        pbc = np.asarray(target.get_pbc(), dtype=bool).reshape(-1)
+        if pbc.shape != (3,):
+            raise ValueError("get_pbc() must return three flags")
+        # gpr_dimer_config_t.cell: a zero row is an open axis. ASE pbc
+        # False is open even when that row stores a container vector.
+        periodic = pbc & np.any(cell != 0.0, axis=1)
+        if not bool(np.any(periodic)):
+            box = None
+        else:
+            box = np.array(cell, dtype=float, copy=True)
+            box[~periodic] = 0.0
         energy, forces, variance = self._engine.force(
             target.get_positions(), target.get_atomic_numbers(), box
         )

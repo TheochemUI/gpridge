@@ -103,3 +103,54 @@ def test_close_releases_the_handle_once_and_a_failing_destroy_is_swallowed(libra
     library.rgpot_engine_destroy.side_effect = OSError("gone")
     again.__del__()
     assert ctypes is not None
+
+
+def test_abi_mismatch_and_buffer_validation_and_null_box(library):
+    library.rgpot_engine_abi_version.return_value = 99
+    with pytest.raises(EngineError, match="rgpot_engine_abi_version"):
+        ActiveGPEngine(_oracle)
+    library.rgpot_engine_abi_version.return_value = 1
+
+    library.rgpot_engine_force.return_value = 0
+    engine = ActiveGPEngine(_oracle)
+    # Null box passes None rather than a zero 3x3 cell.
+    engine.force(np.zeros((2, 3)), [1, 1], box=None)
+    assert library.rgpot_engine_force.call_args[0][7] is None
+    # Flat (3N,) positions and flat (9,) / (3, 3) box work.
+    engine.force(np.zeros(6), [1, 1], box=np.eye(3).reshape(9))
+    assert library.rgpot_engine_force.call_args[0][7] is not None
+    engine.force(np.zeros((2, 3)), [1, 1], box=np.eye(3))
+    assert library.rgpot_engine_force.call_args[0][7] is not None
+
+    with pytest.raises(EngineError, match="positions must have shape"):
+        engine.force(np.zeros((3, 2)), [1, 1])
+    with pytest.raises(EngineError, match="positions contain a non-finite"):
+        engine.force(np.array([[0.0, np.nan, 0.0]]), [1])
+    with pytest.raises(EngineError, match="atomic_numbers must have length"):
+        engine.force(np.zeros((2, 3)), [1])
+    with pytest.raises(EngineError, match="box must have shape"):
+        engine.force(np.zeros((2, 3)), [1, 1], box=np.zeros((2, 2)))
+    with pytest.raises(EngineError, match="box contains a non-finite"):
+        engine.force(np.zeros((2, 3)), [1, 1], box=np.full((3, 3), np.inf))
+
+    # _invoke_oracle validation: null pointers, flat forces, bad shape, non-finite.
+    pos = np.zeros((2, 3), dtype=np.float64)
+    z = np.array([1, 1], dtype=np.int32)
+    f = np.zeros((2, 3), dtype=np.float64)
+    e = (ctypes.c_double * 1)(0.0)
+    pos_p = pos.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+    z_p = z.ctypes.data_as(ctypes.POINTER(ctypes.c_int))
+    f_p = f.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+    assert engine._invoke_oracle(None, 0, pos_p, z_p, f_p, e, None) == 1
+    assert engine._invoke_oracle(None, 2, None, z_p, f_p, e, None) == 1
+
+    flat_engine = ActiveGPEngine(lambda p, zn, b: (1.5, np.ones(6)))
+    assert flat_engine._invoke_oracle(None, 2, pos_p, z_p, f_p, e, None) == 0
+    assert e[0] == pytest.approx(1.5)
+    assert np.all(f == 1.0)
+
+    bad_shape = ActiveGPEngine(lambda p, zn, b: (1.0, np.zeros((3, 2))))
+    assert bad_shape._invoke_oracle(None, 2, pos_p, z_p, f_p, e, None) == 1
+
+    nan_engine = ActiveGPEngine(lambda p, zn, b: (float("nan"), np.zeros((2, 3))))
+    assert nan_engine._invoke_oracle(None, 2, pos_p, z_p, f_p, e, None) == 1

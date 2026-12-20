@@ -88,7 +88,12 @@ end
 function open_library()
     path = library_path()
     dir = dirname(path)
+    # DEEPBIND makes this load prefer librgpot over a symbol the process
+    # already exported on Linux. GLOBAL keeps that SONAME visible to libgpridge.
     flags = Libdl.RTLD_LAZY | Libdl.RTLD_GLOBAL
+    if Sys.islinux() && isdefined(Libdl, :RTLD_DEEPBIND)
+        flags |= Libdl.RTLD_DEEPBIND
+    end
     # libgpridge needs librgpot from the same directory. Loading that
     # SONAME first resolves the dependency when the directory is not on the
     # loader path.

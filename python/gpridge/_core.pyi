@@ -225,7 +225,7 @@ class BQUncertainty:
 
 class BayesianQuadrature:
     """Bayesian quadrature handle (`gpr_bq_t`)."""
-    def __init__(self, config: BQConfig = ...) -> None: ...
+    def __init__(self, config: BQConfig | None = None) -> None: ...
     def reset(self, config: BQConfig) -> None:
         """Replace the configuration and drop every observation and any stored
         integration box.
@@ -1705,7 +1705,7 @@ class GaussianProcessRegression:
     def mean_hessian_batch(
         self,
         points: NDArray[np.float64],
-        options: DerivativeOptions = ...,
+        options: DerivativeOptions | None = None,
         residuals: bool = False,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64] | None, DerivativeReport]:
         """Exact posterior-mean Hessians (B, d, d) at the rows of points."""
@@ -1714,7 +1714,7 @@ class GaussianProcessRegression:
         self,
         points: NDArray[np.float64],
         vectors: NDArray[np.float64],
-        options: DerivativeOptions = ...,
+        options: DerivativeOptions | None = None,
     ) -> tuple[NDArray[np.float64], DerivativeReport]:
         """Posterior-mean Hessian actions for vectors of shape (B, k, d)."""
         ...
@@ -1723,7 +1723,7 @@ class GaussianProcessRegression:
         points: NDArray[np.float64],
         left: NDArray[np.float64],
         right: NDArray[np.float64],
-        options: DerivativeOptions = ...,
+        options: DerivativeOptions | None = None,
     ) -> tuple[NDArray[np.float64], DerivativeReport]:
         """Posterior covariance of v_i^T H w_j per point (an estimate)."""
         ...
@@ -1731,17 +1731,17 @@ class GaussianProcessRegression:
         self,
         points: NDArray[np.float64],
         weights: NDArray[np.float64],
-        options: DerivativeOptions = ...,
+        options: DerivativeOptions | None = None,
     ) -> tuple[NDArray[np.float64], DerivativeReport]:
         """Posterior variance of tr(A dH) per point (an estimate)."""
         ...
     def posterior_variance_batch(
-        self, points: NDArray[np.float64], options: DerivativeOptions = ...
+        self, points: NDArray[np.float64], options: DerivativeOptions | None = None
     ) -> tuple[NDArray[np.float64], NDArray[np.float64], DerivativeReport]:
         """Posterior energy and gradient variance at the rows of points."""
         ...
     def posterior_covariance_batch(
-        self, points: NDArray[np.float64], options: DerivativeOptions = ...
+        self, points: NDArray[np.float64], options: DerivativeOptions | None = None
     ) -> tuple[NDArray[np.float64], DerivativeReport]:
         """Joint latent posterior covariance of energies and gradients."""
         ...
@@ -1750,7 +1750,7 @@ class GaussianProcessRegression:
         training: Observation,
         added: Observation,
         queries: NDArray[np.float64],
-        options: DerivativeOptions = ...,
+        options: DerivativeOptions | None = None,
         hessian: NDArray[np.float64] | None = None,
         hvp: Callable[[NDArray[np.float64]], NDArray[np.float64]] | None = None,
     ) -> tuple[
@@ -2365,7 +2365,7 @@ def neb_search_potential(
     initial: NDArray[np.float64],
     final_state: NDArray[np.float64],
     n_images: int,
-    config: GPNEBConfig = ...,
+    config: GPNEBConfig | None = None,
 ) -> GPNEBResult:
     """Run gpr_neb_search_potential through a PotentialWrapper."""
     ...
@@ -2376,7 +2376,7 @@ def neb_search_gp_potential(
     initial: NDArray[np.float64],
     final_state: NDArray[np.float64],
     n_images: int,
-    config: GPNEBConfig = ...,
+    config: GPNEBConfig | None = None,
     box: NDArray[np.float64] | None = None,
     gp_params: dict[str, Any] | None = None,
 ) -> GPNEBResult:
@@ -2451,7 +2451,7 @@ def gp_neb(
     initial: NDArray[np.float64],
     final_state: NDArray[np.float64],
     n_images: int,
-    config: GPNEBConfig = ...,
+    config: GPNEBConfig | None = None,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
@@ -2469,8 +2469,8 @@ def run_ocineb(
     initial: NDArray[np.float64],
     final_state: NDArray[np.float64],
     n_images: int,
-    config: GPNEBConfig = ...,
-    oci_config: OCINEBConfig = ...,
+    config: GPNEBConfig | None = None,
+    oci_config: OCINEBConfig | None = None,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
     policy: object | None = None,
@@ -2901,7 +2901,7 @@ def gp_minimize(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     x_init: NDArray[np.float64],
     atoms_config: AtomsConfiguration,
-    config: MinimizationConfig = ...,
+    config: MinimizationConfig | None = None,
     policy: object | None = None,
     gp: Any | None = None,
     init_data: Any | None = None,
@@ -3026,7 +3026,7 @@ def htst_half_from_hessian(
     hessian: NDArray[np.float64],
     x: NDArray[np.float64],
     kind: HtstKind,
-    options: HtstOptions = ...,
+    options: HtstOptions | None = None,
     masses: NDArray[np.float64] | None = None,
 ) -> HtstHalf:
     """HTST half of a caller-supplied Hessian (source MEASURED)."""
@@ -3038,7 +3038,7 @@ def htst_half(
     model: GaussianProcessRegression | None = None,
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]]
     | None = None,
-    options: HtstOptions = ...,
+    options: HtstOptions | None = None,
     masses: NDArray[np.float64] | None = None,
 ) -> HtstHalf:
     """HTST half at x: REFINED, MEASURED or SURROGATE per options.mode.

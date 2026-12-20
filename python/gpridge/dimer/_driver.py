@@ -209,7 +209,17 @@ class GPDimer(ObservableDriver):
             w = rng.standard_normal((n_moving, 3))
             v[self._moving] = w / np.linalg.norm(w) * 0.01  # gprd's --magnitude
         else:
-            v = np.asarray(orient, dtype=np.float64).reshape(n_atoms, 3)
+            raw = np.asarray(orient, dtype=np.float64)
+            width = 3 * n_atoms
+            if raw.shape == (n_atoms, 3):
+                v = np.ascontiguousarray(raw)
+            elif raw.shape in ((width,), (width, 1), (1, width)):
+                v = np.ascontiguousarray(raw.reshape(width)).reshape(n_atoms, 3)
+            else:
+                raise ValueError(
+                    f"orient must have shape ({n_atoms}, 3) or ({width},), "
+                    f"got {tuple(int(axis) for axis in raw.shape)}"
+                )
         self.orient = v
         """Initial orientation, shape ``(n_atoms, 3)``."""
 
@@ -328,6 +338,24 @@ class GPDimer(ObservableDriver):
         if self.convergence_force_norm is not None:
             params["convergence_force_norm"] = self.convergence_force_norm
         params["num_bigiter"] = int(steps)
+        # initialize() installs cell_dimensions as the search cell.
+        # Open axes are zero rows, which is the minimum-image form.
+        periodic = np.asarray(self.atoms.pbc, dtype=bool).reshape(-1)
+        if periodic.size != 3:
+            raise ValueError("pbc must contain 3 flags")
+        periodic = periodic.reshape(3)
+        cell = np.zeros((3, 3), dtype=np.float64)
+        if periodic.any():
+            cell = np.asarray(self.atoms.cell, dtype=np.float64).reshape(3, 3).copy()
+            cell[~periodic] = 0.0
+            rows = cell[periodic]
+            if not np.isfinite(rows).all() or np.linalg.matrix_rank(rows) != len(rows):
+                raise ValueError(
+                    "a periodic dimer requires finite, linearly independent "
+                    "cell vectors on its periodic axes"
+                )
+        params["cell_dimensions"] = np.ascontiguousarray(cell.reshape(9)).copy()
+        params["cell_periodic"] = np.ascontiguousarray(periodic.astype(np.int32))
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.
@@ -382,7 +410,14 @@ class GPDimer(ObservableDriver):
         init_middle.E = np.zeros((0, 1), dtype=np.float64)
         init_middle.G = np.zeros((0, 3 * n_moving), dtype=np.float64)
 
-        orient_flat = self.orient[moving].reshape(1, -1).astype(np.float64)
+        moving_orient = np.ascontiguousarray(
+            self.orient[moving].reshape(-1), dtype=np.float64
+        )
+        if moving_orient.size != 3 * n_moving or not np.isfinite(moving_orient).all():
+            raise ValueError("dimer orientation must be finite for every moving atom")
+        if float(np.linalg.norm(moving_orient)) == 0.0:
+            raise ValueError("dimer orientation must be non-zero on the moving atoms")
+        orient_flat = moving_orient.reshape(1, -1)
 
         dimer = AtomicDimer()
         dimer.initialize(params, init_obs, init_middle, orient_flat, cfg)

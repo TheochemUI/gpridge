@@ -73,17 +73,24 @@ def map_acquisition(name: str):
     from gpridge._core import AcquisitionType
 
     key = str(name).strip().lower().replace("-", "_")
-    # normalize max_variance style
-    key = key.replace("-", "_")
-    if key not in _ACQ_ALIASES:
-        # try enum name directly
-        if hasattr(AcquisitionType, name):
-            return getattr(AcquisitionType, name)
-        raise ValueError(
-            f"unknown acquisition {name!r}; expected one of "
-            f"{sorted(set(_ACQ_ALIASES) | set(dir(AcquisitionType)))}"
-        )
-    return getattr(AcquisitionType, _ACQ_ALIASES[key])
+    if key in _ACQ_ALIASES:
+        return getattr(AcquisitionType, _ACQ_ALIASES[key])
+    for member_name in dir(AcquisitionType):
+        member = getattr(AcquisitionType, member_name)
+        if (
+            isinstance(member, AcquisitionType)
+            and member_name.lower().replace("-", "_") == key
+        ):
+            return member
+    known = sorted(
+        set(_ACQ_ALIASES)
+        | {
+            member_name
+            for member_name in dir(AcquisitionType)
+            if isinstance(getattr(AcquisitionType, member_name), AcquisitionType)
+        }
+    )
+    raise ValueError(f"unknown acquisition {name!r}; expected one of {known}")
 
 
 @dataclass

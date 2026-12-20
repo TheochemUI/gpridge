@@ -250,7 +250,12 @@ class GPLocalBand:
         atoms.calc = self.calculator
         energy = float(atoms.get_potential_energy())
         forces = np.asarray(atoms.get_forces(apply_constraint=False), dtype=np.float64)
-        return energy, (-forces[self._moving]).reshape(-1).copy()
+        if forces.shape != (len(atoms), 3):
+            raise ValueError("oracle forces must have one 3-vector per atom")
+        gradient = (-forces[self._moving]).reshape(-1).copy()
+        if not np.isfinite(energy) or not np.isfinite(gradient).all():
+            raise ValueError("oracle energy and forces must be finite")
+        return energy, gradient
 
     def config(self, fmax: float, steps: int, norm: Optional[str]) -> Any:
         """The ``GPNEBConfig`` of a run; fields in ``options`` are set last."""
@@ -386,6 +391,14 @@ def search_local(
     product = np.asarray(final, dtype=np.float64).reshape(-1)
     if coordinates.size != product.size or coordinates.size == 0:
         raise ValueError("initial and final must be non-empty and the same length")
+    if (
+        coordinates.size % 3 != 0
+        or not np.isfinite(coordinates).all()
+        or not np.isfinite(product).all()
+    ):
+        raise ValueError(
+            "initial and final must be finite and hold three components per atom"
+        )
     if n_images < 1:
         raise ValueError("n_images must be at least 1")
     if config is None:
@@ -430,6 +443,14 @@ def search_periodic(
     product = np.asarray(final, dtype=np.float64).reshape(-1)
     if coordinates.size != product.size or coordinates.size == 0:
         raise ValueError("initial and final must be non-empty and the same length")
+    if (
+        coordinates.size % 3 != 0
+        or not np.isfinite(coordinates).all()
+        or not np.isfinite(product).all()
+    ):
+        raise ValueError(
+            "initial and final must be finite and hold three components per atom"
+        )
     if n_images < 1:
         raise ValueError("n_images must be at least 1")
     box_arr = np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None

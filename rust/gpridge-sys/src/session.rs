@@ -223,6 +223,10 @@ fn text_of_c_chars(buf: &[c_char]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+fn mul_extent(n: usize, d: usize) -> Option<usize> {
+    n.checked_mul(d)
+}
+
 unsafe extern "C" fn dummy_oracle(
     _ctx: *mut c_void,
     _n_atoms: c_long,
@@ -272,7 +276,12 @@ impl GprCurvatureEngineSession {
         configure: impl FnOnce(&mut raw::gpr_model_config_t),
     ) -> Result<Self, GprEngineError> {
         let n_dof = x_ts.len();
-        if n_dof == 0 || h_ts.len() != n_dof * n_dof {
+        let Some(hessian_len) = mul_extent(n_dof, n_dof) else {
+            return Err(GprEngineError::Value(
+                "saddle: n_dof must be positive and h_ts n_dof^2".to_string(),
+            ));
+        };
+        if n_dof == 0 || h_ts.len() != hessian_len {
             return Err(GprEngineError::Value(
                 "saddle: n_dof must be positive and h_ts n_dof^2".to_string(),
             ));
@@ -366,6 +375,20 @@ impl GprCurvatureEngineSession {
         {
             return Err(GprEngineError::Value(
                 "gpr engine: residual prior hyperparameters must be finite".to_string(),
+            ));
+        }
+        // RgpotEngineGprResidualPrior has no use_hssvd_backend field. The engine
+        // copies every other header field onto gpr_model_config_defaults(), so
+        // CHOLESKY and any other value would be ignored and the model would stay
+        // on HS-SVD. Reject those values here. DEFAULT (0) and HSSVD (1) both
+        // select that solver. set_training(fixed_refits) is the path that
+        // switches a live model to Cholesky.
+        let backend = cfg.use_hssvd_backend;
+        if backend != raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_DEFAULT as c_int
+            && backend != raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_HSSVD as c_int
+        {
+            return Err(GprEngineError::Value(
+                "gpr engine: use_hssvd_backend is not carried by the residual-prior ABI blob; only HS-SVD (0 or 1) is available".to_string(),
             ));
         }
 
@@ -679,7 +702,12 @@ impl GprCurvatureEngineSession {
         n: usize,
     ) -> Result<(Vec<f64>, Vec<f64>), GprEngineError> {
         let d = self.n_dof;
-        if xs.len() != n * d {
+        let Some(nd) = mul_extent(n, d) else {
+            return Err(GprEngineError::Value(
+                "predict_variance: geometry batch length".to_string(),
+            ));
+        };
+        if xs.len() != nd {
             return Err(GprEngineError::Value(
                 "predict_variance: geometry batch length".to_string(),
             ));
@@ -690,7 +718,7 @@ impl GprCurvatureEngineSession {
             ));
         }
         let mut var_e = vec![0.0; n];
-        let mut var_g = vec![0.0; n * d];
+        let mut var_g = vec![0.0; nd];
         let rc = unsafe {
             (self.eng.predict_variance_checked)(
                 self.eng.pot.as_ptr(),
@@ -729,14 +757,19 @@ impl GprCurvatureEngineSession {
         gradient: &[f64],
     ) -> Result<(), GprEngineError> {
         let d = self.n_dof;
-        if xs.len() < n * d || energy.len() < n || gradient.len() < n * d {
+        let Some(nd) = mul_extent(n, d) else {
+            return Err(GprEngineError::Value(
+                "gpridge learn_points buffer length mismatch".to_string(),
+            ));
+        };
+        if xs.len() < nd || energy.len() < n || gradient.len() < nd {
             return Err(GprEngineError::Value(
                 "gpridge learn_points buffer length mismatch".to_string(),
             ));
         }
-        if xs[..n * d].iter().any(|v| !v.is_finite())
+        if xs[..nd].iter().any(|v| !v.is_finite())
             || energy[..n].iter().any(|v| !v.is_finite())
-            || gradient[..n * d].iter().any(|v| !v.is_finite())
+            || gradient[..nd].iter().any(|v| !v.is_finite())
         {
             return Err(GprEngineError::Value(
                 "gpridge learn_points requires finite coordinates, energies, and gradients"
@@ -752,8 +785,19 @@ impl GprCurvatureEngineSession {
             n_coords: d as c_long,
         };
         let hdr_size = std::mem::size_of::<raw::RgpotEngineGprHint>();
-        let doubles = 2 * n * d + n;
-        let total_bytes = hdr_size + doubles * std::mem::size_of::<f64>();
+        let Some(doubles) = nd.checked_mul(2).and_then(|v| v.checked_add(n)) else {
+            return Err(GprEngineError::Value(
+                "gpridge learn_points buffer length mismatch".to_string(),
+            ));
+        };
+        let Some(total_bytes) = doubles
+            .checked_mul(std::mem::size_of::<f64>())
+            .and_then(|payload| hdr_size.checked_add(payload))
+        else {
+            return Err(GprEngineError::Value(
+                "gpridge learn_points buffer length mismatch".to_string(),
+            ));
+        };
         let mut aligned = vec![0u64; total_bytes.div_ceil(8)];
         unsafe {
             let ptr = aligned.as_mut_ptr().cast::<u8>();
@@ -763,9 +807,14 @@ impl GprCurvatureEngineSession {
                 hdr_size,
             );
             let f_ptr = ptr.add(hdr_size).cast::<f64>();
-            std::ptr::copy_nonoverlapping(xs.as_ptr(), f_ptr, n * d);
-            std::ptr::copy_nonoverlapping(energy.as_ptr(), f_ptr.add(n * d), n);
-            std::ptr::copy_nonoverlapping(gradient.as_ptr(), f_ptr.add(n * d + n), n * d);
+            let Some(energy_off) = nd.checked_add(n) else {
+                return Err(GprEngineError::Value(
+                    "gpridge learn_points buffer length mismatch".to_string(),
+                ));
+            };
+            std::ptr::copy_nonoverlapping(xs.as_ptr(), f_ptr, nd);
+            std::ptr::copy_nonoverlapping(energy.as_ptr(), f_ptr.add(nd), n);
+            std::ptr::copy_nonoverlapping(gradient.as_ptr(), f_ptr.add(energy_off), nd);
             let mut errbuf = vec![0 as c_char; 512];
             let rc = (self.eng.hint)(
                 self.eng.pot.as_ptr(),
@@ -829,22 +878,28 @@ impl GprCurvatureEngineSession {
         n: usize,
     ) -> Result<(Vec<f64>, Vec<f64>), GprEngineError> {
         let d = self.n_dof;
-        if xs.len() < n * d {
+        let Some(nd) = mul_extent(n, d) else {
+            return Err(GprEngineError::Value("gpridge predict length".to_string()));
+        };
+        if xs.len() < nd {
             return Err(GprEngineError::Value("gpridge predict length".to_string()));
         }
-        if xs[..n * d].iter().any(|v| !v.is_finite()) {
+        if xs[..nd].iter().any(|v| !v.is_finite()) {
             return Err(GprEngineError::Value(
                 "gpridge predict requires finite coordinates".to_string(),
             ));
         }
+        // Allocate before the surrogate phase switch. A capacity panic after
+        // send_phase_hint skips the restore and leaves the engine in Surrogate
+        // while self.phase stays unchanged.
+        let mut e = vec![0.0; n];
+        let mut forces = vec![0.0; nd];
         let n_atoms = self.n_atoms;
         let saved_phase = self.phase;
         if saved_phase != GprPhase::Surrogate {
             Self::send_phase_hint(&mut self.eng, GprPhase::Surrogate, d)?;
         }
         let result = (|| {
-            let mut e = vec![0.0; n];
-            let mut forces = vec![0.0; n * d];
             if n > 0 {
                 let rc = unsafe {
                     (self.eng.force_batch)(
