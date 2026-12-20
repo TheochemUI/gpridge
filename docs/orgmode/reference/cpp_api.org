@@ -82,7 +82,7 @@ Programs built against the earlier C++ declarations must be rebuilt.
    * - Use a Student-t process instead of a GP
      - :doc:`../api/class_gpr_StudentTProcessRegression`
      - ``gpridge/StudentTProcessRegression.h``
-   * - Build a descriptor pullback kernel with cached L-BFGS NLML and LOO
+   * - Build a descriptor pullback kernel with cached L-BFGS NLML, scalar LOO, and whole-geometry fold CV
      - :doc:`../api/class_gpr_SpectralMaternPullbackKernel`
      - ``gpridge/SpectralMaternPullbackKernel.h``
    * - Wrap a differentiable ``rgdesc::Plan`` as a pullback coordinate chart

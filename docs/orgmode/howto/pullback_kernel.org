@@ -139,11 +139,17 @@ int main()
         return 2;
     }
 
-    // 3. Reuse the same PreparedPullbackJoint at the fitted hyperparameters for LOO.
+    // 3. Reuse the same PreparedPullbackJoint at the fitted hyperparameters for
+    //    scalar LOO and whole-geometry fold cross-validation.
     const auto fitted = kernel.withHyperparameters(opt.best_hyperparameters);
     const auto loo = fitted.evaluateLooPredictions(prepared, y, 1e-6, 1e-6);
     if (!loo.valid || !std::isfinite(loo.energy_rmse) || !std::isfinite(loo.force_rmse)) {
         return 3;
+    }
+    const auto folds = fitted.evaluateGeometryFolds(
+        prepared, y, 1e-6, 1e-6, {{0}, {1}, {2}, {3}, {4}});
+    if (folds.size() != 5 || !std::isfinite(folds[0].log_predictive_density)) {
+        return 5;
     }
 
     // 4. Verify the O(n) energyDiagonal override matches the prior variance sum.

@@ -2648,6 +2648,106 @@ SpectralMaternPullbackKernel::optimizeHyperparameters(
         iterations, func_evals,   converged};
 }
 
+std::vector<SpectralMaternPullbackKernel::GeometryFoldResult>
+SpectralMaternPullbackKernel::evaluateGeometryFolds(
+    const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
+    double energy_noise_var, double force_noise_var,
+    const std::vector<std::vector<Eigen::Index>>& geometry_folds) const
+{
+    validatePrepared(prepared);
+    requireNonNegativeFinite(energy_noise_var, "energy noise variance");
+    requireNonNegativeFinite(force_noise_var, "force noise variance");
+    const Eigen::Index n = prepared.n;
+    const Eigen::Index channels = 1 + prepared.dim;
+    const Eigen::Index m = n * channels;
+    if (targets.size() != m || !targets.allFinite()) {
+        throw std::invalid_argument("invalid geometry-fold targets");
+    }
+
+    std::vector<std::vector<Eigen::Index>> indices;
+    indices.reserve(geometry_folds.size());
+    for (const auto& fold: geometry_folds) {
+        auto ordered = fold;
+        std::sort(ordered.begin(), ordered.end());
+        if (ordered.empty() || ordered.front() < 0 || ordered.back() >= n ||
+            std::adjacent_find(ordered.begin(), ordered.end()) !=
+                ordered.end()) {
+            throw std::invalid_argument(
+                "invalid or repeated index in geometry fold");
+        }
+        auto& b = indices.emplace_back();
+        b.reserve(fold.size() * static_cast<std::size_t>(channels));
+        for (const auto j: fold) {
+            for (Eigen::Index c = 0; c < channels; ++c) {
+                b.push_back(c * n + j);
+            }
+        }
+    }
+    if (indices.empty()) {
+        return {};
+    }
+
+    Eigen::MatrixXd ky = jointEnergyForceCovariance(prepared, Derivative::None);
+    ky.diagonal().head(n).array() += energy_noise_var;
+    if (m > n) {
+        ky.diagonal().tail(m - n).array() += force_noise_var;
+    }
+    Eigen::LLT<Eigen::Ref<Eigen::MatrixXd>> llt(ky);
+    if (llt.info() != Eigen::Success || !ky.diagonal().allFinite()) {
+        throw std::runtime_error("geometry-fold Cholesky failed");
+    }
+    const Eigen::VectorXd alpha = llt.solve(targets);
+    if (!alpha.allFinite()) {
+        throw std::runtime_error("nonfinite GP weights");
+    }
+
+    std::vector<GeometryFoldResult> results;
+    results.reserve(indices.size());
+    const double log_two_pi = std::log(2.0 * std::numbers::pi_v<double>);
+    for (const auto& b: indices) {
+        const auto width = static_cast<Eigen::Index>(b.size());
+        const auto first = *std::min_element(b.begin(), b.end());
+        const auto active = m - first;
+        Eigen::MatrixXd panel = Eigen::MatrixXd::Zero(active, width);
+        Eigen::VectorXd alpha_b(width);
+        for (Eigen::Index j = 0; j < width; ++j) {
+            const auto id = b[static_cast<std::size_t>(j)];
+            panel(id - first, j) = 1.0;
+            alpha_b(j) = alpha(id);
+        }
+        // Rows preceding first are provably zero. Do not form V^T V:
+        // QR gives the precision square root without a rounded normal matrix.
+        ky.bottomRightCorner(active, active)
+            .triangularView<Eigen::Lower>()
+            .solveInPlace(panel);
+        Eigen::HouseholderQR<Eigen::Ref<Eigen::MatrixXd>> qr(panel);
+        const Eigen::MatrixXd r =
+            qr.matrixQR().topRows(width).triangularView<Eigen::Upper>();
+        if (!r.allFinite() || (r.diagonal().array() == 0.0).any()) {
+            throw std::runtime_error("geometry-fold precision is singular");
+        }
+        const auto upper = r.triangularView<Eigen::Upper>();
+        const auto transposed = r.transpose().triangularView<Eigen::Lower>();
+        const Eigen::VectorXd z = transposed.solve(alpha_b);
+        auto& f = results.emplace_back();
+        f.residual = upper.solve(z);
+        const Eigen::MatrixXd inverse_r =
+            upper.solve(Eigen::MatrixXd::Identity(width, width));
+        f.observation_variance = inverse_r.rowwise().squaredNorm();
+        f.mahalanobis_squared = z.squaredNorm();
+        f.log_predictive_density =
+            r.diagonal().array().abs().log().sum() -
+            0.5 * (f.mahalanobis_squared +
+                   static_cast<double>(width) * log_two_pi);
+        if (!f.residual.allFinite() || !f.observation_variance.allFinite() ||
+            (f.observation_variance.array() <= 0.0).any() ||
+            !std::isfinite(f.log_predictive_density)) {
+            throw std::runtime_error("nonfinite geometry-fold prediction");
+        }
+    }
+    return results;
+}
+
 SpectralMaternPullbackKernel::LooEvaluationResult
 SpectralMaternPullbackKernel::evaluateLooPredictions(
     const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,

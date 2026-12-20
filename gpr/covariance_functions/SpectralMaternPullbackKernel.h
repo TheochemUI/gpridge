@@ -458,6 +458,23 @@ public:
         const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
         double energy_noise_var, double force_noise_var) const;
 
+    struct GeometryFoldResult {
+        // Geometry index first, then [E, Fx, Fy, ...] within each packet.
+        Eigen::VectorXd residual;
+        Eigen::VectorXd observation_variance;
+        double mahalanobis_squared;
+        double log_predictive_density;
+    };
+
+    /// @brief Predict explicit geometry folds with all channels withheld.
+    /// Each nonempty fold lists distinct geometry indices in caller order.
+    /// The noisy-observation score is conditional on fixed hyperparameters.
+    /// Scores for different folds are not statistically independent.
+    [[nodiscard]] std::vector<GeometryFoldResult> evaluateGeometryFolds(
+        const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
+        double energy_noise_var, double force_noise_var,
+        const std::vector<std::vector<Eigen::Index>>& geometry_folds) const;
+
     /// @brief Exact-gradient Bochner Student-t Random Fourier Feature matrix
     /// Psi in Observation [E; G_col0; ...; G_colD-1] row order.
     ///
