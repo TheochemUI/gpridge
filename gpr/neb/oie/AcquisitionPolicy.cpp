@@ -44,25 +44,34 @@ int defaultGamma(int n)
 }
 
 // Per-channel standardization: (a - mean) / std across the interior images.
-// Returns zeros when the channel is constant (std == 0), so a flat channel
-// contributes nothing rather than NaNs.
+// Returns zeros when the channel is constant (std == 0) or any input, moment,
+// or z-score is non-finite, so a flat or overflowing channel contributes
+// nothing rather than NaNs.
 std::vector<double> standardize(const std::vector<double>& a)
 {
     const std::size_t n = a.size();
     std::vector<double> z(n, 0.0);
     if (n == 0) return z;
+    for (double v: a) {
+        if (!std::isfinite(v)) return z;
+    }
     double mean = 0.0;
     for (double v: a)
         mean += v;
     mean /= static_cast<double>(n);
+    if (!std::isfinite(mean)) return z;
     double var = 0.0;
     for (double v: a)
         var += (v - mean) * (v - mean);
     var /= static_cast<double>(n);  // population std, matching numpy default
+    if (!std::isfinite(var)) return z;
     const double sd = std::sqrt(var);
-    if (!(sd > 0.0)) return z;
-    for (std::size_t i = 0; i < n; ++i)
-        z[i] = (a[i] - mean) / sd;
+    if (!std::isfinite(sd) || !(sd > 0.0)) return z;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double zi = (a[i] - mean) / sd;
+        if (!std::isfinite(zi)) return std::vector<double>(n, 0.0);
+        z[i] = zi;
+    }
     return z;
 }
 
@@ -264,6 +273,9 @@ bool saddleExists(const std::vector<double>& energies)
 {
     const std::vector<double> interior = interiorOf(energies);
     if (interior.empty()) return false;
+    for (double e: energies) {
+        if (!std::isfinite(e)) return false;
+    }
     const double imax = *std::max_element(interior.begin(), interior.end());
     const double e0 = energies.front();
     const double en = energies.back();
@@ -275,13 +287,23 @@ bool confidenceMet(const std::vector<double>& energies,
                    int outer_iter)
 {
     const std::vector<double> ivar = interiorOf(posterior_energy_variance);
-    if (ivar.empty()) return false;
-    double max_std = 0.0;
-    for (double v: ivar)
-        max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
-    const double beta = ucbBeta(outer_iter, static_cast<int>(ivar.size()));
     const std::vector<double> ienergy = interiorOf(energies);
-    if (ienergy.empty()) return false;
+    if (ivar.empty() || ienergy.empty() || ivar.size() != ienergy.size())
+        return false;
+    for (double e: energies) {
+        if (!std::isfinite(e)) return false;
+    }
+    double max_std = 0.0;
+    for (double v: ivar) {
+        // std::max(v, 0) preserves NaN, and std::max(max_std, NaN) then
+        // keeps max_std. A non-finite interior variance is not a
+        // certificate. A finite negative entry is cancellation and
+        // contributes no standard deviation; rejecting it kept a band
+        // that had already resolved its prominence from stopping.
+        if (!std::isfinite(v)) return false;
+        max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
+    }
+    const double beta = ucbBeta(outer_iter, static_cast<int>(ivar.size()));
     // Yardstick: the saddle PROMINENCE (interior max above the higher
     // endpoint), not the whole-band span. The span includes the reaction
     // energy, so on an exothermic band the GP resolves the downhill shape
@@ -312,10 +334,27 @@ std::vector<double> oieUtility(
     const std::size_t m = e_int.size();
     std::vector<double> util(m, 0.0);
     if (m == 0) return util;
+    // interiorOf turns a short vector into an empty one. Indexing that
+    // against the energy interior reads off the end. Empty force_variance
+    // was already expanded to m zeros above; any other length mismatch
+    // has no per-image score.
+    if (f_int.size() != m || fv_int.size() != m) return {};
+
+    std::vector<char> unresolved(m, 0);
+    std::vector<double> f_for_z = f_int;
+    std::vector<double> fv_for_z = fv_int;
+    for (std::size_t i = 0; i < m; ++i) {
+        if (std::isfinite(f_int[i]) && std::isfinite(fv_int[i])) continue;
+        unresolved[i] = 1;
+        // A non-finite sample makes every population moment NaN. Hold it
+        // out of the z-score and give that image an infinite utility.
+        f_for_z[i] = 0.0;
+        fv_for_z[i] = 0.0;
+    }
 
     const double beta = ucbBeta(outer_iter, static_cast<int>(m));
-    const std::vector<double> z_fv = standardize(fv_int);
-    const std::vector<double> z_f = standardize(f_int);
+    const std::vector<double> z_fv = standardize(fv_for_z);
+    const std::vector<double> z_f = standardize(f_for_z);
     // The acquisition objective is FORCE accuracy alone. It decomposes
     // (scripts/oie_acquisition_accuracy_derivation.py, SymPy:
     // E[(F_true - F_gp)^2] = bias(x)^2 + force_var(x)) into a BIAS term,
@@ -328,13 +367,27 @@ std::vector<double> oieUtility(
     // variance (beta_t schedules the TPE good/bad density ratio).
     (void)ev_int;
     for (std::size_t i = 0; i < m; ++i) {
+        if (unresolved[i]) {
+            util[i] = std::numeric_limits<double>::infinity();
+            continue;
+        }
         util[i] = z_f[i] + beta * z_fv[i];
     }
     if (confident) {
         // A confident band maximum exists: weight the saddle locus so the
         // oracle resolves force accuracy WHERE it decides the barrier.
-        const std::vector<double> z_e = standardize(e_int);
+        std::vector<double> e_for_z = e_int;
         for (std::size_t i = 0; i < m; ++i) {
+            if (std::isfinite(e_int[i])) continue;
+            unresolved[i] = 1;
+            e_for_z[i] = 0.0;
+        }
+        const std::vector<double> z_e = standardize(e_for_z);
+        for (std::size_t i = 0; i < m; ++i) {
+            if (unresolved[i]) {
+                util[i] = std::numeric_limits<double>::infinity();
+                continue;
+            }
             util[i] = (z_e[i] + z_f[i]) + beta * z_fv[i];
         }
     }
@@ -354,18 +407,36 @@ std::vector<double> saddleIdentityUtility(
     const auto candidate_it = std::max_element(e_int.begin(), e_int.end());
     const std::size_t candidate =
         static_cast<std::size_t>(candidate_it - e_int.begin());
-    const double candidate_std = std::sqrt(std::max(0.0, ev_int[candidate]));
+    const bool candidate_bad = !std::isfinite(e_int[candidate]) ||
+                               !std::isfinite(ev_int[candidate]) ||
+                               ev_int[candidate] < 0.0;
+    // A non-finite or negative variance became std 0 through std::max(0, v),
+    // or the comparison was skipped when gaussianExceedance returned +Inf,
+    // so the unresolved image scored 0 and lost the ranking.
+    if (candidate_bad)
+        utility[candidate] = std::numeric_limits<double>::infinity();
+    const double candidate_std =
+        candidate_bad ? 0.0 : std::sqrt(std::max(0.0, ev_int[candidate]));
 
     for (std::size_t i = 0; i < m; ++i) {
         if (i == candidate) continue;
+        if (!std::isfinite(e_int[i]) || !std::isfinite(ev_int[i]) ||
+            ev_int[i] < 0.0) {
+            utility[i] = std::numeric_limits<double>::infinity();
+            continue;
+        }
+        if (candidate_bad) continue;
         const double probability = gaussianExceedanceProbability(
             e_int[candidate], ev_int[candidate], e_int[i], ev_int[i]);
-        if (!std::isfinite(probability)) continue;
+        if (!std::isfinite(probability)) {
+            utility[i] = std::numeric_limits<double>::infinity();
+            continue;
+        }
         utility[candidate] += probability * candidate_std;
         utility[i] = probability * std::sqrt(std::max(0.0, ev_int[i]));
     }
 
-    if (energies.size() == posterior_energy_variance.size() &&
+    if (!candidate_bad && energies.size() == posterior_energy_variance.size() &&
         energies.size() >= 2) {
         const std::size_t endpoint_indices[2] = {0, energies.size() - 1};
         for (const std::size_t endpoint: endpoint_indices) {
@@ -401,9 +472,25 @@ int tpePickEligible(const std::vector<double>& interior_utility,
     const double low = 0.0;
     const double high = static_cast<double>(m - 1);
 
-    // descending-utility order
+    // descending-utility order. operator> is not a strict weak ordering
+    // when a utility is NaN (both comparisons are false), so std::sort is
+    // undefined on that input. NaN and +Inf rank first: an undefined score
+    // is unresolved and has to be measured. Exact ties keep the lower index.
     std::sort(idx.begin(), idx.end(), [&](int a, int b) {
-        return interior_utility[a] > interior_utility[b];
+        const double ua = interior_utility[static_cast<std::size_t>(a)];
+        const double ub = interior_utility[static_cast<std::size_t>(b)];
+        const bool a_top =
+            std::isnan(ua) || ua == std::numeric_limits<double>::infinity();
+        const bool b_top =
+            std::isnan(ub) || ub == std::numeric_limits<double>::infinity();
+        if (a_top || b_top) {
+            if (a_top != b_top) return a_top;
+            return a < b;
+        }
+        // Finite ties stay equivalent. Ordering them by index changes which
+        // image TPE measures when two utilities match, and the GP-OIE call
+        // pin is that choice.
+        return ua > ub;
     });
     const int n_eligible = static_cast<int>(idx.size());
     const int n_below = std::max(defaultGamma(n_eligible), 1);
@@ -424,10 +511,27 @@ int tpePickEligible(const std::vector<double>& interior_utility,
     // Optuna's default_weights recency ramp: better objective -> heavier).
     std::vector<double> gw(good_util.size(), 1.0);
     if (!good_util.empty()) {
-        const double gmax =
-            *std::max_element(good_util.begin(), good_util.end());
-        for (std::size_t i = 0; i < good_util.size(); ++i)
-            gw[i] = std::exp(good_util[i] - gmax);
+        bool unresolved = false;
+        for (double u: good_util) {
+            // NaN and +Inf. -Inf stays on the exp path: exp(-Inf - gmax)
+            // is 0, the same value the previous max_element formula produced.
+            if (std::isnan(u) || u == std::numeric_limits<double>::infinity())
+                unresolved = true;
+        }
+        if (unresolved) {
+            for (std::size_t i = 0; i < good_util.size(); ++i) {
+                const double u = good_util[i];
+                gw[i] = (std::isnan(u) ||
+                         u == std::numeric_limits<double>::infinity())
+                            ? 1.0
+                            : 0.0;
+            }
+        } else {
+            const double gmax =
+                *std::max_element(good_util.begin(), good_util.end());
+            for (std::size_t i = 0; i < good_util.size(); ++i)
+                gw[i] = std::exp(good_util[i] - gmax);
+        }
     }
 
     std::vector<double> candidates;

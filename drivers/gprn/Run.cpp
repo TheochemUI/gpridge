@@ -177,7 +177,7 @@ int runGprn(int argc, char** argv)
     // mis-framed endpoints (03_h2co, HCN) to interpolate through a
     // collision -- so the IRA match (with its permutation) is applied as
     // given.
-    if (cli.endpoint_assign && log_rank == 0) {
+    if (cli.endpoint_assign && log_rank >= 0) {
         // Endpoint correspondence by minimum total displacement, computed
         // consistently: a Kabsch rotation anchored to the IDENTITY pairing
         // fixes a mis-framed endpoint, then a type-constrained Hungarian
@@ -1037,6 +1037,7 @@ int runGprn(int argc, char** argv)
     std::string seed_hash;
     int prior_observations = 0;
     bool seeded = false;
+    int seed_status = 0;
     try {
         std::string from_init;
         std::string from_restart;
@@ -1048,20 +1049,34 @@ int runGprn(int argc, char** argv)
             std::filesystem::canonical(from_init) !=
                 std::filesystem::canonical(from_restart)) {
             std::cerr << "--gp-init and --restart name different GP files\n";
-            return 2;
-        }
-        seed_file = !from_init.empty() ? from_init : from_restart;
-        if (!seed_file.empty()) {
-            const auto state = gpr::io::loadTrainedGpState(seed_file);
-            prior_observations = gpr::io::seedSession(
-                *session_owner, state, true, reactant.positions.size());
-            seed_hash = gpr::sha256File(seed_file);
-            seeded = true;
+            seed_status = 2;
+        } else {
+            seed_file = !from_init.empty() ? from_init : from_restart;
+            if (!seed_file.empty()) {
+                const auto state = gpr::io::loadTrainedGpState(seed_file);
+                prior_observations = gpr::io::seedSession(
+                    *session_owner, state, true, reactant.positions.size());
+                seed_hash = gpr::sha256File(seed_file);
+                seeded = true;
+            }
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
-        return 2;
+        seed_status = 2;
     }
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            int reduced = 0;
+            MPI_Allreduce(&seed_status, &reduced, 1, MPI_INT, MPI_MAX,
+                          MPI_COMM_WORLD);
+            seed_status = reduced;
+        }
+    }
+#endif
+    if (seed_status != 0) return seed_status;
 
     auto seed_con_endpoint = [&](const LoadedFrame& frame,
                                  const Eigen::VectorXd& positions) {
@@ -1225,7 +1240,7 @@ int runGprn(int argc, char** argv)
                   << session_owner->training_obs.R.rows() << " training rows\n";
 
     int writer_rank = 0;
-    bool mpi_active = false;
+    [[maybe_unused]] bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
@@ -1342,6 +1357,12 @@ int runGprn(int argc, char** argv)
                 index_gate_passed = false;
                 index_blocks_claim = true;
                 oci.dimer_converged = false;
+                oci.neb_result.converged = false;
+                oci.neb_result.convergence_status =
+                    gpr::neb::GPNEBConvergenceStatus::NotConverged;
+            } else {
+                index_gate_passed = true;
+                index_blocks_claim = false;
             }
         }
     }
@@ -1362,60 +1383,66 @@ int runGprn(int argc, char** argv)
             "", cli.output != nullptr ? cli.output : "");
         stencil_path = stencil_path_storage.c_str();
     }
-    bool oracle_stencil_ok = stencil_path == nullptr;
+    bool oracle_stencil_ok = stencil_path == nullptr || stencil_path[0] == '\0';
     if (stencil_path != nullptr && force_stop_stencil) {
         gpr::neb::CartesianOracleStencil stencil;
-        stencil.positions = result.force_stop_positions;
-        stencil.directions = result.force_stop_directions;
-        stencil.displacement = result.force_stop_displacement;
-        stencil.wall_seconds = result.force_stop_wall_s;
-        stencil.center_reused = result.force_stop_center_reused;
-        stencil.observations.gradient = result.force_stop_gradients;
-        stencil.observations.energy.assign(
-            result.force_stop_energies.data(),
-            result.force_stop_energies.data() +
-                result.force_stop_energies.size());
-        stencil.observations.valid.assign(
-            static_cast<std::size_t>(stencil.positions.cols()), 1);
         int written = 1;
-        if (writer_rank == 0) {
-            // oracle_calls in the file is the central stencil. Refinement
-            // probes are schema 2 and stay in the validation total.
-            const int central_calls =
-                static_cast<int>(stencil.positions.cols()) -
-                (stencil.center_reused ? 1 : 0);
-            try {
-                gpr::neb::CartesianStencilRefinement refinement;
-                const gpr::neb::CartesianStencilRefinement* recorded = nullptr;
-                if (result.force_stop_refinement_recorded &&
-                    result.force_stop_refinement_positions.rows() > 0 &&
-                    result.force_stop_refinement_positions.rows() ==
-                        result.force_stop_refinement_gradients.rows()) {
-                    refinement.positions =
-                        result.force_stop_refinement_positions;
-                    refinement.gradients =
-                        result.force_stop_refinement_gradients;
-                    refinement.negative_upper =
-                        result.force_stop_negative_upper;
-                    refinement.positive_lower =
-                        result.force_stop_positive_lower;
-                    refinement.negative_pair_upper =
-                        result.force_stop_negative_pair_upper;
-                    refinement.first_order = result.force_stop_certified;
-                    refinement.higher_order =
-                        result.force_stop_refinement_higher_order;
-                    recorded = &refinement;
+        try {
+            stencil.positions = result.force_stop_positions;
+            stencil.directions = result.force_stop_directions;
+            stencil.displacement = result.force_stop_displacement;
+            stencil.wall_seconds = result.force_stop_wall_s;
+            stencil.center_reused = result.force_stop_center_reused;
+            stencil.observations.gradient = result.force_stop_gradients;
+            stencil.observations.energy.assign(
+                result.force_stop_energies.data(),
+                result.force_stop_energies.data() +
+                    result.force_stop_energies.size());
+            stencil.observations.valid.assign(
+                static_cast<std::size_t>(stencil.positions.cols()), 1);
+            if (writer_rank == 0) {
+                // oracle_calls in the file is the central stencil. Refinement
+                // probes are schema 2 and stay in the validation total.
+                const int central_calls =
+                    static_cast<int>(stencil.positions.cols()) -
+                    (stencil.center_reused ? 1 : 0);
+                try {
+                    gpr::neb::CartesianStencilRefinement refinement;
+                    const gpr::neb::CartesianStencilRefinement* recorded =
+                        nullptr;
+                    if (result.force_stop_refinement_recorded &&
+                        result.force_stop_refinement_positions.rows() > 0 &&
+                        result.force_stop_refinement_positions.rows() ==
+                            result.force_stop_refinement_gradients.rows()) {
+                        refinement.positions =
+                            result.force_stop_refinement_positions;
+                        refinement.gradients =
+                            result.force_stop_refinement_gradients;
+                        refinement.negative_upper =
+                            result.force_stop_negative_upper;
+                        refinement.positive_lower =
+                            result.force_stop_positive_lower;
+                        refinement.negative_pair_upper =
+                            result.force_stop_negative_pair_upper;
+                        refinement.first_order = result.force_stop_certified;
+                        refinement.higher_order =
+                            result.force_stop_refinement_higher_order;
+                        recorded = &refinement;
+                    }
+                    gpr::neb::writeCartesianOracleStencil(
+                        stencil_path, stencil, reactant.atomic_numbers,
+                        reactant.box, central_calls, recorded);
+                } catch (const std::exception& error) {
+                    std::cerr << error.what() << '\n';
+                    written = 0;
                 }
-                gpr::neb::writeCartesianOracleStencil(
-                    stencil_path, stencil, reactant.atomic_numbers,
-                    reactant.box, central_calls, recorded);
-            } catch (const std::exception& error) {
-                std::cerr << error.what() << '\n';
-                written = 0;
+                std::cout << "Cartesian validation stencil: calls="
+                          << central_calls << " wall_s=" << stencil.wall_seconds
+                          << " complete=" << stencil.complete() << '\n';
             }
-            std::cout << "Cartesian validation stencil: calls=" << central_calls
-                      << " wall_s=" << stencil.wall_seconds
-                      << " complete=" << stencil.complete() << '\n';
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            written = 0;
         }
 #ifdef GPR_LINALG_SCALAPACK
         if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
@@ -1425,11 +1452,22 @@ int runGprn(int argc, char** argv)
         // the index gate above is what certifies that search.
         oracle_stencil_ok =
             written && stencil.complete() &&
+            !result.force_stop_refinement_higher_order &&
             (result.force_stop_certified || result.force_stop_inconclusive);
-    } else if (cli.oracle_stencil_output && result.path &&
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_active) {
+            int ok_bit = oracle_stencil_ok ? 1 : 0;
+            int ok_all = 0;
+            MPI_Allreduce(&ok_bit, &ok_all, 1, MPI_INT, MPI_MIN,
+                          MPI_COMM_WORLD);
+            oracle_stencil_ok = ok_all != 0;
+        }
+#endif
+    } else if (cli.oracle_stencil_output != nullptr &&
+               cli.oracle_stencil_output[0] != '\0' && result.path &&
                (oci.dimer_ran ? oci.dimer_converged : result.converged) &&
                result.max_energy_image > 0 &&
-               result.max_energy_image < result.path->numImages() &&
+               result.max_energy_image < result.path->numImages() - 1 &&
                !force_stop_stencil) {
         const int calls_before = gpr::neb::reduceOracleProviderCalls(
             static_cast<int>(pot::oracleEvaluations()));
@@ -1465,6 +1503,15 @@ int runGprn(int argc, char** argv)
         if (mpi_active) MPI_Bcast(&written, 1, MPI_INT, 0, MPI_COMM_WORLD);
 #endif
         oracle_stencil_ok = written && stencil.complete();
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_active) {
+            int ok_bit = oracle_stencil_ok ? 1 : 0;
+            int ok_all = 0;
+            MPI_Allreduce(&ok_bit, &ok_all, 1, MPI_INT, MPI_MIN,
+                          MPI_COMM_WORLD);
+            oracle_stencil_ok = ok_all != 0;
+        }
+#endif
     }
     const auto oracle_summary =
         oracle_call_ledger.reconcile(gpr::neb::reduceOracleProviderCalls(
@@ -1623,7 +1670,7 @@ int runGprn(int argc, char** argv)
         // from the copy taken before that. Each stage's forward minus
         // reverse is E_product - E_reactant, which the endpoints fix, so
         // the two spans agree even when the saddles differ.
-        if (std::isfinite(result.ci_barrier_energy)) {
+        if (oci.dimer_ran && std::isfinite(result.ci_barrier_energy)) {
             std::cout << "NEB-CI barrier (eV): " << result.ci_barrier_energy
                       << "  (forward: E_saddle - E_reactant)\n";
             std::cout << "NEB-CI reverse barrier (eV): "
@@ -1635,16 +1682,18 @@ int runGprn(int argc, char** argv)
                       << result.reverse_barrier_energy
                       << "  (E_saddle - E_product)\n";
         }
-        const bool barrier_unevaluated = setup_only && !saddle_oracled;
+        const bool barrier_unevaluated = !saddle_oracled;
+        const char* unevaluated_note =
+            setup_only ? "  (setup only; saddle image not evaluated)"
+                       : "  (saddle image not evaluated on the true PES)";
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
                   << (barrier_unevaluated
-                          ? "  (setup only; saddle image not evaluated)"
+                          ? unevaluated_note
                           : "  (forward: E_saddle - E_reactant)")
                   << "\n";
         std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
-                  << (barrier_unevaluated
-                          ? "  (setup only; saddle image not evaluated)"
-                          : "  (E_saddle - E_product)")
+                  << (barrier_unevaluated ? unevaluated_note
+                                          : "  (E_saddle - E_product)")
                   << "\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
@@ -1863,9 +1912,9 @@ int runGprn(int argc, char** argv)
         // stopping.
         const bool discretization_required =
             cli.band_leak_bound || config.band_certificate_force_scale > 0.0;
-        const bool discretization_ok = !discretization_required ||
-                                       !oci.band_certificate_evaluated ||
-                                       oci.band_certificate_holds;
+        const bool discretization_ok =
+            !discretization_required ||
+            (oci.band_certificate_evaluated && oci.band_certificate_holds);
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
@@ -1895,7 +1944,7 @@ int runGprn(int argc, char** argv)
                 irc_stop = &irc_budget;
             }
             if (result.path && result.max_energy_image > 0 &&
-                result.max_energy_image < result.path->numImages()) {
+                result.max_energy_image < result.path->numImages() - 1) {
                 const Eigen::VectorXd& saddle =
                     result.path->image(result.max_energy_image).positions;
                 const Eigen::VectorXd& end_reactant =
@@ -2108,12 +2157,25 @@ int runGprn(int argc, char** argv)
              (oci.band_midpoint_evaluated && oci.band_midpoint_holds)) &&
             (!config.ci_index_certificate || !config.climbing_image ||
              (oci.ci_index_evaluated && oci.ci_index_verified &&
-              oci.ci_index_certified));
+              oci.ci_index_certified)) &&
+            (!endpoint_report.measured_index ||
+             endpoint_report.index_first_order) &&
+            (!cli.irc_certificate ||
+             (result.path && result.max_energy_image > 0 &&
+              result.max_energy_image < result.path->numImages() - 1)) &&
+            !(result.force_stop_certificate_calls > 0 &&
+              result.force_stop_positions.cols() > 0 &&
+              result.force_stop_refinement_higher_order);
         const bool stencil_measured = result.force_stop_certificate_calls > 0 &&
                                       result.force_stop_positions.cols() > 0;
+        const bool force_stop_accept =
+            result.force_stop_certified &&
+            !result.force_stop_refinement_higher_order;
+        const bool force_stop_open = result.force_stop_inconclusive &&
+                                     !result.force_stop_refinement_higher_order;
         const auto certificate = gpr::neb::saddleCertificateReport(
-            otherwise_certified, stencil_measured, result.force_stop_certified,
-            result.force_stop_inconclusive);
+            otherwise_certified, stencil_measured, force_stop_accept,
+            force_stop_open);
         const bool certified = certificate.certified;
         if (tracking_run) {
             // The oracle-call breakdown the summary prints, as metrics the
@@ -2169,13 +2231,30 @@ int runGprn(int argc, char** argv)
             std::cout << "  (";
             if (!overall_converged)
                 std::cout << "not converged";
+            else if (discretization_required && !oci.band_certificate_evaluated)
+                std::cout
+                    << "band discretization certificate was not evaluated";
             else if (!discretization_ok)
                 std::cout << "band under-resolved at the ridge";
             else if (endpoints_reject)
                 std::cout
                     << "endpoint walks are not the reactant and the product";
-            else if (oci.band_midpoint_evaluated && !oci.band_midpoint_holds)
+            else if (config.band_midpoint_certificate &&
+                     oci.band_midpoint_evaluated && !oci.band_midpoint_holds)
                 std::cout << "a segment midpoint tops the climbing image";
+            else if (endpoint_report.measured_index &&
+                     !endpoint_report.index_first_order)
+                std::cout << "climbing image not index-1";
+            else if (stencil_measured &&
+                     result.force_stop_refinement_higher_order)
+                std::cout << "force-stop stencil is higher order";
+            else if (stencil_measured && !result.force_stop_certified &&
+                     !result.force_stop_inconclusive)
+                std::cout << "force-stop stencil rejected the saddle";
+            else if (cli.irc_certificate &&
+                     !(result.path && result.max_energy_image > 0 &&
+                       result.max_energy_image < result.path->numImages() - 1))
+                std::cout << "no interior saddle to certify";
             else
                 std::cout << "climbing image not index-1";
             std::cout << ")";
@@ -2184,6 +2263,7 @@ int runGprn(int argc, char** argv)
     }
 
     bool gp_state_write_failed = false;
+    bool output_write_failed = false;
     if (writer_rank == 0 && session_owner && session_owner->initialised) {
         try {
             const std::string dir =
@@ -2211,8 +2291,16 @@ int runGprn(int argc, char** argv)
     // instead of re-ingesting every archived oracle call and refitting
     // from the profile seed.
 #ifdef USE_READCON_DB
-    if (writer_rank == 0 && result.force_stop_hand_off && !archive_dir.empty())
-        gpr::neb::writeForceStopHandoff(archive_dir, result);
+    if (writer_rank == 0 && result.force_stop_hand_off &&
+        !archive_dir.empty()) {
+        try {
+            gpr::neb::writeForceStopHandoff(archive_dir, result);
+        } catch (const std::exception& error) {
+            output_write_failed = true;
+            std::cerr << "could not write force-stop handoff: " << error.what()
+                      << '\n';
+        }
+    }
     if (writer_rank == 0 && observation_archive && session_owner &&
         !archive_dir.empty()) {
         try {
@@ -2223,12 +2311,29 @@ int runGprn(int argc, char** argv)
             const gpr::Observation& obs = session_owner->training_obs;
             std::size_t written = 0;
             for (Eigen::Index i = 0; i < obs.R.rows(); ++i) {
+                if (obs.G.rows() <= i) {
+                    output_write_failed = true;
+                    break;
+                }
                 const Eigen::VectorXd pos = obs.R.row(i).transpose();
                 const Eigen::VectorXd grad = obs.G.row(i).transpose();
-                const double energy =
-                    obs.E.cols() > i && obs.E.rows() > 0
-                        ? obs.E(0, i)
-                        : (obs.E.rows() > i ? obs.E(i, 0) : 0.0);
+                if (grad.size() != pos.size() || !pos.allFinite() ||
+                    !grad.allFinite()) {
+                    output_write_failed = true;
+                    continue;
+                }
+                if (!((obs.E.cols() > i && obs.E.rows() > 0) ||
+                      obs.E.rows() > i)) {
+                    output_write_failed = true;
+                    continue;
+                }
+                const double energy = obs.E.cols() > i && obs.E.rows() > 0
+                                          ? obs.E(0, i)
+                                          : obs.E(i, 0);
+                if (!std::isfinite(energy)) {
+                    output_write_failed = true;
+                    continue;
+                }
                 if (training_archive.append(pos, energy, grad)) ++written;
             }
             std::ofstream kernel(archive_dir + "/kernel.txt");
@@ -2238,6 +2343,7 @@ int runGprn(int argc, char** argv)
                       << written << " of " << obs.R.rows()
                       << " rows), kernel to " << archive_dir << "/kernel.txt\n";
         } catch (const std::exception& e) {
+            output_write_failed = true;
             std::cerr << "training hand-off skipped: " << e.what() << "\n";
         }
     }
@@ -2247,27 +2353,48 @@ int runGprn(int argc, char** argv)
     // Other MPI ranks wait below before finalizing MPI.
 #ifdef WITH_HDF5
     if (writer_rank == 0) {
-        if (cli.full_h5) {
-            FullAtomLayout layout;
-            layout.atomic_numbers = full_atomic_numbers;
-            layout.positions = full_reactant_positions;
-            layout.moving_index = moving_file_index;
-            layout.box = reactant.box;
-            layout.has_cell = reactant.has_cell;
-            writeFullBandH5(
-                cli.output, result, oracle_summary,
-                session_owner ? &session_owner->training_obs : nullptr, layout);
-            std::cout << "Band written to: " << cli.output
-                      << " (full, neb-band/1)\n";
-        } else if (!result.band_trace.empty()) {
-            writeGpTraceH5(cli.output, result);
-            std::cout << "GP trace written to: " << cli.output << " ("
-                      << result.band_trace.size() << " outer records)\n";
-        } else {
-            // Nothing to write: the band is in the readcon output.
-            std::cout << "No HDF5 output: --gp-trace true writes the GP trace "
-                         "to "
-                      << cli.output << ", --full-h5 true the whole band\n";
+        const bool h5_path = cli.output != nullptr && cli.output[0] != '\0';
+        try {
+            if (cli.full_h5) {
+                if (!h5_path) {
+                    std::cerr << "full h5 requested without an output path\n";
+                    output_write_failed = true;
+                } else {
+                    FullAtomLayout layout;
+                    layout.atomic_numbers = full_atomic_numbers;
+                    layout.positions = full_reactant_positions;
+                    layout.moving_index = moving_file_index;
+                    layout.box = reactant.box;
+                    layout.has_cell = reactant.has_cell;
+                    writeFullBandH5(
+                        cli.output, result, oracle_summary,
+                        session_owner ? &session_owner->training_obs : nullptr,
+                        layout);
+                    std::cout << "Band written to: " << cli.output
+                              << " (full, neb-band/1)\n";
+                }
+            } else if (!result.band_trace.empty()) {
+                if (!h5_path) {
+                    std::cerr << "GP trace requested without an output path\n";
+                    output_write_failed = true;
+                } else {
+                    writeGpTraceH5(cli.output, result);
+                    std::cout << "GP trace written to: " << cli.output << " ("
+                              << result.band_trace.size()
+                              << " outer records)\n";
+                }
+            } else {
+                // Nothing to write: the band is in the readcon output.
+                std::cout
+                    << "No HDF5 output: --gp-trace true writes the GP trace "
+                       "to "
+                    << (cli.output != nullptr ? cli.output : "")
+                    << ", --full-h5 true the whole band\n";
+            }
+        } catch (const std::exception& error) {
+            output_write_failed = true;
+            std::cerr << "could not write HDF5 output: " << error.what()
+                      << '\n';
         }
     }
 #else
@@ -2275,21 +2402,50 @@ int runGprn(int argc, char** argv)
     if (writer_rank == 0) std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
 #endif
     if (writer_rank == 0 && cli.con_output != nullptr) {
-        if (result.path) ensure_image_ids(result.path->numImages());
-        writePathCon(cli.con_output, result, cli.reactant_file, *image_ids,
-                     moving_file_index,
-                     bandSummaryJson(result, oracle_summary));
-        std::cout << "Con path written to: " << cli.con_output << "\n";
+        try {
+            if (!image_ids) {
+                output_write_failed = true;
+                std::cerr
+                    << "could not write con path: image ids are missing\n";
+            } else {
+                if (result.path) ensure_image_ids(result.path->numImages());
+                writePathCon(cli.con_output, result, cli.reactant_file,
+                             *image_ids, moving_file_index,
+                             bandSummaryJson(result, oracle_summary));
+                std::cout << "Con path written to: " << cli.con_output << "\n";
+            }
+        } catch (const std::exception& error) {
+            output_write_failed = true;
+            std::cerr << "could not write con path: " << error.what() << '\n';
+        }
     }
     if (writer_rank == 0 && cli.trace_con_output != nullptr) {
-        writeTraceCon(cli.trace_con_output, result, cli.reactant_file,
-                      moving_file_index);
-        std::cout << "Band-trace con written to: " << cli.trace_con_output
-                  << " (" << result.band_trace.size() << " outer records)\n";
+        try {
+            writeTraceCon(cli.trace_con_output, result, cli.reactant_file,
+                          moving_file_index);
+            std::cout << "Band-trace con written to: " << cli.trace_con_output
+                      << " (" << result.band_trace.size()
+                      << " outer records)\n";
+        } catch (const std::exception& error) {
+            output_write_failed = true;
+            std::cerr << "could not write band-trace con: " << error.what()
+                      << '\n';
+        }
     }
 #ifdef GPR_LINALG_SCALAPACK
     // Every rank retains its process group until the output writer finishes.
     if (mpi_active) MPI_Barrier(MPI_COMM_WORLD);
+    if (mpi_active) {
+        int io_failed =
+            (writer_rank == 0 && (gp_state_write_failed || output_write_failed))
+                ? 1
+                : 0;
+        MPI_Bcast(&io_failed, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        if (io_failed != 0) {
+            gp_state_write_failed = true;
+            output_write_failed = true;
+        }
+    }
 #endif
 
     (void)oracle_calls;
@@ -2299,7 +2455,7 @@ int runGprn(int argc, char** argv)
         tracking_run->finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
     }
-    if (writer_rank == 0) {
+    if (writer_rank == 0 && !cli.no_cite) {
         if (!setup_only && config.climbing_image) {
             gpr::cite::please_cite(gpr::cite::CiteKey::CiNeb);
         }
@@ -2313,7 +2469,7 @@ int runGprn(int argc, char** argv)
     // oracle resources and flushes profiler buffers registered at exit.
     const int status =
         (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
-    if (gp_state_write_failed && status == 0) return 1;
+    if ((gp_state_write_failed || output_write_failed) && status == 0) return 1;
     return status;
 }
 

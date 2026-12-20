@@ -81,10 +81,13 @@ inline BandStallAction observeMaxBandForce(BandForceStall& stall,
                                            double max_force,
                                            double force_tolerance, int window)
 {
-    if (!(force_tolerance > 0.0) || window < 1 || !std::isfinite(max_force)) {
+    if (!(force_tolerance > 0.0) || !std::isfinite(force_tolerance) ||
+        window < 1) {
         return BandStallAction::Continue;
     }
-    if (max_force < stall.best_force - force_tolerance) {
+    // A drop of one tolerance is progress. A non-finite force is not.
+    if (std::isfinite(max_force) &&
+        stall.best_force - max_force >= force_tolerance) {
         stall.best_force = max_force;
         stall.quiet = 0;
         return BandStallAction::Continue;

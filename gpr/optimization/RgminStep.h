@@ -138,13 +138,22 @@ public:
         // cleared, not only the pair just pushed, and the previous-point
         // anchor is cleared with them. Otherwise a retry pushes the
         // same (s, y) and two-loops a step the caller did not take.
-        const bool pushed_pair = have_previous_;
-        if (pushed_pair) {
+        bool pushed_pair = false;
+        if (have_previous_) {
             const Eigen::VectorXd s_vec = x - previous_x_;
             const Eigen::VectorXd y_vec = gradient - previous_g_;
-            rgmin_solver_push_pair(solver_, s_vec.data(), y_vec.data(), n);
-            if (auto* trace = pairTrace()) {
-                trace->push_back({previous_objective_, objective});
+            const double sy = s_vec.dot(y_vec);
+            const double s_norm = s_vec.stableNorm();
+            const double y_norm = y_vec.stableNorm();
+            const double relative = 1.0e-8 * s_norm * y_norm;
+            if (s_vec.allFinite() && y_vec.allFinite() && std::isfinite(sy) &&
+                std::isfinite(s_norm) && std::isfinite(y_norm) && sy > 0.0 &&
+                sy > relative) {
+                rgmin_solver_push_pair(solver_, s_vec.data(), y_vec.data(), n);
+                pushed_pair = true;
+                if (auto* trace = pairTrace()) {
+                    trace->push_back({previous_objective_, objective});
+                }
             }
         }
 
@@ -158,7 +167,11 @@ public:
             solver_, gradient.data(), direction.data(), n);
         if (st != RGMIN_SUCCESS || !direction.allFinite()) return refuse();
 
-        if (rgmin_solver_pair_count(solver_) == 0) direction *= empty_scale;
+        if (rgmin_solver_pair_count(solver_) == 0) {
+            if (!(empty_scale > 0.0) || !std::isfinite(empty_scale))
+                return refuse();
+            direction *= empty_scale;
+        }
 
         // norm() squares each entry, so a finite component near 1e308
         // has an infinite length. The length itself is finite; the sum
@@ -194,6 +207,7 @@ private:
         ctrl.memory = memory_;
         ::gpr::rgmin_abi::requireCompatibleLibrary();
         solver_ = rgmin_solver_create(RGMIN_LBFGS, &ctrl, n);
+        if (solver_ == nullptr) return;
         // The caller bounds the Cartesian step by max_move, so clear the
         // per-atom cap that rgmin installs on a Cartesian session by default.
         rgmin_solver_set_atom_maxmove(solver_, 0.0);

@@ -668,7 +668,12 @@ const std::vector<Entry>& entries()
         {"cpmd",
          {},
          [](const RgpotRequest& r, Parameters& p) {
-             return nativeParams<::CPMDParams, rgpot::CPMDPot>(r, p);
+             auto result = nativeParams<::CPMDParams, rgpot::CPMDPot>(r, p);
+             if (!static_cast<rgpot::CPMDPot&>(*result).available())
+                 throw std::runtime_error(
+                     "CPMD unavailable: libcpmdc did not load or refused the "
+                     "session; set CPMDC_LIBRARY to libcpmdc.so");
+             return result;
          },
          "libcpmdc.so; native CPMDParams"},
 #else

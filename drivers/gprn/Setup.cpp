@@ -109,9 +109,23 @@ LoadedFrame loadCon(const char* path)
     LoadedFrame out;
     const Eigen::Index n_cols = R_init.cols();
     const Eigen::Index n_atoms = n_cols / 3;
+    if (n_cols < 0 || n_cols != 3 * n_atoms ||
+        static_cast<Eigen::Index>(cf->num_atoms) != n_atoms) {
+        readcon::free_c_frame(cf);
+        readcon::free_rkr_frame(frame);
+        std::cerr << "inconsistent atom count in .con: " << path << "\n";
+        std::exit(1);
+    }
     out.positions.resize(n_cols);
-    for (Eigen::Index k = 0; k < n_cols; ++k)
+    for (Eigen::Index k = 0; k < n_cols; ++k) {
         out.positions[k] = R_init(0, k);
+        if (!std::isfinite(out.positions[k])) {
+            readcon::free_c_frame(cf);
+            readcon::free_rkr_frame(frame);
+            std::cerr << "non-finite coordinate in .con: " << path << "\n";
+            std::exit(1);
+        }
+    }
 
     out.atomic_numbers.resize(static_cast<size_t>(n_atoms));
     for (Eigen::Index i = 0; i < n_atoms; ++i)
@@ -119,12 +133,23 @@ LoadedFrame loadCon(const char* path)
             static_cast<int>(atoms_config.atomicNrs(0, i));
 
     const auto stored = gpr::io::frameEnergyForces(frame, *cf);
-    if (stored.complete) {
-        out.energy = stored.energy;
-        out.forces = Eigen::Map<const Eigen::VectorXd>(
-            stored.forces.data(),
-            static_cast<Eigen::Index>(stored.forces.size()));
-        out.has_energy_forces = true;
+    if (stored.complete &&
+        static_cast<Eigen::Index>(stored.forces.size()) == n_cols &&
+        std::isfinite(stored.energy)) {
+        bool finite_forces = true;
+        for (std::size_t k = 0; k < stored.forces.size(); ++k) {
+            if (!std::isfinite(stored.forces.data()[k])) {
+                finite_forces = false;
+                break;
+            }
+        }
+        if (finite_forces) {
+            out.energy = stored.energy;
+            out.forces = Eigen::Map<const Eigen::VectorXd>(
+                stored.forces.data(),
+                static_cast<Eigen::Index>(stored.forces.size()));
+            out.has_energy_forces = true;
+        }
     }
 
     out.atom_ids.resize(static_cast<size_t>(n_atoms));
@@ -144,12 +169,36 @@ LoadedFrame loadCon(const char* path)
     // and anything else expands to the lower-triangular triclinic 3x3.
     // Fall back to the 25 A^3 box (Hermes ZBL eOn gh-188 workaround)
     // when the .con omits the cell.
+    bool lengths_finite = true;
+    bool any_length = false;
+    for (int d = 0; d < 3; ++d) {
+        if (!std::isfinite(cf->cell[d])) lengths_finite = false;
+        if (cf->cell[d] != 0.0) any_length = true;
+    }
+    bool angles_finite = true;
+    for (int d = 0; d < 3; ++d) {
+        if (!std::isfinite(cf->angles[d])) angles_finite = false;
+    }
+    if (!lengths_finite || (any_length && !angles_finite)) {
+        readcon::free_c_frame(cf);
+        readcon::free_rkr_frame(frame);
+        std::cerr << "non-finite cell in .con: " << path << "\n";
+        std::exit(1);
+    }
     bool got_cell =
         (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
     const bool orthogonal = (cf->angles[0] == 90.0) &&
                             (cf->angles[1] == 90.0) && (cf->angles[2] == 90.0);
     std::array<double, 9> lattice{};
     if (gpr::io::readConLatticeVectors(metadata.get(), lattice)) {
+        for (double component: lattice) {
+            if (!std::isfinite(component)) {
+                readcon::free_c_frame(cf);
+                readcon::free_rkr_frame(frame);
+                std::cerr << "non-finite cell in .con: " << path << "\n";
+                std::exit(1);
+            }
+        }
         out.box = lattice;
         got_cell = gpr::geometry::cellIsMicLattice(out.box);
     } else if (got_cell && !orthogonal) {
@@ -159,6 +208,14 @@ LoadedFrame loadCon(const char* path)
     } else {
         for (int d = 0; d < 3; ++d) {
             out.box[3 * d + d] = got_cell ? cf->cell[d] : 25.0;
+        }
+    }
+    for (double component: out.box) {
+        if (!std::isfinite(component)) {
+            readcon::free_c_frame(cf);
+            readcon::free_rkr_frame(frame);
+            std::cerr << "non-finite cell in .con: " << path << "\n";
+            std::exit(1);
         }
     }
     // 25 A cubic vacuum (Baker endpoints, omitted-cell fallback) is
@@ -315,10 +372,15 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
             product_frame = readcon::rkr_read_first_frame(product_path);
             if (product_frame)
                 product_cf = readcon::rkr_frame_to_c_frame(product_frame);
-            if (!product_cf)
+            if (!product_cf) {
                 std::cerr << "gp_setup: could not read product .con for "
                              "reactive atom types: "
                           << product_path << "\n";
+                if (product_frame) readcon::free_rkr_frame(product_frame);
+                readcon::free_c_frame(cf);
+                readcon::free_rkr_frame(frame);
+                std::exit(1);
+            }
         }
         gpr::Coord R_init;
         std::vector<int> reactive_atoms;
@@ -339,10 +401,19 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
                 std::cout << " " << a;
             std::cout << "; pair types=" << atoms.n_pt << "\n";
         }
+        bool finite_reactant = true;
+        for (Eigen::Index c = 0; c < R_init.cols(); ++c) {
+            if (!std::isfinite(R_init(0, c))) finite_reactant = false;
+        }
         if (product_cf) readcon::free_c_frame(product_cf);
         if (product_frame) readcon::free_rkr_frame(product_frame);
         readcon::free_c_frame(cf);
         readcon::free_rkr_frame(frame);
+        if (!finite_reactant) {
+            std::cerr << "gp_setup: non-finite coordinates in " << reactant_path
+                      << "\n";
+            std::exit(1);
+        }
 
         if (environment_types_path) {
             gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms,

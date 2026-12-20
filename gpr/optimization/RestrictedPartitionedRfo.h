@@ -204,7 +204,11 @@ inline RestrictedPartitionedRfoStep restrictedPartitionedRfoStep(
             for (Eigen::Index k = 1; k < n; ++k) {
                 const auto i = static_cast<std::size_t>(k - 1);
                 const Wide denominator = gaps[i] + upper_gap;
-                if (denominator == 0.0L && gradient(k) == 0.0) continue;
+                if (!(denominator > 0.0L)) {
+                    if (gradient(k) == 0.0) continue;
+                    value.valid = true;
+                    return value;
+                }
                 const Wide coefficient =
                     -static_cast<Wide>(gradient(k)) / denominator;
                 if (!std::isfinite(coefficient) ||
@@ -322,10 +326,13 @@ struct CappedPartitionedRfo {
 
 static inline double largestAtomicDisplacement(const Eigen::VectorXd& step)
 {
-    if (step.size() < 3 || step.size() % 3 != 0) return step.norm();
+    if (step.size() < 3 || step.size() % 3 != 0) return step.stableNorm();
     double largest = 0.0;
-    for (Eigen::Index atom = 0; atom < step.size() / 3; ++atom)
-        largest = std::max(largest, step.segment(3 * atom, 3).norm());
+    for (Eigen::Index atom = 0; atom < step.size() / 3; ++atom) {
+        const double nrm = step.segment(3 * atom, 3).stableNorm();
+        if (!std::isfinite(nrm)) return std::numeric_limits<double>::infinity();
+        largest = std::max(largest, nrm);
+    }
     return largest;
 }
 
@@ -353,7 +360,7 @@ static inline CappedPartitionedRfo capCompleteStencilPartitionedRfo(
     }
     const auto atomic_cap_of = [&](const Eigen::VectorXd& step) {
         const double largest = largestAtomicDisplacement(step);
-        const double length = step.norm();
+        const double length = step.stableNorm();
         return largest > 0.0 && std::isfinite(largest)
                    ? atomic_limit * length / largest
                    : atomic_limit;
@@ -367,7 +374,7 @@ static inline CappedPartitionedRfo capCompleteStencilPartitionedRfo(
                                   atomic_cap_of(out.proposal.cartesian_step));
     };
     out.radius_cap = atomic_cap_of(out.proposal.cartesian_step);
-    if (out.proposal.cartesian_step.norm() > out.radius_cap) {
+    if (out.proposal.cartesian_step.stableNorm() > out.radius_cap) {
         out.radius = out.radius_cap;
         out.proposal = restrictedPartitionedRfoStep(
             curvatures, gradient, cartesian_modes, out.radius);

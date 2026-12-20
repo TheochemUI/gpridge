@@ -122,7 +122,17 @@ template <class T>
 std::optional<T> checkedValue(const toml::node& node, std::string_view key)
 {
     if constexpr (!std::is_integral_v<T> || std::is_same_v<T, bool>) {
-        return node.value<T>();
+        auto value = node.value<T>();
+        if constexpr (std::is_floating_point_v<T>) {
+            // newton_agreement validates finiteness and sign via
+            // requireLbfgsNewtonAgreement so both errors share one contract.
+            if (value && !std::isfinite(*value) && key != "newton_agreement") {
+                throw std::invalid_argument(
+                    "Non-finite value for configuration key: " +
+                    std::string(key));
+            }
+        }
+        return value;
     } else {
         using Reason = ConfigValueRangeError::Reason;
         if (const auto* integer = node.as_integer()) {
@@ -162,6 +172,15 @@ void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
             "Invalid type or range for configuration key: " + std::string(key));
     }
     setter(*value);
+}
+
+template <class T>
+void rejectNegative(T value, std::string_view key)
+{
+    if (value < T{0}) {
+        throw std::invalid_argument(
+            "Out-of-range value for configuration key: " + std::string(key));
+    }
 }
 
 // rgconf v0.6.0 writes this wire field from the detailed envelope. The
@@ -348,6 +367,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             storeUnlessRgconf([&] { neb.setVibrationalStencil(parsed); });
         });
     setIfPresent<double>(*band, "converged_force", [&](const auto& value) {
+        rejectNegative(value, "band.converged_force");
         storeUnlessRgconf([&] { neb.setConvergedForce(value); });
     });
     setIfPresent<
@@ -377,12 +397,15 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         });
     });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
+        rejectNegative(value, "band.max_iterations");
         storeUnlessRgconf([&] { neb.setMaxIterations(value); });
     });
     setIfPresent<int32_t>(*band, "max_inner_iter", [&](const auto& value) {
+        rejectNegative(value, "band.max_inner_iter");
         storeUnlessRgconf([&] { neb.setMaxInnerIter(value); });
     });
     setIfPresent<double>(*band, "spring_constant", [&](const auto& value) {
+        rejectNegative(value, "band.spring_constant");
         storeUnlessRgconf([&] { neb.setSpringConstant(value); });
     });
     setIfPresent<double>(*band, "spring_constant_min", [&](const auto& value) {
@@ -445,6 +468,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         storeUnlessRgconf([&] { neb.setMidrunRealign(value); });
     });
     setIfPresent<int32_t>(*band, "reparam_period", [&](const auto& value) {
+        rejectNegative(value, "band.reparam_period");
         storeUnlessRgconf([&] { neb.setReparamPeriod(value); });
     });
     setIfPresent<double>(*band, "reparam_tol", [&](const auto& value) {
@@ -463,9 +487,11 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             "band.lbfgs");
         auto options = neb.getLbfgs();
         setIfPresent<double>(*table, "max_move", [&](const auto& value) {
+            rejectNegative(value, "band.lbfgs.max_move");
             storeUnlessRgconf([&] { options.setMaxMove(value); });
         });
         setIfPresent<int32_t>(*table, "memory", [&](const auto& value) {
+            rejectNegative(value, "band.lbfgs.memory");
             storeUnlessRgconf([&] { options.setMemory(value); });
         });
         setIfPresent<double>(
@@ -486,6 +512,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             storeUnlessRgconf([&] { options.setDistanceReset(value); });
         });
         setIfPresent<int32_t>(*table, "sketch_history", [&](const auto& value) {
+            rejectNegative(value, "band.lbfgs.sketch_history");
             storeUnlessRgconf([&] { options.setSketchHistory(value); });
         });
         setIfPresent<uint64_t>(*table, "sketch_seed", [&](const auto& value) {
@@ -497,6 +524,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
 #endif
         });
         setIfPresent<int32_t>(*table, "sketch_h0_rank", [&](const auto& value) {
+            rejectNegative(value, "band.lbfgs.sketch_h0_rank");
             storeUnlessRgconf([&] { options.setSketchH0Rank(value); });
         });
         setIfPresent<double>(*table, "sketch_h0_eps", [&](const auto& value) {
@@ -548,12 +576,15 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
             storeUnlessRgconf([&] { options.setAngleTol(value); });
         });
         setIfPresent<int32_t>(*table, "max_phases", [&](const auto& value) {
+            rejectNegative(value, "band.mmf.max_phases");
             storeUnlessRgconf([&] { options.setMaxPhases(value); });
         });
         setIfPresent<int32_t>(*table, "max_inner_iter", [&](const auto& value) {
+            rejectNegative(value, "band.mmf.max_inner_iter");
             storeUnlessRgconf([&] { options.setMaxInnerIter(value); });
         });
         setIfPresent<int32_t>(*table, "max_rot_iter", [&](const auto& value) {
+            rejectNegative(value, "band.mmf.max_rot_iter");
             storeUnlessRgconf([&] { options.setMaxRotIter(value); });
         });
         setIfPresent<bool>(*table, "eval_image1", [&](const auto& value) {
@@ -602,12 +633,15 @@ void populateGp(const toml::table& root,
                       "gp");
     auto model = params.getGpr();
     setIfPresent<double>(*table, "gp_sigma2", [&](const auto& value) {
+        rejectNegative(value, "gp.gp_sigma2");
         storeUnlessRgconf([&] { model.setGpSigma2(value); });
     });
     setIfPresent<double>(*table, "jitter_sigma2", [&](const auto& value) {
+        rejectNegative(value, "gp.jitter_sigma2");
         storeUnlessRgconf([&] { model.setJitterSigma2(value); });
     });
     setIfPresent<double>(*table, "noise_sigma2", [&](const auto& value) {
+        rejectNegative(value, "gp.noise_sigma2");
         storeUnlessRgconf([&] { model.setNoiseSigma2(value); });
     });
     setIfPresent<bool>(*table, "no_output_norm", [&](const auto& value) {
@@ -646,12 +680,15 @@ void populateGp(const toml::table& root,
             storeUnlessRgconf([&] { optimizer.setObjective(parsed); });
         });
     setIfPresent<int32_t>(*table, "max_iter", [&](const auto& value) {
+        rejectNegative(value, "gp.max_iter");
         storeUnlessRgconf([&] { optimizer.setMaxIter(value); });
     });
     setIfPresent<double>(*table, "tol_func", [&](const auto& value) {
+        rejectNegative(value, "gp.tol_func");
         storeUnlessRgconf([&] { optimizer.setTolFunc(value); });
     });
     setIfPresent<double>(*table, "tol_sol", [&](const auto& value) {
+        rejectNegative(value, "gp.tol_sol");
         storeUnlessRgconf([&] { optimizer.setTolSol(value); });
     });
     auto priors = optimizer.getLengthScalePriors();
@@ -685,6 +722,7 @@ void populateGp(const toml::table& root,
         });
         setIfPresent<int32_t>(
             *options, "dual_randomized_sketch", [&](const auto& value) {
+                rejectNegative(value, "gp.hssvd.dual_randomized_sketch");
                 storeUnlessRgconf(
                     [&] { hssvd.setDualRandomizedSketch(value); });
             });
@@ -693,11 +731,14 @@ void populateGp(const toml::table& root,
         });
         setIfPresent<int32_t>(
             *options, "local_active_set_size", [&](const auto& value) {
+                rejectNegative(value, "gp.hssvd.local_active_set_size");
                 storeUnlessRgconf([&] { hssvd.setLocalActiveSetSize(value); });
             });
         setIfPresent<int32_t>(
             *options, "local_posterior_active_set_size",
             [&](const auto& value) {
+                rejectNegative(value,
+                               "gp.hssvd.local_posterior_active_set_size");
                 storeUnlessRgconf(
                     [&] { hssvd.setLocalPosteriorActiveSetSize(value); });
             });
@@ -719,9 +760,11 @@ void populateGp(const toml::table& root,
     auto linalg = params.getLinearAlgebra();
     setIfPresent<int32_t>(
         *table, "scalapack_block_size", [&](const auto& value) {
+            rejectNegative(value, "gp.scalapack_block_size");
             storeUnlessRgconf([&] { linalg.setScalapackBlockSize(value); });
         });
     setIfPresent<int32_t>(*table, "scalapack_nprow", [&](const auto& value) {
+        rejectNegative(value, "gp.scalapack_nprow");
         storeUnlessRgconf([&] { linalg.setScalapackNprow(value); });
     });
 }
@@ -817,13 +860,16 @@ void populateAcquisition(const toml::table& root,
         storeUnlessRgconf([&] { neb.setSeedFullChain(value); });
     });
     setIfPresent<int32_t>(*table, "oie_evals", [&](const auto& value) {
+        rejectNegative(value, "acquisition.oie_evals");
         storeUnlessRgconf([&] { neb.setOieEvals(value); });
     });
     setIfPresent<int32_t>(
         *table, "per_image_min_train", [&](const auto& value) {
+            rejectNegative(value, "acquisition.per_image_min_train");
             storeUnlessRgconf([&] { neb.setPerImageMinTrain(value); });
         });
     setIfPresent<int32_t>(*table, "per_image_knn", [&](const auto& value) {
+        rejectNegative(value, "acquisition.per_image_knn");
         storeUnlessRgconf([&] { neb.setPerImageKnn(value); });
     });
     setIfPresent<double>(
@@ -872,6 +918,7 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
         storeUnlessRgconf([&] { options.setDeltaExplore(value); });
     });
     setIfPresent<int32_t>(*table, "half_life", [&](const auto& value) {
+        rejectNegative(value, "trust.half_life");
         storeUnlessRgconf([&] { options.setHalfLife(value); });
     });
     setIfPresent<double>(*table, "ratio_at_limit", [&](const auto& value) {
@@ -900,7 +947,14 @@ capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
                                             capnp::Type type,
                                             std::string_view key)
 {
-    if (const auto* value = node.as_boolean()) return value->get();
+    if (const auto* value = node.as_boolean()) {
+        if (type.which() != capnp::schema::Type::BOOL) {
+            throw std::invalid_argument(
+                "Invalid type or range for configuration key: " +
+                std::string(key));
+        }
+        return value->get();
+    }
     const auto held = [&](auto value) -> capnp::DynamicValue::Reader {
         if (!value) {
             throw std::invalid_argument(
@@ -941,16 +995,50 @@ capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
                 }
                 return static_cast<double>(number);
             }
-            if (const auto* floating = node.as_floating_point())
-                return floating->get();
+            if (const auto* floating = node.as_floating_point()) {
+                const double number = floating->get();
+                if (!std::isfinite(number)) {
+                    throw std::invalid_argument(
+                        "Non-finite value for configuration key: " +
+                        std::string(key));
+                }
+                if (type.which() == capnp::schema::Type::FLOAT32) {
+                    const double limit =
+                        static_cast<double>(std::numeric_limits<float>::max());
+                    if (number < -limit || number > limit) {
+                        throw std::invalid_argument(
+                            "Invalid type or range for configuration key: " +
+                            std::string(key));
+                    }
+                }
+                return number;
+            }
             break;
         default:
             break;
     }
-    if (const auto* value = node.as_integer()) return value->get();
-    if (const auto* value = node.as_floating_point()) return value->get();
-    if (const auto* value = node.as_string())
+    if (const auto* value = node.as_integer()) {
+        if (type.which() != capnp::schema::Type::ENUM) {
+            throw std::invalid_argument(
+                "Invalid type or range for configuration key: " +
+                std::string(key));
+        }
+        return value->get();
+    }
+    if (node.is_floating_point()) {
+        throw std::invalid_argument(
+            "Invalid type or range for configuration key: " + std::string(key));
+    }
+    if (const auto* value = node.as_string()) {
+        const auto which = type.which();
+        if (which != capnp::schema::Type::TEXT &&
+            which != capnp::schema::Type::ENUM) {
+            throw std::invalid_argument(
+                "Invalid type or range for configuration key: " +
+                std::string(key));
+        }
         return capnp::Text::Reader(value->get());
+    }
     throw std::invalid_argument(
         "Potential settings require scalar values, tables or arrays");
 }
@@ -980,7 +1068,14 @@ void populatePotentialStruct(const toml::table& table,
     for (const auto& [key, value]: table) {
         std::string field_name;
         bool upper = false;
-        for (char c: key.str()) {
+        const std::string key_text(key.str());
+        if (key_text.empty() || key_text.front() == '_' ||
+            key_text.back() == '_' ||
+            key_text.find("__") != std::string::npos) {
+            throw std::invalid_argument(
+                "Unknown potential configuration key: " + key_text);
+        }
+        for (char c: key_text) {
             if (c == '_') {
                 upper = true;
                 continue;
@@ -990,24 +1085,30 @@ void populatePotentialStruct(const toml::table& table,
                                 : c;
             upper = false;
         }
-        auto field = output.getSchema().getFieldByName(field_name.c_str());
-        if (field.getProto().getDiscriminantValue() !=
-            capnp::schema::Field::NO_DISCRIMINANT) {
-            if (union_selected)
-                throw std::invalid_argument(
-                    "Select one potential configuration arm");
-            union_selected = true;
-        }
-        if (const auto* nested = value.as_table()) {
-            populatePotentialStruct(
-                *nested, output.init(field).as<capnp::DynamicStruct>());
-        } else if (const auto* list = value.as_array()) {
-            populatePotentialList(
-                *list, key.str(),
-                output.init(field, list->size()).as<capnp::DynamicList>());
+        KJ_IF_MAYBE (found,
+                     output.getSchema().findFieldByName(field_name.c_str())) {
+            const auto field = *found;
+            if (field.getProto().getDiscriminantValue() !=
+                capnp::schema::Field::NO_DISCRIMINANT) {
+                if (union_selected)
+                    throw std::invalid_argument(
+                        "Select one potential configuration arm");
+                union_selected = true;
+            }
+            if (const auto* nested = value.as_table()) {
+                populatePotentialStruct(
+                    *nested, output.init(field).as<capnp::DynamicStruct>());
+            } else if (const auto* list = value.as_array()) {
+                populatePotentialList(
+                    *list, key.str(),
+                    output.init(field, list->size()).as<capnp::DynamicList>());
+            } else {
+                output.set(field,
+                           potentialScalar(value, field.getType(), key.str()));
+            }
         } else {
-            output.set(field,
-                       potentialScalar(value, field.getType(), key.str()));
+            throw std::invalid_argument(
+                "Unknown potential configuration key: " + key_text);
         }
     }
 }
@@ -1058,6 +1159,7 @@ void populateOracle(const toml::table& root,
     });
     auto options = params.getMetatomic();
     setIfPresent<int32_t>(*table, "rotations", [&](const auto& value) {
+        rejectNegative(value, "oracle.metatomic.rotations");
         storeUnlessRgconf([&] { options.setRotations(value); });
     });
     setIfPresent<bool>(*table, "so3_probe", [&](const auto& value) {
@@ -1104,9 +1206,11 @@ void populateRun(const toml::table& root,
         storeUnlessRgconf([&] { params.setSeed(value); });
     });
     setIfPresent<int32_t>(*table, "max_iterations", [&](const auto& value) {
+        rejectNegative(value, "run.max_iterations");
         storeUnlessRgconf([&] { neb.setMaxIterations(value); });
     });
     setIfPresent<double>(*table, "converged_force", [&](const auto& value) {
+        rejectNegative(value, "run.converged_force");
         storeUnlessRgconf([&] { neb.setConvergedForce(value); });
     });
     auto trace = params.getTrace();
@@ -1123,8 +1227,7 @@ void populateRun(const toml::table& root,
     setIfPresent<bool>(*table, "use_prune", [&](bool value) {
         (void)value;
         params.getPruning().setUsePrune(false);
-        std::cerr << "warning: run.use_prune is deprecated and ignored; "
-                     "use gp.adaptive_prune for bounded active sets\n";
+        std::cerr << "warning: run.use_prune is deprecated and ignored\n";
     });
 }
 
@@ -1268,7 +1371,7 @@ std::optional<T> jsonInteger(const nlohmann::json& value)
         const double raw = value.get<double>();
         if (!std::isfinite(raw) || std::trunc(raw) != raw) return std::nullopt;
         if (raw < static_cast<double>(std::numeric_limits<T>::lowest()) ||
-            raw > static_cast<double>(std::numeric_limits<T>::max()))
+            raw >= std::ldexp(1.0, std::numeric_limits<T>::digits))
             return std::nullopt;
         return static_cast<T>(raw);
     }
@@ -1326,7 +1429,13 @@ void applyExplicitField(const std::string& key, const nlohmann::json& value,
         return;
 
     auto setFloat = [&](auto&& setter) {
-        if (auto number = jsonFloat(value)) setter(*number);
+        if (auto number = jsonFloat(value)) {
+            if (!std::isfinite(*number)) {
+                throw std::invalid_argument(
+                    "Non-finite value for configuration key: " + key);
+            }
+            setter(*number);
+        }
     };
     auto setBool = [&](auto&& setter) {
         if (value.is_boolean()) setter(value.get<bool>());
@@ -1739,14 +1848,30 @@ void applyExplicitField(const std::string& key, const nlohmann::json& value,
         return;
     }
     if (key == "uncertainty.rffFeatures") {
-        setText([&](const std::string& name) {
-            if (name == "auto" || name == "autoSelect")
+        auto applyFeatureCount = [&](const std::string* name) {
+            if (name != nullptr && (*name == "auto" || *name == "autoSelect")) {
                 uncertainty.setRffFeatures(-1);
-            else if (name == "disabled")
+                return;
+            }
+            if (name != nullptr && *name == "disabled") {
                 uncertainty.setRffFeatures(0);
-            else if (auto number = jsonInteger<int32_t>(value))
+                return;
+            }
+            if (auto number = jsonInteger<int32_t>(value)) {
+                if (*number < 0) {
+                    throw std::invalid_argument(
+                        "uncertainty.rff_features must be a non-negative "
+                        "integer or \"auto\"");
+                }
                 uncertainty.setRffFeatures(*number);
-        });
+            }
+        };
+        if (value.is_string()) {
+            const auto& name = value.get_ref<const std::string&>();
+            applyFeatureCount(&name);
+        } else {
+            applyFeatureCount(nullptr);
+        }
         return;
     }
     if (key == "uncertainty.rffForceToleranceFraction") {
@@ -1998,7 +2123,12 @@ void resolveWithRgconf(const toml::table& root, const std::string& path,
         throw std::invalid_argument(std::string("rgconf: ") +
                                     (message ? message : "resolve failed"));
     }
-    const auto envelope = nlohmann::json::parse(buffer.pointer);
+    nlohmann::json envelope;
+    try {
+        envelope = nlohmann::json::parse(buffer.pointer);
+    } catch (const nlohmann::json::exception& error) {
+        throw std::invalid_argument(std::string("rgconf: ") + error.what());
+    }
     const auto fields = envelope.find("fields");
     if (fields == envelope.end() || !fields->is_object()) {
         throw std::invalid_argument(
@@ -2036,14 +2166,23 @@ void loadInputParametersFromToml(const std::string& path,
         throw std::runtime_error("Could not parse TOML configuration '" + path +
                                  "': cannot open file");
     }
-    const std::string toml_text((std::istreambuf_iterator<char>(input)),
-                                std::istreambuf_iterator<char>());
+    std::string toml_text;
+    try {
+        toml_text.assign(std::istreambuf_iterator<char>(input),
+                         std::istreambuf_iterator<char>());
+    } catch (const std::ios_base::failure& error) {
+        throw std::runtime_error("Could not parse TOML configuration '" + path +
+                                 "': " + error.what());
+    }
     toml::table root;
     try {
         root = toml::parse(toml_text, path);
     } catch (const toml::parse_error& error) {
-        throw std::runtime_error("Could not parse TOML configuration '" + path +
-                                 "': " + std::string(error.description()));
+        throw std::runtime_error(
+            "Could not parse TOML configuration '" + path +
+            "': " + std::string(error.description()) + " (line " +
+            std::to_string(error.source().begin.line) + ", column " +
+            std::to_string(error.source().begin.column) + ")");
     }
     rejectUnknownKeys(root,
                       {"band", "gp", "uncertainty", "acquisition", "trust",

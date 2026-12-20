@@ -67,6 +67,13 @@ inline void appendObservationRow(gpr::Observation& obs,
 {
     const Eigen::Index D = positions.size();
     const Eigen::Index n0 = obs.R.rows();
+    if (gradient.size() != D ||
+        (n0 > 0 &&
+         (obs.R.cols() != D || obs.E.rows() != n0 || obs.E.cols() != 1 ||
+          obs.G.rows() != n0 || obs.G.cols() != D))) {
+        throw std::invalid_argument(
+            "observation row requires a gradient aligned with positions");
+    }
     if (n0 == 0) {
         obs.R.resize(1, D);
         obs.E.resize(1, 1);
@@ -102,6 +109,11 @@ inline void eraseObservationRow(gpr::Observation& obs, Eigen::Index k)
 {
     const Eigen::Index n = obs.R.rows();
     if (k < 0 || k >= n) return;
+    if (obs.E.rows() != n || obs.E.cols() != 1 || obs.G.rows() != n ||
+        obs.G.cols() != obs.R.cols()) {
+        throw std::logic_error(
+            "observation row erase requires aligned energy and gradient");
+    }
     for (Eigen::Index r = k; r + 1 < n; ++r) {
         obs.R.row(r) = obs.R.row(r + 1);
         obs.E.row(r) = obs.E.row(r + 1);
@@ -316,6 +328,8 @@ struct ActiveLearningSession {
         gpr::Coord at_reference(1, direction.size());
         at_reference.row(0) = global_secant_.referencePosition().transpose();
         Eigen::VectorXd posterior_action;
+        // A frozen-environment switch marks the previous factor stale.
+        if (kernel_requires_refit_) return false;
         if (!gp.isDecomposedSuccessfully() && !gp.hasActivePosterior())
             return false;
         if (!gp.calculateMeanHessianVectorDispatched(at_reference, direction,
@@ -677,6 +691,12 @@ struct ActiveLearningSession {
                                const Eigen::VectorXd& gradient,
                                int global_row_index)
         {
+            if (positions.size() == 0 || gradient.size() != positions.size() ||
+                !positions.allFinite() || !gradient.allFinite() ||
+                !std::isfinite(energy) ||
+                (observations_.R.rows() > 0 &&
+                 observations_.R.cols() != positions.size()))
+                return;
             // Drop a row that repeats a configuration already held: a
             // dimer burst restarting from a stored stop point
             // re-oracles the same geometry every phase, and a
@@ -715,6 +735,18 @@ struct ActiveLearningSession {
             if (found == selected_indices_.end()) return;
             const auto row = static_cast<Eigen::Index>(
                 std::distance(selected_indices_.begin(), found));
+            if (global_row < 0 || row < 0 || row >= observations_.R.rows() ||
+                row >= observations_.E.rows() || observations_.E.cols() != 1 ||
+                row >= observations_.G.rows() ||
+                observations_.G.cols() != observations_.R.cols() ||
+                global_row >= global.R.rows() ||
+                global_row >= global.E.rows() || global.E.cols() != 1 ||
+                global_row >= global.G.rows() ||
+                global.G.cols() != global.R.cols() ||
+                global.R.cols() != observations_.R.cols()) {
+                throw std::logic_error(
+                    "selected observation is outside the stored rows");
+            }
             const bool unchanged =
                 (observations_.R.row(row).array() ==
                  global.R.row(global_row).array())
@@ -844,9 +876,11 @@ struct ActiveLearningSession {
             for (const int row: selected_indices_) {
                 if (row < 0 || row >= global.R.rows()) continue;
                 const double energy =
-                    row < global.E.rows() ? global.E(row, 0) : 0.0;
+                    (row < global.E.rows() && global.E.cols() > 0)
+                        ? global.E(row, 0)
+                        : 0.0;
                 Eigen::VectorXd gradient(global.R.cols());
-                if (row < global.G.rows())
+                if (row < global.G.rows() && global.G.cols() == global.R.cols())
                     gradient = global.G.row(row).transpose();
                 else
                     gradient.setZero();
@@ -1429,6 +1463,9 @@ struct ActiveLearningSession {
         if (!gp_setup) return;
         bool changed = false;
         if (static_cast<int>(image_models.size()) != n_images) {
+            if (n_images < 0)
+                throw std::invalid_argument(
+                    "per-image session requires a non-negative image count");
             image_models.clear();
             image_models.resize(n_images);
             changed = true;
@@ -1663,6 +1700,12 @@ struct ActiveLearningSession {
                            optim::SecantAccounting secant_accounting =
                                optim::SecantAccounting::Count)
     {
+        if (positions.size() == 0 || gradient.size() != positions.size() ||
+            !positions.allFinite() || !gradient.allFinite() ||
+            !std::isfinite(energy) ||
+            (training_obs.R.rows() > 0 &&
+             training_obs.R.cols() != positions.size()))
+            return;
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_ &&
@@ -1693,6 +1736,12 @@ struct ActiveLearningSession {
             const int existing = detail::findPositionRow(
                 training_obs, endpoint_symmetry_.mapPositions(x));
             if (existing >= 0 && existing != static_cast<int>(r)) continue;
+            if (r >= training_obs.E.rows() || training_obs.E.cols() != 1 ||
+                r >= training_obs.G.rows() ||
+                training_obs.G.cols() != training_obs.R.cols()) {
+                throw std::logic_error(
+                    "endpoint symmetry is missing a retained gradient");
+            }
             appendSymmetryImage(static_cast<int>(r), x, training_obs.E(r, 0),
                                 training_obs.G.row(r).transpose());
         }
@@ -1758,6 +1807,12 @@ struct ActiveLearningSession {
                          optim::SecantAccounting secant_accounting =
                              optim::SecantAccounting::Count)
     {
+        if (positions.size() == 0 || gradient.size() != positions.size() ||
+            !positions.allFinite() || !gradient.allFinite() ||
+            !std::isfinite(energy) ||
+            (training_obs.R.rows() > 0 &&
+             training_obs.R.cols() != positions.size()))
+            return -1;
         const int existing = detail::findPositionRow(training_obs, positions);
         if (existing >= 0) {
             // The geometry is already a training row. This draw updates
@@ -1785,29 +1840,42 @@ struct ActiveLearningSession {
                 return -1;
             }
         }
-        observeSecant(-1, positions, gradient, energy, secant_accounting,
-                      /*training_row=*/true);
         detail::appendObservationRow(training_obs, positions, energy, gradient);
         syncTrainingMultiplicity();
         retireVirtualObservationsNear(positions);
         recordTrainingMutation();
+        observeSecant(-1, positions, gradient, energy, secant_accounting,
+                      /*training_row=*/true);
         return static_cast<int>(training_obs.R.rows()) - 1;
     }
 
     /// Enter the symmetry image of the row at @p source_row. A repeated image
     /// merges like a repeated draw, which keeps it the image of the source
-    /// row's count-weighted target. The resolution gate applies whatever
-    /// --gp-resolution-dedup says: the image of a geometry the symmetry fixes,
-    /// the saddle among them, lands on its source to rounding, and a derived
-    /// row inside the model's resolution of a training row adds nothing.
+    /// row's count-weighted target. The image of a geometry the symmetry
+    /// fixes lands on its source to rounding. A derived row inside the
+    /// model's resolution of a training row adds nothing, including when
+    /// measured-row dedup is off. The symmetry operation's own resolution
+    /// applies as well.
     void appendSymmetryImage(int source_row, const Eigen::VectorXd& positions,
                              double energy, const Eigen::VectorXd& gradient)
     {
         if (endpoint_symmetry_.empty()) return;
+        if (positions.size() == 0 || gradient.size() != positions.size() ||
+            !positions.allFinite() || !gradient.allFinite() ||
+            !std::isfinite(energy)) {
+            ++symmetry_rows_rejected_;
+            return;
+        }
         const Eigen::VectorXd image =
             endpoint_symmetry_.mapPositions(positions);
         const Eigen::VectorXd image_gradient =
             endpoint_symmetry_.mapGradient(gradient);
+        if (image.size() != positions.size() ||
+            image_gradient.size() != gradient.size() || !image.allFinite() ||
+            !image_gradient.allFinite()) {
+            ++symmetry_rows_rejected_;
+            return;
+        }
         const int existing = detail::findPositionRow(training_obs, image);
         if (existing == source_row) {
             ++symmetry_rows_rejected_;
@@ -1888,9 +1956,12 @@ struct ActiveLearningSession {
             old_to_new[static_cast<std::size_t>(index)] = static_cast<int>(pos);
             const Eigen::Index row = index;
             const double energy =
-                row < training_obs.E.rows() ? training_obs.E(row, 0) : 0.0;
+                (row < training_obs.E.rows() && training_obs.E.cols() > 0)
+                    ? training_obs.E(row, 0)
+                    : 0.0;
             Eigen::VectorXd gradient(training_obs.R.cols());
-            if (row < training_obs.G.rows())
+            if (row < training_obs.G.rows() &&
+                training_obs.G.cols() == training_obs.R.cols())
                 gradient = training_obs.G.row(row).transpose();
             else
                 gradient.setZero();
@@ -1947,6 +2018,12 @@ struct ActiveLearningSession {
     {
         if (!(retire_radius > 0.0) || !std::isfinite(retire_radius))
             return false;
+        if (positions.size() == 0 || !positions.allFinite()) return false;
+        if ((training_obs.R.rows() > 0 &&
+             training_obs.R.cols() != positions.size()) ||
+            (virtual_obs.R.rows() > 0 &&
+             virtual_obs.R.cols() != positions.size()))
+            return false;
         for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
             if ((training_obs.R.row(r).transpose() - positions).norm() <
                 retire_radius)
@@ -1957,14 +2034,17 @@ struct ActiveLearningSession {
                 retire_radius)
                 return false;
         }
+        double prior_energy = 0.0;
+        Eigen::VectorXd prior_gradient;
+        gp.evaluatePriorMeanTargets(positions, prior_energy, prior_gradient);
+        if (prior_gradient.size() != positions.size() ||
+            !prior_gradient.allFinite() || !std::isfinite(prior_energy))
+            return false;
         if (virtual_obs.R.rows() >=
             static_cast<Eigen::Index>(kMaxVirtualObservations)) {
             detail::eraseObservationRow(virtual_obs, 0);
             virtual_retire_radii.erase(virtual_retire_radii.begin());
         }
-        double prior_energy = 0.0;
-        Eigen::VectorXd prior_gradient;
-        gp.evaluatePriorMeanTargets(positions, prior_energy, prior_gradient);
         detail::appendObservationRow(virtual_obs, positions, prior_energy,
                                      prior_gradient);
         virtual_retire_radii.push_back(retire_radius);
@@ -1977,6 +2057,10 @@ struct ActiveLearningSession {
     /// the prior pin in its neighbourhood.
     void retireVirtualObservationsNear(const Eigen::VectorXd& positions)
     {
+        if (virtual_obs.R.rows() > 0 &&
+            (positions.size() != virtual_obs.R.cols() ||
+             !positions.allFinite()))
+            return;
         bool changed = false;
         for (Eigen::Index r = virtual_obs.R.rows() - 1; r >= 0; --r) {
             const double d =
@@ -2008,6 +2092,12 @@ struct ActiveLearningSession {
     {
         gpr::Observation composed = training_obs;
         for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            if (r >= virtual_obs.E.rows() || virtual_obs.E.cols() != 1 ||
+                r >= virtual_obs.G.rows() ||
+                virtual_obs.G.cols() != virtual_obs.R.cols()) {
+                throw std::logic_error(
+                    "virtual observation is missing a retained gradient");
+            }
             detail::appendObservationRow(
                 composed, virtual_obs.R.row(r).transpose(), virtual_obs.E(r, 0),
                 virtual_obs.G.row(r).transpose());
@@ -2030,6 +2120,12 @@ struct ActiveLearningSession {
                            optim::SecantAccounting secant_accounting =
                                optim::SecantAccounting::Count)
     {
+        if (positions.size() == 0 || gradient.size() != positions.size() ||
+            !positions.allFinite() || !gradient.allFinite() ||
+            !std::isfinite(energy) ||
+            (training_obs.R.rows() > 0 &&
+             training_obs.R.cols() != positions.size()))
+            return;
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
             retention == ObservationRetention::RecordAcquisition)
@@ -2042,15 +2138,18 @@ struct ActiveLearningSession {
         const bool appended = global_row_index < 0;
         // A merged draw keeps the admitting sample's image index. The new
         // image is a true-force note and stays under the non-training cap.
-        observeSecant(image_idx, positions, gradient, energy, secant_accounting,
-                      /*training_row=*/appended);
         if (appended) {
             global_row_index = static_cast<int>(training_obs.R.rows());
             detail::appendObservationRow(training_obs, positions, energy,
                                          gradient);
+            syncTrainingMultiplicity();
             retireVirtualObservationsNear(positions);
             recordTrainingMutation();
+            observeSecant(image_idx, positions, gradient, energy,
+                          secant_accounting, /*training_row=*/true);
         } else {
+            observeSecant(image_idx, positions, gradient, energy,
+                          secant_accounting, /*training_row=*/false);
             mergeRepeatedObservation(global_row_index, energy, gradient);
         }
         appendSymmetryImage(global_row_index, positions, energy, gradient);
@@ -2422,8 +2521,13 @@ struct ActiveLearningSession {
         gp.setInternalCoordinateChart(global_internal_coordinate_chart_,
                                       global_internal_coordinate_length_scale_);
         if (training_obs.R.rows() > 0) {
-            materializeWithNoiseFloor(gp, training_obs,
-                                      likelihoodNoiseFloorSigma2());
+            if (virtual_obs.R.rows() > 0) {
+                materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                          likelihoodNoiseFloorSigma2());
+            } else {
+                materializeWithNoiseFloor(gp, training_obs,
+                                          likelihoodNoiseFloorSigma2());
+            }
             conditioned_training_revision_ = training_revision_;
         }
         ++global_surrogate_revision_;
@@ -2449,8 +2553,13 @@ struct ActiveLearningSession {
         if (had_chart || gp_uses_chart) {
             kernel_requires_refit_ = true;
             if (initialised && training_obs.R.rows() > 0) {
-                materializeWithNoiseFloor(gp, training_obs,
-                                          likelihoodNoiseFloorSigma2());
+                if (virtual_obs.R.rows() > 0) {
+                    materializeWithNoiseFloor(gp, composedTrainingObs(),
+                                              likelihoodNoiseFloorSigma2());
+                } else {
+                    materializeWithNoiseFloor(gp, training_obs,
+                                              likelihoodNoiseFloorSigma2());
+                }
             }
             ++global_surrogate_revision_;
         }
@@ -2626,25 +2735,31 @@ struct ActiveLearningSession {
             return;
         }
         const double noise_floor_sigma2 = likelihoodNoiseFloorSigma2();
+        const gpr::Observation* conditioned = &training_obs;
+        gpr::Observation composed_storage;
+        if (virtual_obs.R.rows() > 0) {
+            composed_storage = composedTrainingObs();
+            conditioned = &composed_storage;
+        }
         if (activeModelIs(-1)) {
             (void)gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                             training_obs);
+                                                             *conditioned);
             if (!gp.activateMaterializedPosterior()) {
-                materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
+                materializeWithNoiseFloor(gp, *conditioned, noise_floor_sigma2);
             }
             markActiveModel(-1);
             return;
         }
         parkActiveModelBeforeSwitch(-1);
         const auto floor_update = gp.setExternalLikelihoodNoiseVarianceFloor(
-            noise_floor_sigma2, training_obs);
+            noise_floor_sigma2, *conditioned);
         if (floor_update != gpr::GaussianProcessRegression::
                                 LikelihoodNoiseVarianceUpdate::Rebuilt &&
             gp.activateMaterializedPosterior()) {
             markActiveModel(-1);
             return;
         }
-        materializeWithNoiseFloor(gp, training_obs, noise_floor_sigma2);
+        materializeWithNoiseFloor(gp, *conditioned, noise_floor_sigma2);
         markActiveModel(-1);
     }
 
@@ -2705,8 +2820,14 @@ struct ActiveLearningSession {
             }
             model.recordMaterialized(theta, noise_floor_sigma2, shared_state);
         } else if (owner < 0 && training_obs.R.rows() > 0) {
-            (void)gp.setExternalLikelihoodNoiseVarianceFloor(noise_floor_sigma2,
-                                                             training_obs);
+            if (virtual_obs.R.rows() > 0) {
+                const gpr::Observation composed = composedTrainingObs();
+                (void)gp.setExternalLikelihoodNoiseVarianceFloor(
+                    noise_floor_sigma2, composed);
+            } else {
+                (void)gp.setExternalLikelihoodNoiseVarianceFloor(
+                    noise_floor_sigma2, training_obs);
+            }
             conditioned_training_revision_ = training_revision_;
         }
         markActiveModel(owner);
@@ -2840,8 +2961,14 @@ struct ActiveLearningSession {
                         secant_quadratic_prior_);
                     if (!lease_->gp().restoreActivePosterior(
                             active_posterior_, lease_->observations())) {
-                        lease_->gp().updateModelWithFullData(
-                            lease_->observations());
+                        if (lease_->owner_ < 0 &&
+                            lease_->session_->virtual_obs.R.rows() > 0) {
+                            lease_->gp().updateModelWithFullData(
+                                lease_->session_->composedTrainingObs());
+                        } else {
+                            lease_->gp().updateModelWithFullData(
+                                lease_->observations());
+                        }
                     }
                     // A local model restores the parameter domain it entered
                     // with. A global refit makes that local model stale.
@@ -3001,6 +3128,7 @@ struct ActiveLearningSession {
         }
         discardPrunedSecantReplay();
         gp_model_ready_ = false;
+        if (initialised) gp.invalidateTrainingFactorCache();
         recordTrainingMutation();
         markActiveModel(-1);
         return true;
@@ -3694,6 +3822,10 @@ private:
                        optim::SecantAccounting accounting,
                        bool training_row = true)
     {
+        if (!std::isfinite(energy) || gradient.size() != positions.size() ||
+            !positions.allFinite() || !gradient.allFinite()) {
+            return;
+        }
         // Keep the measurement even while the features are off. Re-enable
         // replays this log, and the training rows alone have no image index.
         secant_replay_.push_back(SecantReplaySample{
@@ -3809,6 +3941,14 @@ private:
     void mergeRepeatedObservation(int row, double energy,
                                   const Eigen::VectorXd& gradient)
     {
+        if (row < 0 || row >= training_obs.R.rows() ||
+            training_obs.E.cols() < 1 ||
+            training_obs.G.rows() != training_obs.R.rows() ||
+            training_obs.G.cols() != training_obs.R.cols() ||
+            gradient.size() != training_obs.R.cols() ||
+            !std::isfinite(energy) || !gradient.allFinite()) {
+            return;
+        }
         // One covariance row represents all repeated draws at its geometry.
         // Every image selecting that row uses the same count-weighted target.
         syncTrainingMultiplicity();

@@ -76,8 +76,7 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer, bool gp_nonperiodic,
     try {
         gpr::io::loadParametersFromCapnp("input/capnp_params.bin", parameters);
     } catch (const std::exception& e) {
-        std::cerr << "Fatal Error: " << e.what() << '\n';
-        exit(EXIT_FAILURE);
+        throw std::runtime_error(std::string("Fatal Error: ") + e.what());
     }
 #else
     fm.readInputFile("input/input.dat", parameters);
@@ -100,7 +99,16 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer, bool gp_nonperiodic,
     atoms_config.assignFromField(conf);
 
     R_init.resize(1, R_sp.cols());
-    double dist_sp = parameters.dist_sp.value[parameters.i_dist.value];
+    const int n_dist = static_cast<int>(sizeof(parameters.dist_sp.value) /
+                                        sizeof(parameters.dist_sp.value[0]));
+    if (parameters.i_dist.value < 0 || parameters.i_dist.value >= n_dist ||
+        parameters.i_run.value < 0 || R_sp.cols() <= 0 ||
+        orient_start.rows() <= parameters.i_run.value ||
+        orient_start.cols() != R_sp.cols() || atoms_config.id.size() < 2) {
+        throw std::invalid_argument(
+            "CuH2 i_dist, i_run, orientation, or atom count is out of range");
+    }
+    const double dist_sp = parameters.dist_sp.value[parameters.i_dist.value];
     for (Eigen::Index n = 0; n < R_sp.cols(); ++n) {
         *(R_init.data() + n) =
             *(R_sp.data() + n) +
@@ -181,14 +189,14 @@ void setUpProblemFromCon(
     ::gpr::readcon_abi::requireCompatibleLibrary();
     readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
     if (!frame) {
-        std::cerr << "Error: could not read .con file: " << con_file << "\n";
-        exit(EXIT_FAILURE);
+        throw std::runtime_error(std::string("could not read .con file: ") +
+                                 (con_file != nullptr ? con_file : ""));
     }
     readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
     if (!cf) {
         readcon::free_rkr_frame(frame);
-        std::cerr << "Error: could not parse frame from: " << con_file << "\n";
-        exit(EXIT_FAILURE);
+        throw std::runtime_error(std::string("could not parse frame from: ") +
+                                 (con_file != nullptr ? con_file : ""));
     }
 
     gpr::AtomsConfiguration atoms_config;
@@ -264,13 +272,23 @@ void setUpProblemFromCon(
         // direction.dat: N_atoms lines of "dx dy dz"
         std::ifstream ofs(orient_file);
         if (!ofs) {
-            std::cerr << "Error: could not open orient file: " << orient_file
-                      << "\n";
-            exit(EXIT_FAILURE);
+            throw std::runtime_error(
+                std::string("could not open orient file: ") + orient_file);
         }
-        for (int i = 0; i < n_atoms; ++i)
-            ofs >> orient(0, 3 * i) >> orient(0, 3 * i + 1) >>
-                orient(0, 3 * i + 2);
+        for (int i = 0; i < n_atoms; ++i) {
+            double component_x = 0.0;
+            double component_y = 0.0;
+            double component_z = 0.0;
+            if (!(ofs >> component_x >> component_y >> component_z) ||
+                !std::isfinite(component_x) || !std::isfinite(component_y) ||
+                !std::isfinite(component_z)) {
+                throw std::runtime_error(
+                    std::string("could not read orient file: ") + orient_file);
+            }
+            orient(0, 3 * i) = component_x;
+            orient(0, 3 * i + 1) = component_y;
+            orient(0, 3 * i + 2) = component_z;
+        }
     } else {
         std::mt19937 rng(42);
         std::normal_distribution<double> normal(0.0, 1.0);
@@ -297,6 +315,12 @@ void setUpProblemFromCon(
         orient = packed;
         const double packed_norm = orient.norm();
         if (packed_norm > 1e-15) orient /= packed_norm;
+    }
+    if (orient_file != nullptr && n_atoms > 0 &&
+        (!orient.allFinite() || !(orient.norm() > 0.0))) {
+        throw std::invalid_argument(
+            std::string("orientation must be finite and nonzero: ") +
+            orient_file);
     }
     // updateConf reads this row as packed moving coordinates. The loader
     // keeps every atom so a band can pair the frame.

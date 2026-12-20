@@ -66,6 +66,9 @@ inline Eigen::MatrixXd rigidMotionComplement(const gpr::Coord& positions,
                                              bool exclude_rotations)
 {
     const Eigen::Index dimension = positions.cols();
+    if (!positions.allFinite())
+        throw std::invalid_argument(
+            "physical curvature requires a finite geometry");
     Eigen::MatrixXd excluded =
         dimer::rigid_motion_basis(positions, exclude_rotations);
     if (masses.size() > 0) {
@@ -77,6 +80,9 @@ inline Eigen::MatrixXd rigidMotionComplement(const gpr::Coord& positions,
         for (Eigen::Index atom = 0; atom < masses.size(); ++atom)
             excluded.middleRows(3 * atom, 3) *= masses(atom);
     }
+    if (!excluded.allFinite())
+        throw std::invalid_argument(
+            "physical curvature requires a finite rigid basis");
 
     const Eigen::Index rigid = excluded.cols();
     // A single atom is spanned by rigid motion, so the vibrational block
@@ -90,6 +96,8 @@ inline Eigen::MatrixXd rigidMotionComplement(const gpr::Coord& positions,
         const Eigen::HouseholderQR<Eigen::MatrixXd> qr(excluded);
         basis = qr.householderQ() * basis;
     }
+    if (!basis.allFinite())
+        throw std::invalid_argument("physical curvature basis is not finite");
     return basis;
 }
 
@@ -192,6 +200,12 @@ inline Eigen::MatrixXd centralDifferencePoints(
     const Eigen::VectorXd& center, double step,
     const Eigen::MatrixXd& directions)
 {
+    if (!std::isfinite(step) || !center.allFinite() ||
+        !directions.allFinite() ||
+        (directions.cols() > 0 && directions.rows() != center.size()))
+        throw std::invalid_argument(
+            "central difference requires a finite center, step, and "
+            "directions");
     Eigen::MatrixXd points(center.size(), 2 * directions.cols());
     for (Eigen::Index k = 0; k < directions.cols(); ++k) {
         points.col(2 * k) = center + step * directions.col(k);
@@ -233,10 +247,12 @@ inline Eigen::MatrixXd transportPhysicalDirections(
     const Eigen::MatrixXd& directions, const Eigen::MatrixXd& physical)
 {
     if (directions.rows() != physical.rows() || directions.cols() == 0 ||
-        directions.cols() > physical.cols() || !directions.allFinite())
+        directions.cols() > physical.cols() || !directions.allFinite() ||
+        !physical.allFinite())
         return Eigen::MatrixXd(physical.rows(), 0);
     const Eigen::MatrixXd projected =
         physical * (physical.transpose() * directions);
+    if (!projected.allFinite()) return Eigen::MatrixXd(physical.rows(), 0);
     Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(projected);
     qr.setThreshold(std::sqrt(std::numeric_limits<double>::epsilon()));
     if (qr.rank() != directions.cols())
@@ -299,9 +315,17 @@ inline Eigen::MatrixXd transportMeasuredHessianActions(
                 }
             }
         }
+        double largest = 0.0;
         for (Eigen::Index j = columns; j < directions.cols(); ++j) {
             const double norm = directions.col(j).stableNorm();
-            if (norm > 0.0) {
+            if (norm > largest) largest = norm;
+        }
+        const double scale = largest > 1.0 ? largest : 1.0;
+        const double floor =
+            std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+        for (Eigen::Index j = columns; j < directions.cols(); ++j) {
+            const double norm = directions.col(j).stableNorm();
+            if (norm > floor) {
                 directions.col(j) /= norm;
                 actions.col(j) /= norm;
             }
@@ -339,7 +363,7 @@ inline Eigen::MatrixXd hessianColumnsFromDirections(
     if (dimension == 0 || directions.rows() != dimension ||
         directions.cols() == 0 || directions.cols() > dimension ||
         actions.rows() != dimension || actions.cols() != directions.cols() ||
-        !actions.allFinite())
+        !directions.allFinite() || !actions.allFinite())
         return {};
     if (directions.cols() == dimension) {
         if (directions.isIdentity(0.0)) return actions;

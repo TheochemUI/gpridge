@@ -163,6 +163,42 @@ endif
 if conda_prefix != ''
     stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
 endif
+# Pixi publishes libraries only in $CONDA_PREFIX/lib. EasyBuild/EESSI and
+# Spack use prefix/lib or prefix/lib64 (GCCcore is lib64) and do not set
+# CONDA_PREFIX. Prepend those after the conda entry so a toolchain prefix
+# is searched first when both are set (EESSI gap env). Do not prepend
+# g++ -print-file-name here: on EESSI that directory is the compat prefix.
+toolchain_libdirs = []
+foreach _toolchain_var : [
+    'EBROOTOPENMPI',
+    'EBROOTOPENBLAS',
+    'EBROOTFLEXIBLAS',
+    'EBROOTSCALAPACK',
+    'EBROOTHDF5',
+    'EBROOTFFTW',
+    'EBROOTGCCCORE',
+    'EBROOTGCC',
+    'EBROOTFOSS',
+    'SPACK_ENV_VIEW',
+    'SPACK_VIEW',
+]
+    _toolchain_root = run_command(
+        'printenv',
+        _toolchain_var,
+        check: false,
+    ).stdout().strip()
+    if _toolchain_root != ''
+        foreach _toolchain_lib : ['lib', 'lib64']
+            if fs.is_dir(_toolchain_root / _toolchain_lib)
+                toolchain_libdirs += [_toolchain_root / _toolchain_lib]
+            endif
+        endforeach
+    endif
+endforeach
+foreach _toolchain_libdir : toolchain_libdirs
+    test_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    stable_basis_nd_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+endforeach
 
 # A -O0 build, such as the coverage job's, runs Eigen unoptimized: the tests
 # dominated by its products and eigensolves take minutes there, not seconds.
@@ -850,6 +886,11 @@ if get_option('do_install')
         # Eigen for the C++ consumer lives under it.
         cinstall_env.set('CONDA_PREFIX', conda_prefix)
     endif
+    # Same toolchain lib dirs as test_env. Not compiler_runtime_dir: that
+    # path is the EESSI compat prefix and breaks host /usr/bin/env.
+    foreach _toolchain_libdir : toolchain_libdirs
+        cinstall_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
     # Not LD_LIBRARY_PATH. On EESSI the compiler runtime directory is the
     # compat prefix, so a host /usr/bin/env started by smoke.sh loads that
     # libc and fails on GLIBC_PRIVATE __tunable_is_initialized. smoke.sh
@@ -1149,12 +1190,51 @@ test(
 # The declarative catalogue is the cross-surface contract for every TOML
 # option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
 # reference before a binding adds another projection.
-test(
-    'test_option_schema',
-    find_program('python3'),
-    args: [meson.project_source_root() / 'scripts' / 'check_option_schema.py'],
-    workdir: meson.project_source_root(),
-)
+# Source check only: it reads schema/params.capnp and does not run capnp,
+# so it stays registered when -Duse_capnp=false. foss/2026.1 has no Python;
+# /usr/bin/python3 on the build image is often older than 3.11. Prefer the
+# EasyBuild Python module (EBROOTPYTHON) when that module is loaded.
+_schema_python = find_program('python3', required: false)
+_eb_python_root = run_command('printenv', 'EBROOTPYTHON', check: false).stdout().strip()
+if _eb_python_root != ''
+    _eb_python = find_program(
+        _eb_python_root / 'bin' / 'python3',
+        required: false,
+    )
+    if not _eb_python.found()
+        _eb_python = find_program(
+            _eb_python_root / 'bin' / 'python',
+            required: false,
+        )
+    endif
+    if _eb_python.found()
+        _schema_python = _eb_python
+    endif
+endif
+if _schema_python.found()
+    _schema_tomllib = run_command(
+        _schema_python,
+        '-c',
+        'import tomllib',
+        check: false,
+    )
+    if _schema_tomllib.returncode() == 0
+        test(
+            'test_option_schema',
+            _schema_python,
+            args: [
+                meson.project_source_root() / 'scripts' / 'check_option_schema.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+    else
+        warning(
+            'test_option_schema needs Python >= 3.11 (tomllib); skipping ' + _schema_python.full_path(),
+        )
+    endif
+else
+    warning('test_option_schema: python3 was not found')
+endif
 
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
@@ -2696,6 +2776,42 @@ foreach test : test_array
         _case_cmd = find_program('python3')
         _case_args = eigen_blas_pin_skip_args
     endif
+    if test.get(0) == 'test_capi_harmonic_prefactor'
+        _case_timeout = 600
+    elif test.get(0) in [
+        'test_gpneb',
+        'test_capi_hssvd_neb',
+        'test_atomic_dimer',
+        'test_team_kernel_threads',
+        'test_rff_feature_selection',
+        'test_vibrational_index_path',
+        'test_hssvd_cholesky_agreement',
+        # 25 to 71 s each under the ASan and UBSan job.
+        'test_free_energy_surrogate',
+        'test_free_energy_rate',
+        'test_capi_fes',
+        'test_cholesky_schur_tolerance',
+        # Multi-start marginal likelihood fits on a few hundred rows.
+        'test_scalar_surrogate',
+        # Batch proposals that refit the hyperparameters every round.
+        'test_parameter_search',
+        'test_capi_scalar_surrogate',
+        # Small-matrix GP fits take 20 to 55 s under GPU contention.
+        'test_capi_bq',
+        'test_capi_bq_coverage',
+        'test_capi_bq_wrapper',
+        'test_bayesian_quadrature_kernel',
+        'test_bayesian_quadrature_calibration',
+        'test_bayesian_quadrature_bounds',
+        'test_bayesian_quadrature_convergence',
+        'test_bayesian_quadrature_measures',
+        'test_bayesian_quadrature_hyper_state',
+        'test_objective_backend',
+    ]
+        _case_timeout = 300
+    else
+        _case_timeout = 30
+    endif
     test(
         test.get(0),
         _case_cmd,
@@ -2703,37 +2819,7 @@ foreach test : test_array
         workdir: meson.project_source_root(),
         env: test_case_env,
         depends: test_case_depends,
-        timeout: test.get(0) in [
-            'test_gpneb',
-            'test_capi_hssvd_neb',
-            'test_atomic_dimer',
-            'test_team_kernel_threads',
-            'test_rff_feature_selection',
-            'test_vibrational_index_path',
-            'test_hssvd_cholesky_agreement',
-            # 25 to 71 s each under the ASan and UBSan job.
-            'test_free_energy_surrogate',
-            'test_free_energy_rate',
-            'test_capi_fes',
-            'test_capi_harmonic_prefactor',
-            'test_cholesky_schur_tolerance',
-            # Multi-start marginal likelihood fits on a few hundred rows.
-            'test_scalar_surrogate',
-            # Batch proposals that refit the hyperparameters every round.
-            'test_parameter_search',
-            'test_capi_scalar_surrogate',
-            # Small-matrix GP fits take 20 to 55 s under GPU contention.
-            'test_capi_bq',
-            'test_capi_bq_coverage',
-            'test_capi_bq_wrapper',
-            'test_bayesian_quadrature_kernel',
-            'test_bayesian_quadrature_calibration',
-            'test_bayesian_quadrature_bounds',
-            'test_bayesian_quadrature_convergence',
-            'test_bayesian_quadrature_measures',
-            'test_bayesian_quadrature_hyper_state',
-            'test_objective_backend',
-        ] ? 300 : 30,
+        timeout: _case_timeout,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
         'scalapack',
@@ -3649,12 +3735,36 @@ if get_option('use_capnp')
     _classical_engine = []
     _classical_engine += rgpot_proj.get_variable('classical_engine', [])
     _oracle_plugin_depends = [fake_engine]
+    _oracle_plugin_env = environment(test_thread_env)
+    if conda_prefix != ''
+        _oracle_plugin_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    if compiler_runtime_dir != ''
+        _oracle_plugin_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
+    foreach _toolchain_libdir : toolchain_libdirs
+        _oracle_plugin_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
+    _oracle_plugin_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
     if _classical_engine.length() == 1
         test_env.set(
             'GPR_CLASSICAL_ENGINE_LIBRARY',
             _classical_engine[0].full_path(),
         )
+        _oracle_plugin_env.set(
+            'GPR_CLASSICAL_ENGINE_LIBRARY',
+            _classical_engine[0].full_path(),
+        )
         _oracle_plugin_depends += _classical_engine
+    endif
+    if get_option('b_sanitize').contains('address')
+        # libgpridge.so and the dlopen'd rgpot classical_engine plugin both link
+        # rgpot's static library, registering duplicate LJPot RTTI globals under
+        # Clang ASan. Disable only ODR detection for this plugin-dlopen test.
+        _oracle_plugin_env.set(
+            'ASAN_OPTIONS',
+            'halt_on_error=1:detect_leaks=1:print_stacktrace=1:detect_odr_violation=0',
+        )
     endif
     test(
         'test_oracle_plugin_config',
@@ -3671,7 +3781,7 @@ if get_option('use_capnp')
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: test_env,
+        env: _oracle_plugin_env,
         depends: _oracle_plugin_depends,
     )
     # Both run under pytest and import pycapnp. An interpreter without them

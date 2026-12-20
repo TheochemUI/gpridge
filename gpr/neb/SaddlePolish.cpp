@@ -902,8 +902,8 @@ SaddlePolishResult polishSaddleOnSurrogate(
     out.positions = x0;
     out.energy = e0;
     out.gradient = g0;
-    if (x0.size() == 0 || g0.size() != x0.size() || !g0.allFinite() ||
-        !(force_tol > 0.0) || !(hessian_fd_step > 0.0)) {
+    if (x0.size() == 0 || g0.size() != x0.size() || !x0.allFinite() ||
+        !g0.allFinite() || !(force_tol > 0.0) || !(hessian_fd_step > 0.0)) {
         return out;
     }
     out.initial_force_inf = g0.lpNorm<Eigen::Infinity>();
@@ -932,10 +932,15 @@ SaddlePolishResult polishSaddleOnSurrogate(
             detail::saddlePolishForceMagnitude(x, g, session.atoms_config);
         for (int halving = 0; halving < 2 && !accepted; ++halving) {
             const Eigen::VectorXd x_try = x + d;
+            if (!x_try.allFinite()) {
+                d *= 0.5;
+                continue;
+            }
             const auto [e_try, g_try] =
                 detail::evaluateOieOraclePosition(x_try, oracle);
             ++out.oracle_calls;
-            if (g_try.size() == x.size() && g_try.allFinite()) {
+            if (std::isfinite(e_try) && g_try.size() == x.size() &&
+                g_try.allFinite()) {
                 session.appendObservation(x_try, e_try, g_try);
                 (void)session.refitGPIfTrainingChanged(false);
                 if (detail::saddlePolishForceMagnitude(

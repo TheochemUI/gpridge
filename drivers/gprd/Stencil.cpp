@@ -306,7 +306,12 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         }
         double energy = 0.0;
         Eigen::VectorXd forces(point.size());
-        if (dimer.wallClockLimitReached()) throw gpr::WallClockLimitReached{};
+        // evaluateOwnedOraclePositions swallows this callback's exceptions,
+        // so a throw here never reaches the search and splits the later
+        // allreduce. A non-finite row only stops this rank's new calls.
+        if (dimer.wallClockLimitReached())
+            return std::pair<double, Eigen::VectorXd>{
+                std::numeric_limits<double>::quiet_NaN(), Eigen::VectorXd{}};
         ++local_calls;
         potential.force(numbers.size(), point.data(), numbers.data(),
                         forces.data(), &energy, nullptr, cell.data());
@@ -429,6 +434,16 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             verdict->soft_higher_order = soft;
         }
     }
+    // The stencil's allreduce has joined the ranks. Leave together.
+    int wall_clock = dimer.wallClockLimitReached() ? 1 : 0;
+#ifdef GPR_HAVE_MPI
+    int wall_mpi = 0;
+    MPI_Initialized(&wall_mpi);
+    if (wall_mpi && MPI_Allreduce(MPI_IN_PLACE, &wall_clock, 1, MPI_INT,
+                                  MPI_MAX, MPI_COMM_WORLD) != MPI_SUCCESS)
+        wall_clock = 1;
+#endif
+    if (wall_clock != 0) throw gpr::WallClockLimitReached{};
     const int calls = gpr::neb::reduceOracleProviderCalls(stencil_local_calls);
     if (verdict != nullptr) {
         verdict->refinement_calls = gpr::neb::reduceOracleProviderCalls(

@@ -25,6 +25,56 @@ struct Frame {
     bool anchored = false;
     bool periodic = false;
     bool usable = false;
+
+    // frozen_ptr aliases this object's frozen vector. Copy and move rebind
+    // it so a returned Frame does not keep the callee's address.
+    Frame() = default;
+
+    Frame(const Frame& other)
+        : masses(other.masses),
+          frozen(other.frozen),
+          anchored(other.anchored),
+          periodic(other.periodic),
+          usable(other.usable)
+    {
+        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
+    }
+
+    Frame& operator=(const Frame& other)
+    {
+        if (this == &other) return *this;
+        masses = other.masses;
+        frozen = other.frozen;
+        anchored = other.anchored;
+        periodic = other.periodic;
+        usable = other.usable;
+        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
+        return *this;
+    }
+
+    Frame(Frame&& other)
+        : masses(std::move(other.masses)),
+          frozen(std::move(other.frozen)),
+          anchored(other.anchored),
+          periodic(other.periodic),
+          usable(other.usable)
+    {
+        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
+        other.frozen_ptr = nullptr;
+    }
+
+    Frame& operator=(Frame&& other)
+    {
+        if (this == &other) return *this;
+        masses = std::move(other.masses);
+        frozen = std::move(other.frozen);
+        anchored = other.anchored;
+        periodic = other.periodic;
+        usable = other.usable;
+        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
+        other.frozen_ptr = nullptr;
+        return *this;
+    }
 };
 
 /// The frame's stencil directions. Full is every coordinate. Vibrational
@@ -174,16 +224,20 @@ VibrationalIndexDecision decideVibrationalIndex(
     // AIE leave the GP uninitialised) has an empty moving set, and a
     // derivative channel then indexes past it. Skip the surrogate and
     // screen on the true surface instead of throwing.
+    VibrationalIndexDecision surrogate_decision;
+    bool have_surrogate = false;
+    bool uncertain = true;
     const bool surrogate_geometry =
         gp != nullptr && atoms != nullptr && atoms->atoms_mov.type.size() > 0 &&
         3 * atoms->atoms_mov.type.size() == positions.size();
     if (surrogate_geometry) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
-        const bool uncertain =
-            !std::isfinite(variance) || variance > variance_threshold;
+        uncertain = !std::isfinite(variance) || variance > variance_threshold;
         const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
         if (hessian.rows() == positions.size() && hessian.allFinite()) {
             auto surrogate = classify(hessian, "surrogate", 0);
+            surrogate_decision = surrogate;
+            have_surrogate = true;
             std::cout << "[neb] vibrational index: source=surrogate"
                       << " negative=" << surrogate.negative
                       << " unresolved=" << surrogate.unresolved
@@ -197,24 +251,36 @@ VibrationalIndexDecision decideVibrationalIndex(
                 // or two negatives under the variance threshold are not a
                 // refutation: the hollow adatom's mean Hessian reports two
                 // or none at a true index-1 saddle. Leave the converged
-                // claim in place and spend no true calls.
-                surrogate.checked = true;
-                surrogate.accept = true;
-                return surrogate;
+                // claim in place and spend no true calls. An empty or
+                // non-finite spectrum is the same non-refutation: it is
+                // not a count of negative modes.
+                surrogate_decision.checked = true;
+                surrogate_decision.accept = true;
+                return surrogate_decision;
             }
         }
     }
 
     if (oracle == nullptr || !(stencil_step > 0.0) ||
         !std::isfinite(stencil_step)) {
+        // A resolved low-variance surrogate with three or more negative
+        // modes is a refusal even when the true stencil cannot be bought.
+        if (have_surrogate && !uncertain && surrogate_decision.checked &&
+            surrogate_decision.curvatures.size() > 0 &&
+            surrogate_decision.curvatures.allFinite() &&
+            surrogate_decision.unresolved == 0 &&
+            surrogate_decision.negative > 2)
+            return surrogate_decision;
         decision.checked = false;
         return decision;
     }
     // A free molecule whose coordinates are pure rigid motion has no
     // vibrational index. Leave the caller's convergence claim unchanged
     // and spend no true evaluations. Full still measures every coordinate.
+    // A periodic cell keeps rotations, so an empty free complement is not
+    // an empty stencil.
     if (stencil == gpr::optim::VibrationalStencil::Vibrational &&
-        !frame.anchored && frame.frozen_ptr == nullptr &&
+        !frame.periodic && !frame.anchored && frame.frozen_ptr == nullptr &&
         gpr::optim::vibrationalComplement(positions, frame.masses).cols() ==
             0) {
         decision.checked = false;
@@ -222,6 +288,10 @@ VibrationalIndexDecision decideVibrationalIndex(
     }
     const Eigen::MatrixXd directions =
         stencilDirections(frame, positions, stencil);
+    if (directions.cols() == 0) {
+        decision.checked = false;
+        return decision;
+    }
     CartesianOracleStencil oracle_stencil;
     if (gradient_ptr != nullptr) {
         const CartesianOracleCenter center{positions, 0.0, gradient};
@@ -314,16 +384,30 @@ struct StencilRecord {
 std::map<std::string, StencilRecord> stencil_cache;
 
 std::string geometryKey(const Eigen::VectorXd& center,
-                        gpr::optim::VibrationalStencil mode)
+                        gpr::optim::VibrationalStencil mode, double step,
+                        const Frame& frame)
 {
     std::ostringstream out;
-    out.setf(std::ios::fixed);
-    out.precision(8);
+    out.setf(std::ios::scientific);
+    out.precision(17);
     for (Eigen::Index i = 0; i < center.size(); ++i) {
         if (i) out << ',';
         out << center(i);
     }
     out << (mode == gpr::optim::VibrationalStencil::Vibrational ? "|v" : "|f");
+    out << "|s" << step;
+    out << "|p" << (frame.periodic ? 1 : 0);
+    out << "|a" << (frame.anchored ? 1 : 0);
+    out << "|m";
+    for (Eigen::Index i = 0; i < frame.masses.size(); ++i) {
+        if (i) out << ',';
+        out << frame.masses(i);
+    }
+    if (frame.frozen.size() > 0) {
+        out << "|z";
+        for (Eigen::Index i = 0; i < frame.frozen.size(); ++i)
+            out << (frame.frozen(i) == 0 ? '0' : '1');
+    }
     return out.str();
 }
 
@@ -501,9 +585,14 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     query.family = gpr::optim::SaddleSearchFamily::Neb;
     query.requested = config.force_stop_certificate;
     query.following_stage_owns_certificate = config.saddle_stage_follows;
-    query.columns_already_measured =
-        stencil_cache.find(geometryKey(climbing.positions, stencil_mode)) !=
-        stencil_cache.end();
+    query.columns_already_measured = false;
+    {
+        const auto held = stencil_cache.find(
+            geometryKey(climbing.positions, stencil_mode, step, frame));
+        query.columns_already_measured =
+            held != stencil_cache.end() && held->second.index.measured &&
+            held->second.index.curvatures.allFinite();
+    }
     const gpr::optim::ForceStopStencilPlan plan =
         gpr::optim::planForceStopStencil(query);
     if (plan.defer_certificate) {
@@ -528,9 +617,10 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     const auto measure_once = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = climbing.positions;
-        const std::string key = geometryKey(center, stencil_mode);
+        const std::string key = geometryKey(center, stencil_mode, step, frame);
         const auto cached = stencil_cache.find(key);
-        if (cached != stencil_cache.end()) {
+        if (cached != stencil_cache.end() && cached->second.index.measured &&
+            cached->second.index.curvatures.allFinite()) {
             latest = cached->second.index;
             stencil = cached->second.stencil;
             measured = cached->second.measurement;
@@ -541,6 +631,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                       << " higher_order=" << measured.higher_order << "\n";
             return measured;
         }
+        if (cached != stencil_cache.end()) stencil_cache.erase(key);
+        // A failed rebuild must not republish the previous geometry.
+        latest = VibrationalIndexMeasurement{};
         const bool reuse = climbing.gradient.size() == center.size() &&
                            climbing.gradient.allFinite() &&
                            std::isfinite(climbing.energy);
@@ -577,7 +670,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                   << " calls=" << measured.calls
                   << " first_order=" << measured.first_order
                   << " higher_order=" << measured.higher_order << "\n";
-        stencil_cache[key] = StencilRecord{measured, latest, stencil};
+        if (latest.measured && latest.curvatures.allFinite())
+            stencil_cache[key] = StencilRecord{measured, latest, stencil};
         return measured;
     };
     // A following saddle owns an inconclusive or higher-order stencil.
@@ -585,8 +679,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     // measure again. The final stage still refines, then certifies.
     gpr::optim::ForceStopCertificateResult outcome;
     if (config.saddle_stage_follows) {
-        const auto cached =
-            stencil_cache.find(geometryKey(climbing.positions, stencil_mode));
+        const auto cached = stencil_cache.find(
+            geometryKey(climbing.positions, stencil_mode, step, frame));
         gpr::optim::ForceStopMeasurement prior;
         if (cached != stencil_cache.end()) {
             prior = cached->second.measurement;
@@ -794,6 +888,14 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                     GPNEBConvergenceStatus::NotConverged;
             }
         }
+    }
+    if (latest.measured &&
+        (latest.curvatures.size() == 0 || !latest.curvatures.allFinite())) {
+        // Not a certificate. It is also not a refusal of a band that
+        // already met the force tolerance: clearing converged here left
+        // the returned true force unset.
+        result.force_stop_certified = false;
+        std::cout << "[neb] vibrational index: non-finite spectrum\n";
     }
 }
 

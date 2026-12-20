@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <limits>
 
 #include "drivers/gprd/Gprd.h"
 
@@ -101,9 +102,8 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([](std::string_view value) {
                        const std::string text(value);
                        if (!gpr::linalg::selectPredictProduct(text.c_str())) {
-                           std::cerr << "unknown --predict-sum " << text
-                                     << "\n";
-                           std::exit(2);
+                           throw std::invalid_argument(
+                               "unknown --predict-sum " + text);
                        }
                    }));
 
@@ -180,6 +180,15 @@ CliArgs parseCli(int argc, char** argv)
                    .help("timeout per MLflow REST request")
                    .handler([&](std::string_view value) {
                        args.mlflow_timeout_seconds = parseCliDouble(value);
+                       if (!std::isfinite(args.mlflow_timeout_seconds) ||
+                           args.mlflow_timeout_seconds < 0.0 ||
+                           args.mlflow_timeout_seconds >
+                               static_cast<double>(
+                                   std::numeric_limits<long>::max() / 4)) {
+                           throw std::invalid_argument(
+                               "--mlflow-timeout-seconds must be a finite "
+                               "nonnegative timeout");
+                       }
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
@@ -629,6 +638,10 @@ CliArgs parseCli(int argc, char** argv)
                          "that do not lie on one line")
                    .handler([&](std::string_view value) {
                        args.nn_frozen = parseCliInt(value);
+                       if (args.nn_frozen < 0) {
+                           throw std::invalid_argument(
+                               "--nn-frozen requires a non-negative integer");
+                       }
                    }));
     parser.add(Option("--radius-only")
                    .help("radius-only (disables nn_auto)")

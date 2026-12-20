@@ -100,14 +100,22 @@ bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
     if (!std::isfinite(energy) || !x.allFinite() || !local_gradient.allFinite())
         return false;
     Eigen::VectorXd local(dim_);
-    for (Eigen::Index k = 0; k < dim_; ++k)
-        local(k) = x(dofs_[static_cast<std::size_t>(k)]);
-    for (auto& o: obs_) {
-        if ((o.x - x).norm() <= duplicate_distance) {
-            o.x = x;
-            o.local = local;
-            o.energy = energy;
-            o.gradient = local_gradient;
+    for (Eigen::Index k = 0; k < dim_; ++k) {
+        const Eigen::Index dof = dofs_[static_cast<std::size_t>(k)];
+        if (dof < 0 || dof >= x.size()) return false;
+        local(k) = x(dof);
+    }
+    // The caller passes the reach, including a sameInputDistance() value.
+    // One matching row is overwritten in place. Dropping every neighbour
+    // and appending the new row reorders the window, so the history probe
+    // and the live factor no longer name the same geometries.
+    for (auto& observation: obs_) {
+        const double dist = (observation.x - x).norm();
+        if (std::isfinite(dist) && dist <= duplicate_distance) {
+            observation.x = x;
+            observation.local = local;
+            observation.energy = energy;
+            observation.gradient = local_gradient;
             conditioned_ = false;
             structure_changed_ = true;
             return true;
@@ -140,12 +148,20 @@ double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
     // distance at which that entry has fallen from sf2 by the noise
     // variance, at ell_lower_. A closer pair is one row at every
     // admissible length scale.
-    double reach = duplicate_distance;
+    double reach = 0.0;
+    if (std::isfinite(duplicate_distance))
+        reach = std::max(0.0, duplicate_distance);
+    else if (duplicate_distance > 0.0)
+        reach = duplicate_distance;
     const double noise2 = noise_energy_ * noise_energy_;
-    if (sf2_ > noise2 && ell_lower_ > 0.0) {
-        const double q = -2.0 * std::log(1.0 - noise2 / sf2_);
-        const double r = ell_lower_ * std::sqrt(q);
-        if (std::isfinite(r)) reach = std::max(reach, r);
+    if (std::isfinite(sf2_) && std::isfinite(ell_lower_) && sf2_ > noise2 &&
+        ell_lower_ > 0.0) {
+        const double ratio = noise2 / sf2_;
+        if (ratio > 0.0 && ratio < 1.0) {
+            const double q = -2.0 * std::log(1.0 - ratio);
+            const double r = ell_lower_ * std::sqrt(q);
+            if (std::isfinite(r)) reach = std::max(reach, r);
+        }
     }
     return reach;
 }
@@ -313,12 +329,12 @@ double LocalCartesianGP::fit(int max_iterations,
                 grad(i) += 2.0 * wall * (theta(i) - b);
             }
         };
-        box(0, sf_lo, sf_hi);
-        box(1, lo, hi);
         if (!std::isfinite(value)) {
             value = 1e300;
             grad.setZero();
         }
+        box(0, sf_lo, sf_hi);
+        box(1, lo, hi);
     };
     Eigen::VectorXd w(2);
     w << std::log(sf2_), std::log(ell_);
@@ -338,8 +354,9 @@ double LocalCartesianGP::fit(int max_iterations,
     sf2_ = sf2;
     ell_ = ell;
     const double after = negativeLogMarginalLikelihood();
-    // The fit never leaves the model worse than its warm start.
-    if (!(after <= start) || !std::isfinite(after)) {
+    // The fit never leaves the model worse than its warm start. A
+    // non-finite warm start does not reject a finite improvement.
+    if (!std::isfinite(after) || (std::isfinite(start) && after > start)) {
         sf2_ = before_sf2;
         ell_ = before_ell;
     }
@@ -434,7 +451,13 @@ void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x,
                                   Eigen::MatrixXd& Kx) const
 {
     // Rows: energy and local gradient at x; columns: every retained row.
+    Kx.resize(0, 0);
+    if (x.size() != input_dim_) return;
     const Eigen::Index b = block();
+    for (Eigen::Index k = 0; k < dim_; ++k) {
+        const Eigen::Index dof = dofs_[static_cast<std::size_t>(k)];
+        if (dof < 0 || dof >= x.size()) return;
+    }
     Kx.resize(b, rows());
     Observation probe;
     probe.x = x;
@@ -456,6 +479,7 @@ void LocalCartesianGP::predict(const Eigen::VectorXd& x, double& energy,
     if (!conditioned_ || x.size() != input_dim_) return;
     Eigen::MatrixXd Kx;
     crossBlock(x, Kx);
+    if (Kx.rows() != block() || Kx.cols() != alpha_.size()) return;
     const Eigen::VectorXd f = Kx * alpha_;
     energy = mean_ + f(0);
     local_gradient = f.segment(1, dim_);
@@ -466,6 +490,7 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     if (!conditioned_ || x.size() != input_dim_) return sf2_;
     Eigen::MatrixXd Kx;
     crossBlock(x, Kx);
+    if (Kx.rows() != block() || Kx.cols() != L_.rows()) return sf2_;
     const Eigen::VectorXd kstar = Kx.row(0).transpose();
     const Eigen::VectorXd v = L_.triangularView<Eigen::Lower>().solve(kstar);
     if (!linalg::stablePosteriorVarianceEnabled())

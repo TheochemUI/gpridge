@@ -639,6 +639,9 @@ inline PreparedCurvatureSpectrum prepareSmoothedCurvature(
             ++observation;
         }
     }
+    // A skipped counted entry leaves its joint row uninitialized.
+    // Overflow in the rotated variance is what makes that precision zero.
+    if (observation != observed) return prepared;
     std::vector<double> fitted;
     std::vector<double> warm;
     if (previous != nullptr && previous->valid)

@@ -48,6 +48,10 @@ inline VibrationalIndexClass classifyVibrationalIndex(
     const Eigen::VectorXd& curvatures, double resolution)
 {
     VibrationalIndexClass out;
+    // A non-finite spectrum is not a resolved index. Counting its finite
+    // entries, or marking every entry unresolved, makes the surrogate
+    // screen refute a force-converged band. Leave negative and unresolved
+    // at zero so that screen keeps the claim.
     if (curvatures.size() == 0 || !curvatures.allFinite() ||
         !std::isfinite(resolution) || resolution < 0.0) {
         if (curvatures.size() > 0 && curvatures.allFinite()) {
@@ -64,7 +68,8 @@ inline VibrationalIndexClass classifyVibrationalIndex(
         if (curvature < -resolution) {
             ++out.negative;
             // The most negative mode is the one a first-order saddle is
-            // allowed to keep. Any further negative mode is an escape.
+            // allowed to keep. Eigenvalues arrive ascending, so the first
+            // negative is that mode. Any further negative mode is an escape.
             if (!kept_primary) {
                 kept_primary = true;
                 continue;
@@ -342,9 +347,12 @@ VibrationalIndexMeasurement measureVibrationalIndex(
         out.reason = "Hessian columns cannot be formed";
         return out;
     }
-    auto measured =
-        indexFromCartesianColumns(columns, positions, masses, move,
-                                  center_gradient, frozen, false, &directions);
+    const Eigen::VectorXd* orient = center_gradient;
+    if (orient == nullptr || orient->size() != dof || !orient->allFinite()) {
+        if (center.size() == dof && center.allFinite()) orient = &center;
+    }
+    auto measured = indexFromCartesianColumns(
+        columns, positions, masses, move, orient, frozen, false, &directions);
     measured.force_calls = out.force_calls;
     return measured;
 }

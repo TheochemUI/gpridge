@@ -539,6 +539,10 @@ public:
                         for (std::size_t c = 0; c < 3; ++c)
                             cell[r][c] = box[r * 3 + c];
                 }
+                if (atomicNrs == nullptr || (B > 0 && R == nullptr)) {
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
+                }
                 const std::vector<int> types(atomicNrs, atomicNrs + n);
                 // Compute every image before writing. A throw on a later
                 // image must leave the caller buffers untouched.
@@ -557,6 +561,12 @@ public:
                     const auto result = (*pot)(pos, types, cell);
                     scratch_energies[b] = std::get<0>(result);
                     const auto& forces = std::get<1>(result);
+                    if (forces.rows() !=
+                            static_cast<decltype(forces.rows())>(n) ||
+                        forces.cols() != 3)
+                        throw std::invalid_argument(
+                            "PotentialWrapper: force rows do not match atom "
+                            "count");
                     if (stride == 0) continue;
                     for (std::size_t a = 0; a < n; ++a)
                         for (std::size_t d = 0; d < 3; ++d)
@@ -631,6 +641,13 @@ private:
                 long N, const double* R, const int* atomicNrs, double* F,
                 double* U, double* energy_noise_rms, double* force_noise_rms,
                 const double* box) mutable {
+                // A negative count casts to a huge size_t. Reject it before
+                // any allocation, as the batch paths do. Null positions or
+                // species are not a readable geometry.
+                if (N <= 0 || R == nullptr || atomicNrs == nullptr) {
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
+                }
                 // Build AtomMatrix from flat array (row-major, N x 3)
                 rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
@@ -642,12 +659,15 @@ private:
                 // Build atmtypes vector
                 std::vector<int> atmtypes(atomicNrs, atomicNrs + N);
 
-                // Build box array
-                std::array<std::array<double, 3>, 3> cell;
-                for (int r = 0; r < 3; ++r) {
-                    for (int c = 0; c < 3; ++c) {
-                        cell[static_cast<size_t>(r)][static_cast<size_t>(c)] =
-                            box[r * 3 + c];
+                // Build box array. A null cell is the open cell the batch
+                // fallback already uses.
+                std::array<std::array<double, 3>, 3> cell{};
+                if (box != nullptr) {
+                    for (int r = 0; r < 3; ++r) {
+                        for (int c = 0; c < 3; ++c) {
+                            cell[static_cast<size_t>(r)]
+                                [static_cast<size_t>(c)] = box[r * 3 + c];
+                        }
                     }
                 }
 
@@ -655,6 +675,13 @@ private:
                 auto [energy, forces, pot_energy_variance,
                       pot_force_noise_rms] =
                     normalize_rgpot_result(caller(positions, atmtypes, cell));
+
+                // A force matrix that is not N x 3 would write off the end
+                // of the caller buffer. Reject it before any publish.
+                if (forces.rows() != static_cast<decltype(forces.rows())>(N) ||
+                    forces.cols() != 3)
+                    throw std::invalid_argument(
+                        "PotentialWrapper: force rows do not match atom count");
 
                 // Validate before publishing. A bad variance throws and
                 // must leave energy, forces, and both noise channels as

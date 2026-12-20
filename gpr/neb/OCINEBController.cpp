@@ -126,7 +126,8 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
     bool candidate_measured_descent_certified)
 {
     MmfRecoveryAcceptanceDecision decision;
-    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force)) {
+    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force) ||
+        !(pre_force >= 0.0) || !(recovery_force >= 0.0)) {
         return decision;
     }
     decision.finite_input = true;
@@ -204,8 +205,9 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         // recovery advanced the CI to energy -22.11 below the reactant,
         // reporting a negative barrier, and one MPI rank aborted inside
         // the descent). The endpoint floor is the same true-PES test the
-        // burst acceptance already applies; an unevaluated candidate
-        // energy (non-finite) is left to the force/trust gates.
+        // burst acceptance already applies. It needs both endpoints.
+        // Unknown endpoints, and an unevaluated candidate energy, stay
+        // on the force and trust gates.
         if (std::isfinite(candidate_saddle_energy) &&
             std::isfinite(reactant_energy) && std::isfinite(product_energy) &&
             !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
@@ -228,7 +230,8 @@ MmfRecoveryAcceptanceDecision classifyMmfRecovery(
         return decision;
     }
     // Same endpoint floor as the trust-bounded branch: a below-endpoint
-    // candidate is off the MEP, not a transition state.
+    // candidate is off the MEP, not a transition state. Unknown endpoints
+    // do not apply the floor.
     if (std::isfinite(candidate_saddle_energy) &&
         std::isfinite(reactant_energy) && std::isfinite(product_energy) &&
         !isTruePesSaddleEnergyCandidate(candidate_saddle_energy,
@@ -272,7 +275,7 @@ bool shouldRejectUncertifiedMmfRecoveryHandback(double recovery_force,
     if (!std::isfinite(max_displacement) || max_displacement <= 0.0) {
         return false;
     }
-    if (!std::isfinite(recovery_displacement) ||
+    if (std::isfinite(recovery_displacement) &&
         recovery_displacement <= max_displacement) {
         return false;
     }
@@ -740,7 +743,12 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
     double best_risk = ci_risk;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == ci_idx) continue;
-        best_risk = std::min(best_risk, posterior_risk(i));
+        const double challenger_risk = posterior_risk(i);
+        // A NaN risk is not a challenger. std::min used to keep the finite
+        // side; treating NaN as "the CI is not the peak" withheld every
+        // dimer lease on a band that still had one unresolved image.
+        if (!std::isfinite(challenger_risk)) continue;
+        best_risk = std::min(best_risk, challenger_risk);
     }
     return ci_risk <=
            std::nextafter(best_risk, std::numeric_limits<double>::infinity());
@@ -830,7 +838,9 @@ bool applyDimerSaddleSummary(GPNEBResult& result, int dimer_saddle_image_idx)
     const auto& reactant = result.path->image(0);
     const auto& product = result.path->image(result.path->numImages() - 1);
     if (!saddle.evaluated || !std::isfinite(saddle.energy) ||
-        !std::isfinite(reactant.energy) || !std::isfinite(product.energy)) {
+        !std::isfinite(reactant.energy) || !std::isfinite(product.energy) ||
+        !isTruePesSaddleEnergyCandidate(saddle.energy, reactant.energy,
+                                        product.energy)) {
         return false;
     }
     // Keep the band's own pair before the refined saddle replaces it, so
@@ -940,7 +950,9 @@ Eigen::VectorXd minModeProbePosition(const Eigen::VectorXd& seed,
     if (!(norm > 0.0) || !std::isfinite(norm)) {
         return {};
     }
-    return seed + (step / norm) * mode;
+    const Eigen::VectorXd probed = seed + step * (mode / norm);
+    if (!probed.allFinite()) return {};
+    return probed;
 }
 
 bool isTruePesRecoverySaddleEnergyCertified(double true_energy,
@@ -1742,6 +1754,7 @@ gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
 
 Eigen::VectorXd coordToFlat(const gpr::Coord& c)
 {
+    if (c.rows() != 1) return {};
     Eigen::VectorXd v(c.cols());
     for (Eigen::Index j = 0; j < c.cols(); ++j)
         v(j) = c(0, j);
@@ -3260,16 +3273,55 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 }
                 Eigen::VectorXd rg_pos(dof);
                 if (rg_ok && minmode.position(rg_pos.data()) &&
-                    rg_pos.allFinite() && rg_report.curvature < 0.0) {
-                    path.image(ci_image_idx).positions = rg_pos;
-                    result.status = MMFStatus::Helped;
-                    result.newForce = rg_report.max_force;
-                    result.final_mode_curvature = rg_report.curvature;
-                    result.alignment = std::abs(initialMode.dot(
-                        path.tangentAt(ci_image_idx).normalized()));
-                    result.oracle_calls = static_cast<int>(rg_report.rotations);
-                    result.shouldResetOptimizer = true;
-                    return result;
+                    rg_pos.allFinite() && std::isfinite(rg_report.curvature) &&
+                    rg_report.curvature < 0.0) {
+                    const double rg_restore_energy =
+                        path.image(ci_image_idx).energy;
+                    const Eigen::VectorXd rg_restore_gradient =
+                        path.image(ci_image_idx).gradient;
+                    const bool rg_restore_evaluated =
+                        path.image(ci_image_idx).evaluated;
+                    bool rg_oracle_counted = false;
+                    try {
+                        const auto measured =
+                            detail::evaluateOieOraclePosition(rg_pos, oracle);
+                        result.oracle_calls += 1;
+                        rg_oracle_counted = true;
+                        const double rg_energy = measured.first;
+                        const Eigen::VectorXd& rg_gradient = measured.second;
+                        if (std::isfinite(rg_energy) &&
+                            rg_gradient.size() == rg_pos.size() &&
+                            rg_gradient.allFinite()) {
+                            path.image(ci_image_idx).positions = rg_pos;
+                            path.image(ci_image_idx).energy = rg_energy;
+                            path.image(ci_image_idx).gradient = rg_gradient;
+                            path.image(ci_image_idx).evaluated = true;
+                            path.computeNEBForces();
+                            result.status = MMFStatus::Helped;
+                            result.newForce = saddleForceMagnitude(rg_gradient);
+                            result.final_mode_curvature = rg_report.curvature;
+                            const Eigen::VectorXd rg_tangent =
+                                path.tangentAt(ci_image_idx);
+                            const double rg_tangent_norm = rg_tangent.norm();
+                            result.alignment =
+                                (std::isfinite(rg_tangent_norm) &&
+                                 rg_tangent_norm > 0.0)
+                                    ? std::abs(initialMode.dot(rg_tangent /
+                                                               rg_tangent_norm))
+                                    : 0.0;
+                            result.shouldResetOptimizer = true;
+                            return result;
+                        }
+                    } catch (const OracleSessionRestartRequested&) {
+                        throw;
+                    } catch (const std::runtime_error&) {
+                        path.image(ci_image_idx).positions = savedPositions;
+                        path.image(ci_image_idx).energy = rg_restore_energy;
+                        path.image(ci_image_idx).gradient = rg_restore_gradient;
+                        path.image(ci_image_idx).evaluated =
+                            rg_restore_evaluated;
+                        if (!rg_oracle_counted) result.oracle_calls += 1;
+                    }
                 }
             }
         }
@@ -3394,6 +3446,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                   << std::endl;
         result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
         result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
         result.convergedAfterMMF = false;
         result.refinement_failed = true;
         path.image(ci_image_idx).positions = savedPositions;
@@ -3459,7 +3512,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             dimer.getConverged(), dimerAngleCertified, helped_emd_disp,
             burst_disp_cap);
 
-    const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
+    const gpr::Observation& final_midpoint = dimer.finalMidpoint();
+    if (final_midpoint.E.rows() < 1 || final_midpoint.E.cols() < 1) {
+        path.image(ci_image_idx).positions = savedPositions;
+        path.computeNEBForces();
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.alignment = 0.0;
+        result.convergedAfterMMF = false;
+        return result;
+    }
+    const double dimerFinalEnergy = final_midpoint.E(0, 0) + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
     // NEB force at the dimer endpoint (chain objective), same metric as
     // force-improving recovery. Used to override the energy-basin guard.
@@ -3533,43 +3596,72 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool dimer_force_under_tolerance =
         dimer.getConverged() && std::isfinite(dimer_true_force) &&
         dimer_true_force < forceTolerance();
+    const bool helped_basin_reject =
+        helped_below_endpoints ||
+        (!dimerAngleCertified && helped_descended_below_seed &&
+         !helped_force_improves);
     if (dimer.getConverged() && !helped_ran_away && !helped_above_ceiling &&
+        !helped_basin_reject &&
         (dimer_force_under_tolerance || !helped_wrong_mode)) {
         // Helped: the dimer reached the saddle-force criterion and certified
         // the saddle on its min-mode angle or path-local mode power. Write the
         // converged configuration back and cache the mode.
-        cached_mode_ = finalMode;
-        has_cached_mode_ = true;
         const Eigen::VectorXd g_final = dimer.getFinalGradientAtMidPoint();
-        path.image(ci_image_idx).positions = dimer_final_pos;
-        path.image(ci_image_idx).energy = dimerFinalEnergy;
-        path.image(ci_image_idx).gradient = g_final;
-        path.image(ci_image_idx).evaluated = true;
-        result.newForce = saddleForceMagnitude(g_final);
-        result.status = MMFStatus::Helped;
-        // Angle/curvature saddle certificate. The dimer converged to a
-        // negative-curvature mode whose axis is rotation-aligned with the true
-        // lowest-curvature eigenvector (omega within the dimer's own rotation
-        // tolerance). found_saddle_mode is the burst-history negative-curvature
-        // check; isMinModeAngleCertified() couples it with the converged
-        // omega + curvature. This lets a flat / late saddle whose force lingers
-        // in (conv_tol, 2 conv_tol) be accepted on the geometry of the saddle,
-        // not on a force gate the band recompute never clears.
-        result.min_mode_angle_certified = dimerAngleCertified;
-        result.final_mode_curvature = dimer.getLatestModeCurvature();
-        helpedModeCurvatureSlot() = result.final_mode_curvature;
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
-                      << "converged to saddle (force " << pre_force << " -> "
-                      << result.newForce
-                      << ", omega=" << result.final_rotation_omega
-                      << ", curv=" << result.final_mode_curvature
-                      << ", angle_certified="
-                      << (result.min_mode_angle_certified ? 1 : 0) << ")"
-                      << std::endl;
+        const bool helped_commit_finite =
+            std::isfinite(dimerFinalEnergy) && dimer_final_pos.allFinite() &&
+            g_final.size() == dimer_final_pos.size() && g_final.allFinite();
+        const double helped_commit_force =
+            helped_commit_finite ? saddleForceMagnitude(g_final)
+                                 : std::numeric_limits<double>::infinity();
+        if (!helped_commit_finite || !std::isfinite(helped_commit_force)) {
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            has_cached_mode_ = false;
+            result.status = MMFStatus::Skipped;
+            result.newForce = pre_force;
+            result.min_mode_angle_certified = false;
+            result.rejected_helped_handback = true;
+            result.reject_kind = MMFRejectKind::UncertifiedPath;
+        } else {
+            if (finalMode.size() == dimer_final_pos.size() &&
+                finalMode.allFinite()) {
+                cached_mode_ = finalMode;
+                has_cached_mode_ = true;
+            } else {
+                has_cached_mode_ = false;
+            }
+            path.image(ci_image_idx).positions = dimer_final_pos;
+            path.image(ci_image_idx).energy = dimerFinalEnergy;
+            path.image(ci_image_idx).gradient = g_final;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = helped_commit_force;
+            result.status = MMFStatus::Helped;
+            // Angle/curvature saddle certificate. The dimer converged to a
+            // negative-curvature mode whose axis is rotation-aligned with the
+            // true lowest-curvature eigenvector (omega within the dimer's own
+            // rotation tolerance). found_saddle_mode is the burst-history
+            // negative-curvature check; isMinModeAngleCertified() couples it
+            // with the converged omega + curvature. This lets a flat / late
+            // saddle whose force lingers in (conv_tol, 2 conv_tol) be accepted
+            // on the geometry of the saddle, not on a force gate the band
+            // recompute never clears.
+            result.min_mode_angle_certified = dimerAngleCertified;
+            result.final_mode_curvature = dimer.getLatestModeCurvature();
+            helpedModeCurvatureSlot() = result.final_mode_curvature;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
+                          << "converged to saddle (force " << pre_force
+                          << " -> " << result.newForce
+                          << ", omega=" << result.final_rotation_omega
+                          << ", curv=" << result.final_mode_curvature
+                          << ", angle_certified="
+                          << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                          << std::endl;
+            }
         }
-    } else if (dimer.getConverged() && !helped_ran_away && helped_wrong_mode &&
-               !search_recovery_portfolio) {
+    } else if (dimer.getConverged() && !helped_ran_away &&
+               !search_recovery_portfolio &&
+               (helped_wrong_mode || helped_basin_reject)) {
         // Force-converged on a poorly-aligned min-mode: side saddle below an
         // endpoint, or seed-relative descent without force progress. Reject
         // and restore the band-placed CI; do not certify convergence or
@@ -3676,7 +3768,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             const Eigen::VectorXd phase_pos = coordToFlat(phase.position);
             if (phase_pos.size() != savedPositions.size() ||
-                phase_pos.size() == 0) {
+                phase_pos.size() == 0 || !phase_pos.allFinite()) {
                 continue;
             }
             const double phase_disp =
@@ -3711,10 +3803,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     true_G = coordToFlat(phase.gradient);
                 }
             }
-            if (!std::isfinite(true_E) || true_G.size() != phase_pos.size()) {
+            if (!std::isfinite(true_E) || true_G.size() != phase_pos.size() ||
+                !true_G.allFinite()) {
                 true_E = phase.energy + e0;
                 true_G = coordToFlat(phase.gradient);
                 true_pes_evidence_certified = false;
+            }
+            if (!std::isfinite(true_E) || true_G.size() != phase_pos.size() ||
+                !true_G.allFinite()) {
+                continue;
             }
             true_phase_energy[static_cast<std::size_t>(h)] = true_E;
             true_phase_grad[static_cast<std::size_t>(h)] = true_G;
@@ -3791,10 +3888,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const double probe_step = detail::mmfMinModeProbeStep(
                 recovery_disp_cap, seed_displacement,
                 cfg_.max_burst_displacement);
-            const Eigen::VectorXd probe_pos = detail::minModeProbePosition(
-                savedPositions, probe_mode, probe_step);
+            Eigen::VectorXd probe_pos;
+            if (probe_mode.size() == savedPositions.size() &&
+                probe_mode.allFinite()) {
+                probe_pos = detail::minModeProbePosition(
+                    savedPositions, probe_mode, probe_step);
+            }
             if (probe_pos.size() == savedPositions.size() &&
+                probe_pos.allFinite() &&
                 !detail::hasPosition(session.training_obs, probe_pos)) {
+                const double probe_restore_energy =
+                    path.image(ci_image_idx).energy;
+                const Eigen::VectorXd probe_restore_gradient =
+                    path.image(ci_image_idx).gradient;
                 try {
                     const auto true_eval =
                         detail::evaluateOieOraclePosition(probe_pos, oracle);
@@ -3879,6 +3985,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 } catch (const OracleSessionRestartRequested&) {
                     throw;
                 } catch (...) {
+                    path.image(ci_image_idx).positions = savedPositions;
+                    path.image(ci_image_idx).energy = probe_restore_energy;
+                    path.image(ci_image_idx).gradient = probe_restore_gradient;
+                    path.image(ci_image_idx).evaluated = true;
                 }
             }
         }
@@ -3995,17 +4105,26 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 detail::shouldRejectUncertifiedMmfRecoveryHandback(
                     best_force, recovery_displacement, recovery_disp_cap,
                     forceTolerance());
-            if (reject_uncertified_handback) {
-                path.image(ci_image_idx).positions = savedPositions;
-                path.image(ci_image_idx).evaluated = true;
-                result.newForce = pre_force;
-                if (isRank0()) {
-                    std::cout << "[ocineb] burst @ outer hook: recovery "
-                              << "rejected (EMD displacement "
-                              << recovery_displacement << " > cap "
-                              << recovery_disp_cap << ", raw force "
-                              << best_force << " within convergence band), "
-                              << "restored CI position" << std::endl;
+            const bool recovery_handback_finite =
+                best_pos.size() == savedPositions.size() &&
+                best_pos.allFinite() && std::isfinite(best_true_E) &&
+                best_grad.size() == best_pos.size() && best_grad.allFinite() &&
+                std::isfinite(best_force) && best_force >= 0.0;
+            const bool keep_accepted_probe =
+                result.mode_probe_acquired && result.trusted_recovery_advanced;
+            if (reject_uncertified_handback || !recovery_handback_finite) {
+                if (!keep_accepted_probe) {
+                    path.image(ci_image_idx).positions = savedPositions;
+                    path.image(ci_image_idx).evaluated = true;
+                    result.newForce = pre_force;
+                    if (isRank0() && reject_uncertified_handback) {
+                        std::cout << "[ocineb] burst @ outer hook: recovery "
+                                  << "rejected (EMD displacement "
+                                  << recovery_displacement << " > cap "
+                                  << recovery_disp_cap << ", raw force "
+                                  << best_force << " within convergence band), "
+                                  << "restored CI position" << std::endl;
+                    }
                 }
             } else {
                 path.image(ci_image_idx).positions = best_pos;
@@ -4158,7 +4277,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // (the pass-candidate check in the hook guards the one genuine
     // failure ever observed, a below-endpoint side saddle on 08).
     result.convergedAfterMMF =
-        (dimer_force_under_tolerance && result.status == MMFStatus::Helped) ||
+        (dimer_force_under_tolerance && result.status == MMFStatus::Helped &&
+         (helped_angle_certified || helped_path_certified) &&
+         std::isfinite(result.final_mode_curvature) &&
+         !(result.final_mode_curvature > 0.0)) ||
         detail::mmfBurstConvergedAfterAcceptance(
             result.status, force_certified, helped_angle_certified,
             result.final_mode_curvature, helped_path_certified);
@@ -5095,19 +5217,15 @@ IndexEscapeResult runIndexEscapeGpDimer(
     out.phases = static_cast<int>(dimer.getPhaseHistory().size());
     const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
     const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+    std::vector<StagedDimerObservation> staged_rows;
     {
         gpr::Coord& dimer_R =
             dimer.getMidPointCoordForAllObservationPointsRef();
         gpr::FieldMatrixd& dimer_E =
             dimer.getEnergyForAllObservationPointsRef();
         gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
-        for (const auto& staged: detail::stageDimerObservationUpdates(
-                 init_observations, dimer_R, dimer_E, dimer_G, e0)) {
-            session.appendObservation(staged.positions, staged.energy,
-                                      staged.gradient,
-                                      ObservationRetention::AlreadyRecorded,
-                                      optim::SecantAccounting::AlreadyCounted);
-        }
+        staged_rows = detail::stageDimerObservationUpdates(
+            init_observations, dimer_R, dimer_E, dimer_G, e0);
     }
     out.converged = dimer.getConverged();
     out.wall_clock_limit =
@@ -5118,7 +5236,18 @@ IndexEscapeResult runIndexEscapeGpDimer(
     out.positions = dimer.getFinalCoordOfMidPoint();
     out.gradient = dimer.getFinalGradientAtMidPoint();
     out.energy = dimer.getFinalEnergy() + e0;
+    // Admit rows after the lease restore. A repeated geometry rewrites
+    // a prefix row, and restoring the active posterior then aborts.
     restore_model.restore();
+    const auto training_revision_before = session.trainingRevision();
+    for (const StagedDimerObservation& staged: staged_rows) {
+        session.appendObservation(staged.positions, staged.energy,
+                                  staged.gradient,
+                                  ObservationRetention::AlreadyRecorded,
+                                  optim::SecantAccounting::AlreadyCounted);
+    }
+    if (session.trainingRevision() != training_revision_before)
+        session.conditionGPOnTrainingData();
     return out;
 }
 
@@ -5351,6 +5480,8 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
         return result;
     certifyOCINEBResult(result, oracle, initial, final_state, active_n_images,
                         neb_config, oci_config, session);
+    if (result.neb_result.stop_reason == GPNEBStopReason::WallClockLimit)
+        return result;
     const bool claims =
         result.dimer_ran ? result.dimer_converged : result.neb_result.converged;
     // A deferred force stop belongs to the saddle. Another true stencil
@@ -5389,13 +5520,36 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
                 warm.max_outer_iter =
                     std::max(1, budget - result.neb_result.outer_iterations);
                 const int kept_calls = result.neb_result.oracle_calls;
+                const int kept_endpoints =
+                    result.neb_result.oracle_calls_endpoints;
+                const int kept_initial = result.neb_result.oracle_calls_initial;
+                const int kept_outer = result.neb_result.oracle_calls_outer;
+                const int kept_validation =
+                    result.neb_result.oracle_calls_validation;
                 const int kept_outers = result.neb_result.outer_iterations;
+                const int kept_dimer = result.dimer_oracle_calls;
+                const int kept_refits = result.neb_result.hyperparameter_refits;
+                const int kept_refreshes =
+                    result.neb_result.fixed_theta_refreshes;
                 auto resumed =
                     runOCINEB(oracle, initial, final_state, active_n_images,
                               warm, oci_config, session);
                 resumed.neb_result.oracle_calls += kept_calls;
-                resumed.neb_result.oracle_calls_outer += kept_calls;
+                if (kept_endpoints + kept_initial + kept_outer +
+                        kept_validation ==
+                    kept_calls) {
+                    resumed.neb_result.oracle_calls_endpoints += kept_endpoints;
+                    resumed.neb_result.oracle_calls_initial += kept_initial;
+                    resumed.neb_result.oracle_calls_outer += kept_outer;
+                    resumed.neb_result.oracle_calls_validation +=
+                        kept_validation;
+                } else {
+                    resumed.neb_result.oracle_calls_outer += kept_calls;
+                }
                 resumed.neb_result.outer_iterations += kept_outers;
+                resumed.neb_result.hyperparameter_refits += kept_refits;
+                resumed.neb_result.fixed_theta_refreshes += kept_refreshes;
+                resumed.dimer_oracle_calls += kept_dimer;
                 resumed.neb_result.index_gate_true_calls +=
                     result.neb_result.index_gate_true_calls;
                 result = std::move(resumed);
@@ -5483,6 +5637,30 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         const int max_attempts = std::max(1, 3 * neb_config.n_atoms);
         int certificate_calls = 0;
         Eigen::VectorXd previous_escape;
+        auto publish_climbing_saddle = [&](const NEBPath& band,
+                                           int image_index) {
+            if (image_index <= 0 || image_index >= band.numImages() - 1) return;
+            const auto& saddle = band.image(image_index);
+            const auto& reactant = band.image(0);
+            const auto& product = band.image(band.numImages() - 1);
+            if (saddle.evaluated && std::isfinite(saddle.energy) &&
+                std::isfinite(reactant.energy) &&
+                std::isfinite(product.energy)) {
+                if (!std::isfinite(result.neb_result.ci_barrier_energy)) {
+                    result.neb_result.ci_barrier_energy =
+                        result.neb_result.barrier_energy;
+                    result.neb_result.ci_reverse_barrier_energy =
+                        result.neb_result.reverse_barrier_energy;
+                }
+                result.neb_result.barrier_energy =
+                    saddle.energy - reactant.energy;
+                result.neb_result.reverse_barrier_energy =
+                    saddle.energy - product.energy;
+                result.barrier_energy = result.neb_result.barrier_energy;
+            }
+            result.ci_final_position = saddle.positions;
+            result.neb_result.max_energy_image = image_index;
+        };
         for (int attempt = 0; attempt < max_attempts; ++attempt) {
             // A Hessian index is local to the stationary image. Band
             // resolution cannot withhold the measurements that identify an
@@ -5510,6 +5688,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const gpr::WallClockLimitReached&) {
+                result.ci_index_oracle_calls = certificate_calls;
                 markWallClockStop();
                 return;
             } catch (const std::exception& error) {
@@ -5600,6 +5779,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 } catch (const OracleSessionRestartRequested&) {
                     throw;
                 } catch (const gpr::WallClockLimitReached&) {
+                    result.ci_index_oracle_calls = certificate_calls;
                     markWallClockStop();
                     return;
                 } catch (const std::exception& error) {
@@ -5615,12 +5795,18 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                           << cert.polish_force_target << ") in "
                           << polished.steps << " steps, "
                           << polished.oracle_calls << " calls" << std::endl;
-                if (polished.steps == 0) break;
+                if (polished.steps == 0 || !std::isfinite(polished.energy) ||
+                    polished.positions.size() != image.positions.size() ||
+                    !polished.positions.allFinite() ||
+                    polished.gradient.size() != image.positions.size() ||
+                    !polished.gradient.allFinite())
+                    break;
                 image.positions = polished.positions;
                 image.energy = polished.energy;
                 image.gradient = polished.gradient;
                 image.evaluated = true;
                 path.computeNEBForces();
+                publish_climbing_saddle(path, ci);
                 continue;
             }
             if (cert.displaced_positions.size() != image.positions.size())
@@ -5640,6 +5826,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             } catch (const OracleSessionRestartRequested&) {
                 throw;
             } catch (const gpr::WallClockLimitReached&) {
+                result.ci_index_oracle_calls = certificate_calls;
                 markWallClockStop();
                 return;
             } catch (const std::exception& error) {
@@ -5650,7 +5837,9 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 break;
             }
             if (!std::isfinite(e_d) || g_d.size() != image.positions.size() ||
-                !g_d.allFinite())
+                !g_d.allFinite() ||
+                cert.displaced_positions.size() != image.positions.size() ||
+                !cert.displaced_positions.allFinite())
                 break;
             session.appendObservation(cert.displaced_positions, e_d, g_d);
             image.positions = cert.displaced_positions;
@@ -5658,6 +5847,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             image.gradient = g_d;
             image.evaluated = true;
             path.computeNEBForces();
+            publish_climbing_saddle(path, ci);
             const Eigen::VectorXd escape_mode =
                 cert.mode1.size() == image.positions.size()
                     ? cert.mode1
@@ -5685,16 +5875,15 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                       << " calls=" << esc.oracle_calls
                       << " energy=" << esc.energy << std::endl;
             if (esc.wall_clock_limit) {
-                result.neb_result.converged = false;
-                result.neb_result.convergence_status =
-                    GPNEBConvergenceStatus::NotConverged;
-                result.neb_result.stop_reason = GPNEBStopReason::WallClockLimit;
+                result.ci_index_oracle_calls = certificate_calls;
+                markWallClockStop();
                 return;
             }
             if (esc.converged &&
                 esc.positions.size() == image.positions.size() &&
+                esc.positions.allFinite() &&
                 esc.gradient.size() == image.positions.size() &&
-                std::isfinite(esc.energy)) {
+                esc.gradient.allFinite() && std::isfinite(esc.energy)) {
                 // An escape that converges where the previous one did has
                 // no other saddle to offer: the refused point is where the
                 // dimer's own certificate stands, and another attempt buys
@@ -5714,6 +5903,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
                 image.gradient = esc.gradient;
                 image.evaluated = true;
                 path.computeNEBForces();
+                publish_climbing_saddle(path, ci);
                 record_band_certificate();
                 if (!result.band_midpoint_evaluated ||
                     result.band_midpoint_holds)
@@ -5733,6 +5923,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             for (int i = 0; i < path.numImages(); ++i)
                 warm.initial_path.row(i) = path.image(i).positions.transpose();
             certificate_calls += result.neb_result.oracle_calls;
+            certificate_calls += result.dimer_oracle_calls;
             result = runOCINEB(oracle, initial, final_state, active_n_images,
                                warm, oci_config, session);
             result.ci_index_evaluated = cert.evaluated;

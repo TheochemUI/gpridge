@@ -20,8 +20,7 @@ int rejectUntrustedStep(NEBPath& path,
 
     int offending = -1;
     for (int i = 1; i < path.numImages() - 1; ++i) {
-        const double d = trust.distanceToTraining(path.image(i).positions);
-        if (d > trust_threshold) {
+        if (!trust.isWithinTrust(path.image(i).positions, trust_threshold)) {
             offending = i;
             break;
         }

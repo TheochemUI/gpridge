@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -59,6 +60,12 @@ RgpotEnginePot* rgpot_engine_create(const void* config, size_t config_len,
         const auto params = reader.getRoot<::CPMDParams>();
         auto pot = std::make_unique<RgpotEnginePot>();
         pot->impl = std::make_unique<rgpot::CPMDPot>(params);
+        if (!pot->impl->available()) {
+            set_err(errbuf, errlen,
+                    "rgpot_engine_create(cpmd): libcpmdc did not load or "
+                    "refused the session");
+            return nullptr;
+        }
         return pot.release();
     } catch (const std::exception& e) {
         set_err(errbuf, errlen, e.what());
@@ -83,7 +90,8 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
 {
     if (pot == nullptr || pot->impl == nullptr || positions == nullptr ||
         atomicNrs == nullptr || forces == nullptr || energy == nullptr ||
-        box == nullptr || nAtoms <= 0) {
+        box == nullptr || nAtoms <= 0 ||
+        nAtoms > std::numeric_limits<long>::max() / 3) {
         return 1;
     }
     try {
@@ -119,7 +127,14 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
                              rgpot_engine_coord_transform transform,
                              void* transform_user)
 {
-    if (nSystems <= 0) return 1;
+    if (nSystems <= 0 || nAtoms <= 0 || pot == nullptr ||
+        positions == nullptr || atomicNrs == nullptr || forces == nullptr ||
+        energies == nullptr || boxes == nullptr ||
+        nAtoms > std::numeric_limits<long>::max() / 3 ||
+        nSystems > std::numeric_limits<long>::max() / 9 ||
+        nSystems > std::numeric_limits<long>::max() / (nAtoms * 3)) {
+        return 1;
+    }
     const size_t stride = static_cast<size_t>(nAtoms) * 3;
     for (long i = 0; i < nSystems; ++i) {
         const int rc = rgpot_engine_force(

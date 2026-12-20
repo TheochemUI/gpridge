@@ -78,8 +78,10 @@ struct MMFRunResult {
     /// Oracle force at CI image before this MMF burst.
     double previousForce = std::numeric_limits<double>::quiet_NaN();
     /// Oracle force at CI image AFTER MMF (= conv_force input if
-    /// MMF was Skipped / PositiveCurvature).
-    double newForce = 0.0;
+    /// MMF was Skipped / PositiveCurvature). NaN until the burst
+    /// records that force. Zero is a measured converged residual,
+    /// so it cannot stand in for an unrecorded Skipped result.
+    double newForce = std::numeric_limits<double>::quiet_NaN();
     /// True iff newForce < force_tolerance.
     bool convergedAfterMMF = false;
     /// Whether the caller should reset its outer optimiser state.

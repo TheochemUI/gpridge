@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include <charconv>
 #include <cstdlib>
 
 #include "drivers/gprn/FlagDocs.h"
@@ -86,6 +87,13 @@ void populateNwchemParams(::NWChemParams::Builder params,
     const auto is_hf_scf = [](const std::string& s) {
         return s == "rhf" || s == "uhf" || s == "rohf" || s.empty();
     };
+    // A functional named as the theory (b3lyp, pbe, hf, ...) is an XC
+    // alias, not an NWChem task. Promote it before the scf/xc swap so
+    // the dft block below is actually emitted.
+    if (is_dft(theory) && theory != "dft" && theory != "sodft") {
+        if (xc.empty() && is_hf_scf(scf_type)) xc = theory;
+        theory = "dft";
+    }
     if (is_dft(theory) && !xc.empty() && is_hf_scf(scf_type)) {
         scf_type = xc;
     } else if (is_dft(theory) && xc.empty() && !is_hf_scf(scf_type)) {
@@ -108,9 +116,24 @@ void populateNwchemParams(::NWChemParams::Builder params,
                 : (!is_hf_scf(scf_type) ? scf_type : std::string("b3lyp"));
         std::string block = "dft\n  xc " + xc_out + "\n  iterations 200\n";
         if (config.multiplicity > 1) block += "  odft\n";
-        if (config.dft_energy_convergence > 0.0) {
+        if (config.dft_energy_convergence != 0.0) {
+            if (!std::isfinite(config.dft_energy_convergence) ||
+                !(config.dft_energy_convergence > 0.0)) {
+                throw std::invalid_argument(
+                    "--nwchem-dft-energy-convergence must be finite and "
+                    "positive");
+            }
+            char formatted[64];
+            const auto written = std::to_chars(
+                formatted, formatted + sizeof formatted,
+                config.dft_energy_convergence, std::chars_format::general);
+            if (written.ec != std::errc{}) {
+                throw std::invalid_argument(
+                    "--nwchem-dft-energy-convergence must be finite and "
+                    "positive");
+            }
             block += "  convergence energy " +
-                     std::to_string(config.dft_energy_convergence) + "\n";
+                     std::string(formatted, written.ptr) + "\n";
         }
         block += "end\n";
         auto blocks = params.initInputBlocks(1);

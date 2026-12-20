@@ -15,6 +15,7 @@
 #include <cstdlib>
 
 #include "../../data_types/EigenHelpers.h"
+#include "ReadconAbi.h"
 #include "readcon-core.h"
 
 namespace gpr {
@@ -231,6 +232,7 @@ void FileManager::readInputFile(const std::string file_name,
 bool FileManager::writeXYZFile(const std::string file_name,
                                const gpr::Coord& field, std::ios::openmode mode)
 {
+    gpr::readcon_abi::requireCompatibleLibrary();
     const gpr::Index_t n = gpr::coord::numPoints(field);
     const double cell[3] = {25.0, 25.0, 25.0};
     const double angles[3] = {90.0, 90.0, 90.0};

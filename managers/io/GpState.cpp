@@ -119,11 +119,22 @@ void writeZip(
     std::vector<Central> central;
     central.reserve(members.size());
     for (const auto& member: members) {
+        const std::uint64_t name_bytes = member.first.size();
+        const std::uint64_t member_bytes = member.second.size();
+        const std::uint64_t local_bytes = local.size();
+        const std::uint64_t addition = 30ull + name_bytes + member_bytes;
+        if (name_bytes > std::numeric_limits<std::uint16_t>::max() ||
+            member_bytes > std::numeric_limits<std::uint32_t>::max() ||
+            local_bytes > std::numeric_limits<std::uint32_t>::max() ||
+            addition > static_cast<std::uint64_t>(
+                           std::numeric_limits<std::uint32_t>::max()) -
+                           local_bytes)
+            throw std::runtime_error("gp-state.npz member is too large");
         Central entry;
         entry.name = member.first;
         entry.crc = crc32(member.second.data(), member.second.size());
-        entry.size = static_cast<std::uint32_t>(member.second.size());
-        entry.offset = static_cast<std::uint32_t>(local.size());
+        entry.size = static_cast<std::uint32_t>(member_bytes);
+        entry.offset = static_cast<std::uint32_t>(local_bytes);
         append32(local, 0x04034b50u);
         append16(local, 20);
         append16(local, 0);
@@ -139,6 +150,8 @@ void writeZip(
         local.insert(local.end(), member.second.begin(), member.second.end());
         central.push_back(std::move(entry));
     }
+    if (local.size() > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error("gp-state.npz member is too large");
     const std::uint32_t cd_offset = static_cast<std::uint32_t>(local.size());
     std::vector<unsigned char> directory;
     for (const auto& entry: central) {
@@ -161,6 +174,9 @@ void writeZip(
         append32(directory, entry.offset);
         directory.insert(directory.end(), entry.name.begin(), entry.name.end());
     }
+    if (central.size() > std::numeric_limits<std::uint16_t>::max() ||
+        directory.size() > std::numeric_limits<std::uint32_t>::max())
+        throw std::runtime_error("gp-state.npz member is too large");
     const std::uint32_t cd_size = static_cast<std::uint32_t>(directory.size());
     append32(directory, 0x06054b50u);
     append16(directory, 0);
@@ -177,10 +193,18 @@ void writeZip(
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) throw std::runtime_error("could not write " + path);
+        if (local.size() > static_cast<std::size_t>(
+                               std::numeric_limits<std::streamsize>::max()) ||
+            directory.size() > static_cast<std::size_t>(
+                                   std::numeric_limits<std::streamsize>::max()))
+            throw std::runtime_error("gp-state.npz member is too large");
         out.write(reinterpret_cast<const char*>(local.data()),
                   static_cast<std::streamsize>(local.size()));
         out.write(reinterpret_cast<const char*>(directory.data()),
                   static_cast<std::streamsize>(directory.size()));
+        out.flush();
+        if (!out) throw std::runtime_error("could not write " + path);
+        out.close();
         if (!out) throw std::runtime_error("could not write " + path);
     }
     std::filesystem::rename(temporary, path);
@@ -197,27 +221,36 @@ std::map<std::string, std::vector<unsigned char>> readZip(
         const auto method = read16(blob, at + 8);
         const auto stored_crc = read32(blob, at + 14);
         const auto size = read32(blob, at + 18);
+        const auto uncompressed = read32(blob, at + 22);
         const auto name_len = read16(blob, at + 26);
         const auto extra_len = read16(blob, at + 28);
         if (method != 0)
             throw std::runtime_error(
                 "gp-state.npz must be stored, not compressed");
+        if ((flags & 0x1u) != 0)
+            throw std::runtime_error("gp-state.npz is encrypted");
+        if ((flags & 0x8u) != 0)
+            throw std::runtime_error(
+                "gp-state.npz data descriptor is not supported");
+        if (uncompressed != size)
+            throw std::runtime_error("gp-state.npz size does not match");
         const std::size_t name_at = at + 30;
-        const std::size_t data_at = name_at + name_len + extra_len;
-        if (data_at + size > blob.size())
+        if (name_len > blob.size() - name_at ||
+            extra_len > blob.size() - name_at - name_len)
             throw std::runtime_error("gp-state.npz is truncated");
-        // Bit 3 postpones the CRC to a data descriptor, which this writer
-        // never sets. A stored CRC that does not match the bytes is a
-        // corrupt file.
-        if ((flags & 0x8u) == 0 &&
-            crc32(blob.data() + data_at, size) != stored_crc)
+        const std::size_t data_at = name_at + name_len + extra_len;
+        if (static_cast<std::size_t>(size) > blob.size() - data_at)
+            throw std::runtime_error("gp-state.npz is truncated");
+        if (crc32(blob.data() + data_at, size) != stored_crc)
             throw std::runtime_error("gp-state.npz checksum does not match");
-        files.emplace(
+        const auto inserted = files.emplace(
             std::string(reinterpret_cast<const char*>(blob.data() + name_at),
                         name_len),
             std::vector<unsigned char>(
                 blob.begin() + static_cast<std::ptrdiff_t>(data_at),
                 blob.begin() + static_cast<std::ptrdiff_t>(data_at + size)));
+        if (!inserted.second)
+            throw std::runtime_error("gp-state.npz has a duplicate member");
         at = data_at + size;
     }
     if (files.empty()) throw std::runtime_error("gp-state.npz has no arrays");
@@ -237,15 +270,28 @@ ParsedNpy parseNpy(const std::vector<unsigned char>& bytes,
     if (bytes.size() < 10 || bytes[0] != 0x93 ||
         std::memcmp(bytes.data() + 1, "NUMPY", 5) != 0)
         throw std::runtime_error(name + " is not a numpy array");
+    if (bytes[6] != 1 || bytes[7] != 0)
+        throw std::runtime_error(name + " has an unsupported numpy version");
     const auto header_len = read16(bytes, 8);
     if (static_cast<std::size_t>(10 + header_len) > bytes.size())
         throw std::runtime_error(name + " header is truncated");
     const std::string header(reinterpret_cast<const char*>(bytes.data() + 10),
                              header_len);
-    if (header.find("fortran_order") != std::string::npos &&
-        header.find("True") != std::string::npos &&
-        header.find("False") == std::string::npos)
-        throw std::runtime_error(name + " is Fortran-ordered");
+    const auto order_key = header.find("fortran_order");
+    if (order_key != std::string::npos) {
+        const auto colon =
+            header.find(':', order_key + std::strlen("fortran_order"));
+        const auto value_at = colon == std::string::npos
+                                  ? std::string::npos
+                                  : header.find_first_not_of(" \t", colon + 1);
+        const bool is_false =
+            value_at != std::string::npos &&
+            header.compare(value_at, 5, "False") == 0 &&
+            (value_at + 5 >= header.size() || header[value_at + 5] == ',' ||
+             header[value_at + 5] == ' ' || header[value_at + 5] == '\n' ||
+             header[value_at + 5] == '}');
+        if (!is_false) throw std::runtime_error(name + " is Fortran-ordered");
+    }
     // The key is quoted ('descr': '<f8'), so the search starts after that
     // closing quote. Starting on it would take ": " as the dtype.
     const auto descr_key = header.find("'descr'");
@@ -405,10 +451,10 @@ std::vector<unsigned char> f8Matrix(const FieldMatrixd& matrix)
 double energyAt(const Observation& observations, Eigen::Index row)
 {
     if (observations.E.rows() == observations.R.rows() &&
-        observations.E.cols() >= 1)
+        observations.E.cols() == 1)
         return observations.E(row, 0);
     if (observations.E.cols() == observations.R.rows() &&
-        observations.E.rows() >= 1)
+        observations.E.rows() == 1)
         return observations.E(0, row);
     throw std::runtime_error(
         "training energies are neither one column nor one row");
@@ -417,6 +463,14 @@ double energyAt(const Observation& observations, Eigen::Index row)
 Observation normalizedObservations(const Observation& observations)
 {
     if (observations.R.rows() == 0) {
+        if (observations.G.rows() != 0 ||
+            (observations.R.cols() != 0 && observations.G.cols() != 0 &&
+             observations.R.cols() != observations.G.cols()))
+            throw std::runtime_error(
+                "training gradients do not match positions");
+        if (observations.E.rows() != 0)
+            throw std::runtime_error(
+                "training energies are neither one column nor one row");
         // A fitted kernel can sit beside an empty design. E stays one
         // column so the loader's shape check accepts the file.
         Observation out;
@@ -555,8 +609,22 @@ TrainedGpState loadTrainedGpState(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("could not read " + path);
-    std::vector<unsigned char> blob((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
+    in.seekg(0, std::ios::end);
+    const std::streamoff length = in.tellg();
+    if (!in || length < 0) throw std::runtime_error("could not read " + path);
+    if (static_cast<std::uint64_t>(length) >
+        static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()))
+        throw std::runtime_error("could not read " + path);
+    in.clear();
+    in.seekg(0, std::ios::beg);
+    if (!in) throw std::runtime_error("could not read " + path);
+    std::vector<unsigned char> blob(static_cast<std::size_t>(length));
+    if (length > 0) {
+        in.read(reinterpret_cast<char*>(blob.data()),
+                static_cast<std::streamsize>(length));
+        if (in.bad() || in.gcount() != static_cast<std::streamsize>(length))
+            throw std::runtime_error("could not read " + path);
+    }
     const auto files = readZip(blob);
     if (scalarI64(files, "format_version.npy") != 1)
         throw std::runtime_error("unsupported gp-state.npz version");
@@ -578,8 +646,11 @@ TrainedGpState loadTrainedGpState(const std::string& path)
     state.output_mean_frozen = scalarU8(files, "output_mean_frozen.npy") != 0;
     state.pair_cutoff = scalarF8(files, "pair_cutoff.npy");
     state.pair_cutoff_width = scalarF8(files, "pair_cutoff_width.npy");
-    state.model_profile =
-        static_cast<int>(scalarI64(files, "model_profile.npy"));
+    const auto profile = scalarI64(files, "model_profile.npy");
+    if (profile > static_cast<std::int64_t>(std::numeric_limits<int>::max()) ||
+        profile < static_cast<std::int64_t>(std::numeric_limits<int>::min()))
+        throw std::runtime_error("model_profile.npy is out of range");
+    state.model_profile = static_cast<int>(profile);
     state.has_pair_kernel = scalarU8(files, "has_pair_kernel.npy") != 0;
     state.kernel_text = bytesText(files, "kernel_text.npy");
     state.identity = bytesText(files, "identity.npy");
@@ -630,6 +701,9 @@ bool applyTrainedGpState(GaussianProcessRegression& gp,
 void refuseNonFiniteSeedRows(const Observation& observations,
                              Eigen::Index expected_cols)
 {
+    if (static_cast<std::uint64_t>(observations.R.rows()) >
+        static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("gp-state.npz has too many observations");
     if (observations.R.rows() > 0 && expected_cols >= 0 &&
         observations.R.cols() != expected_cols)
         throw std::runtime_error(

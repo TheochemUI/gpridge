@@ -520,3 +520,78 @@ TEST(RgDimerRotationTest, RgminWalkConvergesToTheAnalyticSaddle)
             orient, gpr::Coord(spectrum.eigenvectors().col(0).transpose()))),
         1.0, 1e-3);
 }
+
+TEST(RgDimerRotationTest, NonFiniteCurvatureAndZeroTorqueFailSafely)
+{
+    dimer::Dimer dimer(kSep, true);
+    gpr::Coord R(1, 3);
+    R << 0.2, 0.15, -0.1;
+    gpr::Coord orient(1, 3);
+    orient << 1.0, 0.0, 0.0;
+    gpr::Coord force(1, 3);
+    force << 1.0, -0.5, 0.25;
+    gpr::TransitionParameters translation{0.05, 0.1, 0.0};
+    gpr::LBFGSInfo unused;
+    gpr::Coord moved;
+
+    // NaN curvature must not fall through to the positive-curvature walk.
+    dimer.translate(R, orient, force, std::numeric_limits<double>::quiet_NaN(),
+                    translation, unused, moved);
+    EXPECT_TRUE(moved.isApprox(R));
+
+    // Zero torque and zero curvature yields angle 0 rather than 0/0 NaN.
+    const gpr::Coord zero_g = gpr::Coord::Zero(2, 3);
+    const gpr::Coord zero_f = gpr::Coord::Zero(1, 3);
+    EXPECT_EQ(dimer.estimateRotationalAngle(orient, zero_g, zero_f), 0.0);
+
+    // Positive torque with zero curvature still saturates at pi/4.
+    gpr::Coord unit_f(1, 3);
+    unit_f << 0.0, 1.0, 0.0;
+    EXPECT_NEAR(dimer.estimateRotationalAngle(orient, zero_g, unit_f),
+                0.25 * std::acos(-1.0), 1e-12);
+}
+
+TEST(RgDimerRotationTest, FailedSphereReseedDoesNotReuseStaleSolver)
+{
+    dimer::Dimer dimer(kSep, true);
+    auto history = emptyRotInfo();
+    gpr::Coord center1 = gpr::Coord::Zero(1, 2);
+    gpr::Coord orient = mixedSeed2();
+    gpr::Coord g1(2, 2);
+    g1.row(0) << 0.0, 0.0;
+    g1.row(1) << -kSep * orient(0, 0), kSep * orient(0, 1);
+
+    auto eval_ok = [](gpr::Observation& cand) {
+        fillQuadraticG(cand);
+        return true;
+    };
+    gpr::Coord rotated;
+    gpr::Observation endpoint;
+    double curv = 0.0;
+    ASSERT_EQ(
+        dimer.rotateWithImage1Evaluator(center1, orient, g1, 0.0, true, eval_ok,
+                                        history, rotated, curv, endpoint),
+        dimer::Dimer::RotationStepResult::Updated);
+
+    // Move to a new center where the first seed evaluation fails.
+    gpr::Coord center2(1, 2);
+    center2 << 1.0, -0.5;
+    gpr::Coord g2(2, 2);
+    g2.row(0) << -center2(0, 0), center2(0, 1);
+    g2.row(1) << -(center2(0, 0) + kSep * orient(0, 0)),
+        (center2(0, 1) + kSep * orient(0, 1));
+    auto eval_fail = [](gpr::Observation&) { return false; };
+    EXPECT_EQ(dimer.rotateWithImage1Evaluator(center2, orient, g2, 0.0, true,
+                                              eval_fail, history, rotated, curv,
+                                              endpoint),
+              dimer::Dimer::RotationStepResult::EvaluationFailed);
+
+    // A subsequent valid evaluation at center2 must initialize cleanly instead
+    // of treating center2 as already initialized with center1's solver.
+    ASSERT_EQ(
+        dimer.rotateWithImage1Evaluator(center2, orient, g2, 0.0, true, eval_ok,
+                                        history, rotated, curv, endpoint),
+        dimer::Dimer::RotationStepResult::Updated);
+    EXPECT_NEAR((endpoint.R - center2).norm(), kSep, 1e-12);
+    EXPECT_TRUE(rotated.allFinite());
+}

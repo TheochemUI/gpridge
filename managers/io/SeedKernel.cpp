@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iomanip>
 #include <istream>
+#include <locale>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -22,10 +23,33 @@
 
 namespace gpr::io {
 
+namespace {
+
+// Numeric seed text is a portable dot-decimal record. A global locale that
+// treats '.' as a thousands separator would turn 1.234 into 1234.
+struct ClassicNumericFormat {
+    std::ios_base& stream;
+    std::locale saved;
+    explicit ClassicNumericFormat(std::ios_base& stream)
+        : stream(stream), saved(stream.getloc())
+    {
+        stream.imbue(std::locale::classic());
+    }
+    ~ClassicNumericFormat()
+    {
+        stream.imbue(saved);
+    }
+    ClassicNumericFormat(const ClassicNumericFormat&) = delete;
+    ClassicNumericFormat& operator=(const ClassicNumericFormat&) = delete;
+};
+
+}  // namespace
+
 /// Atomic descriptor identity; moving positions belong to the observations.
 std::string seedKernelAtomsIdentity(const AtomsConfiguration& atoms)
 {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << std::setprecision(17);
     const auto matrix = [&](const auto& value) {
         out << ' ' << value.rows() << ' ' << value.cols();
@@ -52,6 +76,7 @@ std::string kernelIdentity(const GaussianProcessRegression& gp,
                            bool heat, bool components)
 {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << (components ? "v2 " : "v1 ")
         << static_cast<int>(gp.getModelProfile()) << ' '
         << gp.getUseZBLPriorMean() << ' ' << gp.getUseFFPriorMean() << ' '
@@ -189,6 +214,7 @@ bool readSeedKernelAtomTypes(std::istream& input, AtomsConfiguration& atoms,
     }
     if (input.bad() || identity.empty()) return false;
     std::istringstream row(identity);
+    row.imbue(std::locale::classic());
     std::string version;
     int profile, zbl, ff, manifold, heat = 0;
     if (!(row >> version >> profile >> zbl >> ff >> manifold) ||
@@ -263,6 +289,7 @@ void writeSeedKernel(std::ostream& out, const GaussianProcessRegression& gp,
         throw std::invalid_argument(
             "atomic environment parameters cannot use the pair seed-kernel "
             "format");
+    const ClassicNumericFormat classic_out(out);
     const auto& covariance = gp.getSexpAtCovarianceFunction();
     const auto& lengths = covariance.getLengthScaleRef();
     const auto& chart = covariance.manifoldChart();
@@ -325,6 +352,7 @@ bool readSeedKernel(std::istream& input, GaussianProcessRegression& gp,
     std::string line, identity;
     while (std::getline(input, line)) {
         std::istringstream row(line);
+        row.imbue(std::locale::classic());
         std::string key;
         if (!(row >> key)) continue;
         if (!seen.insert(key).second) return false;

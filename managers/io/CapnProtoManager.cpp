@@ -11,6 +11,8 @@
 #include <unistd.h>
 
 #include <array>
+#include <cstddef>
+#include <stdexcept>
 
 #include "gpr/Enums.h"
 #include "schema/gprd_params.capnp.h"
@@ -20,31 +22,63 @@ namespace gpr::io {
 void loadParametersFromCapnp(const std::string& binary_filename,
                              gpr::InputParameters& parameters)
 {
-    int fd = open(binary_filename.c_str(), O_RDONLY);
+    int fd = open(binary_filename.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) {
         throw std::runtime_error("Error: Could not open file: " +
                                  binary_filename);
     }
+    // Cap'n Proto throws on a truncated or malformed message. Release the
+    // descriptor and the mapping on every exit, including those throws.
+    struct MappedFile {
+        int fd;
+        void* ptr;
+        std::size_t length;
+        explicit MappedFile(int open_fd)
+            : fd(open_fd), ptr(MAP_FAILED), length(0)
+        {
+        }
+        ~MappedFile()
+        {
+            if (ptr != MAP_FAILED) munmap(ptr, length);
+            if (fd >= 0) close(fd);
+        }
+        MappedFile(const MappedFile&) = delete;
+        MappedFile& operator=(const MappedFile&) = delete;
+        MappedFile(MappedFile&&) = delete;
+        MappedFile& operator=(MappedFile&&) = delete;
+    } mapped(fd);
 
     struct stat file_stats;
-    if (fstat(fd, &file_stats) < 0) {
-        close(fd);
+    if (fstat(mapped.fd, &file_stats) < 0) {
         throw std::runtime_error("Error: Could not get file stats for: " +
                                  binary_filename);
     }
     off_t size = file_stats.st_size;
-
+    if (size < 0) {
+        throw std::runtime_error("Error: Input file has an invalid size: " +
+                                 binary_filename);
+    }
     if (size == 0) {
-        close(fd);
         throw std::runtime_error("Error: Input file is empty: " +
                                  binary_filename);
     }
-    const void* mapped_ptr = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
-    if (mapped_ptr == MAP_FAILED) {
-        close(fd);
+    if (!S_ISREG(file_stats.st_mode)) {
+        throw std::runtime_error("Error: Input is not a regular file: " +
+                                 binary_filename);
+    }
+    if (static_cast<std::size_t>(size) % sizeof(capnp::word) != 0) {
+        throw std::runtime_error("Error: Truncated Cap'n Proto message: " +
+                                 binary_filename);
+    }
+    void* view = mmap(nullptr, static_cast<std::size_t>(size), PROT_READ,
+                      MAP_SHARED, mapped.fd, 0);
+    if (view == MAP_FAILED) {
         throw std::runtime_error("Error: Could not mmap file: " +
                                  binary_filename);
     }
+    mapped.length = static_cast<std::size_t>(size);
+    mapped.ptr = view;
+    const void* mapped_ptr = mapped.ptr;
 
     kj::ArrayPtr<const capnp::word> wordPtr(
         reinterpret_cast<const capnp::word*>(mapped_ptr),
@@ -67,10 +101,11 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     auto problemReader = paramsReader.getProblem();
     parameters.actdist_fro.value = problemReader.getActdistFro();
     parameters.dimer_sep.value = problemReader.getDimerSep();
-    if (problemReader.getMethodRot() == DimerOptimizer::LBFGS)
-        parameters.method_rot.value = "LBFGS_alg";
-    if (problemReader.getMethodTrans() == DimerOptimizer::LBFGS)
-        parameters.method_trans.value = "LBFGS_alg";
+    if (problemReader.getMethodRot() != DimerOptimizer::LBFGS ||
+        problemReader.getMethodTrans() != DimerOptimizer::LBFGS)
+        throw std::runtime_error("Unknown dimer optimizer in configuration");
+    parameters.method_rot.value = "LBFGS_alg";
+    parameters.method_trans.value = "LBFGS_alg";
 
     auto paramTransReader = problemReader.getParamTrans();
     parameters.param_trans.value[0] = paramTransReader.getStepLength();
@@ -124,6 +159,9 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         case (::ConvergenceForceNorm::MAX_FORCE_ON_ATOM):
             parameters.convergence_force_norm.value = 2;
             break;
+        default:
+            throw std::runtime_error(
+                "Unknown convergence force norm in configuration");
     }
 
     // --- GPR Model ---
@@ -176,7 +214,8 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             break;
         }
         default:
-            throw("Shouldn't be here");
+            throw std::runtime_error(
+                "Unknown distance metric in configuration");
     }
     parameters.es_threshold.value = earlyStoppingReader.getThreshold();
     parameters.es_use_adaptive_threshold.value =
@@ -211,6 +250,9 @@ void loadParametersFromCapnp(const std::string& binary_filename,
                 case (::ScgCurvatureMode::NLML_HESSIAN_VECTOR):
                     parameters.curvature_mode.value = "nlml_hessian_vector";
                     break;
+                default:
+                    throw std::runtime_error(
+                        "Unknown SCG curvature mode in configuration");
             }
             break;
         }
@@ -226,6 +268,9 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             parameters.amsgrad.value = adamReader.getAmsgrad();
             break;
         }
+        default:
+            throw std::runtime_error(
+                "Unknown hyperparameter algorithm in configuration");
     }
 
     // --- Pruning ---
@@ -267,9 +312,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         parameters.cell_dimensions.value[i] = cellDimsReader[i];
     }
 
-    // Cleanup
-    munmap(const_cast<void*>(mapped_ptr), size);
-    close(fd);
+    // MappedFile releases the mapping and the descriptor.
 }
 
 namespace {
@@ -416,6 +459,9 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
     auto dimer = unified.getMethod().getDimer();
     dimer.setActdistFro(problem.getActdistFro());
     dimer.setDimerSep(problem.getDimerSep());
+    if (problem.getMethodRot() != DimerOptimizer::LBFGS ||
+        problem.getMethodTrans() != DimerOptimizer::LBFGS)
+        throw std::runtime_error("Unknown dimer optimizer in configuration");
     dimer.setMethodRot(gpr::schema::DimerOptimizer::LBFGS);
     dimer.setMethodTrans(gpr::schema::DimerOptimizer::LBFGS);
     {
@@ -457,10 +503,13 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
             dimer.setConvergenceForceNorm(
                 gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
             break;
-        default:
+        case ::ConvergenceForceNorm::L2_NORM:
             dimer.setConvergenceForceNorm(
                 gpr::schema::ConvergenceForceNorm::L2_NORM);
             break;
+        default:
+            throw std::runtime_error(
+                "Unknown convergence force norm in configuration");
     }
     {
         const auto src = legacy.getOrientInit();
@@ -515,9 +564,12 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
         case ::DistanceMetric::RMSD:
             early.setDistMetric(gpr::schema::DistanceMetric::RMSD);
             break;
-        default:
+        case ::DistanceMetric::EMD:
             early.setDistMetric(gpr::schema::DistanceMetric::EMD);
             break;
+        default:
+            throw std::runtime_error(
+                "Unknown distance metric in configuration");
     }
     early.setThreshold(early_src.getThreshold());
     early.setUseAdaptiveThreshold(early_src.getUseAdaptiveThreshold());
@@ -544,7 +596,7 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
         dst.setEps(src.getEps());
         dst.setWeightDecay(src.getWeightDecay());
         dst.setAmsgrad(src.getAmsgrad());
-    } else {
+    } else if (opt_src.getAlgorithm() == ::HyperparameterOptimizer::SCG) {
         optimizer.setAlgorithm(gpr::schema::HyperparameterOptimizer::SCG);
         const auto src = opt_src.getScg();
         auto dst = optimizer.initScg();
@@ -559,10 +611,16 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
                 dst.setCurvatureMode(
                     gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
                 break;
-            default:
+            case ::ScgCurvatureMode::EXACT:
                 dst.setCurvatureMode(gpr::schema::ScgCurvatureMode::EXACT);
                 break;
+            default:
+                throw std::runtime_error(
+                    "Unknown SCG curvature mode in configuration");
         }
+    } else {
+        throw std::runtime_error(
+            "Unknown hyperparameter algorithm in configuration");
     }
 
     const auto prune_src = legacy.getPruning();

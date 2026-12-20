@@ -3881,11 +3881,34 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         // The supplied chart spans the certifier's complete physical space.
         // Its mass-weighted Gram matrix keeps the selected mode independent
         // of normalization and mixing of the supplied chart columns.
+        const Eigen::MatrixXd sym_reduced =
+            0.5 * (reduced + reduced.transpose());
+        const Eigen::MatrixXd sym_gram = 0.5 * (gram + gram.transpose());
         const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd>
-            spectrum(0.5 * (reduced + reduced.transpose()), gram);
+            spectrum(sym_reduced, sym_gram);
         if (spectrum.info() != Eigen::Success ||
             !spectrum.eigenvalues().allFinite())
             return false;
+        Eigen::VectorXd lam_sub = spectrum.eigenvalues().head(2);
+        Eigen::MatrixXd x_sub = spectrum.eigenvectors().leftCols(2);
+        if constexpr (gpr::safemath::hasRgsafemath()) {
+            try {
+                Eigen::VectorXd lam_refined = lam_sub;
+                Eigen::MatrixXd x_refined = x_sub;
+                (void)gpr::safemath::symGevSubsetRefine(
+                    sym_reduced, sym_gram, x_refined, lam_refined, 4, 1e-13);
+                if (lam_refined.allFinite() && x_refined.allFinite()) {
+                    if (lam_refined(0) > lam_refined(1)) {
+                        std::swap(lam_refined(0), lam_refined(1));
+                        x_refined.col(0).swap(x_refined.col(1));
+                    }
+                    lam_sub = std::move(lam_refined);
+                    x_sub = std::move(x_refined);
+                }
+            } catch (const std::exception&) {
+                // Keep Eigen's verified GEV eigenpairs on refinement failure.
+            }
+        }
         Eigen::MatrixXd physical =
             frame_qr.householderQ() *
             Eigen::MatrixXd::Identity(dimension, physical_dimension);
@@ -3897,16 +3920,18 @@ bool AtomicDimer::commitExternallyCertifiedRefinement(
         const Eigen::MatrixXd skew = 0.5 * (measured - measured.transpose());
         const Eigen::JacobiSVD<Eigen::MatrixXd> error_spectrum(skew);
         if (!error_spectrum.singularValues().allFinite()) return false;
+        const double max_abs_eig =
+            std::max(spectrum.eigenvalues().cwiseAbs().maxCoeff(),
+                     lam_sub.cwiseAbs().maxCoeff());
         const double weighted_resolution =
             std::max(error_spectrum.singularValues().maxCoeff(),
                      std::numeric_limits<double>::epsilon() *
-                         static_cast<double>(physical_dimension) *
-                         spectrum.eigenvalues().cwiseAbs().maxCoeff());
-        if (!(spectrum.eigenvalues()(0) < -weighted_resolution) ||
-            !(spectrum.eigenvalues()(1) > weighted_resolution))
+                         static_cast<double>(physical_dimension) * max_abs_eig);
+        if (!(lam_sub(0) < -weighted_resolution) ||
+            !(lam_sub(1) > weighted_resolution))
             return false;
-        Eigen::VectorXd mode = cartesian_basis * spectrum.eigenvectors().col(0);
-        const double norm = mode.stableNorm();
+        Eigen::VectorXd mode = cartesian_basis * x_sub.col(0);
+        const double norm = gpr::safemath::blueNorm2(mode);
         if (!(norm > 0.0) || !std::isfinite(norm)) return false;
         mode /= norm;
         if (orient_init.rows() == 1 && orient_init.cols() == dimension &&

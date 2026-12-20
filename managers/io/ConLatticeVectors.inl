@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 namespace gpr::io {
 namespace {
@@ -42,13 +43,156 @@ bool consumeJson(const char*& p, const char* end, char token)
     return true;
 }
 
+// True when the double overload of std::from_chars is declared. The
+// feature-test macro value 201611 only covers integers, and __APPLE__ is not
+// a stand-in for "this overload is missing".
+template <typename T>
+struct CanFromChars {
+    template <typename U>
+    static auto probe(int)
+        -> decltype(std::from_chars(static_cast<const char*>(nullptr),
+                                    static_cast<const char*>(nullptr),
+                                    *static_cast<U*>(nullptr)),
+                    std::true_type{});
+
+    template <typename>
+    static std::false_type probe(...);
+
+    static constexpr bool value = decltype(probe<T>(0))::value;
+};
+
+template <typename T>
+constexpr bool jsonForceIstream() noexcept
+{
+    // sizeof keeps T dependent so if constexpr can discard the other backend.
+    static_cast<void>(sizeof(T));
+#if defined(GPR_CON_FORCE_JSON_ISTREAM)
+    return true;
+#else
+    return false;
+#endif
+}
+
+enum class JsonConvert { Ok, Range, Bad };
+
+template <typename T>
+JsonConvert convertJsonDouble(const char* start, const char* stop, T& value)
+{
+    if constexpr (CanFromChars<T>::value && !jsonForceIstream<T>()) {
+        value = T{0};
+        const auto parsed = std::from_chars(start, stop, value);
+        if (parsed.ptr != stop) return JsonConvert::Bad;
+        if (parsed.ec == std::errc{}) {
+            return std::isfinite(value) ? JsonConvert::Ok : JsonConvert::Range;
+        }
+        if (parsed.ec == std::errc::result_out_of_range)
+            return JsonConvert::Range;
+        return JsonConvert::Bad;
+    } else {
+        std::istringstream stream{
+            std::string(start, static_cast<std::size_t>(stop - start))};
+        stream.imbue(std::locale::classic());
+        if (!(stream >> value) || !stream.eof() || !std::isfinite(value))
+            return JsonConvert::Range;
+        return JsonConvert::Ok;
+    }
+}
+
+double jsonSignedZero(bool negative) noexcept
+{
+    return negative ? std::copysign(0.0, -1.0) : 0.0;
+}
+
+bool jsonSignificandIsZero(const char* s, const char* end) noexcept
+{
+    if (s < end && *s == '-') ++s;
+    for (; s < end; ++s) {
+        if (*s == 'e' || *s == 'E') break;
+        if (*s >= '1' && *s <= '9') return false;
+    }
+    return true;
+}
+
+// Saturated floor(log10(|x|)) for a grammar-valid non-zero JSON number.
+// The cap is far outside the binary64 exponent range.
+int jsonFloorLog10(const char* s, const char* end) noexcept
+{
+    constexpr long long kCap = 1000000000LL;
+    if (s < end && *s == '-') ++s;
+    const char* const int_begin = s;
+    const char* p = s;
+    while (p < end && *p >= '0' && *p <= '9')
+        ++p;
+    const char* const int_end = p;
+    const char* frac_begin = nullptr;
+    const char* frac_end = nullptr;
+    if (p < end && *p == '.') {
+        ++p;
+        frac_begin = p;
+        while (p < end && *p >= '0' && *p <= '9')
+            ++p;
+        frac_end = p;
+    }
+    long long exp = 0;
+    if (p < end && (*p == 'e' || *p == 'E')) {
+        ++p;
+        int exp_sign = 1;
+        if (p < end && *p == '+') {
+            ++p;
+        } else if (p < end && *p == '-') {
+            exp_sign = -1;
+            ++p;
+        }
+        while (p < end && *p == '0')
+            ++p;
+        int exp_abs = 0;
+        bool saturated = false;
+        while (p < end && *p >= '0' && *p <= '9') {
+            if (exp_abs > 100000000) {
+                saturated = true;
+                break;
+            }
+            exp_abs = exp_abs * 10 + (*p - '0');
+            ++p;
+        }
+        exp = saturated ? kCap : static_cast<long long>(exp_abs);
+        if (exp_sign < 0) exp = -exp;
+    }
+    auto clamp = [](long long v) noexcept -> int {
+        if (v > kCap) return static_cast<int>(kCap);
+        if (v < -kCap) return static_cast<int>(-kCap);
+        return static_cast<int>(v);
+    };
+    const char* sig = int_begin;
+    while (sig < int_end && *sig == '0')
+        ++sig;
+    if (sig < int_end) {
+        const long long places = static_cast<long long>(int_end - sig);
+        return clamp(exp + places - 1);
+    }
+    if (frac_begin != nullptr) {
+        const char* frac = frac_begin;
+        while (frac < frac_end && *frac == '0')
+            ++frac;
+        if (frac < frac_end) {
+            const long long zeros = static_cast<long long>(frac - frac_begin);
+            return clamp(exp - zeros - 1);
+        }
+    }
+    return 0;
+}
+
 const char* parseJsonNumber(const char* p, const char* end, double& out)
 {
     p = skipJsonSpace(p, end);
     if (p >= end) return nullptr;
-    // Validate RFC 8259 JSON number grammar so NaN, Inf, leading '+', and hex
-    // literals are rejected uniformly across all standard libraries (including
-    // Apple libc++ where floating-point std::from_chars may be unavailable).
+    // RFC 8259 grammar first, so NaN, Inf, a leading '+', and hex literals are
+    // rejected before any C library conversion. Overflow becomes a hard
+    // failure. A non-zero value that rounds to zero under binary64 becomes a
+    // signed zero, matching strtod in the C locale (and the istream fallback).
+    // std::from_chars reports that underflow as result_out_of_range and leaves
+    // the output unmodified, so the exponent class below is what keeps the two
+    // backends from disagreeing on inputs such as 1e-400 versus 1e400.
     const char* const start = p;
     if (*p == '-') {
         ++p;
@@ -75,21 +219,33 @@ const char* parseJsonNumber(const char* p, const char* end, double& out)
         while (p < end && *p >= '0' && *p <= '9')
             ++p;
     }
+    const bool negative = (*start == '-');
+    if (jsonSignificandIsZero(start, p)) {
+        out = jsonSignedZero(negative);
+        return p;
+    }
+    const int mag = jsonFloorLog10(start, p);
+    // 10^309 is past DBL_MAX. 10^-325 is below half the tiniest subnormal.
+    if (mag >= 309) return nullptr;
+    if (mag <= -325) {
+        out = jsonSignedZero(negative);
+        return p;
+    }
     double value = 0.0;
-#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L && \
-    !defined(__APPLE__)
-    const auto parsed = std::from_chars(start, p, value);
-    if (parsed.ec != std::errc{} || parsed.ptr != p || !std::isfinite(value))
-        return nullptr;
-#else
-    std::istringstream stream(
-        std::string(start, static_cast<std::size_t>(p - start)));
-    stream.imbue(std::locale::classic());
-    if (!(stream >> value) || !stream.eof() || !std::isfinite(value))
-        return nullptr;
-#endif
-    out = value;
-    return p;
+    const JsonConvert converted = convertJsonDouble(start, p, value);
+    if (converted == JsonConvert::Ok) {
+        out = value;
+        return p;
+    }
+    // floor(log10) == -324 is the only decade that contains both values that
+    // round to zero and values that round to a subnormal. A range error there
+    // means the correctly rounded result is zero. Larger magnitudes are
+    // rejected so a failed parse of an ordinary fraction cannot become 0.
+    if (converted == JsonConvert::Range && mag <= -324) {
+        out = jsonSignedZero(negative);
+        return p;
+    }
+    return nullptr;
 }
 
 const char* skipJsonString(const char* p, const char* end)

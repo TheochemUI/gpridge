@@ -58,8 +58,11 @@ inline bool segmentBallInterval(const Eigen::VectorXd& from,
                                 const Eigen::VectorXd& center, double radius,
                                 double& lo, double& hi)
 {
-    if (std::isnan(radius) || !from.allFinite() || !step.allFinite() ||
-        !center.allFinite()) {
+    // A negative radius is an empty ball. Non-finite radii are not finite
+    // trust balls, and a short center must not be indexed off its end.
+    if (!(radius >= 0.0) || !std::isfinite(radius) ||
+        from.size() != step.size() || from.size() != center.size() ||
+        !from.allFinite() || !step.allFinite() || !center.allFinite()) {
         return false;
     }
     const Eigen::Index d = from.size();
@@ -72,7 +75,16 @@ inline bool segmentBallInterval(const Eigen::VectorXd& from,
         const Eigen::VectorXd v = step.segment(begin, width);
         const double a = v.squaredNorm();
         const double b = u.dot(v);
-        const double c = u.squaredNorm() - radius * radius;
+        // ||u||^2 - radius^2 cancels on the sphere and can call an exterior
+        // point interior. hypot is overflow-safe for a group of at most 3.
+        double unorm = 0.0;
+        if (width == 1)
+            unorm = std::abs(u(0));
+        else if (width == 2)
+            unorm = std::hypot(u(0), u(1));
+        else
+            unorm = std::hypot(u(0), u(1), u(2));
+        const double c = (unorm - radius) * (unorm + radius);
         if (a == 0.0) {
             if (c > 0.0) return false;
             continue;
@@ -80,7 +92,9 @@ inline bool segmentBallInterval(const Eigen::VectorXd& from,
         // Solve a s^2 + 2 b s + c = 0 using Kahan's FMA discriminant and
         // cancellation-free Citardauq roots.
         const auto roots = gpr::safemath::solveQuadraticReal(a, 2.0 * b, c);
-        if (!roots.has_value()) return false;
+        if (!roots.has_value() || !std::isfinite(roots->first) ||
+            !std::isfinite(roots->second))
+            return false;
         lo = std::max(lo, roots->first);
         hi = std::min(hi, roots->second);
         if (lo > hi) return false;
@@ -98,6 +112,8 @@ double trustCoveredFraction(const Centers& centers, const Eigen::VectorXd& from,
                             const Eigen::VectorXd& to, double radius,
                             double join_tolerance = 1.0e-12)
 {
+    if (from.size() != to.size() || centers.cols() != from.size()) return 0.0;
+    if (!(radius >= 0.0) || !std::isfinite(radius)) return 0.0;
     const Eigen::VectorXd step = to - from;
     std::vector<std::pair<double, double>> intervals;
     intervals.reserve(static_cast<std::size_t>(centers.rows()));

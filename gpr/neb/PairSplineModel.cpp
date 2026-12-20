@@ -48,6 +48,25 @@ inline void cubic(double u, double& b, double& db, double& d2b)
     }
 }
 
+// True when r2 is finite and lies in [rmin2, rcut2).
+inline bool pairInRange(double r2, double rmin2, double rcut2)
+{
+    return r2 >= rmin2 && r2 < rcut2;
+}
+
+// Knot coordinate on [0, n_intervals) small enough to cast to int.
+// NaN and an out-of-range t are rejected first. The cast is undefined
+// for those values.
+inline bool splineInterval(double t, std::size_t n_intervals, int& idx)
+{
+    if (!(t >= 0.0) ||
+        !(t < static_cast<double>(std::numeric_limits<int>::max())) ||
+        !(t < static_cast<double>(n_intervals)))
+        return false;
+    idx = static_cast<int>(t);
+    return static_cast<std::size_t>(idx) < n_intervals;
+}
+
 }  // namespace
 
 PairSplineModel::PairSplineModel(Eigen::Index n_moving,
@@ -200,8 +219,8 @@ inline bool PairSplineModel::lookup(double r, double& phi, double& dphi,
                                     double& d2phi) const
 {
     const double t = (r - r_min_) / h_;
-    const int k = static_cast<int>(t);
-    if (t < 0.0 || k >= static_cast<int>(table_.size())) return false;
+    int k = 0;
+    if (!splineInterval(t, table_.size(), k)) return false;
     const double v = t - static_cast<double>(k);
     const auto& c = table_[static_cast<std::size_t>(k)];
     phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
@@ -214,7 +233,8 @@ void PairSplineModel::radial(double r, double& phi, double& dphi,
                              double& d2phi) const
 {
     phi = dphi = d2phi = 0.0;
-    if (!ready_ || r < r_min_ || r >= r_cut_) return;
+    // NaN fails both open comparisons and would fall into lookup.
+    if (!ready_ || !(r >= r_min_) || !(r < r_cut_)) return;
     (void)lookup(r, phi, dphi, d2phi);
     applyEnvelope(r, phi, dphi, d2phi);
 }
@@ -591,7 +611,9 @@ void PairSplineModel::features(const Eigen::VectorXd& x, Eigen::VectorXd& phi,
     for (const auto& p: list_) {
         if (!separation(p, x, d, r)) continue;
         basis(r, first, b, db, d2b);
-        const Eigen::Vector3d n = d / r;
+        // r == 0 has no direction. The envelope value is finite there.
+        const double inv_r = r > 0.0 ? 1.0 / r : 0.0;
+        const Eigen::Vector3d n = d * inv_r;
         for (int k = 0; k < 4; ++k) {
             const int index = first + k;
             if (index < 0 || index >= n_basis_) continue;
@@ -650,8 +672,9 @@ bool PairSplineModel::fit()
     A(0, 0) += 1e-12;
     Eigen::LDLT<Eigen::MatrixXd> ldlt(A);
     if (ldlt.info() != Eigen::Success) return false;
-    weights_ = ldlt.solve(rhs);
-    if (!weights_.allFinite()) return false;
+    const Eigen::VectorXd solved = ldlt.solve(rhs);
+    if (!solved.allFinite()) return false;
+    weights_ = solved;
     ready_ = true;
     ++fit_count_;
     tabulate();
@@ -719,10 +742,11 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         _mm256_store_pd(rs, rv);
         _mm256_store_pd(ts, tv);
         for (int lane = 0; lane < 4; ++lane) {
-            if (r2s[lane] < rmin2 || r2s[lane] >= rcut2) continue;
+            if (!pairInRange(r2s[lane], rmin2, rcut2)) continue;
             const double t = ts[lane];
-            const int idx = static_cast<int>(t);
-            if (t < 0.0 || idx >= n_intervals) continue;
+            int idx = 0;
+            if (!splineInterval(t, static_cast<std::size_t>(n_intervals), idx))
+                continue;
             const double v = t - static_cast<double>(idx);
             const double* c = coef + 4 * idx;
             double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
@@ -730,7 +754,8 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
             double unused = 0.0;
             applyEnvelope(rs[lane], phi, dphi, unused);
             esum += phi;
-            if (!gp) continue;
+            // r == 0 has no direction. Keep the finite value, skip the force.
+            if (!gp || !(rs[lane] > 0.0)) continue;
             const double s = dphi / rs[lane];
             const double gx = s * dxs[lane], gy = s * dys[lane],
                          gz = s * dzs[lane];
@@ -754,11 +779,12 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         const double dy = X[a + 1] - X[b + 1] + sy[k];
         const double dz = X[a + 2] - X[b + 2] + sz[k];
         const double r2 = dx * dx + dy * dy + dz * dz;
-        if (r2 < rmin2 || r2 >= rcut2) continue;
+        if (!pairInRange(r2, rmin2, rcut2)) continue;
         const double r = std::sqrt(r2);
         const double t = (r - r_min) * inv_h;
-        const int idx = static_cast<int>(t);
-        if (t < 0.0 || idx >= n_intervals) continue;
+        int idx = 0;
+        if (!splineInterval(t, static_cast<std::size_t>(n_intervals), idx))
+            continue;
         const double v = t - static_cast<double>(idx);
         const double* c = coef + 4 * idx;
         double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
@@ -766,7 +792,8 @@ void PairSplineModel::sumRange(List& list, std::size_t begin, std::size_t end,
         double unused = 0.0;
         applyEnvelope(r, phi, dphi, unused);
         esum += phi;
-        if (!gp) continue;
+        // r == 0 has no direction. Keep the finite value, skip the force.
+        if (!gp || !(r > 0.0)) continue;
         const double s = dphi / r;
         const double gx = s * dx, gy = s * dy, gz = s * dz;
         double* gi = gp + a;
@@ -807,11 +834,12 @@ void PairSplineModel::sumIndexed(const List& list,
         const double dy = X[a + 1] - X[b + 1] + sy[static_cast<std::size_t>(k)];
         const double dz = X[a + 2] - X[b + 2] + sz[static_cast<std::size_t>(k)];
         const double r2 = dx * dx + dy * dy + dz * dz;
-        if (r2 < rmin2 || r2 >= rcut2) continue;
+        if (!pairInRange(r2, rmin2, rcut2)) continue;
         const double r = std::sqrt(r2);
         const double t = (r - r_min) * inv_h;
-        const int idx = static_cast<int>(t);
-        if (t < 0.0 || idx >= n_intervals) continue;
+        int idx = 0;
+        if (!splineInterval(t, static_cast<std::size_t>(n_intervals), idx))
+            continue;
         const double v = t - static_cast<double>(idx);
         const double* c = coef + 4 * idx;
         double phi = c[0] + v * (c[1] + v * (c[2] + v * c[3]));
@@ -819,7 +847,8 @@ void PairSplineModel::sumIndexed(const List& list,
         double unused = 0.0;
         applyEnvelope(r, phi, dphi, unused);
         esum += phi;
-        if (!gp) continue;
+        // r == 0 has no direction. Keep the finite value, skip the force.
+        if (!gp || !(r > 0.0)) continue;
         const double s = dphi / r;
         const double gx = s * dx, gy = s * dy, gz = s * dz;
         double* gi = gp + a;
@@ -908,7 +937,7 @@ double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
                                       const std::vector<char>& atom_mask,
                                       Eigen::VectorXd* gradient, int slot) const
 {
-    if (gradient && gradient->size() != x.size()) gradient->setZero(x.size());
+    if (gradient) gradient->setZero(x.size());
     if (!ready_ || x.size() != 3 * n_moving_ ||
         atom_mask.size() != static_cast<std::size_t>(n_moving_))
         return 0.0;
@@ -933,7 +962,7 @@ double PairSplineModel::partialEnergy(const Eigen::VectorXd& x,
             dphi += weights_(1 + index) * db[k];
         }
         e += phi;
-        if (gradient) {
+        if (gradient && r > 0.0) {
             const Eigen::Vector3d g = (dphi / r) * d;
             if (mi) gradient->segment<3>(3 * p.i) += g;
             if (mj) gradient->segment<3>(3 * p.j) -= g;
@@ -958,7 +987,7 @@ Eigen::MatrixXd PairSplineModel::hessian(const Eigen::VectorXd& x,
     Eigen::Vector3d d;
     double r;
     for (const auto& p: list_) {
-        if (!separation(p, x, d, r)) continue;
+        if (!separation(p, x, d, r) || !(r > 0.0)) continue;
         double phi, dphi, d2phi;
         radial(r, phi, dphi, d2phi);
         const Eigen::Vector3d nvec = d / r;

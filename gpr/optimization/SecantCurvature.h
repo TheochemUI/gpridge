@@ -355,6 +355,10 @@ namespace detail {
     if (!(diagonal.array() > 0.0).all() || !diagonal.allFinite())
         throw std::invalid_argument(
             "measured-step secant seed requires a positive coordinate weight");
+    if (secant.measuredSteps().cols() == 0)
+        return SecantSeedStatus::NoResolvedCurvature;
+    if (secant.measuredSteps().rows() != model.rows())
+        return SecantSeedStatus::DimensionMismatch;
     const Eigen::MatrixXd steps =
         (secant.measuredSteps().array().colwise() / diagonal.array().sqrt())
             .matrix();

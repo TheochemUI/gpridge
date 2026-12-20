@@ -7,6 +7,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <functional>
 #include <vector>
@@ -66,9 +67,10 @@ public:
      * @brief Append an observation.
      *
      * `x` is the full input and `local_gradient` the gradient on the
-     * gradient coordinates. An input within `duplicate_distance` of a
-     * retained observation replaces that observation. Nonfinite values
-     * are rejected and the model is unchanged.
+     * gradient coordinates. An input within `duplicate_distance` of one
+     * retained observation replaces that observation in place. Nonfinite
+     * values, and a gradient coordinate outside `x`, are rejected and the
+     * model is unchanged. A non-finite separation does not match a row.
      */
     /// Distance at which `add` replaces an observation when the caller
     /// does not pass a wider reach.
@@ -195,16 +197,28 @@ struct LocalObservation {
  * drop another row. A new input is appended, and the oldest row leaves
  * only while the deque is past the window. `window` is floored at 2,
  * as `setWindow` does. Returns true when an existing row was
- * overwritten.
+ * overwritten. Non-finite values, and a row whose width differs from
+ * the retained history, are rejected and the deque is unchanged.
  */
 inline bool retainLocalObservation(std::deque<LocalObservation>& rows,
                                    const LocalObservation& incoming, int window,
                                    double reach)
 {
+    if (!std::isfinite(incoming.energy) || !incoming.x.allFinite() ||
+        !incoming.gradient.allFinite())
+        return false;
+    if (!rows.empty() &&
+        (rows.front().x.size() != incoming.x.size() ||
+         rows.front().gradient.size() != incoming.gradient.size()))
+        return false;
     const int kept = std::max(2, window);
+    const bool reach_ok = std::isfinite(reach);
     for (auto& row: rows) {
-        if (row.x.size() == incoming.x.size() &&
-            (row.x - incoming.x).norm() <= reach) {
+        if (!reach_ok || row.x.size() != incoming.x.size() ||
+            row.gradient.size() != incoming.gradient.size())
+            continue;
+        const double dist = (row.x - incoming.x).norm();
+        if (std::isfinite(dist) && dist <= reach) {
             row = incoming;
             return true;
         }

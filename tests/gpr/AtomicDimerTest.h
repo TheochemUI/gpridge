@@ -232,6 +232,7 @@ public:
     void verifyStationaryEnergyBoundHandback();
     void verifyHyperparameterPoolFollowsTheFootprint();
     void verifyFootprintRefitKeepsTheMeasuredCurvature();
+    void verifyStationaryFootprintRefitKeepsSignalVariance();
     void verifyPositiveDispMaxCapsFixedTrustThreshold();
     void verifyMax1dLogRatioLimitStopsWhenReached();
     void verifySurrogateForceStopIgnoresUnreadMember();

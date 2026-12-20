@@ -32,7 +32,7 @@ public:
     bool load(const std::string& path = {});
     [[nodiscard]] bool loaded() const noexcept
     {
-        return true;
+        return major_ == RGSADDLE_ABI_MAJOR && minor_ >= kMinimumAbiMinor;
     }
 
     using Band = RgsaddleBand*;

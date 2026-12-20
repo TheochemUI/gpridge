@@ -103,7 +103,9 @@ public:
     EnginePotential& operator=(const EnginePotential&) = delete;
 
     /// Energy and forces for one system. Returns the engine status; zero is
-    /// success. @p variance may be null.
+    /// success. @p variance may be null. A negative atom count, or a
+    /// coordinate count that does not fit in size_t, is
+    /// RGPOT_ENGINE_ERR_INVALID and does not call the plugin.
     int force(long n_atoms, const double* positions, const int* atomic_nrs,
               const double* box, double* forces, double* energy,
               double* variance);
@@ -115,7 +117,9 @@ public:
     }
 
     /// Strided-uniform batch: @p n_systems systems of one composition.
-    /// @p boxes holds 9 doubles per system.
+    /// @p boxes holds 9 doubles per system. A negative count, or a product
+    /// that does not fit in size_t, is RGPOT_ENGINE_ERR_INVALID and does not
+    /// call the plugin.
     int forceBatch(long n_systems, long n_atoms, const double* positions,
                    const int* atomic_nrs, const double* boxes, double* forces,
                    double* energies, double* variances);
@@ -276,7 +280,8 @@ private:
     void* hessian_action_checked_ = nullptr;
     void* prediction_supported_checked_ = nullptr;
     void* gpr_stats_ = nullptr;
-    /// The CUDA torch runtime loaded for this engine; it stays loaded.
+    /// libtorch_cuda.so is pinned with RTLD_NODELETE in open(). This is
+    /// not an owning dl handle.
     void* torch_cuda_ = nullptr;
     void* destroy_ = nullptr;
     void* model_state_ = nullptr;
@@ -292,7 +297,7 @@ private:
     EngineAbiStamp stamp_{};
     int abi_version_ = 0;
     int oracle_threads_ = 1;
-    bool dead_ = false;
+    mutable bool dead_ = false;
     std::string library_;
     std::string resolved_path_;
 };

@@ -13,6 +13,7 @@
 #ifdef USE_READCON_DB
 #include <filesystem>
 
+#include "ReadconDbAbi.h"
 #include "readcon-db.h"
 #endif
 
@@ -418,18 +419,26 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
 std::size_t ingestConDirectory(const std::string& corpus_dir,
                                const std::string& tree)
 {
+    gpr::readcon_db_abi::requireCompatibleLibrary();
     namespace fs = std::filesystem;
     fs::create_directories(corpus_dir);
     readcon_db::Corpus corpus(corpus_dir.c_str());
     std::vector<fs::path> files;
     for (const auto& entry: fs::recursive_directory_iterator(tree)) {
-        if (!entry.is_regular_file()) continue;
+        std::error_code ec;
+        const fs::file_status status = entry.symlink_status(ec);
+        if (ec || !fs::is_regular_file(status)) continue;
         if (entry.path().extension() != ".con") continue;
         files.push_back(entry.path());
     }
     std::sort(files.begin(), files.end());
     std::size_t ingested = 0;
     for (const auto& file: files) {
+        std::error_code ec;
+        const fs::file_status again = fs::symlink_status(file, ec);
+        if (ec || !fs::is_regular_file(again))
+            throw std::runtime_error("ingest refused a non-regular file " +
+                                     file.string());
         uint32_t n = 0;
         const int status = rkrdb_append_trajectory(
             corpus.id(), static_cast<uint64_t>(ingested + 1),

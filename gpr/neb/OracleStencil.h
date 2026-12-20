@@ -276,9 +276,13 @@ inline void writeCartesianOracleStencil(
     output << "{\"schema_version\":"
            << (write_directions ? 3 : (write_refinement ? 2 : 1))
            << ",\"complete\":" << (stencil.complete() ? "true" : "false")
-           << ",\"displacement_A\":" << stencil.displacement
-           << ",\"wall_s\":" << stencil.wall_seconds
-           << ",\"oracle_calls\":" << oracle_calls;
+           << ",\"displacement_A\":" << stencil.displacement << ",\"wall_s\":";
+    // A zero duration is reported as NaN. JSON has no token for it.
+    if (std::isfinite(stencil.wall_seconds))
+        output << stencil.wall_seconds;
+    else
+        output << "null";
+    output << ",\"oracle_calls\":" << oracle_calls;
     if (stencil.center_reused) output << ",\"center_reused\":true";
     output << ",\"atomic_numbers\":";
     write_array(atomic_numbers.size(),

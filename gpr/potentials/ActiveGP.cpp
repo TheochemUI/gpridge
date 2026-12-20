@@ -6,9 +6,21 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace pot {
+namespace {
+
+bool sampleFinite(const double* values, long count)
+{
+    if (values == nullptr) return false;
+    for (long i = 0; i < count; ++i)
+        if (!std::isfinite(values[i])) return false;
+    return true;
+}
+
+}  // namespace
 
 ActiveGP::ActiveGP(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
                    OracleFn oracle, Config config)
@@ -74,9 +86,16 @@ int ActiveGP::acquire(long n_atoms, const double* positions,
     const int rc = oracle_(n_atoms, positions, atomic_nrs, box, energy, forces);
     ++oracle_calls_;
     if (rc != 0) return rc;
+    // 3 * n_atoms overflows a hostile count. A non-finite sample would
+    // stay in the posterior: distances and the kernel become NaN.
+    if (n_atoms <= 0 || n_atoms > std::numeric_limits<long>::max() / 3)
+        return -1;
+    const long dof = 3 * n_atoms;
+    if (energy == nullptr || positions == nullptr || !std::isfinite(*energy) ||
+        !sampleFinite(positions, dof) || !sampleFinite(forces, dof))
+        return 1;
     if (!learn) return 0;
 
-    const long dof = 3 * n_atoms;
     Eigen::VectorXd R(dof);
     Eigen::VectorXd G(dof);
     for (long i = 0; i < dof; ++i) {
@@ -117,18 +136,15 @@ int ActiveGP::force(long n_atoms, const double* positions,
     // Acquired rows do not define a posterior before incorporation.
     const bool cold = !session_->gp.activateMaterializedPosterior();
     double var = 0.0;
+    bool prediction_bad = false;
     if (!cold) {
         predict(n_atoms, positions, forces, energy, &var);
         // *energy is the prediction only after this write. On the cold
         // path the caller's slot is unread and must not skip acquisition.
-        // A non-finite prediction returns a sized zero gradient and does
-        // not call abs on the force.
-        if (!std::isfinite(*energy)) {
-            for (long i = 0; i < 3 * n_atoms; ++i)
-                forces[i] = 0.0;
-            if (variance != nullptr) *variance = var;
-            return 0;
-        }
+        // A non-finite prediction is delegated. abs is not applied to a
+        // non-finite force, and a zero gradient is not returned as success.
+        prediction_bad = !std::isfinite(*energy) || !std::isfinite(var) ||
+                         !sampleFinite(forces, 3 * n_atoms);
     }
 
     const double sigma = noiseSigma();
@@ -137,28 +153,21 @@ int ActiveGP::force(long n_atoms, const double* positions,
     const double sd = std::sqrt(var);
 
     // A cold model has no posterior to gate on.
-    bool delegate = cold || sd > lo;
+    bool delegate = cold || prediction_bad || sd > lo;
     AcquireReason reason =
         cold ? AcquireReason::Variance
              : (sd > hi ? AcquireReason::Reject : AcquireReason::Variance);
-    bool learn = !(!cold && sd > hi);
+    bool learn = prediction_bad || !(!cold && sd > hi);
+    if (prediction_bad) reason = AcquireReason::Variance;
 
     // Certify below force: a surrogate convergence claim is verified
-    // against ground truth before it can stand.
+    // against ground truth before it can stand. A non-finite prediction
+    // already delegated, so this loop only sees finite forces.
     if (!delegate && config_.certify_below_force > 0.0) {
         double max_force = 0.0;
-        bool finite_forces = true;
-        for (long i = 0; i < 3 * n_atoms; ++i) {
-            if (!std::isfinite(forces[i])) {
-                finite_forces = false;
-                break;
-            }
+        for (long i = 0; i < 3 * n_atoms; ++i)
             max_force = std::max(max_force, std::abs(forces[i]));
-        }
-        if (!finite_forces) {
-            for (long i = 0; i < 3 * n_atoms; ++i)
-                forces[i] = 0.0;
-        } else if (max_force < config_.certify_below_force) {
+        if (max_force < config_.certify_below_force) {
             delegate = true;
             reason = AcquireReason::Certify;
             learn = true;
@@ -195,14 +204,31 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     std::vector<double> var(static_cast<std::size_t>(n_systems), 0.0);
     long worst = -1;
     double worst_sd = -1.0;
+    long bad = -1;
     for (long s = 0; s < n_systems; ++s) {
         if (cold) {
+            // No posterior yet. Zero force and zero variance on a system
+            // this call does not acquire would be a stationary, exact
+            // answer. Leave those slots non-finite and infinitely
+            // uncertain. The acquired system is overwritten below.
+            energies[s] = std::numeric_limits<double>::quiet_NaN();
+            var[static_cast<std::size_t>(s)] =
+                std::numeric_limits<double>::infinity();
             for (long i = 0; i < dof; ++i)
-                forces[s * dof + i] = 0.0;
-            energies[s] = 0.0;
+                forces[s * dof + i] = std::numeric_limits<double>::quiet_NaN();
         } else {
             predict(n_atoms, positions + s * dof, forces + s * dof,
                     &energies[s], &var[static_cast<std::size_t>(s)]);
+            const bool finite_prediction =
+                std::isfinite(energies[s]) &&
+                std::isfinite(var[static_cast<std::size_t>(s)]) &&
+                sampleFinite(forces + s * dof, dof);
+            // NaN does not compare above worst_sd, so a broken prediction
+            // would otherwise be skipped and returned as success.
+            if (!finite_prediction) {
+                if (bad < 0) bad = s;
+                continue;
+            }
         }
         const double sd = std::sqrt(var[static_cast<std::size_t>(s)]);
         if (sd > worst_sd) {
@@ -216,10 +242,11 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     const double hi = config_.sigma_hi_factor * sigma;
 
     // Acquisition: the least resolved system above the gate is the
-    // one worth a true evaluation this round.
-    if (cold || (worst >= 0 && worst_sd > lo)) {
-        const long pick = cold ? 0 : worst;
-        const bool learn = cold || worst_sd <= hi;
+    // one worth a true evaluation this round. A non-finite prediction
+    // is learned from; a huge gate variance is not.
+    if (cold || bad >= 0 || (worst >= 0 && worst_sd > lo)) {
+        const long pick = cold ? 0 : (bad >= 0 ? bad : worst);
+        const bool learn = cold || bad >= 0 || worst_sd <= hi;
         const int rc = acquire(n_atoms, positions + pick * dof, atomic_nrs,
                                boxes != nullptr ? boxes + pick * 9 : nullptr,
                                &energies[pick], forces + pick * dof,
@@ -241,6 +268,16 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
         pending_incorporation_ = false;
         const std::uint64_t after = session_->surfaceEpoch();
         if (after != before && on_model_update_) on_model_update_(after);
+    }
+    // Cold leftovers stay non-finite on purpose (see above) and the
+    // batch contract still returns 0 after the one acquisition. A warm
+    // batch that still holds a non-finite system did not answer.
+    if (!cold) {
+        for (long s = 0; s < n_systems; ++s) {
+            if (!std::isfinite(energies[s]) ||
+                !sampleFinite(forces + s * dof, dof))
+                return 1;
+        }
     }
     return 0;
 }

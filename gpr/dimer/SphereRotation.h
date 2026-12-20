@@ -29,11 +29,25 @@ public:
                std::size_t memory, const gpr::Observation& endpoint,
                const gpr::Observation* previous = nullptr)
     {
+        const double separation_sq = separation * separation;
+        if (!(separation > 0.0) || !std::isfinite(separation_sq) ||
+            !(separation_sq > 0.0) || physical.cols() == 0 ||
+            physical.rows() != center.cols() || !physical.allFinite() ||
+            center.rows() != 1 || center.cols() <= 0 || !center.allFinite() ||
+            gradient.size() != center.cols() || !gradient.allFinite())
+            return false;
+        const bool endpoint_ok =
+            endpoint.R.rows() == center.rows() &&
+            endpoint.R.cols() == center.cols() && endpoint.R.allFinite() &&
+            endpoint.G.rows() == 1 && endpoint.G.cols() == center.cols() &&
+            endpoint.G.allFinite() && endpoint.E.rows() == 1 &&
+            endpoint.E.cols() == 1 && endpoint.E.allFinite();
+        if (!endpoint_ok) return false;
+
         center_ = center;
         gradient_ = gradient;
         physical_ = physical;
         separation_ = separation;
-        if (!valid(endpoint) || physical.cols() == 0) return false;
         reference_ = endpoint;
         accepted_ = endpoint;
         accepted_axis_.resize(0);
@@ -49,29 +63,46 @@ public:
         if (!solver_) return false;
         rgmin_solver_set_manifold(solver_.get(), RGMIN_MANIFOLD_SPHERE);
         rgmin_solver_set_accept(solver_.get(), RGMIN_ACCEPT_ENERGY);
-        if (previous && valid(*previous)) {
-            const Eigen::VectorXd old_axis =
-                (physical_.transpose() *
-                 (previous->R - center_).row(0).transpose())
-                    .normalized();
-            const Eigen::VectorXd axis =
-                (physical_.transpose() *
-                 (endpoint.R - center_).row(0).transpose())
-                    .normalized();
-            Eigen::VectorXd old_gradient =
+        if (previous != nullptr && previous->R.rows() == center_.rows() &&
+            previous->R.cols() == center_.cols() && previous->R.allFinite() &&
+            previous->G.rows() == 1 && previous->G.cols() == center_.cols() &&
+            previous->G.allFinite() && previous->E.rows() == 1 &&
+            previous->E.cols() == 1 && previous->E.allFinite()) {
+            const Eigen::VectorXd old_raw =
                 physical_.transpose() *
-                (previous->G.row(0).transpose() - gradient_) / separation_;
-            Eigen::VectorXd new_gradient =
+                (previous->R - center_).row(0).transpose();
+            const Eigen::VectorXd new_raw =
                 physical_.transpose() *
-                (endpoint.G.row(0).transpose() - gradient_) / separation_;
-            old_gradient -= old_axis.dot(old_gradient) * old_axis;
-            new_gradient -= axis.dot(new_gradient) * axis;
-            Eigen::VectorXd displacement = axis - old_axis;
-            displacement -= axis.dot(displacement) * axis;
-            const Eigen::VectorXd change =
-                new_gradient - old_gradient + axis.dot(old_gradient) * axis;
-            rgmin_solver_push_pair(solver_.get(), displacement.data(),
-                                   change.data(), axis.size());
+                (endpoint.R - center_).row(0).transpose();
+            const double old_norm = old_raw.norm();
+            const double new_norm = new_raw.norm();
+            // .normalized() of a zero or underflowed axis is not a unit vector.
+            if (old_norm > 0.0 && new_norm > 0.0 && std::isfinite(old_norm) &&
+                std::isfinite(new_norm)) {
+                const Eigen::VectorXd old_axis = old_raw / old_norm;
+                const Eigen::VectorXd axis = new_raw / new_norm;
+                Eigen::VectorXd old_gradient =
+                    physical_.transpose() *
+                    (previous->G.row(0).transpose() - gradient_) / separation_;
+                Eigen::VectorXd new_gradient =
+                    physical_.transpose() *
+                    (endpoint.G.row(0).transpose() - gradient_) / separation_;
+                if (old_gradient.allFinite() && new_gradient.allFinite()) {
+                    old_gradient -= old_axis.dot(old_gradient) * old_axis;
+                    new_gradient -= axis.dot(new_gradient) * axis;
+                    Eigen::VectorXd displacement = axis - old_axis;
+                    displacement -= axis.dot(displacement) * axis;
+                    const Eigen::VectorXd change =
+                        new_gradient - old_gradient +
+                        axis.dot(old_gradient) * axis;
+                    if (displacement.allFinite() && change.allFinite() &&
+                        displacement.norm() > 0.0) {
+                        rgmin_solver_push_pair(solver_.get(),
+                                               displacement.data(),
+                                               change.data(), axis.size());
+                    }
+                }
+            }
         }
         return true;
     }
@@ -83,8 +114,13 @@ public:
               const gpr::Observation* initial_endpoint, gpr::Coord& rotated,
               gpr::Observation& endpoint)
     {
+        const double separation_sq = separation * separation;
         if (physical.rows() != center.cols() || physical.cols() == 0 ||
-            !physical.allFinite())
+            !physical.allFinite() || center.rows() != 1 || center.cols() <= 0 ||
+            !center.allFinite() || gradient.size() != center.cols() ||
+            !gradient.allFinite() || orientation.rows() != 1 ||
+            orientation.cols() != center.cols() || !(separation > 0.0) ||
+            !std::isfinite(separation_sq) || !(separation_sq > 0.0))
             return false;
         const bool same_problem =
             solver_ && separation_ == separation && equal(center_, center) &&
@@ -101,12 +137,11 @@ public:
             axis /= norm;
         }
         if (!same_problem) {
-            center_ = center;
-            gradient_ = gradient;
-            physical_ = physical;
-            separation_ = separation;
+            // Commit members only inside start(), after the seed is accepted.
+            // Writing them first makes the next call look like the same
+            // problem and reuse a solver built for the previous center.
             gpr::Observation seed;
-            seed.R = geometry(axis);
+            seed.R = center + separation * (physical * axis).transpose();
             if (initial_endpoint && initial_endpoint->R.isApprox(seed.R)) {
                 seed = *initial_endpoint;
             } else if (!evaluate(seed)) {
@@ -156,6 +191,10 @@ public:
                 output = state.physical_.transpose() *
                          (image.G.row(0).transpose() - state.gradient_) /
                          state.separation_;
+                if (!std::isfinite(*value) || !output.allFinite()) {
+                    ctx.failed = true;
+                    return RGMIN_INTERNAL_ERROR;
+                }
                 ctx.last = std::move(image);
                 return RGMIN_SUCCESS;
             } catch (...) {
@@ -204,7 +243,9 @@ private:
 
     bool valid(const gpr::Observation& image) const
     {
-        return image.G.rows() == 1 && image.G.cols() == center_.cols() &&
+        return image.R.rows() == center_.rows() &&
+               image.R.cols() == center_.cols() && image.R.allFinite() &&
+               image.G.rows() == 1 && image.G.cols() == center_.cols() &&
                image.G.allFinite() && image.E.rows() == 1 &&
                image.E.cols() == 1 && image.E.allFinite();
     }

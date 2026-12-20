@@ -50,6 +50,12 @@ inline Eigen::MatrixXd massWeightedRigidMotions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses)
 {
     const Eigen::Index n = masses.size();
+    // No atoms: masses.sum() is 0 and the 0-by-6 basis makes JacobiSVD assert.
+    // A short position vector makes segment<3> read off the end. A
+    // non-positive mass makes the mass-weighted basis undefined.
+    if (n <= 0 || positions.size() != 3 * n || !positions.allFinite() ||
+        !masses.allFinite() || (masses.array() <= 0.0).any())
+        return Eigen::MatrixXd(0, 6);
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
     for (Eigen::Index i = 0; i < n; ++i)
         centre += masses(i) * positions.segment<3>(3 * i);
@@ -76,7 +82,17 @@ inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
                                              const Eigen::VectorXd& masses)
 {
     const Eigen::MatrixXd rigid = massWeightedRigidMotions(positions, masses);
+    // A non-finite basis (NaN positions, a non-positive mass) makes Jacobi
+    // report rank 0 and a full U. rightCols then spans every coordinate, and
+    // the eigen-solve reports a zero spectrum. An empty basis asserts.
+    if (positions.size() == 0 || rigid.rows() != positions.size() ||
+        !rigid.allFinite())
+        return Eigen::MatrixXd(0, 0);
     const Eigen::JacobiSVD<Eigen::MatrixXd> svd(rigid, Eigen::ComputeFullU);
+    if (svd.info() != Eigen::Success ||
+        svd.matrixU().cols() != positions.size() ||
+        svd.rank() > positions.size())
+        return Eigen::MatrixXd(0, 0);
     return svd.matrixU().rightCols(positions.size() - svd.rank());
 }
 /// `columns` holds the Cartesian Hessian actions: column j is the central
@@ -96,8 +112,14 @@ inline StencilIndex analyzeStencilIndex(
 {
     StencilIndex out;
     const Eigen::Index dof = positions.size();
-    if (columns.rows() != dof || columns.cols() != dof ||
-        masses.size() * 3 != dof || !columns.allFinite())
+    // dof == 0 reaches a 0-by-0 product, which asserts. Non-finite
+    // positions or a non-positive mass make the rigid complement undefined.
+    // Rejecting them here also stops the reduced branch from substituting
+    // the measured image and certifying that geometry.
+    if (dof == 0 || columns.rows() != dof || columns.cols() != dof ||
+        masses.size() * 3 != dof || !columns.allFinite() ||
+        !positions.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any())
         return out;
     Eigen::VectorXd inverse_root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
@@ -114,11 +136,20 @@ inline StencilIndex analyzeStencilIndex(
         Eigen::VectorXd root(dof);
         for (Eigen::Index k = 0; k < dof; ++k)
             root(k) = std::sqrt(masses(k / 3));
-        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(root.asDiagonal() *
-                                                       *measured);
+        const Eigen::MatrixXd weighted = root.asDiagonal() * (*measured);
+        if (!weighted.allFinite()) return out;
+        // Unpivoted Householder Q completes a rank-deficient set with
+        // directions that were not measured, so a collinear stencil reads
+        // rebuilt Hessian columns. Keep the numerical column space.
+        // 1e-8 is relative to the largest pivot, the same floor the Ritz
+        // probes use after normalizing a direction.
+        Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(weighted);
+        qr.setThreshold(1e-8);
+        const Eigen::Index rank = qr.rank();
+        if (rank <= 0) return out;
         const Eigen::MatrixXd image =
-            qr.householderQ() *
-            Eigen::MatrixXd::Identity(dof, measured->cols());
+            qr.householderQ() * Eigen::MatrixXd::Identity(dof, rank);
+        if (!image.allFinite()) return out;
         const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
         out.resolution = largestSingularValue(block);
         // A periodic stencil also measures the rotations, which are not
@@ -126,6 +157,7 @@ inline StencilIndex analyzeStencilIndex(
         // for a complete stencil. Directions that do not span the
         // complement (frozen atoms, other masses) keep their own image.
         vibrational = vibrationalComplement(positions, masses);
+        if (vibrational.rows() != dof) return out;
         const double outside =
             (vibrational - image * (image.transpose() * vibrational)).norm();
         if (vibrational.cols() == 0 || !(outside <= 1e-8)) vibrational = image;
@@ -133,6 +165,7 @@ inline StencilIndex analyzeStencilIndex(
         out.resolution = largestSingularValue(antisymmetric);
         vibrational = vibrationalComplement(positions, masses);
     }
+    if (vibrational.rows() != dof) return out;
     const Eigen::MatrixXd projected =
         vibrational.transpose() * out.hessian * vibrational;
     // A molecule whose rigid motions already span every coordinate has an
@@ -215,10 +248,20 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
     RefinedWeakModes out;
     const Eigen::Index dof = positions.size();
     const Eigen::Index k = weak.cols();
-    if (k == 0 || weak.rows() != dof) return out;
+    if (k == 0 || weak.rows() != dof || masses.size() * 3 < dof ||
+        !positions.allFinite() || !weak.allFinite() || !(step > 0.0) ||
+        !std::isfinite(step))
+        return out;
+    const double half_step = 0.5 * step;
+    if (!(half_step > 0.0) || !std::isfinite(half_step) ||
+        !std::isfinite(2.0 * step))
+        return out;
     Eigen::VectorXd root(dof);
-    for (Eigen::Index i = 0; i < dof; ++i)
-        root(i) = std::sqrt(masses(i / 3));
+    for (Eigen::Index i = 0; i < dof; ++i) {
+        const double mass = masses(i / 3);
+        if (!(mass > 0.0) || !std::isfinite(mass)) return out;
+        root(i) = std::sqrt(mass);
+    }
     Eigen::MatrixXd directions(dof, k);
     Eigen::VectorXd norms(k);
     for (Eigen::Index j = 0; j < k; ++j) {
@@ -228,12 +271,33 @@ RefinedWeakModes refineWeakModes(const Eigen::VectorXd& positions,
         directions.col(j) = cartesian / norms(j);
     }
     Eigen::MatrixXd points(dof, 4 * k);
-    const double offsets[4] = {step, -step, 0.5 * step, -0.5 * step};
-    for (Eigen::Index j = 0; j < k; ++j)
+    const double offsets[4] = {step, -step, half_step, -half_step};
+    bool stationary = false;
+    for (Eigen::Index j = 0; j < k; ++j) {
+        const Eigen::VectorXd coarse = step * directions.col(j);
+        const Eigen::VectorXd fine = half_step * directions.col(j);
+        const Eigen::VectorXd plus = positions + coarse;
+        const Eigen::VectorXd plus_fine = positions + fine;
+        const Eigen::VectorXd minus = positions - coarse;
+        const Eigen::VectorXd minus_fine = positions - fine;
+        // A step below the coordinate ulp leaves every sample on the
+        // centre. The difference quotient is then a false zero curvature
+        // and the eigen-solve still reports success. The samples are still
+        // measured: coincident requests are one gradient evaluation, and
+        // the certificate stays unresolved.
+        if (!coarse.allFinite() || !fine.allFinite() || !plus.allFinite() ||
+            !plus_fine.allFinite() || !minus.allFinite() ||
+            !minus_fine.allFinite())
+            return out;
+        if ((plus - positions).squaredNorm() == 0.0 ||
+            (plus_fine - positions).squaredNorm() == 0.0)
+            stationary = true;
         for (int o = 0; o < 4; ++o)
             points.col(4 * j + o) = positions + offsets[o] * directions.col(j);
+    }
     const Eigen::MatrixXd g = gradients(points);
     if (g.rows() != 4 * k || g.cols() != dof || !g.allFinite()) return out;
+    if (stationary) return out;
     Eigen::MatrixXd action(dof, k), truncation(dof, k), even(dof, k);
     for (Eigen::Index j = 0; j < k; ++j) {
         const Eigen::VectorXd coarse =
@@ -525,7 +589,12 @@ StencilIndexCertificate certifyStencilIndex(
     if (weak > 0 && out.negative_upper < 0.0) {
         const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
             symmetric);
-        if (spectrum.info() != Eigen::Success) return out;
+        if (spectrum.info() != Eigen::Success) {
+            // The higher-order test did not finish. An unresolved
+            // restriction certifies neither a saddle nor a minimum.
+            out.first_order = false;
+            return out;
+        }
         const Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
         const Eigen::VectorXd magnitude = mode.cwiseAbs();
         out.weak_error = magnitude.dot(errors * magnitude) + allowance;
@@ -536,7 +605,10 @@ StencilIndexCertificate certifyStencilIndex(
         } else {
             const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> lower(
                 comparison.topLeftCorner(weak, weak), Eigen::EigenvaluesOnly);
-            if (lower.info() != Eigen::Success) return out;
+            if (lower.info() != Eigen::Success) {
+                out.first_order = false;
+                return out;
+            }
             out.weak_block_lower = lower.eigenvalues()(0) - allowance;
             if (weak > 1 && out.weak_block_lower <= 0.0)
                 out.weak_block_lower =
@@ -558,14 +630,20 @@ StencilIndexCertificate certifyStencilIndex(
             (cross_error * magnitude)(0) + allowance;
         Eigen::Matrix2d majorant;
         majorant << out.negative_upper, coupling, coupling, upper;
+        if (!majorant.allFinite()) {
+            out.first_order = false;
+            return out;
+        }
         const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> pair(
             majorant, Eigen::EigenvaluesOnly);
-        if (pair.info() == Eigen::Success) {
-            out.negative_pair_upper = pair.eigenvalues()(1) + allowance;
-            out.higher_order = out.negative_pair_upper < 0.0;
-            out.weak_higher_order = out.higher_order;
-            if (out.higher_order) out.escape = positive_modes * mode;
+        if (pair.info() != Eigen::Success) {
+            out.first_order = false;
+            return out;
         }
+        out.negative_pair_upper = pair.eigenvalues()(1) + allowance;
+        out.higher_order = out.negative_pair_upper < 0.0;
+        out.weak_higher_order = out.higher_order;
+        if (out.higher_order) out.escape = positive_modes * mode;
     }
     return out;
 }
@@ -925,7 +1003,9 @@ PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
     PairRitzProbe out;
     const Eigen::Index dof = center.size();
     if (masses.size() * 3 != dof || u.size() != dof || v.size() != dof ||
-        !(step > 0.0))
+        !(step > 0.0) || !std::isfinite(step) || !std::isfinite(2.0 * step) ||
+        !center.allFinite() || !masses.allFinite() || !u.allFinite() ||
+        !v.allFinite() || (masses.array() <= 0.0).any())
         return out;
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
@@ -937,13 +1017,26 @@ PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
     yv -= yu.dot(yv) * yu;
     if (!(yv.norm() > 1e-8)) return out;
     yv.normalize();
-    out.points.resize(dof, 4);
     const Eigen::VectorXd xu = yu.cwiseQuotient(root);
     const Eigen::VectorXd xv = yv.cwiseQuotient(root);
-    out.points.col(0) = center + step * xu;
-    out.points.col(1) = center - step * xu;
-    out.points.col(2) = center + step * xv;
-    out.points.col(3) = center - step * xv;
+    const Eigen::VectorXd du = step * xu;
+    const Eigen::VectorXd dv = step * xv;
+    const Eigen::VectorXd pu = center + du;
+    const Eigen::VectorXd pv = center + dv;
+    const Eigen::VectorXd mu = center - du;
+    const Eigen::VectorXd mv = center - dv;
+    // A step that does not move the stored coordinates produces a false
+    // zero curvature. An overflowing step is not a sample either.
+    if (!du.allFinite() || !dv.allFinite() || !pu.allFinite() ||
+        !pv.allFinite() || !mu.allFinite() || !mv.allFinite() ||
+        (pu - center).squaredNorm() == 0.0 ||
+        (pv - center).squaredNorm() == 0.0)
+        return out;
+    out.points.resize(dof, 4);
+    out.points.col(0) = pu;
+    out.points.col(1) = mu;
+    out.points.col(2) = pv;
+    out.points.col(3) = mv;
     out.gradients = gradients(out.points);
     if (out.gradients.rows() != 4 || out.gradients.cols() != dof ||
         !out.gradients.allFinite())
@@ -1003,7 +1096,10 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
     SubspaceRitzProbe out;
     const Eigen::Index dof = center.size();
     if (masses.size() * 3 != dof || candidates.rows() != dof ||
-        candidates.cols() == 0 || !(step > 0.0) || !candidates.allFinite())
+        candidates.cols() == 0 || !(step > 0.0) || !std::isfinite(step) ||
+        !std::isfinite(2.0 * step) || !center.allFinite() ||
+        !masses.allFinite() || !candidates.allFinite() ||
+        (masses.array() <= 0.0).any())
         return out;
     Eigen::VectorXd root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
@@ -1027,8 +1123,14 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
     for (Eigen::Index j = 0; j < m; ++j) {
         out.basis.col(j) = kept[static_cast<std::size_t>(j)];
         const Eigen::VectorXd x = out.basis.col(j).cwiseQuotient(root);
-        out.points.col(2 * j) = center + step * x;
-        out.points.col(2 * j + 1) = center - step * x;
+        const Eigen::VectorXd move = step * x;
+        const Eigen::VectorXd plus = center + move;
+        const Eigen::VectorXd minus = center - move;
+        if (!x.allFinite() || !move.allFinite() || !plus.allFinite() ||
+            !minus.allFinite() || (plus - center).squaredNorm() == 0.0)
+            return out;
+        out.points.col(2 * j) = plus;
+        out.points.col(2 * j + 1) = minus;
     }
     out.gradients = gradients(out.points);
     if (out.gradients.rows() != 2 * m || out.gradients.cols() != dof ||

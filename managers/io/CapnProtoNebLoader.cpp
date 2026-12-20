@@ -5,6 +5,7 @@
 // Reader adapters share the same mappings for binary and TOML configuration.
 
 #include <iostream>
+#include <stdexcept>
 
 #include "CapnProtoManager.h"
 #include "UnifiedConfigMessage.h"
@@ -365,6 +366,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     const auto dimer = params.getMethod().getDimer();
     parameters.actdist_fro.value = dimer.getActdistFro();
     parameters.dimer_sep.value = dimer.getDimerSep();
+    if (dimer.getMethodRot() != gpr::schema::DimerOptimizer::LBFGS ||
+        dimer.getMethodTrans() != gpr::schema::DimerOptimizer::LBFGS)
+        throw std::invalid_argument("Unknown dimer optimizer in configuration");
     parameters.method_rot.value = "LBFGS_alg";
     parameters.method_trans.value = "LBFGS_alg";
     const auto translation = dimer.getParamTrans();
@@ -406,6 +410,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
             parameters.convergence_force_norm.value = 2;
             break;
+        default:
+            throw std::invalid_argument(
+                "Unknown convergence force norm in configuration");
     }
 
     const auto run = params.getRunSelector();
@@ -475,14 +482,17 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
             case gpr::schema::ScgCurvatureMode::EXACT:
                 parameters.curvature_mode.value = "exact";
                 break;
+            case gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE:
+                parameters.curvature_mode.value = "finite_difference";
+                break;
             case gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR:
                 parameters.curvature_mode.value = "nlml_hessian_vector";
                 break;
             default:
-                parameters.curvature_mode.value = "finite_difference";
-                break;
+                throw std::invalid_argument(
+                    "Unknown SCG curvature mode in configuration");
         }
-    } else {
+    } else if (optimizer.isAdam()) {
         parameters.optimization_alg.value = "ADAM_opt";
         const auto adam = optimizer.getAdam();
         parameters.learning_rate.value = adam.getLr();
@@ -492,6 +502,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         parameters.epsilon.value = adam.getEps();
         parameters.weight_decay.value = adam.getWeightDecay();
         parameters.amsgrad.value = adam.getAmsgrad();
+    } else {
+        throw std::invalid_argument(
+            "Unknown hyperparameter algorithm in configuration");
     }
 
     const auto pruning = params.getPruning();

@@ -210,4 +210,38 @@ TEST(TrustRegionSegmentTest, NonFiniteGeometryIsOutsideTheTrustUnion)
     EXPECT_TRUE(std::isinf(maxAtomDisplacement(vec({inf, 0.0, 0.0}))));
 }
 
+TEST(TrustRegionSegmentTest,
+     InfiniteNegativeRadiusAndMismatchedDimensionsAreZero)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    const Eigen::MatrixXd origin = rowsOf({{0.0, 0.0, 0.0}});
+    const Eigen::VectorXd inside = vec({0.5, 0.0, 0.0});
+    const Eigen::VectorXd to = vec({1.5, 0.0, 0.0});
+
+    EXPECT_EQ(trustCoveredFraction(origin, inside, inside, inf), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, inside, to, inf), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, inside, inside, -inf), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, inside, inside, -1.0), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, inside, to, -1.0), 0.0);
+
+    // Mismatched dimensions fail closed instead of reading past the end.
+    EXPECT_EQ(trustCoveredFraction(rowsOf({{0.0, 0.0}}), inside, to, 1.0), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, vec({0.0, 0.0}), to, 1.0), 0.0);
+}
+
+TEST(TrustRegionSegmentTest, ExteriorPointOneUlpOutsideLargeRadiusIsRejected)
+{
+    // ||u||^2 - R^2 cancels to zero one ulp outside R = 1e8, which used to
+    // classify exterior stationary points as inside the trust ball.
+    const double radius = 1.0e8;
+    const double outside =
+        std::nextafter(radius, std::numeric_limits<double>::infinity());
+    const Eigen::MatrixXd origin = rowsOf({{0.0, 0.0, 0.0}});
+    const Eigen::VectorXd point = vec({outside, 0.0, 0.0});
+    EXPECT_EQ(trustCoveredFraction(origin, point, point, radius), 0.0);
+    EXPECT_EQ(trustCoveredFraction(origin, vec({radius, 0.0, 0.0}),
+                                   vec({radius, 0.0, 0.0}), radius),
+              1.0);
+}
+
 }  // namespace

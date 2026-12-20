@@ -30,7 +30,7 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
         return;
     const double curvature =
         s.segment(offset, length).dot(y.segment(offset, length));
-    if (std::isfinite(curvature) && curvature <= 0.0) {
+    if (!(std::isfinite(curvature) && curvature > 0.0)) {
         s.segment(offset, length).setZero();
         y.segment(offset, length).setZero();
     }
@@ -53,6 +53,10 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
                                  const std::deque<double>& rho_hist,
                                  const Eigen::VectorXd& force, double H0)
 {
+    if (!(H0 > 0.0) || !std::isfinite(H0)) {
+        throw std::runtime_error(
+            "rgmin L-BFGS direction: H0 scale is not positive");
+    }
     return twoLoopRecursion(
         s_hist, y_hist, rho_hist, force,
         [H0](const Eigen::VectorXd& v) -> Eigen::VectorXd { return H0 * v; });
@@ -65,12 +69,19 @@ extern "C" int32_t gprLbfgsApplyH0(void* user, const double* v, double* out,
 {
     const auto* apply = static_cast<
         const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>*>(user);
-    const Eigen::Map<const Eigen::VectorXd> in(v, static_cast<Eigen::Index>(n));
-    const Eigen::VectorXd applied = (*apply)(in);
-    if (static_cast<std::size_t>(applied.size()) != n) return 1;
-    for (std::size_t i = 0; i < n; ++i)
-        out[i] = applied[static_cast<Eigen::Index>(i)];
-    return 0;
+    try {
+        const Eigen::Map<const Eigen::VectorXd> in(
+            v, static_cast<Eigen::Index>(n));
+        const Eigen::VectorXd applied = (*apply)(in);
+        if (static_cast<std::size_t>(applied.size()) != n ||
+            !applied.allFinite())
+            return 1;
+        for (std::size_t i = 0; i < n; ++i)
+            out[i] = applied[static_cast<Eigen::Index>(i)];
+        return 0;
+    } catch (...) {
+        return 1;
+    }
 }
 
 }  // namespace
@@ -108,6 +119,16 @@ Eigen::VectorXd twoLoopRecursion(
         // ||s|| ||y||) or a rho that is not finite and positive. The
         // pair stays out of the handle. A failed call throws
         // rgmin_last_error() and does not run another two-loop.
+        const double sy = s_hist[k].dot(y_hist[k]);
+        const double s_norm = s_hist[k].stableNorm();
+        const double y_norm = y_hist[k].stableNorm();
+        const double relative = 1.0e-8 * s_norm * y_norm;
+        if (!s_hist[k].allFinite() || !y_hist[k].allFinite() ||
+            !std::isfinite(sy) || !std::isfinite(s_norm) ||
+            !std::isfinite(y_norm) || !(sy > 0.0) || !(sy > relative) ||
+            !(rho_hist[k] > 0.0) || !std::isfinite(rho_hist[k])) {
+            continue;
+        }
         if (rgmin_lbfgs_pairs_push_rho(pairs, s_hist[k].data(),
                                        y_hist[k].data(), rho_hist[k], len,
                                        &stored) != RGMIN_SUCCESS) {
@@ -130,6 +151,9 @@ Eigen::VectorXd twoLoopRecursion(
         const std::string text = msg != nullptr ? msg : "";
         throw std::runtime_error(text.empty() ? "rgmin_lbfgs_direction failed"
                                               : text);
+    }
+    if (!direction.allFinite()) {
+        throw std::runtime_error("rgmin L-BFGS direction is not finite");
     }
     return direction;
 }

@@ -13,10 +13,48 @@
 #ifndef MANAGERS_IO_FILEMANAGER_INL_
 #define MANAGERS_IO_FILEMANAGER_INL_
 
+#include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 namespace gpr {
 namespace io {
+
+inline double parseLocaleFreeDouble(const char *text)
+{
+    if (text == nullptr) return 0.0;
+    while (*text != '\0' && std::isspace(static_cast<unsigned char>(*text))) {
+        ++text;
+    }
+    if (text[0] == '\0') return 0.0;
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L && \
+    !defined(__APPLE__)
+    const char *const end = text + std::strlen(text);
+    double value = 0.0;
+    const auto parsed = std::from_chars(text, end, value);
+    if (parsed.ec == std::errc::result_out_of_range) {
+        for (const char *p = text; *p != '\0'; ++p) {
+            if (*p == '-') return -HUGE_VAL;
+            if ((*p >= '0' && *p <= '9') || *p == '.') return HUGE_VAL;
+        }
+        return HUGE_VAL;
+    }
+    if (parsed.ptr == text) return 0.0;
+    return value;
+#else
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double value = 0.0;
+    in >> value;
+    if (in.fail()) return 0.0;
+    return value;
+#endif
+}
 
 inline std::vector<std::string> FileManager::splitString(const std::string &str,
                                                          std::string _regex)
@@ -35,7 +73,8 @@ void FileManager::convertStringToValue(
         if (typeid(parameters.value) == typeid(int))
             parameters.value = std::atoi(input_data[parameters.key][0].c_str());
         if (typeid(parameters.value) == typeid(double))
-            parameters.value = std::atof(input_data[parameters.key][0].c_str());
+            parameters.value =
+                parseLocaleFreeDouble(input_data[parameters.key][0].c_str());
         if (typeid(parameters.value) == typeid(bool)) {
             const std::string &value = input_data[parameters.key][0];
             parameters.value = value == "true" || value == "1";
@@ -71,7 +110,7 @@ void FileManager::convertStringToValueArray(
             if (typeid(parameters.value[0]) == typeid(int))
                 parameters.value[n] = std::atoi(values[n].c_str());
             if (typeid(parameters.value[0]) == typeid(double))
-                parameters.value[n] = std::atof(values[n].c_str());
+                parameters.value[n] = parseLocaleFreeDouble(values[n].c_str());
         }
         if (values.size() > capacity) {
             gpr::io::ErrorManager err_man;
@@ -133,11 +172,15 @@ void FileManager::readDataFile(const std::string file_name,
                 // Index_t's unsignedness would turn -1 into 4294967295.
                 const long rows_in = std::atol(split_line[1].c_str());
                 const long cols_in = std::atol(split_line[2].c_str());
-                if (rows_in < 0 || cols_in < 0) {
+                if (rows_in < 0 || cols_in < 0 ||
+                    static_cast<unsigned long>(rows_in) >
+                        std::numeric_limits<gpr::Index_t>::max() ||
+                    static_cast<unsigned long>(cols_in) >
+                        std::numeric_limits<gpr::Index_t>::max()) {
                     gpr::io::ErrorManager err_man;
-                    err_man << "Field '" << key << "' declares negative "
-                            << "dimensions (" << rows_in << " x " << cols_in
-                            << "); skipped.\n";
+                    err_man << "Field '" << key << "' declares dimensions ("
+                            << rows_in << " x " << cols_in
+                            << ") that do not fit this build; skipped.\n";
                     continue;
                 }
                 const gpr::Index_t num_elts_i =
@@ -168,7 +211,7 @@ void FileManager::readDataFile(const std::string file_name,
                 gpr::Index_t counter_j = 0;
                 for (size_t n = 0; n < count; ++n) {
                     field->operator()(counter_i, counter_j) =
-                        std::atof(split_line[n].c_str());
+                        parseLocaleFreeDouble(split_line[n].c_str());
                     ++counter_j;
                     if (counter_j == num_elts_j) {
                         ++counter_i;
@@ -209,6 +252,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T &field)
         err << "Error! Reference data file '" << file_name << "' not found!\n";
         return false;
     }
+    in_stream.imbue(std::locale::classic());
 
     // A short or malformed file leaves the tail of `field` holding whatever it
     // held before, which reads downstream as data. Report the truncation.
@@ -239,6 +283,7 @@ bool FileManager::writePlainFile(const std::string file_name, const T &field,
         err << "Error! Can't create file '" << file_name << "'!\n";
         return false;
     }
+    out_stream.imbue(std::locale::classic());
 
     for (Eigen::Index n = 0; n < field.size(); ++n) {
         out_stream << *(field.data() + n) << "\n";

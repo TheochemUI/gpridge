@@ -21,11 +21,13 @@ int runGprd(int argc, char** argv)
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("RAYON_NUM_THREADS", "1", /*overwrite=*/0);
 
-    gpr::MpiLifetime mpi_lifetime(argc, argv);
+    // --help, --version and a rejected argv call std::exit inside parseCli.
+    // std::exit skips destructors, so parse before MPI_Init; otherwise
+    // MPI_Finalize never runs.
+    auto cli = parseCli(argc, argv);
+    [[maybe_unused]] gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
     gp_state_write_failed = false;
-
-    auto cli = parseCli(argc, argv);
     gpr::linalg::configureStablePosteriorVariance(
         cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
@@ -133,14 +135,12 @@ int runGprd(int argc, char** argv)
                         std::filesystem::canonical(from_restart)) {
                     std::cerr << "--gp-init and --restart name different GP "
                                  "files\n";
-                    mpi_lifetime.finalize();
                     return 2;
                 }
                 gp_state_path = !from_init.empty() ? from_init : from_restart;
             }
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
-            mpi_lifetime.finalize();
             return 2;
         }
         setUpProblemFromCon(
@@ -173,7 +173,6 @@ int runGprd(int argc, char** argv)
                                      "search; seed observations were loaded\n";
                 } catch (const std::exception& error) {
                     std::cerr << error.what() << '\n';
-                    mpi_lifetime.finalize();
                     return 2;
                 }
             }
@@ -181,20 +180,17 @@ int runGprd(int argc, char** argv)
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
-            mpi_lifetime.finalize();
             return 1;
         }
         if (!cli.gp_fit_only.empty()) {
             if (cli.gp_fit_warm_start && !has_seed_kernel) {
                 std::cerr
                     << "Error: a warm fit requires a compatible seed kernel.\n";
-                mpi_lifetime.finalize();
                 return 2;
             }
             const int status = fitSeededObservations(
                 atomic_dimer, cli.gp_fit_only, cli.gp_fit_warm_start,
                 cli.gp_fit_full_data);
-            mpi_lifetime.finalize();
             return status;
         }
 #ifdef USE_READCON_DB
@@ -271,7 +267,6 @@ int runGprd(int argc, char** argv)
             if (!engine) {
                 std::cerr << "Error: oracle path engine: " << engine_error
                           << "\n";
-                mpi_lifetime.finalize();
                 return 1;
             }
             if (reporting) {
@@ -320,7 +315,6 @@ int runGprd(int argc, char** argv)
     } else {
         if (cli.potential_set) {
             std::cerr << "Error: --potential requires --pos\n";
-            mpi_lifetime.finalize();
             return 1;
         }
         // Legacy CuH2 path (no --pos)
@@ -335,7 +329,6 @@ int runGprd(int argc, char** argv)
         if (cli.gp_seed_noise == "archive" && !has_seed_kernel) {
             std::cerr << "Error: archive noise requires a compatible seed "
                          "kernel with a positive recorded variance.\n";
-            mpi_lifetime.finalize();
             return 1;
         }
 #ifdef USE_READCON_DB
@@ -349,7 +342,6 @@ int runGprd(int argc, char** argv)
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
-            mpi_lifetime.finalize();
             return 2;
         }
 #else
@@ -360,7 +352,6 @@ int runGprd(int argc, char** argv)
         else
             std::cerr << "Error: legacy CuH2 path requires rgpot CuH2Pot.hpp; "
                          "pass --pos for other potentials\n";
-        mpi_lifetime.finalize();
         return 1;
 #endif
     }
@@ -382,7 +373,9 @@ int runGprd(int argc, char** argv)
         t.finish(gpr::track::MlflowRun::Status::Finished);
         gpr::track::setActiveRun(nullptr);
     }
-    if (!oracle_stencil_ok && shouldReportProcessStatus())
+    if (!oracle_stencil_ok && shouldReportProcessStatus() &&
+        atomic_dimer.getRelaxationTerminationReason() !=
+            atmd::DimerRelaxationTerminationReason::WallClockLimit)
         std::cerr << "Error: Cartesian stencil does not certify a first-order "
                      "saddle\n";
     if (search_exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
@@ -447,7 +440,7 @@ int runGprd(int argc, char** argv)
         gpr::cite::please_cite(gpr::cite::CiteKey::GprDimer);
         gpr::cite::emit_citations(std::cerr, {}, cli.no_cite);
     }
-    mpi_lifetime.finalize();
+    // MpiLifetime finalizes after this frame releases its communicators.
     if (gp_state_write_failed && exit_code == EXIT_SUCCESS) return EXIT_FAILURE;
     return exit_code;
 }

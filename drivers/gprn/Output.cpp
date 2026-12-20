@@ -2,11 +2,27 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include <cstdio>
 #include <cstdlib>
 
 #include "drivers/gprn/Gprn.h"
 
 namespace gprn::driver {
+
+namespace {
+
+// JSON number, or null when the value is not finite. %.17g would emit
+// the bare tokens nan/inf, which are not JSON.
+const char* formatJsonNumber(double value, char* buf, std::size_t buf_size)
+{
+    if (!std::isfinite(value)) return "null";
+    const int wrote = std::snprintf(buf, buf_size, "%.17g", value);
+    if (wrote <= 0 || static_cast<std::size_t>(wrote) >= buf_size)
+        return "null";
+    return buf;
+}
+
+}  // namespace
 
 // ---- Run summary and HDF5 writers ---------------------------------------
 
@@ -162,11 +178,24 @@ Eigen::VectorXd expandToAllAtoms(const FullAtomLayout& layout,
                                  const Eigen::VectorXd& fill)
 {
     const auto n_all = static_cast<Eigen::Index>(layout.atomic_numbers.size());
-    if (band.size() == 3 * n_all || layout.moving_index.empty()) return band;
+    const Eigen::Index n3 = 3 * n_all;
+    auto unknown = [n3]() {
+        Eigen::VectorXd bad = Eigen::VectorXd::Zero(n3);
+        for (Eigen::Index k = 0; k < bad.size(); ++k)
+            bad(k) = std::numeric_limits<double>::quiet_NaN();
+        return bad;
+    };
+    if (band.size() == n3) return band;
+    const auto n_moving = static_cast<Eigen::Index>(layout.moving_index.size());
+    if (n_moving <= 0 || fill.size() != n3 || band.size() != 3 * n_moving)
+        return unknown();
     Eigen::VectorXd out = fill;
-    for (std::size_t k = 0; k < layout.moving_index.size(); ++k)
-        out.segment<3>(3 * layout.moving_index[k]) =
-            band.segment<3>(3 * static_cast<Eigen::Index>(k));
+    for (Eigen::Index k = 0; k < n_moving; ++k) {
+        const auto index = static_cast<Eigen::Index>(
+            layout.moving_index[static_cast<std::size_t>(k)]);
+        if (index < 0 || index >= n_all) return unknown();
+        out.segment<3>(3 * index) = band.segment<3>(3 * k);
+    }
     return out;
 }
 
@@ -183,7 +212,12 @@ void bandPathCoordinates(const Eigen::MatrixXd& images,
     for (Eigen::Index i = 1; i < n; ++i)
         rxn_coord(i) =
             rxn_coord(i - 1) + (images.row(i) - images.row(i - 1)).norm();
-    if (forces.rows() != n) return;
+    if (forces.rows() != n || forces.cols() != images.cols() ||
+        energies.size() != n) {
+        for (Eigen::Index i = 1; i + 1 < n; ++i)
+            f_para(i) = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
     for (Eigen::Index i = 1; i + 1 < n; ++i) {
         const Eigen::VectorXd plus =
             (images.row(i + 1) - images.row(i)).transpose();
@@ -191,6 +225,19 @@ void bandPathCoordinates(const Eigen::MatrixXd& images,
             (images.row(i) - images.row(i - 1)).transpose();
         const double e_prev = energies(i - 1), e = energies(i),
                      e_next = energies(i + 1);
+        if (!std::isfinite(e_prev) || !std::isfinite(e) ||
+            !std::isfinite(e_next) || !plus.allFinite() || !minus.allFinite()) {
+            f_para(i) = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
+        bool finite_force = true;
+        for (Eigen::Index c = 0; c < forces.cols(); ++c) {
+            if (!std::isfinite(forces(i, c))) finite_force = false;
+        }
+        if (!finite_force) {
+            f_para(i) = std::numeric_limits<double>::quiet_NaN();
+            continue;
+        }
         Eigen::VectorXd tau;
         if (e_next > e && e > e_prev) {
             tau = plus;
@@ -520,11 +567,14 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             role = "product";
         else if (im.is_climbing)
             role = "climbing";
+        char energy_json[64];
         char head[256];
-        std::snprintf(head, sizeof head,
-                      "{\"energy\": %.17g, \"neb_band\": 0, \"neb_bead\": %d, "
-                      "\"role\": \"%s\"",
-                      im.energy, i, role);
+        std::snprintf(
+            head, sizeof head,
+            "{\"energy\": %s, \"neb_band\": 0, \"neb_bead\": %d, "
+            "\"role\": \"%s\"",
+            formatJsonNumber(im.energy, energy_json, sizeof energy_json), i,
+            role);
         // The run summary rides on the first frame, so readers of the .con
         // and of its corpus see it without the HDF5 file.
         const std::string meta_text =
@@ -674,16 +724,17 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
                 ok = false;
                 break;
             }
+            const double missing = std::numeric_limits<double>::quiet_NaN();
             const double energy = i < static_cast<int>(rec.energies.size())
                                       ? rec.energies[i]
-                                      : 0.0;
+                                      : missing;
             const double var =
                 i < static_cast<int>(rec.posterior_energy_variance.size())
                     ? rec.posterior_energy_variance[i]
-                    : 0.0;
+                    : missing;
             const double fnorm = i < static_cast<int>(rec.neb_force_norm.size())
                                      ? rec.neb_force_norm[i]
-                                     : 0.0;
+                                     : missing;
             Eigen::VectorXd gradient;
             if (i < static_cast<int>(rec.gradients.size())) {
                 const auto& stored = rec.gradients[static_cast<std::size_t>(i)];
@@ -696,14 +747,20 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
             const double fmax =
                 have_forces ? gpr::io::maxAtomicForce(forces.data(), n_atoms)
                             : std::numeric_limits<double>::quiet_NaN();
+            char energy_json[64];
+            char var_json[64];
+            char fnorm_json[64];
             char head[320];
-            std::snprintf(head, sizeof head,
-                          "{\"energy\": %.17g, "
-                          "\"neb_band\": %d, \"neb_bead\": %d, "
-                          "\"role\": \"trace\", "
-                          "\"posterior_energy_variance\": %.17g, "
-                          "\"neb_force_norm\": %.17g",
-                          energy, rec.outer, i, var, fnorm);
+            std::snprintf(
+                head, sizeof head,
+                "{\"energy\": %s, "
+                "\"neb_band\": %d, \"neb_bead\": %d, "
+                "\"role\": \"trace\", "
+                "\"posterior_energy_variance\": %s, "
+                "\"neb_force_norm\": %s",
+                formatJsonNumber(energy, energy_json, sizeof energy_json),
+                rec.outer, i, formatJsonNumber(var, var_json, sizeof var_json),
+                formatJsonNumber(fnorm, fnorm_json, sizeof fnorm_json));
             const std::string meta = std::string(head) + lattice_member + "}";
             readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
                 cell, angles, "Generated by gprn (band trace)", meta.c_str(),

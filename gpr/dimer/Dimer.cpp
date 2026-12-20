@@ -135,6 +135,9 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
     R_new.resize(0, 0);
     R_new = R;
 
+    // NaN is not < 0, so a non-finite curvature used to take the convex step.
+    if (!std::isfinite(curv)) return;
+
     if (curv < 0.) {
         translateDimerForNegCurv(orient, F, param_trans, transinfo, R_new);
     } else {
@@ -159,6 +162,9 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
                                gpr::Coord& R)
 {
     R = positions;
+    if (positions.size() == 0 || positions.size() != F_trans.size() ||
+        !positions.allFinite() || !F_trans.allFinite())
+        return;
     // The owner's persistent session keeps the curvature pairs across outer
     // iterations, one gradient per outer. Without one the step is rgmin's
     // empty-memory step. empty_scale 0.01 bounds that first step: a full -g
@@ -184,6 +190,8 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
         // Rigid rotation/translation comes off the step: a torqued step
         // feeds the session's next curvature pair with rigid motion.
         const Eigen::MatrixXd basis = rigid_motion_basis(R, project_rotations_);
+        // Basis rows follow R.cols(); a multi-row coordinate must not multiply.
+        if (basis.rows() != r_final.size()) return;
         r_final -= basis * (basis.transpose() * r_final);
     }
     Eigen::Map<Eigen::VectorXd>(R.data(), R.size()) -= r_final;
@@ -197,14 +205,19 @@ void Dimer::translateDimerForPosCurv(
     gpr::Coord F_trans;
     gpr::Coord orient_search;
 
-    F_trans.resize(1, R.cols());
-    F_trans.setZero();
-
+    if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
+    if (F.rows() < 1 || orient.rows() != F.rows() ||
+        orient.cols() != F.cols() || F.cols() != R.cols() ||
+        R.rows() != F.rows() || !F.allFinite() || !orient.allFinite() ||
+        !R.allFinite())
+        return;
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
     const double f_norm = F_trans.norm();
-    if (rgmin_trans_ != nullptr) rgmin_trans_->forget();
     if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
+    if (!(param_trans.step_length > 0.0) ||
+        !std::isfinite(param_trans.step_length))
+        return;
     orient_search = F_trans / f_norm;
     R = R + orient_search * param_trans.step_length;
 }
@@ -457,6 +470,11 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                         gpr::Coord& F_rot)
 {
+    if (G01.rows() < 2 || orient.rows() < 1 || orient.cols() != G01.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
+        F_rot.resize(0, 0);
+        return;
+    }
     gpr::Index_t D = G01.cols();
     gpr::FieldMatrixd F1(1, D);
     gpr::FieldMatrixd F2(1, D);
@@ -507,14 +525,19 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
 void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
                            gpr::Coord& F_trans)
 {
+    if (F.rows() < 1 || orient.rows() != F.rows() ||
+        orient.cols() != F.cols()) {
+        F_trans.resize(0, 0);
+        return;
+    }
     F_trans = F - orient * (gpr::field::flatDot(F, orient)) * 2.;
 }
 
 double Dimer::calculateCurvature(const gpr::Coord& G01,
                                  const gpr::Coord& orient)
 {
-    if (G01.rows() < 2 || G01.cols() != orient.cols() || !(dimer_sep > 0.0) ||
-        !std::isfinite(dimer_sep)) {
+    if (G01.rows() < 2 || orient.rows() < 1 || G01.cols() != orient.cols() ||
+        !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
 
@@ -592,10 +615,15 @@ double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
                                       const gpr::Coord& G01,
                                       const gpr::Coord& F_rot_oriented)
 {
-    double F_0 = F_rot_oriented.norm();
-    double C_0 = calculateCurvature(G01, orient);
-
-    return 0.5 * atan(0.5 * F_0 / fabs(C_0));
+    const double F_0 = F_rot_oriented.norm();
+    const double C_0 = calculateCurvature(G01, orient);
+    // 0/0 is NaN, and a vanished torque is a zero rotation. F > 0 and C == 0
+    // still saturates at pi/4 through atan(inf).
+    if (std::isnan(F_0) || std::isnan(C_0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    if (!(F_0 > 0.0)) return 0.0;
+    return 0.5 * std::atan((0.5 * F_0) / std::fabs(C_0));
 }
 
 } /* namespace dimer */

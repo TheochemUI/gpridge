@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -39,10 +40,16 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
             }));
     };
     auto integer = [&](const char* flag, const char* help, int& target,
-                       const char* parameter = "") {
+                       const char* parameter = "",
+                       int minimum = std::numeric_limits<int>::min()) {
         parser.add(Option(flag).argName("N").help(help).handler(
-            [&args, &target, parameter](std::string_view value) {
-                target = Argum::parseIntegral<int>(value);
+            [&args, &target, parameter, flag, minimum](std::string_view value) {
+                const int parsed = Argum::parseIntegral<int>(value);
+                if (parsed < minimum)
+                    throw std::invalid_argument(std::string(flag) +
+                                                " must be at least " +
+                                                std::to_string(minimum));
+                target = parsed;
                 if (*parameter) args.potential_overrides.insert(parameter);
             }));
     };
@@ -82,14 +89,15 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
     text("--device", "model device: cpu or cuda", args.device, "device");
     text("--task-name", "UMA task head (default omol)", args.task_name,
          "task_name");
-    integer("--uma-charge", "UMA total charge", args.uma_charge, "charge");
-    integer("--uma-spin", "UMA spin multiplicity", args.uma_spin, "spin");
+    integer("--uma-charge", "UMA total charge", args.uma_charge, "uma_charge");
+    integer("--uma-spin", "UMA spin multiplicity", args.uma_spin, "uma_spin",
+            1);
     integer("--mopac-charge", "OpenMOPAC total charge", args.mopac_charge,
-            "charge");
+            "mopac_charge");
     integer("--mopac-spin", "OpenMOPAC spin excitations, not multiplicity",
-            args.mopac_spin, "spin");
+            args.mopac_spin, "mopac_spin", 0);
     integer("--mopac-model", "OpenMOPAC model (4 = AM1)", args.mopac_model,
-            "model");
+            "mopac_model", 0);
     text("--potential-library", "explicit engine library path",
          args.potential_library);
     text("--potential-params",
@@ -101,7 +109,7 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
     text("--lammps-params", "LAMMPS pair style, coefficients and atom types",
          args.lammps_params);
     integer("--cpmd-scf-max-iter", "maximum CPMD SCF steps per evaluation",
-            args.cpmd_scf_max_iter);
+            args.cpmd_scf_max_iter, "", 1);
     parser.add(
         Option("--cpmd-scf-convergence")
             .argName("TOL")
@@ -115,7 +123,7 @@ void addPotentialOptions(Argum::Parser& parser, Args& args, Store store)
                         "--cpmd-scf-convergence must be finite and positive");
             }));
     integer("--cp2k-max-scf", "maximum CP2K inner SCF steps per OT cycle",
-            args.cp2k_max_scf);
+            args.cp2k_max_scf, "", 1);
     parser.add(Option("--cp2k-eps-scf")
                    .argName("TOL")
                    .help("CP2K EPS_SCF convergence threshold")
@@ -147,7 +155,21 @@ pot::RgpotRequest potentialRequest(const Args& args)
     request.config = args.potential_config.empty()
                          ? args.potential_parameters
                          : pot::readPotentialConfig(args.potential_config);
-    request.overrides = args.potential_overrides;
+    auto overrides = args.potential_overrides;
+    const auto promote = [&](const char* from, const char* to) {
+        if (overrides.erase(from) > 0) overrides.insert(to);
+    };
+    const std::string& backend = args.potential;
+    if (backend == "mopac") {
+        promote("mopac_charge", "charge");
+        promote("mopac_spin", "spin");
+        promote("mopac_model", "model");
+    } else if (backend == "uma" || backend == "omol" ||
+               backend == "metatomic") {
+        promote("uma_charge", "charge");
+        promote("uma_spin", "spin");
+    }
+    request.overrides = std::move(overrides);
     request.model_path = modelPath(args.model_path);
     request.device = args.device;
     request.task_name = args.task_name;

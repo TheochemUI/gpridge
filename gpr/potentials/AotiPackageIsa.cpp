@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -32,7 +33,10 @@ constexpr std::uint64_t kMetadataLimit = 1 << 20;
 
 std::uint64_t little(const std::string& bytes, std::size_t at, int width)
 {
-    if (at + static_cast<std::size_t>(width) > bytes.size())
+    // at + width wraps when at is near the top of size_t, and the
+    // comparison then passes. A tail of 18 to 21 bytes takes that path.
+    if (width <= 0 || width > 8 || at > bytes.size() ||
+        static_cast<std::size_t>(width) > bytes.size() - at)
         throw std::out_of_range("truncated zip record");
     std::uint64_t value = 0;
     for (int b = width - 1; b >= 0; --b)
@@ -44,11 +48,24 @@ std::uint64_t little(const std::string& bytes, std::size_t at, int width)
 std::string readAt(std::ifstream& file, std::uint64_t offset,
                    std::uint64_t count)
 {
+    if (count == 0) return {};
+    // streamoff and streamsize are signed. A wrapped zip64 size cast
+    // to either one seeks backward or asks for a negative read.
+    if (offset > static_cast<std::uint64_t>(
+                     std::numeric_limits<std::streamoff>::max()) ||
+        count > static_cast<std::uint64_t>(
+                    std::numeric_limits<std::streamsize>::max()) ||
+        count >
+            static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        return {};
     std::string bytes(static_cast<std::size_t>(count), '\0');
     file.clear();
     file.seekg(static_cast<std::streamoff>(offset));
+    if (!file) return {};
     file.read(bytes.data(), static_cast<std::streamsize>(count));
-    bytes.resize(static_cast<std::size_t>(file.gcount()));
+    const auto got = file.gcount();
+    if (got < 0) return {};
+    bytes.resize(static_cast<std::size_t>(got));
     return bytes;
 }
 
@@ -80,18 +97,34 @@ std::vector<std::string> metadataEntries(const std::string& path)
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("cannot open model package " + path);
     file.seekg(0, std::ios::end);
-    const auto size = static_cast<std::uint64_t>(file.tellg());
+    const auto end_pos = file.tellg();
     std::vector<std::string> entries;
+    // tellg failure is -1. Casting that to uint64_t makes the tail
+    // scan start past the buffer.
+    if (end_pos < 0) return entries;
+    const auto size = static_cast<std::uint64_t>(end_pos);
     if (size < 22) return entries;
     // The end record sits within the last 22 + 65535 (comment) bytes.
     const std::uint64_t tail_size = std::min<std::uint64_t>(size, 22 + 65535);
     const std::string tail = readAt(file, size - tail_size, tail_size);
+    if (tail.size() < 22) return entries;
     std::size_t end = std::string::npos;
-    for (std::size_t at = tail.size() - 22 + 1; at-- > 0;)
-        if (little(tail, at, 4) == kEndOfCentralDirectory) {
+    std::size_t fallback = std::string::npos;
+    for (std::size_t at = tail.size() - 22 + 1; at-- > 0;) {
+        if (little(tail, at, 4) != kEndOfCentralDirectory) continue;
+        // A comment that runs past the buffer is not this record. Prefer
+        // the record whose comment lands on EOF. If none does, keep the
+        // rightmost record whose comment still fits, so a few trailing
+        // bytes do not hide the real directory.
+        const auto comment = static_cast<std::size_t>(little(tail, at + 20, 2));
+        if (comment > tail.size() - at - 22) continue;
+        if (fallback == std::string::npos) fallback = at;
+        if (comment == tail.size() - at - 22) {
             end = at;
             break;
         }
+    }
+    if (end == std::string::npos) end = fallback;
     if (end == std::string::npos) return entries;
     std::uint64_t count = little(tail, end + 10, 2);
     std::uint64_t directory_size = little(tail, end + 12, 4);
@@ -108,11 +141,13 @@ std::vector<std::string> metadataEntries(const std::string& path)
             directory = little(zip64, 48, 8);
         }
     }
-    if (directory + directory_size > size) return entries;
+    // A wrapping add (zip64 sizes near 2^64) is not inside the file.
+    if (directory > size || directory_size > size - directory) return entries;
     const std::string listing = readAt(file, directory, directory_size);
     std::size_t at = 0;
     for (std::uint64_t entry = 0; entry < count; ++entry) {
-        if (at + 46 > listing.size() || little(listing, at, 4) != kCentralEntry)
+        if (at > listing.size() || listing.size() - at < 46 ||
+            little(listing, at, 4) != kCentralEntry)
             break;
         const auto method = little(listing, at + 10, 2);
         std::uint64_t stored = little(listing, at + 20, 4);
@@ -124,24 +159,39 @@ std::vector<std::string> metadataEntries(const std::string& path)
         const auto comment_length =
             static_cast<std::size_t>(little(listing, at + 32, 2));
         std::uint64_t local = little(listing, at + 42, 4);
+        if (name_length > listing.size() - at - 46) break;
+        if (extra_length > listing.size() - at - 46 - name_length) break;
+        if (comment_length >
+            listing.size() - at - 46 - name_length - extra_length)
+            break;
         const std::string name = listing.substr(at + 46, name_length);
         // ZIP64 extra field: the 64-bit values of the fields set to ~0.
-        for (std::size_t extra = at + 46 + name_length;
-             extra + 4 <= at + 46 + name_length + extra_length;) {
+        // Stay inside the declared extra block. A short field must not
+        // read the next entry, and must not throw out of this archive.
+        const std::size_t extra_begin = at + 46 + name_length;
+        const std::size_t extra_end = extra_begin + extra_length;
+        for (std::size_t extra = extra_begin; extra_end - extra >= 4;) {
             const auto id = little(listing, extra, 2);
             const auto length =
                 static_cast<std::size_t>(little(listing, extra + 2, 2));
+            if (length > extra_end - extra - 4) break;
             if (id == 0x0001) {
                 std::size_t field = extra + 4;
+                const std::size_t field_end = field + length;
                 if (original == 0xffffffff) {
+                    if (field > field_end || field_end - field < 8) break;
                     original = little(listing, field, 8);
                     field += 8;
                 }
                 if (stored == 0xffffffff) {
+                    if (field > field_end || field_end - field < 8) break;
                     stored = little(listing, field, 8);
                     field += 8;
                 }
-                if (local == 0xffffffff) local = little(listing, field, 8);
+                if (local == 0xffffffff) {
+                    if (field > field_end || field_end - field < 8) break;
+                    local = little(listing, field, 8);
+                }
             }
             extra += 4 + length;
         }
@@ -152,8 +202,14 @@ std::vector<std::string> metadataEntries(const std::string& path)
         const std::string header = readAt(file, local, 30);
         if (header.size() < 30 || little(header, 0, 4) != kLocalHeader)
             continue;
-        const std::uint64_t data =
-            local + 30 + little(header, 26, 2) + little(header, 28, 2);
+        const std::uint64_t name_len = little(header, 26, 2);
+        const std::uint64_t extra_len = little(header, 28, 2);
+        constexpr std::uint64_t kMax =
+            std::numeric_limits<std::uint64_t>::max();
+        if (local > kMax - 30 || name_len > kMax - 30 - local ||
+            extra_len > kMax - 30 - local - name_len)
+            continue;
+        const std::uint64_t data = local + 30 + name_len + extra_len;
         entries.push_back(readAt(file, data, stored));
     }
     return entries;

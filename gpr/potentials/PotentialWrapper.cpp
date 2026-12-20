@@ -5,6 +5,7 @@
 #include "PotentialWrapper.h"
 
 #include <atomic>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 
@@ -118,6 +119,12 @@ struct OwnedRgpot {
             // exists.
             for (std::size_t b = 0; b < batch.nSystems; ++b) {
                 const auto& in = batch.in[b];
+                if (in.nAtoms == 0 || in.pos == nullptr || in.atmnrs == nullptr)
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
+                if (in.nAtoms > std::numeric_limits<std::size_t>::max() / 3)
+                    throw std::invalid_argument(
+                        "PotentialWrapper: n_atoms must be positive");
                 rgpot::types::AtomMatrix positions(in.nAtoms, 3);
                 for (std::size_t a = 0; a < in.nAtoms; ++a)
                     for (std::size_t d = 0; d < 3; ++d)
@@ -130,6 +137,11 @@ struct OwnedRgpot {
                             cell[r][c] = in.box[3 * r + c];
                 auto [energy, forces, variance] =
                     (*potential)(positions, types, cell);
+                if (forces.rows() !=
+                        static_cast<decltype(forces.rows())>(in.nAtoms) ||
+                    forces.cols() != 3)
+                    throw std::invalid_argument(
+                        "PotentialWrapper: force rows do not match atom count");
                 auto& out = batch.out[b];
                 out.energy = energy;
                 out.variance = variance;

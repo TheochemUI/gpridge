@@ -4,6 +4,8 @@
 
 #include "RgsaddleClient.h"
 
+#include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,8 @@ namespace neb {
 RgsaddleClient::RgsaddleClient()
 {
     rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) == RGSADDLE_OK) {
+    if (rgsaddle_abi_stamp(&ver) == RGSADDLE_OK &&
+        ver.major == RGSADDLE_ABI_MAJOR && ver.minor >= kMinimumAbiMinor) {
         major_ = ver.major;
         minor_ = ver.minor;
     }
@@ -25,17 +28,19 @@ RgsaddleClient::RgsaddleClient()
 
 bool RgsaddleClient::load(const std::string&)
 {
+    major_ = 0;
+    minor_ = 0;
     rgsaddle_version_t ver{};
     if (rgsaddle_abi_stamp(&ver) != RGSADDLE_OK) {
         message_ = "rgsaddle_abi_stamp failed";
         return false;
     }
-    major_ = ver.major;
-    minor_ = ver.minor;
     if (ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
         message_ = "rgsaddle requires ABI major 2 and minor 71 or later";
         return false;
     }
+    major_ = ver.major;
+    minor_ = ver.minor;
     message_.clear();
     return true;
 }
@@ -322,27 +327,60 @@ rgsaddle_status_t activeGpRgsaddleSurface(void* user,
         req->n_images <= 0 || req->n_atoms <= 0) {
         return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
-    auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
-    if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr)
-        return RGSADDLE_NULL_SESSION;
-    const long n_images = static_cast<long>(req->n_images);
-    const long n_atoms = static_cast<long>(req->n_atoms);
-    const long dof = 3 * n_atoms;
-    std::vector<double> forces(static_cast<std::size_t>(dof));
-    for (long im = 0; im < n_images; ++im) {
-        const double* p = req->positions + im * dof;
-        double* g = req->gradients + im * dof;
-        double e = 0.0;
-        double var = 0.0;
-        const int rc = ctx->gp->force(n_atoms, p, ctx->atomic_nrs,
-                                      forces.data(), &e, &var, ctx->box);
-        if (rc != 0) return RGSADDLE_SURFACE_FAILED;
-        req->energies[im] = e;
-        for (long k = 0; k < dof; ++k)
-            g[k] = -forces[static_cast<std::size_t>(k)];
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_ABI_MISMATCH;
+    try {
+        auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
+        if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr)
+            return RGSADDLE_NULL_SESSION;
+        // One-image requests carry a single geometry. n_images is the
+        // band length on that path, not the buffer length.
+        const int64_t n_eval = (req->flags & RGSADDLE_REQ_ONE_IMAGE) != 0
+                                   ? static_cast<int64_t>(1)
+                                   : req->n_images;
+        if (req->n_atoms > std::numeric_limits<int64_t>::max() / 3)
+            return RGSADDLE_SHAPE;
+        const int64_t dof64 = req->n_atoms * 3;
+        if (dof64 > std::numeric_limits<long>::max() ||
+            n_eval >
+                std::numeric_limits<long>::max() / static_cast<long>(dof64))
+            return RGSADDLE_SHAPE;
+        const long n_atoms = static_cast<long>(req->n_atoms);
+        const long dof = static_cast<long>(dof64);
+        const long n_geom = static_cast<long>(n_eval);
+        std::vector<double> energies(static_cast<std::size_t>(n_geom));
+        std::vector<double> gradients(static_cast<std::size_t>(n_geom) *
+                                      static_cast<std::size_t>(dof));
+        std::vector<double> forces(static_cast<std::size_t>(dof));
+        for (long im = 0; im < n_geom; ++im) {
+            const double* p = req->positions + im * dof;
+            double e = 0.0;
+            double var = 0.0;
+            const int rc = ctx->gp->force(n_atoms, p, ctx->atomic_nrs,
+                                          forces.data(), &e, &var, ctx->box);
+            if (rc != 0) return RGSADDLE_SURFACE_FAILED;
+            if (!std::isfinite(e)) return RGSADDLE_NON_FINITE;
+            double* gout = gradients.data() + static_cast<std::size_t>(im) *
+                                                  static_cast<std::size_t>(dof);
+            for (long k = 0; k < dof; ++k) {
+                const double gk = -forces[static_cast<std::size_t>(k)];
+                if (!std::isfinite(gk)) return RGSADDLE_NON_FINITE;
+                gout[k] = gk;
+            }
+            energies[static_cast<std::size_t>(im)] = e;
+        }
+        for (long im = 0; im < n_geom; ++im) {
+            req->energies[im] = energies[static_cast<std::size_t>(im)];
+            double* g = req->gradients + im * dof;
+            const double* src =
+                gradients.data() +
+                static_cast<std::size_t>(im) * static_cast<std::size_t>(dof);
+            for (long k = 0; k < dof; ++k)
+                g[k] = src[k];
+        }
+        return RGSADDLE_OK;
+    } catch (...) {
+        return RGSADDLE_SURFACE_FAILED;
     }
-    return RGSADDLE_OK;
 }
 
 rgsaddle_status_t gprRgsaddleSurface(void* user,
@@ -353,27 +391,61 @@ rgsaddle_status_t gprRgsaddleSurface(void* user,
         req->n_images <= 0 || req->n_atoms <= 0) {
         return RGSADDLE_NULL_SESSION;
     }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_NULL_SESSION;
-    auto* ctx = static_cast<GprRgsaddleUser*>(user);
-    if (ctx->gp == nullptr) return RGSADDLE_NULL_SESSION;
-    const long n_images = static_cast<long>(req->n_images);
-    const long n_atoms = static_cast<long>(req->n_atoms);
-    const long dof = 3 * n_atoms;
-    for (long im = 0; im < n_images; ++im) {
-        const double* p = req->positions + im * dof;
-        Observation probe;
-        probe.R.resize(1, dof);
-        for (long k = 0; k < dof; ++k)
-            probe.R(0, k) = p[k];
-        ctx->gp->calculatePotentialDispatched(probe);
-        if (probe.E.size() < 1 || probe.G.cols() < dof)
-            return RGSADDLE_NULL_SESSION;
-        req->energies[im] = probe.E(0, 0);
-        double* g = req->gradients + im * dof;
-        for (long k = 0; k < dof; ++k)
-            g[k] = probe.G(0, k);
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_ABI_MISMATCH;
+    try {
+        auto* ctx = static_cast<GprRgsaddleUser*>(user);
+        if (ctx->gp == nullptr) return RGSADDLE_NULL_SESSION;
+        // One-image requests carry a single geometry. n_images is the
+        // band length on that path, not the buffer length.
+        const int64_t n_eval = (req->flags & RGSADDLE_REQ_ONE_IMAGE) != 0
+                                   ? static_cast<int64_t>(1)
+                                   : req->n_images;
+        if (req->n_atoms > std::numeric_limits<int64_t>::max() / 3)
+            return RGSADDLE_SHAPE;
+        const int64_t dof64 = req->n_atoms * 3;
+        if (dof64 > std::numeric_limits<long>::max() ||
+            n_eval >
+                std::numeric_limits<long>::max() / static_cast<long>(dof64))
+            return RGSADDLE_SHAPE;
+        const long dof = static_cast<long>(dof64);
+        const long n_geom = static_cast<long>(n_eval);
+        std::vector<double> energies(static_cast<std::size_t>(n_geom));
+        std::vector<double> gradients(static_cast<std::size_t>(n_geom) *
+                                      static_cast<std::size_t>(dof));
+        for (long im = 0; im < n_geom; ++im) {
+            const double* p = req->positions + im * dof;
+            Observation probe;
+            probe.R.resize(1, dof);
+            for (long k = 0; k < dof; ++k)
+                probe.R(0, k) = p[k];
+            ctx->gp->calculatePotentialDispatched(probe);
+            if (probe.E.rows() < 1 || probe.E.cols() < 1 ||
+                probe.G.rows() < 1 || probe.G.cols() < dof)
+                return RGSADDLE_SURFACE_FAILED;
+            const double energy = probe.E(0, 0);
+            if (!std::isfinite(energy)) return RGSADDLE_NON_FINITE;
+            double* gout = gradients.data() + static_cast<std::size_t>(im) *
+                                                  static_cast<std::size_t>(dof);
+            for (long k = 0; k < dof; ++k) {
+                const double gk = probe.G(0, k);
+                if (!std::isfinite(gk)) return RGSADDLE_NON_FINITE;
+                gout[k] = gk;
+            }
+            energies[static_cast<std::size_t>(im)] = energy;
+        }
+        for (long im = 0; im < n_geom; ++im) {
+            req->energies[im] = energies[static_cast<std::size_t>(im)];
+            double* g = req->gradients + im * dof;
+            const double* src =
+                gradients.data() +
+                static_cast<std::size_t>(im) * static_cast<std::size_t>(dof);
+            for (long k = 0; k < dof; ++k)
+                g[k] = src[k];
+        }
+        return RGSADDLE_OK;
+    } catch (...) {
+        return RGSADDLE_SURFACE_FAILED;
     }
-    return RGSADDLE_OK;
 }
 
 }  // namespace neb

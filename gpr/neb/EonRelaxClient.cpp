@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 
 #include "../potentials/GprMeanPotential.h"
@@ -178,9 +179,17 @@ int gprMeanSurfaceCallback(void* user,
     }
     try {
         auto* surface = static_cast<pot::GprMeanPotential*>(user);
+        if (req->n_images > std::numeric_limits<long>::max() ||
+            req->n_atoms > std::numeric_limits<long>::max() / 3) {
+            return -1;
+        }
         const long n_images = static_cast<long>(req->n_images);
         const long n_atoms = static_cast<long>(req->n_atoms);
         const long dof = 3 * n_atoms;
+        if (n_images > std::numeric_limits<long>::max() / dof ||
+            n_images > std::numeric_limits<long>::max() / 9) {
+            return -1;
+        }
         std::vector<int> atomic_nrs(req->atomic_nrs, req->atomic_nrs + n_atoms);
         // Publish nothing until every image succeeds. A later failure
         // must leave the caller buffers as they were.

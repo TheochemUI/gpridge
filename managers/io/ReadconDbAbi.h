@@ -45,16 +45,18 @@ struct Stamp {
     return out.str();
 }
 
-/// Empty when the library accepts the header's stamp and agrees with it on
-/// major and layout revision; otherwise a message naming both stamps.
-/// `library_accepts` is the result of rkrdb_abi_compatible on the header's
-/// stamp.
+/// Empty when the library accepts the header's stamp and the loaded
+/// major, minor, and layout revision can serve that header. Otherwise a
+/// message naming both stamps. `library_accepts` is the result of
+/// rkrdb_abi_compatible on the header's stamp. The numeric minor is checked
+/// again here so a library that reports an older minor cannot pass by
+/// returning a true compatibility flag alone.
 [[nodiscard]] inline std::string mismatch(const Stamp& header,
                                           const Stamp& library,
                                           bool library_accepts)
 {
     if (library_accepts && header.major == library.major &&
-        header.layout == library.layout)
+        header.layout == library.layout && library.minor >= header.minor)
         return {};
     return "readcon-db ABI mismatch: gpridge was built against "
            "readcon-db.h " +

@@ -268,13 +268,15 @@ inline std::string bondGraph(const Eigen::VectorXd& positions,
                              const std::vector<int>& atomic_numbers)
 {
     std::vector<std::string> edges;
-    const int n = static_cast<int>(atomic_numbers.size());
-    if (positions.size() != 3 * n) return {};
-    for (int i = 0; i < n; ++i) {
+    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
+        static_cast<std::size_t>(positions.size() / 3) != atomic_numbers.size())
+        return {};
+    const Eigen::Index n = positions.size() / 3;
+    for (Eigen::Index i = 0; i < n; ++i) {
         const double ri =
             corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
         if (!(ri > 0.0)) continue;
-        for (int j = i + 1; j < n; ++j) {
+        for (Eigen::Index j = i + 1; j < n; ++j) {
             const double rj =
                 corderoRadius(atomic_numbers[static_cast<std::size_t>(j)]);
             if (!(rj > 0.0)) continue;
@@ -283,7 +285,9 @@ inline std::string bondGraph(const Eigen::VectorXd& positions,
             const double dy = positions(3 * i + 1) - positions(3 * j + 1);
             const double dz = positions(3 * i + 2) - positions(3 * j + 2);
             if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
-                edges.push_back(std::to_string(i) + "-" + std::to_string(j));
+                edges.push_back(std::to_string(static_cast<long long>(i)) +
+                                "-" +
+                                std::to_string(static_cast<long long>(j)));
         }
     }
     std::sort(edges.begin(), edges.end());
@@ -312,8 +316,8 @@ inline double labelledRmsd(const Eigen::VectorXd& reference,
                            const std::vector<int>& atomic_numbers)
 {
     const Eigen::Index n = reference.size();
-    const int n_atoms = static_cast<int>(atomic_numbers.size());
-    if (n_atoms * 3 != static_cast<int>(n))
+    if (n <= 0 || n != mobile.size() || n % 3 != 0 ||
+        atomic_numbers.size() != static_cast<std::size_t>(n / 3))
         return std::numeric_limits<double>::quiet_NaN();
     return aux::rigidAlignedRmsd(reference, mobile);
 }
@@ -330,11 +334,13 @@ inline double permutationAwareRmsd(const Eigen::VectorXd& reference,
                                    const std::vector<int>& atomic_numbers)
 {
     const Eigen::Index n = reference.size();
-    const int n_atoms = static_cast<int>(atomic_numbers.size());
-    if (n == 0 || n != mobile_in.size() || n % 3 != 0 ||
-        n_atoms * 3 != static_cast<int>(n) || !reference.allFinite() ||
-        !mobile_in.allFinite())
+    if (n <= 0 || n != mobile_in.size() || n % 3 != 0 ||
+        atomic_numbers.size() != static_cast<std::size_t>(n / 3) ||
+        n / 3 >
+            static_cast<Eigen::Index>(std::numeric_limits<int>::max() / 3) ||
+        !reference.allFinite() || !mobile_in.allFinite())
         return std::numeric_limits<double>::quiet_NaN();
+    const int n_atoms = static_cast<int>(n / 3);
     std::vector<int> elements = atomic_numbers;
     std::sort(elements.begin(), elements.end());
     elements.erase(std::unique(elements.begin(), elements.end()),
@@ -363,17 +369,28 @@ inline double permutationAwareRmsd(const Eigen::VectorXd& reference,
                 diameter2 = std::max(diameter2, (reference.segment<3>(3 * i) -
                                                  from.segment<3>(3 * j))
                                                     .squaredNorm());
-        const double blocked =
-            diameter2 * static_cast<double>(n_atoms) + diameter2;
         Eigen::MatrixXd cost(n_atoms, n_atoms);
+        double max_same = 0.0;
         for (int i = 0; i < n_atoms; ++i) {
             for (int j = 0; j < n_atoms; ++j) {
                 if (atomic_numbers[static_cast<std::size_t>(i)] !=
-                    atomic_numbers[static_cast<std::size_t>(j)]) {
-                    cost(i, j) = blocked;
+                    atomic_numbers[static_cast<std::size_t>(j)])
                     continue;
-                }
-                cost(i, j) = cost_of(i, j);
+                const double value = cost_of(i, j);
+                cost(i, j) = value;
+                if (std::isfinite(value) && value > max_same) max_same = value;
+            }
+        }
+        const double diameter_blocked =
+            diameter2 * static_cast<double>(n_atoms) + diameter2;
+        const double cost_blocked =
+            max_same * static_cast<double>(n_atoms) + max_same + 1.0;
+        const double blocked = std::max(diameter_blocked, cost_blocked);
+        for (int i = 0; i < n_atoms; ++i) {
+            for (int j = 0; j < n_atoms; ++j) {
+                if (atomic_numbers[static_cast<std::size_t>(i)] !=
+                    atomic_numbers[static_cast<std::size_t>(j)])
+                    cost(i, j) = blocked;
             }
         }
         return aux::solve_assignment_indices(cost);
@@ -594,6 +611,7 @@ inline bool cartesianHessianColumns(
 inline Eigen::MatrixXd cartesianRigidMotions(const Eigen::VectorXd& positions)
 {
     const Eigen::Index n = positions.size() / 3;
+    if (n <= 0) return Eigen::MatrixXd::Zero(positions.size(), 6);
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
     for (Eigen::Index i = 0; i < n; ++i)
         centre += positions.segment<3>(3 * i);
@@ -617,7 +635,7 @@ inline Eigen::VectorXd projectOutRigidMotions(const Eigen::VectorXd& positions,
                                               Eigen::VectorXd displacement)
 {
     if (displacement.size() != positions.size() || positions.size() < 3 ||
-        !displacement.allFinite())
+        !positions.allFinite() || !displacement.allFinite())
         return displacement;
     const Eigen::MatrixXd rigid = cartesianRigidMotions(positions);
     const Eigen::JacobiSVD<Eigen::MatrixXd> svd(
@@ -657,7 +675,10 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
     out.resolution = resolution;
     if (hessian.rows() != positions.size() ||
         hessian.cols() != positions.size() || !hessian.allFinite() ||
-        !std::isfinite(resolution))
+        !std::isfinite(resolution) || positions.size() <= 0 ||
+        positions.size() % 3 != 0 || !positions.allFinite() ||
+        masses.size() != positions.size() / 3 || !masses.allFinite() ||
+        (masses.array() <= 0.0).any())
         return out;
     const Eigen::Index dof = positions.size();
     Eigen::VectorXd inv_root(dof);
@@ -699,6 +720,13 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
         const double norm = out.cartesian_lowest.norm();
         if (norm > 0.0) out.cartesian_lowest /= norm;
     }
+    double reaction_scale = std::abs(out.curvature);
+    const double cart_norm2 = out.cartesian.squaredNorm();
+    if (!(std::abs(cart_norm2 - 1.0) <= 1e-8) && cart_norm2 > 0.0) {
+        const double rayleigh =
+            out.cartesian.dot(hessian * out.cartesian) / cart_norm2;
+        if (std::isfinite(rayleigh)) reaction_scale = std::abs(rayleigh);
+    }
     const double floor = std::max(out.resolution, 0.0);
     std::vector<Eigen::Index> stiff_cols;
     for (Eigen::Index i = 0; i < cartesian_solver.eigenvalues().size(); ++i) {
@@ -706,7 +734,7 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
         if (value > floor && !std::isfinite(out.lambda_min))
             out.lambda_min = value;
         if (std::isfinite(value)) out.lambda_max = value;
-        if (value > std::max(std::abs(out.curvature), stiff_floor))
+        if (value > std::max(reaction_scale, stiff_floor))
             stiff_cols.push_back(i);
     }
     if (!stiff_cols.empty()) {
@@ -733,8 +761,8 @@ inline EndpointSpectrum spectrumAt(
 {
     EndpointSpectrum out;
     Eigen::MatrixXd hessian;
-    if (positions.size() == 0 || positions.size() % 3 != 0 ||
-        masses.size() * 3 != positions.size())
+    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
+        masses.size() != positions.size() / 3)
         return out;
     if (!cartesianHessianColumns(
             hessian, out.resolution, positions, step,
@@ -815,7 +843,7 @@ EndpointSpectrum probeVibrationalMinimum(
 {
     EndpointSpectrum out;
     const Eigen::Index dof = positions.size();
-    if (!(step > 0.0) || dof == 0 || dof % 3 != 0 || masses.size() * 3 != dof ||
+    if (!(step > 0.0) || dof <= 0 || dof % 3 != 0 || masses.size() != dof / 3 ||
         !positions.allFinite() || !masses.allFinite() ||
         (masses.array() <= 0.0).any())
         return out;
@@ -1073,7 +1101,8 @@ inline bool labelledEndpointsResolve(double separation,
 {
     if (!(separation > 0.0) || !std::isfinite(separation)) return false;
     const auto outside = [&](double harmonic) {
-        if (!std::isfinite(harmonic) || !(harmonic > 0.0)) return true;
+        if (!std::isfinite(harmonic)) return false;
+        if (!(harmonic > 0.0)) return true;
         return separation > harmonic;
     };
     return outside(harmonic_reactant) && outside(harmonic_product);
@@ -1317,7 +1346,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
         !saddle.allFinite() || !masses.allFinite() ||
         (masses.array() <= 0.0).any() || !reactant.allFinite() ||
         !product.allFinite() || !(force_tolerance > 0.0) ||
-        !std::isfinite(force_tolerance) || !(hessian_step > 0.0))
+        !std::isfinite(force_tolerance) || !(hessian_step > 0.0) ||
+        !std::isfinite(hessian_step))
         return report;
 
     // A replay from the saved saddle must not inherit the search's
@@ -1345,6 +1375,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             state.stopped = true;
             return false;
         }
+        if (!position.allFinite()) return false;
         if (memory.recall(position, energy, gradient)) return true;
         const auto started = std::chrono::steady_clock::now();
         const auto sample = oracle(position);
@@ -1405,21 +1436,45 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // then has nothing to report. The force test stops earlier. The reach
     // bound is the distance the walk can be asked to travel, in the steps
     // that measured the curvature.
-    const int vibrational = std::max(1, static_cast<int>(dof) - 6);
-    const int max_steps =
-        std::max(vibrational + vibrational,
-                 static_cast<int>(
-                     std::ceil(std::max(reach, hessian_step) / hessian_step)));
+    const auto finite_steps = [](double numer, double denom) {
+        if (!(denom > 0.0) || !std::isfinite(denom) || !std::isfinite(numer) ||
+            !(numer >= 0.0))
+            return 0;
+        const double ratio = numer / denom;
+        if (!std::isfinite(ratio)) return 0;
+        const double rounded = std::ceil(ratio);
+        const double limit =
+            static_cast<double>(std::numeric_limits<int>::max());
+        if (!std::isfinite(rounded) || rounded >= limit) return 0;
+        if (!(rounded > 0.0)) return 1;
+        return static_cast<int>(rounded);
+    };
+    const int vibrational =
+        dof > static_cast<Eigen::Index>(std::numeric_limits<int>::max())
+            ? std::numeric_limits<int>::max()
+            : std::max(1, static_cast<int>(dof) - 6);
+    const int window = vibrational > std::numeric_limits<int>::max() / 2
+                           ? std::numeric_limits<int>::max()
+                           : vibrational + vibrational;
+    const int reached =
+        finite_steps(std::max(reach, hessian_step), hessian_step);
+    const int max_steps = std::max(
+        window, reached > 0 ? reached : std::numeric_limits<int>::max());
 
-    const bool cache_hit = cache != nullptr && cache->ready &&
-                           cache->tolerance == force_tolerance &&
-                           cache->atomic_numbers == atomic_numbers &&
-                           cache->deposited_reactant.size() == dof &&
-                           cache->deposited_product.size() == dof &&
-                           cache->deposited_reactant == reactant &&
-                           cache->deposited_product == product &&
-                           cache->relaxed_reactant.size() == dof &&
-                           cache->relaxed_product.size() == dof;
+    const bool cache_hit =
+        cache != nullptr && cache->ready &&
+        cache->tolerance == force_tolerance &&
+        cache->atomic_numbers == atomic_numbers &&
+        cache->deposited_reactant.size() == dof &&
+        cache->deposited_product.size() == dof &&
+        cache->deposited_reactant == reactant &&
+        cache->deposited_product == product &&
+        cache->relaxed_reactant.size() == dof &&
+        cache->relaxed_product.size() == dof &&
+        cache->relaxed_reactant.allFinite() &&
+        cache->relaxed_product.allFinite() &&
+        std::isfinite(cache->lambda_reactant) && cache->lambda_reactant > 0.0 &&
+        std::isfinite(cache->lambda_product) && cache->lambda_product > 0.0;
 
     Eigen::VectorXd relaxed_reactant;
     Eigen::VectorXd relaxed_product;
@@ -1455,6 +1510,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     force_tolerance /
                     std::max(std::abs(spec.lowest), spec.resolution);
                 const Eigen::VectorXd kick = alpha * direction;
+                if (!kick.allFinite() || !(kick.norm() > 0.0)) {
+                    state.failed = true;
+                    break;
+                }
                 double energy_plus = 0.0;
                 double energy_minus = 0.0;
                 Eigen::VectorXd gradient(dof);
@@ -1472,10 +1531,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 Eigen::VectorXd walked = point.position + sign * kick;
                 double energy =
                     energy_plus < energy_minus ? energy_plus : energy_minus;
-                const int push_cap = std::max(
-                    1, static_cast<int>(
-                           std::ceil(std::max(reach, kick.norm()) /
-                                     std::max(kick.norm(), hessian_step))));
+                const int push_cap =
+                    finite_steps(std::max(reach, kick.norm()),
+                                 std::max(kick.norm(), hessian_step));
+                if (push_cap <= 0) {
+                    state.failed = true;
+                    break;
+                }
                 for (int pushed = 1; pushed < push_cap && !state.failed;
                      ++pushed) {
                     const Eigen::VectorXd trial = walked + sign * kick;
@@ -1505,6 +1567,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
                     kick.norm() > 0.0 ? kick.norm() : hessian_step,
                     std::max(reach, kick.norm()), vibrational, stop);
                 if (point.stopped) break;
+                spec = EndpointSpectrum{};
             }
             if (point.converged && !state.failed && !spec.ok) {
                 call_bucket = &report.calls_endpoint_check;
@@ -1537,6 +1600,17 @@ EndpointConnectivityReport reportEndpointConnectivity(
             report.calls = state.calls;
             return report;
         }
+        if (!std::isfinite(reactant_spectrum.lowest) ||
+            !std::isfinite(reactant_spectrum.resolution) ||
+            reactant_spectrum.lowest < -reactant_spectrum.resolution ||
+            !std::isfinite(product_spectrum.lowest) ||
+            !std::isfinite(product_spectrum.resolution) ||
+            product_spectrum.lowest < -product_spectrum.resolution) {
+            report.calls = state.calls;
+            report.ambiguous = true;
+            report.reported = false;
+            return report;
+        }
         report.lambda_reactant = reactant_spectrum.lambda_min;
         report.lambda_product = product_spectrum.lambda_min;
         report.lowest_reactant = reactant_spectrum.lowest;
@@ -1566,8 +1640,11 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const double harmonic_product =
         endpointMatchBall(force_tolerance, report.lambda_product,
                           std::numeric_limits<double>::infinity());
-    report.ball_applicable = labelledEndpointsResolve(
-        report.separation, harmonic_reactant, harmonic_product);
+    report.ball_applicable =
+        std::isfinite(harmonic_reactant) && harmonic_reactant > 0.0 &&
+        std::isfinite(harmonic_product) && harmonic_product > 0.0 &&
+        labelledEndpointsResolve(report.separation, harmonic_reactant,
+                                 harmonic_product);
     report.reactant_ball = endpointMatchBall(
         force_tolerance, report.lambda_reactant, half_separation);
     report.product_ball = endpointMatchBall(
@@ -1766,11 +1843,19 @@ EndpointConnectivityReport reportEndpointConnectivity(
             (alpha * mode).norm() / std::sqrt(static_cast<double>(n_atoms));
         if (kick_rmsd > half_separation) alpha *= half_separation / kick_rmsd;
     }
+    if (!std::isfinite(alpha) || !(alpha > 0.0)) {
+        report.calls = state.calls;
+        return report;
+    }
     report.kick = alpha;
 
     const auto irc = [&](double sign) {
         endpoint_detail::RelaxedPoint out;
         out.position = saddle + sign * alpha * mode;
+        if (!out.position.allFinite()) {
+            state.failed = true;
+            return out;
+        }
         double energy = 0.0;
         Eigen::VectorXd gradient(dof);
         if (!state.oracle(out.position, energy, gradient)) {
@@ -1822,6 +1907,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             double step_length =
                 carried_step > 0.0 ? carried_step : hessian_step;
             if (reach > 0.0) step_length = std::min(step_length, reach);
+            if (!std::isfinite(step_length)) step_length = hessian_step;
             bool accepted = false;
             bool extended = false;
             for (int trial_index = 0;
@@ -1869,9 +1955,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 out.max_force = gpr::forceNorm(
                     gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
                 if (!bounded && slope_trial > slope) {
-                    carried_step = step_length * (slope_trial / slope);
+                    const double grown = step_length * (slope_trial / slope);
+                    carried_step = grown;
                     if (reach > 0.0)
                         carried_step = std::min(carried_step, reach);
+                    if (!std::isfinite(carried_step))
+                        carried_step = step_length;
                 } else {
                     carried_step = step_length;
                 }
@@ -1886,6 +1975,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // would have kept.
         if (!out.stopped) {
             const int descended = out.steps;
+            if (!std::isfinite(carried_step)) carried_step = hessian_step;
             call_bucket = &report.calls_polish;
             out = endpoint_detail::relaxWithLbfgs(
                 state, out.position, force_tolerance, max_steps, carried_step,
@@ -1935,7 +2025,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
             spec = EndpointSpectrum{};
         }
         if (!spec.ok && !state.failed) spec = minimum_at(out.position);
-        out.negative_remains = spec.ok && spec.lowest < -spec.resolution;
+        out.negative_remains = !spec.ok || !std::isfinite(spec.lowest) ||
+                               !std::isfinite(spec.resolution) ||
+                               spec.lowest < -spec.resolution;
         return out;
     };
 
@@ -2080,8 +2172,14 @@ inline bool writeIrcCertificate(const std::string& path,
         report.saddle_positions.size() != report.mode.size() ||
         report.forward_position.size() != report.saddle_positions.size() ||
         report.reverse_position.size() != report.saddle_positions.size() ||
+        atomic_numbers.size() >
+            static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() /
+                                     3) ||
         static_cast<Eigen::Index>(atomic_numbers.size()) * 3 !=
-            report.saddle_positions.size())
+            report.saddle_positions.size() ||
+        !report.saddle_positions.allFinite() || !report.mode.allFinite() ||
+        !report.forward_position.allFinite() ||
+        !report.reverse_position.allFinite())
         return false;
     std::ofstream out(path);
     if (!out) return false;
@@ -2116,6 +2214,7 @@ inline bool writeIrcCertificate(const std::string& path,
     row("reverse", report.reverse_position);
     if (!report.saddle_index_measured)
         out << "descent direction verified; index not measured\n";
+    out.flush();
     return static_cast<bool>(out);
 }
 
@@ -2148,7 +2247,10 @@ inline bool readIrcCertificate(const std::string& path,
     if (!(in >> label >> version) || label != "irc-certificate" || version != 1)
         return false;
     std::size_t n_atoms = 0;
-    if (!(in >> label >> n_atoms) || label != "n_atoms") return false;
+    if (!(in >> label >> n_atoms) || label != "n_atoms" || n_atoms == 0 ||
+        n_atoms > static_cast<std::size_t>(
+                      std::numeric_limits<Eigen::Index>::max() / 3))
+        return false;
     if (!(in >> label) || label != "atomic_numbers") return false;
     record.atomic_numbers.resize(n_atoms);
     for (std::size_t i = 0; i < n_atoms; ++i) {

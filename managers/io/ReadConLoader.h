@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "ReadconAbi.h"
 #include "readcon-core.h"
 
 namespace gpr::io {
@@ -104,6 +105,7 @@ inline int addAtomWithOptionalForce(readcon::RKRConFrameBuilder* builder,
                                     double z, bool fixed, std::uint64_t atom_id,
                                     double mass, const double* force)
 {
+    gpr::readcon_abi::requireCompatibleLibrary();
     return readcon::rkr_frame_add_atom_full(builder, symbol, x, y, z, fixed,
                                             fixed, fixed, atom_id, mass,
                                             nullptr, force);
@@ -120,10 +122,15 @@ struct FrameEnergyForces {
 [[nodiscard]] inline FrameEnergyForces frameEnergyForces(
     const readcon::RKRConFrame* frame, const readcon::CFrame& parsed)
 {
+    gpr::readcon_abi::requireCompatibleLibrary();
     FrameEnergyForces out;
-    const auto n = parsed.num_atoms;
-    if (frame == nullptr || n == 0 || !parsed.has_forces) return out;
-    out.forces.assign(3 * n, 0.0);
+    if (frame == nullptr || parsed.atoms == nullptr || !parsed.has_forces)
+        return out;
+    const auto n_raw = parsed.num_atoms;
+    if (n_raw == 0 || n_raw > std::numeric_limits<std::size_t>::max() / 3)
+        return out;
+    const std::size_t n = static_cast<std::size_t>(n_raw);
+    out.forces.assign(n * 3, 0.0);
     for (std::size_t atom = 0; atom < n; ++atom) {
         const auto& site = parsed.atoms[atom];
         if (!site.has_forces) return FrameEnergyForces{};

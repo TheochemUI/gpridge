@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -187,9 +188,11 @@ int rgpot_engine_force(RgpotEnginePot* pot, long nAtoms,
                        rgpot_engine_coord_transform transform,
                        void* transform_user)
 {
+    constexpr long kMaxLammpsAtoms =
+        static_cast<long>(std::numeric_limits<unsigned>::max() / 3);
     if (pot == nullptr || pot->session == nullptr || positions == nullptr ||
         atomicNrs == nullptr || forces == nullptr || energy == nullptr ||
-        nAtoms <= 0) {
+        nAtoms <= 0 || nAtoms > kMaxLammpsAtoms) {
         return 1;
     }
     try {
@@ -281,14 +284,23 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long nSystems, long nAtoms,
                              rgpot_engine_coord_transform transform,
                              void* transform_user)
 {
-    if (nSystems <= 0) return 1;
+    constexpr long kMaxLammpsAtoms =
+        static_cast<long>(std::numeric_limits<unsigned>::max() / 3);
+    if (nSystems <= 0 || nAtoms <= 0 || nAtoms > kMaxLammpsAtoms ||
+        pot == nullptr || positions == nullptr || atomicNrs == nullptr ||
+        forces == nullptr || energies == nullptr ||
+        (boxes != nullptr && nSystems > std::numeric_limits<long>::max() / 9) ||
+        nSystems > std::numeric_limits<long>::max() / (nAtoms * 3)) {
+        return 1;
+    }
     const size_t stride = static_cast<size_t>(nAtoms) * 3;
     for (long i = 0; i < nSystems; ++i) {
         const int rc = rgpot_engine_force(
             pot, nAtoms, positions + i * static_cast<long>(stride), atomicNrs,
             forces + i * static_cast<long>(stride), energies + i,
-            variances != nullptr ? variances + i : nullptr, boxes + i * 9,
-            transform, transform_user);
+            variances != nullptr ? variances + i : nullptr,
+            boxes != nullptr ? boxes + i * 9 : nullptr, transform,
+            transform_user);
         if (rc != 0) return rc;
     }
     return 0;

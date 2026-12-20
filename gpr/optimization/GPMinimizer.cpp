@@ -43,11 +43,15 @@ double energyVarianceAt(GaussianProcessRegression& gp, const Eigen::VectorXd& x)
 
 void clipAtomMaxMove(Eigen::VectorXd& delta, double max_move)
 {
-    if (!(max_move > 0.0) || !std::isfinite(max_move)) return;
+    if (!(max_move > 0.0) || !std::isfinite(max_move) || delta.size() == 0)
+        return;
     const double max_disp = maxAtomDisplacement(delta);
-    if (max_disp > max_move) {
-        delta *= (max_move / max_disp);
+    if (std::isfinite(max_disp)) {
+        if (max_disp > max_move) delta *= (max_move / max_disp);
+        return;
     }
+    const double peak = delta.cwiseAbs().maxCoeff();
+    if (std::isfinite(peak) && peak > max_move) delta *= (max_move / peak);
 }
 
 double minTrainingAtomDistance(const Observation& obs, const Eigen::VectorXd& x)
@@ -655,10 +659,15 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 query.R.resize(1, d);
                 query.R.row(0) = x_inner.transpose();
                 session.gp.calculatePotentialDispatched(query);
+                if (query.E.rows() < 1 || query.E.cols() < 1 ||
+                    query.G.rows() < 1 || query.G.cols() != d) {
+                    inner_stopped = true;
+                    break;
+                }
                 e_curr = query.E(0, 0);
                 g_pred = query.G.row(0).transpose();
             }
-            double g_norm = g_pred.norm();
+            double g_norm = g_pred.stableNorm();
             if (!std::isfinite(e_curr) || !g_pred.allFinite() ||
                 !std::isfinite(g_norm)) {
                 inner_stopped = true;
@@ -688,8 +697,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     }
                     gp_stepper.forget();
                     step_objective = RgminStep::Objective::Exact;
+                    e_curr = held->energy;
                     g_pred = held->gradient;
-                    g_norm = g_pred.norm();
+                    g_norm = g_pred.stableNorm();
                 } else {
                     surrogate_converged = true;
                     break;
@@ -741,9 +751,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 session.training_obs.R.rows() == 1
                     ? (0.5 * config.max_move)
                     : (0.25 * std::min(config.max_move, config.trust_radius));
-            if (probe_cap > 0.0 && std::isfinite(probe_cap) &&
-                g_atom_max > probe_cap) {
-                empty_scale = probe_cap / g_atom_max;
+            if (probe_cap > 0.0 && std::isfinite(probe_cap)) {
+                double cap_norm = g_atom_max;
+                if (!std::isfinite(cap_norm) && g_pred.size() > 0)
+                    cap_norm = g_pred.cwiseAbs().maxCoeff();
+                if (std::isfinite(cap_norm) && cap_norm > probe_cap)
+                    empty_scale = probe_cap / cap_norm;
             }
             if (!secant_step && !gp_stepper.step(x_trial, g_pred, 0.0,
                                                  empty_scale, step_objective)) {
@@ -789,18 +802,32 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                     probe.R.resize(1, d);
                     probe.R.row(0) = x_next.transpose();
                     session.gp.calculatePotentialDispatched(probe);
-                    const double e_next = probe.E(0, 0);
-                    const Eigen::VectorXd g_next = probe.G.row(0).transpose();
+                    double e_next = std::numeric_limits<double>::quiet_NaN();
+                    Eigen::VectorXd g_next;
+                    if (probe.E.rows() >= 1 && probe.E.cols() >= 1 &&
+                        probe.G.rows() >= 1 && probe.G.cols() == d) {
+                        e_next = probe.E(0, 0);
+                        g_next = probe.G.row(0).transpose();
+                    }
                     if (std::isfinite(e_next) && g_next.allFinite() &&
-                        e_next > e_curr && g_next.dot(step) > 0.0) {
-                        gp_stepper.forget();
+                        g_next.size() == d && e_next > e_curr &&
+                        g_next.dot(step) > 0.0) {
                         const double dg0 = -g_pred.dot(step);
                         const double dg1 = g_next.dot(step);
-                        const double alpha =
-                            std::clamp(dg0 / (dg0 + dg1), 0.1, 0.5);
-                        x_inner += alpha * step;
-                        retried_overshoot = true;
-                        continue;
+                        const double denom = dg0 + dg1;
+                        if (std::isfinite(dg0) && std::isfinite(dg1) &&
+                            std::isfinite(denom) && denom > 0.0) {
+                            const double alpha =
+                                std::clamp(dg0 / denom, 0.1, 0.5);
+                            const Eigen::VectorXd retracted =
+                                x_inner + alpha * step;
+                            if (std::isfinite(alpha) && retracted.allFinite()) {
+                                gp_stepper.forget();
+                                x_inner = retracted;
+                                retried_overshoot = true;
+                                continue;
+                            }
+                        }
                     }
                 }
                 x_inner = x_next;
@@ -817,15 +844,23 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 probe.R.resize(1, d);
                 probe.R.row(0) = x_next.transpose();
                 session.gp.calculatePotentialDispatched(probe);
-                double e_next = probe.E(0, 0);
-                Eigen::VectorXd g_next = probe.G.row(0).transpose();
+                double e_next = std::numeric_limits<double>::quiet_NaN();
+                Eigen::VectorXd g_next;
+                if (probe.E.rows() >= 1 && probe.E.cols() >= 1 &&
+                    probe.G.rows() >= 1 && probe.G.cols() == d) {
+                    e_next = probe.E(0, 0);
+                    g_next = probe.G.row(0).transpose();
+                }
                 const double uphill_tol =
                     1e-12 * std::max(1.0, std::abs(e_curr));
+                const double g_next_norm = g_next.stableNorm();
+                const double aligned = g_next.dot(step);
                 const bool landed_on_nonconvex_plateau =
                     std::isfinite(e_next) && g_next.allFinite() &&
+                    g_next.size() == step.size() &&
+                    std::isfinite(g_next_norm) && std::isfinite(aligned) &&
                     e_next > e_curr + uphill_tol &&
-                    (g_next.norm() < config.conv_tol ||
-                     g_next.dot(step) <= 0.0);
+                    (g_next_norm < config.conv_tol || aligned <= 0.0);
                 if (landed_on_nonconvex_plateau) {
                     // An interior surrogate descent step that lands at strictly
                     // higher predicted energy with a vanishing or non-returning
@@ -841,8 +876,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         x_next = x_inner + step;
                         probe.R.row(0) = x_next.transpose();
                         session.gp.calculatePotentialDispatched(probe);
-                        e_next = probe.E(0, 0);
-                        g_next = probe.G.row(0).transpose();
+                        e_next = std::numeric_limits<double>::quiet_NaN();
+                        g_next.resize(0);
+                        if (probe.E.rows() >= 1 && probe.E.cols() >= 1 &&
+                            probe.G.rows() >= 1 && probe.G.cols() == d) {
+                            e_next = probe.E(0, 0);
+                            g_next = probe.G.row(0).transpose();
+                        }
                         if (!std::isfinite(e_next) || !g_next.allFinite() ||
                             e_next <= e_curr + uphill_tol) {
                             break;

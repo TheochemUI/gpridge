@@ -883,12 +883,17 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     // at a strict extremum with symmetric |dE| and anti-parallel
     // position deltas; without the fallback Eigen normalize() produces
     // NaN and poisons F_perp downstream.
+    // An infinite norm also fails the unit-vector contract: Inf > 1e-10,
+    // and dividing by Inf stores NaNs. Treat it like a vanished tangent.
     double n = tau.norm();
-    if (n > 1e-10) {
+    if (std::isfinite(n) && n > 1e-10) {
         tau /= n;
         return tau;
     }
     Eigen::VectorXd fb = tau_plus;
+    if (!fb.allFinite()) {
+        return Eigen::VectorXd::Zero(fb.size());
+    }
     double nf = fb.norm();
     if (nf > 1e-10) {
         fb /= nf;
@@ -1027,15 +1032,29 @@ void NEBPath::computeNEBForces()
 
     for (int i = 1; i < n - 1; ++i) {
         const Eigen::Index ncoord = images_[i].positions.size();
-        // Non-finite image energy: sized zero NEB gradient, and no abs
-        // of the energy differences inside tangent().
+        // Non-finite energy, geometry, or true force: sized zero NEB force.
+        // tangent() must not abs a non-finite energy, and a non-finite
+        // gradient or chord would be written into the band force. A
+        // mismatched gradient makes the dot product undefined.
         if (!std::isfinite(images_[i].energy) ||
             !std::isfinite(images_[i - 1].energy) ||
-            !std::isfinite(images_[i + 1].energy)) {
+            !std::isfinite(images_[i + 1].energy) ||
+            images_[i].gradient.size() != ncoord ||
+            !images_[i].gradient.allFinite() ||
+            images_[i].positions.size() != ncoord ||
+            images_[i - 1].positions.size() != ncoord ||
+            images_[i + 1].positions.size() != ncoord ||
+            !images_[i].positions.allFinite() ||
+            !images_[i - 1].positions.allFinite() ||
+            !images_[i + 1].positions.allFinite()) {
             neb_forces_[i] = Eigen::VectorXd::Zero(ncoord);
             continue;
         }
         Eigen::VectorXd tau = tangent(i);
+        if (tau.size() != ncoord || !tau.allFinite()) {
+            neb_forces_[i] = Eigen::VectorXd::Zero(ncoord);
+            continue;
+        }
         const Eigen::VectorXd& grad = images_[i].gradient;
 
         // With a surrogate force variance the tangent component is removed in
@@ -1058,7 +1077,17 @@ void NEBPath::computeNEBForces()
         if (images_[i].is_climbing &&
             climbing_curvature_direction_.size() == tau.size() &&
             climbing_curvature_direction_.allFinite()) {
-            tau = climbing_curvature_direction_;
+            // F_CI below assumes a unit tangent in the same space rawTangent
+            // builds. A raw curvature vector scales the parallel term by
+            // ||mode||^2, and a zero mode would drop the climb entirely.
+            Eigen::VectorXd mode = climbing_curvature_direction_;
+            clearFixedComponents(mode, moving_atoms_);
+            removeNetTranslation(mode);
+            projectPhysicalVector(images_[i].positions, mode);
+            const double mode_norm = mode.norm();
+            if (std::isfinite(mode_norm) && mode_norm > 1e-10) {
+                tau = mode / mode_norm;
+            }
         }
         if (images_[i].is_climbing) {
             // Climbing image: invert parallel component
@@ -1142,10 +1171,12 @@ void NEBPath::computeNEBForces()
             if (restricted_springs) {
                 // The spring acts along the tangent restricted to its
                 // coordinates; a tangent with no component there leaves
-                // nothing for the spring to act on.
+                // nothing for the spring to act on. The same 1e-10 floor
+                // as tangent() keeps a roundoff component from overflowing
+                // F_spring / restricted before it is multiplied back by tau.
                 neb_forces_[i] = F_perp;
                 const double restricted = spring_length(tau);
-                if (restricted > 0.0) {
+                if (restricted > 1e-10) {
                     const double scale = F_spring / restricted;
                     for (std::size_t n = 0; n < spring_coordinates_.size();
                          ++n) {
@@ -1326,7 +1357,7 @@ double NEBPath::maxSpacingDeviation() const
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i].positions, images_[i + 1].positions);
         clearFixedComponents(delta, moving_atoms_);
-        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        removeNetTranslation(delta);
         seg[i] = springArcLength(delta, spring_coordinates_, spring_weights_);
         total += seg[i];
     }
@@ -1387,7 +1418,7 @@ double NEBPath::reparametrizeByArcLength()
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
         clearFixedComponents(delta, moving_atoms_);
-        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        removeNetTranslation(delta);
         s[i] = s[i - 1] +
                springArcLength(delta, spring_coordinates_, spring_weights_);
     }
@@ -1404,7 +1435,7 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
         clearFixedComponents(delta, moving_atoms_);
-        if (!spring_coordinates_.empty()) removeNetTranslation(delta);
+        removeNetTranslation(delta);
         s[i] = s[i - 1] +
                springArcLength(delta, spring_coordinates_, spring_weights_);
     }

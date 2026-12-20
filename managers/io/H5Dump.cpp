@@ -6,7 +6,9 @@
 
 #include "H5Dump.h"
 
+#include <filesystem>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace gpr {
@@ -66,6 +68,12 @@ hid_t open_or_create_groups(hid_t parent,
 
 H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
 {
+    std::error_code link_ec;
+    const auto link_status = std::filesystem::symlink_status(path, link_ec);
+    if (!link_ec && std::filesystem::is_symlink(link_status)) {
+        throw std::runtime_error("H5Dump: refusing to follow symlink '" + path +
+                                 "'");
+    }
     if (mode == Mode::Overwrite) {
         file_ =
             H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);

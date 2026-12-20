@@ -95,15 +95,19 @@ Eigen::MatrixXd hessianToMassWeighted(const Eigen::MatrixXd& h_plain,
     return inv_s.asDiagonal() * h_plain * inv_s.asDiagonal();
 }
 
-// rgsaddle signs its kick so the first nonzero Cartesian component is
-// positive. The public Forward direction follows +v_mw, so a negative
-// leading component swaps the code passed to the library.
-int32_t rgsaddleDirection(bool along_positive_mode, const Eigen::VectorXd& v_mw)
+// rgsaddle makes the first Cartesian kick component above 1e-16
+// positive, then Reverse negates that vector. Forward follows +mode,
+// so a negative leading entry of that kick selects REVERSE. Pass
+// kick * mode / ||sqrt(M) * mode||, which is the vector rgsaddle
+// normalizes. sqrt(M) * mode crosses 1e-16 on a different coordinate
+// when masses differ, and Forward and Reverse come out swapped.
+int32_t rgsaddleDirection(bool along_positive_mode,
+                          const Eigen::VectorXd& cartesian_kick)
 {
     bool flipped = false;
-    for (Eigen::Index i = 0; i < v_mw.size(); ++i) {
-        if (std::abs(v_mw(i)) > 1e-16) {
-            flipped = v_mw(i) < 0.0;
+    for (Eigen::Index i = 0; i < cartesian_kick.size(); ++i) {
+        if (std::abs(cartesian_kick(i)) > 1e-16) {
+            flipped = cartesian_kick(i) < 0.0;
             break;
         }
     }
@@ -111,12 +115,15 @@ int32_t rgsaddleDirection(bool along_positive_mode, const Eigen::VectorXd& v_mw)
     return library_reverse ? RGSADDLE_IRC_REVERSE : RGSADDLE_IRC_FORWARD;
 }
 
-rgsaddle_irc_config_t ircConfig(const gpr::neb::RgsaddleClient& client,
-                                const IRCOptions& options, int32_t direction)
+rgsaddle_irc_config_t ircConfig(const IRCOptions& options, int32_t direction)
 {
+    // Stamp the header this driver was compiled against. load() accepts
+    // any librgsaddle minor >= 71, so the runtime minor can be newer than
+    // this struct. The library reads past direction only when this stamp
+    // says those fields exist.
     rgsaddle_irc_config_t cfg{};
-    cfg.version.major = client.abiMajor();
-    cfg.version.minor = client.abiMinor();
+    cfg.version.major = RGSADDLE_ABI_MAJOR;
+    cfg.version.minor = RGSADDLE_ABI_MINOR;
     cfg.dx = options.step_size;
     cfg.force_tol = options.conv_tol;
     cfg.force_gate = RGSADDLE_FORCE_MW_L2;
@@ -352,7 +359,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                 "IRCDriver::run: mode_to_follow exceeds available "
                 "eigenmodes");
         }
-        if (es.eigenvalues()(k) >= 0.0) {
+        if (!(std::isfinite(es.eigenvalues()(k)) &&
+              es.eigenvalues()(k) < 0.0)) {
             throw std::runtime_error(
                 "IRCDriver::run: requested mode is not imaginary "
                 "(eigenvalue >= 0); not a saddle along this coordinate");
@@ -371,13 +379,19 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
     auto direction_code = [&](bool forward) -> int32_t {
         if (!compensate_sign)
             return forward ? RGSADDLE_IRC_FORWARD : RGSADDLE_IRC_REVERSE;
-        return rgsaddleDirection(forward, mode.cwiseProduct(sqrt_masses_));
+        // initial_displacement <= 0 means dx, as in rgsaddle set_lengths.
+        const double kick_length = options_.initial_displacement > 0.0
+                                       ? options_.initial_displacement
+                                       : options_.step_size;
+        const double mw_norm = mode.cwiseProduct(sqrt_masses_).norm();
+        Eigen::VectorXd cartesian_kick = Eigen::VectorXd::Zero(mode.size());
+        if (mw_norm > 1e-16) cartesian_kick = mode * (kick_length / mw_norm);
+        return rgsaddleDirection(forward, cartesian_kick);
     };
 
     const bool first_is_forward = want_forward || !want_reverse;
     const int32_t first_direction = direction_code(first_is_forward);
-    const rgsaddle_irc_config_t cfg =
-        ircConfig(client, options_, first_direction);
+    const rgsaddle_irc_config_t cfg = ircConfig(options_, first_direction);
     gpr::neb::RgsaddleClient::Irc raw = nullptr;
     if (options_.hessian_sketch_rank > 0) {
         const Eigen::VectorXd seed = surfaceLaunchSeed(
@@ -441,7 +455,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                 : 1e-3;
         const double curvature = massWeightedCurvature(
             saddle_positions, kick, sqrt_masses_, eps, gradient_fn_);
-        if (curvature >= 0.0) {
+        if (!(std::isfinite(curvature) && curvature < 0.0)) {
             throw std::runtime_error(
                 "IRCDriver::run: requested mode is not imaginary "
                 "(eigenvalue >= 0); not a saddle along this coordinate");

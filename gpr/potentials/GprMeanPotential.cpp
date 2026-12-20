@@ -246,7 +246,16 @@ void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
                                    static_cast<std::size_t>(i)];
         ptrs[b] = &queries[b];
     }
-    model().calculatePotentialBatch(ptrs);
+    // hessianVectorImpl leases the global model because a parked image
+    // factor is not this posterior. The batch predict has to do the same
+    // before calculatePotentialBatch reads the cached factor.
+    std::optional<gpr::neb::ActiveLearningSession::ModelLease> lease;
+    auto& posterior = [this, &lease]() -> gpr::GaussianProcessRegression& {
+        if (session_ == nullptr) return model();
+        lease.emplace(session_->acquireGlobalModel());
+        return lease->gp();
+    }();
+    posterior.calculatePotentialBatch(ptrs);
     for (std::size_t b = 0; b < B; ++b) {
         U[b] = (queries[b].E.size() > 0) ? queries[b].E(0, 0) : 0.0;
         if (queries[b].G.rows() > 0 && queries[b].G.cols() == 3 * N) {
