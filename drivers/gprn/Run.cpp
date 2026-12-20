@@ -177,7 +177,7 @@ int runGprn(int argc, char** argv)
     // mis-framed endpoints (03_h2co, HCN) to interpolate through a
     // collision -- so the IRA match (with its permutation) is applied as
     // given.
-    if (cli.endpoint_assign && log_rank >= 0) {
+    if (cli.endpoint_assign && log_rank == 0) {
         // Endpoint correspondence by minimum total displacement, computed
         // consistently: a Kabsch rotation anchored to the IDENTITY pairing
         // fixes a mis-framed endpoint, then a type-constrained Hungarian
@@ -283,7 +283,7 @@ int runGprn(int argc, char** argv)
     }
     gpr::neb::detail::broadcastEndpointAssignmentState(
         product.positions, product.atomic_numbers, product.atom_ids,
-        product.moving_atoms);
+        product.moving_atoms, &product.forces_follow_positions);
 
     // The kernel's row is the moving atoms only. Atoms the .con marks
     // fixed stay in the frozen lists (and the oracle still evaluates

@@ -349,20 +349,24 @@ TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
     std::vector<int> atomic_numbers;
     std::vector<uint64_t> atom_ids;
     std::vector<char> moving_atoms;
+    bool forces_follow_positions = true;
     if (rank == 0) {
         positions << 0.0, 0.5, 1.0, 1.5, 2.0, 2.5;
         atomic_numbers = {6, 1};
         atom_ids = {42, 99};
         moving_atoms = {1, 0};
+        forces_follow_positions = false;
     } else {
         positions.setConstant(100.0 + rank);
         atomic_numbers = {8, 8};
         atom_ids = {7, 8};
         moving_atoms = {0, 1};
+        forces_follow_positions = true;
     }
 
     gpr::neb::detail::broadcastEndpointAssignmentState(
-        positions, atomic_numbers, atom_ids, moving_atoms);
+        positions, atomic_numbers, atom_ids, moving_atoms,
+        &forces_follow_positions);
 
     ASSERT_EQ(positions.size(), 6);
     EXPECT_DOUBLE_EQ(positions(0), 0.0);
@@ -374,6 +378,30 @@ TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
     EXPECT_EQ(atomic_numbers, (std::vector<int>{6, 1}));
     EXPECT_EQ(atom_ids, (std::vector<uint64_t>{42, 99}));
     EXPECT_EQ(moving_atoms, (std::vector<char>{1, 0}));
+    EXPECT_FALSE(forces_follow_positions);
+}
+
+TEST(OieOracleConsensusTest,
+     BroadcastEndpointAssignmentStatePreservesFlagOnSingleRank)
+{
+    initializeMpiIfAvailable();
+    if (mpiSize() != 1) GTEST_SKIP() << "single-rank smoke check";
+
+    Eigen::VectorXd positions(3);
+    positions << 1.0, 2.0, 3.0;
+    std::vector<int> atomic_numbers = {1};
+    std::vector<uint64_t> atom_ids = {7};
+    std::vector<char> moving_atoms = {1};
+    bool forces_follow_positions = false;
+    gpr::neb::detail::broadcastEndpointAssignmentState(
+        positions, atomic_numbers, atom_ids, moving_atoms,
+        &forces_follow_positions);
+    EXPECT_FALSE(forces_follow_positions);
+    forces_follow_positions = true;
+    gpr::neb::detail::broadcastEndpointAssignmentState(
+        positions, atomic_numbers, atom_ids, moving_atoms,
+        &forces_follow_positions);
+    EXPECT_TRUE(forces_follow_positions);
 }
 
 TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)

@@ -316,16 +316,16 @@ inline OieOracleConsensus broadcastOieOracleConsensus(
     return consensus;
 }
 
-inline void broadcastEndpointAssignmentState(Eigen::VectorXd& positions,
-                                             std::vector<int>& atomic_numbers,
-                                             std::vector<uint64_t>& atom_ids,
-                                             std::vector<char>& moving_atoms,
-                                             int root_rank = 0)
+inline void broadcastEndpointAssignmentState(
+    Eigen::VectorXd& positions, std::vector<int>& atomic_numbers,
+    std::vector<uint64_t>& atom_ids, std::vector<char>& moving_atoms,
+    bool* forces_follow_positions = nullptr, int root_rank = 0)
 {
     (void)positions;
     (void)atomic_numbers;
     (void)atom_ids;
     (void)moving_atoms;
+    (void)forces_follow_positions;
     (void)root_rank;
 
 #ifdef GPR_HAVE_MPI
@@ -341,12 +341,16 @@ inline void broadcastEndpointAssignmentState(Eigen::VectorXd& positions,
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
-    std::array<int, 4> sizes = {0, 0, 0, 0};
+    std::array<int, 5> sizes = {0, 0, 0, 0, 1};
     if (rank == root_rank) {
-        sizes = {static_cast<int>(positions.size()),
-                 static_cast<int>(atomic_numbers.size()),
-                 static_cast<int>(atom_ids.size()),
-                 static_cast<int>(moving_atoms.size())};
+        sizes = {
+            static_cast<int>(positions.size()),
+            static_cast<int>(atomic_numbers.size()),
+            static_cast<int>(atom_ids.size()),
+            static_cast<int>(moving_atoms.size()),
+            (forces_follow_positions != nullptr && *forces_follow_positions) ? 1
+                                                                            : 0,
+        };
     }
     MPI_Bcast(sizes.data(), static_cast<int>(sizes.size()), MPI_INT, root_rank,
               MPI_COMM_WORLD);
@@ -355,6 +359,8 @@ inline void broadcastEndpointAssignmentState(Eigen::VectorXd& positions,
     atomic_numbers.resize(static_cast<std::size_t>(sizes[1]));
     atom_ids.resize(static_cast<std::size_t>(sizes[2]));
     moving_atoms.resize(static_cast<std::size_t>(sizes[3]));
+    if (forces_follow_positions != nullptr)
+        *forces_follow_positions = (sizes[4] != 0);
 
     if (sizes[0] > 0)
         MPI_Bcast(positions.data(), sizes[0], MPI_DOUBLE, root_rank,

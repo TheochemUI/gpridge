@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <limits>
 
 #include "drivers/gprd/Gprd.h"
 
