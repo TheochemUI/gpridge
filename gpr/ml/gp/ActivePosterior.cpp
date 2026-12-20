@@ -1113,6 +1113,7 @@ GaussianProcessRegression::prepareActivePosterior(
         retained->observation_background_mean.size() ==
             prefix * (added.R.cols() + 1) &&
         retained->observations.R.cols() == added.R.cols() &&
+        retained->background.matches(currentLaplacePosteriorStamp()) &&
         (retained->observations.R.array() == added.R.topRows(prefix).array())
             .all();
     if (extend_background) {
@@ -1217,10 +1218,12 @@ bool GaussianProcessRegression::canConditionActivePosterior(
         !lik_gaussian ||
         !hasFullFitPrefix(full_observation, full_fit_observations_))
         return false;
+    // A moved factor stamp still allows a refit: the cached background
+    // covariance is reused only while the stamp matches. Recomputing it
+    // keeps a metric correction on its suffix instead of folding that
+    // suffix into a full pair rebuild.
     return !active_posterior_ ||
-           (active_posterior_->background.matches(
-                currentLaplacePosteriorStamp()) &&
-            active_posterior_->output_mean == y_mean_ &&
+           (active_posterior_->output_mean == y_mean_ &&
             active_posterior_->output_scale == y_scale_ &&
             active_posterior_->hssvd == use_hssvd_backend_);
 }
@@ -3021,7 +3024,26 @@ bool GaussianProcessRegression::refreshActivePosterior(
     if (atomic_environment_model_) return false;
     if (!active_posterior_) return false;
     const auto retained = active_posterior_;
-    return reconditionActivePosterior(full_observation, *retained);
+    if (reconditionActivePosterior(full_observation, *retained)) return true;
+    // Reconditioning keeps the previous correction. When that factor is not
+    // positive definite on a longer suffix, a full rebuild would fold the
+    // suffix into the pair background and the metric kernel would be left
+    // with one new row. Refit it on the suffix against the unchanged
+    // background instead.
+    if (metric_kernel_chart_ == MetricKernelChart::Off || !sexpat_cov_func)
+        return false;
+    const bool metric_owned =
+        metric_kernel_only_ || static_cast<bool>(retained->metric_kernel);
+    if (!metric_owned) return false;
+    if (report_level >= 1)
+        log_man << "Metric kernel refresh: reconditioning failed; "
+                   "refitting the acquired suffix.\n";
+    const auto n_lengths = sexpat_cov_func->getLengthScaleRef().size();
+    const std::vector<bool> active(static_cast<std::size_t>(n_lengths), true);
+    return fitActivePosteriorImpl(
+        full_observation, active,
+        /*compare_cartesian_residual=*/!metric_kernel_only_,
+        /*select_components=*/true);
 }
 
 bool GaussianProcessRegression::reconditionActivePosterior(

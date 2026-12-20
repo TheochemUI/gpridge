@@ -4644,6 +4644,34 @@ void GaussianProcessRegression::updateModelWithFullData(
         fitAtomicEnvironmentModel(full_observation, false);
         return;
     }
+    // A metric correction lives on the rows after the background fit. Rebuilding
+    // the pair factor on the whole set would make those rows part of the
+    // background and leave the next correction with only the last row. The
+    // band drops the pair factor between outers; rebuild that factor on the
+    // background alone, then put the correction back on the suffix.
+    if (active_posterior_ &&
+        metric_kernel_chart_ != MetricKernelChart::Off) {
+        if (refreshActivePosterior(full_observation)) return;
+        const Eigen::Index background_rows = full_fit_observations_.R.rows();
+        const bool suffix =
+            !is_decomposed_succesfully && background_rows > 0 &&
+            full_observation.R.rows() > background_rows &&
+            full_observation.R.cols() == full_fit_observations_.R.cols() &&
+            (full_observation.R.topRows(background_rows).array() ==
+             full_fit_observations_.R.array())
+                .all();
+        if (suffix) {
+            const auto kept = active_posterior_;
+            const Observation background = full_fit_observations_;
+            active_posterior_.reset();
+            updateModelWithFullData(background);
+            active_posterior_ = kept;
+            if (is_decomposed_succesfully &&
+                refreshActivePosterior(full_observation))
+                return;
+            active_posterior_.reset();
+        }
+    }
     objective_factor_needs_refit_ = false;
     // Automatic selection and its candidate model build run before this
     // rebuild mutates the posterior. A refusal throws and leaves the previous

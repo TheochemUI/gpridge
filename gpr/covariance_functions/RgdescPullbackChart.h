@@ -384,6 +384,12 @@ public:
         return any_periodic_;
     }
 
+    /// @brief Atom count of the chart, including frozen atoms.
+    [[nodiscard]] Eigen::Index atomCount() const noexcept
+    {
+        return full_anchor_.size() / 3;
+    }
+
     /// @brief Return true when global 3D rigid translation removal is
     /// physically valid on active DOFs (i.e. no frozen atoms anchor the
     /// Cartesian frame).
