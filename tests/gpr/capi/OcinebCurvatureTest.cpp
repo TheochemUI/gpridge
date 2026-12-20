@@ -132,16 +132,16 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
                           final_state.data(), kCoords, kImages, &config, &oci);
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
-    // The physical posterior cap accepts the band before a helped burst.
-    // A training-unit cap continued to 58..63 calls and stored a helped
-    // curvature.
+    // The physical posterior cap still leaves the helped-mode curvature
+    // unset. With rgmin 3b9dc2ad the true-PES handback returns after 33
+    // oracle calls; the stored curvature stays NaN.
 #if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_GT(state.calls, 0);
     EXPECT_LE(state.calls, 96);
     EXPECT_TRUE(std::isnan(curvature) || (curvature < 0.0 && curvature > -6.5));
 #else
-    EXPECT_EQ(state.calls, 83);
+    EXPECT_EQ(state.calls, 33);
     EXPECT_TRUE(std::isnan(curvature));
 #endif
 

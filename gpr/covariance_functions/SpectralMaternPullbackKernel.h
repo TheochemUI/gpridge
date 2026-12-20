@@ -202,6 +202,12 @@ public:
     SpectralMaternPullbackKernel(
         std::shared_ptr<const geometry::CoordinateChart> chart, Config config);
 
+    /// @brief OAS shrinkage coefficient of the anchor Jacobian.
+    [[nodiscard]] double anchorOasRho() const noexcept
+    {
+        return anchor_oas_rho_;
+    }
+
     /// @brief Closed-form parameter-free OAS-implied nullspace residual
     /// variance unifying Oracle Approximating Shrinkage (Chen et al. 2010, Eq.
     /// 23) of the anchor pullback metric with the isotropic Matern-5/2
@@ -537,6 +543,7 @@ private:
     double residual_variance_ = 0.0;
     double residual_length_scale_ = 1.0;
     double anchor_oas_residual_ = 0.0;
+    double anchor_oas_rho_ = 1.0;
     Derivative derivative_ = Derivative::Value;
     bool retain_chart_points_ = false;
 };

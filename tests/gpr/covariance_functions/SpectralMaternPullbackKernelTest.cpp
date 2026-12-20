@@ -2363,4 +2363,77 @@ TEST(SpectralMaternPullbackKernelTest,
         }
     }
 }
+
+// The kernel's OAS coefficient is PullbackMetric's coefficient on the same
+// Jacobian: a free molecule, the same molecule with two frozen atoms, and a
+// periodic cell. The sample count comes from rgdesc_oas_sample_count.
+TEST(SpectralMaternPullbackKernelTest,
+     OasRhoMatchesPullbackMetricForFreeFrozenAndPeriodic)
+{
+    Eigen::VectorXd positions(18);
+    positions << 0.00, 0.00, 0.00, 1.10, 0.15, -0.05, -0.40, 1.25, 0.20, 0.30,
+        -0.55, 1.40, 1.70, 0.90, 0.80, -0.80, -0.70, 0.95;
+    const std::vector<int> species = {1, 1, 1, 1, 1, 1};
+    const std::vector<std::uint32_t> species_u32(6, 1u);
+    const std::vector<std::uint32_t> vocab = {1u};
+
+    const auto compare = [&](const char* label, bool freeze_two, bool periodic) {
+        gpr::RgdescPullbackChart::SystemSpec spec;
+        spec.anchor_positions = positions;
+        spec.atomic_numbers = species;
+        std::vector<std::uint8_t> mask;
+        if (freeze_two) {
+            mask = {0u, 0u, 1u, 1u, 1u, 1u};
+            spec.moving_mask = mask;
+        }
+        if (periodic) {
+            spec.cell = Eigen::Matrix3d::Identity() * 30.0;
+            spec.periodic = {true, true, true};
+        }
+        rgdesc_soap_config_t cfg = rgdesc_soap_config_default();
+        cfg.cutoff = 5.0;
+        cfg.max_radial = 3u;
+        cfg.max_angular = 2u;
+        cfg.gaussian_width = 0.4;
+        cfg.aggregation = RGDESC_AGG_PER_ATOM;
+        cfg.normalization = RGDESC_NORM_L2_UNIT;
+        cfg.species_vocab = vocab.data();
+        cfg.n_species = vocab.size();
+        const auto chart = gpr::RgdescPullbackChart::soap(spec, cfg);
+        ASSERT_TRUE(chart->valid()) << label;
+        EXPECT_EQ(chart->atomCount(), 6) << label;
+        EXPECT_EQ(chart->frozenAtomCount(), freeze_two ? 2 : 0) << label;
+        EXPECT_EQ(chart->isPeriodic(), periodic) << label;
+
+        gpr::SpectralMaternPullbackKernel::Config kernel_cfg;
+        const gpr::SpectralMaternPullbackKernel kernel(chart, kernel_cfg);
+        const double kernel_rho = kernel.anchorOasRho();
+        ASSERT_TRUE(std::isfinite(kernel_rho)) << label;
+
+        const rgdesc::SystemView system =
+            periodic ? rgdesc::SystemView::orthorhombic(
+                           std::span<const double>(positions.data(),
+                                                   static_cast<std::size_t>(
+                                                       positions.size())),
+                           {30.0, 30.0, 30.0}, {true, true, true}, species_u32,
+                           mask)
+                     : rgdesc::SystemView::free(
+                           std::span<const double>(positions.data(),
+                                                   static_cast<std::size_t>(
+                                                       positions.size())),
+                           species_u32, mask);
+        const auto plan = rgdesc::Plan::soap(cfg);
+        const auto metric = rgdesc::PullbackMetric::create(
+            plan, system, {}, {}, false, 0.0);
+        ASSERT_TRUE(metric.oas_rho().has_value()) << label;
+        const double metric_rho = *metric.oas_rho();
+        EXPECT_NEAR(kernel_rho, metric_rho,
+                    1.0e-8 * std::max(1.0, std::abs(metric_rho)))
+            << label << " kernel " << kernel_rho << " metric " << metric_rho;
+    };
+
+    compare("free", false, false);
+    compare("frozen", true, false);
+    compare("periodic", false, true);
+}
 #endif  // GPR_HAS_RGDESC

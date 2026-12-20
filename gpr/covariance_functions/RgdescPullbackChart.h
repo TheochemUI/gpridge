@@ -390,6 +390,13 @@ public:
         return full_anchor_.size() / 3;
     }
 
+    /// @brief Frozen atoms omitted from the moving Jacobian.
+    [[nodiscard]] Eigen::Index frozenAtomCount() const noexcept
+    {
+        if (all_moving_) return 0;
+        return atomCount() - static_cast<Eigen::Index>(moving_atoms_.size());
+    }
+
     /// @brief Return true when global 3D rigid translation removal is
     /// physically valid on active DOFs (i.e. no frozen atoms anchor the
     /// Cartesian frame).

@@ -309,84 +309,34 @@ double computeAnchorChartScaleFromJacobian(const Eigen::MatrixXd& j0,
 // Eq. 23):
 //   rho = ((1 - 2/p) * tr(A^2) + tr(A)^2)
 //       / ((n + 1 - 2/p) * (tr(A^2) - tr(A)^2 / p)).
-// The linked rgdesc counts OAS samples as the active Jacobian rows, or, on
-// current develop, as min(active rows, N(N-1)/2) in a free cell. The two
-// revisions share a version macro, so the convention is read from
-// PullbackMetric on a three-atom SOAP cluster: the distance cap forces
-// rho = 1 there and the row count does not.
-bool linkedRgdescCapsFreeCellSampleCount()
-{
-#if !defined(GPR_HAS_RGDESC)
-    return false;
-#else
-    static int cached = -1;
-    static std::mutex gate;
-    std::lock_guard<std::mutex> lock(gate);
-    if (cached >= 0) return cached == 1;
-    cached = 0;
-    rgdesc_soap_config_t cfg = rgdesc_soap_config_default();
-    cfg.max_radial = 3;
-    cfg.max_angular = 2;
-    cfg.aggregation = RGDESC_AGG_PER_ATOM;
-    cfg.normalization = RGDESC_NORM_L2_UNIT;
-    const std::uint32_t species = 1;
-    cfg.species_vocab = &species;
-    cfg.n_species = 1;
-    rgdesc_plan_t* plan = nullptr;
-    if (rgdesc_plan_create_soap(&cfg, &plan) != RGDESC_OK || plan == nullptr)
-        return false;
-    struct PlanGuard {
-        rgdesc_plan_t* plan;
-        ~PlanGuard()
-        {
-            rgdesc_plan_destroy(plan);
-        }
-    } guard{plan};
-    const double positions[9] = {0.0, 0.0, 0.0, 1.22, 0.15, -0.08,
-                                 -0.38, 1.09, 0.24};
-    const std::uint32_t atomic_numbers[3] = {1, 1, 1};
-    rgdesc_system_t system{};
-    system.version.major = RGDESC_ABI_MAJOR;
-    system.version.minor = RGDESC_ABI_MINOR;
-    system.n_atoms = 3;
-    system.positions = positions;
-    system.atomic_numbers = atomic_numbers;
-    system.cell_kind = RGDESC_CELL_FREE;
-    rgdesc_status_t status = RGDESC_OK;
-    rgdesc_pullback_metric_t* metric = rgdesc_pullback_metric_create(
-        plan, &system, nullptr, 0, nullptr, 0, 0, 0.0, &status);
-    if (metric == nullptr || status != RGDESC_OK) return false;
-    const double rho = rgdesc_pullback_metric_oas_rho(metric);
-    rgdesc_pullback_metric_free(metric);
-    cached = (std::isfinite(rho) && rho > 1.0 - 1e-6) ? 1 : 0;
-    return cached == 1;
-#endif
-}
-
-// Sample count for OAS on a descriptor Jacobian. A free cell whose linked
-// rgdesc caps the count uses min(active rows, N(N-1)/2): the rows are
-// combinations of the interatomic distance gradients, not independent
-// samples. A periodic cell, a row-count rgdesc, or an unknown chart keeps
-// the active-row count. A pair descriptor has at most that many rows, so
-// the cap leaves it unchanged.
+// The sample count n is rgdesc_oas_sample_count. This kernel does not keep
+// a copy of that rule.
 Eigen::Index oasSampleCount(Eigen::Index active_rows, Eigen::Index n_atoms,
-                            bool periodic)
+                            Eigen::Index n_frozen, bool periodic)
 {
     if (active_rows < 0) active_rows = 0;
-    if (periodic || n_atoms <= 1 || !linkedRgdescCapsFreeCellSampleCount())
-        return active_rows;
-    const auto atoms = static_cast<unsigned long long>(n_atoms);
-    const unsigned long long pairs = atoms * (atoms - 1ULL) / 2ULL;
-    const auto cap =
-        pairs > static_cast<unsigned long long>(
-                    std::numeric_limits<Eigen::Index>::max())
-            ? std::numeric_limits<Eigen::Index>::max()
-            : static_cast<Eigen::Index>(pairs);
-    return std::min(active_rows, cap);
+    if (n_atoms < 0) n_atoms = 0;
+    if (n_frozen < 0) n_frozen = 0;
+#if defined(GPR_HAS_RGDESC)
+    const auto samples = rgdesc_oas_sample_count(
+        static_cast<std::size_t>(active_rows),
+        static_cast<std::size_t>(n_atoms), static_cast<std::size_t>(n_frozen),
+        static_cast<std::uint8_t>(periodic ? 1 : 0));
+    if (samples > static_cast<std::size_t>(
+                      std::numeric_limits<Eigen::Index>::max()))
+        return std::numeric_limits<Eigen::Index>::max();
+    return static_cast<Eigen::Index>(samples);
+#else
+    (void)n_atoms;
+    (void)n_frozen;
+    (void)periodic;
+    return active_rows;
+#endif
 }
 
 struct ChartPopulation {
     Eigen::Index n_atoms = 0;
+    Eigen::Index n_frozen = 0;
     bool periodic = false;
 };
 
@@ -397,6 +347,7 @@ ChartPopulation chartPopulation(const geometry::CoordinateChart& chart)
     if (const auto* descriptor =
             dynamic_cast<const RgdescPullbackChart*>(&chart)) {
         population.n_atoms = descriptor->atomCount();
+        population.n_frozen = descriptor->frozenAtomCount();
         population.periodic = descriptor->isPeriodic();
     }
 #else
@@ -428,7 +379,8 @@ double oasShrinkage(double tr_a, double tr_a2, Eigen::Index p_dim,
 double computeAnchorOasRatioFromJacobian(const Eigen::MatrixXd& j0,
                                          double chart_scale,
                                          Eigen::Index horizontal_dim,
-                                         const ChartPopulation& population)
+                                         const ChartPopulation& population,
+                                         double* rho_out)
 {
     const Eigen::MatrixXd a = j0.transpose() * j0;
     const double tr_a = a.trace();
@@ -446,9 +398,11 @@ double computeAnchorOasRatioFromJacobian(const Eigen::MatrixXd& j0,
         }
     }
     const Eigen::Index n_samples = oasSampleCount(
-        active_rows, population.n_atoms, population.periodic);
+        active_rows, population.n_atoms, population.n_frozen,
+        population.periodic);
     const double rho = oasShrinkage(tr_a, a.squaredNorm(), k_horiz,
                                     std::max<Eigen::Index>(1, n_samples));
+    if (rho_out != nullptr) *rho_out = rho;
     const double ratio = (rho >= 1.0 - kMachEps) ? 1.0 : (rho / (1.0 - rho));
     const double lambda_oas = ratio * mean_sv2;
     return lambda_oas / (chart_scale * chart_scale);
@@ -599,8 +553,10 @@ SpectralMaternPullbackKernel::SpectralMaternPullbackKernel(
         (config.chart_scale > 0.0)
             ? config.chart_scale
             : computeAnchorChartScaleFromJacobian(j0, chart_->rank());
+    double rho = 1.0;
     anchor_oas_residual_ = computeAnchorOasRatioFromJacobian(
-        j0, chart_scale_, 0, chartPopulation(*chart_));
+        j0, chart_scale_, 0, chartPopulation(*chart_), &rho);
+    anchor_oas_rho_ = rho;
 }
 
 SpectralMaternPullbackKernel::SpectralMaternPullbackKernel(
@@ -641,7 +597,7 @@ double SpectralMaternPullbackKernel::oasResidualVariance(
     }
     const double s_phi = computeAnchorChartScaleFromJacobian(j0, chart.rank());
     const double oas_ratio = computeAnchorOasRatioFromJacobian(
-        j0, s_phi, horizontal_dim, chartPopulation(chart));
+        j0, s_phi, horizontal_dim, chartPopulation(chart), nullptr);
     const double c_nu = metricCoefficient(smoothness);
     const double scale_ratio = (residual_length_scale * residual_length_scale) /
                                (length_scale * length_scale);
