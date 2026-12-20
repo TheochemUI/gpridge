@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/lode-org/minimage.git
-revision = 6e8406917ff34f77a3792bc7daf965c9327e75f7
+revision = 3c451b170e8e916a5986337cf81d0dd479a012bd
 depth = 1
 diff_files = minimage/install-as-subproject.patch
 

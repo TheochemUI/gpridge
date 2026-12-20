@@ -80,6 +80,25 @@ struct StoredProduct {
 void evaluateStoredProducts(const StoredProduct* products, int count,
                             ProductMode mode, double* values);
 
+/// @brief Zero-instruction register barrier preventing FMA contraction across
+/// an intermediate binary64 rounding in inline EFT kernels.
+inline double roundBarrier(double x) noexcept
+{
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__)) && \
+    defined(__SSE2__)
+    __asm__ volatile("" : "+x"(x));
+    return x;
+#elif defined(__GNUC__) && defined(__aarch64__)
+    __asm__ volatile("" : "+w"(x));
+    return x;
+#elif defined(__GNUC__)
+    volatile double v = x;
+    return v;
+#else
+    return x;
+#endif
+}
+
 /// Neumaier summation with explicit product residuals. The two components
 /// remain separate across distributed reductions until the final rounding.
 struct CompensatedSum {
@@ -88,9 +107,13 @@ struct CompensatedSum {
 
     void add(double value)
     {
-        const double next = sum + value;
-        corr += std::fabs(sum) >= std::fabs(value) ? (sum - next) + value
-                                                   : (value - next) + sum;
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+        const double next = roundBarrier(sum + value);
+        corr += std::fabs(sum) >= std::fabs(value)
+                    ? (roundBarrier(sum - next) + value)
+                    : (roundBarrier(value - next) + sum);
         sum = next;
     }
 
@@ -99,7 +122,10 @@ struct CompensatedSum {
     /// underflows.
     void addProduct(double left, double right)
     {
-        const double product = left * right;
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+        const double product = roundBarrier(left * right);
         add(product);
         add(std::fma(left, right, -product));
     }

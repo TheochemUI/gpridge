@@ -199,16 +199,17 @@ exact Kulisch accumulator when the pair cutoff is 0 (=ExactSum.h=,
 =8c77198a8=). =tryCertifiedProduct= accepts a rounded dot product only when
 it lies within one binary64 rounding cell (=227cd7caa=). Certified binary64
 numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=,
-installed as =include/gpridge/SafeMath.h=), backed by =rgsafemath= v0.6.0 with
+installed as =include/gpridge/SafeMath.h=), backed by =rgsafemath= v0.10.0 with
 matching pure-C++ fallbacks when =GPR_HAS_RGSAFEMATH= is unset:
 
 | Primitive family | Functions in =gpr::safemath= | Primary GPRidge consumers |
 |------------------+------------------------------+---------------------------|
 | Exact & compensated sums | =ReproAccumulator=, =reproSum=, =reproDot=, =fastAccSum=, =exactSumSign=, =fabSum=, =sum2=, =dot2=, =sumK=, =dotK=, =gemvDot2=, =gemmDot2=, =oneMinusSum= | GP/BO weights, Krylov inner products, BMA & PSIS normalization |
-| Ozaki II high-precision products | =ozaki2Dot=, =ozaki2Gemm= | Ill-conditioned Gram and projection contractions |
+| Ozaki II high-precision products | =ozaki2Dot=, =ozaki2Gemm=, =exactGemm=, =gemmExactResidual= | Ill-conditioned Gram and projection contractions |
 | Certified special functions (Sollya) | =erfcCertified=, =erfcxCertified=, =erfCertified=, =sinpi=, =cospi=, =sincospi=, =lnCertified=, =ln1pCertified=, =expCertified=, =expm1Certified=, =atanCertified=, =halfMinusAtanOverPi=, =phi1Certified=, =phi2Certified=, =lambertW0Certified=, =lambertWm1Certified=, =asincCertified=, =asincDerivCertified=, =sinhcPair=, =harmonicPhaseDeficit= | Expected improvement, Bayesian quadrature, quantum ring-polymer & instanton rates |
 | Log-space reductions | =machlerLog1mexp=, =logSinhPositive=, =logAddExp=, =logSumExp=, =softmaxWeights=, =welfordVariancePop=, =welfordSampleVariance= | BMA model weights, PSIS-Laplace importance weights, spectral/sparse BO, GP posterior updates |
-| Geometry, roots & orthogonalization | =blueNorm2=, =kahanAngle=, =kahanAcuteAxisAngle=, =kahanTriangleArea=, =safeGivens=, =solveQuadraticReal=, =mgs2Reorthogonalize=, =ruizEquilibrate=, =subspaceAngles=, =robustComplexDiv=, =compHorner=, =compClenshaw= | Dimer rotation & angle checks, NEB SO(3) tangents & trust regions, arrowhead eigenpairs, Cholesky/Krylov updates |
+| Geometry, roots & orthogonalization | =blueNorm2=, =blueNorm2Rows=, =kahanAngle=, =kahanAcuteAxisAngle=, =kahanTriangleArea=, =safeGivens=, =solveQuadraticReal=, =mgs2Reorthogonalize=, =ruizEquilibrate=, =subspaceAngles=, =robustComplexDiv=, =compHorner=, =compClenshaw= | Dimer rotation & angle checks, NEB SO(3) tangents & trust regions, arrowhead eigenpairs, Cholesky/Krylov updates |
+| Certified GEV, SPD & GP refinement | =goalCertGpPosterior=, =goalCertPcgRefine=, =symGevExactResidual=, =symGevExactRayleigh=, =symGevBOrthonormalize=, =symGevSubsetRefine=, =symGevSubsetRefineBlock2=, =ogitaAishimaSygevRefine=, =spdSolveRefine= | Goal-certified GP solves, certified symmetric generalized eigensolver & SPD iterative refinement |
 
 The snippet below exercises the header-only =gpr::safemath= interface directly:
 

@@ -28,6 +28,22 @@ TEST(SafeMathTest, BlueNorm2AvoidsOverflowAndUnderflow)
 
     const double tiny[2] = {3.0e-200, 4.0e-200};
     EXPECT_NEAR(gpr::safemath::blueNorm2(tiny, 2), 5.0e-200, 1e-214);
+
+    // Fixed-size contiguous vectors, contiguous columns, strided rows, and
+    // expression templates all agree without overflow.
+    const Eigen::Vector3d v3(3.0e200, 4.0e200, 0.0);
+    EXPECT_NEAR(gpr::safemath::blueNorm2(v3), 5.0e200, 1e186);
+    Eigen::MatrixXd m(2, 3);
+    m << 3.0e200, 4.0e200, 0.0, 0.0, 3.0e-200, 4.0e-200;
+    EXPECT_NEAR(gpr::safemath::blueNorm2(m.row(0)), 5.0e200, 1e186);
+    EXPECT_NEAR(gpr::safemath::blueNorm2(m.row(1)), 5.0e-200, 1e-214);
+    Eigen::MatrixXd mc(3, 2);
+    mc.col(0) = v3;
+    mc.col(1) = Eigen::Vector3d(0.0, 3.0e-200, 4.0e-200);
+    EXPECT_NEAR(gpr::safemath::blueNorm2(mc.col(0)), 5.0e200, 1e186);
+    EXPECT_NEAR(gpr::safemath::blueNorm2(mc.col(1)), 5.0e-200, 1e-214);
+    EXPECT_NEAR(gpr::safemath::blueNorm2(v3 + Eigen::Vector3d::Zero()), 5.0e200,
+                1e186);
 }
 
 TEST(SafeMathTest, KahanFullAnglePreservesPrecisionNearZeroAndPi)
@@ -408,6 +424,286 @@ TEST(SafeMathTest, SubspaceAnglesTriangleComplexDivAndCompensatedBlas)
     EXPECT_NEAR(oz_mm.value(0, 0), 3.25, 1e-12);
     EXPECT_NEAR(oz_mm.value(0, 1), 1.0, 1e-14);
     EXPECT_GE(oz_mm.error_bound.minCoeff(), 0.0);
+}
+
+TEST(SafeMathTest, V070FallbackEdgesAndWrappers)
+{
+    const double qnan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    const double sub[2] = {3.0e-320, 4.0e-320};
+    const long double sub_ref = std::hypot(static_cast<long double>(sub[0]),
+                                           static_cast<long double>(sub[1]));
+    EXPECT_NEAR(gpr::safemath::blueNorm2(sub, 2), static_cast<double>(sub_ref),
+                std::abs(static_cast<double>(sub_ref)) * 1e-8);
+
+    const double tiny_v[3] = {1.0, 1.0e-200, 0.0};
+    const double axis_v[3] = {1.0, 0.0, 0.0};
+    EXPECT_NEAR(gpr::safemath::kahanAcuteAxisAngle(tiny_v, axis_v, 3), 1.0e-200,
+                1.0e-210);
+
+    EXPECT_TRUE(std::isnan(gpr::safemath::machlerLog1mexp(-1.0)));
+    EXPECT_TRUE(std::isinf(gpr::safemath::machlerLog1mexp(0.0)) &&
+                gpr::safemath::machlerLog1mexp(0.0) < 0.0);
+    EXPECT_DOUBLE_EQ(gpr::safemath::machlerLog1mexp(inf), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::safemath::erfcCertified(inf), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::safemath::erfcCertified(-inf), 2.0);
+    EXPECT_DOUBLE_EQ(gpr::safemath::erfcCertified(30.0), 0.0);
+    EXPECT_TRUE(std::isinf(gpr::safemath::phi1Certified(inf)));
+    EXPECT_DOUBLE_EQ(gpr::safemath::phi1Certified(-inf), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::safemath::phi2Certified(-inf), 0.0);
+    const auto [sh, e] = gpr::safemath::sinhcPair(720.0);
+    EXPECT_TRUE(std::isinf(sh));
+    EXPECT_TRUE(std::isfinite(e) && e > 0.0);
+
+    const double deficit = gpr::safemath::harmonicPhaseDeficit(2e-3, 100);
+    EXPECT_NEAR(gpr::safemath::harmonicPhaseDeficit(-2e-3, 100), -deficit,
+                1e-24);
+    EXPECT_TRUE(std::isnan(gpr::safemath::harmonicPhaseDeficit(1.0, 0)));
+
+    const auto zroots = gpr::safemath::solveQuadraticReal(1.0, 0.0, -0.0);
+    ASSERT_TRUE(zroots.has_value());
+    EXPECT_DOUBLE_EQ(zroots->first, 0.0);
+    EXPECT_DOUBLE_EQ(zroots->second, 0.0);
+    EXPECT_FALSE(std::signbit(zroots->first));
+    const auto c0 = gpr::safemath::solveQuadraticReal(1.0e200, 2.0e200, 0.0);
+    ASSERT_TRUE(c0.has_value());
+    EXPECT_NEAR(c0->first, -2.0, 1e-12);
+    EXPECT_DOUBLE_EQ(c0->second, 0.0);
+
+    const auto ginf = gpr::safemath::safeGivens(inf, 1.0);
+    EXPECT_TRUE(std::isnan(ginf.c) && std::isnan(ginf.s) && std::isnan(ginf.r));
+    const auto gneg = gpr::safemath::safeGivens(-3.0, 4.0);
+    EXPECT_LT(gneg.r, 0.0);
+    EXPECT_GT(gneg.c, 0.0);
+    EXPECT_NEAR(gneg.c * -3.0 + gneg.s * 4.0, gneg.r, 1e-12);
+
+    EXPECT_TRUE(std::isfinite(
+        gpr::safemath::kahanTriangleArea(1.0e150, 1.0e150, 1.0e150)));
+    EXPECT_GT(gpr::safemath::kahanTriangleArea(1.0e-150, 1.0e-150, 1.0e-150),
+              0.0);
+    EXPECT_TRUE(std::isnan(gpr::safemath::kahanTriangleArea(1.0, 1.0, 3.0)));
+
+    const double lse_nan[1] = {qnan};
+    EXPECT_TRUE(std::isnan(gpr::safemath::logSumExp(lse_nan, 1)));
+    const double lse_mix[2] = {-inf, 4.0};
+    EXPECT_DOUBLE_EQ(gpr::safemath::logSumExp(lse_mix, 2), 4.0);
+
+    const double sum_vals[4] = {1e16, 1.0, -1e16, 2.5};
+    EXPECT_DOUBLE_EQ(gpr::safemath::sumK(sum_vals, 4, 2), 3.5);
+    EXPECT_DOUBLE_EQ(gpr::safemath::sumK(sum_vals, 4, 1), 2.5);
+
+    Eigen::MatrixXd a(2, 2);
+    a << 1.0e16, 1.0, 2.0, 3.0;
+    Eigen::MatrixXd b(2, 2);
+    b << 1.0, 0.0, -1.0e16, 1.0;
+    const Eigen::MatrixXd prod = gpr::safemath::exactGemm(
+        a, b, gpr::safemath::ExactGemmBackend::SparsePanel);
+    EXPECT_DOUBLE_EQ(prod(0, 0), 0.0);
+    EXPECT_FALSE(std::signbit(prod(0, 0)));
+    EXPECT_DOUBLE_EQ(prod(0, 1), 1.0);
+    EXPECT_DOUBLE_EQ(prod(1, 1), 3.0);
+    const Eigen::MatrixXd eye = Eigen::MatrixXd::Identity(2, 2);
+    const Eigen::MatrixXd residual =
+        gpr::safemath::gemmExactResidual(eye, a, a);
+    EXPECT_DOUBLE_EQ(residual(0, 0), 0.0);
+    EXPECT_DOUBLE_EQ(residual(1, 1), 0.0);
+    EXPECT_THROW(gpr::safemath::exactGemm(
+                     a, b, static_cast<gpr::safemath::ExactGemmBackend>(9)),
+                 std::invalid_argument);
+
+    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(2, 2);
+    k(0, 0) = 4.0;
+    k(1, 1) = 4.0;
+    Eigen::MatrixXd rhs = k;
+    Eigen::MatrixXd x = Eigen::MatrixXd::Identity(2, 2);
+    Eigen::VectorXd noise(2);
+    noise << 1.0, 1.0;
+    Eigen::VectorXd kstar(1);
+    kstar << 4.0;
+    const auto post =
+        gpr::safemath::goalCertGpPosterior(k, rhs, x, noise, kstar);
+    EXPECT_NEAR(post.mean_half_width(0), 0.0, 1e-12);
+    EXPECT_NEAR(post.var_hi(0), 0.0, 1e-12);
+    EXPECT_EQ(post.unfinished[0], 0);
+    Eigen::MatrixXd ell = Eigen::MatrixXd::Zero(2, 2);
+    ell(0, 0) = 2.0;
+    ell(1, 1) = 2.0;
+    const auto refined = gpr::safemath::goalCertPcgRefine(k, noise, ell, rhs,
+                                                          kstar, 0.0, 0.0, 3);
+    EXPECT_TRUE(refined.converged);
+    EXPECT_EQ(refined.rounds_used, 0u);
+    ell(0, 0) = 0.0;
+    try {
+        (void)gpr::safemath::goalCertPcgRefine(k, noise, ell, rhs, kstar, 0.0,
+                                               0.0, 1);
+        FAIL();
+    } catch (const gpr::safemath::PivotBreakdown& err) {
+        if (gpr::safemath::hasRgsafemath()) {
+            EXPECT_EQ(err.index(), std::numeric_limits<std::size_t>::max());
+        } else {
+            EXPECT_EQ(err.index(), 0u);
+        }
+        EXPECT_EQ(err.code(), gpr::safemath::kStatusPivot);
+    }
+
+    auto left = gpr::safemath::OrderedReduction::create(
+        7, 2, gpr::safemath::OrderedOp::Sum);
+    auto right = gpr::safemath::OrderedReduction::create(
+        7, 2, gpr::safemath::OrderedOp::Sum);
+    ASSERT_TRUE(left.has_value() && right.has_value());
+    EXPECT_EQ(left->push(0, 1.0), 0);
+    EXPECT_EQ(right->push(1, 2.0), 0);
+    EXPECT_EQ(left->merge(*right), 0);
+    const auto three = left->finish();
+    ASSERT_TRUE(three.has_value());
+    EXPECT_DOUBLE_EQ(*three, 3.0);
+    const auto wire = left->toWire();
+    ASSERT_TRUE(wire.has_value());
+    EXPECT_EQ(wire->at(0), 'R');
+    EXPECT_EQ(wire->at(1), 'G');
+    EXPECT_EQ(wire->at(2), 'O');
+    EXPECT_EQ(wire->at(3), '1');
+    EXPECT_FALSE(gpr::safemath::OrderedReduction::create(
+                     0, 0, gpr::safemath::OrderedOp::Difference)
+                     .has_value());
+
+    const auto topo = gpr::safemath::hardwareTopology();
+    EXPECT_GE(topo.logical_cpus, 1u);
+    EXPECT_LE(topo.source, 2u);
+    EXPECT_FALSE(gpr::safemath::dispatcherSetPolicy(
+        gpr::safemath::DispatchPolicy::BayesianLcb, -1.0));
+    EXPECT_TRUE(gpr::safemath::dispatcherSetPolicy(
+        gpr::safemath::DispatchPolicy::Thompson));
+    gpr::safemath::dispatcherReset();
+    EXPECT_EQ(gpr::safemath::dispatcherPolicy(),
+              gpr::safemath::DispatchPolicy::BayesianLcb);
+    EXPECT_DOUBLE_EQ(gpr::safemath::dispatcherBeta(), 0.25);
+}
+
+TEST(SafeMath, CertifiedSymGevAndSpdRefine)
+{
+    // Exact Rayleigh quotient + residual + Kato-Temple rounding regression:
+    // A = diag(1, 2), B = diag(3, 1), x = e1 -> exact lambda = 1/3, rounded
+    // binary64 error is ~1.85e-17; Kato-Temple bound must not underreport it.
+    Eigen::MatrixXd a_diag = Eigen::MatrixXd::Zero(2, 2);
+    a_diag(0, 0) = 1.0;
+    a_diag(1, 1) = 2.0;
+    Eigen::MatrixXd b_diag = Eigen::MatrixXd::Zero(2, 2);
+    b_diag(0, 0) = 3.0;
+    b_diag(1, 1) = 1.0;
+    Eigen::VectorXd e1(2);
+    e1 << 1.0, 0.0;
+    const auto rq = gpr::safemath::symGevExactRayleigh(a_diag, b_diag, e1);
+    EXPECT_DOUBLE_EQ(rq.xax, 1.0);
+    EXPECT_DOUBLE_EQ(rq.xbx, 3.0);
+    EXPECT_DOUBLE_EQ(rq.lambda, 1.0 / 3.0);
+
+    Eigen::MatrixXd x_diag = Eigen::MatrixXd::Identity(2, 2);
+    x_diag(0, 0) = 1.0 / std::sqrt(3.0);
+    Eigen::VectorXd lam_diag(2);
+    lam_diag << 1.0 / 3.0, 2.0;
+    const auto full_diag = gpr::safemath::ogitaAishimaSygevRefine(
+        a_diag, b_diag, x_diag, lam_diag, 4, 1e-15);
+    EXPECT_GE(full_diag.kato_temple_bounds(0), 1.0e-17);
+    EXPECT_LE(full_diag.kato_temple_bounds(0), full_diag.weyl_eig_bounds(0));
+    EXPECT_NEAR(lam_diag(0), 1.0 / 3.0, 1e-15);
+    EXPECT_NEAR(lam_diag(1), 2.0, 1e-15);
+
+    // Non-diagonal SPD pencil (A, B) with perturbed starting eigenvectors.
+    Eigen::MatrixXd a(3, 3);
+    a << 4.0, 1.0, 0.2, 1.0, 3.0, 0.5, 0.2, 0.5, 2.0;
+    Eigen::MatrixXd b(3, 3);
+    b << 2.0, 0.3, 0.1, 0.3, 1.5, 0.2, 0.1, 0.2, 1.2;
+    Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> ref(a, b);
+    ASSERT_EQ(ref.info(), Eigen::Success);
+
+    Eigen::MatrixXd x_sub = ref.eigenvectors().leftCols(2);
+    x_sub(0, 0) += 1e-3;
+    x_sub(2, 1) -= 1e-3;
+    const double orth_err = gpr::safemath::symGevBOrthonormalize(b, x_sub);
+    EXPECT_LT(orth_err, 1e-14);
+
+    Eigen::VectorXd lam_sub = ref.eigenvalues().head(2);
+    lam_sub(0) += 1e-3;
+    const auto sub_res =
+        gpr::safemath::symGevSubsetRefine(a, b, x_sub, lam_sub, 8, 1e-13);
+    EXPECT_LT(sub_res.max_rel_residual, 1e-12);
+    EXPECT_NEAR(lam_sub(0), ref.eigenvalues()(0), 1e-12);
+    EXPECT_NEAR(lam_sub(1), ref.eigenvalues()(1), 1e-12);
+    const Eigen::MatrixXd resid =
+        gpr::safemath::symGevExactResidual(a, b, x_sub, lam_sub);
+    EXPECT_LT(resid.norm(), 1e-12);
+
+    // Block-2 GEV: B = blkdiag(S11, S11), n = 4.
+    Eigen::MatrixXd s11(2, 2);
+    s11 << 4.0, 0.5, 0.5, 9.0;
+    Eigen::VectorXd d_scale(2);
+    d_scale << 1.0 / std::sqrt(s11(0, 0)), 1.0 / std::sqrt(s11(1, 1));
+    Eigen::MatrixXd s_eq = d_scale.asDiagonal() * s11 * d_scale.asDiagonal();
+    Eigen::MatrixXd l11 =
+        Eigen::LLT<Eigen::MatrixXd>(s_eq).matrixL().toDenseMatrix();
+    Eigen::MatrixXd b2 = Eigen::MatrixXd::Zero(4, 4);
+    b2.topLeftCorner(2, 2) = s11;
+    b2.bottomRightCorner(2, 2) = s11;
+    Eigen::MatrixXd a2(4, 4);
+    a2 << 5.0, 0.4, 0.2, 0.1, 0.4, 7.0, 0.3, 0.2, 0.2, 0.3, 6.0, 0.5, 0.1, 0.2,
+        0.5, 8.0;
+    Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::MatrixXd> ref2(a2, b2);
+    ASSERT_EQ(ref2.info(), Eigen::Success);
+    Eigen::MatrixXd x2 = ref2.eigenvectors().leftCols(2);
+    x2(1, 0) += 1e-3;
+    Eigen::VectorXd lam2 = ref2.eigenvalues().head(2);
+    const auto blk_res = gpr::safemath::symGevSubsetRefineBlock2(
+        a2, s11, l11, d_scale, x2, lam2, 8, 1e-13);
+    EXPECT_LT(blk_res.max_rel_residual, 1e-12);
+    EXPECT_NEAR(lam2(0), ref2.eigenvalues()(0), 1e-12);
+    EXPECT_NEAR(lam2(1), ref2.eigenvalues()(1), 1e-12);
+
+    // Equilibrated SPD iterative refinement on a badly scaled matrix.
+    Eigen::MatrixXd spd(3, 3);
+    spd << 1e8, 1e4, 1.0, 1e4, 2.0, 1e-4, 1.0, 1e-4, 1e-8;
+    spd = spd * spd.transpose() +
+          Eigen::Vector3d(1e8, 1.0, 1e-8).asDiagonal().toDenseMatrix();
+    Eigen::MatrixXd rhs(3, 2);
+    rhs << 1.0, 2.0, -3.0, 4.0, 5.0, -6.0;
+    Eigen::MatrixXd sol = Eigen::MatrixXd::Zero(3, 2);
+    const auto spd_res = gpr::safemath::spdSolveRefine(spd, rhs, sol, 8, 1e-14);
+    EXPECT_LT(spd_res.max_backward_err, 1e-13);
+    EXPECT_THROW((void)gpr::safemath::spdSolveRefine(spd, rhs, rhs, 4, 1e-14),
+                 std::invalid_argument);
+}
+
+TEST(SafeMathTest, V010SimdCmAndSubnormalEdges)
+{
+    // Kahan Sec. 12 sub-1.5e-154 chord underflow: ||u - v||^2 < 2^-1022
+    // underflows naive/unscaled chord norms (5.57e-6 error at 1e-160, 0.0 at
+    // 1e-220/1e-290). v0.10.0 recovers exact theta to machine precision.
+    const double u_unit[2] = {1.0, 0.0};
+    for (const double theta: {1.0e-160, 1.0e-220, 1.0e-290}) {
+        const double v_pos[2] = {1.0, theta};
+        const double v_neg[2] = {-1.0, theta};
+        EXPECT_NEAR(gpr::safemath::kahanAngle(u_unit, v_pos, 2), theta,
+                    theta * 1.0e-14);
+        EXPECT_NEAR(gpr::safemath::kahanAcuteAxisAngle(u_unit, v_neg, 2), theta,
+                    theta * 1.0e-14);
+    }
+
+    // Row-batched Blue norm across extreme scales (3e200 and 3e-200).
+    const double rows_data[6] = {3.0e200, 4.0e200,  0.0,
+                                 3.0e-200, 4.0e-200, 0.0};
+    double rows_out[2] = {0.0, 0.0};
+    gpr::safemath::blueNorm2Rows(rows_data, 2, 3, rows_out);
+    EXPECT_NEAR(rows_out[0], 5.0e200, 1.0e186);
+    EXPECT_NEAR(rows_out[1], 5.0e-200, 1.0e-214);
+
+    // Inline roundBarrier-guarded softmaxWeights on large shifted logits.
+    const double logits[4] = {1000.0, 999.0, 998.0, 997.0};
+    double weights[4] = {0.0, 0.0, 0.0, 0.0};
+    ASSERT_TRUE(gpr::safemath::softmaxWeights(logits, 4, weights));
+    EXPECT_NEAR(gpr::safemath::sum2(weights, 4), 1.0, 1e-14);
+    EXPECT_GT(weights[0], weights[1]);
+    EXPECT_GT(weights[1], weights[2]);
 }
 
 }  // namespace
