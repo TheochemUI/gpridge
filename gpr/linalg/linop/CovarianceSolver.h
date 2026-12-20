@@ -178,14 +178,43 @@ public:
         preconditioner_kind_ = kind;
     }
 
-    /// Pivot to `rank`, solve for y and enough probes that the log det and
-    /// trace estimates meet `tolerances`, within `flop_budget`. False when
-    /// the budget runs out, when the forecast does not fit in an index,
-    /// when a finite budget asks for more probes than max(4 n, 4096), or
-    /// when an infinite budget asks for more probes than both that cap and
-    /// the probe-matrix memory ceiling. An infinite budget keeps a smaller
-    /// finite forecast and still publishes the solver. The dense backend
-    /// should answer a false result.
+    /**
+     * @brief Prepare one objective solve and its probe estimates.
+     *
+     * @param y Right-hand side, with length order().
+     * @param rank Preconditioner rank. The PivotedCholesky branch pivots up
+     *        to this many columns and stops early when the flop budget is
+     *        spent. The RandomizedNystrom branch builds a Nystrom factor of
+     *        this rank and does not pivot.
+     * @param tolerances Accuracies in the objective's units.
+     *        `tolerances.objective` must be positive. Each column is solved
+     *        to residualTolerance(`tolerances.objective`, noise floor).
+     *        When `tolerances.gradient` and
+     *        `tolerances.inverse_trace_weight` are both positive, the trace
+     *        estimate can raise the probe count.
+     * @param flop_budget Operation allowance. Positive infinity is the
+     *        forced path. On that path a forecast is declined for size only
+     *        when it exceeds both max(4 n, 4096) and the integer quotient
+     *        4096 * 4096 / n. At the quotient, probeSolutions() and
+     *        probePreconditioned() together use at most 256 MiB. That
+     *        figure is those two matrices, not the memory of the solve.
+     *        Above order 2048 the quotient is below the cap, so the forced
+     *        path keeps the cap. A finite budget returns false when the
+     *        forecast exceeds max(4 n, 4096).
+     * @param seed Seeds the probe stream (seed + batch per batch) and, for
+     *        RandomizedNystrom, the Nystrom sketch (seed ^ 0x4e757374).
+     * @return true once @p y is recorded and the weights, probe matrices
+     *         and log-determinant draws for that request are stored.
+     *         false, with @p y left unrecorded, when the preconditioner is
+     *         not valid, a batch does not converge, a residual restart has
+     *         discarded its Lanczos coefficients, a quadrature value is not
+     *         finite, the forecast's variance is not finite or the count
+     *         does not fit in an index, the forecast exceeds the size cap
+     *         above, or the remaining probes would exceed @p flop_budget.
+     *         Probe columns written before that return stay stored.
+     * @throws std::invalid_argument when @p y has the wrong length or
+     *         `tolerances.objective` is not positive.
+     */
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
                                double flop_budget, std::uint64_t seed);

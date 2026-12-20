@@ -25,18 +25,12 @@ bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
                                              sizeof(double)) == 0);
 }
 
-// Two published probe matrices, each n by probes doubles, are 16 n bytes
-// per probe. A forced solve may keep a forecast past max(4 n, 4096) only
-// while that storage stays within two dense factors of order 4096, the
-// auto-dispatch floor:
-// 2 * 4096 * 4096 * 8 bytes, which is 256 MiB. The ceiling is therefore
-// 4096 * 4096 / n probes. At order 60 that is 279620 columns.
-// The objective tests at tolerance 1e-2 ask for 24630 probes on the first
-// certified batch and refine that forecast to 244888, which still fits.
-// A tolerance of 1e-3 shrinks the standard-error target by ten. The same
-// first-batch quadrature spread then asks for 2463677 probes, one hundred
-// times the first 1e-2 forecast. That is past the ceiling, so prepare
-// declines and the dense factor answers.
+// probe_solutions_ and probe_preconditioned_ are the two published probe
+// matrices, each n by probes doubles: 16 n bytes per probe. The ceiling
+// is the integer quotient 4096 * 4096 / n. At that count the two matrices
+// use at most two dense factors of the auto-dispatch floor, order 4096:
+// 2 * 4096 * 4096 * 8 bytes, which is 256 MiB. That 256 MiB is the storage
+// of those two matrices. It is not a bound on the rest of the solve.
 Eigen::Index forcedProbeCeiling(Eigen::Index order)
 {
     constexpr std::int64_t kAutoDispatchOrder = 4096;
@@ -369,11 +363,13 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         // Index::max means the variance is not finite or the count does not
         // fit. That forecast cannot be stored, so every caller declines.
         if (needed == std::numeric_limits<Eigen::Index>::max()) return false;
-        // A finite budget above max(4 n, 4096) is the auto-dispatch
-        // fallback: the dense factor answers. A forced Krylov solve passes
-        // +infinity and keeps a forecast past that cap up to
-        // forcedProbeCeiling (256 MiB). Above order 2048 the ceiling is
-        // below the cap, so the forced path keeps the cap there.
+        // A finite budget returns false when the forecast exceeds
+        // max(4 n, 4096). A forced solve passes +infinity and declines a
+        // forecast for its size only when the forecast exceeds both that
+        // cap and forcedProbeCeiling. At that ceiling the two published
+        // probe matrices use at most 256 MiB. That figure is those two
+        // matrices, not the memory of the solve. Above order 2048 the
+        // ceiling is below the cap, so the forced path keeps the cap.
         const bool forced =
             flop_budget == std::numeric_limits<double>::infinity();
         if (needed > std::max<Eigen::Index>(n * 4, 4096) &&
