@@ -1177,6 +1177,295 @@ TEST(SpectralMaternPullbackKernelTest,
 }
 
 TEST(SpectralMaternPullbackKernelTest,
+     EvaluateGeometryFoldsMatchesPermutedLongDoubleOracleAndHandlesEdgeCases)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+    using MatLD = Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
+    using VecLD = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+
+    const auto base_chart = std::make_shared<NonlinearRankDeficientChart>();
+    const auto counting_chart = std::make_shared<CountingChart>(base_chart);
+    const Eigen::MatrixXd pos = samplePositions3D12();
+    const Eigen::Index n = pos.rows();
+    const Eigen::Index dim = pos.cols();
+    const Eigen::Index channels = 1 + dim;
+    const Eigen::Index m = n * channels;
+    const Eigen::VectorXd y = evaluateNonlinearConservativePes(pos, 1.0);
+    const double log_two_pi = std::log(2.0 * std::numbers::pi_v<double>);
+
+    std::vector<std::vector<Eigen::Index>> groups;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        groups.push_back({i});
+    }
+    for (Eigen::Index i = 1; i + 1 < n; ++i) {
+        groups.push_back({i - 1, i, i + 1});
+    }
+
+    for (const auto smooth:
+         {Kernel::Smoothness::Matern52, Kernel::Smoothness::Matern72}) {
+        Kernel::Config cfg;
+        cfg.magnitude_variance = 1.75;
+        cfg.length_scale = 0.82;
+        cfg.smoothness = smooth;
+        cfg.residual_variance = 0.19;
+        cfg.residual_length_scale = 1.15;
+
+        const Kernel kernel(counting_chart, cfg);
+        counting_chart->resetCounts();
+        const auto prepared = kernel.prepareJoint(pos);
+        EXPECT_EQ(counting_chart->coordinateCalls(),
+                  static_cast<std::size_t>(n));
+        EXPECT_EQ(counting_chart->jacobianCalls(), static_cast<std::size_t>(n));
+
+        for (const double noise_scale: {0.01, 1.0, 100.0}) {
+            const double evar = noise_scale * 1.0e-4;
+            const double fvar = noise_scale * 2.0e-4;
+            const auto folds =
+                kernel.evaluateGeometryFolds(prepared, y, evar, fvar, groups);
+            ASSERT_EQ(folds.size(), groups.size());
+            // Zero extra chart evaluations during block cross-validation.
+            EXPECT_EQ(counting_chart->coordinateCalls(),
+                      static_cast<std::size_t>(n));
+            EXPECT_EQ(counting_chart->jacobianCalls(),
+                      static_cast<std::size_t>(n));
+
+            Eigen::MatrixXd k_y = kernel.jointEnergyForceCovariance(prepared);
+            k_y.diagonal().head(n).array() += evar;
+            k_y.diagonal().tail(m - n).array() += fvar;
+
+            for (std::size_t t = 0; t < groups.size(); ++t) {
+                std::vector<Eigen::Index> b;
+                b.reserve(groups[t].size() *
+                          static_cast<std::size_t>(channels));
+                for (const Eigen::Index geom: groups[t]) {
+                    for (Eigen::Index c = 0; c < channels; ++c) {
+                        b.push_back(c * n + geom);
+                    }
+                }
+                std::vector<Eigen::Index> a;
+                a.reserve(static_cast<std::size_t>(m) - b.size());
+                for (Eigen::Index idx = 0; idx < m; ++idx) {
+                    if (std::find(b.begin(), b.end(), idx) == b.end()) {
+                        a.push_back(idx);
+                    }
+                }
+                std::vector<Eigen::Index> ab = a;
+                ab.insert(ab.end(), b.begin(), b.end());
+
+                const auto na = static_cast<Eigen::Index>(a.size());
+                const auto nb = static_cast<Eigen::Index>(b.size());
+                MatLD k_perm(m, m);
+                for (Eigen::Index r = 0; r < m; ++r) {
+                    for (Eigen::Index c = 0; c < m; ++c) {
+                        k_perm(r, c) = static_cast<long double>(
+                            k_y(ab[static_cast<std::size_t>(r)],
+                                ab[static_cast<std::size_t>(c)]));
+                    }
+                }
+                const Eigen::LLT<MatLD> ref(k_perm);
+                ASSERT_EQ(ref.info(), Eigen::Success);
+
+                VecLD y_a(na);
+                for (Eigen::Index r = 0; r < na; ++r) {
+                    y_a(r) = static_cast<long double>(
+                        y(a[static_cast<std::size_t>(r)]));
+                }
+                VecLD y_b(nb);
+                for (Eigen::Index r = 0; r < nb; ++r) {
+                    y_b(r) = static_cast<long double>(
+                        y(b[static_cast<std::size_t>(r)]));
+                }
+
+                const auto la = ref.matrixLLT()
+                                    .topLeftCorner(na, na)
+                                    .triangularView<Eigen::Lower>();
+                const VecLD z_a = la.solve(y_a);
+                const VecLD res_ld =
+                    y_b - ref.matrixLLT().bottomLeftCorner(nb, na) * z_a;
+                const MatLD lc = ref.matrixLLT()
+                                     .bottomRightCorner(nb, nb)
+                                     .triangularView<Eigen::Lower>();
+                const VecLD z_ld =
+                    lc.triangularView<Eigen::Lower>().solve(res_ld);
+
+                const Eigen::VectorXd ref_res = res_ld.cast<double>();
+                const Eigen::VectorXd ref_var =
+                    lc.rowwise().squaredNorm().cast<double>();
+                const double ref_z2 = static_cast<double>(z_ld.squaredNorm());
+                const double ref_lp =
+                    -0.5 * (ref_z2 + static_cast<double>(nb) * log_two_pi) -
+                    static_cast<double>(lc.diagonal().array().log().sum());
+
+                const auto& got = folds[t];
+                ASSERT_EQ(got.residual.size(), nb);
+                ASSERT_EQ(got.observation_variance.size(), nb);
+                EXPECT_LT((got.residual - ref_res).lpNorm<Eigen::Infinity>(),
+                          1.0e-10);
+                EXPECT_LT((got.observation_variance - ref_var)
+                              .lpNorm<Eigen::Infinity>(),
+                          1.0e-10);
+                EXPECT_NEAR(got.mahalanobis_squared, ref_z2, 1.0e-9);
+                EXPECT_NEAR(got.log_predictive_density, ref_lp, 1.0e-9);
+            }
+        }
+
+        // Fold-order invariance and all-geometries-held-out prior behavior.
+        std::vector<Eigen::Index> all_geoms(static_cast<std::size_t>(n));
+        for (Eigen::Index i = 0; i < n; ++i) {
+            all_geoms[static_cast<std::size_t>(i)] = i;
+        }
+        const auto special = kernel.evaluateGeometryFolds(
+            prepared, y, 1.0e-4, 2.0e-4, {{4, 3, 2}, {2, 3, 4}, all_geoms});
+        ASSERT_EQ(special.size(), 3U);
+        EXPECT_NEAR(special[0].mahalanobis_squared,
+                    special[1].mahalanobis_squared, 1.0e-10);
+        EXPECT_NEAR(special[0].log_predictive_density,
+                    special[1].log_predictive_density, 1.0e-10);
+        for (Eigen::Index slot = 0; slot < 3; ++slot) {
+            const Eigen::Index rev_slot = 2 - slot;
+            EXPECT_LT(
+                (special[0].residual.segment(slot * channels, channels) -
+                 special[1].residual.segment(rev_slot * channels, channels))
+                    .lpNorm<Eigen::Infinity>(),
+                1.0e-11);
+            EXPECT_LT((special[0].observation_variance.segment(slot * channels,
+                                                               channels) -
+                       special[1].observation_variance.segment(
+                           rev_slot * channels, channels))
+                          .lpNorm<Eigen::Infinity>(),
+                      1.0e-11);
+        }
+        for (Eigen::Index i = 0; i < n; ++i) {
+            for (Eigen::Index c = 0; c < channels; ++c) {
+                EXPECT_NEAR(special[2].residual(i * channels + c), y(c * n + i),
+                            1.0e-10);
+            }
+        }
+
+        // Empty fold list returns empty vector.
+        const auto empty_res =
+            kernel.evaluateGeometryFolds(prepared, y, 1.0e-4, 2.0e-4, {});
+        EXPECT_TRUE(empty_res.empty());
+    }
+
+    // Input validation, empty cache, and singular covariance rejection.
+    Kernel::Config sing_cfg;
+    sing_cfg.residual_variance = 0.0;
+    const Kernel sing_kernel(base_chart, sing_cfg);
+    const auto prepared_sing = sing_kernel.prepareJoint(pos);
+
+    for (const auto& bad_fold:
+         std::vector<std::vector<Eigen::Index>>{{}, {-1}, {n}, {2, 2}}) {
+        EXPECT_THROW((void)sing_kernel.evaluateGeometryFolds(
+                         prepared_sing, y, 1.0e-3, 1.0e-3, {bad_fold}),
+                     std::invalid_argument);
+    }
+    EXPECT_THROW(
+        (void)sing_kernel.evaluateGeometryFolds(
+            prepared_sing, Eigen::VectorXd::Zero(3), 1.0e-3, 1.0e-3, {{0}}),
+        std::invalid_argument);
+    EXPECT_THROW((void)sing_kernel.evaluateGeometryFolds(
+                     prepared_sing, y, -1.0e-3, 1.0e-3, {{0}}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)sing_kernel.evaluateGeometryFolds(
+                     prepared_sing, y, 1.0e-3, -1.0e-3, {{0}}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)sing_kernel.evaluateGeometryFolds(prepared_sing, y, 0.0,
+                                                         0.0, {{0}}),
+                 std::runtime_error);
+
+    const auto prepared_zero = sing_kernel.prepareJoint(Eigen::MatrixXd(0, 3));
+    const auto zero_res = sing_kernel.evaluateGeometryFolds(
+        prepared_zero, Eigen::VectorXd(0), 1.0e-3, 1.0e-3, {});
+    EXPECT_TRUE(zero_res.empty());
+    EXPECT_THROW((void)sing_kernel.evaluateGeometryFolds(
+                     prepared_zero, Eigen::VectorXd(0), 1.0e-3, 1.0e-3, {{0}}),
+                 std::invalid_argument);
+}
+
+TEST(SpectralMaternPullbackKernelTest,
+     EvaluateGeometryFoldsIsBasisRotationInvariantUnlikeScalarLoo)
+{
+    using Kernel = gpr::SpectralMaternPullbackKernel;
+
+    struct LinearChart final : gpr::geometry::CoordinateChart {
+        Eigen::VectorXd x0 = Eigen::VectorXd::Zero(2);
+        Eigen::MatrixXd id = Eigen::MatrixXd::Identity(2, 2);
+        Eigen::MatrixXd jac;
+        explicit LinearChart(const Eigen::Matrix2d& q)
+            : jac((Eigen::RowVector2d() << 1.0, 1.0).finished() * q.transpose())
+        {
+        }
+        Eigen::Index rank() const noexcept override
+        {
+            return 1;
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return x0;
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return id;
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return id;
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return jac * x;
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd&) const override
+        {
+            return jac;
+        }
+    };
+
+    const double c = std::sqrt(0.5);
+    Eigen::Matrix2d rot;
+    rot << c, c, -c, c;
+
+    double joint_maha[2] = {0.0, 0.0};
+    double joint_lpd[2] = {0.0, 0.0};
+    double scalar_z2[2] = {0.0, 0.0};
+    for (int arm = 0; arm < 2; ++arm) {
+        const Eigen::Matrix2d q =
+            arm ? rot : Eigen::Matrix2d::Identity().eval();
+        Eigen::MatrixXd x(2, 2);
+        Eigen::MatrixXd f(2, 2);
+        x << 0.0, 0.0, 4.0, 0.0;
+        f << 1.0, 1.0, 0.0, 0.0;
+        x = (x * q.transpose()).eval();
+        f = (f * q.transpose()).eval();
+
+        Eigen::VectorXd y(6);
+        y << 0.0, 0.0, f(0, 0), f(1, 0), f(0, 1), f(1, 1);
+
+        Kernel::Config cfg;
+        cfg.chart_scale = 1.0;
+        const Kernel kernel(std::make_shared<LinearChart>(q), cfg);
+        const auto prepared = kernel.prepareJoint(x);
+        const auto diag =
+            kernel.evaluateLooPredictions(prepared, y, 1e-4, 1e-4);
+        const auto folds =
+            kernel.evaluateGeometryFolds(prepared, y, 1e-4, 1e-4, {{0}, {1}});
+        ASSERT_TRUE(diag.valid);
+        ASSERT_EQ(folds.size(), 2U);
+        scalar_z2[arm] =
+            std::pow(y(2) - diag.loo_mean(2), 2) / diag.loo_variance(2);
+        joint_maha[arm] = folds[0].mahalanobis_squared;
+        joint_lpd[arm] = folds[0].log_predictive_density;
+        EXPECT_LT((folds[0].residual.tail(2) - f.row(0).transpose()).norm(),
+                  1.0e-11);
+    }
+
+    EXPECT_NEAR(joint_maha[0], joint_maha[1], 1.0e-11);
+    EXPECT_NEAR(joint_lpd[0], joint_lpd[1], 1.0e-11);
+    EXPECT_GT(scalar_z2[1], 100.0 * scalar_z2[0]);
+}
+
+TEST(SpectralMaternPullbackKernelTest,
      OptimizeHyperparametersReducesNlmlAndConvergesWithZeroChartEvals)
 {
     using Kernel = gpr::SpectralMaternPullbackKernel;

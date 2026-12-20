@@ -151,8 +151,8 @@ evaluations:
    =cfg.optimize_residual = false= holds the OAS residual ratio fixed while
    optimizing \((\log \sigma_f^2, \log \ell)\).
 4. =evaluateLooPredictions(prepared, targets, energy_noise_var, force_noise_var)=
-   computes exact closed-form leave-one-out predictive means and variances
-   (Rasmussen & Williams Eq. 5.12),
+   computes exact closed-form single-channel leave-one-out predictive means and
+   variances (Rasmussen & Williams Eq. 5.12),
 
    \[
    \mu_{-i} = y_i - \frac{[K^{-1} y]_i}{[K^{-1}]_{ii}}, \qquad
@@ -160,7 +160,22 @@ evaluations:
    \]
 
    plus energy/force MAE, RMSE, and LOO log predictive density from a single
-   Cholesky factorization.
+   Cholesky factorization. This diagnostic withholds one scalar entry at a time
+   while retaining the remaining channels of the same configuration.
+5. =evaluateGeometryFolds(prepared, targets, energy_noise_var, force_noise_var, geometry_folds)=
+   evaluates exact block cross-validation with every energy and force channel
+   of each requested geometry group \(B\) withheld simultaneously.
+   From the shared Cholesky factor \(K_y = L L^\top\) and \(\alpha = K_y^{-1} y\),
+   each fold solves only the active suffix of \(V = L^{-1} E_B\) (rows before
+   \(\min B\) vanish by lower triangularity) and takes its in-place thin QR
+   factorization \(V = Q R\). The conditional precision square root is
+   \(U = E_B^\top K_y^{-1} E_B = R^\top R\) without forming the rounded Gram
+   matrix \(V^\top V\) or materializing \(L^{-1}\). Setting
+   \(z = R^{-\top} \alpha_B\) yields the held-out residual \(r_B = R^{-1} z\),
+   squared Mahalanobis distance \(\|z\|_2^2\), marginal observation variances
+   \(\operatorname{diag}(R^{-1} R^{-\top})\), and basis-rotation-invariant
+   joint log predictive density
+   \(\sum_k \log |R_{kk}| - \tfrac{1}{2}(\|z\|_2^2 + |B| \log 2\pi)\).
 
 * Riemannian mean curvature and exact-gradient RFF
 
