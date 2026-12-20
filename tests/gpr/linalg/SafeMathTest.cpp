@@ -670,6 +670,24 @@ TEST(SafeMath, CertifiedSymGevAndSpdRefine)
     Eigen::MatrixXd sol = Eigen::MatrixXd::Zero(3, 2);
     const auto spd_res = gpr::safemath::spdSolveRefine(spd, rhs, sol, 8, 1e-14);
     EXPECT_LT(spd_res.max_backward_err, 1e-13);
+
+    // Exercise actual iterative refinement steps (tol = 0 forces refinement
+    // whenever initial backward error is non-zero) on an ill-conditioned 6x6
+    // Hilbert SPD system so a residual-sign bug diverges instead of refining.
+    Eigen::MatrixXd hilb(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i)
+        for (Eigen::Index j = 0; j < 6; ++j)
+            hilb(i, j) = 1.0 / static_cast<double>(i + j + 1);
+    Eigen::MatrixXd x_true(6, 1);
+    x_true << 1.0, -2.0, 3.0, -4.0, 5.0, -6.0;
+    const Eigen::MatrixXd hilb_rhs = hilb * x_true;
+    Eigen::MatrixXd hilb_sol = Eigen::MatrixXd::Zero(6, 1);
+    const auto hilb_res =
+        gpr::safemath::spdSolveRefine(hilb, hilb_rhs, hilb_sol, 4, 0.0);
+    EXPECT_GE(hilb_res.iters_used, 1u);
+    EXPECT_LT(hilb_res.max_backward_err, 1e-14);
+    EXPECT_LT((hilb_sol - x_true).lpNorm<Eigen::Infinity>(), 1e-7);
+
     EXPECT_THROW((void)gpr::safemath::spdSolveRefine(spd, rhs, rhs, 4, 1e-14),
                  std::invalid_argument);
 }

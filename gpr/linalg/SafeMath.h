@@ -3844,7 +3844,7 @@ inline SpdRefineResult spdSolveRefine(const Eigen::MatrixXd& a,
     for (std::size_t iter = 0; iter < max_iters && out.max_backward_err > tol;
          ++iter) {
         const Eigen::MatrixXd delta =
-            d.asDiagonal() * llt.solve(d.asDiagonal() * (-res));
+            d.asDiagonal() * llt.solve(d.asDiagonal() * res);
         if (!delta.allFinite()) {
             throw std::runtime_error(
                 "safemath::spdSolveRefine non-finite step");
