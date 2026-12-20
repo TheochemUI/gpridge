@@ -2,6 +2,12 @@
 // Copyright (c) gpridge developers
 #include <gtest/gtest.h>
 
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -18,6 +24,21 @@
 #include "../../../managers/io/GpState.h"
 
 namespace {
+
+// Processes started with the same environment get the same
+// ::testing::TempDir(). Two test_gp_state runs that used one fixed name
+// removed each other's files between save and load, so each name carries
+// this process id.
+std::filesystem::path scratchPath(const std::string& name)
+{
+#ifdef _WIN32
+    const auto pid = _getpid();
+#else
+    const auto pid = getpid();
+#endif
+    return std::filesystem::path(::testing::TempDir()) /
+           (name + "-" + std::to_string(pid));
+}
 
 gpr::AtomsConfiguration atomsWithCutoff(double cutoff, double width)
 {
@@ -239,8 +260,7 @@ std::filesystem::path saveTwoRowState(const std::string& directory_name)
     auto atoms = atomsWithCutoff(4.0, 0.2);
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / directory_name;
+    const auto directory = scratchPath(directory_name);
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -267,8 +287,7 @@ TEST(GpState, RoundTripIsBitIdentical)
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
     const auto observations = twoRows();
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-roundtrip";
+    const auto directory = scratchPath("gp-state-roundtrip");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -337,8 +356,7 @@ TEST(GpState, ReloadRestoresPhysicalLikelihoodNoise)
     ASSERT_NE(training, physical);
 
     const auto observations = twoRows();
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-physical-noise";
+    const auto directory = scratchPath("gp-state-physical-noise");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -370,8 +388,7 @@ TEST(GpState, LocalKernelSeedSignalIsPhysical)
     ASSERT_EQ(source.getSexpAtCovarianceFunction().getMagnSigma2(), 2.0);
     ASSERT_EQ(source.outputScale(), 1.5);
 
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-local-signal";
+    const auto directory = scratchPath("gp-state-local-signal");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -402,8 +419,7 @@ TEST(GpState, LocalKernelSeedSignalIsPhysical)
 
 TEST(GpState, RestartDirectoryResolvesTheSiblingFile)
 {
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-restart";
+    const auto directory = scratchPath("gp-state-restart");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto file = directory / "gp-state.npz";
@@ -447,8 +463,7 @@ TEST(GpState, RejectsABadChecksum)
     auto atoms = atomsWithCutoff(4.0, 0.2);
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-crc";
+    const auto directory = scratchPath("gp-state-crc");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -477,8 +492,7 @@ TEST(GpState, EmptyObservationsRoundTripBesideAFittedKernel)
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
     const gpr::Observation empty;
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-empty";
+    const auto directory = scratchPath("gp-state-empty");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
@@ -551,8 +565,7 @@ TEST(GpState, MismatchedObservationShapeIsRefused)
     auto atoms = atomsWithCutoff(4.0, 0.2);
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
-    const auto path = std::filesystem::path(::testing::TempDir()) /
-                      "gp-state-shape-mismatch.npz";
+    const auto path = scratchPath("gp-state-shape-mismatch").concat(".npz");
     std::filesystem::remove(path);
     gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms);
     auto bytes = fileBytes(path);
@@ -579,8 +592,7 @@ TEST(GpState, ShapeProductOverflowIsRefused)
     auto atoms = atomsWithCutoff(4.0, 0.2);
     gpr::GaussianProcessRegression gp;
     initialize(gp, atoms);
-    const auto directory =
-        std::filesystem::path(::testing::TempDir()) / "gp-state-overflow";
+    const auto directory = scratchPath("gp-state-overflow");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     const auto path = directory / "gp-state.npz";
