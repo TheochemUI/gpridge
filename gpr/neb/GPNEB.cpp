@@ -8583,10 +8583,9 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResiduals(config.environment_residuals);
-    gp.setMetricKernel(
-        GaussianProcessRegression::metricKernelChartFromName(
-            config.metric_kernel),
-        config.metric_kernel_only);
+    gp.setMetricKernel(GaussianProcessRegression::metricKernelChartFromName(
+                           config.metric_kernel),
+                       config.metric_kernel_only);
     gp.setAtomicEnvironmentModel(config.atomic_environments);
     gp.setAdditivePairResiduals(config.additive_pair_residuals);
     gp.setPriorMeanStatistic(config.prior_mean_statistic);

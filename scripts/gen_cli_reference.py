@@ -544,7 +544,9 @@ def parse_help_epilogue() -> str:
     text = read(GPRN_CLI)
     m = re.search(r'"\s*Show this help message and exit\.\\n"', text)
     if not m:
-        raise Problem(f"{GPRN_CLI_NAME}: the '--help, -h' row of printGroupedHelp changed")
+        raise Problem(
+            f"{GPRN_CLI_NAME}: the '--help, -h' row of printGroupedHelp changed"
+        )
     return "Show this help message and exit."
 
 

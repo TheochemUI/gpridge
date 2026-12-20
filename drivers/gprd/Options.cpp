@@ -285,9 +285,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
-    gp->setMetricKernel(gpr::GaussianProcessRegression::metricKernelChartFromName(
-                            cli.gp_metric_kernel),
-                        cli.gp_metric_kernel_only);
+    gp->setMetricKernel(
+        gpr::GaussianProcessRegression::metricKernelChartFromName(
+            cli.gp_metric_kernel),
+        cli.gp_metric_kernel_only);
     gp->setAtomicEnvironmentModel(cli.gp_atomic_environments);
     gp->setAdditivePairResiduals(cli.gp_additive_pair_residuals);
     gp->setLengthScaleSeedChemicalFloor(cli.gp_ls_seed_chemical_floor);

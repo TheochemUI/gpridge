@@ -308,8 +308,8 @@ CliArgs parseCli(int argc, char** argv)
                          "correction whenever it conditions, without the "
                          "evidence comparison (default false)")
                    .handler([&](std::string_view value) {
-                       args.gp_metric_kernel_only = parseCliBool(
-                           "--gp-metric-kernel-only", value);
+                       args.gp_metric_kernel_only =
+                           parseCliBool("--gp-metric-kernel-only", value);
                    }));
     parser.add(
         Option("--gp-additive-pair-residuals")
