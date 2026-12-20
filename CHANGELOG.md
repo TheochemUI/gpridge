@@ -8,6 +8,13 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.5.0 - 2026-12-20
+
+### Added
+
+- Add `SpectralMaternPullbackKernel::evaluateGeometryFolds` and `GeometryFoldResult` for exact whole-geometry and multi-geometry block cross-validation using in-place active-suffix triangular solves and thin Householder QR (`L^{-1} E_B = Q R`) without forming the full inverse or rounded normal matrix.
+
+
 ## 1.4.0 - 2026-12-20
 
 ### Added

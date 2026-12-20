@@ -166,8 +166,22 @@ def output_spans(text: str) -> list[tuple[int, int]]:
 
 def allowed_line(path: Path, line: str, version: str) -> bool:
     name = path.relative_to(ROOT).as_posix()
+    model_version = re.escape(version)
+    if re.search(rf"pet-mad-(?:s|xs)-v{model_version}\.(?:pt|ckpt)", line):
+        return True
+    if name == "scripts/prepare_petmad_assets.py":
+        return (
+            re.fullmatch(
+                rf'\s*PETMAD_VERSION\s*=\s*"{model_version}"\s*',
+                line,
+            )
+            is not None
+        )
+    if name == "python/tests/test_prepare_petmad_assets.py":
+        return line.strip() == f'"version": "{version}",'
+    if name == "benchmarks/README.md":
+        return f"PET-MAD s v{version}" in line
     if name == "bench_data/baker/manifest.json":
-        model_version = re.escape(version)
         return (
             re.fullmatch(
                 rf'\s*"pet_mad_version": "v{model_version}",?',
@@ -246,7 +260,10 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
             if any(start <= pos < end for start, end in spans):
                 continue
             first = text.rfind("\n", 0, pos) + 1
-            if name.startswith("docs/") and text[first:pos].endswith("PET-MAD "):
+            if name.startswith("docs/") and (
+                text[first:pos].endswith("PET-MAD ")
+                or text[first:pos].endswith("PET-MAD-S ")
+            ):
                 continue
             if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
                 continue
