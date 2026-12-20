@@ -208,7 +208,9 @@ public:
      * @return true once @p y is recorded and the weights, probe matrices
      *         and log-determinant draws for that request are stored.
      *         false, with @p y left unrecorded, when the preconditioner is
-     *         not valid, a batch does not converge, a residual restart has
+     *         not valid, a batch does not converge (including when its
+     *         conjugate gradients run out of the flop budget left after the
+     *         preconditioner and earlier batches), a residual restart has
      *         discarded its Lanczos coefficients, a quadrature value is not
      *         finite, the forecast's variance is not finite or the count
      *         does not fit in an index, the forecast exceeds the size cap
