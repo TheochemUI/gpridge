@@ -170,10 +170,18 @@ Proof.
   unfold se_kernel_from_dist.
   apply Rmult_le_compat_l.
   - lra.
-  - apply Rlt_le. apply exp_increasing.
-    assert (d1 * d1 <= d2 * d2).
-    { apply Rmult_le_compat; lra. }
-    lra.
+  - assert (Hsq : d1 * d1 <= d2 * d2).
+    { change (Rsqr d1 <= Rsqr d2). apply Rsqr_incr_1; lra. }
+    assert (Hexp : - (1 / 2) * d2 * d2 <= - (1 / 2) * d1 * d1).
+    { replace (- (1 / 2) * d2 * d2) with (- ((1 / 2) * (d2 * d2))) by ring.
+      replace (- (1 / 2) * d1 * d1) with (- ((1 / 2) * (d1 * d1))) by ring.
+      apply Ropp_le_contravar.
+      apply Rmult_le_compat_l.
+      - lra.
+      - exact Hsq. }
+    destruct (Rle_lt_or_eq_dec _ _ Hexp) as [Hlt | Heq].
+    + apply Rlt_le. apply exp_increasing. exact Hlt.
+    + rewrite Heq. apply Rle_refl.
 Qed.
 
 (** ** Uniform prior: log-probability is zero *)

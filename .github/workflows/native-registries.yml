@@ -89,6 +89,7 @@ jobs:
           sudo apt-get install -y gfortran liblapack-dev libblas-dev pkg-config curl ca-certificates binutils
           curl -fsSL -o /tmp/fpm \
             https://github.com/fortran-lang/fpm/releases/download/v0.13.0/fpm-0.13.0-linux-x86_64-gcc-12
+          echo "2e50a8649ac4136b9cf6b63c5d1b01adf26c02eedc18f32e16261c0ce655d46d  /tmp/fpm" | sha256sum -c -
           install -m 755 /tmp/fpm /usr/local/bin/fpm
           fpm --version
 
@@ -255,6 +256,7 @@ jobs:
         run: |
           curl -fsSL -o /tmp/rattler-build \
             https://github.com/prefix-dev/rattler-build/releases/download/v0.80.1/rattler-build-x86_64-unknown-linux-musl
+          echo "3a5551781df1142dc8e82c47b2b9f22ab093f18dbf22fd152a7e2a1f96211f96  /tmp/rattler-build" | sha256sum -c -
           install -m 755 /tmp/rattler-build /usr/local/bin/rattler-build
           rattler-build --version
 

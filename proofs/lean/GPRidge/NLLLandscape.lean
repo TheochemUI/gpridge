@@ -184,8 +184,9 @@ theorem jitter_makes_pd (eigenval_min jitter : ℝ)
     (h_close : -jitter < eigenval_min) (_hj : 0 < jitter) :
     0 < eigenval_min + jitter := by linarith
 
--- Progressive jitter: 10^{-k} for k = 10, 9, ..., 3
--- Eventually one of these is large enough to regularize
+-- Progressive jitter: 10^{-k} for k : ℕ reaches 1 at k = 0, which
+-- regularizes any eigenvalue > -1 (and smaller schedule steps k = 10..3
+-- regularize eigenvalues > -10^{-3}).
 theorem progressive_jitter_sufficient (eigenval_min : ℝ)
     (h_finite : eigenval_min > -1) :
     ∃ k : ℕ, eigenval_min + (10 : ℝ)⁻¹ ^ k > 0 := by

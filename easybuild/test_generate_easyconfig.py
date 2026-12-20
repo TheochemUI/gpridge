@@ -90,10 +90,16 @@ class TaggedSourceTest(unittest.TestCase):
 
 
 class NativeRecipeTest(unittest.TestCase):
-    def recipe(self, backend):
-        result = {}
+    def recipe(self, backend, cuda=None):
+        result = {"SYSTEM": {"name": "system", "version": "system"}}
         exec(
-            GEN.render_recipe("v1.2.3", "gpridge-v1.2.3.tar.gz", "a" * 64, backend),
+            GEN.render_recipe(
+                "v1.2.3",
+                "gpridge-v1.2.3.tar.gz",
+                "a" * 64,
+                backend,
+                cuda=cuda,
+            ),
             result,
         )
         return result
@@ -160,6 +166,47 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertIn("-Duse_mpi=true", recipe["configopts"])
         self.assertEqual(recipe["versionsuffix"], "-scalapack")
         self.assertIs(recipe["check_readelf_rpath"], False)
+
+    def test_backend_selection_accepts_mixed_case(self):
+        for mixed in ("ScaLAPACK", "Scalapack", "SCALAPACK"):
+            recipe = self.recipe(mixed)
+            self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
+            self.assertIn("-Duse_mpi=true", recipe["configopts"])
+            self.assertEqual(recipe["versionsuffix"], "-scalapack")
+
+    def test_every_backend_renders_valid_recipe_and_shell_hooks(self):
+        cases = (
+            ("eigen", None, "", "false"),
+            ("scalapack", None, "-scalapack", "true"),
+            ("cusolver", None, "-CUDA-12.9.1", "false"),
+            ("cusolver", "13.3.0", "-CUDA-13.3.0", "false"),
+            ("kokkos", None, "-kokkos", "false"),
+            ("kokkos", "13.3.0", "-kokkos-CUDA-13.3.0", "false"),
+        )
+        for backend, cuda, suffix, mpi in cases:
+            with self.subTest(backend=backend, cuda=cuda):
+                recipe = self.recipe(backend, cuda)
+                self.assertIn(f"-Dlinalg_backend={backend}", recipe["configopts"])
+                self.assertIn(f"-Duse_mpi={mpi}", recipe["configopts"])
+                self.assertEqual(recipe["versionsuffix"], suffix)
+                for hook in (
+                    "preconfigopts",
+                    "prebuildopts",
+                    "pretestopts",
+                    "preinstallopts",
+                ):
+                    text = recipe[hook] % {"builddir": "/tmp/build"}
+                    result = subprocess.run(
+                        ["bash", "-n"],
+                        input=text + "\ntrue\n",
+                        text=True,
+                        capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unsupported_backend_names_valid_choices(self):
+        with self.assertRaisesRegex(ValueError, "scalapack"):
+            GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "blas")
 
     def test_archive_basename_cannot_inject_code(self):
         with self.assertRaisesRegex(ValueError, "basename"):

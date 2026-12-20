@@ -302,9 +302,11 @@ cc="${CC:-cc}"
 for example in capi_neb_muller_brown capi_local_band capi_periodic_band; do
     "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
         "$GPRIDGE_ROOT/examples/$example.c" -o "$example" \
-        -L"$GPRIDGE_BUILD_DIR" -lgpridge -Wl,-rpath,"$GPRIDGE_BUILD_DIR" -lm
+        -L"$GPRIDGE_BUILD_DIR" -lgpridge -Wl,-rpath,"$GPRIDGE_BUILD_DIR" \
+        ${GPR_SANITIZER_PRELOAD:+-Wl,--allow-shlib-undefined} -lm
     printf '%s: ' "$example"
-    ./"$example" | tail -n 1
+    LD_PRELOAD="${GPR_SANITIZER_PRELOAD:+$GPR_SANITIZER_PRELOAD:}${LD_PRELOAD:-}" \
+        ./"$example" | tail -n 1
 done
 #+end_src
 

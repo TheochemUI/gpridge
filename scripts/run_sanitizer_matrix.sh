@@ -316,86 +316,123 @@ run_fuzzer_target() {
     "tests/fuzz/corpus/${seed_dir}"
 }
 
-printf '==> configure and test address+undefined sanitizers\n'
-if ! supports_sanitizer_flag address || ! supports_sanitizer_flag undefined; then
-  printf 'required sanitizer flags unavailable: address+undefined\n' >&2
-  exit 1
-fi
-asan_build="$(setup_build asan-ubsan address,undefined true)" || {
-  printf 'failed to configure required ASan+UBSan build\n' >&2
-  exit 1
+# Delete a finished sanitizer tree when SANITIZER_CLEAN_BUILDS is enabled.
+# Empty paths, the filesystem root, and directories outside this script's
+# build prefix are refused.
+remove_sanitizer_build() {
+  local build_dir="$1"
+  if [[ "$SANITIZER_CLEAN_BUILDS" == "0" ]]; then
+    return 0
+  fi
+  if [[ -z "$build_dir" || "$build_dir" == "/" || "$build_dir" == "." ]]; then
+    printf 'refusing to remove sanitizer build dir %q\n' "$build_dir" >&2
+    return 1
+  fi
+  case "$build_dir" in
+    *..*)
+      printf 'refusing to remove sanitizer build dir %q\n' "$build_dir" >&2
+      return 1
+      ;;
+    "${SANITIZER_BUILD_PREFIX}-"*) ;;
+    *)
+      printf 'refusing to remove sanitizer build dir %q\n' "$build_dir" >&2
+      return 1
+      ;;
+  esac
+  rm -rf -- "$build_dir"
 }
-meson compile -C "$asan_build"
-if ! run_suite_and_capi "$asan_build" "address,undefined"; then
-  overall_status=1
-fi
 
-IFS=',' read -r -a optional <<<"$OPTIONAL_SANITIZERS"
-ran_optional=0
-attempted_optional=0
-for sanitizer in "${optional[@]}"; do
-  [[ -n "$sanitizer" ]] || continue
-  if ! supports_sanitizer_flag "$sanitizer"; then
-    printf '==> skip %s (compiler does not support -fsanitize=%s)\n' \
-      "$sanitizer" "$sanitizer"
-    continue
+run_sanitizer_matrix() {
+  overall_status=0
+  printf '==> configure and test address+undefined sanitizers\n'
+  if ! supports_sanitizer_flag address || ! supports_sanitizer_flag undefined; then
+    printf 'required sanitizer flags unavailable: address+undefined\n' >&2
+    exit 1
   fi
-  printf '==> configure and test optional sanitizer: %s\n' "$sanitizer"
-  attempted_optional=$((attempted_optional + 1))
-  build_name="${sanitizer}"
-  if ! optional_build="$(setup_build "$build_name" "$sanitizer" false)"; then
-    printf 'failed to configure optional sanitizer build: %s\n' "$sanitizer" >&2
-    overall_status=1
-    continue
-  fi
-  if ! meson compile -C "$optional_build"; then
-    printf 'failed to compile optional sanitizer build: %s\n' "$sanitizer" >&2
-    overall_status=1
-    continue
-  fi
-  if ! run_suite_and_capi "$optional_build" "$sanitizer"; then
+  asan_build="$(setup_build asan-ubsan address,undefined true)" || {
+    printf 'failed to configure required ASan+UBSan build\n' >&2
+    exit 1
+  }
+  meson compile -C "$asan_build"
+  if ! run_suite_and_capi "$asan_build" "address,undefined"; then
     overall_status=1
   fi
-  ran_optional=1
-done
 
-if ((attempted_optional == 0)); then
-  printf '==> no optional sanitizer build applies (thread/memory unavailable)\n'
-fi
+  printf '==> fuzz parsers and checked C API targets for %s seconds each\n' "$FUZZ_SECONDS"
+  if ! run_fuzzer_target "$asan_build" fuzz_toml_config toml; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_binary_config binary; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_train_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_update_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_variance_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_full_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_batch_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_hessian_action_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_capi_prediction_supported_checked capi_checked; then
+    overall_status=1
+  fi
+  if ! run_fuzzer_target "$asan_build" fuzz_structure_con structure; then
+    overall_status=1
+  fi
 
-printf '==> fuzz parsers and checked C API targets for %s seconds each\n' "$FUZZ_SECONDS"
-if ! run_fuzzer_target "$asan_build" fuzz_toml_config toml; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_binary_config binary; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_train_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_update_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_variance_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_full_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_batch_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_hessian_action_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_capi_prediction_supported_checked capi_checked; then
-  overall_status=1
-fi
-if ! run_fuzzer_target "$asan_build" fuzz_structure_con structure; then
-  overall_status=1
-fi
+  # ASan fuzzers have finished. Drop that tree before optional sanitizers.
+  remove_sanitizer_build "$asan_build"
 
-exit "$overall_status"
+  IFS=',' read -r -a optional <<<"$OPTIONAL_SANITIZERS"
+  attempted_optional=0
+  for sanitizer in "${optional[@]}"; do
+    [[ -n "$sanitizer" ]] || continue
+    if ! supports_sanitizer_flag "$sanitizer"; then
+      printf '==> skip %s (compiler does not support -fsanitize=%s)\n' \
+        "$sanitizer" "$sanitizer"
+      continue
+    fi
+    printf '==> configure and test optional sanitizer: %s\n' "$sanitizer"
+    attempted_optional=$((attempted_optional + 1))
+    build_name="${sanitizer}"
+    if ! optional_build="$(setup_build "$build_name" "$sanitizer" false)"; then
+      printf 'failed to configure optional sanitizer build: %s\n' "$sanitizer" >&2
+      overall_status=1
+      remove_sanitizer_build "${SANITIZER_BUILD_PREFIX}-${build_name}"
+      continue
+    fi
+    if ! meson compile -C "$optional_build"; then
+      printf 'failed to compile optional sanitizer build: %s\n' "$sanitizer" >&2
+      overall_status=1
+      remove_sanitizer_build "$optional_build"
+      continue
+    fi
+    if ! run_suite_and_capi "$optional_build" "$sanitizer"; then
+      overall_status=1
+    fi
+    remove_sanitizer_build "$optional_build"
+  done
+
+  if ((attempted_optional == 0)); then
+    printf '==> no optional sanitizer build applies (thread/memory unavailable)\n'
+  fi
+
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  run_sanitizer_matrix
+  exit "$overall_status"
+fi

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -188,8 +189,12 @@ def render_recipe(
         raise ValueError("archive basename must be a plain .tar.gz filename")
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):
         raise ValueError("invalid source archive checksum")
+    backend = backend.strip().lower()
     if backend not in ("eigen", "scalapack", "cusolver", "kokkos"):
-        raise ValueError("unsupported linear algebra backend")
+        raise ValueError(
+            "unsupported linear algebra backend: "
+            f"{backend!r} (choose eigen, scalapack, cusolver, or kokkos)"
+        )
     if backend == "cusolver":
         cuda = cuda or DEFAULT_CUSOLVER_CUDA
         if cuda not in CUDA_VERSIONS:
@@ -299,7 +304,7 @@ def render_recipe(
             template[:start]
             + released
             + repr(
-                eval(current)
+                ast.literal_eval(current)
                 + "-uma"
                 + ("" if uma in ("cpu", "pytorch") else "-" + uma)
             )
@@ -373,6 +378,7 @@ def main() -> None:
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument(
         "--backend",
+        type=str.lower,
         choices=("eigen", "scalapack", "cusolver", "kokkos"),
         default="eigen",
     )

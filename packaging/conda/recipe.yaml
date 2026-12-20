@@ -30,17 +30,21 @@ requirements:
     - cmake
     - pkg-config
     - git
-    - rust
+    # rgsafemath and rgsaddle declare rust-version 1.89.
+    - rust >=1.89
     - clang
     - libclang
-    # rgdesc builds rgconf, whose build script runs `capnp` even when
-    # the gpridge option use_capnp is off.
+    # rgdesc builds rgconf with feature capnp-wire, so that build script
+    # runs capnp even when the gpridge option use_capnp is off.
+    # rgsafemath, rgdesc and rgconf are not conda-forge packages; Meson
+    # fetches the pinned git wraps (rgsafemath >=0.10.0).
     - capnproto
   host:
     # Classifiers stop at 3.13. A newer host Python installs the extension
     # against headers this nanobind wrap does not know.
     - python >=3.11,<3.14
-    - nanobind >=2.0
+    # The nanobind wrap is 2.10.2. An older host package would win over it.
+    - nanobind >=2.10.2,<3
     - numpy
     - eigen >=3.4,<4
     - openblas

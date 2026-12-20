@@ -42,24 +42,24 @@ Definition dk_dx2 (sigma2 : R) (x1 x2 : R) : R :=
 Definition dk_dx1 (sigma2 : R) (x1 x2 : R) : R :=
   se_kernel sigma2 x1 x2 * (- dist x1 x2 * dist_grad x2 x1).
 
-(** ** Theorem 6: Derivative kernel antisymmetry
+(** ** Theorem 6: Derivative kernel swap
 
-    dK/dx1(x1,x2) = -dK/dx2(x2,x1)
+    dK/dx1(x1,x2) = dK/dx2(x2,x1).
 
-    This is the key property that makes the joint [E; G] covariance
-    matrix symmetric (the off-diagonal blocks are transposes of each
-    other with a sign flip). *)
+    Symmetry of K and of d turns a derivative in the first argument
+    into the derivative in the second argument at swapped inputs.
+    That is the identity that makes the off-diagonal blocks of the
+    joint covariance transposes of each other. *)
 
 Theorem derivative_kernel_antisymmetry :
   forall sigma2 x1 x2,
-    dk_dx1 sigma2 x1 x2 = - dk_dx2 sigma2 x2 x1.
+    dk_dx1 sigma2 x1 x2 = dk_dx2 sigma2 x2 x1.
 Proof.
   intros sigma2 x1 x2.
   unfold dk_dx1, dk_dx2.
   rewrite kernel_symmetric.
   rewrite dist_symmetric.
-  rewrite dist_grad_antisymmetric.
-  ring.
+  reflexivity.
 Qed.
 
 (** ** Theorem: Derivative kernel vanishes at zero distance
@@ -92,17 +92,15 @@ Theorem derivative_kernel_bound :
 Proof.
   intros sigma2 x1 x2 Hsigma.
   unfold dk_dx2.
-  rewrite Rabs_mult.
-  rewrite Rabs_Ropp.
+  assert (Habs_eq :
+      Rabs (- dist x1 x2 * dist_grad x1 x2) =
+      Rabs (dist x1 x2 * dist_grad x1 x2)).
+  { rewrite Rabs_mult, Rabs_Ropp, <- Rabs_mult. reflexivity. }
+  rewrite Rabs_mult, Habs_eq.
   apply Rmult_le_compat_r.
   - apply Rabs_pos.
-  - rewrite Rabs_mult.
-    pose proof (kernel_bounded sigma2 x1 x2 Hsigma) as [Hlo Hhi].
+  - pose proof (kernel_bounded sigma2 x1 x2 Hsigma) as [Hlo Hhi].
     rewrite Rabs_right.
     + exact Hhi.
-    + unfold se_kernel.
-      apply Rle_ge.
-      apply Rmult_le_pos.
-      * lra.
-      * left. apply exp_pos.
+    + apply Rle_ge. exact Hlo.
 Qed.

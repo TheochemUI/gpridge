@@ -53,6 +53,7 @@ meson setup builddir \
     -Duse_highway=disabled \
     -Duse_featomic=disabled \
     -Duse_stdpar=disabled \
+    -Duse_rgsafemath=enabled \
     -Dsimd_baseline=
 # A wide -O3 compile of this tree is happier with a bounded job count.
 jobs="${CPU_COUNT:-4}"

@@ -1,7 +1,8 @@
 /-
   Bayesian Model Averaging: Variance Dominance
 
-  The BMA variance is always >= any single model's variance.
+  The BMA variance is always >= the weighted mean of the component variances,
+  and therefore >= the minimum single-model variance.
   This follows from the law of total variance:
 
     Var[Y] = E[Var[Y|M]] + Var[E[Y|M]]

@@ -88,7 +88,7 @@ Programs built against the earlier C++ declarations must be rebuilt.
    * - Wrap a differentiable ``rgdesc::Plan`` as a pullback coordinate chart
      - :doc:`../api/class_gpr_RgdescPullbackChart`
      - ``gpridge/RgdescPullbackChart.h``
-   * - Call certified numerical primitives (``rgsafemath`` v0.6.0)
+   * - Call certified numerical primitives (``rgsafemath`` v0.10.0)
      - :doc:`../api/namespace_gpr_safemath`
      - ``gpridge/SafeMath.h``
    * - Everything, by namespace

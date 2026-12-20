@@ -48,7 +48,7 @@ Proof.
     { rewrite Hl'_sq. rewrite sqrt_sqrt; lra. }
     (* l'^2 = (sqrt c)^2 and both positive => l' = sqrt c *)
     assert (l' - sqrt c = 0 \/ l' + sqrt c = 0) as [H|H].
-    { assert ((l' - sqrt c) * (l' + sqrt c) = 0) by nra.
+    { assert (H0 : (l' - sqrt c) * (l' + sqrt c) = 0) by nra.
       apply Rmult_integral in H0. tauto. }
     + lra.
     + exfalso. assert (sqrt c > 0) by (apply sqrt_lt_R0; lra). lra.
@@ -100,11 +100,22 @@ Qed.
 Definition posterior_variance_1d (k_self k_star c : R) : R :=
   k_self - k_star * k_star / c.
 
-(** Cauchy-Schwarz for kernels: K(x,x)*K(x',x') >= K(x,x')^2 *)
-Axiom kernel_cauchy_schwarz :
+(** If the scalar Cauchy-Schwarz bound holds, the 1D posterior
+    variance k_self - k_star^2/c is nonnegative. *)
+Theorem kernel_cauchy_schwarz :
   forall k_self k_star c,
     k_self >= 0 -> c > 0 -> k_star * k_star <= k_self * c ->
     posterior_variance_1d k_self k_star c >= 0.
+Proof.
+  intros k_self k_star c Hk Hc Hcs.
+  unfold posterior_variance_1d.
+  assert (Hdiv : k_star * k_star / c <= k_self).
+  { apply (Rmult_le_reg_r c).
+    - lra.
+    - unfold Rdiv. rewrite Rmult_assoc. rewrite Rinv_l by lra.
+      rewrite Rmult_1_r. exact Hcs. }
+  lra.
+Qed.
 
 (** Stronger form: variance at a training point is zero *)
 Theorem variance_at_training_point :
@@ -116,19 +127,25 @@ Proof.
   field. lra.
 Qed.
 
-(** ** Theorem: Variance decreases with more data (1D case)
-
-    Adding a training point can only decrease (or maintain) the
-    posterior variance at any test point. This is the information
-    monotonicity property of GP. *)
-
-(** We state this property for the scalar case as a fact about
-    the Schur complement. *)
-Axiom variance_information_monotonicity :
-  forall k_self k_star c k_new c_new,
+(** The scalar expression k_self - k_star^2/c is increasing in the
+    positive denominator c. k_new is unused: this is not the Schur
+    update for an added observation. *)
+Theorem variance_information_monotonicity :
+  forall (k_self k_star c k_new c_new : R),
     c > 0 -> c_new > c ->
-    posterior_variance_1d k_self k_star c_new <=
-    posterior_variance_1d k_self k_star c.
+    posterior_variance_1d k_self k_star c <=
+    posterior_variance_1d k_self k_star c_new.
+Proof.
+  intros k_self k_star c k_new c_new Hc Hlt.
+  unfold posterior_variance_1d.
+  assert (Hinv : / c_new <= / c).
+  { apply Rinv_le_contravar; lra. }
+  assert (Hfrac : k_star * k_star / c_new <= k_star * k_star / c).
+  { unfold Rdiv. apply Rmult_le_compat_l.
+    - apply Rle_0_sqr.
+    - exact Hinv. }
+  lra.
+Qed.
 
 (** ** Theorem 5: Student-t Process Outlier Robustness
 
@@ -154,10 +171,11 @@ Definition tp_prefactor (S a b : R) (n : R) : R :=
 (** The TP sensitivity to S is smaller than GP sensitivity. *)
 Theorem tp_less_sensitive_than_gp :
   forall (a n : R),
-    a > 0 -> n > 2 ->
+    a > 1 -> n > 2 ->
     1 / (2 * a + n - 2) < 1 / n.
 Proof.
   intros a n Ha Hn.
+  unfold Rdiv. rewrite !Rmult_1_l.
   apply Rinv_lt_contravar.
   - apply Rmult_lt_0_compat; lra.
   - lra.
@@ -166,7 +184,7 @@ Qed.
 (** The sensitivity ratio. *)
 Theorem tp_sensitivity_ratio :
   forall (a n : R),
-    a > 0 -> n > 2 ->
+    a > 1 -> n > 2 ->
     n / (2 * a + n - 2) < 1.
 Proof.
   intros a n Ha Hn.
@@ -195,7 +213,14 @@ Theorem tp_gp_difference_bound :
 Proof.
   intros S a b n Ha Hb HS Hn.
   unfold tp_prefactor, gp_prefactor.
-  f_equal.
-  field.
-  split; lra.
+  assert (Hq :
+    (2 * b + S) / (2 * a + n - 2) - S / n =
+    (2 * b * n - 2 * a * S + 2 * S) / (n * (2 * a + n - 2))).
+  { field. split; lra. }
+  rewrite Hq. unfold Rdiv.
+  rewrite Rabs_mult, Rabs_inv.
+  assert (Hden : 0 <= n * (2 * a + n - 2)).
+  { apply Rmult_le_pos; lra. }
+  rewrite (Rabs_pos_eq (n * (2 * a + n - 2))) by exact Hden.
+  reflexivity.
 Qed.

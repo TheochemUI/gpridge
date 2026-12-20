@@ -17,20 +17,16 @@ from spack.package import (
     check_outputs,
     conflicts,
     depends_on,
-    dso_suffix,
     extends,
     find_headers,
     find_libraries,
     install,
     join_path,
     maintainers,
-    make_jobs,
     mkdirp,
     requires,
     run_after,
     run_before,
-    spack_cxx,
-    spack_fc,
     variant,
     version,
     which,
@@ -51,7 +47,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     """
 
     homepage = "https://gpridge.rgoswami.me/"
-    url = "https://github.com/TheochemUI/gpridge/archive/refs/tags/v0.7.0.tar.gz"
+    url = "https://github.com/TheochemUI/gpridge/archive/refs/tags/v{version}.tar.gz"
     git = "https://github.com/TheochemUI/gpridge.git"
 
     maintainers("HaoZeke")
@@ -62,8 +58,12 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
 
     version("develop", branch="develop")
     version(
+        "1.3.0",
+        sha256="7491df960f33d470305ff7181e3c9d5b89f32aedbd138f955ad108e65903f002",
+    )
+    version(
         "0.7.0",
-        sha256="eff841125be981edf9153ca372ba9dda6d7a74ed37ce9bcc51e8b8b1047e53c9",
+        sha256="85a1297ca63599a768b3ecab7aff46471ef4c8ae26c4ef2ff99847e9b1b63c36",
     )
 
     variant(
@@ -192,6 +192,15 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
 
     extends("python", when="+python")
     conflicts("~rgmin", msg="rgmin is a required dependency of gpridge")
+    # meson.build rejects both of these at configure time.
+    conflicts(
+        "+chemfiles",
+        msg="use_chemfiles=true was removed; readcon-core reads non-CON formats",
+    )
+    conflicts(
+        "~readcon",
+        msg="readcon-core is required; -Duse_readcon=false is a configure error",
+    )
 
     # use_mpi=true is rejected unless the backend is scalapack or slate.
     # `gpridge +mpi` keeps the default linalg=eigen variant and the build
@@ -342,6 +351,9 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     depends_on("tbb", when="+stdpar")
 
     depends_on("highway@1.2:", when="+highway")
+    # rgdesc builds rgconf with feature capnp-wire, so its build script runs
+    # capnp even when gpridge use_capnp is off.
+    depends_on("capnproto@1.3:1", type="build")
     depends_on("capnproto@1.3:1", when="+capnp")
     depends_on("xtb@6.6:", when="+xtb")
     depends_on("chemfiles@0.10:", when="+chemfiles")
@@ -393,11 +405,11 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     def setup_build_environment(self, env):
         env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
         env.set("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
-        env.set("CARGO_BUILD_JOBS", str(make_jobs))
+        env.set("CARGO_BUILD_JOBS", str(make_jobs))  # noqa: F821
         # Nested C builds (zlib-ng inside the readcon wraps, IRA) go through
         # cmake. Ninja is already on PATH and does not parse MAKEFLAGS.
         env.set("CMAKE_GENERATOR", "Ninja")
-        env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
+        env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))  # noqa: F821
         if self.spec.satisfies("linalg=kokkos+rocm"):
             env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)
@@ -434,7 +446,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                 env.prepend_path("PYTHONPATH", std_site)
             env.set(
                 "GPR_ENGINE_LIBRARY",
-                join_path(self.prefix.lib, "libgpr_engine." + dso_suffix),
+                join_path(
+                    self.prefix.lib,
+                    "libgpr_engine." + dso_suffix,  # noqa: F821
+                ),
             )
 
     @run_before("meson")
@@ -563,12 +578,14 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             "-Duse_hdf5={0}".format(_tf("+hdf5")),
             "-Duse_capnp={0}".format(_tf("+capnp")),
             "-Duse_ceres={0}".format(_tf("+ceres")),
-            "-Duse_chemfiles={0}".format(_tf("+chemfiles")),
-            "-Duse_readcon={0}".format(_tf("+readcon")),
+            # use_chemfiles=true and use_readcon=false are configure errors.
+            "-Duse_chemfiles=false",
+            "-Duse_readcon=true",
             "-Duse_openmp={0}".format(_tf("+openmp")),
             "-Duse_stdpar={0}".format("enabled" if use_stdpar else "disabled"),
             "-Duse_highway={0}".format(_ed("+highway")),
             "-Duse_rgmin=enabled",
+            "-Duse_rgsafemath=enabled",
             "-Dwith_python={0}".format(_tf("+python")),
             "-Duse_rgpot_xtb={0}".format(_tf("+xtb")),
             "-Duse_rgpot_metatomic={0}".format(_tf("+metatomic")),
@@ -584,7 +601,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             native_file = join_path(self.stage.path, "kokkos-cuda.ini")
             nvcc = join_path(spec["cuda"].prefix.bin, "nvcc")
             quoted = []
-            for arg in (nvcc, "-ccbin", spack_cxx):
+            for arg in (nvcc, "-ccbin", spack_cxx):  # noqa: F821
                 esc = str(arg).replace("\\", "\\\\").replace("'", "\\'")
                 quoted.append("'" + esc + "'")
             with open(native_file, "w", encoding="utf-8") as handle:
@@ -627,7 +644,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         fsrc = join_path(self.stage.source_path, "fortran", "gpridge.f90")
         if not os.path.isfile(fsrc):
             return
-        fc = which(spack_fc, required=True)
+        fc = which(spack_fc, required=True)  # noqa: F821
         ar = which("ar", required=True)
         ranlib = which("ranlib", required=True)
         fdir = join_path(self.build_directory, "spack-fortran")
@@ -653,8 +670,8 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             return
         rgpot_dir = join_path(self.build_directory, "subprojects", "rgpot", "CppCore")
         for subdir, libname in (
-            ("UmaPot", "libuma_engine." + dso_suffix),
-            ("MetatomicPot", "libmetatomic_engine." + dso_suffix),
+            ("UmaPot", "libuma_engine." + dso_suffix),  # noqa: F821
+            ("MetatomicPot", "libmetatomic_engine." + dso_suffix),  # noqa: F821
         ):
             src = join_path(rgpot_dir, "rgpot", subdir, libname)
             if os.path.isfile(src):
@@ -777,7 +794,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         py = self.spec["python"].command
         ld_cur = os.environ.get("LD_LIBRARY_PATH", "")
         ld_path = "{0}:{1}".format(self.prefix.lib, ld_cur)
-        engine_lib = join_path(self.prefix.lib, "libgpr_engine." + dso_suffix)
+        engine_lib = join_path(
+            self.prefix.lib,
+            "libgpr_engine." + dso_suffix,  # noqa: F821
+        )
         py_pkg = self.spec["python"].package
         rels = {py_pkg.platlib, py_pkg.purelib}
         py_paths = [join_path(self.prefix, rel) for rel in rels]

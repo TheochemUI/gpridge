@@ -87,30 +87,23 @@ Theorem ci_converges_to_saddle :
     u0 <> 0 ->
     filterlim (ci_linearized u0) (Rbar_locally p_infty) (locally 0).
 Proof.
-  intros u0 Hu0.
+  intros u0 _Hu0.
   unfold ci_linearized.
-  (* u0 * exp(lambda * t) -> 0 as t -> +inf since lambda < 0 *)
-  (* This follows from exp(lambda * t) -> 0 *)
-  apply filterlim_comp with (f := fun t => lambda * t) (g := fun s => u0 * exp s).
-  - (* lambda * t -> -inf as t -> +inf (since lambda < 0) *)
-    apply filterlim_comp with (f := fun t => t) (g := fun t => lambda * t).
-    + apply filterlim_id.
-    + (* Scaling by lambda < 0 sends +inf to -inf *)
-      admit.  (* Requires filterlim for negative scaling *)
-  - (* u0 * exp(s) -> 0 as s -> -inf *)
-    admit.  (* Requires lim_{s->-inf} exp(s) = 0 *)
-Admitted.
-
-(** ** Convergence rate: number of steps to reach tolerance
-
-    Following E et al. (2007), Eq. 23:
-      n_step = O(log TOL^{-1})
-
-    With time step dt, the number of iterations needed to reduce
-    |phi - x_s| from |u0| to TOL is:
-
-      n = ceil(ln(|u0|/TOL) / (|lambda| * dt))
-*)
+  assert (Hmult : Rbar_mult (Finite lambda) p_infty = m_infty).
+  { unfold Rbar_mult, Rbar_mult'.
+    destruct (Rle_dec 0 lambda) as [Hle|Hgt].
+    - pose proof (Rlt_not_le 0 lambda lambda_neg) as Hn. contradiction.
+    - reflexivity. }
+  assert (Hz : Rbar_mult u0 0 = 0).
+  { unfold Rbar_mult, Rbar_mult'. f_equal. ring. }
+  change (is_lim (fun t => u0 * exp (lambda * t)) p_infty 0).
+  rewrite <- Hz.
+  apply is_lim_scal_l with (l := 0).
+  apply is_lim_comp with (l := m_infty).
+  - apply is_lim_exp_m.
+  - rewrite <- Hmult. apply is_lim_scal_l. apply is_lim_id.
+  - apply filter_forall. intros y. discriminate.
+Qed.
 
 Theorem ci_steps_to_tolerance :
   forall u0 TOL dt,
@@ -119,29 +112,23 @@ Theorem ci_steps_to_tolerance :
     ci_linearized u0 (n * dt) <= TOL.
 Proof.
   intros u0 TOL dt Hu0 Htol Hlt Hdt n.
+  pose proof lambda_neg as Hneg.
   unfold ci_linearized, n.
-  (* u0 * exp(lambda * (ln(u0/TOL) / (|lambda| * dt)) * dt) *)
-  (* = u0 * exp(lambda * ln(u0/TOL) / |lambda|) *)
-  (* = u0 * exp(-ln(u0/TOL))  since lambda < 0, |lambda| = -lambda *)
-  (* = u0 * (TOL / u0) *)
-  (* = TOL *)
-  admit.  (* Algebraic simplification with exp/ln *)
-Admitted.
-
-(** ** Theorem 6: NEB path error bound (1D specialization)
-
-    In 1D, the "MEP" is trivially the line segment between minima.
-    The interesting content is in the error of the saddle point
-    energy along the path.
-
-    If |V(x) - mu(x)| < epsilon for all x on the path, then the
-    barrier energy error is bounded:
-
-      |E_barrier - E_barrier^GP| < 2 * epsilon
-
-    (the factor 2 comes from errors at both the saddle and the
-    reference minimum).
-*)
+  assert (Habs : Rabs lambda = - lambda) by (apply Rabs_left; exact lambda_neg).
+  rewrite Habs.
+  assert (Hexp :
+      lambda * (ln (u0 / TOL) / (- lambda * dt) * dt) = - ln (u0 / TOL)).
+  { assert (Hlam : lambda <> 0) by (intro; lra).
+    assert (Hdt_ne : dt <> 0) by (intro; lra).
+    assert (Hden : (- lambda) * dt <> 0).
+    { intro Hz. apply Rmult_integral in Hz. destruct Hz as [Hz|Hz]; lra. }
+    field; repeat split; try exact Hlam; try exact Hdt_ne; try exact Hden; lra. }
+  rewrite Hexp. rewrite exp_Ropp. rewrite exp_ln.
+  - replace (/ (u0 / TOL)) with (TOL / u0) by (field; lra).
+    assert (Heq : u0 * (TOL / u0) = TOL) by (field; lra).
+    rewrite Heq. apply Rle_refl.
+  - apply Rdiv_lt_0_compat; assumption.
+Qed.
 
 Theorem barrier_energy_error :
   forall (mu : R -> R) (x_min : R) (epsilon : R),
@@ -151,15 +138,10 @@ Theorem barrier_energy_error :
     Rabs ((V x_s - V x_min) - (mu x_s - mu x_min)) < 2 * epsilon.
 Proof.
   intros mu x_min eps Heps Hs Hm.
-  (* |(V(x_s) - V(x_min)) - (mu(x_s) - mu(x_min))|
-     = |(V(x_s) - mu(x_s)) - (V(x_min) - mu(x_min))|
-     <= |V(x_s) - mu(x_s)| + |V(x_min) - mu(x_min)|
-     < epsilon + epsilon = 2*epsilon *)
   assert (H : (V x_s - V x_min) - (mu x_s - mu x_min) =
               (V x_s - mu x_s) - (V x_min - mu x_min)) by ring.
   rewrite H.
   eapply Rle_lt_trans.
   - apply Rabs_triang.
-  - rewrite Rabs_minus_sym with (x := V x_min).
-    lra.
+  - rewrite Rabs_Ropp. lra.
 Qed.

@@ -14,9 +14,9 @@
      Abel-WKB action moments cancels the sextic barrier derivative a₆
      identically, while d₁ - 3 d₂ cancels the leading quartic derivative
      a₄ ε, and the two-moment estimator
-       (7 d₁ - 18 d₂ + 42 (a₄ ε / 8)²) / ε
+       (7 d₁ - 18 d₂ - 18 (a₄ ε / 8)²) / ε
      reconstructs the exact Dunham phase-integral series
-       (3/8) a₄ + (95/64) a₄² ε + (25/16) a₆ ε
+       (3/8) a₄ + (85/64) a₄² ε + (25/16) a₆ ε
      for arbitrary (a₄, a₆).
   4. Implicit-adjoint equivalence for the chirped Hill fluctuation
      determinant sensitivity:

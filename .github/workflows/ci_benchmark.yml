@@ -32,9 +32,17 @@ jobs:
 
       - name: Record commit SHAs
         id: shas
+        env:
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          echo "pr=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
-          echo "main=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          main_sha="$(git rev-parse origin/main)"
+          if [[ ! "$PR_SHA" =~ ^[0-9a-f]{40}$ || ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "unexpected commit SHA" >&2
+            exit 1
+          fi
+          printf 'pr=%s\n' "$PR_SHA" >> "$GITHUB_OUTPUT"
+          printf 'main=%s\n' "$main_sha" >> "$GITHUB_OUTPUT"
 
       # Save benchmark files from the PR before switching branches.
       - name: Stash benchmark suite
@@ -42,51 +50,79 @@ jobs:
           cp -r benchmarks /tmp/benchmarks
           cp asv.conf.json /tmp/asv.conf.json
 
-      # ── Benchmark main ──────────────────────────────────────────
+      # -- Benchmark main --
       - name: Build Python bindings (main)
+        env:
+          MAIN_SHA: ${{ steps.shas.outputs.main }}
         run: |
-          git checkout -f ${{ steps.shas.outputs.main }}
+          git checkout -f "$MAIN_SHA"
           git clean -fd
           pixi run -e python build
 
       - name: Benchmark main
         id: bench_main
         continue-on-error: true
+        env:
+          MAIN_SHA: ${{ steps.shas.outputs.main }}
         run: |
           rm -rf benchmarks asv.conf.json
           cp -r /tmp/benchmarks benchmarks
           cp /tmp/asv.conf.json asv.conf.json
           asv run -E "existing:$(which python)" \
-            --set-commit-hash ${{ steps.shas.outputs.main }} \
+            --set-commit-hash "$MAIN_SHA" \
             --record-samples --quick
 
-      # ── Benchmark PR HEAD ───────────────────────────────────────
+      # -- Benchmark PR HEAD --
       - name: Build Python bindings (PR)
+        env:
+          PR_SHA: ${{ steps.shas.outputs.pr }}
         run: |
-          git checkout -f ${{ steps.shas.outputs.pr }}
+          git checkout -f "$PR_SHA"
           git clean -fd
           pixi run -e python build
 
       - name: Benchmark PR
         id: bench_pr
         continue-on-error: true
+        env:
+          PR_SHA: ${{ steps.shas.outputs.pr }}
         run: |
           rm -rf benchmarks asv.conf.json
           cp -r /tmp/benchmarks benchmarks
           cp /tmp/asv.conf.json asv.conf.json
           asv run -E "existing:$(which python)" \
-            --set-commit-hash ${{ steps.shas.outputs.pr }} \
+            --set-commit-hash "$PR_SHA" \
             --record-samples --quick
 
-      # ── Compare ────────────────────────────────────────────────
+      # -- Compare --
       - name: Compare results
         id: compare
+        env:
+          MAIN_SHA: ${{ steps.shas.outputs.main }}
+          PR_SHA: ${{ steps.shas.outputs.pr }}
         run: |
-          MACHINE=$(ls .asv/results/ | grep -v benchmarks.json | head -1)
-          MAIN_SHORT="${{ steps.shas.outputs.main }}"
-          PR_SHORT="${{ steps.shas.outputs.pr }}"
-          BEFORE=$(ls .asv/results/$MACHINE/${MAIN_SHORT:0:8}* 2>/dev/null | head -1)
-          AFTER=$(ls .asv/results/$MACHINE/${PR_SHORT:0:8}* 2>/dev/null | head -1)
+          set -euo pipefail
+          MACHINE=""
+          for d in .asv/results/*/; do
+            [[ -d "$d" ]] || continue
+            MACHINE="${d%/}"
+            MACHINE="${MACHINE##*/}"
+            break
+          done
+          BEFORE=""
+          AFTER=""
+          if [[ -n "$MACHINE" ]]; then
+            for f in ".asv/results/${MACHINE}/${MAIN_SHA:0:8}"*; do
+              [[ -f "$f" ]] || continue
+              BEFORE="$f"
+              break
+            done
+            for f in ".asv/results/${MACHINE}/${PR_SHA:0:8}"*; do
+              [[ -f "$f" ]] || continue
+              AFTER="$f"
+              break
+            done
+          fi
           if [[ -z "$BEFORE" || -z "$AFTER" ]]; then
             echo "Benchmark comparison skipped: missing result files (before=${BEFORE:-<empty>}, after=${AFTER:-<empty>})"
             mkdir -p .asv/results
@@ -95,8 +131,8 @@ jobs:
             asv-spyglass compare "$BEFORE" "$AFTER" \
               .asv/results/benchmarks.json > .asv/results/comparison.txt 2>&1 || true
           fi
-          echo "main_sha=${{ steps.shas.outputs.main }}" >> .asv/results/metadata.txt
-          echo "pr_sha=${{ steps.shas.outputs.pr }}" >> .asv/results/metadata.txt
+          printf 'main_sha=%s\n' "$MAIN_SHA" >> .asv/results/metadata.txt
+          printf 'pr_sha=%s\n' "$PR_SHA" >> .asv/results/metadata.txt
 
       - name: Upload benchmark results
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

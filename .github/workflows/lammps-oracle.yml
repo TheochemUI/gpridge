@@ -19,12 +19,23 @@ jobs:
       - name: Checkout repository and submodules
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@fef5c9568ca6c4ff7707bf840ab0692ba3f08293 # v0.9.0
         with:
           activate-environment: true
           cache: true
-          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'develop' }}
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
       - name: Install cbindgen for the anneal subproject
         run: bash scripts/install_cbindgen_pixi.sh
@@ -33,7 +44,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake g++ libblas-dev liblapack-dev libcmocka-dev libopenmpi-dev openmpi-bin
-          git clone --depth 1 --branch stable_22Jul2025 https://github.com/lammps/lammps.git "$RUNNER_TEMP/lammps"
+          git clone --filter=blob:none --no-checkout https://github.com/lammps/lammps.git "$RUNNER_TEMP/lammps"
+          git -C "$RUNNER_TEMP/lammps" fetch --depth 1 origin c7ae612a9497437412cb787b78769570f48653dd
+          git -C "$RUNNER_TEMP/lammps" checkout --detach FETCH_HEAD
           cmake -S "$RUNNER_TEMP/lammps/cmake" -B "$RUNNER_TEMP/lammps/build" \
             -D BUILD_MPI=yes \
             -D BUILD_SHARED_LIBS=yes \
@@ -47,7 +60,9 @@ jobs:
 
       - name: Build lammpc
         run: |
-          git clone --depth 1 https://github.com/OmniPotentRPC/lammpc.git "$RUNNER_TEMP/lammpc"
+          git clone --filter=blob:none --no-checkout https://github.com/OmniPotentRPC/lammpc.git "$RUNNER_TEMP/lammpc"
+          git -C "$RUNNER_TEMP/lammpc" fetch --depth 1 origin 1c0fae9334ca4413db34070dd38fdf70ed88f299
+          git -C "$RUNNER_TEMP/lammpc" checkout --detach FETCH_HEAD
           meson setup "$RUNNER_TEMP/lammpc/build" "$RUNNER_TEMP/lammpc" \
             -Dwith_lammps=true \
             -Dlammps_root="$RUNNER_TEMP/lammps/prefix" \

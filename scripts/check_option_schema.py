@@ -4,14 +4,23 @@
 ``schema/params.capnp`` owns defaults and types.  The catalogue makes the
 public spelling and its projections explicit; it intentionally does not
 implement a second configuration parser.
+
+The schema is the source file. This script does not run ``capnp`` or look
+up a Python site-packages layout, so ``-Duse_capnp=false`` and an EESSI
+module that has no Cap'n Proto package still check the tree.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.stderr.write("check_option_schema.py needs Python 3.11 or newer (tomllib)\n")
+    raise SystemExit(1)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -22,9 +31,18 @@ CATALOGUE = ROOT / "schema" / "option_surfaces.toml"
 REQUIRED_SURFACES = {"toml", "capnp", "cli"}
 
 
+def _text(path: Path) -> str:
+    # LC_ALL=C (EasyBuild/EESSI) makes Path.read_text() use ASCII.
+    return path.read_text(encoding="utf-8")
+
+
 def expected_options():
-    loader = config.LOADER.read_text()
-    structs = config.parse_schema(config.SCHEMA.read_text())
+    try:
+        loader = _text(config.LOADER)
+        schema_text = _text(config.SCHEMA)
+    except OSError as error:
+        return {}, [f"cannot read canonical schema sources: {error}"]
+    structs = config.parse_schema(schema_text)
     keys = config.parse_loader(loader, structs)
     overrides = config.cli.load_overrides()
     problems = config.Problems()
@@ -54,8 +72,8 @@ def expected_options():
 def check(path: Path = CATALOGUE) -> list[str]:
     expected, problems = expected_options()
     try:
-        declared = tomllib.loads(path.read_text()).get("option", [])
-    except (OSError, tomllib.TOMLDecodeError) as error:
+        declared = tomllib.loads(_text(path)).get("option", [])
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         return problems + [f"cannot read {path}: {error}"]
 
     by_key: dict[str, dict] = {}

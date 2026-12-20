@@ -82,11 +82,7 @@ Theorem dimer_saddle_error_1d :
     Rabs (Derive V x_sn) < epsilon.
 Proof.
   intros x_sn Hmu Hclose.
-  (* mu'(x_sn) = 0, so |V'(x_sn) - mu'(x_sn)| = |V'(x_sn)| *)
-  rewrite <- Hmu.
-  rewrite Rminus_0_r.
-  (* Now: |V'(x_sn) - 0| = |V'(x_sn)| < epsilon by approx_deriv *)
-  replace (Derive V x_sn - 0) with (Derive V x_sn - Derive mu x_sn).
+  replace (Derive V x_sn) with (Derive V x_sn - Derive mu x_sn).
   - apply approx_deriv. exact Hclose.
   - rewrite Hmu. ring.
 Qed.
@@ -137,7 +133,7 @@ Proof.
   - (* x_s = x_sn *)
     exists x_s. subst.
     split.
-    + unfold Rmin, Rmax. destruct (Rle_dec x_sn x_sn); lra.
+    + unfold Rmin, Rmax. destruct (Rle_dec x_s x_s); lra.
     + rewrite V_critical. ring.
   - (* x_s > x_sn: similar to first case *)
     exists ((x_s + x_sn) / 2).
