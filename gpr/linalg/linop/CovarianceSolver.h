@@ -184,8 +184,10 @@ public:
      * @param y Right-hand side, with length order().
      * @param rank Preconditioner rank. The PivotedCholesky branch pivots up
      *        to this many columns and stops early when the flop budget is
-     *        spent. The RandomizedNystrom branch builds a Nystrom factor of
-     *        this rank and does not pivot.
+     *        spent. The RandomizedNystrom branch does not pivot. It builds a
+     *        Nystrom factor of at most min(rank, order()) columns, and of
+     *        none when `rank` is not positive. Its sketch counts against
+     *        the flop budget but is not cut short by it.
      * @param tolerances Accuracies in the objective's units.
      *        `tolerances.objective` must be positive. Each column is solved
      *        to residualTolerance(`tolerances.objective`, noise floor).
