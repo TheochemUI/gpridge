@@ -3285,6 +3285,26 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << gpr_model->conditioningPathSummary(all_obs.R.rows() + 1)
                 << "\n";
     }
+    // Anchor posterior-mean trials to the latest measured walk point so a
+    // finite-noise GP energy offset does not inject spurious energy jumps
+    // across oracle<->surrogate transitions.
+    gpr::Observation last_measured = current;
+    LocalPotentialReference local_reference;
+    local_reference.measured = &last_measured;
+    struct RestoreReference {
+        LocalPotentialReference*& slot;
+        LocalPotentialReference* previous;
+        ~RestoreReference()
+        {
+            slot = previous;
+        }
+    } restore_reference{local_potential_reference_, local_potential_reference_};
+    local_potential_reference_ = walk_uses_gp ? &local_reference : nullptr;
+    const auto set_last_measured = [&](const gpr::Observation& measured) {
+        last_measured = measured;
+        local_reference.factor_epoch =
+            std::numeric_limits<std::uint64_t>::max();
+    };
     const auto condition_on = [&](const gpr::Observation& measured) {
         if (!walk_uses_gp) return;
         const auto start = std::chrono::steady_clock::now();
@@ -3314,6 +3334,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             return false;
         condition_on(measured);
         current = measured;
+        set_last_measured(current);
         if (raw_candidate != nullptr) current_raw = std::move(measured_raw);
         force = forceNormForConvergence(current.R.row(0), current.G.row(0));
         current_from_surrogate = false;
@@ -3606,7 +3627,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // quadrature: the allowance is the tolerance times the Euclidean
         // length of the step.
         const Eigen::VectorXd predicted_change = model * weighted;
-        const double predicted_energy_change =
+        double predicted_energy_change =
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
         const double energy_floor = tolerance * displacement.norm();
@@ -3642,38 +3663,59 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
-        const Eigen::RowVectorXd cartesian_change =
-            trial.G.row(0) - current.G.row(0);
-        const Eigen::VectorXd change =
-            cartesian_change.transpose().cwiseQuotient(root);
         const Eigen::RowVectorXd cartesian_prediction =
             predicted_change.cwiseProduct(root).transpose();
-        if (!cartesian_change.allFinite() || !cartesian_prediction.allFinite())
-            break;
-        const double agreement = gpr::optim::gradientChangeAgreement(
-            cartesian_change, cartesian_prediction);
-        // Compare measured and modelled energy changes over the clamped
-        // step.
-        const double measured_energy_change = trial.E(0, 0) - current.E(0, 0);
-        // The score is the two-sided defect of the model beyond that
-        // allowance, relative to the predicted change; a signed ratio of
-        // the changes would accept a step whose maximized mode fell while
-        // the transverse modes fell further.
-        const double defect = std::max(
-            0.0, std::abs(measured_energy_change - predicted_energy_change) -
-                     energy_floor);
-        const double ratio =
-            defect == 0.0 ? 1.0
-            : std::abs(predicted_energy_change) > 0.0
-                ? 1.0 - defect / std::abs(predicted_energy_change)
-                : 0.0;
-        // The defect of the modelled gradient at the trial, g + B s, against
-        // the measured one, in the configured norm, is recorded with the
-        // step: on a flat mode it resolves the model where the energy
-        // cannot.
-        const double gradient_defect = forceNormForConvergence(
-            trial.R.row(0), cartesian_change - cartesian_prediction);
-        const bool accepted = ratio >= trust_config.rho_shrink;
+        Eigen::RowVectorXd cartesian_change;
+        Eigen::VectorXd change;
+        double agreement = 0.0;
+        double measured_energy_change = 0.0;
+        double ratio = 0.0;
+        double gradient_defect = 0.0;
+        bool accepted = false;
+        const auto evaluate_step = [&]() {
+            predicted_energy_change =
+                current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
+                0.5 * weighted.dot(predicted_change);
+            cartesian_change = trial.G.row(0) - current.G.row(0);
+            change = cartesian_change.transpose().cwiseQuotient(root);
+            if (!cartesian_change.allFinite() ||
+                !cartesian_prediction.allFinite())
+                return false;
+            agreement = gpr::optim::gradientChangeAgreement(
+                cartesian_change, cartesian_prediction);
+            // Compare measured and modelled energy changes over the clamped
+            // step.
+            measured_energy_change = trial.E(0, 0) - current.E(0, 0);
+            // The score is the two-sided defect of the model beyond that
+            // allowance, relative to the predicted change; a signed ratio of
+            // the changes would accept a step whose maximized mode fell while
+            // the transverse modes fell further.
+            const double defect = std::max(
+                0.0,
+                std::abs(measured_energy_change - predicted_energy_change) -
+                    energy_floor);
+            ratio = defect == 0.0 ? 1.0
+                    : std::abs(predicted_energy_change) > 0.0
+                        ? 1.0 - defect / std::abs(predicted_energy_change)
+                        : 0.0;
+            // The defect of the modelled gradient at the trial, g + B s,
+            // against the measured one, in the configured norm, is recorded
+            // with the step: on a flat mode it resolves the model where the
+            // energy cannot.
+            gradient_defect = forceNormForConvergence(
+                trial.R.row(0), cartesian_change - cartesian_prediction);
+            accepted = ratio >= trust_config.rho_shrink;
+            return true;
+        };
+        if (!evaluate_step()) break;
+        // A measured trial compared against an unmeasured surrogate origin
+        // can fail the trust ratio on residual surrogate drift alone.
+        // Rejecting would measure current before the refresh anyway, so
+        // measure current first and judge the step on measured endpoints.
+        if (!accepted && current_from_surrogate && !trial_from_surrogate) {
+            if (!measure_current()) break;
+            if (!evaluate_step()) break;
+        }
         log_man << "Measured partitioned RFO step " << trials + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
@@ -3745,6 +3787,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         followed = weighted_modes.col(0).normalized();
         bofill(weighted, change);
         current = trial;
+        if (!trial_from_surrogate) set_last_measured(current);
         if (raw_candidate != nullptr && !trial_from_surrogate)
             current_raw = std::move(trial_raw);
         current_from_surrogate = trial_from_surrogate;
