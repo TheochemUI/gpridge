@@ -110,7 +110,10 @@ class PathHessianGP:
         best_score = -np.inf
         y = self.values
         for ell in grid:
-            kern = self._design(float(ell))
+            ell = float(ell)
+            if not np.isfinite(ell) or ell <= 0.0:
+                continue
+            kern = self._design(ell)
             try:
                 chol = np.linalg.cholesky(kern)
                 # Length 0 makes the kernel diagonal 0/0. dpotrf can return
@@ -123,9 +126,9 @@ class PathHessianGP:
             logdet = 2.0 * np.sum(np.log(np.diag(chol)))
             sigma2 = np.maximum(quad / self.n, 1e-18)
             score = float(np.sum(-0.5 * self.n * np.log(sigma2) - 0.5 * logdet))
-            if score > best_score:
+            if np.isfinite(score) and score > best_score:
                 best_score = score
-                best = float(ell)
+                best = ell
         self.length = 0.4 if best is None else best
         self._factor()
         return self.length
@@ -157,10 +160,11 @@ class PathHessianGP:
         c_t = np.cos(self.theta)
         delta = c_q[:, None] - c_t[None, :]
         cross = np.exp(-0.5 * (delta / self.length) ** 2)
-        mean = cross @ self._alpha
+        mean = (cross @ self._alpha).reshape(query.shape[0], d, d)
+        mean = 0.5 * (mean + np.transpose(mean, (0, 2, 1)))
         # Unit-kernel variance, then scaled by each element's sigma^2.
         solved = np.linalg.solve(self._chol, cross.T)
         var_unit = np.maximum(1.0 - np.sum(solved * solved, axis=0), 0.0)
         var = var_unit[:, None] * self._sigma2[None, :]
         std = np.sqrt(np.mean(var, axis=1))
-        return mean.reshape(query.shape[0], d, d), std
+        return mean, std

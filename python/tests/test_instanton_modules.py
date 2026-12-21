@@ -161,13 +161,21 @@ def test_path_hessian_gp_interpolation_symmetry_and_edges():
     with pytest.raises(RuntimeError, match="no samples"):
         PathHessianGP().predict([0.2])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("error", RuntimeWarning)
         fallback = PathHessianGP()
         fallback.add(thetas[:3], hess[:3])
-        assert fallback.fit(grid=np.array([0.0])) == pytest.approx(0.4)
+        assert fallback.fit(
+            grid=np.array([-0.5, math.nan, math.inf, 0.0])
+        ) == pytest.approx(0.4)
+        fb_mean, _ = fallback.predict([0.5, 1.4])
+        assert np.max(np.abs(fb_mean - np.transpose(fb_mean, (0, 2, 1)))) == 0.0
         mixed = PathHessianGP()
         mixed.add(thetas[:3], hess[:3])
-        assert mixed.fit(grid=np.array([0.0, 0.6])) == pytest.approx(0.6)
+        assert mixed.fit(
+            grid=np.array([0.0, -0.5, math.nan, math.inf, 0.6])
+        ) == pytest.approx(0.6)
+        mx_mean, _ = mixed.predict([0.5, 1.4])
+        assert np.max(np.abs(mx_mean - np.transpose(mx_mean, (0, 2, 1)))) == 0.0
     broken = PathHessianGP()
     with pytest.raises(IndexError):
         broken.add(np.array([0.1, 0.2]), np.eye(2))
@@ -259,13 +267,15 @@ def test_manifold_variance_scale_and_length_guards():
     for bad in (0.0, -0.5, math.nan):
         assert signal.marginal(bad) == -np.inf
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("error", RuntimeWarning)
         signal.sigma2 = float("nan")
         _, _, _, guarded = signal.posterior([[1.0]], variance=True)
         assert float(guarded[0]) == 0.0
+        assert float(signal._energy_std[0]) == 0.0
         signal.sigma2 = -3.0
         _, _, _, guarded = signal.posterior([[1.0]], variance=True)
         assert float(guarded[0]) == 0.0
+        assert float(signal._energy_std[0]) == 0.0
     signal.sigma2 = 4.5
     node, node_g, _, node_std = signal.posterior([[0.0]], variance=True)
     assert abs(float(node[0]) - 3.0) < 1e-10
@@ -698,3 +708,18 @@ def test_chirped_guards_reject_nonpositive_period_and_zero_action():
     assert math.isfinite(without_moment["log_g"])
     with pytest.raises(ValueError, match="invalid energies"):
         goswami_factor_two_moment(2.0, 1.0, 0.0, 1.0, 10.0)
+
+    rng = np.random.default_rng(7)
+    taus = np.array([0.0, 0.8, 2.1, 4.0])
+    hess = rng.normal(size=(taus.size, 2, 2))
+    hess = 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
+    chirped = ChirpedPathHessianGP(ChirpSchedule.uniform(), 5.0, 2, jitter=1e-10)
+    assert chirped.add_tau(taus, hess) == taus.size
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert chirped.fit(
+            grid=np.array([0.0, -1.0, math.nan, math.inf, 0.6])
+        ) == pytest.approx(0.6)
+    pred_h, pred_std = chirped.predict_tau(np.array([0.4, 1.7, 3.2]))
+    assert np.max(np.abs(pred_h - np.swapaxes(pred_h, -1, -2))) == 0.0
+    assert np.all(np.isfinite(pred_std))

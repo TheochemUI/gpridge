@@ -281,9 +281,7 @@ class ManifoldEnergyForce:
                 signal = 0.0
             std = np.sqrt(signal * np.mean(var_w, axis=1)) / ell
             esol = solved[:, nq * d :].T
-            var_e = self.sigma2 * np.maximum(
-                1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0
-            )
+            var_e = signal * np.maximum(1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0)
             self._energy_std = np.sqrt(var_e)
         return mean, grad, hess, std
 

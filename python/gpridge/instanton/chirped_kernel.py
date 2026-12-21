@@ -351,18 +351,21 @@ class ChirpedPathHessianGP:
         best_ell = self.length
         best_score = -np.inf
         for ell in grid:
-            K = self._design(float(ell))
+            ell = float(ell)
+            if not math.isfinite(ell) or ell <= 0.0:
+                continue
+            K = self._design(ell)
             try:
                 cf = cho_factor(K, lower=True, check_finite=False)
+                alpha = cho_solve(cf, Y, check_finite=False)
             except np.linalg.LinAlgError:
                 continue
-            alpha = cho_solve(cf, Y, check_finite=False)
             s2 = np.maximum(np.sum(Y * alpha, axis=0) / n, 1e-18)
             logdet = 2.0 * float(np.sum(np.log(np.diag(cf[0]))))
             score = float(np.sum(-0.5 * n * np.log(s2) - 0.5 * logdet))
-            if score > best_score:
+            if math.isfinite(score) and score > best_score:
                 best_score = score
-                best_ell = float(ell)
+                best_ell = ell
         self.length = best_ell
         self._factor(best_ell)
         return self.length
@@ -397,6 +400,7 @@ class ChirpedPathHessianGP:
         ct = np.cos(train_phis)
         cross = np.exp(-0.5 * ((cq[:, None] - ct[None, :]) / self.length) ** 2)
         mean = (cross @ self._alpha).reshape(len(q_taus), self.d, self.d)
+        mean = 0.5 * (mean + np.swapaxes(mean, -1, -2))
         v = solve_triangular(self._chol[0], cross.T, lower=True, check_finite=False)
         var_unit = np.maximum(1.0 - np.sum(v * v, axis=0), 0.0)
         std = np.sqrt(var_unit * float(np.mean(self._sigma2)))
