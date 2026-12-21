@@ -1,1 +1,0 @@
-Set `LIBOMP_PREFIX=$HOME/.local/macos-deps` in `[tool.cibuildwheel.macos]` `environment` (`pyproject.toml`) so `linkcell`'s build script resolves the staged `libomp` on both Apple Silicon and Intel macOS wheel runners.

@@ -1,1 +1,0 @@
-Stage `conda-forge` Cap'n Proto `.capnp` schema files into `$HOME/.local/include/capnp` on macOS `x86_64` wheel runners so `capnp compile -I "$(dirname "$(command -v capnp)")/../include"` resolves `/capnp/c++.capnp` during wheel tests without exposing conda C/C++ headers.

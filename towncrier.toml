@@ -3,7 +3,7 @@
 # from project_version import project_version
 # cog.outl(f'version = "{project_version()}"')
 # ]]]
-version = "1.5.2"
+version = "1.5.3"
 # [[[end]]]
 directory = "docs/newsfragments"
 filename = "CHANGELOG.md"
