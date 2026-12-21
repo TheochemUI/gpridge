@@ -113,10 +113,12 @@ class PathHessianGP:
             kern = self._design(float(ell))
             try:
                 chol = np.linalg.cholesky(kern)
+                # Length 0 makes the kernel diagonal 0/0. dpotrf can return
+                # that NaN pivot, and aarch64 dgesv then raises Singular
+                # matrix from this solve. Treat it as an unusable length.
+                alpha = np.linalg.solve(chol.T, np.linalg.solve(chol, y))
             except np.linalg.LinAlgError:
                 continue
-            # One solve per matrix element, profiled signal variance.
-            alpha = np.linalg.solve(chol.T, np.linalg.solve(chol, y))
             quad = np.sum(y * alpha, axis=0)
             logdet = 2.0 * np.sum(np.log(np.diag(chol)))
             sigma2 = np.maximum(quad / self.n, 1e-18)
