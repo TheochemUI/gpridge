@@ -206,10 +206,11 @@ implementation.
 In reproducible mode the canonical products, Gram products, factors and solves
 call a private Eigen instantiation in =libgpr_canonical_tiles= that does not
 depend on the BLAS configuration of the caller. On x86-64 hosts that report
-AVX-512F and FMA, in builds that use neither an AVX-512 baseline nor
-=EIGEN_USE_BLAS=, full 64-by-64 tile updates use wider vector lanes over
-independent output columns and keep the ascending inner index of the compiled
-kernel. Partial tiles and other processors use the compiled Eigen kernels
+AVX-512F, in builds that use neither an AVX-512 baseline nor
+=EIGEN_USE_BLAS=, full 64-by-64 tile updates use eight vector lanes over
+independent output entries and add in the order of the compiled kernel. A
+build with vectorised Eigen (=-Dscalar_eigen=false=) also asks the host for
+FMA. Partial tiles and other processors use the compiled Eigen kernels
 (=gpr/linalg/TileProduct.h=). The tests in
 =tests/gpr/linalg/TileProductTest.cpp= compare every bit of products, factors
 and solves, including partial tiles and strided results.

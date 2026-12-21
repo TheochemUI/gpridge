@@ -316,19 +316,17 @@ double evaluateStoredProduct(const double* left, const double* right,
         double certified;
         if (tryCertifiedProduct(left, right, length, certified))
             return certified;
-    }
-    const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
-    const bool on_device =
-        device_library != nullptr && device_library[0] != '\0';
-    if (mode == ProductMode::SchemeI) {
-        if (on_device)
-            return deviceSchemeProduct("scheme_i_product_launch_v1", left,
-                                       right, length);
-        Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
-        Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
-        return schemeIProduct(left_terms, right_terms);
-    }
-    if (mode == ProductMode::SchemeII) {
+        const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
+        const bool on_device =
+            device_library != nullptr && device_library[0] != '\0';
+        if (mode == ProductMode::SchemeI) {
+            if (on_device)
+                return deviceSchemeProduct("scheme_i_product_launch_v1", left,
+                                           right, length);
+            Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
+            Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
+            return schemeIProduct(left_terms, right_terms);
+        }
         if (on_device)
             return deviceSchemeProduct("scheme_ii_native_launch_v1", left,
                                        right, length);

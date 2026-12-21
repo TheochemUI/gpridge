@@ -201,8 +201,13 @@ public:
           storage_(AlignedBlockCache::acquire(bytes_))
     {
         if (storage_ == nullptr) throw std::bad_alloc();
-        std::memset(storage_, 0, bytes_);
         map() = source;
+        const std::size_t used = static_cast<std::size_t>(rows_) *
+                                 static_cast<std::size_t>(cols_) *
+                                 sizeof(double);
+        if (bytes_ > used)
+            std::memset(reinterpret_cast<char*>(storage_) + used, 0,
+                        bytes_ - used);
     }
     AlignedTile(const AlignedTile&) = delete;
     AlignedTile& operator=(const AlignedTile&) = delete;
@@ -920,7 +925,12 @@ inline std::vector<double> transposeFactor(DistributedState& st,
     const int local_cols = g.localColumns(n);
     const std::size_t local_size = static_cast<std::size_t>(lld) * local_cols;
     const std::int64_t tile_entries = static_cast<std::int64_t>(g.nb) * g.nb;
-    if (batch_entries <= 0) batch_entries = kTransposeBatchEntries;
+    const bool auto_batch = batch_entries <= 0;
+    if (auto_batch) {
+        batch_entries = std::min(
+            kTransposeBatchEntries,
+            std::max(tile_entries, static_cast<std::int64_t>(local_size)));
+    }
     batch_entries = std::max<std::int64_t>(batch_entries, tile_entries);
     // One message carries at most one full tile. Refuse a tile that cannot
     // fit in an int MPI count, and cap a larger batch to that count.
@@ -929,10 +939,34 @@ inline std::vector<double> transposeFactor(DistributedState& st,
             "canonical transpose tile exceeds MPI count range");
     if (np > 1 && batch_entries > std::numeric_limits<int>::max())
         batch_entries = std::numeric_limits<int>::max();
+    const AvailableMemory available = availableHostBudget();
+    if (np > 1 && auto_batch) {
+        std::int64_t local_batch = batch_entries;
+        if (available) {
+            const std::int64_t share =
+                *available / std::max(1, st.node_ranks());
+            const std::int64_t u_bytes =
+                static_cast<std::int64_t>(local_size) *
+                static_cast<std::int64_t>(sizeof(double));
+            if (share > u_bytes) {
+                const std::int64_t max_entries =
+                    (share - u_bytes) /
+                    (2 * static_cast<std::int64_t>(sizeof(double)));
+                local_batch =
+                    std::max(tile_entries, std::min(local_batch, max_entries));
+            } else {
+                local_batch = tile_entries;
+            }
+        }
+        if (MPI_Allreduce(&local_batch, &batch_entries, 1, MPI_INT64_T, MPI_MIN,
+                          st.world_comm()) != MPI_SUCCESS)
+            throw std::runtime_error(
+                "cannot synchronize canonical transpose batch size");
+    }
     requireWorkspaceBudget(
         st, "the transposed Cholesky factor",
         transposeWorkspaceBytes(desc, local_cols, np > 1 ? batch_entries : 0),
-        availableHostBudget());
+        available);
     std::vector<double> U(local_size, 0.0);
     // Tile (k, i) of L, i <= k, transposed into tile (i, k) of U; only the
     // lower triangle of a diagonal tile is read.

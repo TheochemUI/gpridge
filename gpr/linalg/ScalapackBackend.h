@@ -1228,22 +1228,24 @@ inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
     const int lld = desc[8];
     const int local_cols = st.local_cols(ncols);
     std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    for (int local_j = 0; local_j < local_cols; ++local_j) {
+    parallelFor(static_cast<long>(local_cols), [&](long lj) {
+        const int local_j = static_cast<int>(lj);
         const int global_j =
             st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) continue;
+        if (global_j >= ncols) return;
         const double* column =
             buf.data() + static_cast<std::size_t>(local_j) * lld;
+        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
         for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
             const int begin = (tile / st.nprow()) * nb;
             const int rows = std::min(nb, m - tile * nb);
             CompensatedSum partial;
             for (int r = 0; r < rows; ++r)
                 partial.addProduct(column[begin + r], column[begin + r]);
-            total[static_cast<std::size_t>(global_j)].add(partial.sum);
-            total[static_cast<std::size_t>(global_j)].add(partial.corr);
+            accum.add(partial.sum);
+            accum.add(partial.corr);
         }
-    }
+    });
     exact_sum_bcast(total.data(), ncols, st);
     Eigen::VectorXd result(ncols);
     for (int j = 0; j < ncols; ++j)
@@ -1262,28 +1264,28 @@ inline Eigen::VectorXd columnSchurComplementsExact(
     const int lld = desc[8];
     const int local_cols = st.local_cols(ncols);
     std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    for (int local_j = 0; local_j < local_cols; ++local_j) {
+    parallelFor(static_cast<long>(local_cols), [&](long lj) {
+        const int local_j = static_cast<int>(lj);
         const int global_j =
             st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) continue;
+        if (global_j >= ncols) return;
         const double* column =
             buf.data() + static_cast<std::size_t>(local_j) * lld;
+        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
         for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
             const int begin = (tile / st.nprow()) * nb;
             const int rows = std::min(nb, m - tile * nb);
-            for (int row = 0; row < rows; ++row) {
-                const double value = column[begin + row];
-                total[static_cast<std::size_t>(global_j)].addProduct(-value,
-                                                                     value);
-            }
+            for (int row = 0; row < rows; ++row)
+                accum.addSquare(column[begin + row], /*negative=*/true);
         }
-    }
+    });
     exact_sum_bcast(total.data(), ncols, st);
     Eigen::VectorXd result(ncols);
-    for (int column = 0; column < ncols; ++column) {
+    parallelFor(static_cast<long>(ncols), [&](long col) {
+        const int column = static_cast<int>(col);
         total[static_cast<std::size_t>(column)].add(prior(column));
         result(column) = total[static_cast<std::size_t>(column)].value();
-    }
+    });
     return result;
 }
 

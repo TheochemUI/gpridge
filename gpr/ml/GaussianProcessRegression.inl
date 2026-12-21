@@ -350,12 +350,24 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                   : linalg::ProductMode::Compensated;
     const auto contract = [&](const auto& matrix,
                               const Eigen::VectorXd& coefficients) {
+        using MatrixType = std::decay_t<decltype(matrix)>;
         Eigen::VectorXd result(matrix.cols());
-        for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
-            const Eigen::VectorXd column = matrix.col(col);
-            result(col) = linalg::evaluateStoredProduct(
-                column.data(), coefficients.data(),
-                static_cast<int>(coefficients.size()), product_mode);
+        if constexpr (!MatrixType::IsRowMajor) {
+            const int length = static_cast<int>(coefficients.size());
+            const double* coeff_ptr = coefficients.data();
+            for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
+                result(col) = linalg::evaluateStoredProduct(
+                    matrix.col(col).data(), coeff_ptr, length, product_mode);
+            }
+        } else {
+            Eigen::VectorXd column(coefficients.size());
+            const int length = static_cast<int>(coefficients.size());
+            const double* coeff_ptr = coefficients.data();
+            for (Eigen::Index col = 0; col < matrix.cols(); ++col) {
+                column = matrix.col(col);
+                result(col) = linalg::evaluateStoredProduct(
+                    column.data(), coeff_ptr, length, product_mode);
+            }
         }
         return result;
     };

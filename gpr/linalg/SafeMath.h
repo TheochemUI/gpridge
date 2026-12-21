@@ -268,19 +268,52 @@ inline void blueNorm2Rows(const double* data, std::size_t rows,
     (void)std::frexp(nb, &exp_b);
     const double na_s = std::ldexp(na, -exp_a);
     const double nb_s = std::ldexp(nb, -exp_b);
-    std::vector<double> diff(n);
-    std::vector<double> sum(n);
+    double max_d = 0.0;
+    double max_s = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
         const double ua = std::ldexp(a[i], -exp_a) / na_s;
         const double ub = std::ldexp(b[i], -exp_b) / nb_s;
         if (!std::isfinite(ua) || !std::isfinite(ub)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        diff[i] = ua - ub;
-        sum[i] = ua + ub;
+        max_d = std::max(max_d, std::abs(ua - ub));
+        max_s = std::max(max_s, std::abs(ua + ub));
     }
-    return 2.0 *
-           std::atan2(blueNorm2(diff.data(), n), blueNorm2(sum.data(), n));
+    int exp_d = 0;
+    int exp_s = 0;
+    if (max_d > 0.0) (void)std::frexp(max_d, &exp_d);
+    if (max_s > 0.0) (void)std::frexp(max_s, &exp_s);
+    double sum_d = 0.0, comp_d = 0.0;
+    double sum_s = 0.0, comp_s = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double ua = std::ldexp(a[i], -exp_a) / na_s;
+        const double ub = std::ldexp(b[i], -exp_b) / nb_s;
+        if (max_d > 0.0) {
+            const double sd = std::ldexp(ua - ub, -exp_d);
+            const double pd = detail::roundBarrier(sd * sd);
+            const double epd = std::fma(sd, sd, -pd);
+            const double td = detail::roundBarrier(sum_d + pd);
+            const double vd = detail::roundBarrier(td - sum_d);
+            comp_d += (sum_d - detail::roundBarrier(td - vd)) + (pd - vd) + epd;
+            sum_d = td;
+        }
+        if (max_s > 0.0) {
+            const double ss = std::ldexp(ua + ub, -exp_s);
+            const double ps = detail::roundBarrier(ss * ss);
+            const double eps = std::fma(ss, ss, -ps);
+            const double ts = detail::roundBarrier(sum_s + ps);
+            const double vs = detail::roundBarrier(ts - sum_s);
+            comp_s += (sum_s - detail::roundBarrier(ts - vs)) + (ps - vs) + eps;
+            sum_s = ts;
+        }
+    }
+    const double nd = (max_d > 0.0 && (sum_d + comp_d) > 0.0)
+                          ? std::ldexp(std::sqrt(sum_d + comp_d), exp_d)
+                          : 0.0;
+    const double ns = (max_s > 0.0 && (sum_s + comp_s) > 0.0)
+                          ? std::ldexp(std::sqrt(sum_s + comp_s), exp_s)
+                          : 0.0;
+    return 2.0 * std::atan2(nd, ns);
 #endif
 }
 
@@ -336,19 +369,51 @@ template <typename DerivedA, typename DerivedB>
     (void)std::frexp(nv_old, &exp_old);
     const double nv_s = std::ldexp(nv, -exp_v);
     const double nv_old_s = std::ldexp(nv_old, -exp_old);
-    std::vector<double> diff(n);
-    std::vector<double> sumv(n);
+    double max_d = 0.0;
+    double max_s = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
         const double u = std::ldexp(a[i], -exp_v) / nv_s;
         const double u_old = std::ldexp(b[i], -exp_old) / nv_old_s;
         if (!std::isfinite(u) || !std::isfinite(u_old)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
-        diff[i] = u - u_old;
-        sumv[i] = u + u_old;
+        max_d = std::max(max_d, std::abs(u - u_old));
+        max_s = std::max(max_s, std::abs(u + u_old));
     }
-    const double nd = blueNorm2(diff.data(), n);
-    const double ns = blueNorm2(sumv.data(), n);
+    int exp_d = 0;
+    int exp_s = 0;
+    if (max_d > 0.0) (void)std::frexp(max_d, &exp_d);
+    if (max_s > 0.0) (void)std::frexp(max_s, &exp_s);
+    double sum_d = 0.0, comp_d = 0.0;
+    double sum_s = 0.0, comp_s = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double u = std::ldexp(a[i], -exp_v) / nv_s;
+        const double u_old = std::ldexp(b[i], -exp_old) / nv_old_s;
+        if (max_d > 0.0) {
+            const double sd = std::ldexp(u - u_old, -exp_d);
+            const double pd = detail::roundBarrier(sd * sd);
+            const double epd = std::fma(sd, sd, -pd);
+            const double td = detail::roundBarrier(sum_d + pd);
+            const double vd = detail::roundBarrier(td - sum_d);
+            comp_d += (sum_d - detail::roundBarrier(td - vd)) + (pd - vd) + epd;
+            sum_d = td;
+        }
+        if (max_s > 0.0) {
+            const double ss = std::ldexp(u + u_old, -exp_s);
+            const double ps = detail::roundBarrier(ss * ss);
+            const double eps = std::fma(ss, ss, -ps);
+            const double ts = detail::roundBarrier(sum_s + ps);
+            const double vs = detail::roundBarrier(ts - sum_s);
+            comp_s += (sum_s - detail::roundBarrier(ts - vs)) + (ps - vs) + eps;
+            sum_s = ts;
+        }
+    }
+    const double nd = (max_d > 0.0 && (sum_d + comp_d) > 0.0)
+                          ? std::ldexp(std::sqrt(sum_d + comp_d), exp_d)
+                          : 0.0;
+    const double ns = (max_s > 0.0 && (sum_s + comp_s) > 0.0)
+                          ? std::ldexp(std::sqrt(sum_s + comp_s), exp_s)
+                          : 0.0;
     if (!std::isfinite(nd) || !std::isfinite(ns)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -864,16 +929,21 @@ GPR_SAFEMATH_NO_CONTRACT inline double oneMinusSum(const double* probs,
         return std::numeric_limits<double>::quiet_NaN();
     }
     if (z == 0.0) return 0.0;
+    if (z == kNegInvE) return -1.0;
     if (std::isinf(z)) return z;
     double w =
         (z > 1.0)
             ? (std::log(z) - std::log(std::log(z)))
-            : (z < -0.3 ? -1.0 + std::sqrt(2.0 * (std::exp(1.0) * z + 1.0))
+            : (z < -0.3 ? -1.0 + std::sqrt(std::max(
+                                     0.0, 2.0 * (std::exp(1.0) * z + 1.0)))
                         : std::log1p(z));
     for (int iter = 0; iter < 64; ++iter) {
+        const double wp1 = w + 1.0;
+        if (wp1 == 0.0) break;
         const double ew = std::exp(w);
         const double f = w * ew - z;
-        const double denom = ew * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0);
+        const double denom = ew * wp1 - (w + 2.0) * f / (2.0 * wp1);
+        if (!std::isfinite(denom) || denom == 0.0) break;
         const double step = f / denom;
         w -= step;
         if (std::abs(step) <= 1e-15 * std::max(1.0, std::abs(w))) break;
@@ -893,12 +963,18 @@ GPR_SAFEMATH_NO_CONTRACT inline double oneMinusSum(const double* probs,
     if (std::isnan(z) || z < kNegInvE || z >= 0.0) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    double w = (z < -0.3) ? (-1.0 - std::sqrt(2.0 * (std::exp(1.0) * z + 1.0)))
-                          : (std::log(-z) - std::log(-std::log(-z)));
+    if (z == kNegInvE) return -1.0;
+    double w =
+        (z < -0.3)
+            ? (-1.0 - std::sqrt(std::max(0.0, 2.0 * (std::exp(1.0) * z + 1.0))))
+            : (std::log(-z) - std::log(-std::log(-z)));
     for (int iter = 0; iter < 64; ++iter) {
+        const double wp1 = w + 1.0;
+        if (wp1 == 0.0) break;
         const double ew = std::exp(w);
         const double f = w * ew - z;
-        const double denom = ew * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0);
+        const double denom = ew * wp1 - (w + 2.0) * f / (2.0 * wp1);
+        if (!std::isfinite(denom) || denom == 0.0) break;
         const double step = f / denom;
         w -= step;
         if (std::abs(step) <= 1e-15 * std::max(1.0, std::abs(w))) break;

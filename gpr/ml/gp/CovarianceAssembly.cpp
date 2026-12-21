@@ -2728,6 +2728,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     // contiguous local storage.
     const bool whole_tiles =
         st.block_size() == obs_tile_size1 && obs_tile_size1 == obs_tile_size2;
+    tile_cov.resize(obs_tile_size1, obs_tile_size2);
     for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * obs_tile_size1);
         const EigenMatrix x_tile_i = x1.middleRows(row_start, obs_tile_size1);
@@ -2740,9 +2741,6 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                                               col_start, obs_tile_size2))
                 continue;
 
-            tile_cov.resize(obs_tile_size1, obs_tile_size2);
-            tile_cov.setZero();
-
             if (tiles.ready()) {
                 tiles.tile(obs_i, obs_j, tile_temp);
             } else {
@@ -2752,7 +2750,9 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                     x_tile_i, x_tile_j, tile_ind1, tile_uDdim1, tile_ind2,
                     tile_uDdim2, *sexpat_cov_func, tile_temp, false);
             }
-            tile_cov.noalias() += tile_temp;
+            // The serial assembly adds the kernel to a block of zeros and
+            // constants. The same sum turns a negative zero into +0.
+            tile_cov = (tile_temp.array() + 0.0).matrix();
             addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
                                        tile_ind2, tile_cov);
 
