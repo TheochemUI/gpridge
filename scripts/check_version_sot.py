@@ -177,7 +177,10 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
             )
             is not None
         )
-    if name == "python/tests/test_prepare_petmad_assets.py":
+    if name in (
+        "python/tests/test_prepare_petmad_assets.py",
+        "bench_data/petmad/manifest.json",
+    ):
         return line.strip() == f'"version": "{version}",'
     if name == "benchmarks/README.md":
         return f"PET-MAD s v{version}" in line

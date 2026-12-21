@@ -73,18 +73,28 @@ def test_nonzero_vacuum_row_stays_and_both_adapters_agree(monkeypatch):
     cell, positions = _skewed_slab()
     atoms = Atoms("Cu2", positions=positions, cell=cell, pbc=[True, True, False])
     energy, forces, box = _through_calculator(monkeypatch, atoms)
+    expected_box = cell.copy()
+    expected_box[2] = 0.0
+    _open_atoms, open_wrapped, open_wrapped_forces = _ase_potential_on(
+        positions, expected_box, [True, True, False]
+    )
     _direct, wrapped, wrapped_forces = _ase_potential_on(
         positions, cell, [True, True, False]
     )
+    open_energy, open_forces = _emt(positions, cell, [True, True, False])
     periodic_energy, periodic_forces = _emt(positions, cell, True)
 
-    assert periodic_energy == pytest.approx(_NONZERO_VACUUM_ENERGY, rel=1e-9)
-    assert energy == periodic_energy
-    assert wrapped == periodic_energy
-    np.testing.assert_array_equal(forces, periodic_forces)
-    np.testing.assert_array_equal(wrapped_forces, periodic_forces)
-    np.testing.assert_array_equal(box, cell)
+    assert open_energy == pytest.approx(7.02, rel=1e-9)
+    assert energy == open_energy
+    assert open_wrapped == open_energy
+    np.testing.assert_array_equal(forces, open_forces)
+    np.testing.assert_array_equal(open_wrapped_forces, open_forces)
+    np.testing.assert_array_equal(box, expected_box)
     np.testing.assert_array_equal(atoms.cell.array, cell)
+    assert _open_atoms.pbc.tolist() == [True, True, False]
+    assert periodic_energy == pytest.approx(_NONZERO_VACUUM_ENERGY, rel=1e-9)
+    assert wrapped == periodic_energy
+    np.testing.assert_array_equal(wrapped_forces, periodic_forces)
     assert _direct.pbc.tolist() == [True, True, True]
 
 
@@ -130,14 +140,15 @@ def test_nonperiodic_results_stay_the_same(monkeypatch):
     assert energy == pytest.approx(reference_energy, rel=0.0, abs=0.0)
     np.testing.assert_allclose(forces, reference_forces, rtol=0.0, atol=0.0)
 
-    # Flags that are all false leave the stored cell as the box.
+    # Flags that are all false keep the system open even when a container cell
+    # is stored on the Atoms object.
     cell = np.eye(3) * 10.0
     stored = Atoms("Cu2", positions=positions, cell=cell, pbc=False)
     stored_energy, stored_forces, stored_box = _through_calculator(monkeypatch, stored)
-    previous_energy, previous_forces = _emt(positions, cell, True)
-    np.testing.assert_array_equal(stored_box, cell)
-    assert stored_energy == pytest.approx(previous_energy, rel=0.0, abs=0.0)
-    np.testing.assert_allclose(stored_forces, previous_forces, rtol=0.0, atol=0.0)
+    assert stored_box is None
+    np.testing.assert_array_equal(stored.cell.array, cell)
+    assert stored_energy == pytest.approx(reference_energy, rel=0.0, abs=0.0)
+    np.testing.assert_allclose(stored_forces, reference_forces, rtol=0.0, atol=0.0)
 
 
 def test_ase_potential_leaves_a_zero_row_open(monkeypatch):

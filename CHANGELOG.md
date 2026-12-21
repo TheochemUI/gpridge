@@ -8,6 +8,14 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.5.1 - 2026-12-20
+
+### Fixed
+
+- Bump the bundled `rgsafemath` wrap to `v0.10.1` (`27864e10`) for AArch64 NEON wheel builds, restore `capnp` in macOS cibuildwheel provisioning (`scripts/cibuildwheel_macos.sh` and `pyproject.toml`), place `#pragma clang fp contract(off)` at function-body scope in `gpr/linalg/SafeMath.h`, align `docs/cli_overrides.toml`, `.lychee.toml`, `docs/orgmode/tutorials/first_gp_dimer.org`, `python/gpridge/dimer/_driver.py`, and Python/R/Julia/Rust binding tests with current hardened behavior and marginal-likelihood iteration tolerances, and format the touched C++ sources to match the CI `clang-format` profile.
+- The version checker accepts the PET-MAD s model version field in the petmad benchmark manifest.
+
+
 ## 1.5.0 - 2026-12-20
 
 ### Added

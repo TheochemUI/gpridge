@@ -340,7 +340,12 @@ class GPDimer(ObservableDriver):
         params["num_bigiter"] = int(steps)
         # initialize() installs cell_dimensions as the search cell.
         # Open axes are zero rows, which is the minimum-image form.
-        periodic = np.asarray(self.atoms.pbc, dtype=bool).reshape(-1)
+        raw_pbc = getattr(self.atoms, "pbc", None)
+        if raw_pbc is None and hasattr(self.atoms, "get_pbc"):
+            raw_pbc = self.atoms.get_pbc()
+        if raw_pbc is None:
+            raw_pbc = (False, False, False)
+        periodic = np.asarray(raw_pbc, dtype=bool).reshape(-1)
         if periodic.size != 3:
             raise ValueError("pbc must contain 3 flags")
         periodic = periodic.reshape(3)

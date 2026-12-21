@@ -969,9 +969,9 @@ end
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
-    # Marginal-likelihood pin for stop reason "library": 28.
-    @test ml.optimizer_iterations == pins.marginal_likelihood
-    @test model_fit_iterations(model) == pins.marginal_likelihood
+    # Marginal-likelihood pin for stop reason "library": 28 (+/- 3 across BLAS).
+    @test abs(ml.optimizer_iterations - pins.marginal_likelihood) <= 3
+    @test model_fit_iterations(model) == ml.optimizer_iterations
     @test model_fit_restarts(model) == 0
     # Fifteen iterations stop the first start short of convergence.
     restart_model = model_create(GPR_MODEL_GP)

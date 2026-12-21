@@ -28,3 +28,18 @@ def test_formal_lake_manifest_and_mpmath_comment_are_ignored() -> None:
     hits = cvs.stray_copies(texts, ver)
     assert len(hits) == 1
     assert hits[0].startswith("tests/gpr/ExampleTest.cpp:1:")
+
+
+def test_petmad_manifest_model_version_is_not_a_project_copy() -> None:
+    ver = ".".join(("1", "5", "0"))
+    allowed = f'    "version": "{ver}",'
+    flagged = f'    "gpridge": "{ver}",'
+    texts = {
+        cvs.ROOT / "bench_data/petmad/manifest.json": allowed + "\n" + flagged + "\n",
+        cvs.ROOT / "bench_data/other/manifest.json": allowed + "\n",
+    }
+    hits = cvs.stray_copies(texts, ver)
+    assert hits == [
+        f"bench_data/other/manifest.json:1: {allowed.strip()}",
+        f"bench_data/petmad/manifest.json:2: {flagged.strip()}",
+    ]

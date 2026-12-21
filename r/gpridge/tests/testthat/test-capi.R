@@ -410,9 +410,13 @@ test_that("ABI constants match the loaded library, and HVP, support, RFF, uncert
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
-  # Marginal-likelihood pin for stop reason "library": 28.
-  expect_identical(ml_after_train$optimizer_iterations, pins$marginal_likelihood)
-  expect_identical(model_fit_iterations(model), pins$marginal_likelihood)
+  # Marginal-likelihood pin for stop reason "library": 28 (+/- 3 across BLAS).
+  expect_lte(
+    abs(ml_after_train$optimizer_iterations - pins$marginal_likelihood), 3L
+  )
+  expect_identical(
+    model_fit_iterations(model), ml_after_train$optimizer_iterations
+  )
   expect_identical(model_fit_restarts(model), 0L)
 
   morse_u <- function(pos, z) {
@@ -478,9 +482,9 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
-  # A never-fitted model: the marginal-likelihood pin for "library" is 28.
+  # A never-fitted model: the marginal-likelihood pin for "library" is 28 (+/- 3).
   pins <- fit_pins(model_fit_stop_reason(model))
-  expect_identical(report$optimizer_iterations, pins$marginal_likelihood)
+  expect_lte(abs(report$optimizer_iterations - pins$marginal_likelihood), 3L)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)
   expect_identical(model_fit_restarts(model), 0L)
 

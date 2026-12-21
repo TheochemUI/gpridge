@@ -348,8 +348,9 @@ inline void broadcastEndpointAssignmentState(
             static_cast<int>(atomic_numbers.size()),
             static_cast<int>(atom_ids.size()),
             static_cast<int>(moving_atoms.size()),
-            (forces_follow_positions != nullptr && *forces_follow_positions) ? 1
-                                                                            : 0,
+            (forces_follow_positions != nullptr && *forces_follow_positions)
+                ? 1
+                : 0,
         };
     }
     MPI_Bcast(sizes.data(), static_cast<int>(sizes.size()), MPI_INT, root_rank,
