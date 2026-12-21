@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '1.5.2',
+    version: '1.5.3',
     license: 'MIT AND SunPro',
     license_files: ['LICENSE', 'THIRD_PARTY_NOTICES'],
     meson_version: '>=1.8.0',
@@ -1609,6 +1609,34 @@ if stdpar_gpu_compiler.found()
     )
 endif
 
+if (get_option('use_openmp') and not distributed_linalg_backend) or get_option(
+    'use_openmp_local_oracle',
+)
+    omp_dep = dependency('openmp', language: 'cpp', required: false)
+    if (
+        not omp_dep.found()
+        and host_machine.system() == 'darwin'
+        and cpp_compiler.get_id() == 'clang'
+    )
+        # Meson's Apple Clang OpenMP lookup only probes Homebrew's libomp
+        # prefix. Fall back to compiler header/library lookup so staged or
+        # conda-forge libomp prefixes on CPPFLAGS/LDFLAGS work.
+        _omp_lib = cpp_compiler.find_library('omp', required: false)
+        if _omp_lib.found() and cpp_compiler.has_header(
+            'omp.h',
+            args: ['-Xpreprocessor', '-fopenmp'],
+        )
+            omp_dep = declare_dependency(
+                compile_args: ['-Xpreprocessor', '-fopenmp'],
+                dependencies: [_omp_lib],
+            )
+        endif
+    endif
+    if not omp_dep.found()
+        error('Dependency "openmp" not found')
+    endif
+endif
+
 if get_option('use_openmp')
     # Project-level OpenMP is incompatible with distributed linear algebra:
     # distributed tile assembly saturates cores via MPI ranks, and the
@@ -1631,7 +1659,6 @@ if get_option('use_openmp')
         )
     endif
     gpridge_args += ['-DUSE_OPENMP']
-    omp_dep = dependency('openmp', language: 'cpp', required: true)
     gpridge_deps += omp_dep
 endif
 
@@ -1655,8 +1682,7 @@ if get_option('use_openmp_local_oracle')
     # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
     gpridge_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
     if not get_option('use_openmp')
-        omp_local_dep = dependency('openmp', language: 'cpp', required: true)
-        gpridge_deps += omp_local_dep
+        gpridge_deps += omp_dep
     endif
 endif
 
@@ -2614,6 +2640,7 @@ if get_option('use_capnp')
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         install: false,
     )
 endif
@@ -2642,6 +2669,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         install: false,
     )
 endif
@@ -2674,6 +2702,7 @@ if build_lammps_engine
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         # enabled asks for the plugin, so the consumer builds it before
         # install. auto does not: a build that never produced the library
         # must still install.
@@ -3216,6 +3245,7 @@ libgpr_scheme2_product = shared_library(
     dependencies: gpridge_deps,
     cpp_args: gpridge_args,
     include_directories: gpridge_incdirs,
+    link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
     install_rpath: env_libdir,
@@ -4316,6 +4346,7 @@ if get_option('with_tests')
             install: false,
             dependencies: [gpridge_dep],
             link_with: [libgpridge],
+            link_language: 'cpp',
         )
         # capi_shutdown.py launches uninstrumented `env true` with
         # LD_PRELOAD=libcapi_shutdown_probe.so, so unlike test_gprn_shutdown

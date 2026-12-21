@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 #include "GpState.h"
 
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -17,6 +18,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/Session.h"
@@ -189,25 +195,44 @@ void writeZip(
 
     const auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
-    const auto temporary = path + ".writing";
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out) throw std::runtime_error("could not write " + path);
-        if (local.size() > static_cast<std::size_t>(
-                               std::numeric_limits<std::streamsize>::max()) ||
-            directory.size() > static_cast<std::size_t>(
-                                   std::numeric_limits<std::streamsize>::max()))
-            throw std::runtime_error("gp-state.npz member is too large");
-        out.write(reinterpret_cast<const char*>(local.data()),
-                  static_cast<std::streamsize>(local.size()));
-        out.write(reinterpret_cast<const char*>(directory.data()),
-                  static_cast<std::streamsize>(directory.size()));
-        out.flush();
-        if (!out) throw std::runtime_error("could not write " + path);
-        out.close();
-        if (!out) throw std::runtime_error("could not write " + path);
+    // A fixed path + ".writing" is shared by every save of this path.
+    // Two writers to one path then truncate and rename the same file.
+    // Name the temporary with this process and a per-process counter.
+    static std::atomic<std::uint64_t> sequence{0};
+#ifdef _WIN32
+    const auto pid = _getpid();
+#else
+    const auto pid = ::getpid();
+#endif
+    const auto temporary = path + ".writing." + std::to_string(pid) + "." +
+                           std::to_string(sequence.fetch_add(1));
+    // No later save reuses this name, so a failed save removes its own file.
+    try {
+        {
+            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+            if (!out) throw std::runtime_error("could not write " + path);
+            if (local.size() >
+                    static_cast<std::size_t>(
+                        std::numeric_limits<std::streamsize>::max()) ||
+                directory.size() >
+                    static_cast<std::size_t>(
+                        std::numeric_limits<std::streamsize>::max()))
+                throw std::runtime_error("gp-state.npz member is too large");
+            out.write(reinterpret_cast<const char*>(local.data()),
+                      static_cast<std::streamsize>(local.size()));
+            out.write(reinterpret_cast<const char*>(directory.data()),
+                      static_cast<std::streamsize>(directory.size()));
+            out.flush();
+            if (!out) throw std::runtime_error("could not write " + path);
+            out.close();
+            if (!out) throw std::runtime_error("could not write " + path);
+        }
+        std::filesystem::rename(temporary, path);
+    } catch (...) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        throw;
     }
-    std::filesystem::rename(temporary, path);
 }
 
 std::map<std::string, std::vector<unsigned char>> readZip(

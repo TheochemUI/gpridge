@@ -175,6 +175,22 @@ prepare_macos_deps_x86_64() {
   done
   [[ "$create_ok" == 1 ]]
 
+  # Remove unversioned link-time libc++ / libc++abi symlinks and static
+  # archives from the private conda prefix while keeping versioned
+  # libc++.1*.dylib intact for capnp and gfortran's ld64 at runtime. Even if a
+  # subproject link adds -L$conda_prefix/lib (e.g. via gfortran
+  # --print-search-dirs), Apple Clang's -lc++ will still resolve to the macOS
+  # SDK /usr/lib/libc++.tbd (/usr/lib/libc++.1.dylib) rather than conda's
+  # libc++.dylib or libc++.a.
+  rm -f \
+    "${conda_prefix}/lib/libc++.dylib" \
+    "${conda_prefix}/lib/libc++.tbd" \
+    "${conda_prefix}/lib/libc++.a" \
+    "${conda_prefix}/lib/libc++experimental.a" \
+    "${conda_prefix}/lib/libc++abi.dylib" \
+    "${conda_prefix}/lib/libc++abi.tbd" \
+    "${conda_prefix}/lib/libc++abi.a"
+
   shopt -s nullglob
   stage_globs "${stage_prefix}/include" \
     "${conda_prefix}/include/"omp*.h \
@@ -221,10 +237,32 @@ exec "${conda_prefix}/bin/capnpc" "\$@"
 EOF
     chmod 755 "${HOME}/.local/bin/capnpc"
   fi
+  # Copy only Cap'n Proto .capnp schema files beside $HOME/.local/bin/capnp so
+  # `capnp compile -I "$(dirname "$(command -v capnp)")/../include"` resolves
+  # `/capnp/c++.capnp` without exposing conda C/C++ headers in CPPFLAGS.
+  if [[ ! -f "${conda_prefix}/include/capnp/c++.capnp" ]]; then
+    printf 'capnp schema include not found in %s/include/capnp\n' "$conda_prefix" >&2
+    return 1
+  fi
+  local capnp_schema capnp_rel
+  rm -rf "${HOME}/.local/include/capnp"
+  mkdir -p "${HOME}/.local/include/capnp"
+  while IFS= read -r capnp_schema; do
+    capnp_rel="${capnp_schema#"${conda_prefix}/include/capnp/"}"
+    mkdir -p "${HOME}/.local/include/capnp/$(dirname "$capnp_rel")"
+    cp -L "$capnp_schema" "${HOME}/.local/include/capnp/${capnp_rel}"
+  done < <(find -L "${conda_prefix}/include/capnp" -type f -name '*.capnp')
 
-  local gfortran_bin
-  gfortran_bin="$(find "${conda_prefix}/bin" -maxdepth 1 \( -type f -o -type l \) -name '*-gfortran' | head -n 1)"
-  if [[ -z "$gfortran_bin" || ! -x "$gfortran_bin" ]]; then
+  local gfortran_bin="" candidate
+  shopt -s nullglob
+  for candidate in "${conda_prefix}/bin/"*-gfortran "${conda_prefix}/bin/gfortran"; do
+    if [[ -x "$candidate" ]]; then
+      gfortran_bin="$candidate"
+      break
+    fi
+  done
+  shopt -u nullglob
+  if [[ -z "$gfortran_bin" ]]; then
     printf 'gfortran binary not found in %s/bin\n' "$conda_prefix" >&2
     return 1
   fi
@@ -255,7 +293,9 @@ verify_macos_deps() {
   printf '==> openblas pkg-config: %s %s\n' "$ob_cflags" "$ob_libs"
   printf '==> libzstd pkg-config: %s %s\n' "$zstd_cflags" "$zstd_libs"
 
-  if [[ "$ob_cflags" == *-fopenmp* ]]; then
+  local ob_cflags_no_xpp
+  ob_cflags_no_xpp="$(printf '%s' "$ob_cflags" | sed -E 's/-Xpreprocessor[[:space:]]+-fopenmp//g')"
+  if [[ "$ob_cflags_no_xpp" == *-fopenmp* ]]; then
     printf 'openblas.pc cflags contain bare -fopenmp: %s\n' "$ob_cflags" >&2
     return 1
   fi
@@ -282,17 +322,40 @@ verify_macos_deps() {
 
   local gf_lib qm_lib
   gf_lib="$(PATH="$test_path" gfortran -print-file-name=libgfortran.dylib)"
-  qm_lib="$(PATH="$test_path" gfortran -print-file-name=libquadmath.dylib)"
-  if [[ ! -e "$gf_lib" || ! -e "$qm_lib" ]]; then
-    printf 'gfortran runtime libraries not found: %s %s\n' "$gf_lib" "$qm_lib" >&2
+  if [[ ! -e "$gf_lib" ]]; then
+    printf 'gfortran runtime library not found: %s\n' "$gf_lib" >&2
     return 1
+  fi
+  if [[ "$(uname -m)" == "x86_64" ]]; then
+    qm_lib="$(PATH="$test_path" gfortran -print-file-name=libquadmath.dylib)"
+    if [[ ! -e "$qm_lib" ]]; then
+      printf 'gfortran quadmath runtime library not found: %s\n' "$qm_lib" >&2
+      return 1
+    fi
   fi
 
   local tmpdir smoke_rc=0
   tmpdir="$(mktemp -d)"
 
+  set +e
   (
     set -euo pipefail
+    capnp_bin="$(PATH="$test_path" command -v capnp)"
+    capnp_inc="$(dirname "$capnp_bin")/../include"
+    if [[ ! -f "${capnp_inc}/capnp/c++.capnp" ]]; then
+      printf 'capnp schema include not found at %s/capnp/c++.capnp\n' "$capnp_inc" >&2
+      exit 1
+    fi
+    cat > "${tmpdir}/smoke.capnp" << 'EOF'
+@0xbd93d6865d97f6c6;
+using Cxx = import "/capnp/c++.capnp";
+$Cxx.namespace("smoke");
+struct Ping {
+  value @0 :Float64;
+}
+EOF
+    PATH="$test_path" capnp compile -I "$capnp_inc" -o- "${tmpdir}/smoke.capnp" >/dev/null
+
     cat > "${tmpdir}/hello.f90" << 'EOF'
 program hello
   implicit none
@@ -304,33 +367,60 @@ EOF
       -o "${tmpdir}/hello"
     "${tmpdir}/hello" >/dev/null
 
+    cat > "${tmpdir}/smoke_f.f90" << 'EOF'
+function smoke_scale(x) bind(C, name="smoke_scale") result(y)
+  use iso_c_binding, only: c_double
+  implicit none
+  real(c_double), value :: x
+  real(c_double) :: y
+  y = 2.0_c_double * x
+end function smoke_scale
+EOF
+    PATH="$test_path" gfortran -c -J"${tmpdir}" "${tmpdir}/smoke_f.f90" -o "${tmpdir}/smoke_f.o"
+
+    gf_libs_raw="$(PATH="$test_path" gfortran --print-search-dirs | awk '/^libraries: =/{sub(/^libraries: =/, ""); print}')"
+    gf_lflags=()
+    IFS=':' read -r -a gf_dirs <<< "$gf_libs_raw"
+    for dir in ${gf_dirs[@]+"${gf_dirs[@]}"}; do
+      if [[ -n "$dir" && -d "$dir" ]]; then
+        gf_lflags+=("-L${dir}")
+      fi
+    done
+
     cat > "${tmpdir}/smoke.cpp" << 'EOF'
 #include <cblas.h>
 #include <omp.h>
 #include <string>
+extern "C" double smoke_scale(double x);
 int main() {
   double a[2] = {1.0, 2.0};
   double b[2] = {3.0, 4.0};
-  double d = cblas_ddot(2, a, 1, b, 1);
+  double d = smoke_scale(cblas_ddot(2, a, 1, b, 1));
   std::string s = "ok";
   int t = omp_get_max_threads();
-  return (d == 11.0 && !s.empty() && t >= 1) ? 0 : 1;
+  return (d == 22.0 && !s.empty() && t >= 1) ? 0 : 1;
 }
 EOF
+    # Simulate a mixed C++/Fortran link with gfortran's search dirs on the
+    # command line so any exposed conda libc++ (.dylib, .tbd, or .a) fails here
+    # rather than at delocate-wheel.
     # shellcheck disable=SC2086
-    c++ -std=c++20 "${tmpdir}/smoke.cpp" \
+    c++ -std=c++20 "${tmpdir}/smoke.cpp" "${tmpdir}/smoke_f.o" \
       -I"${stage_prefix}/include" -Xpreprocessor -fopenmp \
       $ob_cflags $ob_libs \
       -L"${stage_prefix}/lib" -Wl,-rpath,"${stage_prefix}/lib" -lomp \
+      ${gf_lflags[@]+"${gf_lflags[@]}"} -lgfortran \
       -o "${tmpdir}/smoke"
     "${tmpdir}/smoke"
 
     smoke_libs="$(otool -L "${tmpdir}/smoke")"
-    if [[ "$smoke_libs" != *"/usr/lib/libc++.1.dylib"* || "$smoke_libs" == *"conda-macos-deps"* ]]; then
+    if [[ "$smoke_libs" != *"/usr/lib/libc++.1.dylib"* || "$smoke_libs" == *"@rpath/libc++"* || "$smoke_libs" == *"conda-macos-deps"* ]]; then
       printf 'unexpected C++ linkage in macOS smoke check:\n%s\n' "$smoke_libs" >&2
       exit 1
     fi
-  ) || smoke_rc=$?
+  )
+  smoke_rc=$?
+  set -e
   rm -rf "$tmpdir"
   if [[ "$smoke_rc" -ne 0 ]]; then
     return "$smoke_rc"

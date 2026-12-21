@@ -2027,7 +2027,8 @@ gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
     const auto &atoms = nb::cast<const gpr::AtomsConfiguration &>(atoms_obj);
     const auto rows = nb::cast<gpr::Observation>(gp.attr("to_observation")());
     // Unique private directory per call; saveTrainedGpState writes
-    // "<path>.writing" beside seed.npz, and TempNpzDir removes all of it.
+    // "<path>.writing.<pid>.<n>" beside seed.npz, and TempNpzDir removes
+    // all of it.
     struct TempNpzDir {
       std::filesystem::path dir;
       explicit TempNpzDir(std::filesystem::path created)

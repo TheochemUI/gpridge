@@ -370,11 +370,26 @@ class ChirpedPathHessianGP:
         self._factor(best_ell)
         return self.length
 
-    def _factor(self, ell: float) -> None:
+    def _factor_once(self, ell: float):
         Y = np.vstack(self._values)
         K = self._design(ell)
-        self._chol = cho_factor(K, lower=True, check_finite=False)
-        self._alpha = cho_solve(self._chol, Y, check_finite=False)
+        chol = cho_factor(K, lower=True, check_finite=False)
+        alpha = cho_solve(chol, Y, check_finite=False)
+        return chol, alpha
+
+    def _factor(self, ell: float) -> None:
+        try:
+            self._chol, self._alpha = self._factor_once(ell)
+        except np.linalg.LinAlgError:
+            # The grid search skips a length whose solve is singular.
+            # The chosen length is factored again, outside that guard.
+            # Retry the documented 0.4 length unless that is this length,
+            # or there is only one sample (fit uses 0.5 there).
+            if self.n_samples < 2 or ell == 0.4:
+                raise
+            self.length = 0.4
+            self._chol, self._alpha = self._factor_once(0.4)
+        Y = np.vstack(self._values)
         self._sigma2 = np.maximum(
             np.sum(Y * self._alpha, axis=0) / len(self._phis), 0.0
         )

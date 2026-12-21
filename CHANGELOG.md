@@ -8,6 +8,21 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.5.3 - 2026-12-21
+
+### Fixed
+
+- Allow Apple Clang `-Xpreprocessor -fopenmp` in staged `openblas.pc` checks, restrict the `libquadmath.dylib` check to `x86_64` macOS (where GCC ships `libquadmath`), and avoid `pipefail` `SIGPIPE` during `gfortran` binary discovery in `scripts/cibuildwheel_macos.sh`.
+- Fall back to Apple Clang `-Xpreprocessor -fopenmp` plus `omp.h`/`libomp` compiler lookup in `meson.build` when Meson's built-in macOS OpenMP probe (which only inspects Homebrew's `libomp` prefix) does not find OpenMP.
+- Pin `link_language: 'cpp'` on the Python `_core` extension module and C++ shared-library targets that link `rgpot`'s static Fortran kernels, and remove unversioned link-time `libc++` symlinks and static archives from the private macOS `x86_64` `conda-forge` staging prefix so Apple Clang always links `/usr/lib/libc++.1.dylib` rather than `@rpath/libc++.1.dylib`.
+- Remove the gp-state temporary when a save fails.
+- Retry the 0.4 chirped path-Hessian length when the final factor raises.
+- Retry the 0.4 path-Hessian length when the final factor raises.
+- Set `LIBOMP_PREFIX=$HOME/.local/macos-deps` in `[tool.cibuildwheel.macos]` `environment` (`pyproject.toml`) so `linkcell`'s build script resolves the staged `libomp` on both Apple Silicon and Intel macOS wheel runners.
+- Stage `conda-forge` Cap'n Proto `.capnp` schema files into `$HOME/.local/include/capnp` on macOS `x86_64` wheel runners so `capnp compile -I "$(dirname "$(command -v capnp)")/../include"` resolves `/capnp/c++.capnp` during wheel tests without exposing conda C/C++ headers.
+- Write each gp-state archive to a temporary unique to that save.
+
+
 ## 1.5.2 - 2026-12-21
 
 ### Fixed
