@@ -245,11 +245,11 @@ class ManifoldEnergyForce:
             # -k (delta_i a_p + delta_p a_i), summed on training
             mix = np.einsum("qt,qti,tp->qip", k, delta, a_g)
             hess_w -= mix + np.transpose(mix, (0, 2, 1))
-            # Each outer product is symmetric in (i, p). The sum over
-            # training rows is not: its order follows the BLAS contraction,
-            # and the two triangles can differ by a few ulps. Average them
-            # before scaling by 1/ell^2. An already symmetric matrix, and
-            # the diagonal, are unchanged.
+            # Each outer product is symmetric in (i, p) in exact arithmetic.
+            # In floating point, einsum rounds (w d_i) d_p and (w d_p) d_i
+            # apart, and the gap grows with cancellation in the training sum.
+            # Average the two triangles before scaling by 1/ell^2. An already
+            # symmetric matrix, and the diagonal, are unchanged.
             hess_w = 0.5 * (hess_w + np.transpose(hess_w, (0, 2, 1)))
             hess = hess_w / (ell * ell)
         if variance:
