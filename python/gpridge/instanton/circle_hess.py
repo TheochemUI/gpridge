@@ -97,6 +97,12 @@ class PathHessianGP:
         kern.flat[:: kern.shape[0] + 1] += self.jitter
         return kern
 
+    def _factor_once(self, length):
+        kern = self._design(length)
+        chol = np.linalg.cholesky(kern)
+        alpha = np.linalg.solve(chol.T, np.linalg.solve(chol, self.values))
+        return chol, alpha
+
     def fit(self, grid=None):
         if self.n == 0:
             raise RuntimeError("PathHessianGP.fit: no samples")
@@ -134,11 +140,17 @@ class PathHessianGP:
         return self.length
 
     def _factor(self):
-        kern = self._design(self.length)
-        self._chol = np.linalg.cholesky(kern)
-        self._alpha = np.linalg.solve(
-            self._chol.T, np.linalg.solve(self._chol, self.values)
-        )
+        try:
+            self._chol, self._alpha = self._factor_once(self.length)
+        except np.linalg.LinAlgError:
+            # The grid already skipped lengths whose solve raised.
+            # The chosen length is factored again here, outside that guard.
+            # Retry the documented 0.4 fallback unless that is this length,
+            # or there is only one sample (fit uses 0.5 there).
+            if self.n < 2 or self.length == 0.4:
+                raise
+            self.length = 0.4
+            self._chol, self._alpha = self._factor_once(self.length)
         # sigma^2 per element, for the predictive variance.
         quad = np.sum(self.values * self._alpha, axis=0)
         self._sigma2 = np.maximum(quad / self.n, 0.0)

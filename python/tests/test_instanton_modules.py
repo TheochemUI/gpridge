@@ -226,6 +226,32 @@ def test_path_hessian_fit_skips_singular_solve(monkeypatch):
     assert np.isfinite(std).all()
 
 
+def test_path_hessian_factor_falls_back_after_singular_solve(monkeypatch):
+    # The grid can accept a length, and the final factor solves it again.
+    # If that later solve raises, fit should use the documented 0.4 length.
+    rng = np.random.default_rng(1)
+    theta = np.array([0.0, 0.35, 1.1])
+    hess = rng.normal(size=(theta.size, 2, 2))
+    hess = 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
+    model = PathHessianGP()
+    assert model.add(theta, hess) == 3
+    real = np.linalg.solve
+    calls = {"n": 0}
+
+    def solve(matrix, rhs):
+        calls["n"] += 1
+        # Two solves per grid length, two lengths, then the final factor.
+        if calls["n"] == 5:
+            raise np.linalg.LinAlgError("Singular matrix")
+        return real(matrix, rhs)
+
+    monkeypatch.setattr(np.linalg, "solve", solve)
+    assert model.fit(grid=np.array([0.2, 0.7])) == pytest.approx(0.4)
+    mean, std = model.predict(np.array([0.2, 1.0]))
+    assert np.isfinite(mean).all()
+    assert np.isfinite(std).all()
+
+
 def test_manifold_variance_scale_and_length_guards():
     report = _self_test()
     assert report["energy"] < 1e-8
