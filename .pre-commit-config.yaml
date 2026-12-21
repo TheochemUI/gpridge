@@ -30,7 +30,7 @@ repos:
       name: meson format
       entry: meson
       language: python
-      additional_dependencies: ['meson>=1.5']
+      additional_dependencies: ['meson==1.12.1']
       types: [meson]
       files: meson\.build$
       exclude: ^subprojects/
