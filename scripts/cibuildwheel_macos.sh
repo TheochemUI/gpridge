@@ -175,16 +175,21 @@ prepare_macos_deps_x86_64() {
   done
   [[ "$create_ok" == 1 ]]
 
-  # Remove unversioned link-time libc++ / libc++abi symlinks from the private
-  # conda prefix while keeping versioned libc++.1*.dylib intact for capnp and
-  # gfortran's ld64 at runtime. Even if a subproject link adds -L$conda_prefix/lib
-  # (e.g. via gfortran --print-search-dirs), Apple Clang's -lc++ will still
-  # resolve to the macOS SDK /usr/lib/libc++.tbd (/usr/lib/libc++.1.dylib).
+  # Remove unversioned link-time libc++ / libc++abi symlinks and static
+  # archives from the private conda prefix while keeping versioned
+  # libc++.1*.dylib intact for capnp and gfortran's ld64 at runtime. Even if a
+  # subproject link adds -L$conda_prefix/lib (e.g. via gfortran
+  # --print-search-dirs), Apple Clang's -lc++ will still resolve to the macOS
+  # SDK /usr/lib/libc++.tbd (/usr/lib/libc++.1.dylib) rather than conda's
+  # libc++.dylib or libc++.a.
   rm -f \
     "${conda_prefix}/lib/libc++.dylib" \
     "${conda_prefix}/lib/libc++.tbd" \
+    "${conda_prefix}/lib/libc++.a" \
+    "${conda_prefix}/lib/libc++experimental.a" \
     "${conda_prefix}/lib/libc++abi.dylib" \
-    "${conda_prefix}/lib/libc++abi.tbd"
+    "${conda_prefix}/lib/libc++abi.tbd" \
+    "${conda_prefix}/lib/libc++abi.a"
 
   shopt -s nullglob
   stage_globs "${stage_prefix}/include" \
@@ -317,6 +322,7 @@ verify_macos_deps() {
   local tmpdir smoke_rc=0
   tmpdir="$(mktemp -d)"
 
+  set +e
   (
     set -euo pipefail
     cat > "${tmpdir}/hello.f90" << 'EOF'
@@ -365,8 +371,8 @@ int main() {
 }
 EOF
     # Simulate a mixed C++/Fortran link with gfortran's search dirs on the
-    # command line so any exposed conda libc++.dylib fails here rather than at
-    # delocate-wheel.
+    # command line so any exposed conda libc++ (.dylib, .tbd, or .a) fails here
+    # rather than at delocate-wheel.
     # shellcheck disable=SC2086
     c++ -std=c++20 "${tmpdir}/smoke.cpp" "${tmpdir}/smoke_f.o" \
       -I"${stage_prefix}/include" -Xpreprocessor -fopenmp \
@@ -381,7 +387,9 @@ EOF
       printf 'unexpected C++ linkage in macOS smoke check:\n%s\n' "$smoke_libs" >&2
       exit 1
     fi
-  ) || smoke_rc=$?
+  )
+  smoke_rc=$?
+  set -e
   rm -rf "$tmpdir"
   if [[ "$smoke_rc" -ne 0 ]]; then
     return "$smoke_rc"
