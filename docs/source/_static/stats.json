@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-17T00:31:37Z",
+  "updated_utc": "2026-12-21T13:46:54Z",
   "project": {
     "name": "GPRidge",
     "slug": "gpridge",
@@ -18,13 +18,13 @@
     "stars": 2,
     "forks": 0,
     "watchers": 1,
-    "open_issues": 54,
-    "release_count": 1,
-    "latest_tag": "v0.5.2",
-    "release_downloads": 1,
-    "contributors": 3,
+    "open_issues": 49,
+    "release_count": 3,
+    "latest_tag": "arXiv_2505.12519v1",
+    "release_downloads": 2,
+    "contributors": 4,
     "status": "ok",
-    "fetched_at": "2026-12-17T00:31:37Z"
+    "fetched_at": "2026-12-21T13:46:54Z"
   },
   "scholarly": {
     "works": [
@@ -37,7 +37,7 @@
         "openalex_citations": 1,
         "citations": 1,
         "status": "ok",
-        "fetched_at": "2026-12-17T00:31:37Z"
+        "fetched_at": "2026-12-21T13:46:54Z"
       },
       {
         "doi": "10.1021/acs.jctc.5c00866",
@@ -48,7 +48,7 @@
         "openalex_citations": 13,
         "citations": 13,
         "status": "ok",
-        "fetched_at": "2026-12-17T00:31:37Z"
+        "fetched_at": "2026-12-21T13:46:54Z"
       },
       {
         "doi": "10.1002/cphc.202500730",
@@ -59,7 +59,7 @@
         "openalex_citations": 9,
         "citations": 9,
         "status": "ok",
-        "fetched_at": "2026-12-17T00:31:37Z"
+        "fetched_at": "2026-12-21T13:46:54Z"
       }
     ],
     "zenodo": [
@@ -68,17 +68,17 @@
         "doi": "10.5281/zenodo.23776354",
         "label": "Zenodo Reproducibility Dataset",
         "note": "(2026.10.29)",
-        "unique_downloads": 280,
-        "unique_views": 94,
+        "unique_downloads": 288,
+        "unique_views": 112,
         "status": "ok",
-        "fetched_at": "2026-12-17T00:31:37Z"
+        "fetched_at": "2026-12-21T13:46:54Z"
       }
     ],
     "total_citations": 23,
-    "zenodo_downloads": 280,
-    "zenodo_views": 94,
+    "zenodo_downloads": 288,
+    "zenodo_views": 112,
     "status": "ok",
-    "fetched_at": "2026-12-17T00:31:37Z"
+    "fetched_at": "2026-12-21T13:46:54Z"
   },
   "antics": {
     "mode": "share",
@@ -86,40 +86,45 @@
     "embed": false,
     "domain": "gpridge.rgoswami.me",
     "dashboard_url": "https://antics.turtletech.us/share/175ebca2-66a6-4b36-b80c-b06f0fe442b0",
-    "visitor_days": 1243,
-    "pageviews": 3133,
+    "visitor_days": 1561,
+    "pageviews": 3526,
     "top_pages": [
       {
-        "label": "/autoapi/gpridge",
-        "visitors": 36,
-        "pageviews": 121
+        "label": "/",
+        "visitors": 52,
+        "pageviews": 136
       },
       {
-        "label": "/",
-        "visitors": 44,
-        "pageviews": 120
+        "label": "/autoapi/gpridge",
+        "visitors": 42,
+        "pageviews": 133
       },
       {
         "label": "/tutorials/first_gp_dimer",
-        "visitors": 43,
-        "pageviews": 106
+        "visitors": 44,
+        "pageviews": 108
       },
       {
         "label": "/gpr/ml",
-        "visitors": 85,
-        "pageviews": 86
+        "visitors": 92,
+        "pageviews": 93
       },
       {
         "label": "/explanation/verification",
-        "visitors": 14,
-        "pageviews": 46
+        "visitors": 20,
+        "pageviews": 58
       }
     ],
     "top_sources": [
       {
         "label": "Direct",
-        "visitors": 1237,
-        "pageviews": 3153
+        "visitors": 1500,
+        "pageviews": 3439
+      },
+      {
+        "label": "www.aocr.org",
+        "visitors": 53,
+        "pageviews": 122
       },
       {
         "label": "fortran-lang.discourse.group",
@@ -135,52 +140,47 @@
         "label": "bing.com",
         "visitors": 1,
         "pageviews": 2
-      },
-      {
-        "label": "chatgpt.com",
-        "visitors": 1,
-        "pageviews": 2
       }
     ],
     "top_countries": [
       {
         "label": "CN",
-        "visitors": 392,
-        "pageviews": 1472
+        "visitors": 438,
+        "pageviews": 1520
       },
       {
         "label": "SG",
-        "visitors": 327,
-        "pageviews": 609
+        "visitors": 400,
+        "pageviews": 686
       },
       {
         "label": "HK",
-        "visitors": 276,
-        "pageviews": 476
+        "visitors": 348,
+        "pageviews": 550
       },
       {
         "label": "US",
-        "visitors": 137,
-        "pageviews": 367
+        "visitors": 215,
+        "pageviews": 509
       },
       {
         "label": "MX",
-        "visitors": 67,
-        "pageviews": 137
+        "visitors": 84,
+        "pageviews": 157
       }
     ],
     "status": "ok",
-    "fetched_at": "2026-12-17T00:31:37Z",
+    "fetched_at": "2026-12-21T13:46:54Z",
     "title": "GPRidge"
   },
   "ecosystems": [],
   "totals": {
-    "all_downloads": 281,
+    "all_downloads": 290,
     "crates_downloads": 0,
     "pypi_downloads": 0,
     "conda_forge_downloads": 0,
-    "github_release_downloads": 1,
-    "zenodo_downloads": 280,
+    "github_release_downloads": 2,
+    "zenodo_downloads": 288,
     "citations": 23
   },
   "history": [
@@ -207,6 +207,18 @@
       "citations": 23,
       "antics_visitor_days": 1243,
       "antics_pageviews": 3133
+    },
+    {
+      "date": "2026-12-21",
+      "all_downloads": 290,
+      "crates_downloads": 0,
+      "pypi_downloads": 0,
+      "conda_forge_downloads": 0,
+      "github_releases": 2,
+      "github_stars": 2,
+      "citations": 23,
+      "antics_visitor_days": 1561,
+      "antics_pageviews": 3526
     }
   ]
 }
