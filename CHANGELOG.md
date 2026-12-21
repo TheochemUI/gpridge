@@ -8,6 +8,16 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.5.2 - 2026-12-21
+
+### Fixed
+
+- Reject non-positive and non-finite length-scale candidates before Cholesky factorization in `PathHessianGP.fit` and `ChirpedPathHessianGP.fit`, catch `LinAlgError` during triangular solves in `ChirpedPathHessianGP.fit` and `JointEFH.log_marginal`, explicitly symmetrize predicted path Hessians and equilibrated cokriging Gram matrices, and clamp energy posterior variance with the guarded signal variance in `ManifoldEnergyForce.posterior`.
+- Skip a path-Hessian length whose solve reports a singular matrix.
+- Stage macOS wheel prerequisites (`openblas`, `libomp`, and `zstd`) into `$HOME/.local/macos-deps` with SIP-safe `delocate-wheel` library lookup, using prebuilt `conda-forge` binaries via `micromamba` on `macos-15-intel` (`x86_64`) to avoid multi-hour Homebrew source builds while keeping Apple Clang linked to `/usr/lib/libc++.1.dylib`.
+- The manifold energy-force posterior Hessian is averaged with its transpose so floating-point rounding in the outer products cannot leave it asymmetric.
+
+
 ## 1.5.1 - 2026-12-20
 
 ### Fixed
