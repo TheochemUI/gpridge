@@ -1609,6 +1609,34 @@ if stdpar_gpu_compiler.found()
     )
 endif
 
+if (get_option('use_openmp') and not distributed_linalg_backend) or get_option(
+    'use_openmp_local_oracle',
+)
+    omp_dep = dependency('openmp', language: 'cpp', required: false)
+    if (
+        not omp_dep.found()
+        and host_machine.system() == 'darwin'
+        and cpp_compiler.get_id() == 'clang'
+    )
+        # Meson's Apple Clang OpenMP lookup only probes Homebrew's libomp
+        # prefix. Fall back to compiler header/library lookup so staged or
+        # conda-forge libomp prefixes on CPPFLAGS/LDFLAGS work.
+        _omp_lib = cpp_compiler.find_library('omp', required: false)
+        if _omp_lib.found() and cpp_compiler.has_header(
+            'omp.h',
+            args: ['-Xpreprocessor', '-fopenmp'],
+        )
+            omp_dep = declare_dependency(
+                compile_args: ['-Xpreprocessor', '-fopenmp'],
+                dependencies: [_omp_lib],
+            )
+        endif
+    endif
+    if not omp_dep.found()
+        error('Dependency "openmp" not found')
+    endif
+endif
+
 if get_option('use_openmp')
     # Project-level OpenMP is incompatible with distributed linear algebra:
     # distributed tile assembly saturates cores via MPI ranks, and the
@@ -1631,7 +1659,6 @@ if get_option('use_openmp')
         )
     endif
     gpridge_args += ['-DUSE_OPENMP']
-    omp_dep = dependency('openmp', language: 'cpp', required: true)
     gpridge_deps += omp_dep
 endif
 
@@ -1655,8 +1682,7 @@ if get_option('use_openmp_local_oracle')
     # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
     gpridge_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
     if not get_option('use_openmp')
-        omp_local_dep = dependency('openmp', language: 'cpp', required: true)
-        gpridge_deps += omp_local_dep
+        gpridge_deps += omp_dep
     endif
 endif
 

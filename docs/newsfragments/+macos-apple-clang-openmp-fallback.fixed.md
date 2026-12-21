@@ -1,0 +1,1 @@
+Fall back to Apple Clang `-Xpreprocessor -fopenmp` plus `omp.h`/`libomp` compiler lookup in `meson.build` when Meson's built-in macOS OpenMP probe (which only inspects Homebrew's `libomp` prefix) does not find OpenMP.
