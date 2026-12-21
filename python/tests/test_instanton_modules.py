@@ -304,6 +304,45 @@ def test_manifold_variance_scale_and_length_guards():
     assert base.shape == (1,)
 
 
+def test_manifold_hessian_stays_symmetric_when_the_training_sum_is_reversed(
+    monkeypatch,
+):
+    """The outer-product einsums are symmetric only up to summation order.
+
+    Summing the training axis forward on and below the diagonal and backward
+    above it is the same multiset of products. On this draw that order splits
+    the off-diagonal entries by about 2e-11.
+    """
+    probe = ManifoldEnergyForce(2, jitter=1e-12)
+    rng = np.random.default_rng(2)
+    z = rng.normal(size=(5, 2))
+    probe.add(z, rng.normal(size=5), rng.normal(size=(5, 2)))
+    probe.set_length_scale(0.6)
+    query = np.array([[0.2, -0.3]])
+    real = np.einsum
+
+    def reversed_training_sum(subscripts, *operands, **kwargs):
+        if subscripts != "qt,qti,qtp->qip":
+            return real(subscripts, *operands, **kwargs)
+        weight, left, right = operands
+        n_query, n_train = weight.shape
+        dimension = left.shape[-1]
+        out = np.empty((n_query, dimension, dimension), dtype=np.float64)
+        for q in range(n_query):
+            for i in range(dimension):
+                for p in range(dimension):
+                    acc = 0.0
+                    order = range(n_train) if i <= p else range(n_train - 1, -1, -1)
+                    for t in order:
+                        acc += (weight[q, t] * left[q, t, i]) * right[q, t, p]
+                    out[q, i, p] = acc
+        return out
+
+    monkeypatch.setattr(np, "einsum", reversed_training_sum)
+    _, _, hess, _ = probe.posterior(query, hessian=True, variance=False)
+    assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) < 1e-14
+
+
 def test_cokriging_forms_predictions_and_failures():
     delta = np.array([0.2, -0.1, 0.05])
     u = np.array([0.3, 0.1, -0.2])
