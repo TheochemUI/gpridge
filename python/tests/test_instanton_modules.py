@@ -749,3 +749,31 @@ def test_chirped_guards_reject_nonpositive_period_and_zero_action():
     pred_h, pred_std = chirped.predict_tau(np.array([0.4, 1.7, 3.2]))
     assert np.max(np.abs(pred_h - np.swapaxes(pred_h, -1, -2))) == 0.0
     assert np.all(np.isfinite(pred_std))
+
+
+def test_chirped_factor_falls_back_after_singular_solve(monkeypatch):
+    # The grid can accept a length, and the final factor solves it again.
+    # If that later solve raises, fit should use the documented 0.4 length.
+    import gpridge.instanton.chirped_kernel as chirped_kernel
+
+    rng = np.random.default_rng(1)
+    taus = np.array([0.0, 0.8, 2.1])
+    hess = rng.normal(size=(taus.size, 2, 2))
+    hess = 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
+    chirped = ChirpedPathHessianGP(ChirpSchedule.uniform(), 5.0, 2, jitter=1e-10)
+    assert chirped.add_tau(taus, hess) == 3
+    real = chirped_kernel.cho_solve
+    calls = {"n": 0}
+
+    def cho_solve(factor, rhs, **kwargs):
+        calls["n"] += 1
+        # One cho_solve per grid length, two lengths, then the final factor.
+        if calls["n"] == 3:
+            raise np.linalg.LinAlgError("Singular matrix")
+        return real(factor, rhs, **kwargs)
+
+    monkeypatch.setattr(chirped_kernel, "cho_solve", cho_solve)
+    assert chirped.fit(grid=np.array([0.2, 0.7])) == pytest.approx(0.4)
+    pred_h, pred_std = chirped.predict_tau(np.array([0.4, 1.7]))
+    assert np.isfinite(pred_h).all()
+    assert np.isfinite(pred_std).all()
