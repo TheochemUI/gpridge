@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 #include "GpState.h"
 
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -17,6 +18,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/Session.h"
@@ -189,7 +195,17 @@ void writeZip(
 
     const auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent);
-    const auto temporary = path + ".writing";
+    // A fixed path + ".writing" is shared by every save of this path.
+    // Two writers to one path then truncate and rename the same file.
+    // Name the temporary with this process and a per-process counter.
+    static std::atomic<std::uint64_t> sequence{0};
+#ifdef _WIN32
+    const auto pid = _getpid();
+#else
+    const auto pid = ::getpid();
+#endif
+    const auto temporary = path + ".writing." + std::to_string(pid) + "." +
+                           std::to_string(sequence.fetch_add(1));
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) throw std::runtime_error("could not write " + path);
