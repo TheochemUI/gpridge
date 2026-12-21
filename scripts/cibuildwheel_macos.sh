@@ -237,6 +237,21 @@ exec "${conda_prefix}/bin/capnpc" "\$@"
 EOF
     chmod 755 "${HOME}/.local/bin/capnpc"
   fi
+  # Copy only Cap'n Proto .capnp schema files beside $HOME/.local/bin/capnp so
+  # `capnp compile -I "$(dirname "$(command -v capnp)")/../include"` resolves
+  # `/capnp/c++.capnp` without exposing conda C/C++ headers in CPPFLAGS.
+  if [[ ! -f "${conda_prefix}/include/capnp/c++.capnp" ]]; then
+    printf 'capnp schema include not found in %s/include/capnp\n' "$conda_prefix" >&2
+    return 1
+  fi
+  local capnp_schema capnp_rel
+  rm -rf "${HOME}/.local/include/capnp"
+  mkdir -p "${HOME}/.local/include/capnp"
+  while IFS= read -r capnp_schema; do
+    capnp_rel="${capnp_schema#"${conda_prefix}/include/capnp/"}"
+    mkdir -p "${HOME}/.local/include/capnp/$(dirname "$capnp_rel")"
+    cp -L "$capnp_schema" "${HOME}/.local/include/capnp/${capnp_rel}"
+  done < <(find -L "${conda_prefix}/include/capnp" -type f -name '*.capnp')
 
   local gfortran_bin="" candidate
   shopt -s nullglob
@@ -325,6 +340,22 @@ verify_macos_deps() {
   set +e
   (
     set -euo pipefail
+    capnp_bin="$(PATH="$test_path" command -v capnp)"
+    capnp_inc="$(dirname "$capnp_bin")/../include"
+    if [[ ! -f "${capnp_inc}/capnp/c++.capnp" ]]; then
+      printf 'capnp schema include not found at %s/capnp/c++.capnp\n' "$capnp_inc" >&2
+      exit 1
+    fi
+    cat > "${tmpdir}/smoke.capnp" << 'EOF'
+@0xbd93d6865d97f6c6;
+using Cxx = import "/capnp/c++.capnp";
+$Cxx.namespace("smoke");
+struct Ping {
+  value @0 :Float64;
+}
+EOF
+    PATH="$test_path" capnp compile -I "$capnp_inc" -o- "${tmpdir}/smoke.capnp" >/dev/null
+
     cat > "${tmpdir}/hello.f90" << 'EOF'
 program hello
   implicit none
