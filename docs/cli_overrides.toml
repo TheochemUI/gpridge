@@ -493,8 +493,8 @@ verify = ["drivers/gprd/Gprd.h::gpr::linalg::DistributedFactorization::Reproduci
 
 [gprd.flag."--predict-sum"]
 default = "`compensated`"
-reason = "The selection is process-global state of gpr::linalg, not a CliArgs member; the help text names compensated as the default. An unknown value exits with status 2."
-verify = ["drivers/gprd/Cli.cpp::unknown --predict-sum", "drivers/gprd/Cli.cpp::std::exit(2);"]
+reason = "The selection is process-global state of gpr::linalg, not a CliArgs member; the help text names compensated as the default. An unknown value throws std::invalid_argument."
+verify = ["drivers/gprd/Cli.cpp::unknown --predict-sum", "drivers/gprd/Cli.cpp::throw std::invalid_argument("]
 
 [gprd.flag."--hyperparameter-mode"]
 description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."

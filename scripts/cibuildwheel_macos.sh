@@ -1,12 +1,11 @@
 #!/bin/bash
-# OpenBLAS, libomp and libclang for the macOS wheel, and rustc 1.89.
+# OpenBLAS, libomp, zstd, capnp and libclang for the macOS wheel, and rustc 1.89.
 # The cargo wrapper runs in the crate directory and uses the sdist's
 # subprojects/cargo-home, so the fetch does not touch the network.
 #
-# Cap'n Proto is not installed. Wheel setup in pyproject.toml passes
-# -Duse_capnp=false, so the build does not use the capnp compiler or library.
-# cibuildwheel test-requires installs the pycapnp Python package from pip;
-# that package does not need the Homebrew capnp formula.
+# rgdesc builds rgconf with feature capnp-wire, so its build script runs the
+# capnp compiler even though wheel setup in pyproject.toml passes
+# -Duse_capnp=false. cibuildwheel test-requires installs pycapnp from pip.
 set -euo pipefail
 
 # Probe order for bindgen's libclang.dylib:
@@ -99,7 +98,7 @@ brew_install_if_missing() {
 prepare_macos_libclang() {
   local libclang_dir
   ensure_homebrew_locks
-  brew_install_if_missing openblas libomp zstd
+  brew_install_if_missing openblas libomp zstd capnp
   if ! libclang_dir="$(discover_libclang_dir)"; then
     printf '==> no libclang.dylib from Xcode, CLT, or Homebrew llvm; installing llvm\n'
     brew_install_if_missing llvm

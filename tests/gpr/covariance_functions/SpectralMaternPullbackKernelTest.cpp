@@ -2666,7 +2666,8 @@ TEST(SpectralMaternPullbackKernelTest,
     const std::vector<std::uint32_t> species_u32(6, 1u);
     const std::vector<std::uint32_t> vocab = {1u};
 
-    const auto compare = [&](const char* label, bool freeze_two, bool periodic) {
+    const auto compare = [&](const char* label, bool freeze_two,
+                             bool periodic) {
         gpr::RgdescPullbackChart::SystemSpec spec;
         spec.anchor_positions = positions;
         spec.atomic_numbers = species;
@@ -2700,20 +2701,20 @@ TEST(SpectralMaternPullbackKernelTest,
         ASSERT_TRUE(std::isfinite(kernel_rho)) << label;
 
         const rgdesc::SystemView system =
-            periodic ? rgdesc::SystemView::orthorhombic(
-                           std::span<const double>(positions.data(),
-                                                   static_cast<std::size_t>(
-                                                       positions.size())),
-                           {30.0, 30.0, 30.0}, {true, true, true}, species_u32,
-                           mask)
-                     : rgdesc::SystemView::free(
-                           std::span<const double>(positions.data(),
-                                                   static_cast<std::size_t>(
-                                                       positions.size())),
-                           species_u32, mask);
+            periodic
+                ? rgdesc::SystemView::orthorhombic(
+                      std::span<const double>(
+                          positions.data(),
+                          static_cast<std::size_t>(positions.size())),
+                      {30.0, 30.0, 30.0}, {true, true, true}, species_u32, mask)
+                : rgdesc::SystemView::free(
+                      std::span<const double>(
+                          positions.data(),
+                          static_cast<std::size_t>(positions.size())),
+                      species_u32, mask);
         const auto plan = rgdesc::Plan::soap(cfg);
-        const auto metric = rgdesc::PullbackMetric::create(
-            plan, system, {}, {}, false, 0.0);
+        const auto metric =
+            rgdesc::PullbackMetric::create(plan, system, {}, {}, false, 0.0);
         ASSERT_TRUE(metric.oas_rho().has_value()) << label;
         const double metric_rho = *metric.oas_rho();
         EXPECT_NEAR(kernel_rho, metric_rho,

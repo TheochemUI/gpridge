@@ -75,7 +75,8 @@ namespace gpr::safemath {
 namespace detail {
 
 /// @brief Zero-instruction register value barrier that prevents FMA contraction
-/// across an intermediate binary64 rounding without disabling GCC `-O3` inlining.
+/// across an intermediate binary64 rounding without disabling GCC `-O3`
+/// inlining.
 [[nodiscard]] inline double roundBarrier(double x) noexcept
 {
 #ifdef GPR_HAS_RGSAFEMATH
@@ -1105,6 +1106,9 @@ GPR_SAFEMATH_NO_CONTRACT inline double dot2(const double* a, const double* b,
 GPR_SAFEMATH_NO_CONTRACT inline std::optional<std::pair<double, double>>
 solveQuadraticReal(double a, double b, double c) noexcept
 {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
 #ifdef GPR_HAS_RGSAFEMATH
     double r1 = 0.0;
     double r2 = 0.0;
@@ -1149,9 +1153,6 @@ solveQuadraticReal(double a, double b, double c) noexcept
     const double sb = std::ldexp(b, -exp);
     const double sc = std::ldexp(c, -exp);
     // Dekker/FMA two-prod plus Knuth two-sum, matching the v0.7.0 discriminant.
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
     const double bb_hi = detail::roundBarrier(sb * sb);
     const double bb_lo = std::fma(sb, sb, -bb_hi);
     const double ac_hi = detail::roundBarrier((4.0 * sa) * sc);
@@ -1215,13 +1216,13 @@ GPR_SAFEMATH_NO_CONTRACT inline double compHorner(const double* coeffs,
                                                   std::size_t n_coeffs,
                                                   double x) noexcept
 {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
     if (coeffs == nullptr || n_coeffs == 0) return 0.0;
 #ifdef GPR_HAS_RGSAFEMATH
     return rgsafemath_comp_horner(coeffs, n_coeffs, x);
 #else
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
     double s = coeffs[0];
     double c = 0.0;
     for (std::size_t i = 1; i < n_coeffs; ++i) {
@@ -1307,10 +1308,9 @@ inline void ruizEquilibrate(Eigen::MatrixXd& a, Eigen::VectorXd& dr,
     dc = Eigen::VectorXd::Ones(n);
     if (m == 0 || n == 0) return;
 #ifdef GPR_HAS_RGSAFEMATH
-    if (rgsafemath_ruiz_equilibrate_cm(a.data(), static_cast<std::size_t>(m),
-                                       static_cast<std::size_t>(n), max_iters,
-                                       tol, dr.data(), dc.data()) !=
-        RGSAFEMATH_OK) {
+    if (rgsafemath_ruiz_equilibrate_cm(
+            a.data(), static_cast<std::size_t>(m), static_cast<std::size_t>(n),
+            max_iters, tol, dr.data(), dc.data()) != RGSAFEMATH_OK) {
         throw std::invalid_argument("rgsafemath_ruiz_equilibrate_cm failed");
     }
 #else
@@ -1416,15 +1416,15 @@ inline void sincospiSlice(const double* xs, std::size_t n, double* s_out,
 [[nodiscard]] GPR_SAFEMATH_NO_CONTRACT inline double logSumExp(
     const double* data, std::size_t n) noexcept
 {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
     if (data == nullptr || n == 0) {
         return -std::numeric_limits<double>::infinity();
     }
 #ifdef GPR_HAS_RGSAFEMATH
     return rgsafemath::log_sum_exp_certified(data, n);
 #else
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
     if (std::isnan(data[0])) return data[0];
     double max_v = data[0];
     std::size_t max_i = 0;
@@ -1692,10 +1692,10 @@ inline void phi2Slice(const double* xs, double* out, std::size_t n)
     if (k == 0) return Eigen::MatrixXd::Zero(m, n);
 #ifdef GPR_HAS_RGSAFEMATH
     Eigen::MatrixXd out(m, n);
-    if (rgsafemath_gemm_dot2_cm(
-            a.data(), b.data(), static_cast<std::size_t>(m),
-            static_cast<std::size_t>(k), static_cast<std::size_t>(n),
-            out.data()) != RGSAFEMATH_OK) {
+    if (rgsafemath_gemm_dot2_cm(a.data(), b.data(), static_cast<std::size_t>(m),
+                                static_cast<std::size_t>(k),
+                                static_cast<std::size_t>(n),
+                                out.data()) != RGSAFEMATH_OK) {
         throw std::invalid_argument("rgsafemath_gemm_dot2_cm failed");
     }
     return out;
@@ -1890,15 +1890,13 @@ GPR_SAFEMATH_NO_CONTRACT inline bool softmaxWeights(
             const double x = out_weights[i];
             const double t = detail::roundBarrier(s + x);
             const double v = detail::roundBarrier(t - s);
-            const double e =
-                (s - detail::roundBarrier(t - v)) + (x - v);
+            const double e = (s - detail::roundBarrier(t - v)) + (x - v);
             s = t;
             c += e;
         }
         total_hi = detail::roundBarrier(s + c);
         const double v = detail::roundBarrier(total_hi - s);
-        total_lo =
-            (s - detail::roundBarrier(total_hi - v)) + (c - v);
+        total_lo = (s - detail::roundBarrier(total_hi - v)) + (c - v);
     }
     if (!std::isfinite(total_hi) || !(total_hi > 0.0)) return false;
     for (std::size_t i = 0; i < n; ++i) {

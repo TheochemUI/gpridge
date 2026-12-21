@@ -1371,7 +1371,7 @@ def test_gpdimer_force_callback_matches_core_wrapper_contract():
             self.results["energy"] = 0.05 * float(np.sum(positions**2))
             self.results["forces"] = -0.1 * positions
 
-    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10], pbc=True)
     gp = GaussianProcess(template_atoms=atoms)
     dimer = GPDimer(atoms, oracle=HarmonicOracle(), gp=gp)
     callback = dimer._make_force_callback()
@@ -1410,7 +1410,7 @@ def test_gpdimer_force_callback_records_evaluated_sample_once():
                 raise AssertionError("forces queried more than once")
             return np.array([[1.0, 2.0, 3.0], [-4.0, -5.0, -6.0]])
 
-    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10], pbc=True)
     oracle = NonCachingOracle()
     gp = GaussianProcess(template_atoms=atoms)
     dimer = GPDimer(atoms, oracle=oracle, gp=gp)

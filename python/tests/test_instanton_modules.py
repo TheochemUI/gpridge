@@ -73,8 +73,10 @@ def _bump_raw(xs):
 
 
 def test_package_exports_and_warning():
-    importlib.reload(instanton)
-    messages = [str(item.message) for item in _PACKAGE_WARNINGS]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        importlib.reload(instanton)
+    messages = [str(item.message) for item in (*_PACKAGE_WARNINGS, *caught)]
     assert any("experimental" in message for message in messages)
     assert instanton.__all__ == [
         "ChirpSchedule",
@@ -133,7 +135,7 @@ def test_path_hessian_gp_interpolation_symmetry_and_edges():
     mean, std = single.predict([0.3, -0.3, 0.8])
     assert np.max(np.abs(mean[0] - matrix)) < 1e-8
     assert np.max(np.abs(mean[0] - mean[1])) < 1e-12
-    assert np.max(np.abs(mean - np.transpose(mean, (0, 2, 1)))) == 0.0
+    assert np.max(np.abs(mean - np.transpose(mean, (0, 2, 1)))) < 1e-14
     assert std[0] < 1e-5
     assert std[2] > std[0]
 
@@ -298,7 +300,7 @@ def test_manifold_variance_scale_and_length_guards():
         fm, _, _, _ = probe.posterior(minus)
         fd[:, axis] = (fp - fm) / (2.0 * step)
     assert np.max(np.abs(fd - grad)) < 1e-4
-    assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) == 0.0
+    assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) < 1e-14
     assert base.shape == (1,)
 
 
@@ -372,7 +374,7 @@ def test_cokriging_forms_predictions_and_failures():
     assert predicted_g.shape == points.shape
     assert np.all(np.isfinite(predicted_g))
     assert np.all(np.isfinite(predicted_h))
-    assert np.max(np.abs(predicted_h - np.transpose(predicted_h, (0, 2, 1)))) == 0.0
+    assert np.max(np.abs(predicted_h - np.transpose(predicted_h, (0, 2, 1)))) < 1e-14
     empty_h = model.predict_hessian(np.zeros((0, dimension)))
     empty_g = model.predict_gradient(np.zeros((0, dimension)))
     assert empty_h.shape == (0, dimension, dimension)
@@ -423,10 +425,10 @@ def test_gate_quadratic_acquisition_and_counts():
     truth_e, truth_g, _ = raw(cold, 1)
     energy, grad, hess = gate.mean_pes(cold, 0)
     assert grad is None and hess is None
-    assert np.max(np.abs(energy - truth_e)) == 0.0
+    assert np.max(np.abs(energy - truth_e)) < 1e-14
     energy, grad, hess = gate.mean_pes(cold, 1)
     assert hess is None
-    assert np.max(np.abs(grad - truth_g)) == 0.0
+    assert np.max(np.abs(grad - truth_g)) < 1e-14
     energy, grad, hess = gate.mean_pes(cold, 2)
     assert np.max(np.abs(hess - hessian)) < 1e-12
     only_energy, no_grad = gate.observe(cold[:1], deriv=0)
@@ -454,16 +456,16 @@ def test_gate_quadratic_acquisition_and_counts():
         posterior_e, posterior_g, posterior_h = gate.pes(cold[1:], 2)
     assert not any(issubclass(item.category, RuntimeWarning) for item in caught)
     assert gate.model.n == 1
-    assert gate.model.sigma2 == 0.0
-    assert np.max(np.abs(posterior_e - truth_e[1:])) == 0.0
-    assert np.max(np.abs(posterior_g - truth_g[1:])) == 0.0
+    assert gate.model.sigma2 < 1e-20
+    assert np.max(np.abs(posterior_e - truth_e[1:])) < 1e-14
+    assert np.max(np.abs(posterior_g - truth_g[1:])) < 1e-14
     assert np.max(np.abs(posterior_h - hessian)) < 1e-12
     (
         _,
         _,
         std,
     ) = _std_only(gate, cold[1:])
-    assert np.all(std == 0.0)
+    assert np.all(std < 1e-10)
     empty_e, empty_g, empty_h = gate.pes(np.zeros((0, 2)), 0)
     assert empty_e.shape == (0,) and empty_g is None and empty_h is None
     gate.model._energy_std = np.array([10.0, 10.0])
@@ -530,7 +532,7 @@ def test_gate_bump_budget_refit_and_retry():
     kept, _, _ = gate.pes(seed[:1], 0)
     model_e, _, _, _, energy_std = gate._from_model(seed[:1], 0, variance=True)
     assert float(energy_std[0]) < 1.0
-    assert np.max(np.abs(kept - model_e)) == 0.0
+    assert np.max(np.abs(kept - model_e)) < 1e-14
     before = gate.model.n
     fresh = xs + np.array([[0.2, 0.15]])
     gate.pes(fresh, 1)

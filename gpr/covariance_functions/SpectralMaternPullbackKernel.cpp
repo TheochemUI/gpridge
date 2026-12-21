@@ -5,8 +5,8 @@
 #include "SpectralMaternPullbackKernel.h"
 
 #include <algorithm>
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <deque>
 #include <limits>
 #include <list>
@@ -322,8 +322,8 @@ Eigen::Index oasSampleCount(Eigen::Index active_rows, Eigen::Index n_atoms,
         static_cast<std::size_t>(active_rows),
         static_cast<std::size_t>(n_atoms), static_cast<std::size_t>(n_frozen),
         static_cast<std::uint8_t>(periodic ? 1 : 0));
-    if (samples > static_cast<std::size_t>(
-                      std::numeric_limits<Eigen::Index>::max()))
+    if (samples >
+        static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()))
         return std::numeric_limits<Eigen::Index>::max();
     return static_cast<Eigen::Index>(samples);
 #else
@@ -397,9 +397,9 @@ double computeAnchorOasRatioFromJacobian(const Eigen::MatrixXd& j0,
             ++active_rows;
         }
     }
-    const Eigen::Index n_samples = oasSampleCount(
-        active_rows, population.n_atoms, population.n_frozen,
-        population.periodic);
+    const Eigen::Index n_samples =
+        oasSampleCount(active_rows, population.n_atoms, population.n_frozen,
+                       population.periodic);
     const double rho = oasShrinkage(tr_a, a.squaredNorm(), k_horiz,
                                     std::max<Eigen::Index>(1, n_samples));
     if (rho_out != nullptr) *rho_out = rho;
