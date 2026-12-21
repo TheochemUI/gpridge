@@ -222,9 +222,16 @@ EOF
     chmod 755 "${HOME}/.local/bin/capnpc"
   fi
 
-  local gfortran_bin
-  gfortran_bin="$(find "${conda_prefix}/bin" -maxdepth 1 \( -type f -o -type l \) -name '*-gfortran' | head -n 1)"
-  if [[ -z "$gfortran_bin" || ! -x "$gfortran_bin" ]]; then
+  local gfortran_bin="" candidate
+  shopt -s nullglob
+  for candidate in "${conda_prefix}/bin/"*-gfortran "${conda_prefix}/bin/gfortran"; do
+    if [[ -x "$candidate" ]]; then
+      gfortran_bin="$candidate"
+      break
+    fi
+  done
+  shopt -u nullglob
+  if [[ -z "$gfortran_bin" ]]; then
     printf 'gfortran binary not found in %s/bin\n' "$conda_prefix" >&2
     return 1
   fi
@@ -255,7 +262,9 @@ verify_macos_deps() {
   printf '==> openblas pkg-config: %s %s\n' "$ob_cflags" "$ob_libs"
   printf '==> libzstd pkg-config: %s %s\n' "$zstd_cflags" "$zstd_libs"
 
-  if [[ "$ob_cflags" == *-fopenmp* ]]; then
+  local ob_cflags_no_xpp
+  ob_cflags_no_xpp="$(printf '%s' "$ob_cflags" | sed -E 's/-Xpreprocessor[[:space:]]+-fopenmp//g')"
+  if [[ "$ob_cflags_no_xpp" == *-fopenmp* ]]; then
     printf 'openblas.pc cflags contain bare -fopenmp: %s\n' "$ob_cflags" >&2
     return 1
   fi
@@ -282,10 +291,16 @@ verify_macos_deps() {
 
   local gf_lib qm_lib
   gf_lib="$(PATH="$test_path" gfortran -print-file-name=libgfortran.dylib)"
-  qm_lib="$(PATH="$test_path" gfortran -print-file-name=libquadmath.dylib)"
-  if [[ ! -e "$gf_lib" || ! -e "$qm_lib" ]]; then
-    printf 'gfortran runtime libraries not found: %s %s\n' "$gf_lib" "$qm_lib" >&2
+  if [[ ! -e "$gf_lib" ]]; then
+    printf 'gfortran runtime library not found: %s\n' "$gf_lib" >&2
     return 1
+  fi
+  if [[ "$(uname -m)" == "x86_64" ]]; then
+    qm_lib="$(PATH="$test_path" gfortran -print-file-name=libquadmath.dylib)"
+    if [[ ! -e "$qm_lib" ]]; then
+      printf 'gfortran quadmath runtime library not found: %s\n' "$qm_lib" >&2
+      return 1
+    fi
   fi
 
   local tmpdir smoke_rc=0

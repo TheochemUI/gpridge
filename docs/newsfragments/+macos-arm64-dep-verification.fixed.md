@@ -1,0 +1,1 @@
+Allow Apple Clang `-Xpreprocessor -fopenmp` in staged `openblas.pc` checks, restrict the `libquadmath.dylib` check to `x86_64` macOS (where GCC ships `libquadmath`), and avoid `pipefail` `SIGPIPE` during `gfortran` binary discovery in `scripts/cibuildwheel_macos.sh`.
