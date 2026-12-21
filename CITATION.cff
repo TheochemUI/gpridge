@@ -17,7 +17,7 @@ title: "GPRidge: shared-observation Gaussian-process searches from reaction path
 # from project_version import project_version
 # cog.outl(f"version: {project_version()}")
 # ]]]
-version: 1.5.1
+version: 1.5.2
 # [[[end]]]
 license: MIT
 date-released: 2026-12-20

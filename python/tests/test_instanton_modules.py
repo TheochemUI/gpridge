@@ -161,13 +161,21 @@ def test_path_hessian_gp_interpolation_symmetry_and_edges():
     with pytest.raises(RuntimeError, match="no samples"):
         PathHessianGP().predict([0.2])
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("error", RuntimeWarning)
         fallback = PathHessianGP()
         fallback.add(thetas[:3], hess[:3])
-        assert fallback.fit(grid=np.array([0.0])) == pytest.approx(0.4)
+        assert fallback.fit(
+            grid=np.array([-0.5, math.nan, math.inf, 0.0])
+        ) == pytest.approx(0.4)
+        fb_mean, _ = fallback.predict([0.5, 1.4])
+        assert np.max(np.abs(fb_mean - np.transpose(fb_mean, (0, 2, 1)))) == 0.0
         mixed = PathHessianGP()
         mixed.add(thetas[:3], hess[:3])
-        assert mixed.fit(grid=np.array([0.0, 0.6])) == pytest.approx(0.6)
+        assert mixed.fit(
+            grid=np.array([0.0, -0.5, math.nan, math.inf, 0.6])
+        ) == pytest.approx(0.6)
+        mx_mean, _ = mixed.predict([0.5, 1.4])
+        assert np.max(np.abs(mx_mean - np.transpose(mx_mean, (0, 2, 1)))) == 0.0
     broken = PathHessianGP()
     with pytest.raises(IndexError):
         broken.add(np.array([0.1, 0.2]), np.eye(2))
@@ -191,6 +199,31 @@ def test_path_hessian_fit_skips_singular_length(monkeypatch):
     monkeypatch.setattr(np.linalg, "cholesky", flaky)
     assert model.fit(grid=np.array([0.2, 0.7])) == pytest.approx(0.7)
     assert calls["n"] >= 2
+
+
+def test_path_hessian_fit_skips_singular_solve(monkeypatch):
+    # aarch64 dgesv raises on the NaN pivot from a length-0 kernel.
+    # The grid search must skip that solve and keep the next length.
+    rng = np.random.default_rng(1)
+    theta = np.array([0.0, 0.35, 1.1])
+    hess = rng.normal(size=(theta.size, 2, 2))
+    hess = 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
+    model = PathHessianGP()
+    assert model.add(theta, hess) == 3
+    real = np.linalg.solve
+    calls = {"n": 0}
+
+    def solve(matrix, rhs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise np.linalg.LinAlgError("Singular matrix")
+        return real(matrix, rhs)
+
+    monkeypatch.setattr(np.linalg, "solve", solve)
+    assert model.fit(grid=np.array([0.2, 0.7])) == pytest.approx(0.7)
+    mean, std = model.predict(np.array([0.2, 1.0]))
+    assert np.isfinite(mean).all()
+    assert np.isfinite(std).all()
 
 
 def test_manifold_variance_scale_and_length_guards():
@@ -234,13 +267,15 @@ def test_manifold_variance_scale_and_length_guards():
     for bad in (0.0, -0.5, math.nan):
         assert signal.marginal(bad) == -np.inf
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+        warnings.simplefilter("error", RuntimeWarning)
         signal.sigma2 = float("nan")
         _, _, _, guarded = signal.posterior([[1.0]], variance=True)
         assert float(guarded[0]) == 0.0
+        assert float(signal._energy_std[0]) == 0.0
         signal.sigma2 = -3.0
         _, _, _, guarded = signal.posterior([[1.0]], variance=True)
         assert float(guarded[0]) == 0.0
+        assert float(signal._energy_std[0]) == 0.0
     signal.sigma2 = 4.5
     node, node_g, _, node_std = signal.posterior([[0.0]], variance=True)
     assert abs(float(node[0]) - 3.0) < 1e-10
@@ -302,6 +337,36 @@ def test_manifold_variance_scale_and_length_guards():
     assert np.max(np.abs(fd - grad)) < 1e-4
     assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) < 1e-14
     assert base.shape == (1,)
+
+
+def test_manifold_hessian_stays_symmetric_when_the_outer_products_disagree(
+    monkeypatch,
+):
+    """The outer-product einsums are symmetric in (i, p) only in exact arithmetic.
+
+    Rounding can leave their two triangles a little apart, by an amount that
+    depends on the NumPy and BLAS build. A fixed relative offset on the upper
+    triangle stands in for that, so the check does not depend on the last bits
+    of the fitted weights.
+    """
+    probe = ManifoldEnergyForce(2, jitter=1e-12)
+    rng = np.random.default_rng(2)
+    z = rng.normal(size=(5, 2))
+    probe.add(z, rng.normal(size=5), rng.normal(size=(5, 2)))
+    probe.set_length_scale(0.6)
+    query = np.array([[0.2, -0.3]])
+    real = np.einsum
+
+    def lopsided_outer_product(subscripts, *operands, **kwargs):
+        out = real(subscripts, *operands, **kwargs)
+        if subscripts == "qt,qti,qtp->qip":
+            upper = np.triu(np.ones(out.shape[-2:], dtype=bool), k=1)
+            out = np.where(upper, out * (1.0 + 2.0**-40), out)
+        return out
+
+    monkeypatch.setattr(np, "einsum", lopsided_outer_product)
+    _, _, hess, _ = probe.posterior(query, hessian=True, variance=False)
+    assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) < 1e-14
 
 
 def test_cokriging_forms_predictions_and_failures():
@@ -643,3 +708,18 @@ def test_chirped_guards_reject_nonpositive_period_and_zero_action():
     assert math.isfinite(without_moment["log_g"])
     with pytest.raises(ValueError, match="invalid energies"):
         goswami_factor_two_moment(2.0, 1.0, 0.0, 1.0, 10.0)
+
+    rng = np.random.default_rng(7)
+    taus = np.array([0.0, 0.8, 2.1, 4.0])
+    hess = rng.normal(size=(taus.size, 2, 2))
+    hess = 0.5 * (hess + np.transpose(hess, (0, 2, 1)))
+    chirped = ChirpedPathHessianGP(ChirpSchedule.uniform(), 5.0, 2, jitter=1e-10)
+    assert chirped.add_tau(taus, hess) == taus.size
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert chirped.fit(
+            grid=np.array([0.0, -1.0, math.nan, math.inf, 0.6])
+        ) == pytest.approx(0.6)
+    pred_h, pred_std = chirped.predict_tau(np.array([0.4, 1.7, 3.2]))
+    assert np.max(np.abs(pred_h - np.swapaxes(pred_h, -1, -2))) == 0.0
+    assert np.all(np.isfinite(pred_std))

@@ -317,14 +317,15 @@ class JointEFH:
         # Equilibrate by the diagonal scale of signal+noise so blocks share a magnitude.
         scale = np.sqrt(np.maximum(np.diag(K), 0.0) + nug)
         scale = np.maximum(scale, 1e-8)
-        Ks = (K + np.diag(nug)) / scale[:, None] / scale[None, :]
+        Ks = (K + np.diag(nug)) / (scale[:, None] * scale[None, :])
+        Ks = 0.5 * (Ks + Ks.T)
         Ks.flat[:: Ks.shape[0] + 1] += 1e-10
         y = self._targets() / scale
         try:
             chol, lower = cho_factor(Ks, lower=True, check_finite=False)
+            alpha = cho_solve((chol, lower), y, check_finite=False)
         except np.linalg.LinAlgError:
             return -np.inf, None
-        alpha = cho_solve((chol, lower), y, check_finite=False)
         logdet = 2.0 * float(np.sum(np.log(np.diag(chol)))) + 2.0 * float(
             np.sum(np.log(scale))
         )

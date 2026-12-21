@@ -245,6 +245,12 @@ class ManifoldEnergyForce:
             # -k (delta_i a_p + delta_p a_i), summed on training
             mix = np.einsum("qt,qti,tp->qip", k, delta, a_g)
             hess_w -= mix + np.transpose(mix, (0, 2, 1))
+            # Each outer product is symmetric in (i, p) in exact arithmetic.
+            # In floating point, einsum rounds (w d_i) d_p and (w d_p) d_i
+            # apart, and the gap grows with cancellation in the training sum.
+            # Average the two triangles before scaling by 1/ell^2. An already
+            # symmetric matrix, and the diagonal, are unchanged.
+            hess_w = 0.5 * (hess_w + np.transpose(hess_w, (0, 2, 1)))
             hess = hess_w / (ell * ell)
         if variance:
             # One triangular solve for every query gradient channel, and one
@@ -275,9 +281,7 @@ class ManifoldEnergyForce:
                 signal = 0.0
             std = np.sqrt(signal * np.mean(var_w, axis=1)) / ell
             esol = solved[:, nq * d :].T
-            var_e = self.sigma2 * np.maximum(
-                1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0
-            )
+            var_e = signal * np.maximum(1.0 - np.einsum("qi,qi->q", c_e, esol), 0.0)
             self._energy_std = np.sqrt(var_e)
         return mean, grad, hess, std
 

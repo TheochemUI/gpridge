@@ -148,22 +148,24 @@ PKG_CONFIG_PATH = "/opt/zstd/lib/pkgconfig"
 LD_LIBRARY_PATH = "/opt/zstd/lib"
 
 [tool.cibuildwheel.macos]
-# Homebrew's openblas, libomp, and zstd are keg-only: point pkg-config and
-# the linker at the development files. libzstd.pc and the library next to
-# the headers are required; the runtime libzstd.1.dylib is not enough.
-# Homebrew's Fortran runtime requires macOS 15. delocate checks the minimum
-# OS version of the bundled libraries. bindgen needs libclang.dylib; the
-# before-all script stages that directory at $HOME/.local/libclang from
-# Xcode, the Command Line Tools, or Homebrew llvm only when neither is
-# present. LIBCLANG_PATH is that staged path, so it resolves on macos-15
-# (arm64) and macos-15-intel (x86_64) when the llvm keg is absent.
-# rgdesc builds rgconf with feature capnp-wire, so its build script needs
-# Homebrew's capnp compiler even though setup args pass -Duse_capnp=false
+# Stage openblas, libomp, and zstd into $HOME/.local/macos-deps so both
+# macos-15 (arm64, Homebrew bottles) and macos-15-intel (x86_64, conda-forge
+# pthreads openblas, llvm-openmp, zstd, capnproto, and gfortran via micromamba
+# to avoid multi-hour Homebrew source builds) share one clean prefix layout
+# without exposing unrelated libraries (such as conda libc++) to Apple Clang.
+# libzstd.pc and the library next to the headers are required; the runtime
+# libzstd.1.dylib is not enough. MACOSX_DEPLOYMENT_TARGET=15.0 matches the
+# Fortran runtime minimum OS version checked by delocate. bindgen needs
+# libclang.dylib; before-all stages that directory at $HOME/.local/libclang
+# from Xcode, Command Line Tools, or Homebrew llvm only when neither is
+# present. rgdesc builds rgconf with feature capnp-wire, so its build script
+# needs the capnp compiler on PATH even though setup args pass -Duse_capnp=false
 # (pycapnp in test-requires is a pip package).
-# rustc builds the vendored crates offline.
+# Setting DYLD_FALLBACK_LIBRARY_PATH inside repair-wheel-command (after /bin/sh)
+# lets delocate-wheel resolve @rpath dylibs across macOS SIP boundaries.
 before-all = "bash {project}/scripts/cibuildwheel_macos.sh"
-repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"
-environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PATH = "$(brew --prefix openblas)/lib/pkgconfig:$(brew --prefix zstd)/lib/pkgconfig", CPPFLAGS = "-I$(brew --prefix libomp)/include -I$(brew --prefix zstd)/include", LDFLAGS = "-L$(brew --prefix libomp)/lib -L$(brew --prefix zstd)/lib", LIBCLANG_PATH = "$HOME/.local/libclang", MACOSX_DEPLOYMENT_TARGET = "15.0", CARGO_NET_OFFLINE = "true" }
+repair-wheel-command = "DYLD_FALLBACK_LIBRARY_PATH=\"$HOME/.local/macos-deps/lib\" delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel}"
+environment = { PATH = "$HOME/.local/bin:$HOME/.cargo/bin:$PATH", PKG_CONFIG_PATH = "$HOME/.local/macos-deps/lib/pkgconfig", CPPFLAGS = "-I$HOME/.local/macos-deps/include", LDFLAGS = "-L$HOME/.local/macos-deps/lib -Wl,-rpath,$HOME/.local/macos-deps/lib -Wl,-headerpad_max_install_names", LIBCLANG_PATH = "$HOME/.local/libclang", MACOSX_DEPLOYMENT_TARGET = "15.0", CARGO_NET_OFFLINE = "true" }
 
 [dependency-groups]
 # Kept in the environment by `uv sync` so the meson-python editable loader
