@@ -865,3 +865,29 @@ TEST(GpState, SaveDoesNotOverwriteTheSharedWritingTemporary)
     const auto loaded = gpr::io::loadTrainedGpState(path.string());
     EXPECT_EQ(loaded.observations.R.rows(), 2);
 }
+
+TEST(GpState, FailedSaveRemovesItsTemporary)
+{
+    auto atoms = atomsWithCutoff(4.0, 0.2);
+    gpr::GaussianProcessRegression gp;
+    initialize(gp, atoms);
+    const auto directory = scratchPath("gp-state-failed-save");
+    std::filesystem::remove_all(directory);
+    const auto path = directory / "gp-state.npz";
+    std::filesystem::create_directories(path);
+    {
+        std::ofstream out(path / "occupied", std::ios::binary);
+        out << "occupied";
+        ASSERT_TRUE(static_cast<bool>(out));
+    }
+
+    EXPECT_THROW(
+        gpr::io::saveTrainedGpState(path.string(), gp, twoRows(), atoms),
+        std::exception);
+
+    const auto prefix = path.filename().string() + ".writing";
+    for (const auto& entry: std::filesystem::directory_iterator(directory))
+        EXPECT_NE(entry.path().filename().string().rfind(prefix, 0), 0u)
+            << entry.path();
+    EXPECT_TRUE(std::filesystem::is_directory(path));
+}
