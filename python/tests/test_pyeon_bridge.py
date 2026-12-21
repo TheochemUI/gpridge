@@ -146,15 +146,22 @@ def test_matter_to_ase_falls_back_when_the_converter_raises(monkeypatch):
     package = types.ModuleType("pyeonclient")
     bridge = types.ModuleType("pyeonclient.ase_bridge")
 
-    def broken(matter, pbc=None):
-        raise RuntimeError("converter failed")
+    def incompatible(matter, pbc=None):
+        raise TypeError("incompatible converter signature")
 
-    bridge.matter_to_ase = broken
+    bridge.matter_to_ase = incompatible
     package.ase_bridge = bridge
     monkeypatch.setitem(sys.modules, "pyeonclient", package)
     monkeypatch.setitem(sys.modules, "pyeonclient.ase_bridge", bridge)
     atoms = pb.matter_to_ase(FakeMatter([[0, 0, 0], [2.5, 0, 0]]))
     assert len(atoms) == 2
+
+    def broken(matter, pbc=None):
+        raise RuntimeError("converter failed")
+
+    bridge.matter_to_ase = broken
+    with pytest.raises(RuntimeError, match="converter failed"):
+        pb.matter_to_ase(FakeMatter([[0, 0, 0], [2.5, 0, 0]]))
 
 
 def test_ase_to_matter_needs_pyeonclient(no_pyeonclient):
@@ -196,8 +203,11 @@ def test_apply_path_matrix_rejects_bad_shapes_and_unwritable_frames():
     atoms = Atoms("H2", positions=[[0, 0, 0], [1, 0, 0]])
     with pytest.raises(ValueError, match="path rows"):
         pb.apply_path_matrix_to_matters([atoms], np.zeros((2, 6)))
-    with pytest.raises(TypeError, match="cannot set positions"):
+    with pytest.raises(TypeError, match="no positions"):
         pb.apply_path_matrix_to_matters([types.SimpleNamespace()], np.zeros((1, 6)))
+    readonly = types.SimpleNamespace(get_positions=lambda: np.zeros((2, 3)))
+    with pytest.raises(TypeError, match="cannot set positions"):
+        pb.apply_path_matrix_to_matters([readonly], np.zeros((1, 6)))
 
 
 def test_images_from_matters_lays_a_path_between_the_endpoints(no_pyeonclient):
@@ -241,7 +251,9 @@ class _Gp:
         self.rows = []
 
     def add_evaluated_observation(self, atoms, energy, forces):
-        self.rows.append((len(atoms), energy, np.array(forces)))
+        self.rows.append(
+            (len(atoms), energy, np.array(forces), np.array(atoms.get_positions()))
+        )
 
 
 def test_oracle_falls_back_to_the_matter_potential(no_pyeonclient):
@@ -253,7 +265,8 @@ def test_oracle_falls_back_to_the_matter_potential(no_pyeonclient):
     energy, gradient = oracle(np.array([0, 0, 0, 2.6, 0, 0.0]))
     assert energy == -1.5
     np.testing.assert_allclose(gradient, [-0.1, 0, 0, 0.1, 0, 0])
-    np.testing.assert_allclose(matter.positions[1], [2.6, 0, 0])
+    np.testing.assert_allclose(matter.positions[1], [2.5, 0, 0])
     assert gp.rows[0][0] == 2
+    np.testing.assert_allclose(gp.rows[0][3][1], [2.6, 0, 0])
     plain = pb.oracle_from_matter_potential(matter)
     assert plain(np.zeros(6))[0] == -1.5

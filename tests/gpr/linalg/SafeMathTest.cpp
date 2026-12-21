@@ -708,7 +708,7 @@ TEST(SafeMathTest, V010SimdCmAndSubnormalEdges)
     }
 
     // Row-batched Blue norm across extreme scales (3e200 and 3e-200).
-    const double rows_data[6] = {3.0e200, 4.0e200,  0.0,
+    const double rows_data[6] = {3.0e200,  4.0e200,  0.0,
                                  3.0e-200, 4.0e-200, 0.0};
     double rows_out[2] = {0.0, 0.0};
     gpr::safemath::blueNorm2Rows(rows_data, 2, 3, rows_out);

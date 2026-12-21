@@ -668,19 +668,16 @@ def test_two_moment_weight_saturates_and_activates_the_dunham_shift():
     _assert_goswami_identities(moderate, 4.0)
 
 
-def test_negative_half_period_disables_the_dunham_logarithm():
-    # alpha_E changes sign with the period, so 1 - exp(-2 alpha_E) is not a positive log argument.
-    out = goswami_factor_two_moment(
-        energy=0.4,
-        barrier_energy=1.0,
-        reactant_energy=0.0,
-        one_way_action=0.2,
-        half_period=-1.0,
-    )
-    assert out["delta_sigma_dunham"] == 0.0
-    assert out["sigma_eff"] == pytest.approx(0.4)
-    assert math.isfinite(out["log_g"])
-    _assert_goswami_identities(out, 0.2)
+@pytest.mark.parametrize("half_period", [0.0, -1.0, math.inf, math.nan])
+def test_nonpositive_half_period_is_rejected(half_period):
+    with pytest.raises(ValueError, match="invalid energies, half_period, or hbar"):
+        goswami_factor_two_moment(
+            energy=0.4,
+            barrier_energy=1.0,
+            reactant_energy=0.0,
+            one_way_action=0.2,
+            half_period=half_period,
+        )
 
 
 @pytest.mark.parametrize(
@@ -771,5 +768,5 @@ def test_negative_half_period_disables_the_dunham_logarithm():
 def test_goswami_factor_rejects_energies_that_are_not_strictly_inside_the_barrier(
     kwargs,
 ):
-    with pytest.raises(ValueError, match="invalid energies or hbar"):
+    with pytest.raises(ValueError, match="invalid energies, half_period, or hbar"):
         goswami_factor_two_moment(**kwargs)
