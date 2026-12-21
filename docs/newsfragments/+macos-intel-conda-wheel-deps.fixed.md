@@ -1,0 +1,1 @@
+Stage macOS wheel prerequisites (`openblas`, `libomp`, and `zstd`) into `$HOME/.local/macos-deps` with SIP-safe `delocate-wheel` library lookup, using prebuilt `conda-forge` binaries via `micromamba` on `macos-15-intel` (`x86_64`) to avoid multi-hour Homebrew source builds while keeping Apple Clang linked to `/usr/lib/libc++.1.dylib`.
