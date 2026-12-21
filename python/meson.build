@@ -78,6 +78,12 @@ gpr_py_core = py.extension_module(
     gpr_sbom_digest_h,
     dependencies: [nanobind_dep, gpridge_dep, gpridge_deps],
     cpp_args: gpridge_args + ['-I' + meson.project_build_root()],
+    # Pin C++ as the link language so Meson does not append gfortran's
+    # --print-search-dirs library paths when linking rgpot's static Fortran
+    # kernels (matching libgpridge and libgpr_engine). On macOS with a
+    # conda-forge gfortran, those -L flags expose conda's libc++.dylib
+    # (@rpath/libc++.1.dylib) ahead of /usr/lib/libc++.tbd.
+    link_language: 'cpp',
     install: true,
     subdir: 'gpridge',
     # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).

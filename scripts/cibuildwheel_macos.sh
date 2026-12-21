@@ -175,6 +175,17 @@ prepare_macos_deps_x86_64() {
   done
   [[ "$create_ok" == 1 ]]
 
+  # Remove unversioned link-time libc++ / libc++abi symlinks from the private
+  # conda prefix while keeping versioned libc++.1*.dylib intact for capnp and
+  # gfortran's ld64 at runtime. Even if a subproject link adds -L$conda_prefix/lib
+  # (e.g. via gfortran --print-search-dirs), Apple Clang's -lc++ will still
+  # resolve to the macOS SDK /usr/lib/libc++.tbd (/usr/lib/libc++.1.dylib).
+  rm -f \
+    "${conda_prefix}/lib/libc++.dylib" \
+    "${conda_prefix}/lib/libc++.tbd" \
+    "${conda_prefix}/lib/libc++abi.dylib" \
+    "${conda_prefix}/lib/libc++abi.tbd"
+
   shopt -s nullglob
   stage_globs "${stage_prefix}/include" \
     "${conda_prefix}/include/"omp*.h \
@@ -319,29 +330,54 @@ EOF
       -o "${tmpdir}/hello"
     "${tmpdir}/hello" >/dev/null
 
+    cat > "${tmpdir}/smoke_f.f90" << 'EOF'
+function smoke_scale(x) bind(C, name="smoke_scale") result(y)
+  use iso_c_binding, only: c_double
+  implicit none
+  real(c_double), value :: x
+  real(c_double) :: y
+  y = 2.0_c_double * x
+end function smoke_scale
+EOF
+    PATH="$test_path" gfortran -c -J"${tmpdir}" "${tmpdir}/smoke_f.f90" -o "${tmpdir}/smoke_f.o"
+
+    gf_libs_raw="$(PATH="$test_path" gfortran --print-search-dirs | awk '/^libraries: =/{sub(/^libraries: =/, ""); print}')"
+    gf_lflags=()
+    IFS=':' read -r -a gf_dirs <<< "$gf_libs_raw"
+    for dir in ${gf_dirs[@]+"${gf_dirs[@]}"}; do
+      if [[ -n "$dir" && -d "$dir" ]]; then
+        gf_lflags+=("-L${dir}")
+      fi
+    done
+
     cat > "${tmpdir}/smoke.cpp" << 'EOF'
 #include <cblas.h>
 #include <omp.h>
 #include <string>
+extern "C" double smoke_scale(double x);
 int main() {
   double a[2] = {1.0, 2.0};
   double b[2] = {3.0, 4.0};
-  double d = cblas_ddot(2, a, 1, b, 1);
+  double d = smoke_scale(cblas_ddot(2, a, 1, b, 1));
   std::string s = "ok";
   int t = omp_get_max_threads();
-  return (d == 11.0 && !s.empty() && t >= 1) ? 0 : 1;
+  return (d == 22.0 && !s.empty() && t >= 1) ? 0 : 1;
 }
 EOF
+    # Simulate a mixed C++/Fortran link with gfortran's search dirs on the
+    # command line so any exposed conda libc++.dylib fails here rather than at
+    # delocate-wheel.
     # shellcheck disable=SC2086
-    c++ -std=c++20 "${tmpdir}/smoke.cpp" \
+    c++ -std=c++20 "${tmpdir}/smoke.cpp" "${tmpdir}/smoke_f.o" \
       -I"${stage_prefix}/include" -Xpreprocessor -fopenmp \
       $ob_cflags $ob_libs \
       -L"${stage_prefix}/lib" -Wl,-rpath,"${stage_prefix}/lib" -lomp \
+      ${gf_lflags[@]+"${gf_lflags[@]}"} -lgfortran \
       -o "${tmpdir}/smoke"
     "${tmpdir}/smoke"
 
     smoke_libs="$(otool -L "${tmpdir}/smoke")"
-    if [[ "$smoke_libs" != *"/usr/lib/libc++.1.dylib"* || "$smoke_libs" == *"conda-macos-deps"* ]]; then
+    if [[ "$smoke_libs" != *"/usr/lib/libc++.1.dylib"* || "$smoke_libs" == *"@rpath/libc++"* || "$smoke_libs" == *"conda-macos-deps"* ]]; then
       printf 'unexpected C++ linkage in macOS smoke check:\n%s\n' "$smoke_libs" >&2
       exit 1
     fi

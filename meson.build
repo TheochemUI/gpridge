@@ -2640,6 +2640,7 @@ if get_option('use_capnp')
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         install: false,
     )
 endif
@@ -2668,6 +2669,7 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
         ],
         dependencies: [rgpot_dep, rgpot_rpc_headers],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         install: false,
     )
 endif
@@ -2700,6 +2702,7 @@ if build_lammps_engine
             declare_dependency(link_args: ['-ldl']),
         ],
         cpp_args: gpridge_args,
+        link_language: 'cpp',
         # enabled asks for the plugin, so the consumer builds it before
         # install. auto does not: a build that never produced the library
         # must still install.
@@ -3242,6 +3245,7 @@ libgpr_scheme2_product = shared_library(
     dependencies: gpridge_deps,
     cpp_args: gpridge_args,
     include_directories: gpridge_incdirs,
+    link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
     install_rpath: env_libdir,
@@ -4342,6 +4346,7 @@ if get_option('with_tests')
             install: false,
             dependencies: [gpridge_dep],
             link_with: [libgpridge],
+            link_language: 'cpp',
         )
         # capi_shutdown.py launches uninstrumented `env true` with
         # LD_PRELOAD=libcapi_shutdown_probe.so, so unlike test_gprn_shutdown
