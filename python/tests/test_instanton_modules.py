@@ -304,14 +304,15 @@ def test_manifold_variance_scale_and_length_guards():
     assert base.shape == (1,)
 
 
-def test_manifold_hessian_stays_symmetric_when_the_training_sum_is_reversed(
+def test_manifold_hessian_stays_symmetric_when_the_outer_products_disagree(
     monkeypatch,
 ):
-    """The outer-product einsums are symmetric only up to summation order.
+    """The outer-product einsums are symmetric in (i, p) only in exact arithmetic.
 
-    Summing the training axis forward on and below the diagonal and backward
-    above it is the same multiset of products. On this draw that order splits
-    the off-diagonal entries by about 2e-11.
+    Rounding can leave their two triangles a little apart, by an amount that
+    depends on the NumPy and BLAS build. A fixed relative offset on the upper
+    triangle stands in for that, so the check does not depend on the last bits
+    of the fitted weights.
     """
     probe = ManifoldEnergyForce(2, jitter=1e-12)
     rng = np.random.default_rng(2)
@@ -321,24 +322,14 @@ def test_manifold_hessian_stays_symmetric_when_the_training_sum_is_reversed(
     query = np.array([[0.2, -0.3]])
     real = np.einsum
 
-    def reversed_training_sum(subscripts, *operands, **kwargs):
-        if subscripts != "qt,qti,qtp->qip":
-            return real(subscripts, *operands, **kwargs)
-        weight, left, right = operands
-        n_query, n_train = weight.shape
-        dimension = left.shape[-1]
-        out = np.empty((n_query, dimension, dimension), dtype=np.float64)
-        for q in range(n_query):
-            for i in range(dimension):
-                for p in range(dimension):
-                    acc = 0.0
-                    order = range(n_train) if i <= p else range(n_train - 1, -1, -1)
-                    for t in order:
-                        acc += (weight[q, t] * left[q, t, i]) * right[q, t, p]
-                    out[q, i, p] = acc
+    def lopsided_outer_product(subscripts, *operands, **kwargs):
+        out = real(subscripts, *operands, **kwargs)
+        if subscripts == "qt,qti,qtp->qip":
+            upper = np.triu(np.ones(out.shape[-2:], dtype=bool), k=1)
+            out = np.where(upper, out * (1.0 + 2.0**-40), out)
         return out
 
-    monkeypatch.setattr(np, "einsum", reversed_training_sum)
+    monkeypatch.setattr(np, "einsum", lopsided_outer_product)
     _, _, hess, _ = probe.posterior(query, hessian=True, variance=False)
     assert np.max(np.abs(hess - np.transpose(hess, (0, 2, 1)))) < 1e-14
 
