@@ -447,7 +447,12 @@ def draw_profile_plate(
             )
             centre = np.mean(box, axis=0)
             sax = fig.add_axes(
-                [left + 0.04 * slot, bottom + 0.18 * height, slot * 0.92, height * 0.60],
+                [
+                    left + 0.04 * slot,
+                    bottom + 0.18 * height,
+                    slot * 0.92,
+                    height * 0.60,
+                ],
                 label=f"Strip {k}",
             )
             sax.imshow(
@@ -540,15 +545,17 @@ def main():
                 args.observations, structures[0]
             )
             cloud_energy = cloud_energy - energies[0]
-            if any(g is None for g in band_gradients) and args.observations.suffix == ".h5":
+            if (
+                any(g is None for g in band_gradients)
+                and args.observations.suffix == ".h5"
+            ):
                 h5_band = read_h5_band(
                     str(args.observations),
                     atomic_numbers=structures[0].numbers,
                     cell=structures[0].cell,
                 )
-                if (
-                    h5_band.gradients is not None
-                    and len(h5_band.gradients) == len(structures)
+                if h5_band.gradients is not None and len(h5_band.gradients) == len(
+                    structures
                 ):
                     band_gradients = [
                         np.asarray(g, dtype=float) for g in h5_band.gradients
@@ -608,8 +615,12 @@ def main():
             theme=_PAPER,
         )
         try:
-            fig.savefig(args.output / "profile.pdf", dpi=210, facecolor=fig.get_facecolor())
-            fig.savefig(args.output / "profile.png", dpi=200, facecolor=fig.get_facecolor())
+            fig.savefig(
+                args.output / "profile.pdf", dpi=210, facecolor=fig.get_facecolor()
+            )
+            fig.savefig(
+                args.output / "profile.png", dpi=200, facecolor=fig.get_facecolor()
+            )
         finally:
             plt.close(fig)
         save_web_pair(
@@ -635,7 +646,9 @@ def main():
             theme=_PAPER,
         )
         try:
-            fig.savefig(args.output / "profile.png", dpi=180, facecolor=fig.get_facecolor())
+            fig.savefig(
+                args.output / "profile.png", dpi=180, facecolor=fig.get_facecolor()
+            )
         finally:
             plt.close(fig)
 
@@ -649,7 +662,9 @@ def main():
             theme=_PAPER,
         )
         try:
-            fig.savefig(args.output / "path-2d.png", dpi=180, facecolor=fig.get_facecolor())
+            fig.savefig(
+                args.output / "path-2d.png", dpi=180, facecolor=fig.get_facecolor()
+            )
         finally:
             plt.close(fig)
 

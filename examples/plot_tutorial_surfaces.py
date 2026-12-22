@@ -188,9 +188,7 @@ def muller_brown(theme: PlotTheme = _PAPER):
             weight="bold",
             pad=10,
         )
-        _colorbar(
-            fig, ax, norm, "Energy above reactant (reduced units)", theme
-        )
+        _colorbar(fig, ax, norm, "Energy above reactant (reduced units)", theme)
         return fig
 
 
@@ -320,7 +318,12 @@ def trained_gp(theme: PlotTheme = _PAPER):
 
     with mpl.rc_context(_theme_rc(theme)):
         fig, axes = plt.subplots(
-            1, 2, figsize=(9.6, 5.4), layout="constrained", sharey=True, facecolor=theme.facecolor
+            1,
+            2,
+            figsize=(9.6, 5.4),
+            layout="constrained",
+            sharey=True,
+            facecolor=theme.facecolor,
         )
         fig.get_layout_engine().set(rect=(0.0, 0.08, 1.0, 0.80), w_pad=0.08)
         for ax, zz, subtitle in zip(
@@ -336,7 +339,9 @@ def trained_gp(theme: PlotTheme = _PAPER):
                 color=_INK,
                 lw=1.9,
                 zorder=5,
-                path_effects=[path_effects.withStroke(linewidth=4.2, foreground=_WHITE)],
+                path_effects=[
+                    path_effects.withStroke(linewidth=4.2, foreground=_WHITE)
+                ],
             )
             ax.scatter(
                 trace[:, 0],
@@ -402,7 +407,11 @@ def main():
     )
     args = parser.parse_args()
 
-    targets = list(plots.items()) if args.figure == "all" else [(args.figure, plots[args.figure])]
+    targets = (
+        list(plots.items())
+        if args.figure == "all"
+        else [(args.figure, plots[args.figure])]
+    )
     if args.web_pair or args.figure == "all":
         out_dir = args.output
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -410,8 +419,12 @@ def main():
             stem = out_dir / name
             fig = fn(_PAPER)
             try:
-                fig.savefig(stem.with_suffix(".pdf"), dpi=210, facecolor=fig.get_facecolor())
-                fig.savefig(stem.with_suffix(".png"), dpi=200, facecolor=fig.get_facecolor())
+                fig.savefig(
+                    stem.with_suffix(".pdf"), dpi=210, facecolor=fig.get_facecolor()
+                )
+                fig.savefig(
+                    stem.with_suffix(".png"), dpi=200, facecolor=fig.get_facecolor()
+                )
             finally:
                 plt.close(fig)
             save_web_pair(

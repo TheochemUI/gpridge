@@ -182,7 +182,10 @@ html_title = f"GPRidge {release}"
 # Page-view analytics are off unless the build sets GPRIDGE_DOCS_ANALYTICS
 # to the script URL, so a local, PR or fork build loads no external script.
 _analytics = os.environ.get("GPRIDGE_DOCS_ANALYTICS", "")
-html_js_files = ["reading.js", *(((_analytics, {"defer": "defer"}),) if _analytics else ())]
+html_js_files = [
+    "reading.js",
+    *(((_analytics, {"defer": "defer"}),) if _analytics else ()),
+]
 
 # Project Pages URL on the custom domain. _extra/CNAME names the same host
 # so the Pages deploy keeps it; its DNS CNAME record points at
@@ -552,7 +555,9 @@ def _register_previews(app, env):
     if not pin.is_file():
         return
     rows = [
-        line.strip() for line in pin.read_text(encoding="utf-8").splitlines()[1:] if line.strip()
+        line.strip()
+        for line in pin.read_text(encoding="utf-8").splitlines()[1:]
+        if line.strip()
     ]
     pinned = {"_figures/" + row.split()[1] for row in rows}
     for source, (_, name) in env.images.items():
@@ -572,7 +577,9 @@ def _preview_html(app, _page, _template, context, _tree):
         return
     choices = {}
     for source, name in app.builder.images.items():
-        if "_figures/" not in source or not source.endswith(("-light.png", "-dark.png")):
+        if "_figures/" not in source or not source.endswith(
+            ("-light.png", "-dark.png")
+        ):
             continue
         base, suffix = name.rsplit("-", 1)
         url = context["pathto"](f"{app.builder.imagedir}/{base}.png", resource=True)
