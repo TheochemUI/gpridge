@@ -112,7 +112,10 @@ setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          # explicit Meson configuration that provides MPI.
          '-Duse_openblas=true', '-Duse_openmp=true', '-Duse_mpi=false']
 install = ['--skip-subprojects']
-dist = ['--include-subprojects']
+# Default `python -m build --sdist` emits the thin PyPI source distribution
+# (tracked sources, wrap pins, packagefiles overlays, and build SBOM).
+# CI passes `-Cdist-args=--include-subprojects` after vendor_sdist_deps.py
+# to build the offline vendored source bundle for wheel compilation.
 
 # Wheels retain the platform toolchain's portable ISA baseline.
 # Direct Meson builds keep the configured simd_baseline for local tuning.

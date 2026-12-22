@@ -11,7 +11,7 @@ Use the table to pick an installation route and check what it provides.
 | Pixi environment and Meson                | =gprn=, =gprd=, =libgpridge=, optional Python module                  | Linux x86-64 only (the manifest declares one platform: =linux-64=, glibc 2.28) | CI builds the documentation examples this way (=docbuilder.yml=)                                  |
 | Meson with your own toolchain              | the same                                                               | CI builds the drivers on Linux x86-64 (=c-cpp.yml=) and nowhere else | CI: =c-cpp.yml=                                                                              |
 | pip from a Git checkout                    | Python module =gpridge=, no drivers                                  | Linux                                                             | Configured in =pyproject.toml= and built by the Python bindings job                                           |
-| pip from the release source distribution   | Python module =gpridge=, no drivers                                  | Linux and macOS                                                   | The Linux source install and all wheel builds use this archive                                                |
+| pip from the release source distribution   | Python module =gpridge=, no drivers                                  | Linux and macOS                                                   | PyPI ships the thin source distribution; CI builds wheels from a vendored source bundle                      |
 | Prebuilt wheel                               | Python module =gpridge=, no drivers                                  | See the [[https://pypi.org/project/gpridge/#files][files for the selected PyPI release]]. | Wheels are published by platform for supported CPython versions. |
 | Conda recipe                               | =libgpridge=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
@@ -230,14 +230,14 @@ The wheel jobs pass =-Dsimd_baseline== (empty) through =[tool.cibuildwheel.confi
 
 On macOS, use a wheel if the selected release has one for your Python and architecture.
 Otherwise, build from the release source distribution.
-The source distribution contains the portability changes for the packaged rgpot dependency.
 
-CI builds the source distribution with =python scripts/vendor_sdist_deps.py= followed by =python -m build --sdist=.
-The script downloads the wraps and the crates that the wheel configuration resolves, so that the sdist installs without access to crates.io.
-The =install_sdist= job installs it on an Ubuntu runner after =apt-get install build-essential gfortran cmake ninja-build pkg-config libopenblas-dev liblapacke-dev libclang-dev=.
+CI builds two source archives in =.github/workflows/wheels.yml=.
+The PyPI source distribution (=python -m build --sdist=) contains the tracked sources, pinned Meson wrap files, wrap overlays, and build SBOM, and fetches wraps and Cargo crates during installation.
+The offline vendored bundle (=python scripts/vendor_sdist_deps.py= followed by =python -m build --sdist -Cdist-args=--include-subprojects=) adds the wheel subprojects and their pruned Cargo crate cache for offline wheel compilation (=build_wheels=) and offline source verification (=install_vendored_sdist=).
+The =install_sdist= job installs the PyPI source distribution on an Ubuntu runner after =apt-get install build-essential gfortran cmake ninja-build pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev capnproto=.
 
 Checked: not run for this page, because it is a full source build.
-The =install_sdist= job of =.github/workflows/wheels.yml= installs an sdist and runs the smoke test, and the pixi =build= task above uses the same configuration as an editable install.
+The =install_sdist= and =install_vendored_sdist= jobs of =.github/workflows/wheels.yml= install both source archives and run the smoke test, and the pixi =build= task above uses the same configuration as an editable install.
 
 ** Prebuilt wheels
 

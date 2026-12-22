@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Put the wheel's Meson wraps and crate cache on disk so an sdist builds offline.
+"""Put the wheel's Meson wraps and crate cache on disk so an offline bundle builds.
 
-``python -m build --sdist`` configures with the setup args in
-``pyproject.toml`` and then runs ``meson dist --include-subprojects``.
-That archive contains only the subprojects the configure step actually
-used. A wrap-git checkout is a git worktree, and ``meson dist`` packs a
-git worktree with ``git archive``, which drops uncommitted patches.
-This script downloads the wraps, deletes every ``.git`` under
-``subprojects/`` so the dist copies the patched tree, and fills
+``python -m build --sdist -Cdist-args=--include-subprojects`` configures with
+the setup args in ``pyproject.toml`` and then runs
+``meson dist --include-subprojects``. That archive contains only the
+subprojects the configure step actually used. A wrap-git checkout is a git
+worktree, and ``meson dist`` packs a git worktree with ``git archive``, which
+drops uncommitted patches. This script downloads the wraps, deletes every
+``.git`` under ``subprojects/`` so the dist copies the patched tree, and fills
 ``subprojects/cargo-home`` with the crates the wheel targets resolve.
-``scripts/pack_cargo_home.py`` copies that gitignored cache into the
-archive.
+``scripts/pack_cargo_home.py`` copies that gitignored cache into the archive.
 
-Run this from the repository root before ``python -m build --sdist``.
-The download needs a network. The sdist it prepares does not.
+The default ``python -m build --sdist`` (without ``--include-subprojects``)
+produces the thin PyPI source distribution without running this script.
+
+Run this from the repository root before
+``python -m build --sdist -Cdist-args=--include-subprojects``.
+The download needs a network. The vendored bundle it prepares does not.
 """
 
 from __future__ import annotations
@@ -105,8 +108,12 @@ def prepare_rgpot_for_wheels() -> None:
     # libc++, so the wheel needs no floating-point parsing overlay.
 
     vesin = rgpot / "third_party" / "vesin"
-    # On case-insensitive filesystems, vesin's VERSION shadows C++ <version>
-    # when the vendor directory itself is on the compiler's include path.
+    # On case-insensitive filesystems, an older vesin VERSION file shadowed
+    # C++ <version> when third_party/vesin was on the include path. Pinned
+    # rgpot revisions that renamed VERSION to VESIN_VERSION need no rewrite,
+    # keeping vendored and thin source distributions identical.
+    if not (vesin / "VERSION").is_file():
+        return
     include = vesin / "include"
     include.mkdir(exist_ok=True)
     shutil.copyfile(vesin / "vesin.h", include / "vesin.h")
@@ -298,6 +305,14 @@ CRATE_FEATURES = {
     "linkcell": "capi",
     "minimage": "capi",
     "rgsaddle": "capi",
+}
+# Workspace member compiled by Meson when a subproject uses a virtual Cargo
+# workspace (where `cargo metadata` reports `resolve.root = null`).
+# Root-package workspaces (linkcell, minimage) compile `resolve.root` and
+# skip sibling members such as Python bindings.
+CRATE_PACKAGES = {
+    "rgdesc": "rgdesc-capi",
+    "rgsafemath": "rgsafemath-capi",
 }
 WHEEL_PLATFORMS = (
     "x86_64-unknown-linux-gnu",
@@ -567,6 +582,56 @@ def _features_for(crate: Path) -> str:
     return ""
 
 
+def _target_package_for(crate: Path) -> str | None:
+    for key, package in CRATE_PACKAGES.items():
+        if crate.name == key or crate.name.startswith(key + "-"):
+            return package
+    return None
+
+
+def _resolved_packages(data: dict, crate: Path) -> set[tuple[str, str]]:
+    """Packages reachable from the compiled wheel target without dev-only edges."""
+    packages = {pkg["id"]: (pkg["name"], pkg["version"]) for pkg in data["packages"]}
+    resolve = data["resolve"]
+    nodes = {node["id"]: node for node in resolve["nodes"]}
+    target_name = _target_package_for(crate)
+    if target_name is not None:
+        workspace_members = set(data.get("workspace_members", ()))
+        candidates = [
+            pkg["id"]
+            for pkg in data["packages"]
+            if pkg["name"] == target_name
+            and (not workspace_members or pkg["id"] in workspace_members)
+        ]
+        if len(candidates) != 1:
+            raise SystemExit(
+                f"{crate}: expected one workspace member named {target_name!r}, "
+                f"found {len(candidates)}"
+            )
+        start = candidates[0]
+    else:
+        start = resolve.get("root")
+        if start is None:
+            raise SystemExit(
+                f"{crate}: virtual workspace has no CRATE_PACKAGES target entry"
+            )
+    resolved: set[tuple[str, str]] = set()
+    stack = [start]
+    seen: set[str] = set()
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        resolved.add(packages[current])
+        for dep in nodes[current].get("deps", []):
+            kinds = {item.get("kind") for item in dep.get("dep_kinds", [])}
+            if kinds and kinds <= {"dev"}:
+                continue
+            stack.append(dep["pkg"])
+    return resolved
+
+
 def _needed_crates(crate: Path) -> set[tuple[str, str]]:
     env = cargo_env()
     env["CARGO_NET_OFFLINE"] = "true"
@@ -620,23 +685,7 @@ def _needed_crates_query(
         if proc.returncode != 0:
             raise SystemExit(f"{' '.join(cmd)} failed:\n{proc.stderr}")
         data = json.loads(proc.stdout)
-        packages = {
-            pkg["id"]: (pkg["name"], pkg["version"]) for pkg in data["packages"]
-        }
-        nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
-        stack = [data["resolve"]["root"]]
-        seen: set[str] = set()
-        while stack:
-            current = stack.pop()
-            if current in seen:
-                continue
-            seen.add(current)
-            needed.add(packages[current])
-            for dep in nodes[current].get("deps", []):
-                kinds = {item.get("kind") for item in dep.get("dep_kinds", [])}
-                if kinds and kinds <= {"dev"}:
-                    continue
-                stack.append(dep["pkg"])
+        needed.update(_resolved_packages(data, crate))
     return needed
 
 
@@ -853,8 +902,8 @@ def prune_cargo_home(home: Path, roots: list[Path]) -> None:
             if proc.returncode != 0:
                 raise SystemExit(f"{' '.join(cmd)} failed:\n{proc.stderr}")
             data = json.loads(proc.stdout)
-            for pkg in data["packages"]:
-                needed.add(f"{pkg['name']}-{pkg['version']}")
+            for name, version in _resolved_packages(data, crate):
+                needed.add(f"{name}-{version}")
     removed = 0
     for crate_file in (home / "registry" / "cache").glob("*/*.crate"):
         if crate_file.name[: -len(".crate")] in needed:
