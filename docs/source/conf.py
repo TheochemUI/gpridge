@@ -171,13 +171,21 @@ intersphinx_mapping = {
 # -- Options for HTML output -------------------------------------------------
 html_theme = "shibuya"
 html_static_path = ["_static"]
-html_extra_path = ["_extra"]
+html_extra_path = [
+    "_extra",
+    "_figures/gpridge/interactive/lj5.html",
+    "_figures/gpridge/interactive/hcn.html",
+    "_figures/gpridge/interactive/pt111.html",
+]
 html_favicon = "_static/favicon.png"
 html_title = f"GPRidge {release}"
 # Page-view analytics are off unless the build sets GPRIDGE_DOCS_ANALYTICS
 # to the script URL, so a local, PR or fork build loads no external script.
 _analytics = os.environ.get("GPRIDGE_DOCS_ANALYTICS", "")
-html_js_files = [(_analytics, {"defer": "defer"})] if _analytics else []
+html_js_files = [
+    "reading.js",
+    *(((_analytics, {"defer": "defer"}),) if _analytics else ()),
+]
 
 # Project Pages URL on the custom domain. _extra/CNAME names the same host
 # so the Pages deploy keeps it; its DNS CNAME record points at
@@ -539,6 +547,66 @@ def _augment_social_meta(app, pagename, templatename, context, doctree):
     context["metatags"] = metatags + "\n".join(extra) + "\n"
 
 
+def _register_previews(app, env):
+    """Keep each dark/light preview beside its image, including numbered duplicates."""
+    if app.builder.format != "html":
+        return
+    pin = _SOURCE_DIR.parent / "figures.pin"
+    if not pin.is_file():
+        return
+    rows = [
+        line.strip()
+        for line in pin.read_text(encoding="utf-8").splitlines()[1:]
+        if line.strip()
+    ]
+    pinned = {"_figures/" + row.split()[1] for row in rows}
+    for source, (_, name) in env.images.items():
+        if source not in pinned or not source.endswith(".png"):
+            continue
+        for scheme in ("light", "dark"):
+            variant = f"{source.removesuffix('.png')}-{scheme}.png"
+            if variant in pinned:
+                stem = name.removesuffix(".png")
+                app.builder.images[variant] = f"{stem}-{scheme}.png"
+
+
+def _preview_html(app, _page, _template, context, _tree):
+    """Wrap paired figures in <picture> elements while preserving alt text and links."""
+    body = context.get("body", "")
+    if "_images/" not in body:
+        return
+    choices = {}
+    for source, name in app.builder.images.items():
+        if "_figures/" not in source or not source.endswith(
+            ("-light.png", "-dark.png")
+        ):
+            continue
+        base, suffix = name.rsplit("-", 1)
+        url = context["pathto"](f"{app.builder.imagedir}/{base}.png", resource=True)
+        if url in body:
+            preview = url.removesuffix(".png") + "-" + suffix
+            choices[url] = (suffix.removesuffix(".png"), preview)
+
+    def picture(match):
+        url = match.group(1)
+        if url not in choices:
+            return match[0]
+        scheme, variant = choices[url]
+        return (
+            f'<picture><source data-scheme="{scheme}" '
+            f'media="(prefers-color-scheme: {scheme})" srcset="{variant}">'
+            f"{match[0]}</picture>"
+        )
+
+    body = re.sub(r'<img\b[^>]*?\ssrc="([^"]+)"[^>]*>', picture, body)
+    for url, (scheme, variant) in choices.items():
+        body = body.replace(
+            f'poster="{url}"',
+            f'poster="{url}" data-scheme="{scheme}" data-preview="{variant}"',
+        )
+    context["body"] = body
+
+
 def _write_llms_files(app, exception):
     if exception is not None or app.builder.name not in ("html", "dirhtml"):
         return
@@ -551,6 +619,8 @@ def _write_llms_files(app, exception):
 
 
 def setup(app):
+    app.connect("env-updated", _register_previews)
+    app.connect("html-page-context", _preview_html)
     app.connect("html-page-context", _augment_social_meta, priority=600)
     app.connect("html-page-context", _edit_source_link, priority=900)
     app.connect("missing-reference", _plain_doxid_reference)

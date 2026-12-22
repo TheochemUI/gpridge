@@ -101,8 +101,15 @@ The library converts no units.
 With \(\epsilon = \sigma = 1\) the Lennard-Jones energy is in units of \(\epsilon\) and the length in units of \(\sigma\).
 The Muller-Brown surface is the standard two-dimensional test surface in arbitrary units.
 
-#+CAPTION: Muller–Brown energy contours with the band and climbing image from the binding example.
-[[file:../../orgmode/_static/muller-brown.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/surfaces/muller-brown-web.png
+   :alt: Contour map of the Muller-Brown surface with the converged band and climbing image from the binding example.
+   :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf
+
+   Muller–Brown energy contours with the band and climbing image from the
+   binding example.
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf>`__.
+#+end_export
 
 The [[file:binding_examples.org][companion tutorial]] includes the command to regenerate the figure.
 

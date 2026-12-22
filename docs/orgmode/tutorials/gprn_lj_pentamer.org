@@ -5,8 +5,19 @@ Run a Gaussian-process nudged elastic band (GP-NEB) for five atoms bound by a Le
 The trigonal bipyramid exchanges its two axial atoms with two equatorial ones through a square-pyramidal saddle, a Berry pseudorotation.
 You write the two endpoints, run one GP-accelerated band and one band on the oracle alone, compare the barrier and the number of oracle calls, and check the energies against the potential.
 
-#+CAPTION: The white band crosses the square-pyramidal climbing image (SP). The black dots are the separate Lennard-Jones evaluations used to draw the contours. The three structures are the reactant (R), climbing image (SP), and product (P).
-[[file:../../orgmode/_static/gprn_lj5_path_2d.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/lj5/height-web.png
+   :alt: Lennard-Jones pentamer pseudorotation in RMSD progress and deviation coordinates, pairing the contour plan with a 3D energy relief and three cluster structures.
+   :target: https://gpridge.rgoswami.me/lj5.html
+
+   The white band crosses the square-pyramidal climbing image (image 4,
+   0.623 eV) on the fitted Matérn energy surface in plan view and 3D relief.
+   Dashed contours mark relative variances of 0.05, 0.50 and 0.95 around the
+   81 Lennard-Jones samples. The strip shows the reactant, highest image and
+   product coloured by site index.
+   `Interactive viewer <https://gpridge.rgoswami.me/lj5.html>`__ ·
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/height.pdf>`__.
+#+end_export
 
 Oracle call counts and timings can vary with the build and machine.
 
@@ -278,10 +289,19 @@ MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band
 
 From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.
 To plot the standard band, pass =standard.dat= or =standard/band.con= and give it a different output directory.
-The script writes =profile.png= and =path-2d.png=.
+The default run writes =profile.png= and =path-2d.png=; adding =--atlas= (and =--contact-cutoff 1.32= with =pydseamslib=) produces the full light/dark plate set (=plan=, =height=, =profile=), print PDFs and the self-contained offline viewer =index.html=.
 
-#+CAPTION: Energy along the band that gprn returns for the pentamer. The endpoints and the climbing image carry oracle energies, the other images the surrogate's.
-[[file:../../orgmode/_static/gprn_lj5_profile.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/lj5/profile-web.png
+   :alt: Energy profile along the nine-image Lennard-Jones pentamer band peaking at 0.6227 eV with reactant, highest image and product structures below.
+   :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/profile.pdf
+
+   Energy along the converged GP band for the Lennard-Jones pentamer
+   (0.6227 eV barrier at image 4). The endpoints and climbing image carry
+   oracle energies, and the remaining interior images show the surrogate's
+   estimates.
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/profile.pdf>`__.
+#+end_export
 
 The endpoints and climbing image carry oracle energies in the GP band.
 The other six are the surrogate's estimates.

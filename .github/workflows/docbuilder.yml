@@ -110,6 +110,9 @@ jobs:
       - name: Build Doxygen XML -> doxyrest RST
         run: pixi run -e docs doxybuild
 
+      - name: Fetch pinned figures
+        run: pixi run -e docs fetch-figures
+
       - name: Build Sphinx HTML
         run: pixi run -e docs sphinxbld
 
@@ -120,6 +123,9 @@ jobs:
 
       - name: Build doxyYoda C++ API HTML
         run: pixi run -e docs install-doxyhtml
+
+      - name: Check built HTML links and paired previews
+        run: pixi run -e docs check-links
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: github.event.repository.visibility == 'public' && github.event_name != 'pull_request'

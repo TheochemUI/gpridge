@@ -23,6 +23,7 @@ generated =.rst= file or add one to git.
 | Fortran API | =fortran/gpridge.f90= | =python scripts/gen_fortran_reference.py= writes =docs/orgmode/reference/fortran_api.org= |
 | C++ API | the headers under =backend/=, =gpr/=, =data_types/=, =structures/= and =managers/= | Doxygen XML, then doxyrest, into =docs/source/api/= |
 | Python API | the package =python/gpridge= with the stub =_core.pyi= | sphinx-autoapi into =docs/source/autoapi/= |
+| Manual figures and interactive viewers | =docs/figures.pin= (immutable revision of =HaoZeke/plot-docs= on Hugging Face) | =pixi run -e docs fetch-figures= verifies SHA-256 digests into =docs/source/_figures/= |
 | Bibliography | =docs/source/references.bib= | sphinxcontrib-bibtex; cite with =:cite:t:= or =:cite:p:= in an =rst= export block |
 | Changelog | news fragments in =docs/newsfragments/= | towncrier writes =CHANGELOG.md= at release time |
 
@@ -46,10 +47,12 @@ towncrier.
 | =mkrst= | Exports every org file to RST with =emacs --batch --load docs/export.el=, then runs =scripts/rewrite_rst_doc_links.py=. |
 | =setup-doxyrest=, =patch-doxyrest= | Fetch doxyrest at the revision pinned in =pixi.toml= (=57430ce2f=) into =subprojects/doxyrest= and copy the patched Sphinx extension and CSS from =scripts/patches/doxyrest/=. |
 | =doxybuild= | In =docs/source=: =doxygen Doxyfile_gpridge.cfg= (XML only), then =doxyrest -c doxyrest-config.lua=. |
-| =sphinxbld= | =sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build=, after =mkrst= and =doxybuild=. Any warning, including an unresolved reference, fails the build. |
+| =fetch-figures= | Runs =python docs/fetch_figures.py --output docs/source/_figures=, verifying every light/dark preview PNG and interactive HTML viewer against =docs/figures.pin=. Pass =--offline= to verify an existing cache without network access. |
+| =sphinxbld= | =sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build=, after =mkrst=, =doxybuild= and =fetch-figures=. Any warning, including an unresolved reference, fails the build. |
 | =fetch-doxyyoda=, =doxyhtml= | Download the doxyYoda 0.2.2 theme and build the standalone C++ HTML tree in =docs/doxygen-html/html=. |
 | =install-doxyhtml= | Copy that tree to =docs/build/api-cpp/=, after =sphinxbld= and =doxyhtml=. |
-| =docbld= | The whole sequence: =mkrst=, =doxybuild=, =sphinxbld=, =install-doxyhtml=. |
+| =check-links= | Runs =python docs/check_links.py docs/build= to verify pinned figure SHA-256 digests, paired dark previews, interactive viewers and links/markup on figure pages (pass =--full= to audit every page). |
+| =docbld= | The whole sequence: =mkrst=, =doxybuild=, =fetch-figures=, =sphinxbld=, =install-doxyhtml=. |
 | =gen-config-reference=, =gen-fortran-reference= | Regenerate the TOML key page and the Fortran page. |
 | =check-docs-reference= | Run =gen_cli_reference.py --check=, =gen_config_reference.py --check=, =gen_fortran_reference.py --check= and =check_doc_cli_flags.py=. |
 | =lychee-check= | Check links in =README.md=, =CHANGELOG.md=, =CONTRIBUTING.md=, =CODE_OF_CONDUCT.md=, =docs/orgmode/**/*.org= and =docs/*.md= with =.lychee.toml=. |
@@ -124,6 +127,7 @@ build sets it.
 | Block run | =pixi run -e python docs-examples= | a block fails, an output listing differs from what its block prints, or a needed binary is missing under =--strict= |
 | Docs tests | =pixi run -e python docs-tests= | any of the above, the installed-library run or the pytest suites fails |
 | Sphinx build | =pixi run -e docs sphinxbld= | any warning |
+| Built HTML and previews | =pixi run -e docs check-links= | a local link, anchor, or dark preview is missing, or raw org/RST markup appears in the HTML |
 | Links | =pixi run -e docs lychee-check= | a link in the scanned files is dead |
 
 The workflow =.github/workflows/docbuilder.yml= runs the checks in four jobs:

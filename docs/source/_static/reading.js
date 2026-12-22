@@ -1,0 +1,85 @@
+/* Synchronise light/dark figure previews with Shibuya's theme toggle. */
+function prepareManual() {
+    const root = document.documentElement;
+    const previews = document.querySelectorAll("picture source[data-scheme]");
+    const films = Array.from(
+        document.querySelectorAll("video[data-preview]"),
+        (video) => ({ video, poster: video.poster })
+    );
+    if (previews.length || films.length) {
+        const syncPreviews = () => {
+            const theme = root.classList.contains("dark") ? "dark" : "light";
+            for (const source of previews) {
+                source.media = source.dataset.scheme === theme ? "all" : "not all";
+            }
+            for (const { video, poster } of films) {
+                video.poster =
+                    video.dataset.scheme === theme ? video.dataset.preview : poster;
+            }
+        };
+        syncPreviews();
+        new MutationObserver(syncPreviews).observe(root, {
+            attributes: true,
+            attributeFilter: ["class"],
+        });
+    }
+
+    for (const heading of document.querySelectorAll(
+        '.toctree-wrapper > [role="heading"]:not([aria-level])'
+    )) {
+        const section = heading.closest("section");
+        const title = section?.querySelector(":scope > :is(h1,h2,h3,h4,h5,h6)");
+        heading.setAttribute("aria-level", title ? Number(title.tagName[1]) + 1 : 2);
+    }
+
+    // Only put a region in the tab order while the reader needs to scroll it.
+    function updateFocus(element) {
+        const overflow = window.getComputedStyle(element).overflowX;
+        const scrollable =
+            (overflow === "auto" || overflow === "scroll") &&
+            element.scrollWidth > element.clientWidth + 1;
+        if (scrollable && !element.hasAttribute("tabindex")) {
+            element.tabIndex = 0;
+            element.dataset.scrollFocus = "true";
+        } else if (!scrollable && element.dataset.scrollFocus === "true") {
+            element.removeAttribute("tabindex");
+            delete element.dataset.scrollFocus;
+        }
+    }
+
+    const regions = document.querySelectorAll(
+        "article :is(pre,.highlight,.math,.table-wrapper,.output_area,.literal-block-wrapper)"
+    );
+    const updateAll = () => regions.forEach(updateFocus);
+    updateAll();
+    document.fonts?.ready.then(updateAll);
+    if ("ResizeObserver" in window) {
+        const observer = new ResizeObserver((entries) => {
+            for (const entry of entries) updateFocus(entry.target);
+        });
+        regions.forEach((region) => observer.observe(region));
+    } else {
+        window.addEventListener("resize", updateAll);
+    }
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", prepareManual, { once: true });
+} else {
+    prepareManual();
+}
+
+/* Count figure and PDF inspections when Antics analytics is active. */
+document.addEventListener(
+    "click",
+    (event) => {
+        const link = event.target.closest("a, button");
+        if (!link || typeof window.antics?.event !== "function") return;
+        if (link.pathname?.endsWith(".pdf")) {
+            window.antics.event("Open PDF");
+        } else if (link.closest("figure") && link.querySelector("img")) {
+            window.antics.event("Inspect figure");
+        }
+    },
+    { capture: true }
+);

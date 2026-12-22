@@ -39,10 +39,19 @@ Here the oracle is a double-well along the distance \(r\) between two atoms,
 It has a minimum with \(V = 0\) at each of \(r_1\) and \(r_2\) and a barrier top at \(r = 1.5\ \mathrm{\AA}\) with \(V = 0.25\ \mathrm{eV}\).
 A correct search ends there.
 
-#+CAPTION: A slice of the double-well potential in the moving atom’s xy plane. The arc of maximum energy between the two circular minima is the barrier. The markers join the input geometry to the analytical barrier along the starting bond direction.
-[[file:../../orgmode/_static/double-well.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/surfaces/double-well-web.png
+   :alt: Contour slice of the two-atom double-well potential in the moving atom's xy plane showing two circular minima, the barrier ridge at radius 1.5 Angstrom and markers from the input geometry to the analytical saddle.
+   :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/double-well.pdf
 
-From the repository root, reproduce the figure with the dependencies declared in the script.
+   A slice of the double-well potential in the moving atom's xy plane. The
+   arc of maximum energy between the two circular minima is the barrier. The
+   markers join the input geometry to the analytical barrier along the
+   starting bond direction.
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/double-well.pdf>`__.
+#+end_export
+
+From the repository root, reproduce the figure with the dependencies declared in the script (add =--web-pair= for paired light/dark web PNGs and print PDF).
 
 #+begin_src bash :eval no :why regenerates the published figure
 uv run --script examples/plot_tutorial_surfaces.py double-well double-well.png
