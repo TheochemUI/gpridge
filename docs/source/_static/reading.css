@@ -31,6 +31,35 @@ html:root {
     outline-offset: 3px;
 }
 
+/* Figures and light/dark paired previews. */
+article figure {
+    max-width: 100%;
+    margin: 1.6rem auto;
+}
+article figure img,
+article figure picture img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    border-radius: 0.45rem;
+}
+article figure figcaption {
+    margin: 0.75rem auto;
+    max-width: 66ch;
+    line-height: 1.55;
+    font-size: 0.98rem;
+}
+article a:focus-visible img {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+}
+@media (max-width: 42rem) {
+    article figure {
+        margin-block: 1rem;
+    }
+}
+
 /* The standalone C++ reference shares the manual's type and controls. */
 .grid-contents #doc-content,
 .grid-contents .doxyyoda-attrib {

@@ -19,11 +19,24 @@ The search runs in a few seconds.
   The endpoints are the files in =paper/jcim/records/periodic/inputs/heptamer/=.
   The first block reads the environment variable =GPRIDGE_ROOT= for the clone and falls back to the current directory, so run the page from the repository root or set the variable.
 
-#+CAPTION: The Pt island hop in RMSD reaction-valley coordinates. The strip shows the moving region of the island above the frozen layers. Black dots mark Morse evaluations that displace the most mobile atom normal to the slab while holding the other atoms at their band geometry.
-[[file:../../orgmode/_static/pt111-rmsd.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/pt111/height-web.png
+   :alt: Pt(111) heptamer hop on the Morse pair potential in RMSD progress and deviation coordinates, shown in plan view and 3D energy relief with relative variance contours and moving-atom structures below.
+   :target: https://gpridge.rgoswami.me/pt111.html
+
+   The ten-image Pt(111) heptamer hop in RMSD reaction-valley coordinates
+   (plan and 3D relief). The strip shows the 11 moving atoms (the seven-atom
+   island and four relaxing substrate neighbours) above the frozen slab.
+   Samples come from one-sided radial xy-plane expansions of the seven-atom
+   island around each band image, fitted with a stationary Matérn GP
+   (0.589 eV barrier at image 4; product −0.012 eV) and dashed relative
+   variance contours at 0.05, 0.50 and 0.95.
+   `Interactive viewer <https://gpridge.rgoswami.me/pt111.html>`__ ·
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/pt111/height.pdf>`__.
+#+end_export
 
 The plotting script unwraps the moving atoms with the minimum-image convention before aligning them.
-After [[file:../howto/reproducing.org][fetching the figure records]], run it on the archived band.
+After [[file:../howto/reproducing.org][fetching the figure records]], run it on the archived band (pass =--atlas= for the full light/dark plate set, print PDFs and offline viewer).
 
 #+begin_src bash :eval no :why renders the archived band and Morse samples
 uv run --script examples/plot_neb_rmsd.py paper/jcim/records/periodic/heptamer/band.con \

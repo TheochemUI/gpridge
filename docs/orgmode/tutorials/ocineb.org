@@ -55,10 +55,18 @@ One Lennard-Jones atom (\(\epsilon = \sigma = 1\), reduced units) hops between t
 The layer spacing is the pair minimum, \(2^{1/6}\), and the energies are relative to the layer alone.
 The same system is the C API's own test of these entries (=test_capi_gp_neb=).
 
-#+CAPTION: Energy of the adatom at the starting height of 0.8 Lennard–Jones length units. The slice shows the two hollows and the intervening bridge in the frozen square layer. The NEB calculation also relaxes the height.
-[[file:../../orgmode/_static/frozen-layer.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/surfaces/frozen-layer-web.png
+   :alt: Energy contours of a Lennard-Jones adatom at height 0.8 above a frozen 5 by 4 square layer, showing two hollow minima, the intervening bridge saddle and the layer atoms.
+   :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/frozen-layer.pdf
 
-From the repository root, draw this slice with ChemParsePlot.
+   Energy of the adatom at the starting height of 0.8 Lennard–Jones length
+   units. The slice shows the two hollows and the intervening bridge in the
+   frozen square layer. The NEB calculation also relaxes the height.
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/frozen-layer.pdf>`__.
+#+end_export
+
+From the repository root, draw this slice with ChemParsePlot (add =--web-pair= for paired light/dark web PNGs and print PDF).
 
 #+begin_src bash :eval no :why regenerates the published figure
 uv run --script examples/plot_tutorial_surfaces.py frozen-layer frozen-layer.png

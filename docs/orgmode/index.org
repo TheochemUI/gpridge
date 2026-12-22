@@ -23,14 +23,18 @@ The two searches can share their energy and force observations, so evaluations t
   [[https://github.com/TheochemUI/gpridge][Browse the source]]
 
 #+begin_export rst
-.. figure:: ../orgmode/_static/gprn_lj5_path_2d.png
-   :alt: Lennard-Jones energy contours in the RMSD reaction valley with a path through the climbing image and the three cluster structures below.
+.. figure:: /_figures/gpridge/lj5/height-web.png
+   :alt: Lennard-Jones pentamer pseudorotation energy surface in RMSD progress and deviation coordinates, shown in plan view and 3D energy relief with dashed relative variance contours and three cluster structures below.
+   :target: https://gpridge.rgoswami.me/lj5.html
    :width: 760px
 
-   Berry pseudorotation of a Lennard-Jones pentamer. The white line follows
-   the converged band through the square-pyramidal climbing image. Black
-   dots mark independent Lennard-Jones evaluations around the band.
-   The structures show the reactant, climbing image, and product.
+   Berry pseudorotation of a Lennard-Jones pentamer in RMSD progress and
+   deviation coordinates (plan and energy relief). The white line follows
+   the nine-image converged band through the square-pyramidal climbing image
+   (0.623 eV), dashed contours mark GP relative variances of 0.05, 0.50 and
+   0.95, and the strip below shows the reactant, highest image and product.
+   `Explore interactively <https://gpridge.rgoswami.me/lj5.html>`__ ·
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/height.pdf>`__.
 #+end_export
 
 ** Compare true-potential calls

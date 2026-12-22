@@ -4,10 +4,21 @@
 This tutorial runs =gprn=, the double-ended band driver, on the isomerisation of hydrogen cyanide to hydrogen isocyanide (HCN to HNC) with the UMA-S-1.1 neural-network potential, task head =omol=.
 The barrier, about 2 eV, is large enough that a straight line between the endpoints is a poor start and the surrogate has real work to do.
 
-#+CAPTION: The HCN band in RMSD reaction-valley coordinates. Black dots are archived UMA oracle evaluations, including the saddle neighborhood. The contours use their recorded energies, and the structures identify the reactant, highest-energy image, and product.
-[[file:../../orgmode/_static/hcn-rmsd.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/hcn/height-web.png
+   :alt: HCN to HNC isomerisation on the UMA-S-1.1 energy surface in RMSD progress and deviation coordinates, shown in plan view and 3D energy relief with dashed relative variance contours and reactant, saddle and product structures.
+   :target: https://gpridge.rgoswami.me/hcn.html
 
-After [[file:../howto/reproducing.org][fetching the figure records]], draw the landscape from the recorded band and the HDF5 oracle evaluations.
+   The 20-image HCN to HNC band in RMSD reaction-valley coordinates (plan and
+   3D relief). Dots mark the 42 archived UMA oracle evaluations used to fit
+   the Matérn energy surface, dashed contours mark relative variances of 0.05,
+   0.50 and 0.95, and the strip identifies the reactant, highest interior
+   image (image 7, 2.034 eV) and HNC product.
+   `Interactive viewer <https://gpridge.rgoswami.me/hcn.html>`__ ·
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/hcn/height.pdf>`__.
+#+end_export
+
+After [[file:../howto/reproducing.org][fetching the figure records]], draw the landscape from the recorded band and the HDF5 oracle evaluations (pass =--atlas= for the full light/dark plate set, print PDFs and offline viewer).
 
 #+begin_src bash :eval no :why renders the archived observations
 uv run --script examples/plot_neb_rmsd.py paper/jcim/records/band/hcn/band.con \

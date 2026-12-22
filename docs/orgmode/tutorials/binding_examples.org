@@ -20,10 +20,18 @@ The reference surface comes from :cite:t:`muller1979paths`. :cite:t:`goswami2026
 
 A standard nudged elastic band (NEB) finds the path between two minima of the two-dimensional Muller–Brown potential.
 
-#+CAPTION: The converged band crosses the Muller–Brown saddle. Contours use the same oracle as the four example programs, with the colour scale capped at 145 energy units above the reactant.
-[[file:../../orgmode/_static/muller-brown.png]]
+#+begin_export rst
+.. figure:: /_figures/gpridge/surfaces/muller-brown-web.png
+   :alt: Contour map of the two-dimensional Muller-Brown surface with the converged nudged elastic band crossing the saddle between the two lowest minima.
+   :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf
 
-From the repository root, reproduce the figure with the dependencies declared in the script.
+   The converged band crosses the Muller–Brown saddle. Contours use the same
+   oracle as the four example programs, with the colour scale capped at 145
+   energy units above the reactant.
+   `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf>`__.
+#+end_export
+
+From the repository root, reproduce the figure with the dependencies declared in the script (add =--web-pair= for paired light/dark web PNGs and print PDF).
 
 #+begin_src bash :eval no :why regenerates the published figure
 uv run --script examples/plot_tutorial_surfaces.py muller-brown muller-brown.png

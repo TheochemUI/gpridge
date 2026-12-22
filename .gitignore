@@ -241,7 +241,8 @@ html/
 !/docs/source/namespaces.dox
 !/docs/source/references.bib
 
-# Explicitly ignore the large generated trees (Doxygen + doxyrest output)
+# Explicitly ignore the large generated trees (Doxygen + doxyrest + fetched figures)
+/docs/source/_figures/
 /docs/source/xml/
 /docs/source/api/
 

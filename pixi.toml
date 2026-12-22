@@ -149,10 +149,18 @@ cwd = "docs/source"
 depends-on = ["patch-doxyrest"]
 cmd = "rm -rf xml api && doxygen Doxyfile_gpridge.cfg && doxyrest -c doxyrest-config.lua"
 
+[feature.docs.tasks.fetch-figures]
+description = "Fetch and SHA-256 verify pinned manual figures and interactive viewers from Hugging Face"
+cmd = "python docs/fetch_figures.py --output docs/source/_figures"
+
 [feature.docs.tasks.sphinxbld]
 description = "Sphinx HTML; nitpicky, and any warning fails the build"
-depends-on = ["mkrst", "doxybuild"]
+depends-on = ["mkrst", "doxybuild", "fetch-figures"]
 cmd = "sphinx-build -n -W --keep-going -d docs/doctrees docs/source/ docs/build"
+
+[feature.docs.tasks.check-links]
+description = "Verify built figure assets, paired dark previews, interactive viewers, and figure-page links"
+cmd = "python docs/check_links.py docs/build"
 
 [feature.docs.tasks.gen-cli-reference]
 description = "Regenerate docs/cli_reference.md and docs/cli_reference_gprd.md from the sources"
@@ -202,8 +210,8 @@ depends-on = ["sphinxbld", "doxyhtml"]
 cmd = "python scripts/connect_cpp_manual.py docs/build --from-dir docs/doxygen-html/html"
 
 [feature.docs.tasks.docbld]
-description = "Full docs build (org export + Doxygen + Sphinx + doxyYoda HTML)"
-depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
+description = "Full docs build (org export + Doxygen + pinned figures + Sphinx + doxyYoda HTML)"
+depends-on = ["mkrst", "doxybuild", "fetch-figures", "sphinxbld", "install-doxyhtml"]
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
