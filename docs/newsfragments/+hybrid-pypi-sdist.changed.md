@@ -1,0 +1,1 @@
+Publish a thin PyPI source distribution (tracked sources, pinned wraps, wrap overlays, and build SBOM, excluding non-runtime figure/concept/run artifacts) while building wheels from a separate offline vendored source bundle whose Cargo cache is pruned to the compiled wheel target dependency graph (excluding dev-dependencies and non-C-ABI workspace members).

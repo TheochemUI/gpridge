@@ -128,12 +128,22 @@ class DependencyTestInputs(unittest.TestCase):
 
         def resolve(command, **kwargs):
             features = command[command.index("--features") + 1].split(",")
-            packages = []
+            packages = [
+                {"id": "readcon-core", "name": "readcon-core", "version": "0.27.1"}
+            ]
+            deps = []
+            nodes = [{"id": "readcon-core", "deps": deps}]
             if "chemfiles" in features:
-                packages.append({"name": "chemfiles", "version": "0.10.41"})
-            return subprocess.CompletedProcess(
-                command, 0, json.dumps({"packages": packages}), ""
-            )
+                packages.append(
+                    {"id": "chemfiles", "name": "chemfiles", "version": "0.10.41"}
+                )
+                deps.append({"pkg": "chemfiles", "dep_kinds": [{"kind": None}]})
+                nodes.append({"id": "chemfiles", "deps": []})
+            payload = {
+                "packages": packages,
+                "resolve": {"root": "readcon-core", "nodes": nodes},
+            }
+            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
 
         with (
             patch.object(vendor, "BUILD", build),
@@ -143,6 +153,146 @@ class DependencyTestInputs(unittest.TestCase):
 
         self.assertTrue(archive.is_file())
         self.assertFalse(unused.exists())
+
+    def test_offline_cache_drops_dev_dependencies_and_sibling_workspace_members(self):
+        build = self.root / "wheel"
+        meson_info = build / "meson-info"
+        meson_info.mkdir(parents=True)
+        (meson_info / "intro-buildoptions.json").write_text("[]", encoding="utf-8")
+        kept_normal = self.write("cargo-home/registry/cache/index/rayon-1.10.0.crate")
+        kept_build = self.write("cargo-home/registry/cache/index/cc-1.2.0.crate")
+        dropped_dev = self.write(
+            "cargo-home/registry/cache/index/criterion-0.5.1.crate"
+        )
+        dropped_sibling = self.write(
+            "cargo-home/registry/cache/index/pyo3-0.25.0.crate"
+        )
+        crate = self.sub / "linkcell"
+
+        payload = {
+            "packages": [
+                {"id": "linkcell", "name": "linkcell", "version": "0.8.7"},
+                {"id": "linkcell-py", "name": "linkcell-py", "version": "0.8.7"},
+                {"id": "rayon", "name": "rayon", "version": "1.10.0"},
+                {"id": "cc", "name": "cc", "version": "1.2.0"},
+                {"id": "criterion", "name": "criterion", "version": "0.5.1"},
+                {"id": "pyo3", "name": "pyo3", "version": "0.25.0"},
+            ],
+            "workspace_members": ["linkcell", "linkcell-py"],
+            "resolve": {
+                "root": "linkcell",
+                "nodes": [
+                    {
+                        "id": "linkcell",
+                        "deps": [
+                            {"pkg": "rayon", "dep_kinds": [{"kind": None}]},
+                            {"pkg": "cc", "dep_kinds": [{"kind": "build"}]},
+                            {"pkg": "criterion", "dep_kinds": [{"kind": "dev"}]},
+                        ],
+                    },
+                    {
+                        "id": "linkcell-py",
+                        "deps": [{"pkg": "pyo3", "dep_kinds": [{"kind": None}]}],
+                    },
+                    {"id": "rayon", "deps": []},
+                    {"id": "cc", "deps": []},
+                    {"id": "criterion", "deps": []},
+                    {"id": "pyo3", "deps": []},
+                ],
+            },
+        }
+
+        def resolve(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+        with (
+            patch.object(vendor, "BUILD", build),
+            patch.object(vendor.subprocess, "run", side_effect=resolve),
+        ):
+            vendor.prune_cargo_home(self.sub / "cargo-home", [crate])
+
+        self.assertTrue(kept_normal.is_file())
+        self.assertTrue(kept_build.is_file())
+        self.assertFalse(dropped_dev.exists())
+        self.assertFalse(dropped_sibling.exists())
+
+    def test_offline_cache_resolves_virtual_workspace_target_member(self):
+        build = self.root / "wheel"
+        meson_info = build / "meson-info"
+        meson_info.mkdir(parents=True)
+        (meson_info / "intro-buildoptions.json").write_text("[]", encoding="utf-8")
+        kept_normal = self.write("cargo-home/registry/cache/index/rgconf-0.6.0.crate")
+        kept_build = self.write("cargo-home/registry/cache/index/capnpc-0.20.0.crate")
+        dropped_dev = self.write("cargo-home/registry/cache/index/approx-0.5.1.crate")
+        dropped_unused = self.write(
+            "cargo-home/registry/cache/index/metatensor-0.1.0.crate"
+        )
+        crate = self.sub / "rgdesc"
+
+        payload = {
+            "packages": [
+                {"id": "rgdesc-capi", "name": "rgdesc-capi", "version": "0.3.1"},
+                {
+                    "id": "rgdesc-metatensor",
+                    "name": "rgdesc-metatensor",
+                    "version": "0.3.1",
+                },
+                {"id": "rgconf", "name": "rgconf", "version": "0.6.0"},
+                {"id": "capnpc", "name": "capnpc", "version": "0.20.0"},
+                {"id": "approx", "name": "approx", "version": "0.5.1"},
+                {"id": "metatensor", "name": "metatensor", "version": "0.1.0"},
+            ],
+            "workspace_members": ["rgdesc-capi", "rgdesc-metatensor"],
+            "resolve": {
+                "root": None,
+                "nodes": [
+                    {
+                        "id": "rgdesc-capi",
+                        "deps": [
+                            {"pkg": "rgconf", "dep_kinds": [{"kind": None}]},
+                            {"pkg": "capnpc", "dep_kinds": [{"kind": "build"}]},
+                            {"pkg": "approx", "dep_kinds": [{"kind": "dev"}]},
+                        ],
+                    },
+                    {
+                        "id": "rgdesc-metatensor",
+                        "deps": [{"pkg": "metatensor", "dep_kinds": [{"kind": None}]}],
+                    },
+                    {"id": "rgconf", "deps": []},
+                    {"id": "capnpc", "deps": []},
+                    {"id": "approx", "deps": []},
+                    {"id": "metatensor", "deps": []},
+                ],
+            },
+        }
+
+        def resolve(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+        with (
+            patch.object(vendor, "BUILD", build),
+            patch.object(vendor.subprocess, "run", side_effect=resolve),
+        ):
+            vendor.prune_cargo_home(self.sub / "cargo-home", [crate])
+
+        self.assertTrue(kept_normal.is_file())
+        self.assertTrue(kept_build.is_file())
+        self.assertFalse(dropped_dev.exists())
+        self.assertFalse(dropped_unused.exists())
+
+    def test_prepare_rgpot_for_wheels_skips_when_vesin_version_file_is_absent(self):
+        self.write("rgpot/third_party/vesin/VESIN_VERSION", b"0.3.7\n")
+        self.write("rgpot/third_party/vesin/vesin.h", b"/* header */\n")
+        meson_file = self.write(
+            "rgpot/meson.build",
+            b"vesin_inc = include_directories('third_party/vesin')\n",
+        )
+        vendor.prepare_rgpot_for_wheels()
+        self.assertEqual(
+            meson_file.read_text(encoding="utf-8"),
+            "vesin_inc = include_directories('third_party/vesin')\n",
+        )
+        self.assertFalse((self.sub / "rgpot/third_party/vesin/include").exists())
 
     def test_dist_packs_cargo_inputs_without_git_repository_data(self):
         cached = (

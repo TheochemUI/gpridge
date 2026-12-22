@@ -4,3 +4,9 @@ pixi.lock linguist-language=YAML
 tests/integration/sbom-schemas/*.json text eol=lf
 # Wrap patches keep the upstream file's own whitespace in their context.
 subprojects/packagefiles/**/*.patch -whitespace
+# Omit large non-runtime assets from git archive / source distributions while
+# keeping doc-coverage anchors (assets/branding/README.md, bench/README.md,
+# paper/ sources) and all build/test inputs intact.
+paper/jcim/figures/ export-ignore
+assets/branding/concepts/ export-ignore
+bench/instanton_gp/runs/ export-ignore

@@ -38,16 +38,40 @@ jobs:
           printf 'LIBCLANG_PATH=%s\n' "$(dirname "$libclang")" >> "$GITHUB_ENV"
       - name: Install cbindgen
         run: cargo install --locked --version 0.29.4 cbindgen
-      - name: Vendor wraps and build the sdist
+      - name: Install build tools
+        run: python -m pip install build twine 'meson>=1.8' 'nanobind>=2.0' 'license-expression>=30,<31'
+      - name: Build the thin PyPI source distribution
         run: |
-          python -m pip install build twine 'meson>=1.8' 'nanobind>=2.0' 'license-expression>=30,<31'
-          python scripts/vendor_sdist_deps.py
-          python -m build --sdist
+          set -euo pipefail
+          python -m build --sdist --outdir dist
           twine check dist/*
+          shopt -s nullglob
+          sdists=(dist/*.tar.gz)
+          test "${#sdists[@]}" -eq 1
+          size=$(stat -c '%s' "${sdists[0]}")
+          printf 'Thin PyPI sdist: %s (%s bytes)\n' "${sdists[0]}" "$size"
+          test "$size" -lt 26214400
+          test "$(tar -tzf "${sdists[0]}" | grep -c '/subprojects/cargo-home/' || true)" -eq 0
+      - name: Vendor wraps and build the offline wheel source bundle
+        run: |
+          set -euo pipefail
+          python scripts/vendor_sdist_deps.py
+          python -m build --sdist -Cdist-args=--include-subprojects --outdir vendored-dist
+          twine check vendored-dist/*
+          shopt -s nullglob
+          bundles=(vendored-dist/*.tar.gz)
+          test "${#bundles[@]}" -eq 1
+          size=$(stat -c '%s' "${bundles[0]}")
+          printf 'Vendored wheel bundle: %s (%s bytes)\n' "${bundles[0]}" "$size"
+          test "$(tar -tzf "${bundles[0]}" | grep -c '/subprojects/cargo-home/' || true)" -gt 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sdist
           path: dist/*.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vendored-sdist
+          path: vendored-dist/*.tar.gz
 
   build_wheels:
     name: Wheels on ${{ matrix.os }}
@@ -65,9 +89,9 @@ jobs:
           python-version: "3.12"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sdist
+          name: vendored-sdist
           path: dist
-      - name: Build wheels from the sdist
+      - name: Build wheels from the vendored source bundle
         run: |
           python -m pip install 'cibuildwheel==4.3.5'
           cibuildwheel --output-dir wheelhouse dist/*.tar.gz
@@ -116,7 +140,7 @@ jobs:
           done
 
   install_sdist:
-    name: Install the sdist
+    name: Install the PyPI sdist
     needs: build_sdist
     runs-on: ubuntu-latest
     steps:
@@ -145,7 +169,48 @@ jobs:
           path: dist
       - name: Install cbindgen
         run: cargo install --locked --version 0.29.4 cbindgen
-      - name: pip install the sdist offline for crates and run the smoke test
+      - name: pip install the PyPI sdist and run the smoke test
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sdists=(dist/*.tar.gz)
+          test "${#sdists[@]}" -eq 1
+          dir="$(mktemp -d)"
+          uv venv --python 3.12 "$dir"
+          uv pip install --python "$dir/bin/python" "${sdists[0]}"
+          "$dir/bin/python" -m gpridge.wheel_smoke
+
+  install_vendored_sdist:
+    name: Install the vendored sdist offline
+    needs: build_sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install the configure toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran cmake ninja-build \
+            pkg-config libopenblas-dev liblapacke-dev libclang-dev libzstd-dev \
+            capnproto
+          # Ubuntu ships a non-PIC libzstd.a beside the shared library.
+          # zstd-sys 2.1.x cannot link that archive into a cdylib when
+          # readcon-db and anneal both use it. Keep the shared library.
+          zstd_libdir=$(pkg-config --variable=libdir libzstd)
+          sudo rm -f "${zstd_libdir}/libzstd.a"
+          libclang=$(find /usr/lib -name libclang.so -print -quit)
+          test -n "$libclang"
+          printf 'LIBCLANG_PATH=%s\n' "$(dirname "$libclang")" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vendored-sdist
+          path: dist
+      - name: Install cbindgen
+        run: cargo install --locked --version 0.29.4 cbindgen
+      - name: pip install the vendored sdist offline for crates and run the smoke test
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
@@ -154,9 +219,9 @@ jobs:
           tar -xzf dist/*.tar.gz -C "$stage"
           src="$(find "$stage" -mindepth 1 -maxdepth 1 -type d)"
           test -d "$src/subprojects/cargo-home"
-          # rgsafemath's Meson helper calls cargo directly. The sdist stores
-          # the locked crates in subprojects/cargo-home; point Cargo there
-          # so an offline build can see rayon and the rest.
+          # rgsafemath's Meson helper calls cargo directly. The vendored bundle
+          # stores the locked crates in subprojects/cargo-home; point Cargo
+          # there so an offline build can see rayon and the rest.
           export CARGO_HOME="$src/subprojects/cargo-home"
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
@@ -165,7 +230,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: [build_wheels, install_wheels, install_sdist]
+    needs: [build_wheels, install_wheels, install_sdist, install_vendored_sdist]
     # Trusted Publishing: the OIDC token is the credential. The visibility
     # clause keeps the job off while the repository is private. Stable
     # version tags identify distributions eligible for publication.
@@ -183,13 +248,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: dist
+          name: sdist
+          path: upload
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: wheels-*
+          path: upload
           merge-multiple: true
-      - name: Collect
+      - name: Verify upload contents and PyPI size limit
         run: |
-          mkdir -p upload
-          find dist -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec cp -v {} upload/ \;
+          set -euo pipefail
           ls -la upload/
+          shopt -s nullglob
+          sdists=(upload/*.tar.gz)
+          wheels=(upload/*.whl)
+          test "${#sdists[@]}" -eq 1
+          test "${#wheels[@]}" -gt 0
+          for artifact in upload/*.whl upload/*.tar.gz; do
+            size=$(stat -c '%s' "$artifact")
+            test "$size" -lt 100000000
+          done
+          test "$(tar -tzf "${sdists[0]}" | grep -c '/subprojects/cargo-home/' || true)" -eq 0
       - name: Distribution metadata matches the stable tag
         run: python3 scripts/check_publish_artifacts.py --ref "$GITHUB_REF" upload
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
