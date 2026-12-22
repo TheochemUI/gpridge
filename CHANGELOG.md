@@ -8,6 +8,13 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 1.5.5 - 2026-12-22
+
+### Changed
+
+- Upgrade documentation figures to `chemparseplot` 1.19 multi-panel plates (plan, 3D height relief, profile, relative variance contours, light/dark paired previews, print PDFs, and interactive HTML NEB viewers), host figure assets on Hugging Face (`HaoZeke/plot-docs`) pinned via `docs/figures.pin` and verified with `docs/fetch_figures.py` and `docs/check_links.py`, and remove legacy committed PNGs from `docs/orgmode/_static/`.
+
+
 ## 1.5.4 - 2026-12-21
 
 ### Changed
