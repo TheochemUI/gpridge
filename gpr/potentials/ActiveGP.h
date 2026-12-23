@@ -63,8 +63,10 @@ struct ActiveGPConfig {
     double sigma_hi_factor = std::numeric_limits<double>::infinity();
     /// A GP force magnitude under this triggers an unconditional
     /// oracle call, so a driver's convergence claim is always backed
-    /// by ground truth (FINETUNA relaxed-only rule). Non-positive
-    /// disables the certificate.
+    /// by ground truth. The rule is the one of FINETUNA, Musielewicz et
+    /// al., Mach. Learn.: Sci. Technol. 3, 03LT01 (2022),
+    /// doi:10.1088/2632-2153/ac8fe0. Non-positive disables the
+    /// certificate.
     double certify_below_force = 0.0;
     /// Refit cadence in training-set appends, forwarded to the
     /// session. Zero refits at every incorporation boundary.
