@@ -20432,7 +20432,7 @@ TEST(HyperparameterIdentifiabilityTest, RowsInsideOneLengthScaleHoldTheLengths)
     }
 }
 
-TEST(HyperparameterIdentifiabilityTest, OneRowHoldsTheLengths)
+TEST(HyperparameterIdentifiabilityTest, OneRowHoldsTheLengthsOnRequest)
 {
     // The mean absorbs the energy of a single row, so the likelihood knows the
     // amplitude only through its ratio to the squared length scale. A free
@@ -20452,30 +20452,49 @@ TEST(HyperparameterIdentifiabilityTest, OneRowHoldsTheLengths)
     constexpr double r0 = 0.9;
     constexpr double e0 = 0.7;
     constexpr double s0 = 1.3;
-    GaussianProcessRegression model;
-    GPRSetup settings;
-    settings.jitter_sigma2 = 1e-6;
-    model.setParameters(settings);
-    model.updateConfiguration(makeH2ZblConfig());
-    model.setHssvdBackend(false);
-    model.setUncertaintyMode(UncertaintyMode::MAP);
-    model.setVarianceConvention(
-        GaussianProcessRegression::VarianceConvention::Latent);
-    model.getLikGaussian().setSigma2(1e-4);
+    // Fits the row and returns the length scale the fit started from.
+    const auto fit = [](GaussianProcessRegression& model) {
+        GPRSetup settings;
+        settings.jitter_sigma2 = 1e-6;
+        model.setParameters(settings);
+        model.updateConfiguration(makeH2ZblConfig());
+        model.setHssvdBackend(false);
+        model.setUncertaintyMode(UncertaintyMode::MAP);
+        model.setVarianceConvention(
+            GaussianProcessRegression::VarianceConvention::Latent);
+        model.getLikGaussian().setSigma2(1e-4);
 
-    Observation training;
-    training.R = h2ZblPositions(r0);
-    training.E.resize(1, 1);
-    training.E(0, 0) = e0;
-    training.G = Coord::Zero(1, 6);
-    training.G(0, 0) = -s0;
-    training.G(0, 3) = s0;
-    model.setHyperparameters(training, makeH2ZblConfig(), true, true, true);
-    const auto& kernel = model.getSexpAtCovarianceFunction();
-    const double length = kernel.getLengthScaleRef()(0, 0);
+        Observation training;
+        training.R = h2ZblPositions(r0);
+        training.E.resize(1, 1);
+        training.E(0, 0) = e0;
+        training.G = Coord::Zero(1, 6);
+        training.G(0, 0) = -s0;
+        training.G(0, 3) = s0;
+        model.setHyperparameters(training, makeH2ZblConfig(), true, true, true);
+        const double seed =
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
+        model.optimize(training);
+        EXPECT_TRUE(model.hasBeenOptimized());
+        return seed;
+    };
+
+    GaussianProcessRegression collapsed;
+    ASSERT_FALSE(collapsed.singleRowHoldsLengthScales());
+    const double seed = fit(collapsed);
+    EXPECT_LT(collapsed.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0),
+              0.1 * seed);
+    Observation away;
+    away.R = h2ZblPositions(1.0);
+    collapsed.calculatePotentialDispatched(away);
+    EXPECT_NEAR(away.E(0, 0), e0, 1e-9);
+    EXPECT_NEAR(away.G(0, 3), 0.0, 1e-9);
+
+    GaussianProcessRegression model;
+    model.setSingleRowHoldsLengthScales(true);
+    const double length = fit(model);
     ASSERT_GT(length, 0.0);
-    model.optimize(training);
-    ASSERT_TRUE(model.hasBeenOptimized());
+    const auto& kernel = model.getSexpAtCovarianceFunction();
     EXPECT_EQ(kernel.getLengthScaleRef()(0, 0), length);
     ASSERT_EQ(model.outputScale(), 1.0);
     ASSERT_EQ(model.reportedVarianceCalibrationFactor(), 1.0);

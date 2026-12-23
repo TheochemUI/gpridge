@@ -1951,6 +1951,20 @@ public:
     {
         return ls_seed_chemical_floor_;
     }
+    /// Hold the length scales in the fit of a single row, as every fit does
+    /// for rows within one length scale of each other. The mean absorbs the
+    /// energy of a single row, so the likelihood knows the amplitude only
+    /// through its ratio to the squared length scale and favours a vanishing
+    /// one. Free length scales follow it to their lower bound, and the
+    /// posterior is the mean, without force and variance, away from the row.
+    void setSingleRowHoldsLengthScales(bool enabled) noexcept
+    {
+        single_row_holds_length_scales_ = enabled;
+    }
+    [[nodiscard]] bool singleRowHoldsLengthScales() const noexcept
+    {
+        return single_row_holds_length_scales_;
+    }
 
     // Marchildon-Zingg principled diagonal nugget (was env
     // GPR_PRINCIPLED_NUGGET).
@@ -4780,6 +4794,7 @@ private:
     priors::PopulationPrior population_prior_;
     bool population_prior_reported_ = false;
     bool ls_seed_chemical_floor_ = false;
+    bool single_row_holds_length_scales_ = false;
     bool principled_nugget_ = false;
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||

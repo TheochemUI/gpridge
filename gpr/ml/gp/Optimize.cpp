@@ -2585,10 +2585,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // rows by warm starts). Such rows hold the length scales where they are
     // and fit the amplitude and noise; the lengths move once the rows spread
     // past one length scale, the kernel's own support scale. A single row is
-    // the limit of that case: the mean absorbs its energy, so nothing but
-    // the ratio is left to fit.
+    // the limit of that case and is treated alike on request.
+    const Eigen::Index fewest_rows = single_row_holds_length_scales_ ? 1 : 2;
     if (scg_opt_settings.active_parameters.empty() && sexpat_cov_func &&
-        opt_observation.R.rows() > 0 && !sexpat_cov_func->usesManifoldChart() &&
+        opt_observation.R.rows() >= fewest_rows &&
+        !sexpat_cov_func->usesManifoldChart() &&
         sexpat_cov_func->getLengthScaleRef().size() > 0) {
         FieldMatrixd scores;
         sexpat_cov_func->correlationDistances(

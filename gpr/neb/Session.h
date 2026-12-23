@@ -3615,8 +3615,12 @@ struct ActiveLearningSession {
                 // the signal variance starts at its configured value, and
                 // zero, the value of a configuration that sets none, is a
                 // fixed point of the fit: that prior answers every geometry
-                // with the mean, no force and no variance.
-                refitGP(/*reinit_seeds=*/never_fitted && !gp_model_ready_);
+                // with the mean, no force and no variance. A single row
+                // keeps the seeded length scales, for its fit ends in the
+                // same prior when they are free.
+                const bool first_fit = never_fitted && !gp_model_ready_;
+                if (first_fit) gp.setSingleRowHoldsLengthScales(true);
+                refitGP(/*reinit_seeds=*/first_fit);
                 return;
             }
         }
