@@ -1911,6 +1911,7 @@ void unpack_band_result(gpr::neb::GPNEBResult &result,
   full->setMovingAtoms(std::move(moving));
   full->setPeriodicCell(config.cell);
   full->setConvergenceForceNorm(config.convergence_force_norm);
+  full->setConvergenceForceTolerance(config.conv_tol);
   full->setSpringBounds(config.spring_constant, config.spring_constant_min);
   full->setGeometricSpring(result.path->geometricSpring());
   for (int image = 0; image < n_images; ++image) {

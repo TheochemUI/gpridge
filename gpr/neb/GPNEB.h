@@ -1805,6 +1805,9 @@ enum class OieRelaxationRestartSource {
                                                   double reactant_energy,
                                                   double product_energy);
 
+/// True when a measured image can be the saddle of the band: it lies at least
+/// as high as both endpoints, it does not rest in the well of one of them,
+/// and no measured image refutes that it is the maximum of the band.
 /// ~force_quiet_tol~: an evaluated interior image only counts as a
 /// band-maximum counterexample when its maximum atomic force is at or
 /// below this tolerance. The full Euclidean norm of the stored gradient
@@ -2984,7 +2987,9 @@ bool adoptMeasuredOracleRow(NEBPath& path, int index,
 /// True when the oracle row at the image's current positions is below
 /// `tolerance` in the path's stopping norm. A force equal to the tolerance
 /// is not below it. No row at those positions is not a pass: the stored
-/// gradient may belong to a step that was not returned.
+/// gradient may belong to a step that was not returned. With
+/// `require_energy_bracket` the image also has to lie above both endpoints,
+/// as an image does that ends a search on its own.
 bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
                                       double tolerance,
                                       bool require_energy_bracket,

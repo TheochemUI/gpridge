@@ -2725,6 +2725,287 @@ TEST(GPNEBTest, MonotonicBandForceCertificateMatchesTheStop)
     EXPECT_GT(under_tolerance, 0);
 }
 
+namespace {
+
+// E(x) = (1 - cos(pi x)) / 2 + tilt x. Minima and barriers follow each other,
+// and every pair lies higher than the one before by twice the tilt.
+struct Staircase {
+    double tilt;
+
+    double shift() const
+    {
+        return std::asin(2.0 * tilt / M_PI) / M_PI;
+    }
+    double minimum(int n) const
+    {
+        return 2.0 * n - shift();
+    }
+    double barrier(int n) const
+    {
+        return 2.0 * n + 1.0 + shift();
+    }
+    double energy(double x) const
+    {
+        return 0.5 * (1.0 - std::cos(M_PI * x)) + tilt * x;
+    }
+    double slope(double x) const
+    {
+        return 0.5 * M_PI * std::sin(M_PI * x) + tilt;
+    }
+};
+
+// A curve E(x) along the distance of two atoms, with 0.25 A and 0.25 eV for
+// the units of length and energy. Both atoms move, so a band between two
+// distances keeps the centre of the pair in place.
+struct PairOnACurve {
+    static constexpr double kUnit = 0.25;
+    static constexpr double kOrigin = 3.5;
+    std::function<double(double)> energy;
+    std::function<double(double)> slope;
+
+    Eigen::VectorXd positions(double at) const
+    {
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(6);
+        x(2) = -0.5 * kUnit * at;
+        x(5) = kOrigin + 0.5 * kUnit * at;
+        return x;
+    }
+    double along(const Eigen::VectorXd& x) const
+    {
+        return ((x.tail<3>() - x.head<3>()).norm() - kOrigin) / kUnit;
+    }
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
+    {
+        const double at = along(x);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() =
+            slope(at) * (x.tail<3>() - x.head<3>()).normalized();
+        gradient.head<3>() = -gradient.tail<3>();
+        return {kUnit * energy(at), gradient};
+    }
+};
+
+PairOnACurve pairOnAStaircase(const Staircase& surface)
+{
+    return {[surface](double x) { return surface.energy(x); },
+            [surface](double x) { return surface.slope(x); }};
+}
+
+// Search over the band through the given distances. The result counts every
+// call, and every row of the model holds one measured geometry.
+gpr::neb::GPNEBResult searchPairBand(
+    const PairOnACurve& pair, const std::vector<double>& band,
+    gpr::neb::NEBMode mode, bool climber_only,
+    const std::function<void(gpr::neb::GPNEBConfig&)>& configure = {})
+{
+    gpr::EigenMatrix path(static_cast<Eigen::Index>(band.size()), 6);
+    for (Eigen::Index i = 0; i < path.rows(); ++i)
+        path.row(i) =
+            pair.positions(band[static_cast<std::size_t>(i)]).transpose();
+    std::vector<Eigen::VectorXd> measured;
+    const auto oracle = [&](const Eigen::VectorXd& x) {
+        measured.push_back(x);
+        return pair(x);
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.has_initial_path = true;
+    config.initial_path = path;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = climber_only;
+    config.conv_tol = 0.05;
+    config.verbose = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    if (configure) configure(config);
+    gpr::neb::ActiveLearningSession session;
+    auto result = gpr::neb::gpNEB(oracle, path.row(0).transpose(),
+                                  path.row(path.rows() - 1).transpose(),
+                                  path.rows(), config, &session);
+    EXPECT_EQ(result.oracle_calls, static_cast<int>(measured.size()));
+    const auto& rows = session.training_obs;
+    for (Eigen::Index i = 0; i < rows.R.rows(); ++i) {
+        // A row has the coordinates of its first draw. Its gradient is a mean
+        // over draws within 1e-6 of them, and the curvature of these surfaces
+        // stays below 100 eV/A^2.
+        const Eigen::VectorXd row = rows.R.row(i).transpose();
+        EXPECT_NE(std::find(measured.begin(), measured.end(), row),
+                  measured.end())
+            << "row " << i << " at " << pair.along(row);
+        EXPECT_LT((rows.G.row(i).transpose() - pair(row).second).norm(), 1.0e-4)
+            << "row " << i << " at " << pair.along(row);
+        for (Eigen::Index j = 0; j < i; ++j)
+            EXPECT_FALSE(rows.R.row(i) == rows.R.row(j))
+                << "rows " << i << " and " << j;
+    }
+    return result;
+}
+
+void expectSaddleAt(const gpr::neb::GPNEBResult& result,
+                    const PairOnACurve& pair, double barrier)
+{
+    EXPECT_TRUE(result.converged) << result.outer_iterations << " outers, "
+                                  << result.oracle_calls << " calls";
+    ASSERT_NE(result.path, nullptr);
+    const int returned = result.max_energy_image;
+    ASSERT_GT(returned, 0);
+    ASSERT_LT(returned, result.path->numImages() - 1);
+    const auto& image = result.path->image(returned);
+    EXPECT_NEAR(pair.along(image.positions), barrier, 0.02);
+    EXPECT_NEAR(image.energy, PairOnACurve::kUnit * pair.energy(barrier),
+                5.0e-4);
+}
+
+}  // namespace
+
+// The last barrier lies between the higher endpoint and the image beside it.
+// The search ends on that barrier, and not in an intermediate minimum, on a
+// barrier below the endpoint, or on the endpoint.
+TEST(GPNEBTest, SearchFindsTheBarrierBesideTheHigherEndpoint)
+{
+    struct Start {
+        const char* name;
+        Staircase surface;
+        std::vector<double> band;
+    };
+    // Both barriers of the first staircase lie above its product. The first
+    // barrier of the second one lies below it.
+    const Staircase low{0.25};
+    const Staircase high{0.75};
+    const auto even = [](const Staircase& surface, int images) {
+        std::vector<double> band;
+        for (int i = 0; i < images; ++i)
+            band.push_back(surface.minimum(0) +
+                           (surface.minimum(2) - surface.minimum(0)) * i /
+                               (images - 1.0));
+        return band;
+    };
+    const auto reversed = [](std::vector<double> band) {
+        std::reverse(band.begin(), band.end());
+        return band;
+    };
+    const std::vector<Start> starts = {
+        {"in the intermediate minimum",
+         low,
+         {low.minimum(0), low.minimum(1), low.minimum(2)}},
+        {"past the intermediate minimum",
+         low,
+         {low.minimum(0), low.minimum(1) + 0.01, low.minimum(2)}},
+        {"on the slope before the intermediate minimum",
+         low,
+         {low.minimum(0), 1.6, low.minimum(2)}},
+        {"in the higher intermediate minimum",
+         high,
+         {high.minimum(0), high.minimum(1), high.minimum(2)}},
+        {"past the higher intermediate minimum",
+         high,
+         {high.minimum(0), high.minimum(1) + 0.01, high.minimum(2)}},
+        {"on the slope before the higher intermediate minimum",
+         high,
+         {high.minimum(0), 1.5, high.minimum(2)}},
+        {"highest image on the lower barrier",
+         high,
+         {high.minimum(0), high.barrier(0), high.minimum(1) + 0.01,
+          high.minimum(2)}},
+        {"four even images", high, even(high, 4)},
+        {"four even images, backward", high, reversed(even(high, 4))},
+        {"five even images", high, even(high, 5)},
+    };
+    for (const auto& start: starts) {
+        const PairOnACurve pair = pairOnAStaircase(start.surface);
+        const double barrier = start.surface.barrier(1);
+        for (const auto mode:
+             {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+              gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+            for (const bool climber_only: {true, false}) {
+                SCOPED_TRACE(std::string(start.name) + ", mode " +
+                             std::to_string(static_cast<int>(mode)) +
+                             (climber_only ? ", climber only" : ", band"));
+                expectSaddleAt(
+                    searchPairBand(pair, start.band, mode, climber_only), pair,
+                    barrier);
+            }
+        }
+    }
+}
+
+// The image rests in the intermediate minimum, and the settings never start a
+// climb. The barrier that the search measures beside the product does.
+TEST(GPNEBTest, RestingBandClimbsTheBarrierBesideTheHigherEndpoint)
+{
+    const Staircase surface{0.25};
+    const PairOnACurve pair = pairOnAStaircase(surface);
+    const std::vector<double> band = {surface.minimum(0), surface.minimum(1),
+                                      surface.minimum(2)};
+    for (const auto mode:
+         {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+          gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+        for (const bool climber_only: {true, false}) {
+            SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) +
+                         (climber_only ? ", climber only" : ", band"));
+            expectSaddleAt(searchPairBand(pair, band, mode, climber_only,
+                                          [](gpr::neb::GPNEBConfig& config) {
+                                              config.ci_activation_tol = 0.0;
+                                              config.ci_activation_factor = 0.0;
+                                              config.spring_constant_min =
+                                                  config.spring_constant;
+                                          }),
+                           pair, surface.barrier(1));
+        }
+    }
+}
+
+// E(x) = tanh(x) levels off toward both endpoints, whose forces pass the
+// tolerance. No image lies above the product, and there is no barrier in the
+// last gap either. The band is at rest from the start. The search measures
+// four points in that gap, puts the image back and stops. The GP searches do
+// not call that converged: they return a geometry only when its own true
+// force passes the tolerance, and every image of this band stands on the
+// slope.
+TEST(GPNEBTest, RestingBandWithoutABarrierStops)
+{
+    const PairOnACurve pair{[](double x) { return std::tanh(x); },
+                            [](double x) {
+                                const double level = std::tanh(x);
+                                return 1.0 - level * level;
+                            }};
+    const std::vector<double> band = {-2.0, -1.0, 0.0, 1.0, 2.0};
+    for (const auto mode:
+         {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+          gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+        for (const bool climber_only: {true, false}) {
+            SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) +
+                         (climber_only ? ", climber only" : ", band"));
+            const auto result = searchPairBand(
+                pair, band, mode, climber_only,
+                [](gpr::neb::GPNEBConfig& config) {
+                    config.conv_tol = 0.1;
+                    config.ci_activation_tol = 0.0;
+                    config.ci_activation_factor = 0.0;
+                    config.spring_constant_min = config.spring_constant;
+                });
+            ASSERT_NE(result.path, nullptr);
+            EXPECT_EQ(result.converged, mode == gpr::neb::NEBMode::Standard ||
+                                            mode == gpr::neb::NEBMode::GP_LOCAL)
+                << result.outer_iterations << " outers";
+            // Two endpoints, three images and four points in the gap.
+            // GP_AIE measures its images again in every outer iteration.
+            EXPECT_LE(result.oracle_calls,
+                      mode == gpr::neb::NEBMode::GP_AIE ? 12 : 9);
+            EXPECT_NEAR(pair.along(result.path->image(3).positions), 1.0,
+                        1.0e-9);
+        }
+    }
+}
+
 // The surface is a barrier on the initial bonds and monotonic once the
 // bond is past 6. The first dimer call moves the band onto that monotonic
 // stretch. Later calls must still name a climbing image: a candidate index

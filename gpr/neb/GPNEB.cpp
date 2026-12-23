@@ -1997,6 +1997,9 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             path.image(path.numImages() - 1).energy)) {
         return false;
     }
+    // An image that has slid into the well of an endpoint ties that endpoint
+    // or lies a little above it, and the band beside it can lie below.
+    if (restsInEndpointWell(path, saddle_index)) return false;
     (void)force_quiet_adjacent;
     // Strict local maximum on the band: both adjacent images, when they
     // carry true energies, must sit strictly below the candidate. A flat
@@ -8443,6 +8446,48 @@ private:
     int consecutive_ = 0;
 };
 
+/// Measures one point on its own and counts the call. The point takes the
+/// energy and the gradient. False means that the oracle refused the geometry;
+/// failure then names the reason.
+bool evaluateTrialPoint(const GPNEBConfig& config, const NEBOracle& oracle,
+                        Image& point, GPNEBResult& result, std::string& failure)
+{
+    std::vector<char> measured;
+    auto values = evaluateTrialPoints(
+        {point.positions}, oracle, nullptr, {},
+        config.oracle_session_restart_requested, &config.batch_oracle,
+        config.oracle_batch_chunk, measured, failure);
+    ++result.oracle_calls;
+    ++result.oracle_calls_outer;
+    point.energy = values.front().energy;
+    point.gradient = std::move(values.front().gradient);
+    return measured.front() != 0;
+}
+
+/// True when a search looks for the barrier beside the higher endpoint: as
+/// soon as climbing is due, and for a band at rest, which may stop only when
+/// there is no such barrier.
+bool barrierBracketDue(const GPNEBConfig& config, bool climbing_due,
+                       double band_force)
+{
+    return config.climbing_image &&
+           (climbing_due ||
+            band_force < detail::effectiveModelNoiseTolerance(config));
+}
+
+void logBarrierBracket(const char* loop, int outer, const NEBPath& path,
+                       const detail::BarrierBracket& bracket)
+{
+    neb_log() << "[" << loop << "] outer=" << outer
+              << " barrier_bracket: measured=" << bracket.measured;
+    if (bracket.image > 0)
+        neb_log() << " image=" << bracket.image
+                  << " energy=" << path.image(bracket.image).energy;
+    else
+        neb_log() << " no barrier beside the higher endpoint";
+    neb_log() << std::endl;
+}
+
 }  // namespace
 
 std::pair<double, Eigen::VectorXd> detail::evaluateOieOraclePosition(
@@ -8833,12 +8878,6 @@ std::vector<Eigen::VectorXd> proposeReparametrizedBand(
     return proposed_positions;
 }
 
-/// True max-atom (or the configured stopping norm) force of an interior
-/// image that this search has already measured. A surrogate gradient and an
-/// endpoint do not qualify: Sella stops on the candidate it has evaluated.
-/// Without a climbing image, the image must also be the energy maximum of
-/// the band, so a low-force image that is not the saddle candidate does not
-/// end the search.
 /// The stopping-norm force of an interior image that carries an oracle
 /// row, infinity for any other image.
 double evaluatedTrueForce(const NEBPath& path, int index)
@@ -8855,22 +8894,18 @@ double evaluatedTrueForce(const NEBPath& path, int index)
     return std::isfinite(force) ? force : none;
 }
 
+/// True when one measured image ends the search: its true force is below the
+/// tolerance in the stopping norm, and it stands on the barrier. A surrogate
+/// gradient and an endpoint do not qualify: Sella stops on the candidate it
+/// has evaluated. A quiet image below the higher endpoint is an intermediate
+/// minimum or a shoulder, and one in the well of an endpoint has reached that
+/// endpoint. Neither is the saddle of the path, also when it climbs.
 bool evaluatedTrueForceBelowFinalTolerance(const NEBPath& path, int index,
-                                           double tolerance,
-                                           bool require_energy_bracket)
+                                           double tolerance)
 {
     if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
-    const double force = evaluatedTrueForce(path, index);
-    if (!std::isfinite(force)) return false;
-    const Image& image = path.image(index);
-    if (require_energy_bracket) {
-        const double left = path.image(0).energy;
-        const double right = path.image(path.numImages() - 1).energy;
-        if (!(std::isfinite(left) && std::isfinite(right) &&
-              image.energy > left && image.energy > right))
-            return false;
-    }
-    return force < tolerance;
+    return standsOnBarrier(path, index) &&
+           evaluatedTrueForce(path, index) < tolerance;
 }
 
 bool adoptMeasuredOracleRow(NEBPath& path, int index,
@@ -8912,15 +8947,7 @@ bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
     }
     if (force != nullptr) *force = magnitude;
     if (!(std::isfinite(tolerance) && tolerance >= 0.0)) return false;
-    if (require_energy_bracket) {
-        const double left = path.image(0).energy;
-        const double right = path.image(path.numImages() - 1).energy;
-        const double energy = path.image(index).energy;
-        if (!(std::isfinite(left) && std::isfinite(right) &&
-              std::isfinite(energy) && energy > left && energy > right)) {
-            return false;
-        }
-    }
+    if (require_energy_bracket && !standsOnBarrier(path, index)) return false;
     return std::isfinite(magnitude) && magnitude < tolerance;
 }
 
@@ -15402,16 +15429,101 @@ GPNEBResult runGpOieNeb(
 
         (void)secondary_idx;  // canonical OIE admits at most one image/round
 
+        // The barrier can lie between the higher endpoint and the image next
+        // to it, where no image shows it. That image is measured in the gap
+        // until it lies above both endpoints. Its rows join this outer's
+        // batch, so that one refit takes them all.
+        detail::BarrierBracket barrier_bracket;
+        if (barrierBracketDue(config, ci_band_force_gate_ready,
+                              relaxation_inner) &&
+            !pending_band_action.active() && !pending_fixed_point.active()) {
+            barrier_bracket = detail::bracketBarrier(path, [&](int image_idx,
+                                                               Image& point) {
+                if (detail::restoreExactObservedImage(training_obs, point))
+                    return true;
+                if (wallClockReached() ||
+                    !oracleGeometryAdmissible(point.positions))
+                    return false;
+                std::vector<char> measured;
+                const auto values =
+                    evaluateBandTargets({point.positions}, nullptr, measured);
+                ++result.oracle_calls;
+                ++result.oracle_calls_outer;
+                if (!measured.front()) {
+                    ++calls_without_a_row;
+                    return false;
+                }
+                point.energy = values.front().energy;
+                point.gradient = values.front().gradient;
+                if (config.training_policy == nullptr ||
+                    policyAdmitsRow(*config.training_policy, point.positions,
+                                    point.energy, point.gradient,
+                                    training_obs)) {
+                    if (session)
+                        session->appendObservation(image_idx, point.positions,
+                                                   point.energy,
+                                                   point.gradient);
+                    else
+                        appendObservation(training_obs, point.positions,
+                                          point.energy, point.gradient);
+                }
+                oracle_indices.push_back(image_idx);
+                oracle_positions_batch.push_back(point.positions);
+                oracle_off_path_position.push_back(1);
+                oracle_context_batch.emplace_back();
+                if (config.active_posterior_refits) {
+                    const Eigen::Index row = refit_oracle_batch.R.rows();
+                    const Eigen::Index dof = point.positions.size();
+                    refit_oracle_batch.R.conservativeResize(row + 1, dof);
+                    refit_oracle_batch.G.conservativeResize(row + 1, dof);
+                    refit_oracle_batch.R.row(row) = point.positions.transpose();
+                    refit_oracle_batch.G.row(row) = point.gradient.transpose();
+                }
+                return true;
+            });
+            if (wall_clock_stopped) break;
+            if (barrier_bracket.measured > 0) {
+                if (config.training_policy != nullptr)
+                    pruned_in_outer =
+                        retainTrainingObservation(*config.training_policy,
+                                                  training_obs, gp, session) ||
+                        pruned_in_outer;
+                if (config.verbose && log_rank == 0)
+                    logBarrierBracket("gp_oie", outer, path, barrier_bracket);
+            }
+            if (barrier_bracket.image > 0) {
+                const Eigen::VectorXd& place =
+                    path.image(barrier_bracket.image).positions;
+                for (std::size_t k = 0; k < oracle_indices.size(); ++k) {
+                    if (oracle_indices[k] == barrier_bracket.image)
+                        oracle_off_path_position[k] =
+                            detail::positionsCoincide(oracle_positions_batch[k],
+                                                      place)
+                                ? 0
+                                : 1;
+                }
+                // The band has moved: the sweep, the curvature pairs and the
+                // recovery anchors belong to the geometry before.
+                any_oracle_path_update = true;
+                frozen_sweep = false;
+                band_stepper.reset();
+                adjacent_mep_recovery.clear();
+                recovery_stencil_anchor.clear();
+                recovery_growth_backtrack_target.clear();
+            }
+        }
+
         // A true force of the climbing image, or of the best evaluated
         // saddle candidate, is already under the final tolerance. Stop
         // before the refit and before any further oracle call, and return
         // that geometry. Sella checks the same way after each true
-        // evaluation.
-        auto acceptMeasuredCandidate = [&](int index, bool require_bracket) {
+        // evaluation. The image has to lie above both endpoints, also when
+        // it climbs.
+        auto acceptMeasuredCandidate = [&](int index) {
             double force = std::numeric_limits<double>::infinity();
             if (!detail::measuredForceBelowFinalTolerance(
-                    path, index, config.conv_tol, require_bracket, training_obs,
-                    &force))
+                    path, index, config.conv_tol,
+                    /*require_energy_bracket=*/true, training_obs, &force))
                 return false;
             result.returned_true_force = force;
             result.converged = true;
@@ -15452,18 +15564,19 @@ GPNEBResult runGpOieNeb(
                 (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1)
                     ? ci_idx
                     : detail::bestEvaluatedSaddleCandidate(path);
-            if (acceptMeasuredCandidate(
-                    measured_candidate,
-                    !(ci_active && measured_candidate == ci_idx)))
-                break;
+            if (acceptMeasuredCandidate(measured_candidate)) break;
+            // A best climb below the higher endpoint would restore its band
+            // here on every outer without ending the search.
             if (have_best_climb_positions &&
-                std::isfinite(best_climb_ci_energy) &&
+                best_climb_ci_energy >
+                    std::max(path.image(0).energy,
+                             path.image(path.numImages() - 1).energy) &&
                 best_climb_ci_gradient.size() > 0 &&
                 path.forceMagnitude(best_climb_ci_gradient) < config.conv_tol &&
                 detail::restoreOieMeasuredClimb(
                     path, best_climb_positions, best_climb_ci_idx,
                     best_climb_ci_energy, best_climb_ci_gradient) &&
-                acceptMeasuredCandidate(best_climb_ci_idx, false)) {
+                acceptMeasuredCandidate(best_climb_ci_idx)) {
                 break;
             }
         }
@@ -15735,8 +15848,11 @@ GPNEBResult runGpOieNeb(
         f0_baseline = detail::updateInitialForceBaseline(
             f0_baseline, ci_activation_oracle_force, ci_active);
         const bool ci_was_active = ci_active;
+        // An image that the bracket put above both endpoints climbs from this
+        // outer on. It has taken the band out of its rest, and the springs
+        // alone would only pull it back out of the gap.
         const bool post_oracle_ci_band_force_gate_ready =
-            ci_active ||
+            ci_active || barrier_bracket.found ||
             detail::shouldActivateClimbingImage(
                 config, /*ci_active=*/false, outer, relaxation_inner,
                 f0_baseline, ci_candidate_variance);
@@ -15816,6 +15932,15 @@ GPNEBResult runGpOieNeb(
                 climbRestartBarrier(ci_idx), best_climb_barrier)) {
             best_climb_oracle_force = current_ci_merit_force;
             recordBestClimbRestartSnapshot(ci_idx);
+        }
+        // An older climb would take the image back out of the gap at the top
+        // of the next outer.
+        if (barrier_bracket.image > 0 && ci_active &&
+            detail::interiorAboveHigherEndpoint(path, ci_idx)) {
+            best_climb_oracle_force = path.nebForceMagnitude(ci_idx);
+            last_outer_oracle_force = best_climb_oracle_force;
+            recordBestClimbRestartSnapshot(ci_idx);
+            recordLatestClimbRestartSnapshot(ci_idx, /*from_drift=*/false);
         }
         result.outer_iterations = outer + 1;
 
@@ -16475,15 +16600,27 @@ GPNEBResult runGpOieNeb(
         if (pending_band_action.active()) {
             frozen_sweep = false;
         }
+        // Climbing is on, and the band has no barrier that one image could
+        // stand for: the whole band ends the search.
+        const bool whole_band_stops =
+            ci_active && detail::bandHasNoInteriorBarrier(path);
+        // Climbing is not on yet, and the barrier lies beside the higher
+        // endpoint: a quiet band has not found it.
+        const bool climb_pending = config.climbing_image && !ci_active &&
+                                   detail::barrierIsHidden(path);
         if (!pending_band_action.active() && n_uneval == 0) {
             // Every intermediate image carries oracle-grade data at its
             // current geometry. Accept when the band force is below the
             // effective model-noise tol and (for CI-NEB) the climbing
-            // image is also quiet with a true-PES energy certificate.
+            // image is also quiet with a true-PES energy certificate. On a
+            // band without a barrier the highest image takes its place and
+            // needs no such certificate.
             const bool mep_ok = max_oracle_force < model_noise_tol;
             const bool ci_ok = !ci_active || ci_force_now < model_noise_tol;
-            if (mep_ok && ci_ok && belowPathCeiling(conv_ci_idx) &&
-                (!ci_active || ci_true_saddle_energy_ok)) {
+            const bool energy_ok =
+                ci_active ? ci_true_saddle_energy_ok || whole_band_stops
+                          : !climb_pending;
+            if (mep_ok && ci_ok && belowPathCeiling(conv_ci_idx) && energy_ok) {
                 result.converged = true;
                 result.convergence_status =
                     detail::convergenceStatusForCurrentTolerance(config);
@@ -16552,15 +16689,15 @@ GPNEBResult runGpOieNeb(
             // observed true force compare against the loosest tier an
             // accept path uses, not the tight CI conv_tol. The CI's own
             // gate (ci_force_confident above) keeps conv_tol.
-            frozen_sweep =
-                !pending_band_action.active() &&
-                detail::shouldStartTerminalSweep(
-                    terminal_reference_force, max_chain_var,
-                    uncertainty_threshold, has_true_force_eval,
-                    max_true_force_eval,
-                    std::max(config.conv_tol, model_noise_tol),
-                    ci_force_confident,
-                    config.climbing_image_converged_only && ci_active);
+            frozen_sweep = !pending_band_action.active() &&
+                           detail::shouldStartTerminalSweep(
+                               terminal_reference_force, max_chain_var,
+                               uncertainty_threshold, has_true_force_eval,
+                               max_true_force_eval,
+                               std::max(config.conv_tol, model_noise_tol),
+                               ci_force_confident,
+                               config.climbing_image_converged_only &&
+                                   ci_active && !whole_band_stops);
         }
         bool measured_ci_step_applied = false;
         // The image is at a measured point above tolerance, whether the
@@ -16783,7 +16920,8 @@ GPNEBResult runGpOieNeb(
         if (!result.converged && config.climbing_image_converged_only) {
             double stepped_returned = std::numeric_limits<double>::infinity();
             if (detail::measuredForceBelowFinalTolerance(
-                    path, conv_ci_idx, config.conv_tol, false, training_obs,
+                    path, conv_ci_idx, config.conv_tol,
+                    /*require_energy_bracket=*/true, training_obs,
                     &stepped_returned)) {
                 result.returned_true_force = stepped_returned;
                 result.converged = true;
@@ -16964,7 +17102,8 @@ GPNEBResult runGpOieNeb(
             double hook_returned = std::numeric_limits<double>::infinity();
             if (config.climbing_image_converged_only && hook_converged &&
                 detail::measuredForceBelowFinalTolerance(
-                    path, hook_ci_idx, config.conv_tol, false, training_obs,
+                    path, hook_ci_idx, config.conv_tol,
+                    /*require_energy_bracket=*/true, training_obs,
                     &hook_returned)) {
                 result.returned_true_force = hook_returned;
                 // The burst already measured a climbing image under the
@@ -18444,6 +18583,22 @@ GPNEBResult runGpOieNeb(
 
 namespace {
 
+/// Force that the stop test of a band search compares with the tolerance.
+/// band_force is the largest force over the interior images. A band whose
+/// barrier lies beside the higher endpoint does not stop before an image has
+/// climbed onto it.
+double searchStopForce(const GPNEBConfig& config, const NEBPath& path,
+                       bool ci_active, double band_force, bool climber_only)
+{
+    if (ci_active)
+        return detail::climbingStopForce(
+            path, detail::activeClimbingMarkerIndex(path), band_force,
+            climber_only);
+    return config.climbing_image
+               ? detail::stopForceBeforeClimbing(path, band_force)
+               : band_force;
+}
+
 bool wholeBandHookConverged(const GPNEBConfig& config, NEBPath& path,
                             bool ci_active)
 {
@@ -18453,21 +18608,24 @@ bool wholeBandHookConverged(const GPNEBConfig& config, NEBPath& path,
         if (!path.image(i).evaluated) return false;
         max_force = std::max(max_force, path.nebForceMagnitude(i));
     }
-    return detail::outerConvergenceCertifiedByTolerance(config, path, ci_active,
-                                                        max_force);
+    return detail::outerConvergenceCertifiedByTolerance(
+        config, path, ci_active,
+        searchStopForce(config, path, ci_active, max_force,
+                        /*climber_only=*/false));
 }
 
 /// The hook's converged flag is not the band stop. With climbing-image
 /// convergence on, the oracle force at the bead the search would return
-/// has to be under the force tolerance. With it off, the maximum NEB
-/// force over the whole band has to meet that tolerance.
+/// has to be under the force tolerance, and that bead above both
+/// endpoints. With it off, the maximum NEB force over the whole band has to
+/// meet that tolerance.
 bool stallStopHookCertified(const GPNEBConfig& config, NEBPath& path,
                             bool ci_active, bool handoff_converged)
 {
     if (!handoff_converged) return false;
     if (config.climbing_image_converged_only) {
         return detail::evaluatedTrueForceBelowFinalTolerance(
-            path, detail::climbingStopImage(path), config.conv_tol, !ci_active);
+            path, detail::climbingStopImage(path), config.conv_tol);
     }
     return wholeBandHookConverged(config, path, ci_active);
 }
@@ -19203,15 +19361,52 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         local_fit_seconds += std::chrono::duration<double>(t1 - t0).count();
 
         restore();
+        double band_force = 0.0;
+        for (int i = 1; i < n_images - 1; ++i)
+            band_force = std::max(band_force, path.nebForceMagnitude(i));
         if (!ci_active) {
-            double band_force = 0.0;
-            for (int i = 1; i < n_images - 1; ++i)
-                band_force = std::max(band_force, path.nebForceMagnitude(i));
             if (initial_max_force <= 0.0 && std::isfinite(band_force))
                 initial_max_force = band_force;
             if (detail::ciActivationForceGateReady(
                     config, ci_active, outer, band_force, initial_max_force))
                 ci_active = true;
+        }
+        // The barrier can lie between the higher endpoint and the image next
+        // to it. That image is measured there, and climbs from there.
+        if (barrierBracketDue(config, ci_active, band_force)) {
+            const auto bracket =
+                detail::bracketBarrier(path, [&](int i, Image& point) {
+                    std::string failure;
+                    if (wallClockReached() ||
+                        !evaluateTrialPoint(config, oracle, point, result,
+                                            failure))
+                        return false;
+                    record(point.positions, point.energy, point.gradient, i);
+                    return true;
+                });
+            if (wallClockReached()) break;
+            if (bracket.found) ci_active = true;
+            if (bracket.image > 0) {
+                const Image& moved = path.image(bracket.image);
+                auto& m = meas[static_cast<std::size_t>(bracket.image)];
+                m.have = true;
+                m.positions = moved.positions;
+                m.energy = moved.energy;
+                m.gradient = moved.gradient;
+                m.trust = config.gp_local_trust;
+                ++m.count;
+            }
+            if (bracket.measured > 0) {
+                gp.condition();
+                ++result.fixed_theta_refreshes;
+                ++model_epoch;
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
+                restore();
+                if (config.verbose)
+                    logBarrierBracket("gp_local", outer, path, bracket);
+            }
         }
         if (config.climbing_image && ci_active) path.enableClimbingImage();
 
@@ -19224,6 +19419,23 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             anchor[static_cast<std::size_t>(i)] =
                 m.have ? gather(m.positions, local_dofs)
                        : gather(path.image(i).positions, local_dofs);
+        }
+        // No spring keeps a climbing image between its neighbours, and the
+        // barrier can lie close to an endpoint. A surrogate step over that
+        // barrier ends in the well of the endpoint or beyond it, where the
+        // force is small again. So a climbing image beside an endpoint is
+        // measured again before it has gone more than half of the way there.
+        std::vector<std::vector<Eigen::VectorXd>> ways_to_endpoint(
+            static_cast<std::size_t>(n_images));
+        for (const int end: {0, n_images - 1}) {
+            const int i = detail::imageBeside(path, end);
+            if (i <= 0 || i >= n_images - 1 || !path.image(i).is_climbing)
+                continue;
+            const auto s = static_cast<std::size_t>(i);
+            ways_to_endpoint[s].push_back(
+                gather(path.image(i).positions + path.imageDisplacement(i, end),
+                       local_dofs) -
+                anchor[s]);
         }
         const auto t2 = std::chrono::steady_clock::now();
         int steps = 0;
@@ -19575,8 +19787,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 clip_per_atom(step, max_move);
                 if (local_phase) zero_far(step);
                 // Trust spheres about the measurement bound the move: the
-                // local subspace by the adapted radius, the substrate by
-                // its own.
+                // local subspace by the adapted radius, and by half of the
+                // way to an endpoint beside a climbing image, the substrate
+                // by its own.
                 auto apply_step = [&](const Eigen::VectorXd& delta) {
                     for (Eigen::Index a = 0; a < n_active; ++a) {
                         const int i = active[static_cast<std::size_t>(a)];
@@ -19587,11 +19800,19 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         const auto& anc = anchor[static_cast<std::size_t>(i)];
                         const double trust =
                             meas[static_cast<std::size_t>(i)].trust;
-                        Eigen::VectorXd disp = gather(target, local_dofs) - anc;
+                        const Eigen::VectorXd disp =
+                            gather(target, local_dofs) - anc;
                         const double dn = disp.norm();
-                        if (dn > trust && dn > 0.0)
-                            scatter(anc + disp * (trust / dn), local_dofs,
-                                    target);
+                        double share =
+                            dn > trust && dn > 0.0 ? trust / dn : 1.0;
+                        for (const auto& way:
+                             ways_to_endpoint[static_cast<std::size_t>(i)]) {
+                            const double part =
+                                disp.dot(way) / way.squaredNorm();
+                            if (share * part > 0.5) share = 0.5 / part;
+                        }
+                        if (share < 1.0)
+                            scatter(anc + disp * share, local_dofs, target);
                         const auto& m = meas[static_cast<std::size_t>(i)];
                         if (df > 0 && m.have &&
                             config.gp_local_far_trust > 0.0) {
@@ -19746,7 +19967,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const auto returns_on_candidate = [&]() {
             if (wallClockReached()) return false;
             if (!detail::evaluatedTrueForceBelowFinalTolerance(
-                    path, saddle_candidate(), config.conv_tol, !ci_active))
+                    path, saddle_candidate(), config.conv_tol))
                 return false;
             std::vector<int> stale;
             for (int i = 1; i < n_images - 1; ++i)
@@ -19794,9 +20015,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 record(img.positions, img.energy, img.gradient, i);
             }
             restore();
-            return complete &&
-                   detail::evaluatedTrueForceBelowFinalTolerance(
-                       path, saddle_candidate(), config.conv_tol, !ci_active);
+            return complete && detail::evaluatedTrueForceBelowFinalTolerance(
+                                   path, saddle_candidate(), config.conv_tol);
         };
         if (config.climbing_image_converged_only && returns_on_candidate()) {
             const int measured_candidate = saddle_candidate();
@@ -19810,16 +20030,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             break;
         }
         if (wallClockReached()) break;
-        double stop_force = max_force;
-        if (ci_active && config.climbing_image_converged_only) {
-            const int climbing = saddle_candidate();
-            // enableClimbingImage marks no image on a band without a
-            // barrier; that band stops on the whole-band force.
-            if (climbing > 0 && climbing < n_images - 1)
-                stop_force = path.saddleForce(climbing);
-            else if (!detail::bandHasNoInteriorBarrier(path))
-                stop_force = std::numeric_limits<double>::infinity();
-        }
+        const double stop_force =
+            searchStopForce(config, path, ci_active, max_force,
+                            config.climbing_image_converged_only);
         if (all_measured && detail::outerConvergenceCertifiedByTolerance(
                                 config, path, ci_active, stop_force)) {
             result.converged = true;
@@ -20053,8 +20266,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     result.outer_iterations = outer + 1;
                     if (config.climbing_image_converged_only &&
                         detail::evaluatedTrueForceBelowFinalTolerance(
-                            path, band_stall.image, config.conv_tol,
-                            !ci_active)) {
+                            path, band_stall.image, config.conv_tol)) {
                         result.converged = true;
                         result.convergence_status =
                             GPNEBConvergenceStatus::ForceTolerance;
@@ -20201,6 +20413,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     NEBPath& path = *path_ptr;
     path.setConvergenceForceNorm(config.convergence_force_norm);
+    path.setConvergenceForceTolerance(config.conv_tol);
     path.setPeriodicCell(config.cell);
     if (!config.moving_atoms.empty()) path.setMovingAtoms(config.moving_atoms);
     // Held rests are the chord the resample stepped along, measured after
@@ -20916,14 +21129,20 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             // NudgedElasticBand::convergenceForce() in eOn:399-422. Without
             // this gate the Standard/AIE branch needs ~2x more outer iters
             // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
-            double convergence_force = max_force;
             const bool climb_only =
                 config.climbing_image_converged_only && ci_active;
             // The installed marker, not the current energy maximum. The
             // maximum can move onto a quieter neighbour while the bead that
             // is climbing is still above --converged-force.
             const int climbing_image =
-                climb_only ? detail::activeClimbingMarkerIndex(path) : -1;
+                ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
+            double convergence_force =
+                searchStopForce(config, path, ci_active, max_force, climb_only);
+            // The history keeps the measured force of the climbing image, or
+            // of the band, also where that force may not end the search.
+            double reported_force = climb_only && climbing_image > 0
+                                        ? path.saddleForce(climbing_image)
+                                        : max_force;
             const int measured_candidate =
                 climb_only
                     ? climbing_image
@@ -20934,7 +21153,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             // including before the climbing image is active.
             if (config.climbing_image_converged_only &&
                 detail::evaluatedTrueForceBelowFinalTolerance(
-                    path, measured_candidate, config.conv_tol, !ci_active)) {
+                    path, measured_candidate, config.conv_tol)) {
                 // The climbing bead's true force is already the final
                 // tolerance. Do not spend another outer on the rest of the
                 // band.
@@ -20942,23 +21161,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 result.convergence_status =
                     GPNEBConvergenceStatus::ForceTolerance;
                 convergence_force = path.saddleForce(measured_candidate);
+                reported_force = convergence_force;
             }
-            if (climb_only) {
-                if (climbing_image > 0 &&
-                    climbing_image < path.numImages() - 1) {
-                    convergence_force = path.saddleForce(climbing_image);
-                } else {
-                    // No climber: a monotonic band (or one that only ties the
-                    // higher endpoint) is tested on the whole-band NEB force.
-                    // A missing marker while a barrier is still present is not
-                    // that case, and must not stop the search.
-                    convergence_force =
-                        detail::bandHasNoInteriorBarrier(path)
-                            ? max_force
-                            : std::numeric_limits<double>::infinity();
-                }
-            }
-            result.max_force_history.push_back(convergence_force);
+            result.max_force_history.push_back(reported_force);
 
             if (detail::outerConvergenceCertifiedByTolerance(
                     config, path, ci_active, convergence_force)) {
@@ -21030,6 +21235,33 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (config.climbing_image && !ci_active &&
                 max_force < ci_activation_threshold) {
                 ci_active = true;
+            }
+            // The barrier can lie between the higher endpoint and the image
+            // next to it. That image is measured there, and climbs from
+            // there.
+            if (barrierBracketDue(config, ci_active, max_force)) {
+                const auto bracket =
+                    detail::bracketBarrier(path, [&](int i, Image& point) {
+                        if (wallClockReached()) return false;
+                        std::string failure;
+                        if (!evaluateTrialPoint(config, oracle, point, result,
+                                                failure)) {
+                            oracle_failures.failed("band", failure);
+                            return false;
+                        }
+                        oracle_failures.measured();
+                        noteMeasuredSecant(session, config, i, point.positions,
+                                           point.energy, point.gradient);
+                        return true;
+                    });
+                if (wallClockReached()) break;
+                if (bracket.measured > 0 && config.verbose)
+                    logBarrierBracket("aie", outer, path, bracket);
+                // Without a barrier the band is unchanged, and it can stop
+                // now.
+                if (bracket.measured > 0 && bracket.image < 0) continue;
+                if (bracket.found) ci_active = true;
+                if (bracket.image > 0) ndl_band_optimizer.reset();
             }
             if (config.climbing_image && ci_active) {
                 if (model_free_one_image &&
@@ -21175,15 +21407,18 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                    *session, hook_converged,
                                                    /*trap_detected=*/false);
                             if (hook_converged &&
-                                (config.climbing_image_converged_only ||
-                                 wholeBandHookConverged(config, path,
-                                                        ci_active))) {
-                                // Climbing-image mode used to take the
-                                // hook's flag alone. Under a noise-raised
-                                // tolerance that accepts a valley, so the
-                                // same certificate as the force check has
-                                // to pass. wholeBandHookConverged already
-                                // calls that predicate.
+                                (config.climbing_image_converged_only
+                                     ? detail::standsOnBarrier(
+                                           path,
+                                           detail::climbingStopImage(path))
+                                     : wholeBandHookConverged(config, path,
+                                                              ci_active))) {
+                                // The image that the hook refined stands on
+                                // the barrier. Under a noise-raised tolerance
+                                // that still accepts a valley, so the same
+                                // certificate as the force check has to pass.
+                                // wholeBandHookConverged already calls that
+                                // predicate.
                                 bool noise_certified = true;
                                 if (config.climbing_image_converged_only &&
                                     detail::
@@ -21351,8 +21586,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (action == BandStallAction::Stop) {
                         if (config.climbing_image_converged_only &&
                             detail::evaluatedTrueForceBelowFinalTolerance(
-                                path, band_stall.image, config.conv_tol,
-                                !ci_active)) {
+                                path, band_stall.image, config.conv_tol)) {
                             result.converged = true;
                             result.convergence_status =
                                 GPNEBConvergenceStatus::ForceTolerance;
@@ -21413,31 +21647,23 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::effectiveModelNoiseTolerance(config);
                 rec.certificates.n_uneval_zero = true;
                 rec.certificates.mep_force_ok = (post_max_force < model_tol);
-                const bool barrier_free =
-                    detail::bandHasNoInteriorBarrier(path);
-                double trace_stop_force = post_max_force;
-                if (config.climbing_image_converged_only && ci_active) {
-                    if (trace_ci > 0) {
-                        trace_stop_force = path.saddleForce(trace_ci);
-                    } else if (!barrier_free) {
-                        trace_stop_force =
-                            std::numeric_limits<double>::infinity();
-                    }
-                }
+                const double trace_stop_force =
+                    searchStopForce(config, path, ci_active, post_max_force,
+                                    config.climbing_image_converged_only);
                 rec.certificates.force_tolerance =
                     detail::outerConvergenceCertifiedByTolerance(
                         config, path, ci_active, trace_stop_force);
-                // A monotonic band has no climbing image. The stop then
-                // uses the whole-band force, and this certificate records
-                // that same decision.
-                if (!ci_active || trace_ci > 0) {
+                // A band without a barrier has no image that stands for the
+                // saddle. The stop then uses the whole-band force, and this
+                // certificate records that same decision.
+                if (!ci_active) {
+                    rec.certificates.ci_force_ok = true;
+                } else if (detail::standsOnBarrier(path, trace_ci)) {
                     rec.certificates.ci_force_ok =
-                        !ci_active || (path.saddleForce(trace_ci) < model_tol);
-                } else if (barrier_free) {
+                        path.saddleForce(trace_ci) < model_tol;
+                } else {
                     rec.certificates.ci_force_ok =
                         rec.certificates.force_tolerance;
-                } else {
-                    rec.certificates.ci_force_ok = false;
                 }
                 result.composition_trace.push_back(std::move(rec));
             }

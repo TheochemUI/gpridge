@@ -79,6 +79,35 @@ translation and rotation from the band tangents, spring lengths, forces and
 trial steps. It applies only to an isolated band in which every atom is free,
 and its default is =false=.
 
+* Which image climbs
+
+The highest image climbs when it lies above both endpoints. Climbing begins
+when the largest force on the band falls below =--ci-activation-tol=, or below
+=--ci-activation-factor= times its first value.
+
+In a strongly endothermic or exothermic reaction the barrier can lie between
+the last image and the higher endpoint, and no image is above both. The higher
+endpoint is then a minimum above every image. The search measures that gap: it
+puts the image next to the endpoint into the middle of the gap, calls the
+oracle there, and halves the rest of the gap until the image lies above both
+endpoints. The image climbs from there. A =barrier_bracket= line in the log
+gives the number of these calls.
+
+=gprn= takes an endpoint for a minimum when the energy falls into it along the
+band, or when its measured force is below =--converged-force= and the energy
+does not rise ever more steeply up to it. Relax the endpoints to the tolerance
+of the search: an endpoint with a larger force can count as a point on a slope.
+Two measured points in a row that are level with the endpoint rule out a
+barrier beside it, and the image goes back to its place.
+
+One image ends a search only when it stands on the barrier, above both
+endpoints and not in the well of an endpoint next to it. A band without a
+barrier converges as a whole, when the force on every image is below the
+tolerance. On such a band =gp_oie= and =gp_aie= also require the true force of
+the highest image to be below the tolerance, so a band that ends on a steep
+slope does not converge in these modes. A band with a barrier that no image
+reaches ends with =Converged: no=.
+
 * Choose an acquisition rule
 
 The OIE modes select the next image to measure. =--acquisition= takes one of
