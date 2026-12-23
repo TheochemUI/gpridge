@@ -1,0 +1,1 @@
+A band with `--force-stop-certificate true` and no saddle stage behind it goes on when the stencil of its stop finds more than one unstable mode: the climbing image steps along the extra mode, and the band resumes. The search used to end there as refused.

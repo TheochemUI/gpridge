@@ -882,10 +882,62 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 result.force_stop_inconclusive = false;
             if (certificate.higher_order && !certificate.first_order &&
                 !result.force_stop_hand_off) {
-                result.index_refused = true;
-                result.converged = false;
-                result.convergence_status =
-                    GPNEBConvergenceStatus::NotConverged;
+                bool stepped = false;
+                if (!config.saddle_stage_follows &&
+                    certificate.escape.size() == climbing.positions.size() &&
+                    certificate.escape.allFinite() &&
+                    frame.masses.size() * 3 == climbing.positions.size()) {
+                    Eigen::VectorXd root(climbing.positions.size());
+                    for (Eigen::Index k = 0; k < root.size(); ++k)
+                        root(k) = std::sqrt(frame.masses(k / 3));
+                    Eigen::VectorXd escape_dir =
+                        certificate.escape.cwiseQuotient(root);
+                    const double escape_norm = escape_dir.norm();
+                    if (std::isfinite(escape_norm) && escape_norm > 0.0) {
+                        escape_dir /= escape_norm;
+                        if (climbing.gradient.size() == escape_dir.size() &&
+                            climbing.gradient.allFinite() &&
+                            climbing.gradient.dot(escape_dir) > 0.0)
+                            escape_dir = -escape_dir;
+                        const double move = config.lbfgs_max_move > 0.0
+                                                ? config.lbfgs_max_move
+                                                : 0.1;
+                        const double escape_len = std::max(move, 4.0 * step);
+                        const Eigen::VectorXd trial =
+                            climbing.positions + escape_len * escape_dir;
+                        const auto sample = oracle(trial);
+                        result.force_stop_certificate_calls += 1;
+                        result.oracle_calls += 1;
+                        result.oracle_calls_validation += 1;
+                        if (std::isfinite(sample.first) &&
+                            sample.second.size() == trial.size() &&
+                            sample.second.allFinite()) {
+                            climbing.positions = trial;
+                            climbing.energy = sample.first;
+                            climbing.gradient = sample.second;
+                            climbing.evaluated = true;
+                            const double force = path.saddleForce(image);
+                            result.returned_true_force = force;
+                            result.force_stop_certified = false;
+                            result.index_refused = false;
+                            result.index_continue = true;
+                            result.converged = false;
+                            result.convergence_status =
+                                GPNEBConvergenceStatus::NotConverged;
+                            stepped = true;
+                            std::cout
+                                << "[neb] force-stop stencil: adaptive"
+                                << " higher-order escape step=" << escape_len
+                                << " force=" << force << "; the band resumes\n";
+                        }
+                    }
+                }
+                if (!stepped) {
+                    result.index_refused = true;
+                    result.converged = false;
+                    result.convergence_status =
+                        GPNEBConvergenceStatus::NotConverged;
+                }
             }
         }
     }
