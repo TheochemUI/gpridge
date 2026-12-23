@@ -26,9 +26,12 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
+
+#include "gpr/capi/gpridge_c.h"
 
 namespace dense_joint_reference {
 
@@ -81,6 +84,18 @@ struct LogParameters {
     Real signal_variance = 0;
     Real length_scale = 0;
 };
+
+/// The logarithms a trained model holds.
+inline LogParameters fitted(gpr_model_t model)
+{
+    double length_scale = 0.0, signal_variance = 0.0;
+    if (gpr_model_n_lengthscales(model) != 1 ||
+        gpr_model_get_lengthscales(model, &length_scale) != GPR_SUCCESS ||
+        gpr_model_get_magn_sigma2(model, &signal_variance) != GPR_SUCCESS)
+        throw std::runtime_error("the model has no single length scale");
+    return {std::log(static_cast<Real>(signal_variance)),
+            std::log(static_cast<Real>(length_scale))};
+}
 
 /// Joint prior covariance of two batches. `order` 1 and 2 give its first and
 /// second derivative in log l. Every block is a combination of
@@ -303,6 +318,24 @@ private:
     Eigen::LLT<Matrix> factor_;
     Vector weights_;
 };
+
+/// The constant of the rounding bounds of the tests: gamma = 8 M u for M
+/// scalar observations and the unit roundoff u. A solve with a computed
+/// Cholesky factor is exact for a matrix K + D with
+///
+///   |D|_2 <= (3 M + 1) u | |R^T| |R| |_2 <= (3 M + 1) u |R|_F^2
+///          = (3 M + 1) u tr(K)
+///
+/// (N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
+/// SIAM 2002, doi:10.1137/1.9780898718027, Theorem 10.4). gamma counts it for
+/// the library and again for the reference, whose long double is a double on
+/// some platforms, and leaves 2 M u for the entries of K, the mean and the
+/// scale of the energies, which carry a few u each.
+inline Real roundingUnit(const Posterior& dense)
+{
+    return static_cast<Real>(4 * dense.weights().size()) *
+           std::numeric_limits<double>::epsilon();
+}
 
 }  // namespace dense_joint_reference
 
