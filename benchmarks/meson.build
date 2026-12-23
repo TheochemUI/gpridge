@@ -107,6 +107,17 @@ executable(
     install: false,
 )
 
+# Reports the oracle calls and the force errors of the learning potential when
+# its gate reads the energy, the force components, or one after the other.
+executable(
+    'bench_active_gp_gate',
+    'bench_active_gp_gate.cpp',
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
+    link_language: 'cpp',
+    install: false,
+)
+
 # Standalone: no google-benchmark harness, it prints one line per size and
 # is meant to be read rather than tracked.
 executable(
