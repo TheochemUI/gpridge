@@ -20432,6 +20432,88 @@ TEST(HyperparameterIdentifiabilityTest, RowsInsideOneLengthScaleHoldTheLengths)
     }
 }
 
+TEST(HyperparameterIdentifiabilityTest, OneRowHoldsTheLengths)
+{
+    // The mean absorbs the energy of a single row, so the likelihood knows the
+    // amplitude only through its ratio to the squared length scale. A free
+    // length runs to zero together with the amplitude, and the posterior is
+    // then the mean, without force and variance, at every other geometry.
+    // With the length held the posterior has a closed form. A pair of moving
+    // atoms counts twice in the squared distance, so two atoms r apart have
+    // the covariance m exp(-delta^2 / l^2), delta = 1/r - 1/r0. At the row the
+    // energy and the slope decouple, and the two Cartesian components of the
+    // slope repeat one datum. With the noise n of the training diagonal, the
+    // energy e0 and the slope s0 of the row, and
+    //   shrink = s / (s + n),  s = 4 m / (l^2 r0^4),
+    // the posterior is
+    //   E(r) = e0 - shrink r0^2 s0 delta exp(-delta^2 / l^2),
+    //   V(r) = m - m exp(-2 delta^2 / l^2)
+    //                  (m / (m + n) + 2 shrink delta^2 / l^2).
+    constexpr double r0 = 0.9;
+    constexpr double e0 = 0.7;
+    constexpr double s0 = 1.3;
+    GaussianProcessRegression model;
+    GPRSetup settings;
+    settings.jitter_sigma2 = 1e-6;
+    model.setParameters(settings);
+    model.updateConfiguration(makeH2ZblConfig());
+    model.setHssvdBackend(false);
+    model.setUncertaintyMode(UncertaintyMode::MAP);
+    model.setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Latent);
+    model.getLikGaussian().setSigma2(1e-4);
+
+    Observation training;
+    training.R = h2ZblPositions(r0);
+    training.E.resize(1, 1);
+    training.E(0, 0) = e0;
+    training.G = Coord::Zero(1, 6);
+    training.G(0, 0) = -s0;
+    training.G(0, 3) = s0;
+    model.setHyperparameters(training, makeH2ZblConfig(), true, true, true);
+    const auto& kernel = model.getSexpAtCovarianceFunction();
+    const double length = kernel.getLengthScaleRef()(0, 0);
+    ASSERT_GT(length, 0.0);
+    model.optimize(training);
+    ASSERT_TRUE(model.hasBeenOptimized());
+    EXPECT_EQ(kernel.getLengthScaleRef()(0, 0), length);
+    ASSERT_EQ(model.outputScale(), 1.0);
+    ASSERT_EQ(model.reportedVarianceCalibrationFactor(), 1.0);
+
+    const double m = kernel.getMagnSigma2();
+    const double n =
+        model.getLikGaussian().getSigma2() + model.getJitterSigma2();
+    ASSERT_GT(m, 0.0);
+    ASSERT_GT(n, 0.0);
+    const double l2 = length * length;
+    const double signal = 4.0 * m / (l2 * std::pow(r0, 4));
+    const double shrink = signal / (signal + n);
+    // The error of a dense solve: the order times the condition number, in
+    // units of the last place of the data and of the prior variance.
+    const double tolerance = 7.0 * (std::max(m, signal) + n) / n *
+                             std::numeric_limits<double>::epsilon() *
+                             std::max({1.0, m, s0});
+    for (const double r: {0.6, 0.8, 0.9, 1.0, 1.3, 2.5}) {
+        SCOPED_TRACE(r);
+        const double delta = 1.0 / r - 1.0 / r0;
+        const double decay = std::exp(-delta * delta / l2);
+        const double curve = 2.0 * delta * delta / l2;
+        const double slope =
+            shrink * r0 * r0 * s0 * decay * (1.0 - curve) / (r * r);
+        Observation query, spread;
+        query.R = spread.R = h2ZblPositions(r);
+        model.calculatePotentialDispatched(query);
+        model.calculateVarianceDispatched(spread);
+        EXPECT_NEAR(query.E(0, 0), e0 - shrink * r0 * r0 * s0 * delta * decay,
+                    tolerance);
+        EXPECT_NEAR(query.G(0, 3), slope, tolerance);
+        EXPECT_NEAR(query.G(0, 0), -slope, tolerance);
+        EXPECT_NEAR(spread.E(0, 0),
+                    m - m * decay * decay * (m / (m + n) + shrink * curve),
+                    tolerance);
+    }
+}
+
 TEST(PriorMeanStatisticTest, FarFromTheDataThePosteriorRevertsToTheStatistic)
 {
     // Residual energies 0.01, 0.01 and 0.09 (mean 0.0367, maximum 0.09).

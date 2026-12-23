@@ -22,12 +22,13 @@ namespace pot {
 /// delegates to the oracle when it is not, so eOn, ASE, or any driver
 /// gets active learning without owning a loop.
 ///
-/// The gate is two-sided and self-referential, in multiples of the
-/// model's own likelihood noise (FLARE/VASP/DP-GEN prior art): under
-/// ~sigma_lo~ the GP answers; between ~sigma_lo~ and ~sigma_hi~ the
-/// oracle is called and the row is learned; above ~sigma_hi~ the
-/// geometry is treated as unresolvable garbage -- the oracle still
-/// answers, but the row is not incorporated.
+/// The gate is two-sided and self-referential: the latent standard
+/// deviation of the energy in multiples of the model's own noise
+/// (FLARE/VASP/DP-GEN prior art). Under ~sigma_lo~ the GP answers;
+/// between ~sigma_lo~ and ~sigma_hi~ the oracle is called and the row
+/// is learned; above ~sigma_hi~ the geometry is treated as
+/// unresolvable garbage -- the oracle still answers, but the row is
+/// not incorporated.
 ///
 /// Acquisition and incorporation are split. An oracle result is
 /// returned verbatim the moment it is obtained (acquisition, always
@@ -38,7 +39,8 @@ namespace pot {
 /// constant between epoch changes; modelState() reports the epoch.
 /// Gate and cadence settings for [`ActiveGP`].
 struct ActiveGPConfig {
-    /// Delegate above this multiple of the likelihood noise sigma.
+    /// Delegate above this multiple of the noise: the square root of the
+    /// likelihood variance plus jitter, in the units of the energy.
     double sigma_lo_factor = 1.0;
     /// Above this multiple the geometry is not learned from.
     double sigma_hi_factor = 20.0;
@@ -121,7 +123,9 @@ private:
     bool pending_incorporation_ = false;
     mutable std::mutex mutex_;
 
-    /// Predict mean and gate variance at one geometry.
+    /// Mean and latent energy variance at one geometry. The variance is
+    /// infinite when the model reports none, so a missing variance never
+    /// reads as an exact answer.
     void predict(long n_atoms, const double* positions, double* forces,
                  double* energy, double* variance);
 

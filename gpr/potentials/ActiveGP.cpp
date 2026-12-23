@@ -29,6 +29,12 @@ ActiveGP::ActiveGP(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
     if (!session_) throw std::invalid_argument("ActiveGP: null session");
     if (!oracle_) throw std::invalid_argument("ActiveGP: null oracle");
     session_->setRefitTrainingRevisions(config_.refit_training_revisions);
+    // The gate asks how much of the function the rows leave undetermined and
+    // compares that with the noise. A predictive variance already contains
+    // the noise, so its root never falls below one sigma and the gate at
+    // sigma_lo_factor = 1 would never open.
+    session_->gp.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
 }
 
 std::uint64_t ActiveGP::modelState() const noexcept
@@ -43,8 +49,11 @@ long ActiveGP::trainingSize() const noexcept
 
 double ActiveGP::noiseSigma() const
 {
-    const double sigma2 = session_->gp.getLikGaussian().getSigma2();
-    return std::sqrt(std::max(sigma2, 0.0));
+    // Likelihood variance plus jitter in the units of the reported variances:
+    // the diagonal the posterior conditions on, and therefore the bound of the
+    // latent variance of a trained row. A gate at one sigma never asks again
+    // for what the model has learned.
+    return std::sqrt(session_->gp.getPhysicalTotalDiagonalRegularization());
 }
 
 void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
@@ -52,9 +61,7 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
 {
     const long dof = 3 * n_atoms;
     gpr::Observation query;
-    query.R.resize(1, dof);
-    for (long i = 0; i < dof; ++i)
-        query.R(0, i) = positions[i];
+    query.R = Eigen::Map<const Eigen::RowVectorXd>(positions, dof);
     session_->predictAtImage(-1, query);
 
     *energy = (query.E.size() > 0) ? query.E(0, 0) : 0.0;
@@ -66,13 +73,14 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
             forces[i] = 0.0;
     }
 
-    double var = 0.0;
+    double var = std::numeric_limits<double>::infinity();
     Eigen::RowVectorXd gate;
     if (session_->gp.tryGateEnergyVariance(query, gate) && gate.size() > 0) {
         var = gate(0);
     } else {
-        gpr::Observation probe = query;
-        session_->gp.calculateVariance(probe);
+        gpr::Observation probe;
+        probe.R = query.R;
+        session_->observationVarianceAtImage(-1, probe);
         if (probe.E.size() > 0) var = probe.E(0, 0);
     }
     *variance = std::max(var, 0.0);
