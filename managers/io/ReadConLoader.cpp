@@ -210,8 +210,20 @@ void initializeAtomsConfiguration(
         }
     }
 
-    atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
-                                 (gpr::Index_t)atomtypes.size());
+    // Type numbers may have gaps, so the largest one sizes the pair matrix,
+    // not how many there are. Pairs that do not occur stay EMPTY.
+    Eigen::Index n_types = 0;
+    const auto cover = [&n_types](gpr::Index_t type) {
+        n_types = std::max(n_types, static_cast<Eigen::Index>(type) + 1);
+    };
+    for (const auto& named: atomtypes)
+        cover(named.second);
+    for (const auto* atoms:
+         {&atoms_config.atoms_mov, &atoms_config.atoms_froz_inactive}) {
+        for (Eigen::Index n = 0; n < atoms->type.size(); ++n)
+            cover(atoms->type(0, n));
+    }
+    atoms_config.pairtype.resize(n_types, n_types);
     atoms_config.pairtype.setConstant(EMPTY);
     atoms_config.n_pt = 0;
 

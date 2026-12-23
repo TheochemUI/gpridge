@@ -33,6 +33,9 @@ void loadEnvironmentAtomTypes(const std::string& path,
                               gpr::AtomsConfiguration& atoms_config,
                               const gpr::InputParameters& parameters);
 
+/// Split the atoms into moving and frozen sets, number the pair types and
+/// activate the frozen atoms near @p R_init. The values of @p atomtypes and
+/// the atoms' type numbers index the pair matrix; they may have gaps.
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
     const std::unordered_map<std::string, gpr::Index_t>& atomtypes,

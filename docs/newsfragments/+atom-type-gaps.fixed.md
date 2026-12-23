@@ -1,0 +1,1 @@
+`gpr::io::initializeAtomsConfiguration` sizes the pair-type matrix by the largest type number in use. With gaps between the numbers it wrote past the matrix. `gpridge.initialize_atoms_config` raises `InvalidArgumentError` for a type number that is not below `n_atom_types`.

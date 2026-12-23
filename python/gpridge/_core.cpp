@@ -1197,11 +1197,21 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
                   "atom_types length (" + std::to_string(atom_types.size()) +
                       ") != number of atoms (" + std::to_string(N) + ")");
 
-  // Set per-atom type field
-  atoms_config.type.resize(1, N);
+  // The type numbers index the pair matrix, so every one of them is checked
+  // before anything is written.
   std::vector<gpr::Index_t> atom_types_packed;
   const gpr::Index_t *atom_types_ptr =
       borrow_ndarray_packed(atom_types, atom_types_packed);
+  for (Eigen::Index i = 0; i < N; ++i)
+    if (atom_types_ptr[i] >= static_cast<gpr::Index_t>(n_atom_types))
+      raise_gpridge("InvalidArgumentError",
+                    "atom_types[" + std::to_string(i) + "] is " +
+                        std::to_string(atom_types_ptr[i]) +
+                        ", but n_atom_types is " +
+                        std::to_string(n_atom_types));
+
+  // Set per-atom type field
+  atoms_config.type.resize(1, N);
   for (Eigen::Index i = 0; i < N; ++i)
     atoms_config.type(0, i) = atom_types_ptr[i];
 
