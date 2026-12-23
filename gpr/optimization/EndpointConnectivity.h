@@ -663,6 +663,9 @@ struct EndpointSpectrum {
     /// carry at the force tolerance. The descent leaves these out so
     /// the step is not force/λ_max of a bond stretch.
     Eigen::MatrixXd stiff;
+    /// Sum of the cubed orders of the projected eigenproblems a Lanczos
+    /// probe solved before it returned. A complete stencil solves none.
+    double ritz_cost = 0.0;
 };
 
 inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
@@ -876,7 +879,7 @@ EndpointSpectrum probeVibrationalMinimum(
                                    const Eigen::MatrixXd& span,
                                    Eigen::Index columns) {
         if (columns <= 0) return;
-        const Eigen::MatrixXd basis_now = span.leftCols(columns);
+        const auto basis_now = span.leftCols(columns);
         for (int pass = 0; pass < 2; ++pass)
             direction -= basis_now * (basis_now.transpose() * direction);
     };
@@ -887,6 +890,13 @@ EndpointSpectrum probeVibrationalMinimum(
     Eigen::MatrixXd symmetric(m, m);
     Eigen::VectorXd row_sq_norms = Eigen::VectorXd::Zero(m);
     double actions_sq_norm = 0.0;
+    // Cholesky factor of symmetric, extended by one row per column. While it
+    // exists the lowest Ritz value is positive and no negative mode can be
+    // certified. Every later matrix contains this one, so a factor that
+    // fails once does not come back (Cauchy interlacing).
+    Eigen::MatrixXd ritz_factor(m, m);
+    bool ritz_positive = true;
+    double ritz_cost = 0.0;
     Eigen::Index columns = 0;
     while (columns < m) {
         Eigen::VectorXd direction(m);
@@ -896,15 +906,18 @@ EndpointSpectrum probeVibrationalMinimum(
             // Check Rayleigh--Ritz every step for small systems and early
             // Krylov dimensions (bit-for-bit identical on molecules m <= 48),
             // and stride checks for large systems (m > 48) while advancing
-            // the Krylov basis with Lanczos H*v_{k-1} in between. This avoids
-            // O(m^4) dense eigensolves and JacobiSVDs on hundreds of DOFs.
+            // the Krylov basis with Lanczos H*v_{k-1} in between. Past 64
+            // columns a check needs a Ritz value that is not positive: a
+            // spectrum in every 16th step of a minimum is O(m^4) as well.
             const bool check_ritz = (m <= 48) || (columns <= 32) ||
                                     (columns <= 64 && (columns % 4 == 0)) ||
-                                    (columns % 16 == 0);
+                                    (columns % 16 == 0 && !ritz_positive);
             Eigen::VectorXd residual;
             if (check_ritz) {
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
                     symmetric.topLeftCorner(columns, columns));
+                const double order = static_cast<double>(columns);
+                ritz_cost += order * order * order;
                 if (spectrum.info() != Eigen::Success ||
                     !spectrum.eigenvalues().allFinite())
                     return {};
@@ -941,6 +954,7 @@ EndpointSpectrum probeVibrationalMinimum(
                             if (theta + residual_norm < -resolution &&
                                 residual_norm <= noise) {
                                 out.resolution = resolution;
+                                out.ritz_cost = ritz_cost;
                                 out.lowest = theta;
                                 out.lambda_max =
                                     spectrum.eigenvalues()(columns - 1);
@@ -1009,6 +1023,20 @@ EndpointSpectrum probeVibrationalMinimum(
             symmetric(r, columns) = s;
             symmetric(columns, r) = s;
         }
+        if (ritz_positive) {
+            Eigen::VectorXd row = symmetric.col(columns).head(columns);
+            if (columns > 0)
+                ritz_factor.topLeftCorner(columns, columns)
+                    .triangularView<Eigen::Lower>()
+                    .solveInPlace(row);
+            const double pivot =
+                symmetric(columns, columns) - row.squaredNorm();
+            ritz_positive = pivot > 0.0;
+            if (ritz_positive) {
+                ritz_factor.row(columns).head(columns) = row.transpose();
+                ritz_factor(columns, columns) = std::sqrt(pivot);
+            }
+        }
         row_sq_norms += direction.cwiseAbs2();
         actions_sq_norm += action.squaredNorm();
         ++columns;
@@ -1021,8 +1049,10 @@ EndpointSpectrum probeVibrationalMinimum(
     const Eigen::MatrixXd full_directions = basis * directions;
     const Eigen::MatrixXd hessian =
         full_directions * symmetric * full_directions.transpose();
-    return spectrumOfColumns(hessian, resolution, positions, masses,
-                             stiff_floor);
+    out =
+        spectrumOfColumns(hessian, resolution, positions, masses, stiff_floor);
+    out.ritz_cost = ritz_cost;
+    return out;
 }
 
 /// Vibrational Lanczos when the probe produced a spectrum. The complete
