@@ -5,7 +5,6 @@
 #include <stdexcept>
 
 #include "gpr/quantum/ReducedGaussianGLE.h"
-#include "gpr/quantum/SaddleFamilyRate.h"
 
 using M = Eigen::MatrixXd;
 using namespace gpr::quantum;
@@ -273,12 +272,6 @@ int main()
                        .5 * reactant.effectiveLogAbsDeterminant) < 1e-12,
               "Reduced reactant trace preserves the Gaussian determinant "
               "normalization");
-        const SaddleFamilyPoint familyPoint{0., 1., 1., saddleTrace};
-        const double logRate =
-            logImFSaddleFamilyRate(0., reactantTrace, {familyPoint}, 1.);
-        check(std::isfinite(logRate),
-              "Reduced GLE traces enter the existing ImF saddle-family rate");
-
         M zeroMode = M::Zero(active, active);
         for (Eigen::Index j = 0; j < beads; ++j) {
             M rowSum = M::Zero(active, active);

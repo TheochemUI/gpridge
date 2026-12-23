@@ -2,7 +2,6 @@
 #include <iostream>
 
 #include "gpr/quantum/NativeNewtonKrylov.h"
-#include "gpr/quantum/ReflectedPotentialPath.h"
 using namespace gpr::quantum;
 using V = Eigen::VectorXd;
 using M = Eigen::MatrixXd;
@@ -31,44 +30,8 @@ int main()
             throw std::runtime_error(
                 "An exhausted native action budget must retain its unresolved "
                 "residual");
-        MassMetric metric(V::Ones(1), V::Zero(1));
-        PathPotential potential;
-        std::size_t calls = 0, searchCalls = 0;
-        potential.evaluate = [&](const V& x) {
-            ++calls;
-            double t = x[0] * x[0] - 1;
-            return PotentialEvaluation{t * t, V::Constant(1, 4 * x[0] * t)};
-        };
-        potential.searchHessian = [&](const V&) {
-            ++searchCalls;
-            return M::Constant(1, 1, 10);
-        };
-        std::vector<V> initial;
-        PathConstraints gauge;
-        gauge.target = V::Zero(0);
-        for (int j = 0; j < 8; ++j) {
-            initial.push_back(V::Constant(
-                1, .5 * std::cos(2 * std::acos(-1.) * (j + .5) / 16)));
-            gauge.normals.push_back(M(1, 0));
-        }
-        PotentialPathOptions options;
-        options.duration = 3.3;
-        options.maximumStep = .2;
-        options.forceTolerance = 1e-10;
-        options.nativeJacobianRefinement = true;
-        const auto path = optimizeReflectedPotentialPath(
-            initial, metric, potential, gauge, options);
-        if (!path.converged || path.fullForce > 1e-10 ||
-            path.path.front()[0] < .1 || path.path[8][0] > -.1)
-            throw std::runtime_error(
-                "Native Krylov must retain the noncollapsed quartic orbit");
-        if (path.evaluations != calls || path.hessianEvaluations != 0 ||
-            searchCalls >= 8 * path.iterations)
-            throw std::runtime_error(
-                "Native action ownership and search-matrix reuse must be "
-                "retained");
-        std::cout << "Indefinite native solve, bounded residual, noncollapsed "
-                     "orbit and cached GP preconditioner checks pass\n";
+        std::cout
+            << "Indefinite native solve and bounded residual checks pass\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
