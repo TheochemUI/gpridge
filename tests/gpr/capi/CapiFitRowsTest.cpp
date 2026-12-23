@@ -164,14 +164,7 @@ void append(Model& model, const Data& data)
 
 reference::LogParameters fitted(const Model& model)
 {
-    EXPECT_EQ(gpr_model_n_lengthscales(model.handle), 1);
-    double length_scale = 0.0, signal_variance = 0.0;
-    EXPECT_EQ(gpr_model_get_lengthscales(model.handle, &length_scale),
-              GPR_SUCCESS);
-    EXPECT_EQ(gpr_model_get_magn_sigma2(model.handle, &signal_variance),
-              GPR_SUCCESS);
-    return {std::log(static_cast<Real>(signal_variance)),
-            std::log(static_cast<Real>(length_scale))};
+    return reference::fitted(model.handle);
 }
 
 Real distance(const reference::LogParameters& a,
@@ -219,24 +212,6 @@ reference::Posterior posterior(const Data& data,
     return posterior(data, w, settings(GPR_HSSVD_BACKEND_CHOLESKY).sigma2);
 }
 
-// The rounding bounds below use one constant, gamma = 8 M u for M scalar
-// observations and the unit roundoff u. A solve with a computed Cholesky
-// factor is exact for a matrix K + D with
-//
-//   |D|_2 <= (3 M + 1) u | |R^T| |R| |_2 <= (3 M + 1) u |R|_F^2
-//          = (3 M + 1) u tr(K)
-//
-// (N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
-// SIAM 2002, doi:10.1137/1.9780898718027, Theorem 10.4). gamma counts it for
-// the library and again for the reference, whose long double is a double on
-// some platforms, and leaves 2 M u for the entries of K, the mean and the
-// scale of the energies, which carry a few u each.
-Real roundingUnit(const reference::Posterior& dense)
-{
-    return static_cast<Real>(4 * dense.weights().size()) *
-           std::numeric_limits<double>::epsilon();
-}
-
 /// Largest distance between two fits that differ in the order of the rows.
 ///
 /// Both fits minimise J(w) = NLML(w) + prior(w) over w = (log s2, log l), and
@@ -279,7 +254,8 @@ Real hyperparameterBound(const reference::Posterior& dense)
     return 2 * (tolerance + std::sqrt(squares)) / curvature;
 }
 
-/// Rounding of the posterior mean f = mean + scale k^T a in every channel:
+/// Rounding of the posterior mean f = mean + scale k^T a in every channel, with
+/// the gamma of roundingUnit():
 ///   gamma (scale (tr(K) |K^-1 k| |a| + |k|^T |a|) + |f|).
 reference::Vector predictionRounding(const reference::Posterior& dense,
                                      const std::vector<double>& Q)
