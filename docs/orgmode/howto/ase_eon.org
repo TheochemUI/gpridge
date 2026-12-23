@@ -339,21 +339,24 @@ force component, at the given multiple of the noise. A cell holds the
 number of oracle calls, then the largest and the median force error of the
 answers of the model in eV/A. The number of geometries is in parentheses.
 
-| Path (geometries)               | =energy=, 1        | =both=, 5          | =both=, 2           | =both=, 1           |
-|---------------------------------+--------------------+--------------------+---------------------+---------------------|
-| H2 on Cu(110) (318)             | 32 / 0.375 / 0.056 | 39 / 0.255 / 0.035 | 71 / 0.071 / 0.008  | 109 / 0.023 / 0.005 |
-| H2 on Cu(110), far starts (330) | 50 / 0.785 / 0.047 | 67 / 0.303 / 0.034 | 101 / 0.183 / 0.011 | 153 / 0.034 / 0.005 |
-| Al7 (252)                       | 54 / 0.545 / 0.042 | 70 / 0.545 / 0.037 | 99 / 0.158 / 0.007  | 144 / 0.014 / 0.004 |
+| Path (geometries)               | =energy=, 1        | =both=, 5           | =both=, 2           | =both=, 1           |
+|---------------------------------+--------------------+---------------------+---------------------+---------------------|
+| H2 on Cu(110) (318)             | 32 / 0.375 / 0.056 | 39 / 0.255 / 0.035  | 71 / 0.071 / 0.008  | 109 / 0.023 / 0.005 |
+| H2 on Cu(110), far starts (330) | 50 / 0.785 / 0.047 | 67 / 0.303 / 0.034  | 101 / 0.183 / 0.011 | 153 / 0.034 / 0.005 |
+| Al7 (252)                       | 54 / 0.545 / 0.042 | 70 / 0.545 / 0.037  | 99 / 0.158 / 0.007  | 144 / 0.014 / 0.004 |
+| Al7, far starts (386)           | 88 / 0.971 / 0.086 | 100 / 1.059 / 0.055 | 159 / 0.307 / 0.027 | 212 / 0.098 / 0.014 |
 
 At one times the noise the energy alone lets forces pass that are 0.4 to
-0.8 eV/A off. With the forces bounded as well the largest error is 0.014
-to 0.034 eV/A. Where both gates ask about as often, as in the first two
-columns, their errors are about the same: the bound on the forces does not
-make the model better, it sets the threshold in the unit that the driver
-needs. For small errors it also needs fewer calls. To bring the largest
-error down to 0.05 eV/A with the energy alone, its bound has to be a fifth
-of the noise, and the two H2 paths then take 134 and 192 calls instead of
-the 109 and 153 of the last column.
+1.0 eV/A off. With the forces bounded as well the largest error is 0.014
+to 0.034 eV/A on the first three paths and 0.098 eV/A on the last one,
+which starts at forces up to 125 eV/A. Where both gates ask about as
+often, as in the first two columns, their errors are about the same: the
+bound on the forces does not make the model better, it sets the threshold
+in the unit that the driver needs. To bring the largest error down to
+about 0.05 eV/A with the energy alone, its bound has to be a fifth of the
+noise. The two H2 paths then take 134 and 192 calls instead of the 109 and
+153 of the last column. Al7 takes 126 calls and keeps an error of
+0.029 eV/A, against 144 calls and 0.014 eV/A.
 
 The deviations of the forces take most of the time of an answer: 1.1 ms
 with them and 0.25 ms without for H2 on Cu(110), 41 ms and 4 ms for Al7,
