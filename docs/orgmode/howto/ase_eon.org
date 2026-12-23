@@ -206,12 +206,13 @@ The block also compares the energies in =band.con= with ASE's own
 
 * Use the learning engine as an ASE calculator
 
-=ActiveGPCalculator= wraps an inner ASE calculator. It answers from the
-GP where the posterior is resolved and calls the inner calculator
-elsewhere. A zero row of the cell it passes is an open axis. The cell
-is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
-=MinImage.h=). The policy lives in =libgpr_engine.so=,
-the library that
+=ActiveGPCalculator= wraps an inner ASE calculator. It returns the
+prediction of the GP while the standard deviations of the energy and of
+every force component stay within =sigma_lo_factor= times the noise of
+the model, and calls the inner calculator elsewhere. A zero row of the
+cell it passes is an open axis. The cell is the
+=gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
+=MinImage.h=). The policy lives in =libgpr_engine.so=, the library that
 eOn's loader opens (see the next section), so an ASE run and an eOn run
 share one implementation. Set =certify_below_force= to your optimizer's
 =fmax= or a little above it. The engine then forces a ground-truth call
@@ -254,7 +255,8 @@ plain_calls = CountingEMT.calls
 
 CountingEMT.calls = 0
 learned = cluster()
-learned.calc = ActiveGPCalculator(inner_calc=CountingEMT(), certify_below_force=fmax)
+learned.calc = ActiveGPCalculator(inner_calc=CountingEMT(), certify_below_force=fmax,
+                                  sigma_lo_factor=5)
 try:
     BFGS(learned, logfile=None).run(fmax=fmax)
     oracle_calls = learned.calc.oracle_calls
@@ -270,20 +272,99 @@ assert oracle_calls == CountingEMT.calls and true_fmax < fmax
 
 #+DOC_OUTPUT:
 #+begin_example
-plain BFGS: 17 EMT calls; engine: 9 oracle calls, 9 EMT calls; true fmax 0.0175 eV/A
+plain BFGS: 17 EMT calls; engine: 10 oracle calls, 10 EMT calls; true fmax 0.0088 eV/A
 #+end_example
 
-The engine calls =EMT= 9 times and plain BFGS 17 times. With the seeds 0
-to 19 in =cluster()= the engine needs 8 to 12 calls for a relaxation and
-209 for all of them, plain BFGS needs 14 to 22 and 346. Both reach the
-same minimum: the final energies differ by less than 2e-4 eV, and every
-true force is below =fmax=. BFGS takes more steps on the model, 26 to 106
-in these runs, so the engine pays off when a call of the inner calculator
-costs more than the model. These are numbers for one small cluster, not a
-benchmark.
+The engine calls =EMT= 10 times and plain BFGS 17 times. BFGS takes 30
+steps on the model instead of 16, so the engine pays off when a call of
+the inner calculator costs more than the model does.
 
-The gate settings (=sigma_lo_factor=, =sigma_hi_factor=,
-=refit_training_revisions=) are constructor arguments. They must satisfy
+** Choose the gate
+
+=sigma_lo_factor= counts in units of the noise of the model. With the
+settings of the engine the noise is 0.010 to 0.014, in eV for the energy
+and in eV/A for a force component.
+
+#+begin_export rst
+The comparison of the force components with the noise follows
+:cite:t:`vandermause2020onthefly`.
+#+end_export
+
+The table relaxes twenty distorted clusters of four and twenty of seven
+copper atoms to =fmax= = 0.02 eV/A with =BFGS= and =EMT=. The Cu4 starts
+are the seeds 0 to 19 of =cluster()=. The Cu7 starts are a pentagonal
+bipyramid with bonds of 2.5 A and the same distortion. Plain BFGS needs
+346 calls for Cu4 and 470 for Cu7. The last two columns describe the runs
+without a certificate: how many of the twenty final geometries have a
+force component above =fmax= in =EMT=, and the largest component in eV/A.
+
+| Cluster | =sigma_lo_factor= | Calls, certificate | Steps | Calls, no certificate | Above =fmax= | Largest force |
+|---------+-------------------+--------------------+-------+-----------------------+--------------+---------------|
+| Cu4     |                 1 |                313 |   328 |                   300 |            0 |         0.018 |
+| Cu4     |                 2 |                220 |   367 |                   196 |            1 |         0.047 |
+| Cu4     |                 3 |                195 |   451 |                   164 |            4 |         0.121 |
+| Cu4     |                 5 |                193 |   580 |                   151 |            9 |         0.175 |
+| Cu4     |                10 |                214 |   801 |                   142 |           18 |         0.862 |
+| Cu4     |                20 |                252 |  1133 |                   158 |           20 |         3.006 |
+| Cu7     |                 1 |                417 |   470 |                   400 |            0 |         0.016 |
+| Cu7     |                 2 |                304 |   497 |                   285 |            0 |         0.020 |
+| Cu7     |                 3 |                253 |   560 |                   234 |            0 |         0.020 |
+| Cu7     |                 5 |                230 |   657 |                   207 |            2 |         0.033 |
+| Cu7     |                10 |                251 |   890 |                   186 |           17 |         0.163 |
+| Cu7     |                20 |                329 |  1669 |                   195 |           20 |         0.374 |
+
+- With the certificate every run of the table ends below =fmax= in =EMT=,
+  and the gate decides only the cost. The number of calls is smallest and
+  nearly flat from 3 to 7. A wider gate lets BFGS follow wrong forces: it
+  takes more steps, then more calls, and at 20 one Cu7 run ends in another
+  stationary point, 0.15 eV away.
+- Without the certificate BFGS stops on a force of the model. Keep
+  =sigma_lo_factor= at its default of 1 then. All forty runs stop below
+  =fmax=, with 700 calls instead of 816, and a gate of 2 already misses
+  =fmax= once.
+
+A gate on the energy alone is not enough. Near a training row the energy
+is known to second order in the distance and the force to first order.
+With one times the noise as the bound of the energy and none for the
+forces, 39 of the 40 runs without a certificate stop above =fmax=, with
+forces up to 0.36 eV/A. With the certificate they need 209 and 261 calls,
+more than the gate on both at 5, and 847 and 1074 steps.
+
+The benchmark =bench_active_gp_gate= (=benchmarks/README.md=) separates
+the gate from the driver. It replays the geometries of L-BFGS relaxations
+through the model in the same order and compares each answer of the model
+with the true surface. The far starts are displaced twice as much. In the
+table =energy= bounds the energy alone and =both= the energy and every
+force component, at the given multiple of the noise. A cell holds the
+number of oracle calls, then the largest and the median force error of the
+answers of the model in eV/A. The number of geometries is in parentheses.
+
+| Path (geometries)               | =energy=, 1        | =both=, 5          | =both=, 2           | =both=, 1           |
+|---------------------------------+--------------------+--------------------+---------------------+---------------------|
+| H2 on Cu(110) (318)             | 32 / 0.375 / 0.056 | 39 / 0.255 / 0.035 | 71 / 0.071 / 0.008  | 109 / 0.023 / 0.005 |
+| H2 on Cu(110), far starts (330) | 50 / 0.785 / 0.047 | 67 / 0.303 / 0.034 | 101 / 0.183 / 0.011 | 153 / 0.034 / 0.005 |
+| Al7 (252)                       | 54 / 0.545 / 0.042 | 70 / 0.545 / 0.037 | 99 / 0.158 / 0.007  | 144 / 0.014 / 0.004 |
+
+At one times the noise the energy alone lets forces pass that are 0.4 to
+0.8 eV/A off. With the forces bounded as well the largest error is 0.014
+to 0.034 eV/A. Where both gates ask about as often, as in the first two
+columns, their errors are about the same: the bound on the forces does not
+make the model better, it sets the threshold in the unit that the driver
+needs. For small errors it also needs fewer calls. To bring the largest
+error down to 0.05 eV/A with the energy alone, its bound has to be a fifth
+of the noise, and the two H2 paths then take 134 and 192 calls instead of
+the 109 and 153 of the last column.
+
+The deviations of the forces take most of the time of an answer: 1.1 ms
+with them and 0.25 ms without for H2 on Cu(110), 41 ms and 4 ms for Al7,
+with up to 109 and 144 training rows on one core.
+
+The other gate settings are =sigma_hi_factor= and
+=refit_training_revisions=. =sigma_hi_factor= keeps an answer of the inner
+calculator out of the training rows when the standard deviation of the
+energy exceeds this multiple of the noise. It is unbounded by default,
+because a model with few rows is uncertain nearly everywhere and learns
+from exactly those answers. The settings must satisfy
 0 < =sigma_lo_factor= <= =sigma_hi_factor=, and the constructor raises
 =gpridge.errors.EngineError= otherwise.
 
@@ -392,7 +473,7 @@ bytes, other than the 40-byte gate struct, down a =GprParams= path first,
 and the message for this blob names that path. The listing stops at the
 prefix the block asserts.
 
-Three limits matter when eOn loads the engine.
+Four points matter when eOn loads the engine.
 
 - With the empty configuration that eOn passes by default, the force
   certificate is off. The header defines =certifyBelowForce= as
@@ -401,6 +482,12 @@ Three limits matter when eOn loads the engine.
   "unbacked by ground truth". The gate struct (magic =0x47505247=, version 1,
   the layout in the =Gate= class above) sets it. The header marks the
   struct as interim, to be replaced by a Cap'n Proto message.
+- The gate of the empty configuration is one times the noise for the energy
+  and for every force component, and every answer of the oracle becomes a
+  training row. A =GprParams= message carries the defaults of rgpot's
+  schema. Its =sigmaHiFactor= of 20 keeps an answer out of the training
+  rows where the standard deviation of the energy exceeds 20 times the
+  noise, so a host that wants every answer learned sets a larger factor.
 - The oracle normally arrives through =rgpot_engine_set_callbacks=. A source
   comment in =gpr/potentials/NestedEngineOracle.h= says eOn's loader does
   not call it, so a host in that position names the oracle in the
