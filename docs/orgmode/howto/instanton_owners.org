@@ -1,0 +1,71 @@
+#+TITLE: Where the instanton units went
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+The experimental line-integral, arc, rate and spectral units left =gpr/quantum=.
+They are the Rust crate rginstanton.
+The manual pages are [[https://rginstanton.rgoswami.me/line-neb.html][Host-stepped LI-NEB]] and [[https://rginstanton.rgoswami.me/thermal.html][Instantons at a fixed temperature]].
+The Gaussian-process algebra stays in this library.
+A name that is not in the table below is unchanged.
+
+The C interface of rginstanton exposes the fixed-energy solve.
+The other names in the table are Rust functions and types.
+Link =rginstanton= and include =rginstanton.h= for the C call.
+
+#+begin_src cpp :eval no :why links rginstanton, which this tree does not build
+#include "rginstanton.h"
+
+rginstanton_lineb_config_t config;
+rginstanton_lineb_result_t result;
+rginstanton_lineb_config_default(1e-8, 1e-8, &config);
+rginstanton_status_t status = rginstanton_lineb_solve(
+    &config, n_images, n_atoms, positions, masses,
+    0, energy, max_steps, 0, surface, user,
+    optimized_positions, &result);
+#+end_src
+
+* Names
+
+| Old name in =gpr::quantum= | Crate | New name |
+|-------------------------------------------+-------------+------------------------------------------------|
+| =LineIntegralNEB= | rginstanton | =LineNebSession=, =fixed_energy_action= |
+| =reparameterizeLineIntegralString= | rginstanton | =reparam::reparametrize= |
+| =LineIntegralString= | rginstanton | =LineNebRule::EqualArc= |
+| =optimizeGPLineIntegralNEB= | rginstanton | =optimize_learned_line_neb= |
+| =selectGPBandNodes= | rginstanton | =most_uncertain_nodes= |
+| =ArcTailAction= | rginstanton | =ArcTailAction= |
+| =PositiveArcAction= | rginstanton | =ArcTailAction::evaluate_positive= |
+| =referenceModalGreen= | rginstanton | =ArcTailAction::reference_modal_green= |
+| =ArcTailForceGradient= | rginstanton | =ArcForceGradient= |
+| =referenceForceGradient= | rginstanton | =reference_force_gradient= |
+| =referenceForceGradientQuadratic= | rginstanton | =reference_force_gradient_quadratic= |
+| =ArcTailNewton= | rginstanton | =arc_newton_step= |
+| =SearchKktFactor= | rginstanton | =CyclicChain::solve= |
+| =IndexTargetedArc= | rginstanton | =index_one_kernel= |
+| =ArcTailOptimizer= | rginstanton | =optimize_arc= |
+| =FixedTimeArc= | rginstanton | =ArcSearchOptions::fixed_duration= |
+| =ReflectionEvenBand= | rginstanton | =average_reflection= |
+| =optimizeGPArcTail= | rginstanton | =optimize_learned_arc= |
+| =HarmonicPathCorrection= | rginstanton | =HarmonicPathCorrection= |
+| =logImFSaddleFamilyRate= | rginstanton | =log_family_rate= |
+| =logImFConstrainedFamilyRate= | rginstanton | =log_constrained_weight= |
+| =logConstrainedQuantumBandWeight= | rginstanton | =log_observable_jacobian= |
+| =AmplitudeContinuation= | rginstanton | =optimize_ring_amplitude= |
+| =NativeGPPath= | rginstanton | =ModelledSurface=, =CalibratedModel= |
+| =optimizeReflectedPotentialPath= | rginstanton | =optimize_arc=, =reflect_outgoing= |
+| =scaledBesselI0= | rginstanton | =scaled_bessel_i0= |
+| =softModePartition= | rginstanton | =soft_mode_partition= |
+| =shiftedLogDetPlus= | rginstanton | =shifted_log_det_plus= |
+| =boundedStationaryBathReference= | rginstanton | =bounded_stationary_bath_reference= |
+| =midpointTaylorAction= | rginstanton | =midpoint_taylor_action= |
+
+=bounded_stationary_bath_reference= is built with the default =faer= feature.
+
+These stay, and they are not only a covariance:
+
+- =AffineGaussianJet= and =AffineGaussianArcModel= are the Gaussian-process jet and the arc model.
+- =GaussianFunctionalDesign= only consumes a covariance.
+- =GeodesicProposalTrust= restricts a zero-energy geodesic, and that geodesic is still here.
+- =InstantonRatePosterior= mixes a ring Hessian with a covariance, and the ring Hessian is still here.
+
+Units with no port stay under their old names.
+The largest of those are the zero-energy geodesic, the quantum bridge and the molecular ring rate.

@@ -11,10 +11,11 @@ A path discretised in imaginary time converges to its continuum limit as a power
 When the action is split into an exact Gaussian reference and a residual potential, the correction on this page raises that power for the thermal trace and leaves the Gaussian reference unchanged.
 In the controls below, the error ratio per doubling of the nodes rises from four to 16.
 
-*Status:* implemented in =gpr/quantum/ReferenceForceGradient.h=.
-It is library code with no command-line flag.
+*Status:* =reference_force_gradient= and =reference_force_gradient_quadratic= in rginstanton.
+The thermal page is [[https://rginstanton.rgoswami.me/thermal.html][Instantons at a fixed temperature]].
+The name map is [[file:../howto/instanton_owners.org][Where the instanton units went]].
 
-=ReferenceForceGradient.h= supplies a closed-trace correction for the symmetric split of an exact Gaussian reference and a residual potential.
+Those two functions supply a closed-trace correction for the symmetric split of an exact Gaussian reference and a residual potential.
 The force-squared trace construction follows [[https://doi.org/10.1143/JPSJ.53.3765][Takahashi and Imada, JPSJ 53, 3765 (1984)]]; [[https://arxiv.org/abs/2310.18809][Chin, JCP 159, 134109 (2023)]] gives an algebraic Gaussian trace analysis.
 The formulas below use mass coordinates, with a positive Gaussian reference curvature K and consistent energy and imaginary-time units.
 
@@ -27,7 +28,7 @@ Let U(q)=V(q)-q^T K q/2 and r=gradient U. For a uniform time step h, the correct
  \delta g=\frac{h^2}{12}(H_V-K)r.
 \]
 
-=referenceForceGradient= takes r, an action of H_V-K, and h.
+=reference_force_gradient= takes r, an action of H_V-K, and h.
 It returns the scalar potential correction and its gradient.
 A physical derivative requires the physical Hessian action.
 A search Hessian supplies a proposal derivative.
@@ -52,10 +53,10 @@ Closed-trace order does not establish fourth-order accuracy of an open-endpoint 
 
 For a physical quadratic curvature H, put D=H-K.
 The corrected Gaussian link retains its off-diagonal block and normalization, while adding hD/2+h^3 D^2/24 to each reference endpoint block.
-=referenceForceGradientQuadratic= constructs this link.
+=reference_force_gradient_quadratic= constructs this link.
 This expression does not assume that H and K commute.
 
-The C++ control (=tests/gpr/quantum/ReferenceForceGradientTest.cpp=) uses two coupled coordinates with noncommuting H and K. The absolute errors in the logarithm of its thermal trace, as the test prints them, are:
+The recorded control uses two coupled coordinates with noncommuting H and K. The absolute errors in the logarithm of its thermal trace, as that control printed them, are:
 
 | Nodes | Symmetric residual | Corrected residual |
 |-------+--------------------+--------------------|
@@ -81,7 +82,7 @@ Partition the mass coordinates into a reaction coordinate q and bath b, and writ
 If the residual potential U depends only on q, its double commutator with the Gaussian Hamiltonian is hbar^2 times the squared norm of the reaction-coordinate gradient of U. The bath coupling commutes with U. The correction therefore remains local to q and leaves the Gaussian bath operator and normalization unchanged.
 This statement requires a positive specified bath and a reaction-only residual; it does not establish either premise for measured material data.
 
-The C++ GLE control (=tests/gpr/quantum/ReferenceForceGradientGLETest.cpp=) compares a full three-coordinate Gaussian trace with an independent frequency-domain bath Schur reduction.
+The recorded GLE control compares a full three-coordinate Gaussian trace with an independent frequency-domain bath Schur reduction.
 Across eight to 64 images, the test asserts agreement within 1e-9; the traces it prints differ by 1.3e-13 or less.
 The corrected trace error decreases by factors approaching 16.
 Its 500 checks also verify that the bath block and its normalization remain unchanged.

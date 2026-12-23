@@ -16,8 +16,9 @@ The C API in =gpr/capi/gpridge_c.h= is the versioned boundary (ABI 1.29, see [[f
    Experimental instanton and quantum-path work in progress. These interfaces may change.
 #+end_export
 
-This status applies to the quantum-path and instanton headers, including =GPLineIntegralNEB.h=, =LineIntegralNEB.h=, and the =Quantum*.h= family.
-See [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
+This status applies to the quantum-path headers that stay in =gpr/quantum/=.
+The line-integral, arc, rate and spectral headers moved to rginstanton.
+See [[file:../howto/instanton_owners.org][Where the instanton units went]] and [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
 
 * Where the headers are
 

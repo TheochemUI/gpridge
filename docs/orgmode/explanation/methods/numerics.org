@@ -317,7 +317,7 @@ physical force, and an Enzyme provider that is a stub.
 *Status.* On develop, built but unused. PR 264 (merge =e944f60acc=, two
 commits: =daa953cc9= and =5458686a9=) added it with no C function, no Python
 name and no flag. Only =tests/gpr/derivatives/DerivativeProviderTest.cpp= and
-=tests/gpr/quantum/GPMeanHessianTest.cpp= use it. The meson option =enzyme=
+=tests/gpr/auxiliary/PairCutoffTest.cpp= use it. The meson option =enzyme=
 (default =disabled=) probes for a toolchain, but the bridge returns an empty
 provider and =kEnzymeDerivativeProviderAvailable= is false.
 
@@ -344,8 +344,8 @@ test files and not in the design note
   comparison; the analytic action retains the analytic-Hessian tolerance
   multiplied by \(\lVert v\rVert_2\).
 - 32 is =kFiniteDifferenceSafety= and 256 is =kAlgebraSafety=, both in
-  [[file:../../../../tests/gpr/quantum/GPMeanHessianTest.cpp][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
-  (lines 15 and 16).
+  [[file:../../../../tests/gpr/auxiliary/PairCutoffTest.cpp][=tests/gpr/auxiliary/PairCutoffTest.cpp=]],
+  in the test of a fitted Hessian in a skew cell.
   - The factor 32 multiplies a Richardson estimate and force-roundoff floor.
     Let \(D(h)\) be the finite-difference Hessian at the default relative step
     and \(D(2h)\) the result with the step doubled. With the stable Frobenius
@@ -353,17 +353,13 @@ test files and not in the design note
     \[
     \mathrm{tol}_{\mathrm{fd}} =
     32\left(\frac{\lVert D(h)-D(2h)\rVert_{\mathrm F}}{3} +
-    \frac{\varepsilon\lVert F(q)\rVert_2}{\min_j h_j}\right).
+    \frac{\varepsilon\lVert F(x)\rVert_2}{\min_j h_j}\right).
     \]
-    It bounds the analytic-minus-finite-difference Hessian. The action has its
-    own Richardson comparison and uses
-    \(32(\lVert A(h)-A(2h)\rVert_2/3 + \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\),
-    where \(h\) is the directional step.
-  - The factor 256 builds =algebra_tolerance=
-    as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
-    analytic Hessian action on =direction=. It bounds
-    \(\lVert H(2v)-2Hv\rVert_2\). The test separately checks that the analytic
-    provider rejects a zero direction.
+    It bounds the analytic-minus-finite-difference Hessian.
+  - The factor 256 bounds the asymmetry of the analytic Hessian by
+    \(256\,\varepsilon\lVert H\rVert_{\mathrm F}\). When an atom moves by a
+    lattice vector, from \(x\) to \(x'\), it bounds the change of the Hessian by
+    \(256\,\varepsilon\,(\lVert x'\rVert_2/\lVert x\rVert_2)\,\lVert H\rVert_{\mathrm F}\).
 - 4 is =kMixedStencilSafety= in
   [[file:../../../../tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]],
   used by the mixed-direction anisotropic HVP test. Its tolerance adds the

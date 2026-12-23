@@ -11,7 +11,7 @@ and rgpot. Pull request 264 added it.
 *Status:* implemented, header-only, C++ only. No C symbol, Python name,
 command-line flag or TOML key exposes it, and no production source includes
 it. The tests =tests/gpr/derivatives/DerivativeProviderTest.cpp= and
-=tests/gpr/quantum/GPMeanHessianTest.cpp= are the only callers. The C ABI is
+=tests/gpr/auxiliary/PairCutoffTest.cpp= are the only callers. The C ABI is
 untouched (=docs/design/derivative-provider.md=).
 
 To get a Hessian of the posterior mean of a fitted GP from C or Python, use

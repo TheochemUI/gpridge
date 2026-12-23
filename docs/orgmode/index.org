@@ -186,6 +186,7 @@ Recipes for one task each.
    howto/training_policy
    howto/irc_certificate
    howto/rate_prefactors
+   howto/instanton_owners
    howto/python_usage
    howto/tprocess
    howto/free_energy_surrogate
