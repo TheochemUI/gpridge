@@ -122,9 +122,9 @@ ActiveGPPotential::operator()(const rgpot::types::AtomMatrix& positions,
         for (std::size_t d = 0; d < 3; ++d)
             forces(a, d) = flat_forces[a * 3 + d];
 
-    // force() gates on the energy variance and reports zero when the
-    // oracle answered; the scale operator() publishes is a standard
-    // deviation, so take the root and let the zero through as it is.
+    // force() reports the variance of the energy, and zero when the oracle
+    // answered; the scale operator() publishes is a standard deviation, so
+    // take the root and let the zero through as it is.
     const double sigma = variance > 0.0 ? std::sqrt(variance) : 0.0;
     return {energy, forces, sigma};
 }
