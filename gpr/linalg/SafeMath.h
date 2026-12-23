@@ -907,11 +907,16 @@ GPR_SAFEMATH_NO_CONTRACT inline double oneMinusSum(const double* probs,
 #endif
 }
 
-/// @brief Cancellation-free harmonic bead phase deficit `u/2 - N *
-/// asinh(u/(2N))`.
+/// @brief Harmonic bead phase deficit `u/2 - N * asinh(u/(2N))`, accurate to
+/// rounding for every `u`.
 ///
-/// Uses an alternating Taylor series for `x = u / (2N) < 1e-2` where direct
-/// subtraction `u/2 - N * asinh(x)` cancels catastrophically.
+/// With `x = u/(2N)` and `t = asinh(x)` the deficit is `N * (sinh(t) - t)`.
+/// The Maclaurin series of the hyperbolic sine (NIST Digital Library of
+/// Mathematical Functions, 4.33.1) gives `t^3/3! + t^5/5! + ...` for the
+/// bracket. Its terms share one sign, while the subtraction `x - asinh(x)`
+/// loses a factor `6/x^2`. For `|x| <= 1` the terms up to `t^17/17!` leave
+/// out less than 1e-17 of the sum. For larger `|x|` the subtraction amplifies
+/// the error of `asinh` by at most 7.5.
 [[nodiscard]] inline double harmonicPhaseDeficit(double u, int beads) noexcept
 {
     if (beads <= 0 || !std::isfinite(u)) {
@@ -919,16 +924,14 @@ GPR_SAFEMATH_NO_CONTRACT inline double oneMinusSum(const double* probs,
     }
     const double N = static_cast<double>(beads);
     const double x = u / (2.0 * N);
-    if (std::abs(x) < 1e-2) {
-        const double x2 = x * x;
-        const double x3 = x2 * x;
-        return N * x3 *
-               (1.0 / 6.0 +
-                x2 * (-3.0 / 40.0 +
-                      x2 * (5.0 / 112.0 +
-                            x2 * (-35.0 / 1152.0 + x2 * (63.0 / 2816.0)))));
+    const double t = std::asinh(x);
+    if (std::abs(x) > 1.0) return N * (x - t);
+    const double t2 = t * t;
+    double sum = 1.0;
+    for (int k = 7; k >= 1; --k) {
+        sum = 1.0 + sum * t2 / ((2.0 * k + 2.0) * (2.0 * k + 3.0));
     }
-    return u / 2.0 - N * std::asinh(x);
+    return N * t * t2 * sum / 6.0;
 }
 
 /// @brief Compensated summation (Ogita-Rump-Oishi Sum2).
