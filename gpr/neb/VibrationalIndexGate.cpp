@@ -89,6 +89,22 @@ Eigen::MatrixXd stencilDirections(const Frame& frame,
                                                 frame.frozen_ptr);
 }
 
+/// The spectrum of a measured Hessian in the frame. Frozen atoms hold the
+/// geometry and have no mode of their own, whatever the stencil displaced.
+gpr::optim::StencilIndex stencilIndex(const Frame& frame,
+                                      const Eigen::MatrixXd& columns,
+                                      const Eigen::VectorXd& positions,
+                                      const Eigen::MatrixXd& directions)
+{
+    if (frame.frozen_ptr == nullptr)
+        return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
+                                               &directions, frame.anchored);
+    const Eigen::MatrixXd moving = stencilDirections(
+        frame, positions, gpr::optim::VibrationalStencil::Vibrational);
+    return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
+                                           &moving, /*anchored=*/true);
+}
+
 Frame frameFor(const Eigen::VectorXd& positions,
                const gpr::AtomsConfiguration* atoms)
 {
@@ -692,8 +708,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 frame.masses.size() * 3 == climbing.positions.size()) {
                 prior.hessian = columns;
                 prior.lowest_modes = gpr::optim::forceStopLowestModes(
-                    columns, climbing.positions, frame.masses, 4,
-                    &stencil.directions);
+                    stencilIndex(frame, columns, climbing.positions,
+                                 stencil.directions),
+                    frame.masses, 4);
                 prior.positions = stencil.positions;
                 prior.gradients = stencil.observations.gradient;
                 prior.center = climbing.positions;
@@ -838,8 +855,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             : Eigen::MatrixXd();
     if (final_columns.rows() == climbing.positions.size()) {
         const Eigen::MatrixXd& columns = final_columns;
-        const auto index = gpr::optim::analyzeStencilIndex(
-            columns, climbing.positions, frame.masses, &stencil.directions);
+        const auto index = stencilIndex(frame, columns, climbing.positions,
+                                        stencil.directions);
         int probes = 0;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             probes += static_cast<int>(points.cols());

@@ -352,8 +352,16 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::VectorXd center = positions.row(0).transpose();
         const double h = cli.oracle_stencil_step;
         const Eigen::VectorXd& masses = atoms.atomic_masses;
+        // Frozen atoms hold the geometry and have no mode of their own,
+        // whatever the stencil displaced.
+        const bool anchored = (atoms.is_frozen.array() != MOVING_ATOM).any();
+        const Eigen::MatrixXd moving =
+            anchored ? gpr::neb::oracleStencilDirections(
+                           center, &atoms,
+                           gpr::optim::VibrationalStencil::Vibrational)
+                     : stencil.directions;
         const auto index = gpr::optim::analyzeStencilIndex(
-            columns, center, masses, &stencil.directions);
+            columns, center, masses, &moving, anchored);
         verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =

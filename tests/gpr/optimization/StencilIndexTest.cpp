@@ -1483,3 +1483,41 @@ TEST(StencilIndex, NoiseFloorKeepsAModeInsideTheOracleNoiseUncertified)
     EXPECT_EQ(higher, 0);
     EXPECT_GT(negative_seen, 190);
 }
+
+TEST(StencilIndex, HeldGeometryKeepsEveryMeasuredCoordinate)
+{
+    // Frozen atoms hold the four atoms here: a rigid motion of them costs
+    // energy like any other displacement, so twelve coordinates have twelve
+    // modes. The free molecule has six.
+    Eigen::VectorXd positions(12);
+    positions << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 1.3;
+    const Eigen::VectorXd masses = Eigen::VectorXd::Constant(4, 2.0);
+    Eigen::VectorXd values(12);
+    values << -1.0, -0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0;
+    const Eigen::MatrixXd columns = values.asDiagonal();
+    const auto held = gpr::optim::analyzeStencilIndex(
+        columns, positions, masses, nullptr, /*anchored=*/true);
+    ASSERT_TRUE(held.valid);
+    ASSERT_EQ(held.curvatures.size(), 12);
+    EXPECT_TRUE(held.curvatures.isApprox(0.5 * values, 1.0e-14));
+    const auto free =
+        gpr::optim::analyzeStencilIndex(columns, positions, masses);
+    ASSERT_TRUE(free.valid);
+    EXPECT_EQ(free.curvatures.size(), 6);
+
+    // With the measured directions named, the modes are theirs alone.
+    Eigen::MatrixXd measured = Eigen::MatrixXd::Zero(12, 9);
+    measured.bottomRows(9).setIdentity();
+    const auto moving = gpr::optim::analyzeStencilIndex(
+        columns, positions, masses, &measured, /*anchored=*/true);
+    ASSERT_TRUE(moving.valid);
+    ASSERT_EQ(moving.curvatures.size(), 9);
+    EXPECT_TRUE(moving.curvatures.isApprox(0.5 * values.tail(9), 1.0e-14));
+    EXPECT_TRUE((moving.modes.topRows(3).array() == 0.0).all());
+
+    // No coordinate moves when every atom is frozen.
+    const Eigen::MatrixXd none(12, 0);
+    EXPECT_FALSE(gpr::optim::analyzeStencilIndex(columns, positions, masses,
+                                                 &none, /*anchored=*/true)
+                     .valid);
+}
