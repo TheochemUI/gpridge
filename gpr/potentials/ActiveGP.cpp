@@ -60,9 +60,14 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
                        double* energy, double* variance)
 {
     const long dof = 3 * n_atoms;
+    // The model answers from the posterior of the last boundary, which the
+    // caller has activated. The session would first condition on every row it
+    // stores, so a prediction through it moves the surface under a host that
+    // declared no boundary.
+    gpr::GaussianProcessRegression& gp = session_->gp;
     gpr::Observation query;
     query.R = Eigen::Map<const Eigen::RowVectorXd>(positions, dof);
-    session_->predictAtImage(-1, query);
+    gp.calculatePotentialDispatched(query);
 
     *energy = (query.E.size() > 0) ? query.E(0, 0) : 0.0;
     if (query.G.rows() > 0 && query.G.cols() == dof) {
@@ -75,12 +80,12 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
 
     double var = std::numeric_limits<double>::infinity();
     Eigen::RowVectorXd gate;
-    if (session_->gp.tryGateEnergyVariance(query, gate) && gate.size() > 0) {
+    if (gp.tryGateEnergyVariance(query, gate) && gate.size() > 0) {
         var = gate(0);
     } else {
         gpr::Observation probe;
         probe.R = query.R;
-        session_->observationVarianceAtImage(-1, probe);
+        gp.calculateVarianceDispatched(probe);
         if (probe.E.size() > 0) var = probe.E(0, 0);
     }
     *variance = std::max(var, 0.0);

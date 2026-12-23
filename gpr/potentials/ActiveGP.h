@@ -32,11 +32,13 @@ namespace pot {
 ///
 /// Acquisition and incorporation are split. An oracle result is
 /// returned verbatim the moment it is obtained (acquisition, always
-/// allowed) while the refit that changes the surface happens only at
-/// a declared boundary: a batch call, an explicit hint, or the
-/// training-revision cadence inside the session. Drivers that keep
-/// quasi-Newton history can therefore trust that the surface is
-/// constant between epoch changes; modelState() reports the epoch.
+/// allowed), and its row is stored. The model takes stored rows in
+/// only at a declared boundary: a batch call or an explicit hint. The
+/// training-revision cadence of the session decides there whether the
+/// hyperparameters are fitted again. Between two boundaries every
+/// answer comes from the same posterior, so drivers that keep
+/// quasi-Newton history can trust the surface; modelState() reports
+/// the epoch, and the update hook fires when a boundary changes it.
 /// Gate and cadence settings for [`ActiveGP`].
 struct ActiveGPConfig {
     /// Delegate above this multiple of the noise: the square root of the
