@@ -5,12 +5,13 @@
 """Python side of the rgpot learning-engine C ABI.
 
 The surrogate's learn-on-the-fly policy lives in C++ behind
-``libgpr_engine.so``: a two-sided variance gate in multiples of the
-model's own likelihood noise, a convergence certificate that forces a
-ground-truth call before a driver may claim convergence, and a split
-between acquiring a row and incorporating it. Reaching that through the
-same C ABI eOn loads means ASE and eOn run one policy rather than two
-implementations that drift apart.
+``libgpr_engine.so``: a gate that compares the posterior deviations of
+the energy and of every force component with the model's own noise, a
+convergence certificate that forces a ground-truth call before a driver
+may claim convergence, and a split between acquiring a row and
+incorporating it. Reaching that through the same C ABI eOn loads means
+ASE and eOn run one policy rather than two implementations that drift
+apart.
 
 The host supplies the oracle as a callback, so the engine never owns a
 loop: anything that can hold a potential can hold this.
@@ -126,10 +127,14 @@ class ActiveGPEngine:
         Path to ``libgpr_engine.so``. Defaults to ``GPR_ENGINE_LIBRARY``,
         then the copy a wheel installs inside the package, then the
         loader's search path.
-    sigma_lo_factor, sigma_hi_factor : float, optional
-        The two-sided gate, in multiples of the model's own likelihood
-        noise. Below the low factor the model answers; above the high
-        one the geometry is not learned from.
+    sigma_lo_factor : float, optional
+        The gate, in multiples of the model's own noise, 1 by default.
+        The model answers when the posterior standard deviations of the
+        energy (eV) and of every force component (eV/Angstrom) stay
+        within it, and the oracle answers otherwise.
+    sigma_hi_factor : float, optional
+        Do not learn from a geometry whose energy deviates by more than
+        this multiple of the noise, 20 by default.
     certify_below_force : float, optional
         A predicted force magnitude under this (eV/Angstrom) forces a
         ground-truth call, so a driver that is about to declare

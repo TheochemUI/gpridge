@@ -14,11 +14,11 @@ It differs from :class:`~gpridge._calculator.GPRCalculator` in where the
 policy lives. ``GPRCalculator`` reimplements the learn-on-the-fly loop in
 Python against an absolute variance threshold. This one delegates to
 ``libgpr_engine.so`` through the same C ABI eOn loads, so ASE and eOn run
-one policy: a two-sided gate in multiples of the model's own likelihood
-noise rather than an absolute number, a convergence certificate that
-forces a ground-truth call before a driver may claim convergence, and a
-split between acquiring a row and incorporating it so the surface is
-constant between epoch boundaries.
+one policy: a gate on the energy and on every force component in
+multiples of the model's own noise rather than an absolute number, a
+convergence certificate that forces a ground-truth call before a driver
+may claim convergence, and a split between acquiring a row and
+incorporating it so the surface is constant between epoch boundaries.
 
 Usage mirrors any wrapping calculator::
 
@@ -65,7 +65,8 @@ class ActiveGPCalculator(_CALC_BASE):
         can and does converge to a minimum of the surrogate that is not
         a minimum of ``inner_calc``.
     sigma_lo_factor, sigma_hi_factor, refit_training_revisions : optional
-        Gate and cadence, forwarded to the engine unchanged.
+        Gate and cadence, forwarded to the engine unchanged; see
+        :class:`~gpridge.engine.ActiveGPEngine`.
     """
 
     implemented_properties = ["energy", "forces"]
