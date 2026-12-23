@@ -76,7 +76,7 @@ gpridge.check_abi()
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 2, minor 71 or later; the library is linked at build time             |
 | rgsafemath       | certified binary64 math, superaccumulators, Givens/quadratic/QR, GEV/SPD refinement | version >= 0.10.0 via pkg-config / Meson subproject (wrap pin 0.11.0)       |
-| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.1.0 via pkg-config / Meson subproject (wrap pin 0.1.3)         |
+| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.1.0 via pkg-config / Meson subproject (wrap pin 0.3.1)         |
 | rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | no version argument on dependency('rgconf'); wrap pin 0.6.0                 |
 | linkcell         | periodic cell-list neighbour search and k-nearest queries       | version >= 0.3.11 via pkg-config / Meson subproject                        |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
