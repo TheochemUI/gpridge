@@ -1368,8 +1368,8 @@ TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
     EXPECT_TRUE(report.positions.allFinite());
     EXPECT_EQ(report.positions.size(), positions.size());
     EXPECT_LT(report.iterations, 40);
-    // Anchor pass, one pass per Gauss-Newton iteration, and the gradient
-    // recheck of the accepted geometry.
+    // Anchor pass, the Cartesian trial, and one pass per Gauss-Newton
+    // iteration.
     EXPECT_GT(report.wilson_rows_evaluated, primitive_count);
     EXPECT_LE(
         report.wilson_rows_evaluated,
@@ -1417,6 +1417,17 @@ void expectRigidMotionAtRoundoff(
                            << " dense_rank=" << dense_rank;
 }
 
+// Reproducible uniform numbers in [0, 1).
+struct UniformDraws {
+    std::uint64_t state = 0x9E3779B97F4A7C15ull;
+    double operator()()
+    {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        return static_cast<double>(state >> 11) /
+               static_cast<double>(1ull << 53);
+    }
+};
+
 TEST(InternalCoordinateTest, FreeMoleculeRetractionExcludesRigidMotion)
 {
     // No frozen atoms. The dense-parity retraction freezes one atom, so a
@@ -1455,12 +1466,7 @@ TEST(InternalCoordinateTest, FreeMoleculeRetractionExcludesRigidMotion)
     // Two hundred random five-atom molecules. A Gram cutoff at
     // eps * lambda_max keeps a rigid eigenvalue on some of these draws and
     // reports rank 10. The chart factorisation reports 3N - 6 = 9.
-    std::uint64_t state = 0x9E3779B97F4A7C15ull;
-    const auto draw = [&]() {
-        state = state * 6364136223846793005ull + 1442695040888963407ull;
-        return static_cast<double>(state >> 11) /
-               static_cast<double>(1ull << 53);
-    };
+    UniformDraws draw;
     int accepted = 0;
     int draws = 0;
     while (accepted < 200 && draws < 2000) {
@@ -1491,6 +1497,137 @@ TEST(InternalCoordinateTest, FreeMoleculeRetractionExcludesRigidMotion)
         ++accepted;
     }
     EXPECT_EQ(accepted, 200);
+}
+
+constexpr int kWideAtoms = 60;
+
+// Sixty atoms on a jittered 3 x 4 x 5 grid. ~gap~ moves the second half of
+// them away.
+Eigen::VectorXd jitteredGrid(double gap, UniformDraws& draw)
+{
+    Eigen::VectorXd positions(3 * kWideAtoms);
+    for (int atom = 0; atom < kWideAtoms; ++atom) {
+        const int cell[3] = {atom / 20, (atom / 5) % 4, atom % 5};
+        for (int axis = 0; axis < 3; ++axis)
+            positions(3 * atom + axis) =
+                2.4 * cell[axis] + 0.8 * (draw() - 0.5);
+        if (2 * atom >= kWideAtoms) positions(3 * atom) += gap;
+    }
+    return positions;
+}
+
+// Bonds between all atoms closer than ~cutoff~. Without a cutoff each atom is
+// bonded to the next one.
+std::vector<gpr::geometry::PrimitiveInternal> gridBonds(
+    const Eigen::VectorXd& positions, double cutoff)
+{
+    std::vector<gpr::geometry::PrimitiveInternal> bonds;
+    for (int a = 0; a < kWideAtoms; ++a) {
+        for (int b = a + 1; b < kWideAtoms; ++b) {
+            const double distance =
+                (positions.segment<3>(3 * a) - positions.segment<3>(3 * b))
+                    .norm();
+            if (cutoff > 0.0 ? distance < cutoff : b == a + 1)
+                bonds.push_back(gpr::geometry::PrimitiveInternal::bond(a, b));
+        }
+    }
+    return bonds;
+}
+
+TEST(InternalCoordinateTest, WideRetractionMatchesDenseFactorization)
+{
+    // More than 160 active coordinates. A free cluster leaves its rigid
+    // motions unresolved, one frozen atom the rotations about it, and three
+    // frozen atoms nothing. Two fragments also move against each other, and
+    // a tree of bonds resolves no more than its bonds.
+    struct Case {
+        const char* name;
+        double gap;
+        double cutoff;
+        int frozen;
+        Eigen::Index rank;
+    };
+    const Case cases[] = {
+        {"free cluster", 0.0, 4.2, 0, 3 * kWideAtoms - 6},
+        {"one frozen atom", 0.0, 4.2, 1, 3 * kWideAtoms - 6},
+        {"three frozen atoms", 0.0, 4.2, 3, 3 * kWideAtoms - 9},
+        {"two fragments", 50.0, 4.2, 0, 3 * kWideAtoms - 12},
+        {"tree of bonds", 0.0, 0.0, 0, kWideAtoms - 1},
+    };
+    UniformDraws draw;
+    for (const Case& system: cases) {
+        SCOPED_TRACE(system.name);
+        const Eigen::VectorXd positions = jitteredGrid(system.gap, draw);
+        std::vector<char> moving(kWideAtoms, 1);
+        for (int atom = 0; atom < system.frozen; ++atom)
+            moving[static_cast<std::size_t>(20 * atom)] = 0;
+        const gpr::geometry::InternalCoordinateSet coords(
+            kWideAtoms, moving, gridBonds(positions, system.cutoff));
+        ASSERT_GT(coords.activeColumns().size(), 160u);
+        Eigen::VectorXd step(positions.size());
+        for (Eigen::Index i = 0; i < step.size(); ++i)
+            step(i) = 0.2 * (draw() - 0.5);
+
+        const auto wide = coords.retractLinearizedReport(positions, step);
+        const auto dense = denseRetraction(coords, positions, step);
+        ASSERT_EQ(wide.status, gpr::geometry::RetractionStatus::Retracted);
+        ASSERT_EQ(wide.positions.size(), dense.positions.size());
+        EXPECT_EQ(wide.anchor_rank, system.rank);
+        EXPECT_LT((wide.positions - dense.positions).norm(), 1.0e-8);
+        EXPECT_NEAR(wide.residual, dense.residual, 1.0e-12);
+        EXPECT_LT(wide.iterations, 20);
+        if (system.frozen == 0) {
+            EXPECT_LT(rigidCorrection(positions, step, wide.positions), 1e-12);
+        }
+    }
+}
+
+TEST(InternalCoordinateTest, WideRetractionStaysWhereItsPrimitivesAreDefined)
+{
+    // A cluster and a separate triple with a valence angle, which has no
+    // gradient at pi.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    using gpr::geometry::RetractionStatus;
+    UniformDraws draw;
+    Eigen::VectorXd cluster = jitteredGrid(0.0, draw);
+    std::vector<PrimitiveInternal> primitives = gridBonds(cluster, 4.2);
+    primitives.push_back(
+        PrimitiveInternal::angle(kWideAtoms, kWideAtoms + 1, kWideAtoms + 2));
+    for (int atom = 0; atom < kWideAtoms; ++atom)
+        cluster(3 * atom) += 50.0;
+    const InternalCoordinateSet coords(kWideAtoms + 3, {},
+                                       std::move(primitives));
+    Eigen::VectorXd positions(cluster.size() + 9);
+    Eigen::VectorXd step(positions.size());
+    for (Eigen::Index i = 0; i < step.size(); ++i)
+        step(i) = 0.2 * (draw() - 0.5);
+
+    // The Cartesian trial is collinear.
+    positions << cluster, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    step.tail<9>().setZero();
+    step(step.size() - 2) = -0.1;
+    const auto undefined = coords.retractLinearizedReport(positions, step);
+    EXPECT_EQ(undefined.status, RetractionStatus::Failed);
+    EXPECT_EQ(undefined.positions.size(), 0);
+
+    // The trial is bent, and the target is pi.
+    const InternalCoordinateSet triple(3, {},
+                                       {PrimitiveInternal::angle(0, 1, 2)});
+    Eigen::VectorXd bent(9);
+    bent << -1.0, 0.05, 0.0, 0.0, 0.0, 0.0, 1.0, 0.05, 0.0;
+    const double theta = triple.values(bent)(0);
+    const Eigen::VectorXd gradient = triple.jacobian(bent).row(0).transpose();
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(9);
+    direction(1) = -1.0;
+    direction(7) = -1.0;
+    positions.tail<9>() = bent;
+    step.tail<9>() = ((M_PI - theta) / gradient.dot(direction)) * direction;
+    const auto report = coords.retractLinearizedReport(positions, step);
+    ASSERT_EQ(report.status, RetractionStatus::Retracted);
+    EXPECT_NO_THROW((void)coords.jacobian(report.positions));
+    const Eigen::VectorXd values = coords.values(report.positions);
+    EXPECT_NEAR(values(values.size() - 1), M_PI, 1.0e-6);
 }
 
 }  // namespace

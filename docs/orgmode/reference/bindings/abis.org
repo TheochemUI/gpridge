@@ -22,7 +22,7 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 43 or later, and readcon-db C ABI
+GPRidge accepts rgmin C ABI major 1, minor 68 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
 CON string extension). The in-tree rgmin wrap declares ABI 1.78 with layout
 revision 7, including =rgmin_bfgs_hessian_update= and
@@ -70,7 +70,7 @@ gpridge.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 43 or later at compile time; header and loaded stamps at start |
+| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 68 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |

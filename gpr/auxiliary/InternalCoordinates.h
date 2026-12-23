@@ -199,9 +199,11 @@ public:
     /// infinity because a valence target outside [0, pi] has no inverse.
     struct RetractionReport {
         Eigen::VectorXd positions;
+        /// Gauss-Newton iterations; in a wide system the geometries tried.
         int iterations = 0;
         /// Sparse Wilson rows harvested: the anchor pass, each iteration,
-        /// and the gradient recheck of an accepted geometry.
+        /// and the gradient recheck of an accepted geometry or, in a wide
+        /// system, the Cartesian trial.
         std::size_t wilson_rows_evaluated = 0;
         double residual = 0.0;
         /// Rank of the anchor Wilson row space at the chart's singular-value
@@ -221,11 +223,17 @@ public:
     /// retraction. Redundant primitives make the linearized target
     /// inconsistent, so the residual floor is generally far above epsilon
     /// and stationarity of a usable Jacobian ends the iteration. The anchor
-    /// row space comes from the chart's sparse QR and compact-R SVD. A wide
-    /// Wilson matrix refines the unresolved tail of B^T B with that SVD,
-    /// because a left-looking QR of the Gabriel complex does not fit the
-    /// retraction budget. Rows below the dense retraction's relative cutoff
-    /// stay in the reported rank and are not inverted.
+    /// row space comes from the chart's sparse QR and compact-R SVD, and
+    /// each step from the same factorisations at the current geometry. Rows
+    /// below the dense retraction's relative cutoff stay in the reported
+    /// rank and are not inverted.
+    ///
+    /// A left-looking QR of the Gabriel complex does not fit the retraction
+    /// budget of a wide system, one with more than 160 active coordinates.
+    /// rgmin's trust-region Newton-CG driver solves its normal equations in
+    /// the same row space, the complement of the rigid motions that the
+    /// primitives leave unresolved. It refuses a geometry with an undefined
+    /// primitive gradient; only the Cartesian trial must not have one.
     [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
