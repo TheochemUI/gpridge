@@ -11173,13 +11173,12 @@ gpr::Observation fourConfigurationObservation(const gpr::EigenMatrix& x1)
 }
 
 template <typename Regression>
-void configureStalledFit(Regression& reg,
-                         const gpr::AtomsConfiguration& conf_info)
+void configureStalledModel(Regression& reg,
+                           const gpr::AtomsConfiguration& conf_info)
 {
     gpr::GPRSetup settings;
     settings.jitter_sigma2 = 0.0;
     reg.setParameters(settings);
-    reg.setOptimizationSubsetHistory(2);
     auto& covariance = reg.getSexpAtCovarianceFunction();
     covariance.getLengthScaleRef().resize(1, 2);
     covariance.getLengthScaleRef() << 1.01550784341955, 0.0318205633854612;
@@ -11189,7 +11188,35 @@ void configureStalledFit(Regression& reg,
     reg.getLikGaussian().setSigma2(1e-8);
 }
 
+template <typename Regression>
+void configureStalledFit(Regression& reg,
+                         const gpr::AtomsConfiguration& conf_info)
+{
+    configureStalledModel(reg, conf_info);
+    reg.setOptimizationSubsetHistory(2);
+}
+
 }  // namespace
+
+TEST_F(GaussianProcessRegressionTest, InitializeReadsZeroHistoryAsEveryRow)
+{
+    // The parameters and the setter share one meaning of 0. Taken as a row
+    // count it would leave the fit the 2 latest of the 4 rows.
+    FailedFitDataRegression reg;
+    gpr::InputParameters parameters;
+    parameters.fps_history.value = 0;
+    reg.initialize(parameters, conf_info);
+    EXPECT_EQ(reg.getOptimizationSubsetHistory(),
+              std::numeric_limits<int>::max());
+    configureStalledModel(reg, conf_info);
+    reg.optimize(fourConfigurationObservation(x1));
+    const std::vector<Eigen::Index> every_row{4};
+    EXPECT_EQ(reg.fitted_row_counts, every_row);
+
+    parameters.fps_history.value = 3;
+    reg.initialize(parameters, conf_info);
+    EXPECT_EQ(reg.getOptimizationSubsetHistory(), 3);
+}
 
 TEST_F(GaussianProcessRegressionTest,
        NonEvaluableSubsetObjectiveEscalatesWhenEscalationIsOff)
