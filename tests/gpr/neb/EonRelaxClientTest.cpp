@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include <dlfcn.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <limits>
 #include <vector>
 
@@ -58,10 +58,13 @@ TEST(EonRelaxClientTest, ReloadDestroysALiveEngine)
 
 TEST(EonRelaxClientTest, LoadRefusesANonPluginAndCanRetry)
 {
+    // The C library this process runs on, by its soname. A path can name the
+    // C library of another installation, and two of them in one process crash.
+    const char* libc = "libc.so.6";
+    void* in_use = dlopen(libc, RTLD_NOW | RTLD_NOLOAD);
+    if (in_use == nullptr) GTEST_SKIP() << "the process has no " << libc;
+    dlclose(in_use);
     gpr::neb::EonRelaxClient client;
-    const char* libc = "/lib64/libc.so.6";
-    if (!std::ifstream(libc).good()) libc = "/lib/x86_64-linux-gnu/libc.so.6";
-    if (!std::ifstream(libc).good()) GTEST_SKIP() << "no libc.so to open";
     EXPECT_FALSE(client.load(libc));
     EXPECT_FALSE(client.lastMessage().empty());
     EXPECT_FALSE(client.loaded());
