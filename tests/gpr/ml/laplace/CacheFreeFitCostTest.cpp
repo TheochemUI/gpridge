@@ -12,8 +12,8 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <vector>
 
 #include "../../../../backend/Macros.h"
@@ -126,10 +126,12 @@ void setupCacheFreeFixture(CacheFreeFixture& data, const int n_train_images = 2)
     data.model.updateModelWithFullData(data.obs_train);
 }
 
-double secondsSince(const std::chrono::steady_clock::time_point& t0)
+// Processor time of this process. The property is the work of a call, and on
+// a busy machine a wall clock also counts the work of the other processes.
+double processorSeconds()
 {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-        .count();
+    return static_cast<double>(std::clock()) /
+           static_cast<double>(CLOCKS_PER_SEC);
 }
 
 }  // namespace
@@ -146,14 +148,14 @@ TEST_F(CacheFreeFitCostTest,
     Observation img_template;
     img_template.R = data.x.topRows(3);
 
-    std::vector<double> walls;
-    walls.reserve(N_CALLS);
+    std::vector<double> costs;
+    costs.reserve(N_CALLS);
     Observation img_first;
     for (int i = 0; i < N_CALLS; ++i) {
         Observation img = img_template;
-        const auto t0 = std::chrono::steady_clock::now();
+        const double before = processorSeconds();
         data.model.calculatePotentialLaplace(img);
-        walls.push_back(secondsSince(t0));
+        costs.push_back(processorSeconds() - before);
         if (i == 0) img_first = img;
 
         for (Eigen::Index e = 0; e < img.E.size(); ++e) {
@@ -172,14 +174,14 @@ TEST_F(CacheFreeFitCostTest,
 
     double mean_rest = 0.0;
     for (int i = 1; i < N_CALLS; ++i)
-        mean_rest += walls[i];
+        mean_rest += costs[i];
     mean_rest /= (N_CALLS - 1);
-    const double ratio = mean_rest / walls[0];
+    const double ratio = mean_rest / costs[0];
     EXPECT_LT(ratio, 0.75)
-        << "LAPLACE wall ratio " << ratio
+        << "LAPLACE cost ratio " << ratio
         << " >= 0.75 -- repeated predictions are rebuilding the training "
-           "hyperposterior. Call walls (s): "
-        << walls[0] << " " << walls[1] << " ... " << walls[N_CALLS - 1];
+           "hyperposterior. Processor time of the calls (s): "
+        << costs[0] << " " << costs[1] << " ... " << costs[N_CALLS - 1];
 }
 
 TEST_F(CacheFreeFitCostTest, LaplacePredictRebuildsWhenTrainingTargetsChange)
@@ -209,15 +211,14 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictRebuildsWhenTrainingTargetsChange)
            "changed.";
 }
 
-TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
+TEST_F(CacheFreeFitCostTest, SVGDPredictCostStaysFlatAcrossRepeatedCalls)
 {
-    // The flat-wall property: a hidden cross-call particle cache makes
+    // The flat-cost property: a hidden cross-call particle cache makes
     // every call after the first much cheaper (ratio << 1), and a
     // per-call cost regression makes them much dearer (ratio >> 1).
-    // A single round's ratio divides by ONE first-call wall, which a
-    // loaded machine perturbs at will (scheduler preemption, page
-    // faults), so the measurement runs fresh rounds and the MEDIAN
-    // round ratio carries the assertion; the bounds are unchanged.
+    // A single round's ratio divides by ONE first call, which cold caches
+    // and page faults perturb, so the measurement runs fresh rounds and
+    // the MEDIAN round ratio carries the assertion.
     constexpr int N_CALLS = 8;
     constexpr int N_ROUNDS = 3;
     std::vector<double> round_ratios;
@@ -231,14 +232,14 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
         Observation img_template;
         img_template.R = data.x.topRows(3);
 
-        std::vector<double> walls;
-        walls.reserve(N_CALLS);
+        std::vector<double> costs;
+        costs.reserve(N_CALLS);
         Observation img_first;
         for (int i = 0; i < N_CALLS; ++i) {
             Observation img = img_template;
-            const auto t0 = std::chrono::steady_clock::now();
+            const double before = processorSeconds();
             data.model.calculatePotentialSVGD(img);
-            walls.push_back(secondsSince(t0));
+            costs.push_back(processorSeconds() - before);
             if (i == 0) img_first = img;
 
             for (Eigen::Index e = 0; e < img.E.size(); ++e) {
@@ -250,8 +251,8 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
             // pattern is deterministic, so successive calls on a frozen
             // training state should produce the same particles and the
             // same prediction. A cache that froze particles across
-            // calls gives the same answer too -- the wall-time check
-            // below is the discriminator.
+            // calls gives the same answer too -- the cost check below is
+            // the discriminator.
             if (i > 0) {
                 for (Eigen::Index e = 0; e < img.E.size(); ++e) {
                     EXPECT_NEAR(img.E(e), img_first.E(e), 1e-9)
@@ -261,11 +262,11 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
             }
         }
 
-        std::vector<double> rest(walls.begin() + 1, walls.end());
+        std::vector<double> rest(costs.begin() + 1, costs.end());
         std::nth_element(rest.begin(), rest.begin() + rest.size() / 2,
                          rest.end());
         const double median_rest = rest[rest.size() / 2];
-        round_ratios.push_back(median_rest / walls[0]);
+        round_ratios.push_back(median_rest / costs[0]);
     }
 
     std::nth_element(round_ratios.begin(),
@@ -273,10 +274,10 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
                      round_ratios.end());
     const double ratio = round_ratios[round_ratios.size() / 2];
     EXPECT_GE(ratio, 0.5)
-        << "SVGD median wall ratio " << ratio
+        << "SVGD median cost ratio " << ratio
         << " < 0.5 -- a hidden particle cache appears active.";
     EXPECT_LE(ratio, 1.5)
-        << "SVGD median wall ratio " << ratio
+        << "SVGD median cost ratio " << ratio
         << " > 1.5 -- per-call cost is regressing dramatically across calls.";
 }
 

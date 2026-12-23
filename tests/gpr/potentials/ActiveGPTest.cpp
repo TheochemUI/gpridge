@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -128,6 +129,86 @@ std::vector<double> geometry(double r)
 
 const int kZ[2] = {1, 1};
 const double kBox[9] = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+
+/// The hydrogen molecule after the default model has learned three bonds.
+struct LearnedMolecule {
+    std::shared_ptr<gpr::neb::ActiveLearningSession> session =
+        makeDefaultSession();
+    MorseOracle oracle = hydrogenMolecule();
+    /// Bond of every oracle call.
+    std::vector<double> asked;
+    pot::ActiveGP surrogate;
+
+    explicit LearnedMolecule(pot::ActiveGP::Config config = {})
+        : surrogate(
+              session,
+              [this](long n, const double* R, const int* Z, const double* box,
+                     double* U, double* F) {
+                  asked.push_back(MorseOracle::bond(R));
+                  return oracle(n, R, Z, box, U, F);
+              },
+              config)
+    {
+        for (const double r: {0.70, 0.80, 0.90})
+            force(r);
+        surrogate.incorporate();
+        asked.clear();
+    }
+
+    /// Call the surrogate; true when the oracle answered.
+    bool force(double r)
+    {
+        const auto R = geometry(r);
+        double U = 0.0, var = -1.0;
+        std::vector<double> F(6, 0.0);
+        const std::size_t before = asked.size();
+        EXPECT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+        return asked.size() > before;
+    }
+
+    [[nodiscard]] double noise() const
+    {
+        return std::sqrt(session->gp.getPhysicalTotalDiagonalRegularization());
+    }
+
+    /// Latent standard deviations of the energy and of the force component
+    /// that is known least. Read them before a call adds a row: the session
+    /// conditions on every row it holds.
+    struct Deviation {
+        double energy;
+        double force;
+    };
+    [[nodiscard]] Deviation deviation(double r) const
+    {
+        const auto R = geometry(r);
+        gpr::Observation probe;
+        probe.R = Eigen::Map<const Eigen::RowVectorXd>(R.data(), 6);
+        session->observationVarianceAtImage(-1, probe);
+        return {std::sqrt(probe.E(0, 0)), std::sqrt(probe.G.maxCoeff())};
+    }
+};
+
+/// Bonds from the longest learned one outwards.
+std::vector<double> stretchedBonds()
+{
+    std::vector<double> bonds;
+    for (int step = 0; step <= 70; ++step)
+        bonds.push_back(0.90 + 0.01 * step);
+    return bonds;
+}
+
+/// The stretched bonds whose energy is resolved and whose forces are not.
+std::vector<double> bondsWithOpenForces(const LearnedMolecule& molecule)
+{
+    const double noise = molecule.noise();
+    std::vector<double> bonds;
+    for (const double r: stretchedBonds()) {
+        const auto open = molecule.deviation(r);
+        if (open.energy <= noise && open.force > noise) bonds.push_back(r);
+    }
+    return bonds;
+}
 
 }  // namespace
 
@@ -371,51 +452,113 @@ TEST(ActiveGPTest, DefaultGateSeparatesLearnedFromUnseenGeometries)
 // Its root is not a standard deviation of the energy: on rows with a small
 // spread of energies it is several times the noise, and a gate that takes it
 // answers for geometries the rows leave open.
-TEST(ActiveGPTest, GateComparesInTheUnitsOfTheEnergy)
+TEST(ActiveGPTest, GateComparesInPhysicalUnits)
 {
-    auto session = makeDefaultSession();
-    MorseOracle oracle = hydrogenMolecule();
-    pot::ActiveGP surrogate(
-        session,
-        [&oracle](long n, const double* R, const int* Z, const double* box,
-                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
-
-    double U = 0.0, var = -1.0;
-    std::vector<double> F(6, 0.0);
-    for (const double r: {0.70, 0.80, 0.90}) {
-        auto R = geometry(r);
-        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
-                  0);
-    }
-    surrogate.incorporate();
-    const double noise =
-        std::sqrt(session->gp.getPhysicalTotalDiagonalRegularization());
+    LearnedMolecule molecule;
+    const double noise = molecule.noise();
     const double training_units =
-        std::sqrt(session->gp.getLikGaussian().getSigma2());
+        std::sqrt(molecule.session->gp.getLikGaussian().getSigma2());
     ASSERT_GT(training_units, 2.0 * noise);
 
-    // The deviations are read before the first call that adds a row.
+    const std::vector<double> bonds = stretchedBonds();
     std::vector<double> deviations;
-    const auto distance = [](int step) { return 0.90 + 0.01 * step; };
-    for (int step = 0; step <= 70; ++step) {
-        const auto R = geometry(distance(step));
-        gpr::Observation probe;
-        probe.R = Eigen::Map<const Eigen::RowVectorXd>(R.data(), 6);
-        session->observationVarianceAtImage(-1, probe);
-        deviations.push_back(std::sqrt(probe.E(0, 0)));
+    for (const double r: bonds) {
+        const auto open = molecule.deviation(r);
+        deviations.push_back(std::max(open.energy, open.force));
     }
     int between = 0;
-    for (int step = 0; step <= 70; ++step) {
-        const auto R = geometry(distance(step));
-        const double deviation = deviations[static_cast<std::size_t>(step)];
-        const long before = oracle.calls;
-        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
-                  0);
-        EXPECT_EQ(oracle.calls > before, deviation > noise)
-            << "r = " << distance(step) << ", deviation " << deviation;
-        if (deviation > noise && deviation < training_units) ++between;
+    for (std::size_t i = 0; i < bonds.size(); ++i) {
+        EXPECT_EQ(molecule.force(bonds[i]), deviations[i] > noise)
+            << "r = " << bonds[i] << ", deviation " << deviations[i];
+        if (deviations[i] > noise && deviations[i] < training_units) ++between;
     }
     EXPECT_GT(between, 0);
+}
+
+// Close to a row the energy is known to second order in the distance and the
+// force to first order. In the shell where only the energy is resolved a driver
+// would move on a force the rows leave open.
+TEST(ActiveGPTest, ForceComponentsAreGatedWhereTheEnergyIsResolved)
+{
+    LearnedMolecule molecule;
+    const std::vector<double> shell = bondsWithOpenForces(molecule);
+    ASSERT_FALSE(shell.empty());
+    for (const double r: shell)
+        EXPECT_TRUE(molecule.force(r)) << "r = " << r;
+}
+
+// With every energy resolved the batch spends its call on the system whose
+// force is known least, wherever it stands in the batch.
+TEST(ActiveGPTest, BatchAsksForTheForceKnownLeastWhenEveryEnergyIsResolved)
+{
+    LearnedMolecule molecule;
+    const std::vector<double> shell = bondsWithOpenForces(molecule);
+    ASSERT_GE(shell.size(), 2u);
+    ASSERT_GT(molecule.deviation(shell.back()).force,
+              molecule.deviation(shell.front()).force);
+
+    const std::vector<double> bonds = {0.80, shell.back(), shell.front()};
+    std::vector<double> R;
+    std::vector<double> boxes;
+    for (const double r: bonds) {
+        const auto g = geometry(r);
+        R.insert(R.end(), g.begin(), g.end());
+        boxes.insert(boxes.end(), kBox, kBox + 9);
+    }
+    std::vector<double> F(18, 0.0);
+    std::vector<double> U(3, 0.0);
+    std::vector<double> var(3, -1.0);
+    ASSERT_EQ(molecule.surrogate.forceBatch(3, 2, R.data(), kZ, F.data(),
+                                            U.data(), var.data(), boxes.data()),
+              0);
+    ASSERT_EQ(molecule.asked.size(), 1u);
+    EXPECT_NEAR(molecule.asked.front(), shell.back(), 1e-12);
+    EXPECT_GT(var[0], 0.0);
+    EXPECT_DOUBLE_EQ(var[1], 0.0);
+    EXPECT_GT(var[2], 0.0);
+
+    // Nothing is asked for a batch the model has learned.
+    molecule.asked.clear();
+    ASSERT_EQ(molecule.surrogate.forceBatch(1, 2, R.data(), kZ, F.data(),
+                                            U.data(), var.data(), boxes.data()),
+              0);
+    EXPECT_TRUE(molecule.asked.empty());
+}
+
+// A bound on what may be learned withholds rows from the model that knows
+// least, so it is off unless the caller sets one. The oracle answers for a
+// refused geometry, and the rows stay what they were.
+TEST(ActiveGPTest, OnlyABoundKeepsAnAnswerOfTheOracleOutOfTheRows)
+{
+    const double far = 1.60;
+    for (const bool bounded: {false, true}) {
+        SCOPED_TRACE(bounded);
+        pot::ActiveGP::Config config;
+        if (bounded) config.sigma_hi_factor = 20.0;
+        LearnedMolecule molecule(config);
+        ASSERT_GT(molecule.deviation(far).energy, 20.0 * molecule.noise());
+        std::vector<pot::ActiveGP::AcquireReason> reasons;
+        molecule.surrogate.setAcquireHook(
+            [&reasons](pot::ActiveGP::AcquireReason reason) {
+                reasons.push_back(reason);
+            });
+
+        EXPECT_TRUE(molecule.force(far));
+        ASSERT_EQ(reasons.size(), 1u);
+        EXPECT_EQ(reasons.front(),
+                  bounded ? pot::ActiveGP::AcquireReason::Reject
+                          : pot::ActiveGP::AcquireReason::Variance);
+        EXPECT_EQ(molecule.surrogate.trainingSize(), bounded ? 3 : 4);
+
+        const auto R = geometry(far);
+        double U = 0.0, var = -1.0;
+        std::vector<double> F(6, 0.0);
+        ASSERT_EQ(molecule.surrogate.forceBatch(1, 2, R.data(), kZ, F.data(),
+                                                &U, &var, kBox),
+                  0);
+        EXPECT_EQ(molecule.asked.size(), 2u);
+        EXPECT_EQ(molecule.surrogate.trainingSize(), bounded ? 3 : 4);
+    }
 }
 
 TEST(ActiveGPTest, CertifyBelowForceCallsTheOracleUnconditionally)

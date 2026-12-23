@@ -165,6 +165,29 @@ differences and optimizer status with the timings; a faster unsuccessful
 fit does not establish a useful backend speedup. Complete saddle-search
 acceptance is measured by the molecular campaign.
 
+## Gate of the learning potential
+
+`bench_active_gp_gate` measures what the gate of the learning potential
+(`gpr/potentials/ActiveGP.h`) costs and what it admits. It records relaxations
+of a true surface, replays them through the potential in the same order, and
+compares every answer of the model with the oracle:
+
+```bash
+meson compile -C builddir bench_active_gp_gate
+OMP_NUM_THREADS=1 ./builddir/benchmarks/bench_active_gp_gate cuh2 gate 1
+OMP_NUM_THREADS=1 ./builddir/benchmarks/bench_active_gp_gate al7 bound
+```
+
+Run it from the source root, because the copper slab is read from
+`tests/reference`. `gate` prints the oracle calls and the force errors of the
+answers when the gate reads the energy, the force components, or one after the
+other, at the given multiple of the noise or at five of them. `bound` prints
+the error of the model over the whole path after equal numbers of oracle calls
+when an upper bound keeps rows out of it. `cuh2` is H2 over the frozen Cu(110)
+slab of the test suite, `al7` a free cluster of seven aluminium atoms, and the
+`-far` paths start from twice the displacement. The numbers behind the default
+gate are in [the ASE and eOn guide](../docs/orgmode/howto/ase_eon.org).
+
 ## See also
 
 - `eOn/benchmarks/bench_eonclient.py` -- pattern this is modelled on.

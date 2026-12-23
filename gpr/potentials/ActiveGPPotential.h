@@ -26,10 +26,11 @@ namespace pot {
 ///
 /// The third element of the returned tuple is the posterior energy
 /// standard deviation in eV, the uncertainty scale operator() already
-/// documents. ActiveGP gates on the energy variance and writes zero to
-/// that channel whenever the oracle answered, so a zero there marks a
-/// ground-truth call rather than a confident prediction: a host reading
-/// it as confidence has the meaning backwards.
+/// documents. ActiveGP writes zero to that channel whenever the oracle
+/// answered, so a zero there marks a ground-truth call rather than a
+/// confident prediction: a host reading it as confidence has the meaning
+/// backwards. The channel has no room for the deviations of the forces,
+/// which the gate compares with the noise as well.
 ///
 /// PotType has no arm for a surrogate, and minting one is a change to
 /// the shared potentials schema rather than to this file, so the type
@@ -41,7 +42,7 @@ public:
 
     /// @param session  the model this surrogate learns into.
     /// @param oracle   ground truth; held for the surrogate's lifetime.
-    /// @param config   variance gates, force certification, and refit cadence.
+    /// @param config   gate, force certification, and refit cadence.
     ActiveGPPotential(std::shared_ptr<gpr::neb::ActiveLearningSession> session,
                       std::shared_ptr<rgpot::PotentialBase> oracle,
                       Config config = Config());

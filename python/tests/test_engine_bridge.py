@@ -123,6 +123,35 @@ def test_explicit_boundary_retains_the_posterior_between_evaluations():
         engine.close()
 
 
+class HydrogenMolecule(MorseH2):
+    """The well of the molecule, 4.5 eV deep: the forces of the rows
+    stand far above the noise of the default model."""
+
+    De, a = 4.5, 1.94
+
+
+@pytest.mark.parametrize(
+    ("settings", "calls"),
+    [
+        ({}, 4),
+        # A caller that sets one value gets the engine's own for the rest.
+        ({"refit_training_revisions": 5}, 4),
+        # A bound at the gate refuses what the gate asks for, so the last
+        # geometry is asked for twice.
+        ({"sigma_hi_factor": 1.0}, 5),
+    ],
+)
+def test_an_answer_of_the_oracle_is_learned_unless_a_bound_refuses_it(settings, calls):
+    oracle = HydrogenMolecule()
+    engine = ActiveGPEngine(oracle, **settings)
+    try:
+        for r in (0.70, 0.80, 0.90, 1.60, 1.60):
+            engine.force(geometry(r), [1, 1], BOX)
+        assert oracle.calls == calls
+    finally:
+        engine.close()
+
+
 def test_oracle_failure_reaches_the_caller():
     class Broken(MorseH2):
         def __call__(self, *args):

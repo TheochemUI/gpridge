@@ -49,7 +49,7 @@ Install the package as described in [[file:../../getting-started/installation.or
 
 Names that start with an underscore (=_core=, =_api=, =_adapters=, =_calculator=, =_observers=) are implementation modules, but the package re-exports their public contents, so =from gpridge import run_dimer= works.
 =GPRCalculator= in =_calculator= is a learn-on-the-fly calculator written in Python against an absolute variance threshold.
-=ActiveGPCalculator= runs that loop in =libgpr_engine=, the library that eOn uses, with a gate in multiples of the model's likelihood noise.
+=ActiveGPCalculator= runs that loop in =libgpr_engine=, the library that eOn uses, with a gate on the energy and on every force component in multiples of the model's noise.
 A zero row of the cell it passes is an open axis. The cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=).
 
 The compiled extension is optional for the engine and the ASE calculator.

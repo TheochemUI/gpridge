@@ -50,9 +50,10 @@ long ActiveGP::trainingSize() const noexcept
 double ActiveGP::noiseSigma() const
 {
     // Likelihood variance plus jitter in the units of the reported variances:
-    // the diagonal the posterior conditions on, and therefore the bound of the
-    // latent variance of a trained row. A gate at one sigma never asks again
-    // for what the model has learned.
+    // the diagonal the posterior conditions on. The latent variance of a
+    // trained row stays below it, so a gate at one sigma does not ask again
+    // for what the model has learned, unless the calibration of the reported
+    // variances finds the rows worse predicted than the kernel promises.
     return std::sqrt(session_->gp.getPhysicalTotalDiagonalRegularization());
 }
 
@@ -89,6 +90,18 @@ void ActiveGP::predict(long n_atoms, const double* positions, double* forces,
         if (probe.E.size() > 0) var = probe.E(0, 0);
     }
     *variance = std::max(var, 0.0);
+}
+
+double ActiveGP::forceSigma(long n_atoms, const double* positions)
+{
+    const long dof = 3 * n_atoms;
+    gpr::Observation probe;
+    probe.R = Eigen::Map<const Eigen::RowVectorXd>(positions, dof);
+    // Read from the active posterior, as in predict().
+    session_->gp.calculateVarianceDispatched(probe);
+    if (probe.G.rows() != 1 || probe.G.cols() != dof || !probe.G.allFinite())
+        return std::numeric_limits<double>::infinity();
+    return std::sqrt(std::max(probe.G.maxCoeff(), 0.0));
 }
 
 int ActiveGP::acquire(long n_atoms, const double* positions,
@@ -165,13 +178,15 @@ int ActiveGP::force(long n_atoms, const double* positions,
     const double hi = config_.sigma_hi_factor * sigma;
     const double sd = std::sqrt(var);
 
-    // A cold model has no posterior to gate on.
-    bool delegate = cold || prediction_bad || sd > lo;
+    // A cold model has no posterior to gate on, and a prediction that is not
+    // finite has no deviation: the oracle answers, and the row is learned.
+    const bool predicted = !cold && !prediction_bad;
+    const bool refused = predicted && sd > hi;
+    bool delegate = !predicted || sd > lo;
+    if (!delegate) delegate = !(forceSigma(n_atoms, positions) <= lo);
     AcquireReason reason =
-        cold ? AcquireReason::Variance
-             : (sd > hi ? AcquireReason::Reject : AcquireReason::Variance);
-    bool learn = prediction_bad || !(!cold && sd > hi);
-    if (prediction_bad) reason = AcquireReason::Variance;
+        refused ? AcquireReason::Reject : AcquireReason::Variance;
+    bool learn = !refused;
 
     // Certify below force: a surrogate convergence claim is verified
     // against ground truth before it can stand. A non-finite prediction
@@ -254,12 +269,25 @@ int ActiveGP::forceBatch(long n_systems, long n_atoms, const double* positions,
     const double lo = config_.sigma_lo_factor * sigma;
     const double hi = config_.sigma_hi_factor * sigma;
 
-    // Acquisition: the least resolved system above the gate is the
-    // one worth a true evaluation this round. A non-finite prediction
-    // is learned from; a huge gate variance is not.
-    if (cold || bad >= 0 || (worst >= 0 && worst_sd > lo)) {
-        const long pick = cold ? 0 : (bad >= 0 ? bad : worst);
-        const bool learn = cold || bad >= 0 || worst_sd <= hi;
+    // Acquisition: one system is worth a true evaluation this round. A
+    // prediction that is not finite comes first and is always learned, then
+    // the energy with the largest deviation above the gate. The force
+    // components are asked for when every energy is resolved.
+    long pick = cold ? 0 : bad;
+    bool learn = true;
+    if (pick < 0 && worst_sd > lo) {
+        pick = worst;
+        learn = !(worst_sd > hi);
+    } else if (pick < 0) {
+        double largest = lo;
+        for (long s = 0; s < n_systems; ++s) {
+            const double sd = forceSigma(n_atoms, positions + s * dof);
+            if (sd <= largest) continue;
+            largest = sd;
+            pick = s;
+        }
+    }
+    if (pick >= 0) {
         const int rc = acquire(n_atoms, positions + pick * dof, atomic_nrs,
                                boxes != nullptr ? boxes + pick * 9 : nullptr,
                                &energies[pick], forces + pick * dof,
