@@ -2381,10 +2381,10 @@ TEST_F(AtomicDimerTest, NanOrientationDoesNotPublishAnImage)
     verifyNanOrientationDoesNotPublishAnImage();
 }
 
-// +Inf compares equal, so this axis already clears inside Dimer::rotate.
-// rotateDimer still stores midpoint + separation * axis: +inf in the image
-// row and -nan in the gradient and energy. That store is the unfixed one.
-void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
+// An infinite component is not a direction either. Unlike NaN it compares
+// equal to itself, so the test for an unchanged axis alone does not tell it
+// from a completed step that kept its axis.
+void AtomicDimerTest::verifyInfiniteOrientationDoesNotPublishAnImage()
 {
     gpr::Observation middle_point;
     gpr::Observation approx_obs;
@@ -2410,32 +2410,13 @@ void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
     for (Eigen::Index i = 0; i < rotated.size(); ++i)
         EXPECT_EQ(doubleBits(rotated.data()[i]), 0x7ff0000000000000ULL) << i;
 
-    approx_obs = image_before;
     rot_info = rotationInfo(middle_point);
     const bool converged =
         dimer.rotateDimer(0.01, infinite, rot_info, middle_point, approx_obs);
     EXPECT_FALSE(converged);
-    ASSERT_EQ(approx_obs.R.rows(), 2);
-    ASSERT_EQ(approx_obs.R.cols(), 6);
-    ASSERT_EQ(approx_obs.G.rows(), 2);
-    ASSERT_EQ(approx_obs.G.cols(), 6);
-    ASSERT_EQ(approx_obs.E.rows(), 1);
-    ASSERT_EQ(approx_obs.E.cols(), 2);
-    for (int col = 0; col < 6; ++col) {
-        EXPECT_EQ(doubleBits(approx_obs.R(0, col)),
-                  doubleBits(image_before.R(0, col)))
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.G(0, col)),
-                  doubleBits(image_before.G(0, col)))
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.R(1, col)), 0x7ff0000000000000ULL)
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.G(1, col)), 0xfff8000000000000ULL)
-            << col;
+    EXPECT_TRUE(observationBitsMatch(approx_obs, image_before));
+    for (int col = 0; col < 6; ++col)
         EXPECT_EQ(doubleBits(infinite(0, col)), 0x7ff0000000000000ULL) << col;
-    }
-    EXPECT_EQ(doubleBits(approx_obs.E(0, 0)), doubleBits(image_before.E(0, 0)));
-    EXPECT_EQ(doubleBits(approx_obs.E(0, 1)), 0xfff8000000000000ULL);
 
     int oracle_calls = 0;
     pot::PotentialWrapper potential([&](long, const double*, const int*,
@@ -2455,9 +2436,9 @@ void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
     EXPECT_EQ(oracle_calls, 0);
 }
 
-TEST_F(AtomicDimerTest, InfiniteOrientationStoresTheBaseImage)
+TEST_F(AtomicDimerTest, InfiniteOrientationDoesNotPublishAnImage)
 {
-    verifyInfiniteOrientationStoresTheBaseImage();
+    verifyInfiniteOrientationDoesNotPublishAnImage();
 }
 
 // A finite stencil whose image can be evaluated still stops on the angle.

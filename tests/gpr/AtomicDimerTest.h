@@ -147,7 +147,7 @@ public:
     }
     void verifyInitialRotationResidualFit();
     void verifyNanOrientationDoesNotPublishAnImage();
-    void verifyInfiniteOrientationStoresTheBaseImage();
+    void verifyInfiniteOrientationDoesNotPublishAnImage();
     void verifyMeasuredForceRescueIsObserved();
     void verifyOracleKeepsSurrogateEndpoint();
     void verifyMeasuredTrustBoundaryRequestsOracle();
