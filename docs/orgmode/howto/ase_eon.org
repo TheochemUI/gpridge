@@ -270,17 +270,22 @@ assert oracle_calls == CountingEMT.calls and true_fmax < fmax
 
 #+DOC_OUTPUT:
 #+begin_example
-plain BFGS: 17 EMT calls; engine: 17 oracle calls, 17 EMT calls; true fmax 0.0104 eV/A
+plain BFGS: 17 EMT calls; engine: 9 oracle calls, 9 EMT calls; true fmax 0.0175 eV/A
 #+end_example
 
-On this problem every evaluation reached the oracle: 17 calls with the
-engine, 17 for plain BFGS. The engine saved no calls, and this page
-does not claim a saving for the calculator. The block shows only that
-the final geometry has a true force below =fmax=. The gate settings
-(=sigma_lo_factor=, =sigma_hi_factor=, =refit_training_revisions=) are
-constructor arguments. They must satisfy 0 < =sigma_lo_factor= <=
-=sigma_hi_factor=, and the constructor raises =gpridge.errors.EngineError=
-otherwise.
+The engine calls =EMT= 9 times and plain BFGS 17 times. With the seeds 0
+to 19 in =cluster()= the engine needs 8 to 12 calls for a relaxation and
+209 for all of them, plain BFGS needs 14 to 22 and 346. Both reach the
+same minimum: the final energies differ by less than 2e-4 eV, and every
+true force is below =fmax=. BFGS takes more steps on the model, 26 to 106
+in these runs, so the engine pays off when a call of the inner calculator
+costs more than the model. These are numbers for one small cluster, not a
+benchmark.
+
+The gate settings (=sigma_lo_factor=, =sigma_hi_factor=,
+=refit_training_revisions=) are constructor arguments. They must satisfy
+0 < =sigma_lo_factor= <= =sigma_hi_factor=, and the constructor raises
+=gpridge.errors.EngineError= otherwise.
 
 * Connect eOn to the plugin library
 
