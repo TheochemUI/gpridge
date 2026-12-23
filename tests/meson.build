@@ -1578,6 +1578,7 @@ test_array = [  #
         'test_rigid_library_parity',
         files('gpr/auxiliary/RigidLibraryParityTest.cpp'),
     ],
+    ['test_band_force_parity', files('gpr/neb/BandForceParityTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
