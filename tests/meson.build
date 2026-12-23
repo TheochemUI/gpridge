@@ -203,6 +203,9 @@ endforeach
 # A -O0 build, such as the coverage job's, runs Eigen unoptimized: the tests
 # dominated by its products and eigensolves take minutes there, not seconds.
 unoptimized_build = get_option('optimization') in ['0', 'plain']
+# Tests that bound the seconds of a header-only routine. Such a bound is a
+# statement about optimized code, so every build optimizes these executables.
+optimized_tests = unoptimized_build ? ['test_endpoint_connectivity'] : []
 
 test(
     'test_public_layout_consumer',
@@ -2702,6 +2705,7 @@ foreach test : test_array
         # Both outputs name one custom target, so either index builds it.
         exe_depends += [_rgpot_neighbour_libs[0], _rgpot_neighbour_libs[1]]
     endif
+    build_options = test.get(0) in optimized_tests ? ['optimization=2'] : []
     test_executable = executable(
         test.get(0),
         sources: [test.get(1)],
@@ -2712,6 +2716,7 @@ foreach test : test_array
         link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
         link_depends: exe_depends,
+        override_options: build_options,
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
     # 30 s default when other tests share the machine.
