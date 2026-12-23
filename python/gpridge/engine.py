@@ -291,11 +291,12 @@ class ActiveGPEngine:
             raise EngineError(f"rgpot_engine_hint returned {rc}: {detail}", rc)
 
     def force(self, positions, atomic_numbers, box=None, *, incorporate=True):
-        """Energy, forces and predictive variance at one geometry.
+        """Energy, forces and posterior energy variance at one geometry.
 
         The engine answers from the posterior where it is resolved and
         calls the oracle where it is not; the caller cannot tell which
-        happened except through ``acquisitions`` and the variance.
+        happened except through ``acquisitions`` and the variance, which
+        is 0 for an answer of the oracle. It does not contain the noise.
 
         The call ends an incorporation boundary by default. Pass
         ``incorporate=False`` for evaluations sharing one fixed posterior,

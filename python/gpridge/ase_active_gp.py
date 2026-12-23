@@ -138,11 +138,12 @@ class ActiveGPCalculator(_CALC_BASE):
         """Evaluate ``atoms`` through the engine and store the result.
 
         ``results`` holds ``energy`` (eV), ``forces`` (eV/Angstrom) and
-        ``gp_variance``, the predictive variance reported by the engine
-        for the answer. The engine calls the inner calculator where the
-        posterior is unresolved. A zero row of the cell is an open
-        axis. The cell is the ``gpr_dimer_config_t.cell`` convention
-        (``cellPeriodicAxes`` in ``MinImage.h``).
+        ``gp_variance``, the posterior variance of the energy (eV^2)
+        without the noise. It is 0 where the inner calculator answered,
+        which is where the posterior is unresolved. A zero row of the
+        cell is an open axis. The cell is the
+        ``gpr_dimer_config_t.cell`` convention (``cellPeriodicAxes`` in
+        ``MinImage.h``).
         """
         if _CALC_BASE is not object:
             super().calculate(

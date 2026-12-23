@@ -5,10 +5,12 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <vector>
 
+#include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/neb/Session.h"
 #include "../../../gpr/potentials/ActiveGP.h"
 
@@ -19,6 +21,9 @@ namespace {
 /// thing under test.
 struct MorseOracle {
     long calls = 0;
+    /// Depth of the well and inverse width, in the units of the coordinates.
+    double depth = 0.1;
+    double width = 1.7;
 
     static double bond(const double* R)
     {
@@ -32,11 +37,11 @@ struct MorseOracle {
                    const double* /*box*/, double* energy, double* forces)
     {
         ++calls;
-        const double De = 0.1, a = 1.7, re = 0.74;
+        const double re = 0.74;
         const double r = bond(R);
-        const double ex = std::exp(-a * (r - re));
-        *energy = De * (1.0 - ex) * (1.0 - ex);
-        const double dEdr = 2.0 * De * a * ex * (1.0 - ex);
+        const double ex = std::exp(-width * (r - re));
+        *energy = depth * (1.0 - ex) * (1.0 - ex);
+        const double dEdr = 2.0 * depth * width * ex * (1.0 - ex);
         for (long i = 0; i < 3 * n_atoms; ++i)
             forces[i] = 0.0;
         if (r > 1e-12) {
@@ -89,6 +94,31 @@ std::shared_ptr<gpr::neb::ActiveLearningSession> makeSession()
     };
     session->initialise();
     return session;
+}
+
+/// The model of a driver that sets nothing: noise, jitter and optimizer limits
+/// are the defaults of the library, and the signal variance has no value.
+std::shared_ptr<gpr::neb::ActiveLearningSession> makeDefaultSession()
+{
+    auto session = std::make_shared<gpr::neb::ActiveLearningSession>();
+    session->gp_setup = [](gpr::InputParameters& params,
+                           gpr::AtomsConfiguration& atoms) {
+        atoms = twoAtomConfig();
+        gpr::applyGprdDimerDefaults(params);
+        params.report_level.value = 0;
+    };
+    session->initialise();
+    return session;
+}
+
+/// The well of the hydrogen molecule, 4.5 eV deep: the forces of the rows stand
+/// far above the noise of the default model.
+MorseOracle hydrogenMolecule()
+{
+    MorseOracle oracle;
+    oracle.depth = 4.5;
+    oracle.width = 1.94;
+    return oracle;
 }
 
 std::vector<double> geometry(double r)
@@ -179,6 +209,64 @@ TEST(ActiveGPTest, AcquiredRowsDoNotFitBeforeAnIncorporationBoundary)
     EXPECT_GT(surrogate.modelState(), epoch);
 }
 
+// A row that is acquired after the first boundary waits like the first ones. Up
+// to the next boundary every answer of the model, its variance and the epoch
+// stay bit for bit what they were; at the boundary the host hears of one change
+// and drops the history it keeps about the surface.
+TEST(ActiveGPTest, RowsAcquiredAfterABoundaryWaitForTheNextOne)
+{
+    auto session = makeDefaultSession();
+    MorseOracle oracle = hydrogenMolecule();
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+    std::vector<std::uint64_t> updates;
+    surrogate.setModelUpdateHook(
+        [&updates](std::uint64_t epoch) { updates.push_back(epoch); });
+
+    struct Answer {
+        double energy = 0.0;
+        double variance = -1.0;
+        std::vector<double> forces = std::vector<double>(6, 0.0);
+    };
+    const auto ask = [&surrogate](double r) {
+        const auto R = geometry(r);
+        Answer answer;
+        EXPECT_EQ(surrogate.force(2, R.data(), kZ, answer.forces.data(),
+                                  &answer.energy, &answer.variance, kBox),
+                  0);
+        return answer;
+    };
+
+    for (const double r: {0.70, 0.80, 0.90})
+        ask(r);
+    surrogate.incorporate();
+    ASSERT_EQ(updates.size(), 1u);
+    const std::uint64_t epoch = surrogate.modelState();
+    EXPECT_EQ(updates.back(), epoch);
+
+    const Answer before = ask(0.80);
+    ASSERT_EQ(oracle.calls, 3) << "the model has to answer for its own row";
+    ask(1.20);
+    ASSERT_EQ(oracle.calls, 4) << "the oracle has to answer away from the rows";
+    ASSERT_EQ(surrogate.trainingSize(), 4) << "the row has to be stored";
+    const Answer after = ask(0.80);
+    ASSERT_EQ(oracle.calls, 4);
+    EXPECT_EQ(surrogate.modelState(), epoch);
+    EXPECT_EQ(after.energy, before.energy);
+    EXPECT_EQ(after.variance, before.variance);
+    EXPECT_EQ(after.forces, before.forces);
+    EXPECT_EQ(updates.size(), 1u);
+
+    surrogate.incorporate();
+    EXPECT_GT(surrogate.modelState(), epoch);
+    ASSERT_EQ(updates.size(), 2u);
+    EXPECT_EQ(updates.back(), surrogate.modelState());
+    ask(1.20);
+    EXPECT_EQ(oracle.calls, 4) << "the row is part of the model now";
+}
+
 TEST(ActiveGPTest, ResolvedPosteriorAnswersWithoutTheOracle)
 {
     auto session = makeSession();
@@ -206,6 +294,128 @@ TEST(ActiveGPTest, ResolvedPosteriorAnswersWithoutTheOracle)
     EXPECT_EQ(oracle.calls, after_cold) << "resolved posterior must not "
                                            "delegate";
     EXPECT_GE(var, 0.0);
+}
+
+// Zero is a fixed point of the fit of the signal variance: a model that starts
+// there answers every geometry with the mean energy, no force and no variance.
+TEST(ActiveGPTest, FirstFitSeedsTheSignalVarianceFromTheRows)
+{
+    auto session = makeDefaultSession();
+    ASSERT_DOUBLE_EQ(session->gp.getSexpAtCovarianceFunction().getMagnSigma2(),
+                     0.0);
+    MorseOracle oracle = hydrogenMolecule();
+    pot::ActiveGP::Config config;
+    config.sigma_lo_factor = 1e6;
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); },
+        config);
+
+    double U = 0.0, var = -1.0;
+    std::vector<double> F(6, 0.0);
+    auto learned = geometry(0.80);
+    ASSERT_EQ(surrogate.force(2, learned.data(), kZ, F.data(), &U, &var, kBox),
+              0);
+    surrogate.incorporate();
+    EXPECT_GT(session->gp.getSexpAtCovarianceFunction().getMagnSigma2(), 0.0);
+
+    auto away = geometry(0.95);
+    ASSERT_EQ(surrogate.force(2, away.data(), kZ, F.data(), &U, &var, kBox), 0);
+    ASSERT_EQ(oracle.calls, 1);
+    EXPECT_GT(var, 0.0);
+    // The bond is longer than its minimum at both geometries.
+    EXPECT_GT(F[0], 0.0);
+    EXPECT_LT(F[3], 0.0);
+}
+
+// The latent variance of a trained row stays below the noise the posterior
+// conditions on, so the default gate lets the model answer what it learned.
+// Far from the rows the posterior is the prior and the oracle answers.
+TEST(ActiveGPTest, DefaultGateSeparatesLearnedFromUnseenGeometries)
+{
+    auto session = makeDefaultSession();
+    MorseOracle oracle = hydrogenMolecule();
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+
+    double U = 0.0, var = -1.0;
+    std::vector<double> F(6, 0.0);
+    for (const double r: {0.70, 0.80, 0.90}) {
+        auto R = geometry(r);
+        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+    }
+    const long learned = oracle.calls;
+    ASSERT_EQ(learned, 3);
+    surrogate.incorporate();
+
+    for (const double r: {0.70, 0.80, 0.90}) {
+        auto R = geometry(r);
+        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+        EXPECT_EQ(oracle.calls, learned) << "asked again at r = " << r;
+        EXPECT_GT(var, 0.0);
+    }
+
+    auto unseen = geometry(1.60);
+    ASSERT_EQ(surrogate.force(2, unseen.data(), kZ, F.data(), &U, &var, kBox),
+              0);
+    EXPECT_EQ(oracle.calls, learned + 1);
+    EXPECT_DOUBLE_EQ(var, 0.0);
+}
+
+// The training diagonal holds the noise divided by the squared output scale.
+// Its root is not a standard deviation of the energy: on rows with a small
+// spread of energies it is several times the noise, and a gate that takes it
+// answers for geometries the rows leave open.
+TEST(ActiveGPTest, GateComparesInTheUnitsOfTheEnergy)
+{
+    auto session = makeDefaultSession();
+    MorseOracle oracle = hydrogenMolecule();
+    pot::ActiveGP surrogate(
+        session,
+        [&oracle](long n, const double* R, const int* Z, const double* box,
+                  double* U, double* F) { return oracle(n, R, Z, box, U, F); });
+
+    double U = 0.0, var = -1.0;
+    std::vector<double> F(6, 0.0);
+    for (const double r: {0.70, 0.80, 0.90}) {
+        auto R = geometry(r);
+        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+    }
+    surrogate.incorporate();
+    const double noise =
+        std::sqrt(session->gp.getPhysicalTotalDiagonalRegularization());
+    const double training_units =
+        std::sqrt(session->gp.getLikGaussian().getSigma2());
+    ASSERT_GT(training_units, 2.0 * noise);
+
+    // The deviations are read before the first call that adds a row.
+    std::vector<double> deviations;
+    const auto distance = [](int step) { return 0.90 + 0.01 * step; };
+    for (int step = 0; step <= 70; ++step) {
+        const auto R = geometry(distance(step));
+        gpr::Observation probe;
+        probe.R = Eigen::Map<const Eigen::RowVectorXd>(R.data(), 6);
+        session->observationVarianceAtImage(-1, probe);
+        deviations.push_back(std::sqrt(probe.E(0, 0)));
+    }
+    int between = 0;
+    for (int step = 0; step <= 70; ++step) {
+        const auto R = geometry(distance(step));
+        const double deviation = deviations[static_cast<std::size_t>(step)];
+        const long before = oracle.calls;
+        ASSERT_EQ(surrogate.force(2, R.data(), kZ, F.data(), &U, &var, kBox),
+                  0);
+        EXPECT_EQ(oracle.calls > before, deviation > noise)
+            << "r = " << distance(step) << ", deviation " << deviation;
+        if (deviation > noise && deviation < training_units) ++between;
+    }
+    EXPECT_GT(between, 0);
 }
 
 TEST(ActiveGPTest, CertifyBelowForceCallsTheOracleUnconditionally)
