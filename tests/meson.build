@@ -1599,6 +1599,7 @@ test_array = [  #
     ],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_capi_fit_rows', files('gpr/capi/CapiFitRowsTest.cpp')],
     [
         'test_capi_collapsed_scale_signal',
         files('gpr/capi/CapiCollapsedScaleSignalTest.cpp'),

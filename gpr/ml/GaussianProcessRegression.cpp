@@ -1705,7 +1705,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                             parameters.cell_periodic.value[2] != 0});
     configureZBLPriorMean(this->atoms_config);
     configureFFPriorMean(this->atoms_config);
-    fps_options.history = parameters.fps_history.value;
+    setOptimizationSubsetHistory(parameters.fps_history.value);
     fps_options.metric = parameters.fps_metric.value;
     // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
     // and both profiles read s2 for prior scales.

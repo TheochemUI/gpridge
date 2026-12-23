@@ -1521,6 +1521,17 @@ class GaussianProcessRegression:
     def rigid_null_deflation_enabled(self) -> bool:
         """Return whether rigid-motion nullspace deflation is enabled."""
         ...
+    def set_fit_rows(self, rows: int) -> None:
+        """Set how many training observations the hyperparameter fit uses at
+        most. 0 fits on every one, and the fit is then independent of their
+        order. The posterior always uses every observation.
+        """
+        ...
+    def get_fit_rows(self) -> int:
+        """Number of training observations the next hyperparameter fit uses at
+        most, 0 for every one.
+        """
+        ...
     def set_disable_output_normalization(self, enabled: bool) -> None:
         """Disable output target normalization for stable-basis runs."""
         ...

@@ -312,6 +312,13 @@ class TestDefaultParameters:
         assert gp.rigid_null_deflation_enabled() is True
         gp.set_rigid_null_deflation(False)
         assert gp.rigid_null_deflation_enabled() is False
+        assert gp.get_fit_rows() == 5
+        gp.set_fit_rows(0)
+        with pytest.raises(gpridge.InvalidArgumentError, match="fit rows"):
+            gp.set_fit_rows(-1)
+        assert gp.get_fit_rows() == 0
+        gp.set_fit_rows(7)
+        assert gp.get_fit_rows() == 7
         assert params["profile_predict_mean"] is False
         assert params["profile_energy_split"] is False
         assert params["profile_gradient_split"] is False

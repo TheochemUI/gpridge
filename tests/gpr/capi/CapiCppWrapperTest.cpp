@@ -220,6 +220,14 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     model.set_rigid_null_deflation(false);
     EXPECT_FALSE(model.rigid_null_deflation());
 #endif
+
+    // Observations of the hyperparameter fit (ABI 1.29).
+    EXPECT_EQ(model.fit_rows(), 5);
+    model.set_fit_rows(0);
+    EXPECT_THROW(model.set_fit_rows(-1), capi::Error);
+    EXPECT_EQ(model.fit_rows(), 0);
+    model.set_fit_rows(5);
+    EXPECT_EQ(model.fit_rows(), 5);
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)

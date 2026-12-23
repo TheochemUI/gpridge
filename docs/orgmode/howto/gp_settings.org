@@ -43,7 +43,7 @@ changed. The model itself is described in
 | Hyperparameter optimizer   | =--hyperparameter-mode MODE= (both)                      | =[gp] hyperparameter_mode=        | =hyperparameters=             | =scg= under =chemgp= and =gprd_zbl=, else =rgmin:lbfgs= |
 | Hyperparameter objective   | =--hyperparameter-objective OBJ= (both)                  | =[gp] hyperparameter_objective=   | none                          | =nlml=                                  |
 | Optimizer tolerance        | =--gp-opt-tol TOL= (=gprn=)                              | =[gp] tol_func=, =tol_sol=        | =gpr_params= =tolerance_func=, =tolerance_sol= | 1e-3 (=gprn=)                |
-| Rows used by the fit       | =--gp-fps-history N= (=gprn=)                            | none                              | none                          | 10                                      |
+| Rows used by the fit       | =--gp-fps-history N= (=gprn=)                            | none                              | =gpr_params= =fps_history=    | 10 (Python 5)                           |
 | Refit cadence              | =--gp-refit-cadence N= (=gprn=)                          | none                              | none                          | 5                                       |
 | Learned noise              | =--gp-learn-noise BOOL= (both)                           | none                              | none                          | false                                   |
 | Noise variance and jitter  | none                                                     | =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= | =gpr_params= =gp_sigma2=, =sigma2=, =jitter_sigma2= | 1e-4 for each |
@@ -387,9 +387,13 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
 - =--gp-refit-cadence N= refits after every N appended rows (default 5).
   A larger N saves wall time and uses staler hyperparameters. No
   observation is dropped.
-- =--gp-fps-history N= fits on the farthest-point subset of N rows plus
-  the latest points once the training set is larger than N (default 10).
-  0 fits on every row.
+- =--gp-fps-history N= fits on N rows once the training set is larger than
+  N (default 10): the 2 latest rows and then the farthest points. 0 fits
+  on every row. In Python the setting is =fps_history= in =gpr_params=,
+  in C =gpr_model_set_fit_rows=, and both start at 5. A fit on a subset
+  depends on the order of the rows, so use 0 for a training set whose
+  order has no meaning. See
+  [[file:../explanation/method.org][The fit set and the refit schedule]].
 - =--hyperparameter-mode= selects the optimizer: =scg=, =map_lbfgs=,
   =inla=, =rgmin_scg= or =rgmin:<method>=. The default is =scg= under
   the classic profiles and =rgmin:lbfgs= otherwise.

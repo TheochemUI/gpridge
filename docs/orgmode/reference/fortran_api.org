@@ -724,6 +724,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%set_rigid_null_deflation~ | ~gpmodel_set_rigid_null_deflation~ |
 | ~%get_rigid_null_deflation~ | ~gpmodel_get_rigid_null_deflation~ |
+| ~%set_fit_rows~ | ~gpmodel_set_fit_rows~ |
+| ~%get_fit_rows~ | ~gpmodel_get_fit_rows~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
 | ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
@@ -1024,6 +1026,28 @@ function gpmodel_get_rigid_null_deflation(self, ierr) result(enabled)
   class(GPModel), intent(in) :: self
   integer, intent(out), optional :: ierr
   logical :: enabled
+#+end_src
+
+*** ~%set_fit_rows~
+
+Set how many training observations the hyperparameter fit uses at most. 0 fits on every one, and the fit is then independent of their order.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_fit_rows(self, rows, ierr)
+  class(GPModel), intent(inout) :: self
+  integer, intent(in) :: rows
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_fit_rows~
+
+Number of training observations the next hyperparameter fit uses at most, 0 for every one.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_get_fit_rows(self, ierr) result(rows)
+  class(GPModel), intent(in) :: self
+  integer, intent(out), optional :: ierr
+  integer :: rows
 #+end_src
 
 *** ~%predict_energy_variance_interval~
@@ -3157,7 +3181,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 28 |
+| ~GPR_C_ABI_MINOR~ | 29 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

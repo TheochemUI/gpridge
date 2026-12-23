@@ -277,6 +277,13 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .expect("set_rigid_null_deflation(false)");
     assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
 
+    assert_eq!(model.fit_rows().expect("fit_rows"), 5);
+    model.set_fit_rows(0).expect("set_fit_rows(0)");
+    assert!(model.set_fit_rows(-1).is_err());
+    assert_eq!(model.fit_rows().expect("fit_rows"), 0);
+    model.set_fit_rows(5).expect("set_fit_rows(5)");
+    assert_eq!(model.fit_rows().expect("fit_rows"), 5);
+
     model.set_sigma2(1e-4).expect("set_sigma2");
     assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);
 

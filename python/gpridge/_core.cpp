@@ -3733,6 +3733,28 @@ NB_MODULE(_core, m) {
       .def("rigid_null_deflation_enabled",
            &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
            "Return whether rigid-motion nullspace deflation is enabled.")
+      .def(
+          "set_fit_rows",
+          [](gpr::GaussianProcessRegression &gp, int rows) {
+            if (rows < 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "fit rows must be 0 (every observation) or "
+                            "positive");
+            }
+            gp.setOptimizationSubsetHistory(rows);
+          },
+          "rows"_a,
+          "Set how many training observations the hyperparameter fit uses at "
+          "most. 0 fits on every one, and the fit is then independent of "
+          "their order. The posterior always uses every observation.")
+      .def(
+          "get_fit_rows",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const int rows = gp.getOptimizationSubsetHistory();
+            return rows == std::numeric_limits<int>::max() ? 0 : rows;
+          },
+          "Number of training observations the next hyperparameter fit uses "
+          "at most, 0 for every one.")
       .def("set_disable_output_normalization",
            &gpr::GaussianProcessRegression::setDisableOutputNormalization,
            "enabled"_a,
