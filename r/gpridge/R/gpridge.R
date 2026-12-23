@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.28. A failed library call
+#' library. The exported wrappers cover C ABI 1.29. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -1232,7 +1232,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 28L,
+    GPR_C_ABI_MINOR = 29L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1805,6 +1805,28 @@ model_set_rigid_null_deflation <- function(model, enabled) {
 #' @export
 model_rigid_null_deflation <- function(model) {
   .Call("gpridge_model_rigid_null_deflation", model, PACKAGE = "gpridge")
+}
+
+#' Set how many observations the hyperparameter fit uses (ABI 1.29)
+#'
+#' The posterior always uses every observation. A fit on a subset depends on
+#' the order of the observations; a fit on every one does not.
+#' @param model A `gpr_model` handle.
+#' @param rows Largest number of observations in the fit, 0 for every one.
+#' @return `model`, invisibly.
+#' @export
+model_set_fit_rows <- function(model, rows) {
+  .Call("gpridge_model_set_fit_rows", model, as.integer(rows),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Number of observations the next hyperparameter fit may use (ABI 1.29)
+#' @param model A `gpr_model` handle.
+#' @return An integer, 0 for every observation.
+#' @export
+model_fit_rows <- function(model) {
+  .Call("gpridge_model_fit_rows", model, PACKAGE = "gpridge")
 }
 
 #' Number of kernel length scales

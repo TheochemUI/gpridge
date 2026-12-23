@@ -967,6 +967,13 @@ end
     model_set_rigid_null_deflation(model, false)
     @test !model_rigid_null_deflation(model)
 
+    @test model_fit_rows(model) == 5
+    model_set_fit_rows(model, 0)
+    @test_throws GPRidgeError model_set_fit_rows(model, -1)
+    @test model_fit_rows(model) == 0
+    model_set_fit_rows(model, 5)
+    @test model_fit_rows(model) == 5
+
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
     # Marginal-likelihood pin for stop reason "library": 28 (+/- 3 across BLAS).

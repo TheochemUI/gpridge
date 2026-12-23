@@ -662,6 +662,32 @@ static void test_model_hessian(void)
             gpr_model_destroy(tp_defl);
         }
 
+        /* Observations of the hyperparameter fit (ABI 1.29): five after init,
+         * zero for every one, nothing written and nothing changed on a
+         * refusal. CapiFitRowsTest.cpp tests what the setting does. */
+        {
+            gpr_model_t rows_model = gpr_model_create(GPR_MODEL_GP);
+            gpr_model_config_t rows_cfg = gpr_model_config_defaults();
+            int rows = -7;
+            CHECK(gpr_model_set_fit_rows(NULL, 0) == GPR_ERR_NULL_HANDLE);
+            CHECK(gpr_model_get_fit_rows(NULL, &rows) == GPR_ERR_NULL_HANDLE);
+            CHECK(gpr_model_set_fit_rows(rows_model, 0) == GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_fit_rows(rows_model, &rows) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(rows == -7);
+            CHECK(gpr_model_init(rows_model, &rows_cfg, atoms) == GPR_SUCCESS);
+            CHECK(gpr_model_get_fit_rows(rows_model, NULL) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_fit_rows(rows_model, &rows) == GPR_SUCCESS);
+            CHECK(rows == 5);
+            CHECK(gpr_model_set_fit_rows(rows_model, 0) == GPR_SUCCESS);
+            CHECK(gpr_model_set_fit_rows(rows_model, -1) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_fit_rows(rows_model, &rows) == GPR_SUCCESS);
+            CHECK(rows == 0);
+            gpr_model_destroy(rows_model);
+        }
+
         /* Noise below the condition floor is floored as in training, so every
          * such noise names one posterior instead of being refused. */
         gpr_model_t subres_model = gpr_model_create(GPR_MODEL_GP);

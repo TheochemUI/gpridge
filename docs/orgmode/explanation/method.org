@@ -235,10 +235,42 @@ hyperparameters. A fit costs \(O(M^3)\) for kernel order \(M=n(1+D)\), so
 bounding \(n\) bounds the cost of a refit. The full refit runs once per
 =--gp-refit-cadence= training-set appends (default 5).
 
+The number of rows in the fit has one setting per entry point. 0 means every
+row in each of them.
+
+| Entry point                             | Setting                    | Default |
+|-----------------------------------------+----------------------------+---------|
+| =gprn=                                  | =--gp-fps-history=         |      10 |
+| =gprd=                                  | none                       |      10 |
+| C model functions and their bindings    | =gpr_model_set_fit_rows=   |       5 |
+| C =gpr_minimize=                        | =fps_history=              |       0 |
+| Python =GaussianProcess=                | =gpr_params= =fps_history= |       5 |
+
+Two events put more rows into a fit than the setting names. A subset fit that
+does not converge is repeated on every row. When the hyperparameters of
+successive fits oscillate, a limit below 30 grows by 2 and the fit is
+repeated (=monitorAndAdaptHyperparameters=).
+
+The subset makes the hyperparameters depend on the order of the rows. The 2
+most recent rows are the last 2 of the training set, and the farthest-point
+steps start from them, so the same rows in another order select another
+subset, minimise another objective and give other predictions. The objective
+on every row is the same for every order. Two such fits differ only through
+rounding, and by where the optimizer stops inside its tolerance.
+
+A search appends its rows in the order it measures them. That order has a
+meaning: the last rows lie near the current geometry, and the search refits
+after each append, so a bounded fit is the right choice. A training set that a
+caller assembles has no such order. Fit it on every row when the order is
+arbitrary, when two runs over the same data have to agree, or when one fit
+serves many predictions.
+
 *Standing.* The cubic cost is the operation count of a dense Cholesky factorisation. The
-subset size, the 2 latest rows and the cadence are choices. Whether a 10-row
-subset costs accuracy on a given system is empirical, and this page does not
-measure it.
+independence of the full objective from the row order follows from the
+permutation invariance of \(\mathbf{y}^\top\mathbf{K}^{-1}\mathbf{y}\) and
+\(\log|\mathbf{K}|\). The subset size, the 2 latest rows and the cadence are
+choices. Whether a 10-row subset costs accuracy on a given system is
+empirical, and this page does not measure it.
 
 #+begin_export rst
 The subset is defined in :cite:t:`goswami2025adaptive`.

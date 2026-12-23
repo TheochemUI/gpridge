@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.28).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.29).
  */
 
 #ifndef GPRIDGE_HPP
@@ -2063,6 +2063,19 @@ public:
         int out = 0;
         check(gpr_model_get_rigid_null_deflation(handle_, &out));
         return out != 0;
+    }
+
+    /// Observations the hyperparameter fit uses at most; 0 is every one.
+    void set_fit_rows(int rows)
+    {
+        check(gpr_model_set_fit_rows(handle_, rows));
+    }
+
+    [[nodiscard]] int fit_rows() const
+    {
+        int out = 0;
+        check(gpr_model_get_fit_rows(handle_, &out));
+        return out;
     }
 
     [[nodiscard]] double jitter() const

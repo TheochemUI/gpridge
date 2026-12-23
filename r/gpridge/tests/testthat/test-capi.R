@@ -407,6 +407,13 @@ test_that("ABI constants match the loaded library, and HVP, support, RFF, uncert
   model_set_rigid_null_deflation(model, FALSE)
   expect_false(model_rigid_null_deflation(model))
 
+  expect_identical(model_fit_rows(model), 5L)
+  model_set_fit_rows(model, 0L)
+  expect_error(model_set_fit_rows(model, -1L), "fit rows")
+  expect_identical(model_fit_rows(model), 0L)
+  model_set_fit_rows(model, 5L)
+  expect_identical(model_fit_rows(model), 5L)
+
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )

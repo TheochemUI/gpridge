@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.28 wrappers}
+\title{Additional C API ABI 1.29 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.28) of libgpridge, including
+Wrappers exposing the full C API (ABI 1.29) of libgpridge, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -39,6 +39,7 @@ that finish a stalled SCG fit.
 \code{\link{model_config_defaults}}
 \code{\link{model_fit_iterations}}
 \code{\link{model_fit_restarts}}
+\code{\link{model_fit_rows}}
 \code{\link{model_fit_stop_reason}}
 \code{\link{model_jitter}}
 \code{\link{model_n_lengthscales}}
@@ -52,6 +53,7 @@ that finish a stalled SCG fit.
 \code{\link{model_prediction_supported}}
 \code{\link{model_rff_selection}}
 \code{\link{model_rigid_null_deflation}}
+\code{\link{model_set_fit_rows}}
 \code{\link{model_set_lengthscales}}
 \code{\link{model_set_magn_sigma2}}
 \code{\link{model_set_rff_features}}

@@ -2112,6 +2112,18 @@ impl Model {
         Ok(out != 0)
     }
 
+    /// Observations the hyperparameter fit uses at most (ABI 1.29); 0 is
+    /// every one, and the fit is then independent of their order.
+    pub fn set_fit_rows(&mut self, rows: i32) -> Result<()> {
+        check(unsafe { raw::gpr_model_set_fit_rows(self.ptr, rows) })
+    }
+
+    pub fn fit_rows(&self) -> Result<i32> {
+        let mut out: c_int = 0;
+        check(unsafe { raw::gpr_model_get_fit_rows(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
     pub fn jitter(&self) -> Result<f64> {
         let mut out = 0.0f64;
         check(unsafe { raw::gpr_model_get_jitter(self.ptr, &mut out) })?;
