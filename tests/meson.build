@@ -2784,6 +2784,11 @@ foreach test : test_array
     endif
     if test.get(0) == 'test_capi_harmonic_prefactor'
         _case_timeout = 600
+    elif test.get(0) == 'test_internal_coordinates'
+        # Retractions of a thousand coordinates: 3 s optimized, 59 s under the
+        # ASan and UBSan job, 409 to 883 s without optimization under gcov,
+        # whose job multiplies this limit by 20.
+        _case_timeout = unoptimized_build ? 150 : 60
     elif test.get(0) in [
         'test_gpneb',
         'test_capi_hssvd_neb',
