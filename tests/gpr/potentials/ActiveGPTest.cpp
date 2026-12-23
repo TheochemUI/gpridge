@@ -525,6 +525,42 @@ TEST(ActiveGPTest, BatchAsksForTheForceKnownLeastWhenEveryEnergyIsResolved)
     EXPECT_TRUE(molecule.asked.empty());
 }
 
+// A bound on what may be learned withholds rows from the model that knows
+// least, so it is off unless the caller sets one. The oracle answers for a
+// refused geometry, and the rows stay what they were.
+TEST(ActiveGPTest, OnlyABoundKeepsAnAnswerOfTheOracleOutOfTheRows)
+{
+    const double far = 1.60;
+    for (const bool bounded: {false, true}) {
+        SCOPED_TRACE(bounded);
+        pot::ActiveGP::Config config;
+        if (bounded) config.sigma_hi_factor = 20.0;
+        LearnedMolecule molecule(config);
+        ASSERT_GT(molecule.deviation(far).energy, 20.0 * molecule.noise());
+        std::vector<pot::ActiveGP::AcquireReason> reasons;
+        molecule.surrogate.setAcquireHook(
+            [&reasons](pot::ActiveGP::AcquireReason reason) {
+                reasons.push_back(reason);
+            });
+
+        EXPECT_TRUE(molecule.force(far));
+        ASSERT_EQ(reasons.size(), 1u);
+        EXPECT_EQ(reasons.front(),
+                  bounded ? pot::ActiveGP::AcquireReason::Reject
+                          : pot::ActiveGP::AcquireReason::Variance);
+        EXPECT_EQ(molecule.surrogate.trainingSize(), bounded ? 3 : 4);
+
+        const auto R = geometry(far);
+        double U = 0.0, var = -1.0;
+        std::vector<double> F(6, 0.0);
+        ASSERT_EQ(molecule.surrogate.forceBatch(1, 2, R.data(), kZ, F.data(),
+                                                &U, &var, kBox),
+                  0);
+        EXPECT_EQ(molecule.asked.size(), 2u);
+        EXPECT_EQ(molecule.surrogate.trainingSize(), bounded ? 3 : 4);
+    }
+}
+
 TEST(ActiveGPTest, CertifyBelowForceCallsTheOracleUnconditionally)
 {
     auto session = makeSession();

@@ -95,7 +95,7 @@ _GPR_GATE_VERSION = 1
 _ENGINE_ABI_VERSION = 1
 # Mirrors ActiveGPConfig, so passing one setting does not silently reset
 # the others to zero.
-_GPR_GATE_DEFAULTS = (1.0, 20.0, 0.0, 5)
+_GPR_GATE_DEFAULTS = (1.0, float("inf"), 0.0, 5)
 
 
 def _pack_gate(sigma_lo, sigma_hi, certify, refit):
@@ -134,7 +134,8 @@ class ActiveGPEngine:
         within it, and the oracle answers otherwise.
     sigma_hi_factor : float, optional
         Do not learn from a geometry whose energy deviates by more than
-        this multiple of the noise, 20 by default.
+        this multiple of the noise. By default there is no bound and
+        every answer of the oracle is learned.
     certify_below_force : float, optional
         A predicted force magnitude under this (eV/Angstrom) forces a
         ground-truth call, so a driver that is about to declare

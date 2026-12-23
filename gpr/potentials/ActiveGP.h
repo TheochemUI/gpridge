@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -34,8 +35,10 @@ namespace pot {
 /// its deviation is reported to the caller in any case and takes one
 /// solve, while the force components take one each.
 ///
-/// A geometry whose energy deviates by more than ~sigma_hi_factor~ times
-/// the noise is refused: the oracle answers, and the row is not kept.
+/// The model learns every answer of the oracle unless ~sigma_hi_factor~
+/// is finite. Then a geometry whose energy deviates by more than that
+/// multiple of the noise is refused: the oracle answers, and the row is
+/// not kept.
 ///
 /// Acquisition and incorporation are split. An oracle result is
 /// returned verbatim the moment it is obtained (acquisition, always
@@ -54,8 +57,10 @@ struct ActiveGPConfig {
     /// number bounds the energy in eV and a force component in eV/A.
     double sigma_lo_factor = 1.0;
     /// Do not learn from a geometry whose energy deviates by more than
-    /// this multiple.
-    double sigma_hi_factor = 20.0;
+    /// this multiple. No bound by default: a model with few rows is
+    /// uncertain nearly everywhere, and a bound withholds from it the
+    /// rows it lacks.
+    double sigma_hi_factor = std::numeric_limits<double>::infinity();
     /// A GP force magnitude under this triggers an unconditional
     /// oracle call, so a driver's convergence claim is always backed
     /// by ground truth (FINETUNA relaxed-only rule). Non-positive
