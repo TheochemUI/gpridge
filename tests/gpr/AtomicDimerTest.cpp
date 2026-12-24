@@ -4239,9 +4239,12 @@ TEST_F(AtomicDimerTest, MeasuredTrustBoundaryRequestsOracle)
     verifyMeasuredTrustBoundaryRequestsOracle();
 }
 
-void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
+void AtomicDimerTest::verifyMeasuredForceRescueIsObserved(bool burst,
+                                                          double known_region)
 {
     initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setAbortOnDegenerateProbes(burst);
+    if (known_region > 0.0) setEmdDedupThresholdForTest(known_region);
     gpr::Observation training;
     for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
         gpr::Observation row;
@@ -4300,11 +4303,32 @@ void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
         }
     }
     EXPECT_TRUE(retained);
+    // The midpoint repeats a training row. The count of such probes goes on
+    // in a burst whose rescue stays beside the known rows.
+    const double displacement = (measured.back() - measured.front()).norm();
+    const bool beside_known_row = known_region > displacement;
+    if (burst) {
+        const double threshold = dimer.effectiveEmdDedupThreshold();
+        ASSERT_EQ(threshold > 2.0 * displacement, beside_known_row);
+        ASSERT_EQ(threshold > 0.5 * displacement, beside_known_row);
+    }
+    EXPECT_EQ(dimer.consecutive_degenerate_probes_ > 0,
+              burst && beside_known_row);
 }
 
 TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
 {
     verifyMeasuredForceRescueIsObserved();
+}
+
+TEST_F(AtomicDimerTest, RescueBesideAKnownRowKeepsTheCountOfABurst)
+{
+    verifyMeasuredForceRescueIsObserved(true, 0.5);
+}
+
+TEST_F(AtomicDimerTest, RescueAtADistinctPlaceClearsTheCountOfABurst)
+{
+    verifyMeasuredForceRescueIsObserved(true, 1.0e-9);
 }
 
 void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue(
@@ -13021,13 +13045,16 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
     const auto probe = [&]() {
         dimer.pending_flat_direction_ = direction;
         dimer.pending_flat_curvature_ = -1.0;
-        dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
+        return dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
     };
-    probe();
+    // The pair beside the midpoint is no new place of the midpoint.
+    dimer.consecutive_degenerate_probes_ = 2;
+    EXPECT_TRUE(probe());
     ASSERT_EQ(totalRecoveryCalls(calls), 2u);
+    EXPECT_EQ(dimer.consecutive_degenerate_probes_, 2);
     ASSERT_EQ(dimer.measured_negative_directions_.size(), 1u);
     ASSERT_LT(dimer.measured_negative_directions_.front().second, 0.0);
-    probe();
+    EXPECT_TRUE(probe());
     EXPECT_EQ(totalRecoveryCalls(calls), 2u);
 
     // The same bond direction has positive curvature at q = 1/2.
@@ -13049,7 +13076,7 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
         EXPECT_FALSE(dimer.last_step_descends_measured_negative_);
         EXPECT_NEAR((proposed - midpoint.R).row(0).dot(direction), 0.0, 1e-12);
     } else {
-        probe();
+        EXPECT_FALSE(probe());
         EXPECT_EQ(totalRecoveryCalls(calls), 4u);
         EXPECT_TRUE(dimer.measured_negative_directions_.empty());
     }
@@ -13063,6 +13090,69 @@ TEST_F(AtomicDimerTest, TransverseCurvatureIsRemeasuredAtMovedMidpoint)
 TEST_F(AtomicDimerTest, MeasuredDescentDoesNotAuthorizeAnotherGeometry)
 {
     verifyMeasuredCurvatureIsLocal(true);
+}
+
+// Two pair stretches of negative stiffness give two negative modes. A burst
+// that keeps the axis of a path hands its image back once the oracle has
+// measured the second one; a search of its own goes on with its phase.
+void AtomicDimerTest::verifySecondNegativeDirectionEndsABurst(bool burst)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, -0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.max_iter_new_pairs.outer = 1;
+    if (burst) {
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+        dimer.setPreserveInitialAlignmentReference(true);
+    }
+
+    (void)estimateLowestModeFromGP(reference, dimer.orient_init);
+    const auto spectrum = dimer.surrogate_spectrum_;
+    ASSERT_TRUE(spectrum.valid);
+    ASSERT_EQ((spectrum.curvatures.array() < 0.0).count(), 2);
+    const gpr::Coord followed = spectrum.modes.col(0).transpose();
+    dimer.pending_flat_direction_ = spectrum.modes.col(1);
+    dimer.pending_flat_curvature_ = spectrum.curvatures(1);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    gpr::Coord orientation = followed;
+    std::size_t calls = 0;
+    auto oracle = surface.oracle(calls);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    using Reason = atmd::DimerRelaxationTerminationReason;
+    if (burst) {
+        EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+                  Reason::MeasuredHigherOrder);
+        EXPECT_EQ(totalRecoveryCalls(calls), 2u);
+        EXPECT_TRUE(dimer.getPhaseHistory().empty());
+        EXPECT_TRUE((midpoint.R.array() == reference.array()).all());
+        EXPECT_TRUE((orientation.array() == followed.array()).all());
+    } else {
+        EXPECT_NE(dimer.getRelaxationTerminationReason(),
+                  Reason::MeasuredHigherOrder);
+        EXPECT_EQ(dimer.getPhaseHistory().size(), 1u);
+    }
+}
+
+TEST_F(AtomicDimerTest, SecondNegativeDirectionHandsABurstBack)
+{
+    verifySecondNegativeDirectionEndsABurst(true);
+}
+
+TEST_F(AtomicDimerTest, SecondNegativeDirectionKeepsAFreeSearch)
+{
+    verifySecondNegativeDirectionEndsABurst(false);
 }
 
 void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()

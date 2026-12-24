@@ -379,6 +379,9 @@ std::string trustedRecoveryAdvanceDiagnostic(
         case atmd::DimerRelaxationTerminationReason::MeasuredIndexZero:
             termination = "measured index-zero handback";
             break;
+        case atmd::DimerRelaxationTerminationReason::MeasuredHigherOrder:
+            termination = "higher-order handback";
+            break;
         case atmd::DimerRelaxationTerminationReason::UninformativeRotation:
             termination = "uninformative-rotation handback";
             break;

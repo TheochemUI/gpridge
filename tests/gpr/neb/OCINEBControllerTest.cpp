@@ -1390,6 +1390,11 @@ TEST(OCINEBControllerTest, TrustedRecoveryDiagnosticReportsMeasuredHandback)
                   .find("degenerate-probe handback"),
               std::string::npos);
     EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
+                  atmd::DimerRelaxationTerminationReason::MeasuredHigherOrder,
+                  0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
+                  .find("higher-order handback"),
+              std::string::npos);
+    EXPECT_NE(gpr::neb::detail::trustedRecoveryAdvanceDiagnostic(
                   atmd::DimerRelaxationTerminationReason::UninformativeRotation,
                   0, 1, -1.0, 2.0, 1.0, 2.0, 1.0, -2.0, -2.1, -3.0, -2.5, false)
                   .find("uninformative-rotation handback"),

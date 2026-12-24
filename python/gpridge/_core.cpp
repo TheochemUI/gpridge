@@ -2726,6 +2726,8 @@ NB_MODULE(_core, m) {
               return "uncertified_force_stop";
             case R::InvalidAtomsConfiguration:
               return "invalid_atoms_configuration";
+            // Only the burst of a band stops for this reason.
+            case R::MeasuredHigherOrder:
             case R::Unspecified:
               break;
             }

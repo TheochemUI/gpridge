@@ -26,6 +26,7 @@ The controls are the fields of =gpr_ocineb_config_t=, from =gpr_ocineb_config_de
 - *Outcome.*
   A burst that converges hands the dimer's position back to the band as the new climbing image.
   A burst that finds positive curvature, or whose true-surface force does not improve, restores or hands back the image and the band continues.
+  So does a burst that measures a second negative curvature where one of its phases starts: the band receives the best midpoint the burst has measured and relaxes every direction across its tangent.
   =dimer_max_rot_iter= (10) bounds the rotations per translation; =dimer_max_phases=, =dimer_max_inner_iter= and =max_steps= are condition-driven at 0.
 - *Convergence.*
   The run converges when the band meets =conv_tol= of =gpr_neb_config_t=; =force_tolerance= (0.05) is the dimer's own force criterion.

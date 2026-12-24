@@ -495,6 +495,10 @@ enum class DimerRelaxationTerminationReason {
     UncertifiedForceStop,
     /// The shared monotonic wall-clock deadline was reached.
     WallClockLimit,
+    /// The oracle measured a second negative curvature where a phase of a
+    /// burst starts that keeps the axis of a path. The burst returns its best
+    /// measured midpoint; the path relaxes every direction across its tangent.
+    MeasuredHigherOrder,
 };
 
 /// Thrown before an oracle call that the caller's budget no longer covers.
@@ -2138,8 +2142,9 @@ private:
     /// Measure the curvature along the pending flat direction with a
     /// central difference across the dimer separation: a negative value
     /// registers the direction for descent, a nonnegative one conditions
-    /// the posterior on the pair, which removes the surrogate's claim.
-    void resolveFlatResidualDirection(const gpr::Observation& midpoint,
+    /// the posterior on the pair, which removes the surrogate's claim. True
+    /// when the oracle measured the direction negative at this midpoint.
+    bool resolveFlatResidualDirection(const gpr::Observation& midpoint,
                                       const gpr::Coord& orientation,
                                       pot::PotentialWrapper& potential);
     // Transverse negative eigenvalues the posterior asserts beyond its own
@@ -2796,6 +2801,9 @@ private:
     /// at the prevailing noise level, so admitting them only degrades
     /// conditioning.
     [[nodiscard]] double effectiveEmdDedupThreshold() const;
+    /// Smallest pair distance (EMD) between a geometry and the observations,
+    /// infinity without one.
+    [[nodiscard]] double nearestObservationDistance(const gpr::Coord& R) const;
     [[nodiscard]] double initialRotationStopCriterion() const;
     gpr::Index_t dedup_rejected_observations_ = 0;
     // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
@@ -2857,9 +2865,15 @@ private:
     // residual without adding a rank-poor row.
     void appendConvergenceCertificateObservation(const gpr::Observation& obs);
 
+    /// True for a burst that a band started and that hands its image back
+    /// when the probes stop adding distinct observations.
+    [[nodiscard]] bool handsBackDegenerateProbes() const noexcept
+    {
+        return alignment_abort_tol_ > 0.0 || abort_on_degenerate_probes_;
+    }
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
     {
-        return (alignment_abort_tol_ > 0.0 || abort_on_degenerate_probes_) &&
+        return handsBackDegenerateProbes() &&
                consecutive_degenerate_probes_ >=
                    kMaxConsecutiveDegenerateProbes;
     }
