@@ -41,6 +41,7 @@ gfortran -I fortran -J . fortran/gpridge.f90 program.f90 -o program \
 
 =-J .= writes =gpridge.mod= to the current directory.
 For an installed library use =$(pkg-config --libs gpridge)= in place of the =-L= and =-l= flags.
+A =gfortran= from a conda environment also needs that environment's =$LDFLAGS= when =libgpridge= was built against libraries from there.
 The repository also holds a Fortran Package Manager manifest, =fpm.toml=, which builds the module and links =gpridge= and =stdc++=; its header comment names the two environment variables it needs.
 
 Each program below is the whole content of =program.f90=.

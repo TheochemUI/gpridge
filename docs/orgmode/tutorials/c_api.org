@@ -295,7 +295,8 @@ The same examples are available in [[file:binding_examples.org][language tabs]] 
 | =capi_local_band.c=       | A local band on a one-atom bowl, =gpr_neb_search_local=             |
 | =capi_periodic_band.c=    | A periodic band with a frozen neighbour, =gpr_neb_search_periodic=  |
 
-The block below compiles each one against the build tree of the documentation test and prints the last line of its output:
+The block below compiles each one against the build tree of the documentation test and prints the last line of its output.
+=LDFLAGS= is empty on most systems. The compilers of a conda environment set it to the environment's library directories, and their linker needs it when =libgpridge= was built against libraries from there:
 
 #+begin_src bash :needs-build :expect "converged 1 oracle [0-9]+ certificate 0"
 cc="${CC:-cc}"
@@ -303,7 +304,7 @@ for example in capi_neb_muller_brown capi_local_band capi_periodic_band; do
     "$cc" -std=c11 -I"$GPRIDGE_ROOT" -I"$GPRIDGE_ROOT/gpr/capi" \
         "$GPRIDGE_ROOT/examples/$example.c" -o "$example" \
         -L"$GPRIDGE_BUILD_DIR" -lgpridge -Wl,-rpath,"$GPRIDGE_BUILD_DIR" \
-        ${GPR_SANITIZER_PRELOAD:+-Wl,--allow-shlib-undefined} -lm
+        ${LDFLAGS:-} ${GPR_SANITIZER_PRELOAD:+-Wl,--allow-shlib-undefined} -lm
     printf '%s: ' "$example"
     LD_PRELOAD="${GPR_SANITIZER_PRELOAD:+$GPR_SANITIZER_PRELOAD:}${LD_PRELOAD:-}" \
         ./"$example" | tail -n 1
