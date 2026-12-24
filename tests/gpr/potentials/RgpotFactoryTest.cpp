@@ -9,9 +9,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
+#include <locale>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/potentials/RgpotFactory.h"
@@ -50,6 +55,149 @@ TEST(RgpotFactory, SharedCatalogIncludesNativeAliases)
         }
     }
 }
+
+/// Lennard-Jones pair shifted to zero energy at the cutoff, with a bound on
+/// the rounding of an evaluation: 64 units in the last place of the largest
+/// term, for the sixth powers and the few operations behind them.
+struct PairReference {
+    double energy, force, energy_tolerance, force_tolerance;
+};
+PairReference lennardJones(double r, double u0, double psi, double cutoff)
+{
+    constexpr double ulps = 64 * std::numeric_limits<double>::epsilon();
+    if (r >= cutoff) return {0, 0, 0, 0};
+    const double a = std::pow(psi / r, 6);
+    const double ac = std::pow(psi / cutoff, 6);
+    return {4 * u0 * (a * (a - 1) - ac * (ac - 1)),
+            24 * u0 * a * (2 * a - 1) / r,
+            ulps * 4 * u0 * (a * (a + 1) + ac * (ac + 1)),
+            ulps * 24 * u0 * a * (2 * a + 1) / r};
+}
+
+pot::RgpotRequest lennardJonesRequest(
+    std::map<std::string, std::string> parameters)
+{
+    pot::RgpotRequest request;
+    request.potential = "lj";
+    request.parameters = std::move(parameters);
+    return request;
+}
+
+std::string refusal(const pot::RgpotRequest& request)
+{
+    try {
+        pot::makeRgpotPotential(request);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+    return {};
+}
+
+TEST(RgpotFactory, TextParametersReachTheBackend)
+{
+    const auto request =
+        lennardJonesRequest({{"u0", "2.5"}, {"psi", "1.25"}, {"cutoff", "6"}});
+    std::shared_ptr<rgpot::PotentialBase> backend =
+        pot::makeRgpotPotential(request);
+    auto potential = pot::PotentialWrapper::from_rgpot(backend);
+    for (double r: {1.2, 1.4, 3.0, 6.5}) {
+        SCOPED_TRACE(r);
+        const double positions[] = {0, 0, 0, r, 0, 0};
+        double force[6]{}, energy = 0, noise = -1;
+        potential.force(2, positions, species, force, &energy, &noise, cell);
+        const auto expected = lennardJones(r, 2.5, 1.25, 6);
+        EXPECT_NEAR(energy, expected.energy, expected.energy_tolerance);
+        EXPECT_NEAR(force[3], expected.force, expected.force_tolerance);
+        EXPECT_NEAR(force[0], -expected.force, expected.force_tolerance);
+    }
+}
+
+TEST(RgpotFactory, AnUnknownParameterNamesItselfAndTheKnownOnes)
+{
+    const std::string message =
+        refusal(lennardJonesRequest({{"epsilon", "2.5"}, {"psi", "1.25"}}));
+    EXPECT_NE(message.find("'epsilon'"), std::string::npos) << message;
+    EXPECT_NE(message.find("cutoff, psi, u0"), std::string::npos) << message;
+}
+
+TEST(RgpotFactory, EveryCompiledBackendRefusesAnUnknownParameter)
+{
+    for (const auto& backend: pot::rgpotBackends()) {
+        // An expression takes no parameters without its PotentialConfig.
+        if (!backend.compiled || backend.name == "expr") continue;
+        SCOPED_TRACE(backend.name);
+        pot::RgpotRequest request;
+        request.potential = backend.name;
+        request.model_path = "/nonexistent/model";
+        request.parameters = {{"no_such_key", "1"}};
+        if (backend.name == "orca") request.parameters["method"] = "HF";
+        const std::string message = refusal(request);
+        EXPECT_NE(message.find("'no_such_key'"), std::string::npos) << message;
+    }
+}
+
+TEST(RgpotFactory, ANumberIsTheWholeText)
+{
+    for (const char* text: {"", " 2", "2 ", "2a", "1,5", "nan", "inf", "1e999",
+                            "e5", "0x", "--2", "2 3"}) {
+        SCOPED_TRACE(text);
+        const std::string message = refusal(lennardJonesRequest({{"u0", text}}));
+        EXPECT_NE(message.find("'u0'"), std::string::npos) << message;
+    }
+    for (const char* text: {"0", "-2", "-0.0"}) {
+        SCOPED_TRACE(text);
+        EXPECT_NE(refusal(lennardJonesRequest({{"u0", text}})), "");
+    }
+}
+
+/// Restores the global locale of the process.
+class GlobalLocale {
+public:
+    explicit GlobalLocale(const std::locale& next)
+        : previous_(std::locale::global(next))
+    {
+    }
+    ~GlobalLocale()
+    {
+        std::locale::global(previous_);
+    }
+    GlobalLocale(const GlobalLocale&) = delete;
+    GlobalLocale& operator=(const GlobalLocale&) = delete;
+
+private:
+    std::locale previous_;
+};
+
+TEST(RgpotFactory, ADecimalCommaOfTheHostDoesNotChangeANumber)
+{
+    struct DecimalComma : std::numpunct<char> {
+        char do_decimal_point() const override
+        {
+            return ',';
+        }
+    };
+    const GlobalLocale comma(std::locale(std::locale(), new DecimalComma));
+    std::shared_ptr<rgpot::PotentialBase> backend =
+        pot::makeRgpotPotential(lennardJonesRequest({{"u0", "0.5"}}));
+    auto potential = pot::PotentialWrapper::from_rgpot(backend);
+    const double positions[] = {0, 0, 0, 1.2, 0, 0};
+    double force[6]{}, energy = 0;
+    potential.force(2, positions, species, force, &energy, nullptr, cell);
+    // The compiled cutoff is 15 for unit length.
+    const auto expected = lennardJones(1.2, 0.5, 1, 15);
+    EXPECT_NEAR(energy, expected.energy, expected.energy_tolerance);
+}
+
+#ifdef RGPOT_HAS_XTB
+TEST(RgpotFactory, AnXtbAliasRefusesTheMethodOfAnother)
+{
+    pot::RgpotRequest request;
+    request.potential = "gfn1";
+    request.parameters = {{"method", "gfn2"}};
+    const std::string message = refusal(request);
+    EXPECT_NE(message.find("gfn1"), std::string::npos) << message;
+}
+#endif
 
 #ifdef RGPOT_HAS_UMA
 TEST(RgpotFactory, UmaAdvertisesItsNativeBatchEntryPoint)

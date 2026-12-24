@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "AotiPackageIsa.h"
+#include "ParameterText.h"
 #include "RgpotAbi.h"
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
 #include <ATen/Context.h>
@@ -95,7 +96,9 @@ using Instance = std::unique_ptr<rgpot::PotentialBase>;
 class Parameters {
 public:
     explicit Parameters(const RgpotRequest& request)
-        : overrides_(request.overrides), parameters_(request.parameters)
+        : potential_(request.potential),
+          overrides_(request.overrides),
+          parameters_(request.parameters)
     {
         if (request.config.empty()) return;
 #ifdef GPR_FACTORY_SCHEMA
@@ -146,49 +149,15 @@ public:
 #endif
     }
 
+    /// The value of @p key: key=value text first, then the PotentialConfig
+    /// arm, then @p fallback.
     template <typename T>
-    T parseText(const char* key, const std::string& text) const
+    T get(const char* key, T fallback)
     {
-        try {
-            if constexpr (std::is_same_v<T, std::string>) {
-                return text;
-            } else if constexpr (std::is_same_v<T, bool>) {
-                if (text == "1" || text == "true" || text == "yes" ||
-                    text == "on")
-                    return true;
-                if (text == "0" || text == "false" || text == "no" ||
-                    text == "off")
-                    return false;
-                throw std::invalid_argument(key);
-            } else if constexpr (std::is_integral_v<T>) {
-                std::size_t used = 0;
-                const long value = std::stol(text, &used, 10);
-                if (used != text.size()) throw std::invalid_argument(key);
-                return static_cast<T>(value);
-            } else if constexpr (std::is_floating_point_v<T>) {
-                std::size_t used = 0;
-                const double value = std::stod(text, &used);
-                if (used != text.size() || !std::isfinite(value))
-                    throw std::invalid_argument(key);
-                return static_cast<T>(value);
-            } else {
-                static_assert(sizeof(T) == 0, "unsupported parameter type");
-            }
-        } catch (const std::invalid_argument&) {
-            throw std::invalid_argument(std::string("potential parameter ") +
-                                        key);
-        } catch (const std::out_of_range&) {
-            throw std::invalid_argument(std::string("potential parameter ") +
-                                        key);
-        }
-    }
-
-    template <typename T>
-    T get(const char* key, T fallback) const
-    {
+        known_.insert(key);
         if (const auto found = parameters_.find(key);
             found != parameters_.end())
-            return parseText<T>(key, found->second);
+            return parameterFromText<T>(key, found->second);
 #ifdef GPR_FACTORY_SCHEMA
         if (!configured_ || overrides_.contains(key)) return fallback;
         std::string field;
@@ -240,6 +209,15 @@ public:
 #endif
     }
 
+    /// Refuses key=value text for a key the backend did not read.
+    void finish() const
+    {
+        for (const auto& [key, text]: parameters_)
+            if (!known_.contains(key))
+                throw unknownParameter("potential '" + potential_ + "'", key,
+                                       known_);
+    }
+
 #ifdef GPR_FACTORY_SCHEMA
     bool configured() const
     {
@@ -256,8 +234,10 @@ public:
 #endif
 
 private:
+    std::string potential_;
     const std::set<std::string>& overrides_;
     const std::map<std::string, std::string>& parameters_;
+    std::set<std::string> known_;
 #ifdef GPR_FACTORY_SCHEMA
     // Under clang capnp::word can be neither copied nor moved, so a
     // std::vector of words cannot be resized.
@@ -281,22 +261,17 @@ std::vector<unsigned char> serializeConfig(Reader reader)
 }
 #endif
 
-void positive(double value, const char* name)
-{
-    if (!(value > 0.0) || !std::isfinite(value))
-        throw std::invalid_argument(
-            std::string("potential parameter must be positive: ") + name);
-}
-
-using Maker = std::function<Instance(const RgpotRequest&, Parameters&)>;
+/// Constructs a backend whose settings are resolved. It may refer to the
+/// Parameters its maker read.
+using Constructor = std::function<Instance()>;
+/// Reads and checks the settings of a backend without constructing it.
+using Maker = std::function<Constructor(const RgpotRequest&, Parameters&)>;
 struct Entry {
     const char* name;
     std::vector<std::string> aliases;
     Maker make;
     const char* requirement;
 };
-
-Instance construct(const RgpotRequest& request, Parameters& parameters);
 
 #if defined(RGPOT_HAS_EXPR) && defined(GPR_FACTORY_SCHEMA)
 Instance expressionTree(::ExprParams::Reader params);
@@ -367,18 +342,19 @@ Instance expressionTree(::ExprParams::Reader params)
                                             std::move(children));
 }
 
-Instance expression(const RgpotRequest&, Parameters& parameters)
+Constructor expression(const RgpotRequest&, Parameters& parameters)
 {
     if (!parameters.configured())
         throw std::invalid_argument("expr requires PotentialConfig.expr");
-    return expressionTree(parameters.root().getExpr());
+    return
+        [&parameters] { return expressionTree(parameters.root().getExpr()); };
 }
 #endif
 
 #if defined(GPR_FACTORY_NWCHEM) || defined(GPR_FACTORY_CPMD) || \
     defined(GPR_FACTORY_CP2K)
 template <class Message, class Backend>
-Instance nativeParams(const RgpotRequest&, Parameters& parameters)
+std::unique_ptr<Backend> fromNativeParams(const Parameters& parameters)
 {
     if (parameters.configured())
         return std::make_unique<Backend>(parameters.values().as<Message>());
@@ -471,71 +447,143 @@ rgpot::ORCACConfig orcaSession(Parameters& p)
 }
 #endif
 
+#if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
+struct TensorRuntime {
+    int intraop_threads;
+    int interop_threads;
+    bool deterministic_algorithms;
+};
+
+TensorRuntime tensorRuntime(const std::string& backend, Parameters& p)
+{
+    return {p.get("intraop_threads", 1), p.get("interop_threads", 1),
+            backend == "uma" && p.get("deterministic_algorithms", false)};
+}
+
+void applyTensorRuntime(const TensorRuntime& runtime)
+{
+    static std::mutex runtime_mutex;
+    std::lock_guard lock(runtime_mutex);
+    if (runtime.interop_threads > 0 &&
+        at::get_num_interop_threads() != runtime.interop_threads)
+        at::set_num_interop_threads(runtime.interop_threads);
+    if (runtime.intraop_threads > 0) {
+        at::set_num_threads(runtime.intraop_threads);
+        if (at::get_num_threads() != runtime.intraop_threads)
+            throw std::runtime_error(
+                "The tensor runtime cannot apply intraopThreads");
+    }
+    if (runtime.deterministic_algorithms)
+        at::globalContext().setDeterministicAlgorithms(true, false);
+}
+#endif
+
+#ifdef RGPOT_HAS_METATOMIC
+rgpot::MetatomicConfig metatomicConfig(const RgpotRequest& r, Parameters& p)
+{
+    rgpot::MetatomicConfig c;
+    c.model_path = p.get("model_path", r.model_path);
+    c.device = p.get("device", r.device);
+    c.length_unit = p.get("length_unit", c.length_unit);
+    c.extensions_directory =
+        p.get("extensions_directory", c.extensions_directory);
+    c.check_consistency = p.get("check_consistency", c.check_consistency);
+    c.uncertainty_threshold =
+        p.get("uncertainty_threshold", c.uncertainty_threshold);
+    c.dtype_override = p.get("dtype_override", c.dtype_override);
+    c.random_rotation = p.get("random_rotation", c.random_rotation);
+    c.n_symmetry_rotations =
+        p.get("n_symmetry_rotations", c.n_symmetry_rotations);
+    c.so3_probe_scatter = p.get("so3_probe_scatter", c.so3_probe_scatter);
+    const auto determinism = p.get("torch_determinism", std::string("fast"));
+    if (determinism == "strict" || determinism == "deterministic")
+        c.torch_determinism = rgpot::TorchDeterminismPolicy::Strict;
+    else if (determinism != "fast")
+        throw std::invalid_argument("torch_determinism must be fast or strict");
+    c.engine_path = p.get("engine_path", c.engine_path);
+    c.task_name =
+        p.get("task_name",
+              r.overrides.contains("task_name") ? r.task_name : c.task_name);
+    c.charge = p.get("charge", r.charge);
+    c.spin = p.get("spin", r.spin);
+    c.attach_system_extras =
+        p.get("attach_system_extras", c.attach_system_extras);
+    if (c.model_path.empty())
+        throw std::invalid_argument(
+            "--model is required for metatomic (parameter model_path)");
+    if (c.n_symmetry_rotations < 0)
+        throw std::invalid_argument("n_symmetry_rotations must be nonnegative");
+    requirePositiveParameter("spin", c.spin);
+    return c;
+}
+#endif
+
 const std::vector<Entry>& entries()
 {
     static const std::vector<Entry> table = {
         {"lj",
          {},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::LJConfig c;
              c.u0 = p.get("u0", c.u0);
              c.psi = p.get("psi", c.psi);
              c.cutoff = p.get("cutoff", c.cutoff);
-             positive(c.u0, "u0");
-             positive(c.psi, "psi");
-             positive(c.cutoff, "cutoff");
-             return std::make_unique<rgpot::LJPot>(c);
+             requirePositiveParameter("u0", c.u0);
+             requirePositiveParameter("psi", c.psi);
+             requirePositiveParameter("cutoff", c.cutoff);
+             return [c] { return std::make_unique<rgpot::LJPot>(c); };
          },
          ""},
         {"lj_cluster",
          {"ljcluster"},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::LJClusterConfig c;
              c.u0 = p.get("u0", c.u0);
              c.psi = p.get("psi", c.psi);
              c.cutoff = p.get("cutoff", c.cutoff);
-             positive(c.u0, "u0");
-             positive(c.psi, "psi");
-             positive(c.cutoff, "cutoff");
-             return std::make_unique<rgpot::LJClusterPot>(c);
+             requirePositiveParameter("u0", c.u0);
+             requirePositiveParameter("psi", c.psi);
+             requirePositiveParameter("cutoff", c.cutoff);
+             return [c] { return std::make_unique<rgpot::LJClusterPot>(c); };
          },
          ""},
         {"morse",
          {"morse_pt"},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::MorseConfig c;
              c.De = p.get("De", c.De);
              c.a = p.get("a", c.a);
              c.re = p.get("re", c.re);
              c.cutoff = p.get("cutoff", c.cutoff);
-             positive(c.De, "De");
-             positive(c.a, "a");
-             positive(c.re, "re");
-             positive(c.cutoff, "cutoff");
-             return std::make_unique<rgpot::MorsePot>(c);
+             requirePositiveParameter("De", c.De);
+             requirePositiveParameter("a", c.a);
+             requirePositiveParameter("re", c.re);
+             requirePositiveParameter("cutoff", c.cutoff);
+             return [c] { return std::make_unique<rgpot::MorsePot>(c); };
          },
          ""},
         {"zbl",
          {},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::ZBLConfig c;
              c.cut_inner = p.get("cut_inner", c.cut_inner);
              c.cut_global = p.get("cut_global", c.cut_global);
-             positive(c.cut_inner, "cut_inner");
+             requirePositiveParameter("cut_inner", c.cut_inner);
              if (!(c.cut_global > c.cut_inner))
                  throw std::invalid_argument(
                      "ZBL cut_global must exceed cut_inner");
-             return std::make_unique<rgpot::ZBLPot>(c);
+             return [c] { return std::make_unique<rgpot::ZBLPot>(c); };
          },
          ""},
 #if defined(GPR_FACTORY_CUH2_CPP) || defined(RGPOT_HAS_FORTRAN_POTS)
         {"cuh2",
          {},
-         [](const RgpotRequest&, Parameters&) {
+         [](const RgpotRequest&, Parameters&) -> Constructor {
 #ifdef GPR_FACTORY_CUH2_CPP
-             return std::make_unique<rgpot::CuH2Pot>();
+             return [] { return std::make_unique<rgpot::CuH2Pot>(); };
 #elif defined(RGPOT_HAS_FORTRAN_POTS)
-             return std::make_unique<rgpot::fortranpots::CuH2Pot>();
+             return
+                 [] { return std::make_unique<rgpot::fortranpots::CuH2Pot>(); };
 #endif
          },
          ""},
@@ -543,11 +591,12 @@ const std::vector<Entry>& entries()
         {"cuh2", {}, {}, "rgpot CuH2 or Fortran kernels"},
 #endif
 #ifdef RGPOT_HAS_FORTRAN_POTS
-#define FORTRAN_ENTRY(name, aliases, type)                    \
-    {name, aliases,                                           \
-     [](const RgpotRequest&, Parameters&) {                   \
-         return std::make_unique<rgpot::fortranpots::type>(); \
-     },                                                       \
+#define FORTRAN_ENTRY(name, aliases, type)                                \
+    {name, aliases,                                                       \
+     [](const RgpotRequest&, Parameters&) -> Constructor {                \
+         return                                                           \
+             [] { return std::make_unique<rgpot::fortranpots::type>(); }; \
+     },                                                                   \
      ""}
 #else
 #define FORTRAN_ENTRY(name, aliases, type)            \
@@ -566,11 +615,16 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_XTB
         {"xtb",
          {"gfn2", "gfn1", "gfn0", "gfnff"},
-         [](const RgpotRequest& r, Parameters& p) {
+         [](const RgpotRequest& r, Parameters& p) -> Constructor {
              rgpot::XTBConfig c;
+             const bool alias = r.potential != "xtb";
              const auto method =
-                 p.get("method", r.potential == "xtb" ? std::string("gfn2")
-                                                      : r.potential);
+                 p.get("method", alias ? r.potential : std::string("gfn2"));
+             if (alias && method != r.potential)
+                 throw std::invalid_argument(
+                     "potential '" + r.potential +
+                     "' names its xTB method; use xtb to select method=" +
+                     method);
              if (method == "gfn2")
                  c.method = rgpot::GFNMethod::GFN2xTB;
              else if (method == "gfn1")
@@ -588,12 +642,12 @@ const std::vector<Entry>& entries()
              c.max_iterations = p.get("max_iterations", c.max_iterations);
              c.charge = p.get("charge", c.charge);
              c.uhf = p.get("uhf", c.uhf);
-             positive(c.accuracy, "accuracy");
-             positive(c.electronic_temperature, "electronic_temperature");
-             positive(c.max_iterations, "max_iterations");
+             requirePositiveParameter("accuracy", c.accuracy);
+             requirePositiveParameter("electronic_temperature", c.electronic_temperature);
+             requirePositiveParameter("max_iterations", c.max_iterations);
              if (c.uhf < 0)
                  throw std::invalid_argument("uhf must be nonnegative");
-             return std::make_unique<rgpot::XTBPot>(c);
+             return [c] { return std::make_unique<rgpot::XTBPot>(c); };
          },
          "libxtb"},
 #else
@@ -602,7 +656,7 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_TBLITE
         {"tblite",
          {},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::TBLiteConfig c;
              const auto method = p.get("method", std::string("gfn2"));
              if (method == "gfn2")
@@ -620,12 +674,12 @@ const std::vector<Entry>& entries()
              c.max_iterations = p.get("max_iterations", c.max_iterations);
              c.charge = p.get("charge", c.charge);
              c.uhf = p.get("uhf", c.uhf);
-             positive(c.accuracy, "accuracy");
-             positive(c.electronic_temperature, "electronic_temperature");
-             positive(c.max_iterations, "max_iterations");
+             requirePositiveParameter("accuracy", c.accuracy);
+             requirePositiveParameter("electronic_temperature", c.electronic_temperature);
+             requirePositiveParameter("max_iterations", c.max_iterations);
              if (c.uhf < 0)
                  throw std::invalid_argument("uhf must be nonnegative");
-             return std::make_unique<rgpot::TBLitePot>(c);
+             return [c] { return std::make_unique<rgpot::TBLitePot>(c); };
          },
          "libtblite"},
 #else
@@ -634,7 +688,7 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_DFTD3
         {"d3",
          {},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::D3Config c;
              c.functional = p.get("functional", c.functional);
              c.atm = p.get("atm", c.atm);
@@ -643,7 +697,7 @@ const std::vector<Entry>& entries()
                  c.damping = rgpot::D3Damping::Zero;
              else if (damping != "bj")
                  throw std::invalid_argument("d3 damping must be bj or zero");
-             return std::make_unique<rgpot::D3Pot>(c);
+             return [c] { return std::make_unique<rgpot::D3Pot>(c); };
          },
          "s-dftd3 dispersion correction"},
 #else
@@ -652,12 +706,12 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_DFTD4
         {"d4",
          {},
-         [](const RgpotRequest&, Parameters& p) {
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
              rgpot::D4Config c;
              c.functional = p.get("functional", c.functional);
              c.atm = p.get("atm", c.atm);
              c.charge = p.get("charge", c.charge);
-             return std::make_unique<rgpot::D4Pot>(c);
+             return [c] { return std::make_unique<rgpot::D4Pot>(c); };
          },
          "dftd4 dispersion correction"},
 #else
@@ -671,7 +725,7 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_MOPAC
         {"mopac",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
+         [](const RgpotRequest& r, Parameters& p) -> Constructor {
              rgpot::MOPACPot::Config c;
              c.charge = p.get("charge", r.mopac_charge);
              c.spin = p.get("spin", r.mopac_spin);
@@ -679,13 +733,16 @@ const std::vector<Entry>& entries()
              c.tolerance = p.get("tolerance", c.tolerance);
              c.max_time = p.get("max_time", c.max_time);
              c.engine_path = p.get("engine_path", c.engine_path);
-             positive(c.tolerance, "tolerance");
-             positive(c.max_time, "max_time");
-             auto result = std::make_unique<rgpot::MOPACPot>(c);
-             if (!result->available())
-                 throw std::runtime_error(
-                     "MOPAC unavailable: set MOPACC_LIBRARY to libmopacc.so");
-             return result;
+             requirePositiveParameter("tolerance", c.tolerance);
+             requirePositiveParameter("max_time", c.max_time);
+             return [c] {
+                 auto result = std::make_unique<rgpot::MOPACPot>(c);
+                 if (!result->available())
+                     throw PotentialUnavailable(
+                         "MOPAC unavailable: set MOPACC_LIBRARY to "
+                         "libmopacc.so");
+                 return result;
+             };
          },
          "libmopacc.so"},
 #else
@@ -694,13 +751,16 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_NWCHEM
         {"nwchem",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
-             auto result = nativeParams<::NWChemParams, rgpot::NWChemPot>(r, p);
-             if (!static_cast<rgpot::NWChemPot&>(*result).available())
-                 throw std::runtime_error(
-                     "NWChem unavailable: set NWCHEMC_LIBRARY to "
-                     "libnwchemc.so");
-             return result;
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
+             return [&p] {
+                 auto result =
+                     fromNativeParams<::NWChemParams, rgpot::NWChemPot>(p);
+                 if (!result->available())
+                     throw PotentialUnavailable(
+                         "NWChem unavailable: set NWCHEMC_LIBRARY to "
+                         "libnwchemc.so");
+                 return result;
+             };
          },
          "libnwchemc.so; native NWChemParams"},
 #else
@@ -709,13 +769,16 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_CPMD
         {"cpmd",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
-             auto result = nativeParams<::CPMDParams, rgpot::CPMDPot>(r, p);
-             if (!static_cast<rgpot::CPMDPot&>(*result).available())
-                 throw std::runtime_error(
-                     "CPMD unavailable: libcpmdc did not load or refused the "
-                     "session; set CPMDC_LIBRARY to libcpmdc.so");
-             return result;
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
+             return [&p] {
+                 auto result =
+                     fromNativeParams<::CPMDParams, rgpot::CPMDPot>(p);
+                 if (!result->available())
+                     throw PotentialUnavailable(
+                         "CPMD unavailable: libcpmdc did not load or refused "
+                         "the session; set CPMDC_LIBRARY to libcpmdc.so");
+                 return result;
+             };
          },
          "libcpmdc.so; native CPMDParams"},
 #else
@@ -724,14 +787,16 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_CP2K
         {"cp2k",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
-             auto result = nativeParams<::CP2KParams, rgpot::CP2KPot>(r, p);
-             const auto& cp2k = static_cast<rgpot::CP2KPot&>(*result);
-             if (!cp2k.available())
-                 throw std::runtime_error(
-                     "CP2K unavailable: " + cp2k.loadError() +
-                     "; set CP2KC_LIBRARY to libcp2kc_rgpot.so");
-             return result;
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
+             return [&p] {
+                 auto result =
+                     fromNativeParams<::CP2KParams, rgpot::CP2KPot>(p);
+                 if (!result->available())
+                     throw PotentialUnavailable(
+                         "CP2K unavailable: " + result->loadError() +
+                         "; set CP2KC_LIBRARY to libcp2kc_rgpot.so");
+                 return result;
+             };
          },
          "libcp2kc_rgpot.so; native CP2KParams"},
 #else
@@ -740,29 +805,34 @@ const std::vector<Entry>& entries()
 #ifdef GPR_FACTORY_ORCA
         {"orca",
          {},
-         [](const RgpotRequest&, Parameters& p) -> Instance {
-             if (!p.configured())
+         [](const RgpotRequest&, Parameters& p) -> Constructor {
+             const auto session = orcaSession(p);
+             if (!p.configured() && session.method.empty())
                  throw std::invalid_argument(
-                     "orca requires PotentialConfig.orca (method, basis, ...)");
-             auto result = std::make_unique<rgpot::ORCACPot>(orcaSession(p));
-             // An empty method loads the library, sets load_error, and
-             // returns before orcac_create. Other load failures surface.
-             if (!result->available() &&
-                 result->loadError().find("ORCACConfig::method is required") ==
-                     std::string::npos)
-                 throw std::runtime_error(
-                     "ORCA unavailable: " + result->loadError() +
-                     "; set ORCAC_LIBRARY to liborcac.so");
-             return result;
+                     "orca requires a method: PotentialConfig.orca or the "
+                     "parameter method");
+             return [session] {
+                 auto result = std::make_unique<rgpot::ORCACPot>(session);
+                 // An empty method loads the library, sets load_error, and
+                 // returns before orcac_create. Other load failures surface.
+                 if (!result->available() &&
+                     result->loadError().find(
+                         "ORCACConfig::method is required") ==
+                         std::string::npos)
+                     throw PotentialUnavailable(
+                         "ORCA unavailable: " + result->loadError() +
+                         "; set ORCAC_LIBRARY to liborcac.so");
+                 return result;
+             };
          },
-         "liborcac.so; PotentialConfig.orca"},
+         "liborcac.so; PotentialConfig.orca or method"},
 #else
         {"orca", {}, {}, "rgpot ORCA frontend and Cap'n Proto"},
 #endif
 #ifdef RGPOT_HAS_SKALA
         {"skala",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
+         [](const RgpotRequest& r, Parameters& p) -> Constructor {
              rgpot::SkalaConfig c;
              if (!r.basis.empty()) c.basis = r.basis;
              if (!r.xc.empty()) c.xc = r.xc;
@@ -772,8 +842,8 @@ const std::vector<Entry>& entries()
              c.multiplicity = p.get("multiplicity", r.multiplicity);
              c.engine_path = p.get("engine_path", c.engine_path);
              c.nwchem_root = p.get("nwchem_root", c.nwchem_root);
-             positive(c.multiplicity, "multiplicity");
-             return std::make_unique<rgpot::SkalaPot>(c);
+             requirePositiveParameter("multiplicity", c.multiplicity);
+             return [c] { return std::make_unique<rgpot::SkalaPot>(c); };
          },
          "libnwchemc.so with Skala"},
 #else
@@ -782,7 +852,7 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_UMA
         {"uma",
          {"omol"},
-         [](const RgpotRequest& r, Parameters& p) {
+         [](const RgpotRequest& r, Parameters& p) -> Constructor {
              rgpot::UmaConfig c;
              c.model_path = p.get("model_path", r.model_path);
              c.device = p.get("device", r.device);
@@ -795,12 +865,17 @@ const std::vector<Entry>& entries()
              if (neighbors > 0) c.max_neighbors = neighbors;
              if (c.model_path.empty())
                  throw std::invalid_argument(
-                     "--model is required for uma/omol");
-             positive(c.spin, "spin");
-             positive(c.cutoff, "cutoff");
-             positive(c.max_neighbors, "max_neighbors");
-             requireAotiPackageRunsOnHost(c.model_path);
-             return std::make_unique<rgpot::UmaPot>(c);
+                     "--model is required for uma/omol (parameter "
+                     "model_path)");
+             requirePositiveParameter("spin", c.spin);
+             requirePositiveParameter("cutoff", c.cutoff);
+             requirePositiveParameter("max_neighbors", c.max_neighbors);
+             const auto runtime = tensorRuntime("uma", p);
+             return [c, runtime] {
+                 applyTensorRuntime(runtime);
+                 requireAotiPackageRunsOnHost(c.model_path);
+                 return std::make_unique<rgpot::UmaPot>(c);
+             };
          },
          "UMA model"},
 #else
@@ -809,8 +884,13 @@ const std::vector<Entry>& entries()
 #ifdef RGPOT_HAS_METATOMIC
         {"metatomic",
          {},
-         [](const RgpotRequest& r, Parameters& p) {
-             return makeRgpotMetatomicPotential(makeRgpotMetatomicConfig(r));
+         [](const RgpotRequest& r, Parameters& p) -> Constructor {
+             const auto c = metatomicConfig(r, p);
+             const auto runtime = tensorRuntime("metatomic", p);
+             return [c, runtime] {
+                 applyTensorRuntime(runtime);
+                 return makeRgpotMetatomicPotential(c);
+             };
          },
          "metatomic model"},
 #else
@@ -840,8 +920,10 @@ Instance construct(const RgpotRequest& request, Parameters& parameters)
     if (!entry->make)
         throw std::invalid_argument("potential '" + request.potential +
                                     "' requires " + entry->requirement);
-    auto result = entry->make(request, parameters);
-    return result;
+    const auto constructor = entry->make(request, parameters);
+    // A mistyped key is reported before a library or a model is loaded.
+    parameters.finish();
+    return constructor();
 }
 }  // namespace
 
@@ -964,61 +1046,17 @@ void configureRgpotRuntime(const RgpotRequest& request)
     if (name != "uma" && name != "metatomic") return;
 #if defined(RGPOT_HAS_METATOMIC) || defined(RGPOT_HAS_UMA)
     Parameters parameters(request);
-    const int intra = parameters.get("intraop_threads", 1);
-    const int inter = parameters.get("interop_threads", 1);
-    static std::mutex runtime_mutex;
-    std::lock_guard lock(runtime_mutex);
-    if (inter > 0 && at::get_num_interop_threads() != inter)
-        at::set_num_interop_threads(inter);
-    if (intra > 0) {
-        at::set_num_threads(intra);
-        if (at::get_num_threads() != intra)
-            throw std::runtime_error(
-                "The tensor runtime cannot apply intraopThreads");
-    }
-    if (name == "uma" && parameters.get("deterministic_algorithms", false))
-        at::globalContext().setDeterministicAlgorithms(true, false);
+    applyTensorRuntime(tensorRuntime(name, parameters));
 #endif
 }
 
 #ifdef RGPOT_HAS_METATOMIC
-rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& r)
+rgpot::MetatomicConfig makeRgpotMetatomicConfig(const RgpotRequest& request)
 {
-    Parameters p(r);
-    rgpot::MetatomicConfig c;
-    c.model_path = p.get("model_path", r.model_path);
-    c.device = p.get("device", r.device);
-    c.length_unit = p.get("length_unit", c.length_unit);
-    c.extensions_directory =
-        p.get("extensions_directory", c.extensions_directory);
-    c.check_consistency = p.get("check_consistency", c.check_consistency);
-    c.uncertainty_threshold =
-        p.get("uncertainty_threshold", c.uncertainty_threshold);
-    c.dtype_override = p.get("dtype_override", c.dtype_override);
-    c.random_rotation = p.get("random_rotation", c.random_rotation);
-    c.n_symmetry_rotations =
-        p.get("n_symmetry_rotations", c.n_symmetry_rotations);
-    c.so3_probe_scatter = p.get("so3_probe_scatter", c.so3_probe_scatter);
-    const auto determinism = p.get("torch_determinism", std::string("fast"));
-    if (determinism == "strict" || determinism == "deterministic")
-        c.torch_determinism = rgpot::TorchDeterminismPolicy::Strict;
-    else if (determinism != "fast")
-        throw std::invalid_argument("torch_determinism must be fast or strict");
-    c.engine_path = p.get("engine_path", c.engine_path);
-    c.task_name =
-        p.get("task_name",
-              r.overrides.contains("task_name") ? r.task_name : c.task_name);
-    c.charge = p.get("charge", r.charge);
-    c.spin = p.get("spin", r.spin);
-    c.attach_system_extras =
-        p.get("attach_system_extras", c.attach_system_extras);
-    if (c.model_path.empty())
-        throw std::invalid_argument("--model is required for metatomic");
-    if (c.n_symmetry_rotations < 0)
-        throw std::invalid_argument("n_symmetry_rotations must be nonnegative");
-    positive(c.spin, "spin");
-    return c;
+    Parameters parameters(request);
+    return metatomicConfig(request, parameters);
 }
+
 std::unique_ptr<rgpot::PotentialBase> makeRgpotMetatomicPotential(
     const rgpot::MetatomicConfig& config)
 {
@@ -1033,7 +1071,6 @@ std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     if (request.thread_count < 1)
         throw std::invalid_argument("rgpot thread count must be at least one");
     Parameters parameters(request);
-    configureRgpotRuntime(request);
     auto potential = construct(request, parameters);
     const auto configure_threads = [&]<class Potential>(Potential& instance) {
         if constexpr (requires {

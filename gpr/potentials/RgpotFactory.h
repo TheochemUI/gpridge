@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,13 @@
 
 namespace pot {
 
+/// The request is valid, but the library or engine behind the potential did
+/// not load.
+class PotentialUnavailable : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
 /// Backend inputs shared by the path and single-ended drivers.
 struct RgpotRequest {
     std::string potential;
@@ -25,7 +33,8 @@ struct RgpotRequest {
     /// Constructor fields explicitly supplied on the command line.
     std::set<std::string> overrides;
     /// key=value parameters. A key here replaces the PotentialConfig value
-    /// and the native default of that key.
+    /// and the native default of that key. A key the backend does not read is
+    /// refused.
     std::map<std::string, std::string> parameters;
     std::string model_path;
     std::string device = "cpu";
@@ -71,8 +80,10 @@ std::unique_ptr<rgpot::PotentialBase> makeRgpotMetatomicPotential(
     const rgpot::MetatomicConfig& config);
 #endif
 
-/// Creates one owned rgpot instance; unavailable names and mismatched
-/// configuration arms throw.
+/// Creates one owned rgpot instance. Names this build does not have, mismatched
+/// configuration arms and parameters the backend does not take throw
+/// std::invalid_argument; a library that does not load throws
+/// PotentialUnavailable.
 std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     const RgpotRequest& request);
 
