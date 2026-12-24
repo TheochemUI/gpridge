@@ -322,6 +322,8 @@ TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
     EXPECT_EQ(result.convergence_status,
               gpr::neb::GPNEBConvergenceStatus::NotConverged);
     EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    // The contacts end the search, not the budget.
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
     ASSERT_EQ(measured.size(), 2U);
     EXPECT_EQ(result.oracle_calls, 2);
     EXPECT_EQ(session.training_obs.R.rows(), 2);

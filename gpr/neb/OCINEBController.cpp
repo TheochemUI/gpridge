@@ -5953,9 +5953,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         !neb_config.band_midpoint_certificate ||
         (result.band_midpoint_evaluated && result.band_midpoint_holds);
     if (!index_holds || !discretization_holds || !midpoint_holds) {
-        result.neb_result.converged = false;
-        result.neb_result.convergence_status =
-            GPNEBConvergenceStatus::NotConverged;
+        result.neb_result.withdrawConvergence();
         result.dimer_converged = false;
     }
 }

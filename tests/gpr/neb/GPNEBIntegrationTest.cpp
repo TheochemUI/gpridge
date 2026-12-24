@@ -1448,7 +1448,9 @@ TEST(GPNEBTest, StallStopRechecksTheOracleForceAfterTheHook)
     EXPECT_EQ(loud.result.oracle_calls, 29);
     EXPECT_GE(loud.result.returned_true_force, tolerance);
     EXPECT_FALSE(loud.result.converged);
-    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    // A stall is not the budget: the band had outer iterations left.
+    EXPECT_LT(loud.result.outer_iterations, 40);
+    EXPECT_EQ(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto quiet = run(true);
     ASSERT_NE(quiet.result.path, nullptr);
@@ -1547,7 +1549,9 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_NEAR(quiet_bead.gradient(1), 0.4, 1e-12);
     EXPECT_GE(quiet.result.returned_true_force, tolerance);
     EXPECT_FALSE(quiet.result.converged);
-    EXPECT_NE(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    // The band had outer iterations left when the returned row refuted it.
+    EXPECT_LT(quiet.result.outer_iterations, 40);
+    EXPECT_EQ(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto shift = run(Hook::Shift);
     ASSERT_NE(shift.result.path, nullptr);
@@ -1561,7 +1565,8 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_NEAR(shifted.positions(0), 10.5, 1e-9);
     EXPECT_FALSE(std::isfinite(shift.result.returned_true_force));
     EXPECT_FALSE(shift.result.converged);
-    EXPECT_NE(shift.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_LT(shift.result.outer_iterations, 40);
+    EXPECT_EQ(shift.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto loud = run(Hook::Loud);
     ASSERT_NE(loud.result.path, nullptr);
@@ -1575,7 +1580,8 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_FALSE(loud.result.converged)
         << "oracle " << loud.result.oracle_calls << " F "
         << loud.result.returned_true_force;
-    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_LT(loud.result.outer_iterations, 40);
+    EXPECT_EQ(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 }
 
 // When oracle_force_noise_rms raises effectiveModelNoiseTolerance above

@@ -368,8 +368,7 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
         result.outer_iterations < outer_budget && interior &&
         decision.step.size() == path.image(image).positions.size() &&
         decision.step.allFinite();
-    result.converged = false;
-    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    result.withdrawConvergence();
     if (!budget_left) {
         result.index_refused = true;
         std::cout << "[neb] vibrational index: action=refuse"
@@ -808,8 +807,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             result.index_resolution = latest.resolution;
             result.index_refused = false;
             result.index_continue = true;
-            result.converged = false;
-            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            result.withdrawConvergence();
             return;
         }
     }
@@ -851,8 +849,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         result.force_stop_inconclusive = false;
         result.index_continue = resumes;
         result.index_refused = !resumes;
-        result.converged = false;
-        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.withdrawConvergence();
         return;
     }
     // The band is the final stage. A higher-order stencil that the soft
@@ -861,8 +858,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     result.index_refused = !result.force_stop_hand_off && outcome.measured &&
                            outcome.higher_order && !outcome.certified;
     if (result.index_refused) {
-        result.converged = false;
-        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.withdrawConvergence();
     }
     // The same adaptive certificate the dimer uses. A final-stage band
     // records its probes so the written stencil carries the index evidence.
@@ -958,9 +954,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             result.force_stop_certified = false;
                             result.index_refused = false;
                             result.index_continue = true;
-                            result.converged = false;
-                            result.convergence_status =
-                                GPNEBConvergenceStatus::NotConverged;
+                            result.withdrawConvergence();
                             stepped = true;
                             std::cout
                                 << "[neb] force-stop stencil: adaptive"
@@ -971,9 +965,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 }
                 if (!stepped) {
                     result.index_refused = true;
-                    result.converged = false;
-                    result.convergence_status =
-                        GPNEBConvergenceStatus::NotConverged;
+                    result.withdrawConvergence();
                 }
             }
         }

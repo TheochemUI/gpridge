@@ -707,6 +707,7 @@ void checkBandRidgeIndexMeasurement(bool dimer_ran)
     OCINEBResult result;
     result.neb_result.path = std::make_unique<NEBPath>(rows, 1.0);
     result.neb_result.converged = true;
+    result.neb_result.stop_reason = GPNEBStopReason::Converged;
     result.neb_result.max_energy_image = 1;
     result.dimer_ran = dimer_ran;
     result.dimer_converged = dimer_ran;
@@ -742,6 +743,7 @@ void checkBandRidgeIndexMeasurement(bool dimer_ran)
     EXPECT_GE(result.ci_index_curvature2, 0.0);
     EXPECT_GT(result.ci_index_oracle_calls, 0);
     EXPECT_FALSE(result.neb_result.converged);
+    EXPECT_NE(result.neb_result.stop_reason, GPNEBStopReason::Converged);
     EXPECT_FALSE(result.dimer_converged);
     OCINEBOracleCallLedger ledger;
     ledger.record(result);

@@ -3750,11 +3750,13 @@ void applyConfigToGP(const GPNEBConfig& config,
  * @brief Result of GP-NEB optimization.
  */
 enum class GPNEBStopReason {
-    /// No terminal condition has been assigned.
+    /// No terminal condition has been assigned, a certificate refused the
+    /// geometry that met the force condition, or the search stopped above
+    /// the force tolerance with outer iterations left.
     Unspecified,
     /// The requested force and certificate conditions were satisfied.
     Converged,
-    /// The configured outer-iteration budget was exhausted.
+    /// No outer iteration of the configured budget is left.
     IterationBudget,
     /// The shared monotonic wall-clock deadline was reached.
     WallClockLimit,
@@ -3880,6 +3882,23 @@ struct GPNEBResult {
     {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
+    }
+    /// Reason for a search that ends without convergence: the budget when no
+    /// outer iteration is left, and none for a stall or a refused geometry.
+    [[nodiscard]] static constexpr GPNEBStopReason unconvergedReason(
+        long begun, long budget) noexcept
+    {
+        return begun >= budget ? GPNEBStopReason::IterationBudget
+                               : GPNEBStopReason::Unspecified;
+    }
+    /// Take back a convergence that a certificate or a measurement refutes.
+    /// A search that had stopped for another reason keeps that reason.
+    void withdrawConvergence(
+        GPNEBStopReason reason = GPNEBStopReason::Unspecified)
+    {
+        converged = false;
+        convergence_status = GPNEBConvergenceStatus::NotConverged;
+        if (stop_reason == GPNEBStopReason::Converged) stop_reason = reason;
     }
     /// Harmonic prefactor halves for reactant, transition and product.
     /// Empty when this search did not compute that point. Owned by the

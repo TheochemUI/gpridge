@@ -10771,8 +10771,10 @@ GPNEBResult runGpOieNeb(
     // result.oracle_calls with these removed, which is the reading from
     // before refused calls counted.
     long calls_without_a_row = 0;
+    int outers_begun = 0;
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
+        outers_begun = outer + 1;
         if (config.training_policy != nullptr)
             noteNebPolicyProgress(session, outer, result,
                                   static_cast<int>(training_obs.R.rows()));
@@ -18612,7 +18614,8 @@ GPNEBResult runGpOieNeb(
         }
     } else {
         if (result.stop_reason == GPNEBStopReason::Unspecified)
-            result.stop_reason = GPNEBStopReason::IterationBudget;
+            result.stop_reason =
+                GPNEBResult::unconvergedReason(outers_begun, outer_budget);
         result.path = std::move(path_ptr);
     }
     gp.logProfileSplitSummary();
@@ -19396,8 +19399,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     (void)far_trust_step;
     BandForceStall band_stall;
     const int stall_window = bandStallWindow(n_images, static_cast<int>(d));
+    int outers_begun = 0;
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
+        outers_begun = outer + 1;
         // 1. Models: baseline refit every outer, residual model rebuilt on
         //    the schedule and otherwise appended.
         const auto t0 = std::chrono::steady_clock::now();
@@ -20395,9 +20400,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         detail::reverseBarrierEnergy(path, result.max_energy_image);
     result.path = std::move(path_ptr);
     if (result.stop_reason == GPNEBStopReason::Unspecified)
-        result.stop_reason = result.converged
-                                 ? GPNEBStopReason::Converged
-                                 : GPNEBStopReason::IterationBudget;
+        result.stop_reason = result.converged ? GPNEBStopReason::Converged
+                                              : GPNEBResult::unconvergedReason(
+                                                    outers_begun, outer_budget);
     return std::move(result);
 }
 
@@ -21173,8 +21178,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         BandForceStall band_stall;
         const int stall_window = bandStallWindow(
             path.numImages(), static_cast<int>(local_dofs.size()));
+        int outers_begun = 0;
         for (int outer = 0; outer < outer_budget; ++outer) {
             if (wallClockReached()) break;
+            outers_begun = outer + 1;
             if (local_gp) {
                 for (int i = 1; i < path.numImages() - 1; ++i)
                     local_observe(path.image(i));
@@ -21769,7 +21776,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (result.stop_reason == GPNEBStopReason::Unspecified)
             result.stop_reason = result.converged
                                      ? GPNEBStopReason::Converged
-                                     : GPNEBStopReason::IterationBudget;
+                                     : GPNEBResult::unconvergedReason(
+                                           outers_begun, outer_budget);
 
         return result;
     } catch (const gpr::WallClockLimitReached&) {
@@ -21936,8 +21944,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // band that does not go on returns the geometry it measured.
         Image& climbing = refused.path->image(refused.max_energy_image);
         if (!climbing.evaluated && stopped.evaluated) climbing = stopped;
-        refused.converged = false;
-        refused.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        refused.withdrawConvergence();
         refused.index_refused = true;
         refused.index_continue = false;
         return finish(std::move(refused));
@@ -21953,13 +21960,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.force_stop_certificate_calls += carried_certificate;
         result.index_gate_true_calls += carried_true;
         spent += result.outer_iterations;
+        if (cap < 0 && result.path)
+            cap = vibrationalIndexOuterBudget(config, result.path->numImages());
         if (result.converged && result.path &&
-            !returnedRowCertifiesConvergence(cfg, result)) {
-            result.converged = false;
-            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
-            if (result.stop_reason == GPNEBStopReason::Converged)
-                result.stop_reason = GPNEBStopReason::IterationBudget;
-        }
+            !returnedRowCertifiesConvergence(cfg, result))
+            result.withdrawConvergence(
+                GPNEBResult::unconvergedReason(spent, cap));
         stopped = Image{};
         if (config.force_stop_certificate && result.converged &&
             !result.index_checked && result.path) {
@@ -21999,13 +22005,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         if (!result.index_continue || !result.path)
             return finish(std::move(result));
-        if (cap < 0)
-            cap = vibrationalIndexOuterBudget(config, result.path->numImages());
         const int image = result.max_energy_image;
         const Eigen::VectorXd& claimed = result.path->image(image).positions;
         const bool repeated =
             refused_at.size() == claimed.size() &&
             (claimed - refused_at).norm() <= 1e-8 * (1.0 + refused_at.norm());
+        if (spent >= cap) result.stop_reason = GPNEBStopReason::IterationBudget;
         if (spent >= cap || repeated) return refuse(std::move(result));
         refused_at = claimed;
         carried_oracle = result.oracle_calls;

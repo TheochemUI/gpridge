@@ -447,6 +447,7 @@ TEST(VibrationalIndexPath, SpentBandReturnsTheMinimumItMeasured)
                                  surface.position(1.0, 0.0), 1, config);
     }
     EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget);
     EXPECT_TRUE(result.index_refused);
     EXPECT_FALSE(result.index_continue);
     EXPECT_FALSE(result.force_stop_certified);
@@ -473,6 +474,7 @@ TEST(VibrationalIndexPath, MinimumWithoutAHigherPointIsRefused)
     };
     gpr::neb::GPNEBResult result;
     result.converged = true;
+    result.stop_reason = gpr::neb::GPNEBStopReason::Converged;
     result.max_energy_image = 1;
     result.path = std::make_unique<gpr::neb::NEBPath>(
         surface.position(-1.0, 0.0), surface.position(1.0, 0.0), 1);
@@ -491,12 +493,36 @@ TEST(VibrationalIndexPath, MinimumWithoutAHigherPointIsRefused)
     EXPECT_EQ(result.index_negative, 0);
     EXPECT_EQ(result.index_unresolved, 0);
     EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
     EXPECT_TRUE(result.index_refused);
     EXPECT_FALSE(result.index_continue);
     EXPECT_FALSE(result.force_stop_inconclusive);
     EXPECT_FALSE(result.force_stop_certified);
     EXPECT_TRUE(climbing.evaluated);
     EXPECT_EQ(climbing.positions, stopped_at);
+}
+
+// A refused geometry is not a converged stop. A search that a limit had
+// already ended keeps the limit as its reason.
+TEST(VibrationalIndexPath, WithdrawnConvergenceIsNoStopReason)
+{
+    using gpr::neb::GPNEBConvergenceStatus;
+    using gpr::neb::GPNEBStopReason;
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+    result.stop_reason = GPNEBStopReason::Converged;
+    result.withdrawConvergence();
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.convergence_status, GPNEBConvergenceStatus::NotConverged);
+    EXPECT_EQ(result.stop_reason, GPNEBStopReason::Unspecified);
+
+    for (const auto limit:
+         {GPNEBStopReason::IterationBudget, GPNEBStopReason::WallClockLimit}) {
+        result.stop_reason = limit;
+        result.withdrawConvergence();
+        EXPECT_EQ(result.stop_reason, limit);
+    }
 }
 
 // The resumed band continues on the rows its search measured. Without a
@@ -548,6 +574,8 @@ TEST(VibrationalIndexPath, BudgetStopReportsTheReturnedForce)
             result = gpr::neb::gpNEB(oracle, reactant, product, 1, config);
         }
         ASSERT_FALSE(result.converged);
+        EXPECT_EQ(result.stop_reason,
+                  gpr::neb::GPNEBStopReason::IterationBudget);
         ASSERT_TRUE(result.path);
         const int image = result.max_energy_image;
         ASSERT_GT(image, 0);
