@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "drivers/gprn/Gprn.h"
+#include "gpr/prior/PotentialPriorMean.h"
 
 namespace gprn::driver {
 
@@ -626,6 +627,31 @@ int runGprn(int argc, char** argv)
             pot::makeRgpotPotential(selected);
         return pot::PotentialWrapper::from_rgpot(std::move(backend));
     };
+
+    if (!cli.gp_prior_mean_potential.empty()) {
+        gpr::AtomsConfiguration prior_frame;
+        const Eigen::Index prior_atoms =
+            static_cast<Eigen::Index>(reactant.atomic_numbers.size());
+        prior_frame.atomicNrs.resize(1, prior_atoms);
+        for (Eigen::Index atom = 0; atom < prior_atoms; ++atom)
+            prior_frame.atomicNrs(0, atom) =
+                reactant.atomic_numbers[static_cast<std::size_t>(atom)];
+        prior_frame.positions.resize(1, reactant.positions.size());
+        for (Eigen::Index coordinate = 0;
+             coordinate < reactant.positions.size(); ++coordinate)
+            prior_frame.positions(0, coordinate) =
+                reactant.positions(coordinate);
+        pot::PotentialWrapper prior_oracle = base_potential_factory();
+        if (gpr::priors::priorMeanRepeatsOracle(prior_frame,
+                                                cli.gp_prior_mean_potential,
+                                                cli.potential, prior_oracle)) {
+            std::cerr << "Error: --gp-prior-mean-potential agrees with the "
+                         "oracle on the reactant, so the residual carries no "
+                         "information\n";
+            mpi_lifetime.finalize();
+            return 1;
+        }
+    }
 
     // Both switches default off. The unwrapped factory keeps the batch
     // surface and the metatomic rotation-count path bit-for-bit.
@@ -1561,6 +1587,15 @@ int runGprn(int argc, char** argv)
                   << "% of wall, " << oracle_to_conv
                   << " calls); GP/host time: "
                   << (elapsed_s - search_oracle_seconds) << "s\n";
+        if (!cli.gp_prior_mean_potential.empty() && session_owner) {
+            const double prior_seconds = session_owner->gp.priorMeanSeconds();
+            std::cout << "Prior mean time: " << prior_seconds << "s ("
+                      << (elapsed_s > 0.0 ? 100.0 * prior_seconds / elapsed_s
+                                          : 0.0)
+                      << "% of wall, "
+                      << session_owner->gp.priorMeanEvaluations()
+                      << " evaluations)\n";
+        }
         // Where the host time went, from the model's phase timers: the
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,

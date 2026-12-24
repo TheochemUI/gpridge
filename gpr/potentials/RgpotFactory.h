@@ -3,6 +3,7 @@
 // See LICENSE for details.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,6 +24,10 @@ struct RgpotRequest {
     std::vector<unsigned char> config;
     /// Constructor fields explicitly supplied on the command line.
     std::set<std::string> overrides;
+    /// Literal `key=value` settings. They win over the configuration arm
+    /// and over the compiled defaults, and a key the backend does not read
+    /// is an error.
+    std::map<std::string, std::string> literals;
     std::string model_path;
     std::string device = "cpu";
     std::string task_name = "omol";

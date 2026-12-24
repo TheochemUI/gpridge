@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 153 options.
+The page lists 154 options.
 
 ## Build and invoke
 
@@ -119,6 +119,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels (default=false; requires `--principled-nugget` false; unsupported on ScaLAPACK). |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
+| `--gp-prior-mean-potential <NAME[:PARAMETERS]>` | string | unset | Rgpot potential used as the residual prior mean; empty selects none. |
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
 | `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
 | `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |

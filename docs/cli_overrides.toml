@@ -375,6 +375,7 @@ flags = [
   "--gp-zbl-prior-mean",
   "--gp-rigid-null-deflation",
   "--gp-ff-prior-mean",
+  "--gp-prior-mean-potential",
   "--secant-hessian-method",
   "--secant-hessian-consistency",
   "--secant-quadratic-mean",

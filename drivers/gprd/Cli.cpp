@@ -1072,6 +1072,13 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_ff_prior_mean =
                            !v || parseCliBool("--gp-ff-prior-mean", *v);
                    }));
+    parser.add(Option("--gp-prior-mean-potential")
+                   .argName("NAME[:PARAMETERS]")
+                   .help("rgpot potential used as the residual prior mean; "
+                         "empty selects none")
+                   .handler([&](std::string_view value) {
+                       args.gp_prior_mean_potential = std::string(value);
+                   }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")
                    .help("Sexpat cutoff radius; zero keeps unbounded pairs")

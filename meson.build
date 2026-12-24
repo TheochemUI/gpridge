@@ -1473,6 +1473,7 @@ gpridge_sources = files(
     'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
+    'gpr/prior/PotentialPriorMean.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',

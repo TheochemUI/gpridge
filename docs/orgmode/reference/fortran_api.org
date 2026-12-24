@@ -726,6 +726,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_rigid_null_deflation~ | ~gpmodel_get_rigid_null_deflation~ |
 | ~%set_fit_rows~ | ~gpmodel_set_fit_rows~ |
 | ~%get_fit_rows~ | ~gpmodel_get_fit_rows~ |
+| ~%set_prior_mean_potential~ | ~gpmodel_set_prior_mean_potential~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
 | ~%mean_hessian_batch~ | ~gpmodel_mean_hessian_batch~ |
@@ -1048,6 +1049,17 @@ function gpmodel_get_fit_rows(self, ierr) result(rows)
   class(GPModel), intent(in) :: self
   integer, intent(out), optional :: ierr
   integer :: rows
+#+end_src
+
+*** ~%set_prior_mean_potential~
+
+Rgpot potential used as the residual prior mean. An empty spec clears it.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_prior_mean_potential(self, spec, ierr)
+  class(GPModel), intent(inout) :: self
+  character(len=*), intent(in) :: spec
+  integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%predict_energy_variance_interval~
@@ -3181,7 +3193,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 29 |
+| ~GPR_C_ABI_MINOR~ | 30 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

@@ -214,6 +214,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (!cli.use_rigid_null_deflation) gp->setRigidNullDeflation(false);
     gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
+    gp->setPriorMeanPotential(cli.gp_prior_mean_potential);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
     if (!cli.gp_population_prior.empty()) {

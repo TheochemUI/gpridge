@@ -579,6 +579,8 @@ struct GPNEBConfig {
     bool use_zbl_prior_mean = false;
     // Teng/Bao Morse force-field prior mean. Default off.
     bool use_ff_prior_mean = false;
+    /// rgpot potential used as the residual prior mean. Empty selects none.
+    std::string prior_mean_potential;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
     // the NLML objective; the noise floor still applies after each

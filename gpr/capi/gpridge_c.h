@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 29
+#define GPR_C_ABI_MINOR 30
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -4391,6 +4391,25 @@ int gpr_training_product_configured(void);
  * be read.
  */
 int gpr_check_model_package(const char* path);
+
+/**
+ * @brief Thread-local rgpot potential used as the residual prior mean.
+ *
+ * A NULL or empty spec clears the choice. The choice stays until this
+ * thread clears it, and a search that builds its own model reads it.
+ * It is refused when that model also selects the ZBL or Morse prior mean.
+ * The default is empty, so a caller that never sets it is unchanged.
+ */
+int gpr_set_prior_mean_potential(const char* spec);
+
+/**
+ * @brief Residual prior mean of one model, as an rgpot potential spec.
+ *
+ * A NULL or empty spec clears it. The model must already be initialised.
+ * Combining the spec with the ZBL or Morse prior mean returns
+ * GPR_ERR_INVALID_ARG and leaves the previous mean in place.
+ */
+int gpr_model_set_prior_mean_potential(gpr_model_t model, const char* spec);
 
 /** @} */
 

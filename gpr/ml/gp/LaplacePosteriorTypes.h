@@ -11,6 +11,7 @@
 
 #include <Eigen/Core>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "../../../backend/Macros.h"
@@ -29,6 +30,7 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool zbl_mean = false;
     bool ff_mean = false;
+    std::string potential_mean;
     std::shared_ptr<const geometry::InternalCoordinateChart> chart;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
     double sigma2_value = 0.0;
@@ -62,8 +64,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                    other.theta_includes_likelihood_noise &&
                model_profile == other.model_profile &&
                zbl_mean == other.zbl_mean && ff_mean == other.ff_mean &&
-               chart == other.chart && heat == other.heat &&
-               sigma2_value == other.sigma2_value &&
+               potential_mean == other.potential_mean && chart == other.chart &&
+               heat == other.heat && sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&
                jitter_sigma2_value == other.jitter_sigma2_value &&
                sexpat_pair_cutoff == other.sexpat_pair_cutoff &&

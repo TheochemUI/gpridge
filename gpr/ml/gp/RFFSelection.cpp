@@ -656,6 +656,8 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         }
         exact.getConstantCovarianceFunction().setConstSigma2(
             physical_const_sigma2 / val_scale_sq);
+        if (!prior_mean_potential_.empty())
+            exact.setPriorMeanPotential(prior_mean_potential_);
         if (ffPriorMeanActive()) exact.setUseFFPriorMean(true);
         if (zblPriorMeanActive()) exact.setUseZBLPriorMean(true);
         if (secantQuadraticPriorActive())

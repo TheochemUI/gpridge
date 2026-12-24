@@ -3734,6 +3734,19 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
            "Return whether rigid-motion nullspace deflation is enabled.")
       .def(
+          "set_prior_mean_potential",
+          [](gpr::GaussianProcessRegression &gp, const std::string &spec) {
+            try {
+              gp.setPriorMeanPotential(spec);
+            } catch (const std::invalid_argument &e) {
+              raise_gpridge("InvalidArgumentError", e.what());
+            }
+          },
+          "spec"_a,
+          "Rgpot potential used as the residual prior mean. Empty clears it. "
+          "Combining it with the ZBL or Morse prior mean raises "
+          "InvalidArgumentError and leaves the previous mean in place.")
+      .def(
           "set_fit_rows",
           [](gpr::GaussianProcessRegression &gp, int rows) {
             if (rows < 0) {
@@ -6037,6 +6050,15 @@ NB_MODULE(_core, m) {
       "triangular solves, and kernel and Hessian assembly. Call it before\n"
       "constructing models. It also sets the OpenMP team, so do not point\n"
       "OPENBLAS_NUM_THREADS at a different count afterwards.");
+  m.def(
+      "set_prior_mean_potential",
+      [](const std::string &spec) {
+        if (gpr_set_prior_mean_potential(spec.c_str()) != GPR_SUCCESS)
+          raise_gpridge("InternalError", "prior mean potential was refused");
+      },
+      "spec"_a,
+      "Thread-local rgpot potential used as the residual prior mean. "
+      "Empty clears it. A search that builds its own model reads it.");
   m.def(
       "set_training_product",
       [](const std::string &spec) {

@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.29. A failed library call
+#' library. The exported wrappers cover C ABI 1.30. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -1232,7 +1232,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 29L,
+    GPR_C_ABI_MINOR = 30L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1479,6 +1479,19 @@ set_library_serial <- function(enabled) {
 #' @export
 set_training_product <- function(spec) {
   .Call("gpridge_set_training_product", as.character(spec), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+
+#' Thread-local rgpot potential used as the residual prior mean
+#'
+#' An empty string clears the choice. A search that builds its own model
+#' reads it. The default is empty.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `NULL`, invisibly.
+#' @export
+set_prior_mean_potential <- function(spec) {
+  .Call("gpridge_set_prior_mean_potential", as.character(spec),
+        PACKAGE = "gpridge")
   invisible(NULL)
 }
 
@@ -1817,6 +1830,21 @@ model_rigid_null_deflation <- function(model) {
 #' @export
 model_set_fit_rows <- function(model, rows) {
   .Call("gpridge_model_set_fit_rows", model, as.integer(rows),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Rgpot potential used as the residual prior mean of one model
+#'
+#' An empty string clears it. The model must already be initialised.
+#' Combining the spec with the ZBL or Morse prior mean is an error and
+#' leaves the previous mean in place.
+#' @param model A `gpr_model` handle.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `model`, invisibly.
+#' @export
+model_set_prior_mean_potential <- function(model, spec) {
+  .Call("gpridge_model_set_prior_mean_potential", model, as.character(spec),
         PACKAGE = "gpridge")
   invisible(model)
 }

@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/prior/PotentialPriorMean.h"
 
 namespace gprd::driver {
 
@@ -309,6 +310,14 @@ int runGprd(int argc, char** argv)
                 pot::makeRgpotPotential(native_request);
             auto potential =
                 pot::PotentialWrapper::from_rgpot(std::move(backend));
+            if (gpr::priors::priorMeanRepeatsOracle(atomic_dimer.atoms_config,
+                                                    cli.gp_prior_mean_potential,
+                                                    cli.potential, potential)) {
+                std::cerr << "Error: --gp-prior-mean-potential agrees with "
+                             "the oracle on the reactant, so the residual "
+                             "carries no information\n";
+                return 1;
+            }
             executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
                                oracle_stencil_ok);
         }

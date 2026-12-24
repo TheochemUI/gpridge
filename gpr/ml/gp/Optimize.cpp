@@ -3454,7 +3454,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             ffPriorMeanActive(),
             secantQuadraticPriorActive(),
             ties_active,
-            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
+            ties_active ? length_scale_ties_.released : std::vector<bool>{},
+            prior_mean_potential_};
         if constexpr (kUsesScg<Optimizer>) {
             if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
                 scg_stalled_ = false;
@@ -4991,6 +4992,7 @@ void GaussianProcessRegression::updateConfiguration(
     if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
     configureZBLPriorMean(conf_info);
     configureFFPriorMean(conf_info);
+    configurePotentialPriorMean(conf_info);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);

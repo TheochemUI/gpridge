@@ -888,6 +888,16 @@ static SEXP gpridge_set_training_product(SEXP spec)
     return R_NilValue;
 }
 
+static SEXP gpridge_set_prior_mean_potential(SEXP spec)
+{
+    int status;
+    if (TYPEOF(spec) != STRSXP || Rf_length(spec) != 1)
+        Rf_error("spec must be a string");
+    status = gpr_set_prior_mean_potential(CHAR(STRING_ELT(spec, 0)));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_training_product_configured(void)
 {
     return scalar_lgl(gpr_training_product_configured());
@@ -2056,6 +2066,17 @@ static SEXP gpridge_model_set_fit_rows(SEXP model, SEXP rows)
     int status = gpr_model_set_fit_rows(as_model(model), require_int(rows));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
+}
+
+static SEXP gpridge_model_set_prior_mean_potential(SEXP model, SEXP spec)
+{
+    int status;
+    if (TYPEOF(spec) != STRSXP || Rf_length(spec) != 1)
+        Rf_error("spec must be a string");
+    status = gpr_model_set_prior_mean_potential(as_model(model),
+                                                CHAR(STRING_ELT(spec, 0)));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return model;
 }
 
 static SEXP gpridge_model_fit_rows(SEXP model)
@@ -5084,6 +5105,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_set_linalg_threads", (DL_FUNC)&gpridge_set_linalg_threads, 1},
     {"gpridge_set_library_serial", (DL_FUNC)&gpridge_set_library_serial, 1},
     {"gpridge_set_training_product", (DL_FUNC)&gpridge_set_training_product, 1},
+    {"gpridge_set_prior_mean_potential",
+     (DL_FUNC)&gpridge_set_prior_mean_potential, 1},
     {"gpridge_training_product_configured",
      (DL_FUNC)&gpridge_training_product_configured, 0},
     {"gpridge_check_model_package", (DL_FUNC)&gpridge_check_model_package, 1},
@@ -5180,6 +5203,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_rigid_null_deflation",
      (DL_FUNC)&gpridge_model_rigid_null_deflation, 1},
     {"gpridge_model_set_fit_rows", (DL_FUNC)&gpridge_model_set_fit_rows, 2},
+    {"gpridge_model_set_prior_mean_potential",
+     (DL_FUNC)&gpridge_model_set_prior_mean_potential, 2},
     {"gpridge_model_fit_rows", (DL_FUNC)&gpridge_model_fit_rows, 1},
     {"gpridge_model_rff_selection", (DL_FUNC)&gpridge_model_rff_selection, 1},
     {"gpridge_model_n_observations", (DL_FUNC)&gpridge_model_n_observations, 1},

@@ -435,6 +435,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
+    std::string gp_prior_mean_potential;    // --gp-prior-mean-potential
     bool learn_noise = false;               // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;                 // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this

@@ -12,6 +12,7 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
 #include "../../linalg/ExactSchur.h"
+#include "../../prior/PotentialPriorMean.h"
 #include "../GaussianProcessRegression.h"
 #ifdef GPR_LINALG_KOKKOS
 #include "../../linalg/KokkosMolecularPosterior.h"
@@ -1463,7 +1464,10 @@ GaussianProcessRegression::meanHessianProductHssvd(
         return MeanHessianProductStatus::Unavailable;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
-        if (ffPriorMeanActive())
+        if (potentialPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                potential_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::MorsePriorMean::applyHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -1941,7 +1945,10 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.force_kernel_residual_dot_sum =
         static_cast<double>(force_kernel_residual_dot_sum);
     prepared.y_scale = y_scale_;
-    if (ffPriorMeanActive())
+    if (potentialPriorMeanActive())
+        prepared.prior_hessian_pairs =
+            potential_prior_mean_->hessianPairs(R.row(0));
+    else if (ffPriorMeanActive())
         prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
     else if (zblPriorMeanActive())
         prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));

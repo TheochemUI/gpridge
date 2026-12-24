@@ -9,6 +9,8 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
+#include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -94,7 +96,7 @@ using Instance = std::unique_ptr<rgpot::PotentialBase>;
 class Parameters {
 public:
     explicit Parameters(const RgpotRequest& request)
-        : overrides_(request.overrides)
+        : overrides_(request.overrides), literals_(request.literals)
     {
         if (request.config.empty()) return;
 #ifdef GPR_FACTORY_SCHEMA
@@ -148,6 +150,11 @@ public:
     template <typename T>
     T get(const char* key, T fallback) const
     {
+        if (const auto literal = literals_.find(key);
+            literal != literals_.end()) {
+            consumed_.insert(key);
+            return literalValue<T>(key, literal->second);
+        }
 #ifdef GPR_FACTORY_SCHEMA
         if (!configured_ || overrides_.contains(key)) return fallback;
         std::string field;
@@ -199,6 +206,16 @@ public:
 #endif
     }
 
+    /// A literal the selected backend never reads is rejected.
+    void finish() const
+    {
+        for (const auto& entry: literals_) {
+            if (consumed_.count(entry.first)) continue;
+            throw std::invalid_argument("unknown potential parameter '" +
+                                        entry.first + "'");
+        }
+    }
+
 #ifdef GPR_FACTORY_SCHEMA
     bool configured() const
     {
@@ -215,7 +232,45 @@ public:
 #endif
 
 private:
+    template <typename T>
+    static T literalValue(const char* key, const std::string& text)
+    {
+        try {
+            if constexpr (std::is_same_v<T, std::string>) {
+                return text;
+            } else if constexpr (std::is_same_v<T, bool>) {
+                if (text == "true" || text == "1") return true;
+                if (text == "false" || text == "0") return false;
+                throw std::invalid_argument("bool");
+            } else if constexpr (std::is_integral_v<T>) {
+                std::size_t used = 0;
+                const long long value = std::stoll(text, &used);
+                if (used != text.size() ||
+                    value <
+                        static_cast<long long>(std::numeric_limits<T>::min()) ||
+                    value >
+                        static_cast<long long>(std::numeric_limits<T>::max()))
+                    throw std::invalid_argument("int");
+                return static_cast<T>(value);
+            } else if constexpr (std::is_floating_point_v<T>) {
+                std::size_t used = 0;
+                const double value = std::stod(text, &used);
+                if (used != text.size() || !std::isfinite(value))
+                    throw std::invalid_argument("float");
+                return static_cast<T>(value);
+            } else {
+                static_assert(sizeof(T) == 0, "unsupported literal type");
+            }
+        } catch (const std::exception&) {
+            throw std::invalid_argument("potential parameter '" +
+                                        std::string(key) +
+                                        "' does not match its type: " + text);
+        }
+    }
+
     const std::set<std::string>& overrides_;
+    std::map<std::string, std::string> literals_;
+    mutable std::set<std::string> consumed_;
 #ifdef GPR_FACTORY_SCHEMA
     // Under clang capnp::word can be neither copied nor moved, so a
     // std::vector of words cannot be resized.
@@ -799,6 +854,7 @@ Instance construct(const RgpotRequest& request, Parameters& parameters)
         throw std::invalid_argument("potential '" + request.potential +
                                     "' requires " + entry->requirement);
     auto result = entry->make(request, parameters);
+    parameters.finish();
     return result;
 }
 }  // namespace

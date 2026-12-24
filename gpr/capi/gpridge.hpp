@@ -2078,6 +2078,12 @@ public:
         return out;
     }
 
+    /// Rgpot potential used as the residual prior mean. Empty clears it.
+    void set_prior_mean_potential(const std::string& spec)
+    {
+        check(gpr_model_set_prior_mean_potential(handle_, spec.c_str()));
+    }
+
     [[nodiscard]] double jitter() const
     {
         double out = 0.0;
@@ -3043,6 +3049,12 @@ inline void set_library_serial(bool enabled)
 inline void set_training_product(const std::string& spec)
 {
     check(gpr_set_training_product(spec.c_str()));
+}
+
+/// Thread-local rgpot potential used as the residual prior mean.
+inline void set_prior_mean_potential(const std::string& spec)
+{
+    check(gpr_set_prior_mean_potential(spec.c_str()));
 }
 
 [[nodiscard]] inline bool training_product_configured()

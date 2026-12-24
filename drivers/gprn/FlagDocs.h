@@ -406,6 +406,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
      "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-prior-mean-potential <NAME[:PARAMETERS]>",
+     "rgpot potential used as the residual prior mean. Empty selects "
+     "none, which is the default. NAME is an rgpot backend and "
+     "PARAMETERS are key=value pairs the backend reads."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",

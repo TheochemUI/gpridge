@@ -1664,6 +1664,7 @@ test_array = [  #
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
+    ['test_prior_potential_mean', files('gpr/prior/PotentialPriorMeanTest.cpp')],
     ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
     ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
@@ -2620,7 +2621,7 @@ foreach test : test_array
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) == 'test_rgpot_factory' and host_machine.system() == 'linux'
+    if test.get(0) in ['test_rgpot_factory', 'test_prior_potential_mean'] and host_machine.system() == 'linux'
         # Morse loads liblinkcell from the directory of librgpot.
         # Both outputs name one custom target, so either index builds it.
         exe_depends += [_rgpot_neighbour_libs[0], _rgpot_neighbour_libs[1]]

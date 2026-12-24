@@ -627,6 +627,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-rigid-null-deflation", a.use_rigid_null_deflation);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
+    strOpt("--gp-prior-mean-potential", a.gp_prior_mean_potential);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
@@ -1109,6 +1110,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_rigid_null_deflation", bstr(a.use_rigid_null_deflation));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
+    add("gp_prior_mean_potential", a.gp_prior_mean_potential);
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
     add("gp_fit_step_stop", bstr(a.gp_fit_step_stop));

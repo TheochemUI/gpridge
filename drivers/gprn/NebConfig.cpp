@@ -246,6 +246,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_rigid_null_deflation = cli.use_rigid_null_deflation;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.prior_mean_potential = cli.gp_prior_mean_potential;
     config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;

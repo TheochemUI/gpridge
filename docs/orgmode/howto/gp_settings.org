@@ -51,6 +51,7 @@ changed. The model itself is described in
 | Robust rows                | =--gp-robust-nu NU= (both)                               | none                              | none                          | 0 (Gaussian likelihood)                 |
 | Length-scale prior         | =--ls-prior BOOL= (both)                                 | =[gp] ls_prior=                   | none                          | true                                    |
 | ZBL prior mean             | =--gp-zbl-prior-mean BOOL= (both)                        | =[gp] zbl_prior_mean=             | none                          | false                                   |
+| Potential prior mean       | =--gp-prior-mean-potential SPEC= (both)                  | none                              | none                          | empty                                   |
 | Rigid-null deflation       | =--gp-rigid-null-deflation BOOL= (both)                  | =[gp] use_rigid_null_deflation=   | =gpr_params= =use_rigid_null_deflation= | false                          |
 | Prior-mean statistic       | =--gp-prior-mean-statistic STAT= (both)                  | none                              | none                          | =mean=                                  |
 | Adaptive pruning           | =--gp-adaptive-prune BOOL= (=gprn=)                      | none                              | none                          | true                                    |
@@ -430,6 +431,22 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
   residual prior mean, which keeps the surrogate repulsive at pair
   distances the data never reached
   ([[file:../explanation/theory/switched_zbl_prior_mean.org][theory page]]).
+- =--gp-prior-mean-potential NAME[:PARAMETERS]= subtracts a compiled
+  rgpot potential from the training targets and adds it at every
+  prediction, so the process models the residual. Empty, the default,
+  leaves the mean unchanged. A spec that reproduces the oracle on the
+  reactant is refused. The switched ZBL mean stays the separate flag:
+  rgpot's ZBL potential uses a different cutoff, so the two are not the
+  same mean. Combining this option with either prior-mean flag is refused.
+  On =examples/lj-pentamer= with =--potential lj --gp-model-profile
+  gprd_zbl --gp-observation-archive off --no-cite= and seeds 42 through
+  46, the oracle calls to convergence were 21 with no mean and 21 with
+  =--gp-zbl-prior-mean true=. =--gp-prior-mean-potential zbl= used 11
+  calls and =--gp-prior-mean-potential morse= used 122. Every run
+  converged. The band discretization certificate held for no mean, the
+  switched ZBL mean and rgpot's ZBL, and failed for the default Morse
+  mean. The option stays: the call count depends on the potential, and a
+  Morse mean of the default parameters raised it.
 - =--gp-prior-mean-statistic max= makes the surrogate revert to the
   maximum residual energy away from its data, not the mean. With =mean=,
   a relaxation on the surrogate can find lower energy along every

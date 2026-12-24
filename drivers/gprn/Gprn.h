@@ -651,6 +651,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
+    std::string gp_prior_mean_potential;    // --gp-prior-mean-potential
     bool gp_learn_noise = false;            // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;              // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;           // --gp-fit-step-stop

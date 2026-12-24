@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "../numerics/PortableMath.h"
+#include "../prior/PotentialPriorMean.h"
 #include "../prior/PriorMeanHessian.h"
 #include "AtomicInducingPosterior.h"
 #include "HyperparameterDomain.h"
@@ -842,6 +843,10 @@ EigenMatrix GaussianProcessRegression::rowsInTrainingFactorLayout(
 void GaussianProcessRegression::configureZBLPriorMean(
     const AtomsConfiguration& conf_info)
 {
+    if (use_zbl_prior_mean_ && !prior_mean_potential_.empty())
+        throw std::invalid_argument(
+            "a potential prior mean cannot be combined with the ZBL prior "
+            "mean");
     if (!use_zbl_prior_mean_) {
         if (!zbl_prior_mean_) return;
         zbl_prior_mean_.reset();
@@ -1056,6 +1061,10 @@ void GaussianProcessRegression::reduceTiedLengthScaleGradient(
 void GaussianProcessRegression::configureFFPriorMean(
     const AtomsConfiguration& conf_info)
 {
+    if (use_ff_prior_mean_ && !prior_mean_potential_.empty())
+        throw std::invalid_argument(
+            "a potential prior mean cannot be combined with the Morse prior "
+            "mean");
     if (!use_ff_prior_mean_) {
         if (!ff_prior_mean_) return;
         ff_prior_mean_.reset();
@@ -1127,6 +1136,75 @@ void GaussianProcessRegression::configureFFPriorMean(
         active_posterior_.reset();
         invalidateLikelihoodNoiseDependentState();
     }
+}
+
+void GaussianProcessRegression::dropFactorForPriorMeanChange()
+{
+    if (!(is_decomposed_succesfully || energy_and_gradient.size() != 0 ||
+          active_posterior_ || rff_model_.isBuilt() || laplace_posterior_))
+        return;
+    const Eigen::Index fitted_rows = full_fit_observations_.R.rows();
+    const Eigen::Index fitted_dof = full_fit_observations_.R.cols();
+    const bool can_restandardize =
+        outputScaleConvertsUnits() && fitted_rows > 0 && fitted_dof > 0 &&
+        full_fit_observations_.E.size() == fitted_rows &&
+        full_fit_observations_.G.rows() == fitted_rows &&
+        full_fit_observations_.G.cols() == fitted_dof &&
+        R_matrix.rows() == fitted_rows * (fitted_dof + 1);
+    try {
+        if (!can_restandardize)
+            energy_and_gradient.resize(0);
+        else
+            restandardizeFittedTargets(
+                RestandardizeDivision::OnlyWhenScaleConvertsUnits);
+    } catch (...) {
+        energy_and_gradient.resize(0);
+        active_posterior_.reset();
+        invalidateLikelihoodNoiseDependentState();
+        throw;
+    }
+    active_posterior_.reset();
+    invalidateLikelihoodNoiseDependentState();
+}
+
+void GaussianProcessRegression::setPriorMeanPotential(const std::string& spec)
+{
+    prior_mean_potential_ = spec;
+    configurePotentialPriorMean(atoms_config);
+}
+
+std::uint64_t GaussianProcessRegression::priorMeanEvaluations() const noexcept
+{
+    return potential_prior_mean_ ? potential_prior_mean_->evaluations() : 0;
+}
+
+double GaussianProcessRegression::priorMeanSeconds() const noexcept
+{
+    return potential_prior_mean_ ? potential_prior_mean_->seconds() : 0.0;
+}
+
+void GaussianProcessRegression::configurePotentialPriorMean(
+    const AtomsConfiguration& conf_info)
+{
+    if (prior_mean_potential_.empty()) {
+        if (!potential_prior_mean_) return;
+        potential_prior_mean_.reset();
+        dropFactorForPriorMeanChange();
+        return;
+    }
+    if (use_zbl_prior_mean_ || use_ff_prior_mean_)
+        throw std::invalid_argument(
+            "a potential prior mean cannot be combined with the ZBL or Morse "
+            "prior mean");
+    const bool had_prior = static_cast<bool>(potential_prior_mean_);
+    auto prior = std::make_unique<priors::PotentialPriorMean>(
+        conf_info, prior_mean_potential_);
+    if (prior->active())
+        potential_prior_mean_ = std::move(prior);
+    else
+        potential_prior_mean_.reset();
+    if (!had_prior && !potential_prior_mean_) return;
+    dropFactorForPriorMeanChange();
 }
 
 void GaussianProcessRegression::setSecantQuadraticPrior(
@@ -1271,6 +1349,12 @@ bool GaussianProcessRegression::samplePhysicalPriorMean(
         energy = prior_energy;
         gradient = prior_gradient.transpose();
     };
+    if (potentialPriorMeanActive()) {
+        const auto evaluation =
+            potential_prior_mean_->evaluate(position.transpose());
+        accept(evaluation.energy, evaluation.gradient, "potential");
+        return true;
+    }
     if (ffPriorMeanActive()) {
         const auto evaluation = ff_prior_mean_->evaluate(position.transpose());
         accept(evaluation.energy, evaluation.gradient, "Morse");
@@ -1304,7 +1388,11 @@ void GaussianProcessRegression::addLayeredPriorHessianAction(
         throw std::logic_error(
             "secant quadratic mean requires a matching query");
     Eigen::VectorXd result = Eigen::VectorXd::Zero(position.size());
-    if (ffPriorMeanActive())
+    if (potentialPriorMeanActive())
+        result = gpr::priors::applyPriorHessianPairs(
+            potential_prior_mean_->hessianPairs(position.transpose()),
+            direction);
+    else if (ffPriorMeanActive())
         result = gpr::priors::applyPriorHessianPairs(
             ff_prior_mean_->hessianPairs(position.transpose()), direction);
     else if (zblPriorMeanActive())
@@ -1400,7 +1488,9 @@ void GaussianProcessRegression::addSecantQuadraticPrior(
 void GaussianProcessRegression::addPhysicalPriorToObservation(
     Observation& observation) const
 {
-    if (!ffPriorMeanActive() && !zblPriorMeanActive()) return;
+    if (!potentialPriorMeanActive() && !ffPriorMeanActive() &&
+        !zblPriorMeanActive())
+        return;
     const bool write_energy_column =
         observation.E.rows() == observation.R.rows() &&
         observation.E.cols() >= 1;
@@ -1471,7 +1561,10 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
-    if (ffPriorMeanActive())
+    if (potentialPriorMeanActive())
+        refuseNonFinitePriorTargets(*potential_prior_mean_, positions,
+                                    energy_count, targets, "potential");
+    else if (ffPriorMeanActive())
         refuseNonFinitePriorTargets(*ff_prior_mean_, positions, energy_count,
                                     targets, "Morse");
     else if (zblPriorMeanActive())
@@ -1479,6 +1572,11 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
                                     targets, "ZBL");
     if (secant_quadratic_prior_active_)
         applySecantQuadraticPrior(positions, energy_count, targets);
+    if (potentialPriorMeanActive()) {
+        potential_prior_mean_->subtractFromTargets(positions, energy_count,
+                                                   targets);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
         return;
@@ -1498,7 +1596,9 @@ void GaussianProcessRegression::addPriorMeanToObservation(
             addPhysicalPriorToObservation(observation);
             return;
         }
-        if (!ffPriorMeanActive() && !zblPriorMeanActive()) return;
+        if (!potentialPriorMeanActive() && !ffPriorMeanActive() &&
+            !zblPriorMeanActive())
+            return;
         const bool write_energy_column =
             observation.E.rows() == observation.R.rows() &&
             observation.E.cols() >= 1;
@@ -1565,6 +1665,11 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
                 "secant quadratic mean produced a non-finite target");
         ++secant_quadratic_prior_uses_;
     }
+    if (potentialPriorMeanActive()) {
+        accept_physical(potential_prior_mean_->evaluate(positions.transpose()),
+                        "potential");
+        return;
+    }
     if (ffPriorMeanActive()) {
         accept_physical(ff_prior_mean_->evaluate(positions.transpose()),
                         "Morse");
@@ -1595,9 +1700,11 @@ void GaussianProcessRegression::residualEnergyStatistics(
     const bool subtract_secant =
         secant_quadratic_prior_active_ && rows_match &&
         observation.R.cols() == secant_reference_position_.size();
-    const bool subtract_ff = ffPriorMeanActive() && rows_match;
-    const bool subtract_zbl =
-        !subtract_ff && zblPriorMeanActive() && rows_match;
+    const bool subtract_potential = potentialPriorMeanActive() && rows_match;
+    const bool subtract_ff =
+        !subtract_potential && ffPriorMeanActive() && rows_match;
+    const bool subtract_zbl = !subtract_potential && !subtract_ff &&
+                              zblPriorMeanActive() && rows_match;
     auto residual_energy = [&](Eigen::Index i) {
         double energy = observation.E(i);
         if (subtract_secant) {
@@ -1607,7 +1714,9 @@ void GaussianProcessRegression::residualEnergyStatistics(
                       secant_reference_gradient_.dot(displacement) +
                       0.5 * displacement.dot(secant_hessian_ * displacement);
         }
-        if (subtract_ff)
+        if (subtract_potential)
+            energy -= potential_prior_mean_->energy(observation.R.row(i));
+        else if (subtract_ff)
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
@@ -1705,6 +1814,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                             parameters.cell_periodic.value[2] != 0});
     configureZBLPriorMean(this->atoms_config);
     configureFFPriorMean(this->atoms_config);
+    configurePotentialPriorMean(this->atoms_config);
     setOptimizationSubsetHistory(parameters.fps_history.value);
     fps_options.metric = parameters.fps_metric.value;
     // Classic joint [E, F] profiles evaluate PriorSqrtt, which divides by nu,
@@ -2002,6 +2112,7 @@ void GaussianProcessRegression::setHyperparameters(
     }
     configureZBLPriorMean(conf_info);
     configureFFPriorMean(conf_info);
+    configurePotentialPriorMean(conf_info);
 
     PriorBase prior_parameters;
 
@@ -2437,6 +2548,7 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.model_profile = model_profile_;
     stamp.zbl_mean = use_zbl_prior_mean_;
     stamp.ff_mean = use_ff_prior_mean_;
+    stamp.potential_mean = prior_mean_potential_;
     stamp.sigma2_value = sigma2;
     stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     stamp.jitter_sigma2_value = jitter_sigma2;
