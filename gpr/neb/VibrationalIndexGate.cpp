@@ -10,6 +10,7 @@
 #include <sstream>
 #include <utility>
 
+#include "gpr/neb/ClimbingBarrier.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
@@ -834,10 +835,29 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     if (config.saddle_stage_follows && outcome.measured && !outcome.certified &&
         (outcome.higher_order || result.force_stop_inconclusive))
         result.force_stop_hand_off = true;
+    // Every mode is resolved and none is negative: the image rests in a
+    // minimum, and its small force is not that of a saddle. The final stage
+    // goes on to the barrier beside it. A following saddle receives the
+    // stencil and leaves the minimum by itself.
+    if (!config.saddle_stage_follows && outcome.measured &&
+        latest.positive > 0 && latest.negative == 0 && latest.unresolved == 0) {
+        const bool resumes =
+            detail::leaveMinimum(path, image, stencilHessianColumns(stencil));
+        std::cout << "[neb] force-stop stencil: the image is in a minimum;"
+                  << " step=" << (climbing.positions - stopped_at).norm()
+                  << (resumes ? "; the band resumes"
+                              : "; the band has no higher point")
+                  << "\n";
+        result.force_stop_inconclusive = false;
+        result.index_continue = resumes;
+        result.index_refused = !resumes;
+        result.converged = false;
+        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        return;
+    }
     // The band is the final stage. A higher-order stencil that the soft
-    // refinement did not repair is not a saddle. Zero negatives is not
-    // that refusal. A following saddle keeps the force stop and receives
-    // the climbing image instead.
+    // refinement did not repair is not a saddle. A following saddle keeps
+    // the force stop and receives the climbing image instead.
     result.index_refused = !result.force_stop_hand_off && outcome.measured &&
                            outcome.higher_order && !outcome.certified;
     if (result.index_refused) {

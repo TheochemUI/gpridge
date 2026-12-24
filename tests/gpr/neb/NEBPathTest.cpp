@@ -472,6 +472,14 @@ std::pair<double, double> staircase(double x)
             0.5 * M_PI * std::sin(M_PI * x) + 1.5};
 }
 
+/// V(x) = 1 + 0.02 x + 0.2 x^2 - 0.2 x^4: the top of a barrier with a minimum
+/// at -0.050. The maximum at 0.731 is higher than the one at -0.681.
+std::pair<double, double> crown(double x)
+{
+    return {1.0 + x * (0.02 + x * (0.2 - 0.2 * x * x)),
+            0.02 + x * (0.4 - 0.8 * x * x)};
+}
+
 /// A rise of the energy between two places. It is gone at the second one.
 struct Hump {
     double from;
@@ -1039,6 +1047,67 @@ TEST(NEBPathTest, WellOfAnEndpointReachesAcrossLevelImages)
     auto unknown = band(-0.03, 1.98);
     unknown.image(2).evaluated = false;
     EXPECT_FALSE(restsInEndpointWell(unknown, 1));
+}
+
+TEST(NEBPathTest, ImageLeavesAMinimumForTheHigherMaximumBesideIt)
+{
+    using gpr::neb::detail::leaveMinimum;
+    const double minimum = -0.0502;
+    const Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Constant(1, 1, 0.4 - 2.4 * minimum * minimum);
+    // The quartic of a segment is the surface itself, so the image comes
+    // within one of the 64 steps of the maximum. The right neighbour, and in
+    // the second band the product, lies above the image.
+    const std::vector<std::vector<double>> bands{
+        {-1.6, -1.0, minimum, 0.9, 1.6}, {-1.6, -1.0, minimum, 0.9}};
+    for (const auto& forward: bands) {
+        for (const bool backward: {false, true}) {
+            SCOPED_TRACE(std::to_string(forward.size()) +
+                         (backward ? " images, backward" : " images"));
+            std::vector<double> places = forward;
+            if (backward) std::reverse(places.begin(), places.end());
+            auto path = bandOn(places, crown);
+            const int last = path.numImages() - 1;
+            const int resting = backward ? last - 2 : 2;
+            EXPECT_TRUE(leaveMinimum(path, resting, hessian));
+            EXPECT_NEAR(path.image(resting).positions(0), 0.731, 0.95 / 64);
+            EXPECT_FALSE(path.image(resting).evaluated);
+            for (int i = 0; i <= last; ++i) {
+                if (i == resting) continue;
+                EXPECT_DOUBLE_EQ(path.image(i).positions(0),
+                                 places[static_cast<std::size_t>(i)]);
+                EXPECT_TRUE(path.image(i).evaluated);
+            }
+        }
+    }
+}
+
+TEST(NEBPathTest, ImageStaysInAMinimumWithoutAHigherMaximumBesideIt)
+{
+    using gpr::neb::detail::leaveMinimum;
+    const auto expectStays = [](gpr::neb::NEBPath path, int resting,
+                                double curvature, bool climbs) {
+        const double place = path.image(resting).positions(0);
+        EXPECT_EQ(leaveMinimum(path, resting,
+                               Eigen::MatrixXd::Constant(1, 1, curvature)),
+                  climbs);
+        EXPECT_DOUBLE_EQ(path.image(resting).positions(0), place);
+        EXPECT_TRUE(path.image(resting).evaluated);
+    };
+    const double minimum = -0.0502;
+    const double curvature = 0.4 - 2.4 * minimum * minimum;
+    // Image 4 is at the higher maximum. It climbs in the place of image 2.
+    expectStays(bandOn({-1.6, -0.6, minimum, 0.3, 0.731, 1.6}, crown), 2,
+                curvature, true);
+    // Without a slope nothing is known about the way to a neighbour.
+    auto unknown = bandOn({-1.6, minimum, 1.6}, crown);
+    unknown.image(0).gradient.resize(0);
+    unknown.image(2).gradient.resize(0);
+    expectStays(unknown, 1, curvature, false);
+    // In a bowl the energy rises up to the endpoints.
+    const Surface bowl = [](double x) { return std::pair{x * x, 2.0 * x}; };
+    expectStays(bandOn({-1.0, 0.0, 1.0}, bowl), 1, 2.0, false);
+    expectStays(bandOn({-2.0, -1.0, 0.0, 1.0, 2.0}, bowl), 2, 2.0, false);
 }
 
 TEST(NEBPathTest, ImageDisplacementTakesTheMinimumImage)

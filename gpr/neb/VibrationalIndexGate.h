@@ -441,9 +441,11 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 [[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
                                               int n_images);
 
-/// The force loop has already stopped. Measure one Cartesian stencil,
-/// certify a first-order saddle, and refine only along a soft mode when
-/// the stencil has more than one negative mode. Does not resume the band.
+/// The force loop has already stopped. Measure one Cartesian stencil and
+/// certify a first-order saddle. With more than one negative mode the image
+/// leaves along the extra one. With none it rests in a minimum and moves to
+/// the barrier beside it (detail::leaveMinimum). ~index_continue~ then asks
+/// the caller to resume the band.
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
                             const gpr::AtomsConfiguration* atoms);

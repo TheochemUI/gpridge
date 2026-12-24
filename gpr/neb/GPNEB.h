@@ -3755,7 +3755,8 @@ struct GPNEBResult {
         GPNEBConvergenceStatus::NotConverged;
     /// The vibrational-index gate ran on this result.
     bool index_checked = false;
-    /// A force-quiet point failed the index-1 gate and no budget remains.
+    /// A force-quiet point failed the index-1 gate, and no budget remains or
+    /// the band shows no way on.
     bool index_refused = false;
     /// The gate stepped the climbing image; the caller resumes the search.
     bool index_continue = false;
@@ -3832,7 +3833,8 @@ struct GPNEBResult {
     bool force_stop_hand_off = false;
     /// The saddle owns the index. This stage did not measure a stencil.
     bool force_stop_deferred = false;
-    /// The stencil was measured and did not resolve an index.
+    /// The stencil was measured and did not resolve an index. A following
+    /// saddle stage also receives a minimum, with no negative mode, this way.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
     /// Orthonormal Cartesian directions of that stencil, one column each.

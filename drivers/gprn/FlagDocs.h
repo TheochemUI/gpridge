@@ -166,10 +166,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "stationary point along its offending mode. Default false."},
     {"Trust / certificates", "--force-stop-certificate <bool>",
      "Certify the stopped climbing image: once its true force is under "
-     "tolerance, measure one Cartesian stencil, accept a first-order saddle "
-     "and leave a higher-order point along its extra negative mode. With "
-     "false the search returns at the force stop and the index is a separate "
-     "validation. Default false; --oracle-stencil implies true."},
+     "tolerance, measure one Cartesian stencil, accept a first-order saddle, "
+     "leave a higher-order point along its extra negative mode and a minimum "
+     "toward the barrier beside it. With false the search returns at the "
+     "force stop and the index is a separate validation. Default false; "
+     "--oracle-stencil implies true."},
     {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
      "Coordinates a true-oracle Hessian stencil displaces. full (default) "
      "measures every Cartesian coordinate, and the resolution includes the "

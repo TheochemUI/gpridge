@@ -21886,9 +21886,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int carried_certificate = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
+    Image stopped;  // the climbing image where the band stopped
     const auto finish = [&](GPNEBResult done) {
         if (session) done.prior_observations = session->priorObservations();
         return done;
+    };
+    const auto refuse = [&](GPNEBResult refused) {
+        // The certificate can move the image without measuring it there. A
+        // band that does not go on returns the geometry it measured.
+        Image& climbing = refused.path->image(refused.max_energy_image);
+        if (!climbing.evaluated && stopped.evaluated) climbing = stopped;
+        refused.converged = false;
+        refused.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        refused.index_refused = true;
+        refused.index_continue = false;
+        return finish(std::move(refused));
     };
     for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
          ++guard) {
@@ -21908,10 +21920,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (result.stop_reason == GPNEBStopReason::Converged)
                 result.stop_reason = GPNEBStopReason::IterationBudget;
         }
+        stopped = Image{};
         if (config.force_stop_certificate && result.converged &&
             !result.index_checked && result.path) {
             const int image = result.max_energy_image;
             NEBPath& path = *result.path;
+            if (image > 0 && image < path.numImages() - 1)
+                stopped = path.image(image);
             const bool force_under = image > 0 &&
                                      image < path.numImages() - 1 &&
                                      path.image(image).evaluated &&
@@ -21951,13 +21966,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const bool repeated =
             refused_at.size() == claimed.size() &&
             (claimed - refused_at).norm() <= 1e-8 * (1.0 + refused_at.norm());
-        if (spent >= cap || repeated) {
-            result.converged = false;
-            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
-            result.index_refused = true;
-            result.index_continue = false;
-            return finish(std::move(result));
-        }
+        if (spent >= cap || repeated) return refuse(std::move(result));
         refused_at = claimed;
         carried_oracle = result.oracle_calls;
         carried_true = result.index_gate_true_calls;
@@ -21965,11 +21974,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         carried_certificate = result.force_stop_certificate_calls;
         resumeFromSteppedPath(cfg, config, result, cap, spent);
     }
-    result.converged = false;
-    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
-    result.index_refused = true;
-    result.index_continue = false;
-    return finish(std::move(result));
+    return refuse(std::move(result));
 }
 
 }  // namespace neb

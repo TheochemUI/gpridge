@@ -2033,7 +2033,7 @@ class GPNEBResult:
         ...
     @property
     def index_refused(self) -> bool:
-        """A force-quiet point failed the index-1 gate and no budget remains."""
+        """A force-quiet point failed the index-1 gate, and no budget remains or the band shows no way on."""
         ...
     @property
     def index_continue(self) -> bool:

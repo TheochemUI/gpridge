@@ -4970,7 +4970,8 @@ NB_MODULE(_core, m) {
               "The vibrational-index gate ran on this result.")
       .def_ro(
           "index_refused", &gpr::neb::GPNEBResult::index_refused,
-          "A force-quiet point failed the index-1 gate and no budget remains.")
+          "A force-quiet point failed the index-1 gate, and no budget remains "
+          "or the band shows no way on.")
       .def_ro(
           "index_continue", &gpr::neb::GPNEBResult::index_continue,
           "The gate stepped the climbing image; the caller resumes the search.")

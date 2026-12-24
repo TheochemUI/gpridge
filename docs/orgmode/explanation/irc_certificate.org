@@ -89,9 +89,15 @@ and of \(h/2\)) before it is called unresolved
 Where the index is measured depends on the switches:
 
 - =--force-stop-certificate true= measures one Cartesian stencil once
-  the true force is below tolerance, accepts a first-order point and, for
-  a higher-order point, leaves along the extra negative mode and searches
-  again. An inconclusive stencil gives =Certified: unresolved=.
+  the true force is below tolerance and accepts a first-order point. For
+  a higher-order point it leaves along the extra negative mode and
+  searches again. Without a negative mode the image rests in a minimum on
+  top of the barrier, where the force is as small as at the saddle. The
+  image then moves to the maximum beside it, and the search goes on from
+  there. The energies and slopes of the image and its neighbours and the
+  measured curvature give that maximum. A band without a higher point
+  ends unconverged. A stencil that leaves a mode unresolved gives
+  =Certified: unresolved=.
   =--oracle-stencil FILE= implies it and writes the measured rows.
 - =--ci-index-certificate true= measures the lowest curvatures at the
   converged climbing image and requires a verified first-order saddle.
@@ -222,9 +228,9 @@ midpoint and CI-index terms are true unless their switches were given and
 the check failed. The walk rejects only for =not connected=: every other
 label, including =ambiguous=, =unresolved=, =not applicable=,
 =unavailable= and =skipped=, leaves the verdict unchanged. When a
-force-stop stencil was measured and is inconclusive, the verdict is
-=unresolved=, whatever the other terms say. The process still exits with
-status 0, and the label must not be read as a pass.
+force-stop stencil was measured and leaves a mode unresolved, the verdict
+is =unresolved=, whatever the other terms say. The process still exits
+with status 0, and the label must not be read as a pass.
 
 When the verdict is =no= the log gives one reason in parentheses, the
 first that applies: =not converged=, =band under-resolved at the ridge=,

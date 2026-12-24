@@ -26,6 +26,10 @@
 // force tolerance can tell. The barrier then stands in front of them.
 //
 // A band without a barrier runs up a slope and ends on it.
+//
+// The top of a barrier can have minima of its own. An image that rests in one
+// of them has a small force as well, and only a measured Hessian shows that it
+// is not at the saddle. leaveMinimum then takes it to the maximum beside it.
 namespace gpr::neb::detail {
 
 /// Climbing inverts the parallel true force and drops the spring. That step
@@ -344,6 +348,58 @@ static inline double stopForceBeforeClimbing(const NEBPath& path,
     return standsOnBarrier(path, highest)
                ? std::max(band_force, path.saddleForce(highest))
                : band_force;
+}
+
+/// Take an image out of a minimum of the surface, where a measured Hessian
+/// has no negative mode.
+///
+/// The energy rises from a minimum on both sides, so it passes a maximum on
+/// the way to every neighbour that is not higher. The two energies, the two
+/// slopes and the curvature along the way give a quartic for each of the two
+/// segments. The image goes to the higher maximum, and has no true energy
+/// there. It stays when another image is higher than both maxima.
+///
+/// Returns whether the highest point belongs to an interior image, which can
+/// climb from it. It does not when an endpoint is higher than all of them.
+static inline bool leaveMinimum(NEBPath& path, int index,
+                                const Eigen::MatrixXd& hessian)
+{
+    constexpr int grid = 64;
+    const int last = path.numImages() - 1;
+    Image& image = path.image(index);
+    double highest = 0.0;  // above the energy of the image
+    bool interior = false;
+    for (int i = 0; i <= last; ++i) {
+        const double rise = path.image(i).energy - image.energy;
+        if (!(rise > highest)) continue;
+        highest = rise;
+        interior = i > 0 && i < last;
+    }
+    Eigen::VectorXd top;
+    for (const int beside: {index - 1, index + 1}) {
+        const Eigen::VectorXd way = path.imageDisplacement(index, beside);
+        const double length = way.norm();
+        const double rise = path.image(beside).energy - image.energy;
+        const double start = length * slopeAlongSegment(path, index, beside);
+        const double end = -length * slopeAlongSegment(path, beside, index);
+        const double bend = 0.5 * way.dot(hessian * way);
+        const double quartic = end + 2.0 * start + bend - 3.0 * rise;
+        const double cubic = rise - start - bend - quartic;
+        for (int k = 1; k < grid; ++k) {
+            const double t = static_cast<double>(k) / grid;
+            const double height =
+                t * (start + t * (bend + t * (cubic + t * quartic)));
+            if (height > highest) {
+                highest = height;
+                top = image.positions + t * way;
+            }
+        }
+    }
+    if (top.size() == 0) return interior;
+    path.pinFixedAtoms(top);
+    image.positions = top;
+    image.evaluated = false;
+    return true;
 }
 
 }  // namespace gpr::neb::detail

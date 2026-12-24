@@ -10,8 +10,11 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <tuple>
+#include <utility>
 
 #include "../../../data_types/EigenHelpers.h"
 #include "../../../gpr/ParameterDefaults.h"
@@ -57,6 +60,34 @@ struct Surface {
         if (gq.size() > 2) gq(2) = q2;
         const double energy = std::pow(q0 * q0 - 1.0, 2) - 0.05 * q1 * q1 +
                               0.001 * std::pow(q1, 4) + 0.5 * q2 * q2;
+        return {energy, vibrational * gq};
+    }
+};
+
+// The top of the barrier is a hollow: (q0^2 - 1)^2 (1 + 3 q0^2) has a minimum
+// at q0 = 0 between two saddles at -1/3 and 1/3. The tilt makes the left one
+// 0.03 higher than the right one and leaves both endpoints at rest. It moves
+// the minimum by 0.025 and the saddles by 0.013. Every other vibration has a
+// positive curvature.
+struct HollowTop : Surface {
+    static constexpr double kHollow = 0.0251;
+    static constexpr double kSaddle = 1.0 / 3.0;
+
+    double along(const Eigen::VectorXd& x) const
+    {
+        return vibrational.col(0).dot(x - reference);
+    }
+
+    std::pair<double, Eigen::VectorXd> evaluate(const Eigen::VectorXd& x) const
+    {
+        Eigen::VectorXd gq = vibrational.transpose() * (x - reference);
+        const double q0 = gq(0);
+        const double well = q0 * q0 - 1.0;
+        gq(0) = 0.0;
+        const double energy = well * well * (1.0 + 3.0 * q0 * q0) +
+                              0.05 * q0 * (q0 * q0 / 3.0 - 1.0) +
+                              0.5 * gq.squaredNorm();
+        gq(0) = well * (2.0 * q0 * (9.0 * q0 * q0 - 1.0) + 0.05);
         return {energy, vibrational * gq};
     }
 };
@@ -323,6 +354,149 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
     }
     report("gpNEB", result, calls);
     expectHigherOrderStopEscapesToFirstOrder(log, result);
+}
+
+// An image that rests in the hollow has no force and no negative mode. The
+// search returned it as a converged saddle.
+TEST(VibrationalIndexPath, BandLeavesAMinimumOnTopOfTheBarrier)
+{
+    using gpr::neb::NEBMode;
+    const HollowTop surface;
+    const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
+    const Eigen::VectorXd product = surface.position(1.0, 0.0);
+    auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
+    auto config = bandConfig(surface);
+    config.max_outer_iter = kResumedOuterBudget;
+    config.initial_path.row(1) =
+        surface.position(HollowTop::kHollow, 0.0).transpose();
+    const auto expectSaddle = [&](const gpr::neb::GPNEBResult& result,
+                                  const std::string& log) {
+        EXPECT_NE(log.find("the image is in a minimum"), std::string::npos);
+        EXPECT_NE(log.find("the band resumes"), std::string::npos);
+        EXPECT_TRUE(result.converged);
+        EXPECT_TRUE(result.force_stop_certified);
+        EXPECT_FALSE(result.force_stop_inconclusive);
+        EXPECT_FALSE(result.index_refused);
+        EXPECT_FALSE(result.index_continue);
+        EXPECT_EQ(result.index_negative, 1);
+        EXPECT_EQ(result.index_unresolved, 0);
+        ASSERT_TRUE(result.path);
+        // The force tolerance of the search leaves 0.03 on either side of a
+        // saddle.
+        const auto& climbing = result.path->image(result.max_energy_image);
+        EXPECT_NEAR(std::abs(surface.along(climbing.positions)),
+                    HollowTop::kSaddle, 0.013 + 0.03);
+        EXPECT_LT(result.returned_true_force, config.conv_tol);
+    };
+    for (const auto mode: {NEBMode::Standard, NEBMode::GP_AIE, NEBMode::GP_OIE,
+                           NEBMode::GP_LOCAL}) {
+        for (const bool backward: {false, true}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "mode=" << static_cast<int>(mode)
+                         << " backward=" << backward);
+            gpr::neb::resetForceStopStencilCache();
+            auto searched = config;
+            searched.mode = mode;
+            if (backward)
+                searched.initial_path.row(0).swap(searched.initial_path.row(2));
+            std::string log;
+            gpr::neb::GPNEBResult result;
+            {
+                CoutCapture capture;
+                result =
+                    gpr::neb::gpNEB(oracle, backward ? product : reactant,
+                                    backward ? reactant : product, 1, searched);
+                log = capture.text();
+            }
+            expectSaddle(result, log);
+        }
+    }
+
+    gpr::neb::resetForceStopStencilCache();
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = config.gp_setup;
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = false;
+    std::string log;
+    gpr::neb::OCINEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::runOCINEBRefined(oracle, reactant, product, 1,
+                                            config, oci, session);
+        log = capture.text();
+    }
+    SCOPED_TRACE("OCINEB");
+    expectSaddle(result.neb_result, log);
+}
+
+// The place where the band goes on has no energy and no force yet. Without
+// budget left the band returns the image it measured.
+TEST(VibrationalIndexPath, SpentBandReturnsTheMinimumItMeasured)
+{
+    const HollowTop surface;
+    auto config = bandConfig(surface);
+    config.max_outer_iter = 1;
+    config.initial_path.row(1) =
+        surface.position(HollowTop::kHollow, 0.0).transpose();
+    gpr::neb::resetForceStopStencilCache();
+    auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+    }
+    EXPECT_FALSE(result.converged);
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_FALSE(result.index_continue);
+    EXPECT_FALSE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 0);
+    ASSERT_TRUE(result.path);
+    const auto& climbing = result.path->image(result.max_energy_image);
+    ASSERT_TRUE(climbing.evaluated);
+    EXPECT_NEAR(surface.along(climbing.positions), HollowTop::kHollow, 1e-12);
+    const auto measured = surface.evaluate(climbing.positions);
+    EXPECT_DOUBLE_EQ(climbing.energy, measured.first);
+    EXPECT_DOUBLE_EQ(result.returned_true_force,
+                     result.path->forceMagnitude(measured.second));
+}
+
+// A minimum below both endpoints has no barrier beside it.
+TEST(VibrationalIndexPath, MinimumWithoutAHigherPointIsRefused)
+{
+    const Surface surface;
+    gpr::neb::NEBOracle bowl = [&](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd q =
+            surface.vibrational.transpose() * (x - surface.reference);
+        return std::pair<double, Eigen::VectorXd>{0.5 * q.squaredNorm(),
+                                                  surface.vibrational * q};
+    };
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path = std::make_unique<gpr::neb::NEBPath>(
+        surface.position(-1.0, 0.0), surface.position(1.0, 0.0), 1);
+    for (int i = 0; i < 3; ++i) {
+        auto& image = result.path->image(i);
+        std::tie(image.energy, image.gradient) = bowl(image.positions);
+        image.evaluated = true;
+    }
+    const auto& climbing = result.path->image(1);
+    const Eigen::VectorXd stopped_at = climbing.positions;
+    const auto config = bandConfig(surface);
+    const auto atoms = atomsFor(surface.reference);
+    gpr::neb::resetForceStopStencilCache();
+    gpr::neb::certifyForceStoppedNeb(result, bowl, config, &atoms);
+    EXPECT_TRUE(result.index_checked);
+    EXPECT_EQ(result.index_negative, 0);
+    EXPECT_EQ(result.index_unresolved, 0);
+    EXPECT_FALSE(result.converged);
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_FALSE(result.index_continue);
+    EXPECT_FALSE(result.force_stop_inconclusive);
+    EXPECT_FALSE(result.force_stop_certified);
+    EXPECT_TRUE(climbing.evaluated);
+    EXPECT_EQ(climbing.positions, stopped_at);
 }
 
 // The resumed band continues on the rows its search measured. Without a
