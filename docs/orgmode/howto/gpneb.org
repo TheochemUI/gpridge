@@ -92,19 +92,24 @@ the last image and the higher endpoint, and no image is above both. The higher
 endpoint is then a minimum above every image. The search measures that gap: it
 puts the image next to the endpoint into the middle of the gap, calls the
 oracle there, and halves the rest of the gap until the image lies above both
-endpoints. The image climbs from there. A =barrier_bracket= line in the log
-gives the number of these calls.
+endpoints. The image climbs from there. Images that have slid into the well of
+the endpoint do not hide the barrier: the search then measures the gap in front
+of them. A =barrier_bracket= line in the log gives the number of these calls.
 
 =gprn= takes an endpoint for a minimum when the energy falls into it along the
 band, or when its measured force is below =--converged-force= and the energy
 does not rise ever more steeply up to it. Relax the endpoints to the tolerance
 of the search: an endpoint with a larger force can count as a point on a slope.
-Two measured points in a row that are level with the endpoint rule out a
-barrier beside it, and the image goes back to its place.
+The search rules out a barrier beside the endpoint when the measured points
+below the endpoint and the ones level with it have closed in on each other to a
+fifth of the gap, and none of them was higher. The image then goes back to its
+place.
 
 One image ends a search only when it stands on the barrier, above both
-endpoints and not in the well of an endpoint next to it. A band without a
-barrier converges as a whole, when the force on every image is below the
+endpoints and not in the well of one of them. It lies above an endpoint when
+its energy is higher by more than a thousandth of =--converged-force= times the
+distance between the two; what is less is rounding, or a plateau. A band without
+a barrier converges as a whole, when the force on every image is below the
 tolerance. On such a band =gp_oie= and =gp_aie= also require the true force of
 the highest image to be below the tolerance, so a band that ends on a steep
 slope does not converge in these modes. A band with a barrier that no image

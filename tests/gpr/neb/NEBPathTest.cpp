@@ -11,6 +11,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -697,6 +698,101 @@ TEST(NEBPathTest, LevelWithTheEndpointNeedsASmallRiseAndASmallSlope)
     // endpoint that the energy falls into has none toward the image.
     EXPECT_TRUE(level(1.94, 0.06, 0.02));
     EXPECT_FALSE(level(1.94, 0.04, -0.02));
+
+    // An image that is level by its energy alone falls toward the endpoint,
+    // or the energy rises from it.
+    const auto falls = [](double energy, double slope) {
+        return gpr::neb::detail::fallsTowardEndpoint(
+            bandWithSlopes({0.0, energy, 2.0}, {0.0, slope, 0.0}),
+            /*index=*/1, /*end=*/2);
+    };
+    EXPECT_TRUE(falls(1.96, -0.06));
+    EXPECT_TRUE(falls(2.04, -0.06));
+    EXPECT_FALSE(falls(1.96, -0.04));
+    EXPECT_FALSE(falls(1.96, 0.06));
+    EXPECT_FALSE(falls(1.94, -0.06));
+}
+
+TEST(NEBPathTest, ImageAtRestInTheWellIsLevelWithTheEndpoint)
+{
+    // Two atoms move by 1 from the image to the endpoint, both with the same
+    // force. The slope along the segment is sqrt(2) times that force.
+    const auto level = [](double energy, double atomic_slope) {
+        gpr::EigenMatrix places = gpr::EigenMatrix::Zero(3, 6);
+        places.col(0) << 0.0, 1.0, 2.0;
+        places.col(3) = places.col(0);
+        places.col(4).setConstant(2.0);
+        gpr::neb::NEBPath path(places, 2.0);
+        const double energies[] = {0.0, energy, 2.0};
+        const double slopes[] = {0.0, atomic_slope, 0.0};
+        for (int i = 0; i < 3; ++i) {
+            path.image(i).energy = energies[i];
+            path.image(i).gradient = Eigen::VectorXd::Zero(6);
+            path.image(i).gradient(0) = slopes[i];
+            path.image(i).gradient(3) = slopes[i];
+            path.image(i).evaluated = true;
+        }
+        return gpr::neb::detail::levelWithEndpoint(path, /*index=*/1,
+                                                   /*end=*/2);
+    };
+    // The energy falls from 2.075 by 0.08 on the way to the endpoint. With a
+    // force of 0.04 the image is at rest, with 0.06 it is not. From 2.09 the
+    // same slope does not reach down to the endpoint.
+    EXPECT_TRUE(level(2.075, -0.04));
+    EXPECT_FALSE(level(2.075, -0.06));
+    EXPECT_FALSE(level(2.09, -0.04));
+    // Below the endpoint the image is level with it while the mean slope, over
+    // a length of sqrt(2), passes the tolerance as well.
+    EXPECT_TRUE(level(1.94, -0.04));
+    EXPECT_TRUE(level(1.94, 0.04));
+    EXPECT_FALSE(level(1.94, 0.06));
+    EXPECT_FALSE(level(1.92, -0.04));
+    EXPECT_FALSE(level(1.92, 0.04));
+}
+
+TEST(NEBPathTest, ImageLevelWithTheEndpointDoesNotShowTheBarrier)
+{
+    using gpr::neb::detail::bandHasNoInteriorBarrier;
+    using gpr::neb::detail::hiddenBarrierEndpoint;
+    using gpr::neb::detail::showsBarrier;
+    // The image lies above both endpoints and 1 from the product.
+    const auto band = [](double energy, double slope) {
+        return bandWithSlopes({0.0, 1.0, energy, 2.0}, {0.0, 1.0, slope, 0.0});
+    };
+    // On the flanks and at the top of a barrier it shows it, also of a low
+    // one.
+    for (const auto& path: {band(2.5, -0.7), band(2.5, 0.7), band(2.02, 0.0),
+                            band(2.02, -0.01)}) {
+        SCOPED_TRACE(path.image(2).energy);
+        EXPECT_TRUE(showsBarrier(path, 2));
+        EXPECT_EQ(hiddenBarrierEndpoint(path), -1);
+        EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    }
+    // In the well of the product it does not, and the barrier is in front of
+    // it. A prediction does not say that.
+    auto level = band(2.02, -0.03);
+    EXPECT_FALSE(showsBarrier(level, 2));
+    EXPECT_EQ(hiddenBarrierEndpoint(level), 3);
+    EXPECT_FALSE(bandHasNoInteriorBarrier(level));
+    auto predicted = level;
+    predicted.image(2).evaluated = false;
+    EXPECT_TRUE(showsBarrier(predicted, 2));
+    EXPECT_EQ(hiddenBarrierEndpoint(predicted), -1);
+    // Without a barrier in front of it the band stops as a whole.
+    level.ruleOutBarrierBeside(3);
+    EXPECT_EQ(hiddenBarrierEndpoint(level), -1);
+    EXPECT_TRUE(bandHasNoInteriorBarrier(level));
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::climbingStopForce(level, 2, 0.3, true),
+                     0.3);
+
+    // The lower endpoint hides a barrier in the same way when the two are
+    // nearly level with each other.
+    auto reactant =
+        bandWithSlopes({1.99, 2.02, 1.0, 2.0}, {0.0, 0.04, 0.0, 0.0});
+    EXPECT_FALSE(showsBarrier(reactant, 1));
+    EXPECT_EQ(hiddenBarrierEndpoint(reactant), 0);
+    reactant.ruleOutBarrierBeside(0);
+    EXPECT_EQ(hiddenBarrierEndpoint(reactant), 3);
 }
 
 TEST(NEBPathTest, BracketPutsTheImageAboveBothEndpoints)
@@ -758,6 +854,8 @@ TEST(NEBPathTest, BracketLooksIntoEveryGapBesideTheEndpoint)
     // The product is at rest with an energy of 1. The barriers are narrow
     // enough to hide between two images or points that are level with it.
     using gpr::neb::detail::hiddenBarrierEndpoint;
+    std::vector<double> twenty(20);
+    std::iota(twenty.begin(), twenty.end(), 0.0);
     struct Case {
         const char* barrier;
         Surface surface;
@@ -774,37 +872,72 @@ TEST(NEBPathTest, BracketLooksIntoEveryGapBesideTheEndpoint)
         {"behind a dip",
          terrace(2.0, {{2.0, 2.75, -1.0}, {2.75, 3.0, 1.0}}),
          {0.0, 1.0, 2.0, 3.0},
-         {2.5, 2.75, 2.875},
+         {1.5, 1.75, 1.875, 2.5, 2.75, 2.875},
          2},
         {"in front of a level image",
          terrace(2.0, {{1.0, 2.0, 1.0}}),
          {0.0, 1.0, 2.0, 3.0},
-         {2.5, 1.5},
+         {1.5},
          1},
-        {"in front of two level images",
-         terrace(2.0, {{1.0, 2.0, 1.0}}),
-         {0.0, 1.0, 2.0, 3.0, 4.0},
-         {3.5, 2.5, 1.5},
+        {"in front of seventeen level images",
+         terrace(1.5, {{1.0, 1.5, 1.0}}),
+         twenty,
+         {1.5, 1.75, 1.25},
          1},
         {"between two level images",
          terrace(2.0, {{2.0, 3.0, 1.0}}),
          {0.0, 1.0, 2.0, 3.0, 4.0},
-         {3.5, 2.5},
+         {1.5, 1.75, 1.875, 2.5},
          2},
+        {"between the last level image and the endpoint",
+         terrace(2.0, {{3.0, 4.0, 1.0}}),
+         {0.0, 1.0, 2.0, 3.0, 4.0},
+         {1.5, 1.75, 1.875, 2.5, 3.5},
+         3},
         {"in front of the only image",
          terrace(1.0, {{0.0, 1.0, 1.0}}),
          {0.0, 1.0, 2.0},
-         {1.5, 0.5},
+         {0.5},
          1},
+        {"in front of an image that lies 6e-5 above the endpoint",
+         terrace(1.5, {{1.0, 2.0, 1.0}}),
+         {0.0, 1.0, 2.0 - 5.0 / 2048, 3.0},
+         {1.5 - 5.0 / 4096},
+         1},
+        {"in front of a point that lies 6e-5 above the endpoint",
+         terrace(1.5, {{1.0, 2.0 + 5.0 / 2048, 1.0}}),
+         {0.0, 1.0, 3.0},
+         {2.0, 2.5, 1.5},
+         1},
+        {"in front of an image that falls toward the endpoint",
+         terrace(1.9, {{1.0, 1.9, 1.0}, {1.9, 2.5, -0.02}}),
+         {0.0, 1.0, 2.0, 3.0},
+         {1.5},
+         1},
+        {"in front of a point that falls toward the endpoint",
+         terrace(1.4, {{1.0, 1.4, 1.0}, {1.4, 2.0, -0.02}}),
+         {0.0, 1.0, 2.0},
+         {1.5, 1.25},
+         1},
+        {"between a level point and one that falls toward the endpoint",
+         terrace(1.5, {{1.5, 1.72, 1.0}, {1.72, 2.0, -0.01}}),
+         {0.0, 1.0, 2.0},
+         {1.5, 1.75, 1.625},
+         1},
+        {"between a level image and a point that falls toward the endpoint",
+         terrace(2.0, {{2.0, 2.45, 1.0}, {2.45, 2.9, -0.02}}),
+         {0.0, 1.0, 2.0, 3.0},
+         {1.5, 1.75, 1.875, 2.5, 2.25},
+         2},
         {"none, one level image",
          terrace(1.5, {}),
          {0.0, 1.0, 2.0, 3.0},
-         {2.5, 1.5, 1.25, 1.375},
+         {1.5, 1.75, 1.25, 1.375, 2.5},
          -1},
         {"none, only a level image",
          terrace(0.5, {}),
          {0.0, 1.0, 2.0},
-         {1.5, 0.5, 0.25, 0.375},
+         {0.5, 0.75, 0.25, 0.375, 1.5},
          -1},
     };
     for (const Case& c: cases) {
@@ -852,6 +985,81 @@ TEST(NEBPathTest, BracketLooksIntoEveryGapBesideTheEndpoint)
             }
         }
     }
+}
+
+TEST(NEBPathTest, BracketMeasuresAPredictedSideOfTheGapWhereItStands)
+{
+    // One image in front of the last one has a wrong prediction.
+    struct Case {
+        const char* predicted;
+        Surface surface;
+        int image;
+        double prediction;  ///< Its energy. The slope is predicted as zero.
+        std::vector<double> measured;
+        int climber;
+    };
+    const std::vector<Case> cases = {
+        {"behind the barrier, but in front of it",
+         terrace(2.5, {{2.5, 3.0, 1.0}}),
+         2,
+         1.0,
+         {2.0, 2.5, 2.75},
+         2},
+        {"in front of the barrier, but behind it",
+         terrace(0.5, {{0.0, 0.5, 1.0}}),
+         1,
+         0.5,
+         {1.0, 0.5, 0.75, 0.25},
+         1},
+        {"in front of the barrier, but on it",
+         terrace(2.0, {{0.5, 1.5, 1.0}}),
+         1,
+         0.5,
+         {1.0},
+         1},
+    };
+    for (const Case& c: cases) {
+        SCOPED_TRACE(c.predicted);
+        auto path = bandOn({0.0, 1.0, 2.0, 3.0, 4.0}, c.surface);
+        gpr::neb::Image& predicted = path.image(c.image);
+        predicted.energy = c.prediction;
+        predicted.gradient(0) = 0.0;
+        predicted.evaluated = false;
+        const auto band = path;
+
+        const auto run = bracketOn(path, c.surface);
+        EXPECT_EQ(run.places, c.measured);
+        EXPECT_EQ(run.bracket.measured, static_cast<int>(c.measured.size()));
+        EXPECT_TRUE(run.bracket.found);
+        EXPECT_EQ(run.bracket.image, c.climber);
+        EXPECT_EQ(climberOf(path), c.climber);
+        EXPECT_TRUE(path.image(c.climber).evaluated);
+
+        // Without a true energy at that image nothing is known.
+        auto refused = band;
+        const auto nothing = bracketOn(refused, c.surface, /*accepted=*/0);
+        EXPECT_EQ(nothing.places.size(), 1u);
+        EXPECT_EQ(nothing.bracket.measured, 0);
+        EXPECT_EQ(nothing.bracket.image, -1);
+        EXPECT_FALSE(nothing.bracket.found);
+        EXPECT_FALSE(refused.image(c.image).evaluated);
+        EXPECT_EQ(gpr::neb::detail::hiddenBarrierEndpoint(refused), 4);
+    }
+
+    // A side that was measured keeps its values when no barrier is there.
+    const Surface slope = terrace(1.5, {});
+    auto path = bandOn({0.0, 1.0, 2.0, 3.0}, slope);
+    path.image(1).evaluated = false;
+    path.image(1).energy = 0.5;
+    const auto run = bracketOn(path, slope);
+    EXPECT_EQ(run.places,
+              (std::vector<double>{1.0, 1.5, 1.75, 1.25, 1.375, 2.5}));
+    EXPECT_FALSE(run.bracket.found);
+    EXPECT_EQ(run.bracket.image, -1);
+    EXPECT_TRUE(path.image(1).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(1).positions(0), 1.0);
+    EXPECT_DOUBLE_EQ(path.image(1).energy, slope(1.0).first);
+    EXPECT_TRUE(gpr::neb::detail::bandHasNoInteriorBarrier(path));
 }
 
 TEST(NEBPathTest, LevelMinimumInTheGapDoesNotRuleTheBarrierOut)
@@ -1020,6 +1228,47 @@ TEST(NEBPathTest, ImageInTheWellOfAnEndpointDoesNotStandOnTheBarrier)
     }
 }
 
+TEST(NEBPathTest, ImageOnTheFlankOfTheBarrierClimbsTowardTheSaddle)
+{
+    // Image 2 is the only measured one of the band. Predictions stand between
+    // it and the endpoints.
+    const auto band = [](double energy, double slope) {
+        auto path = bandWithSlopes({0.0, 1.0, energy, 0.5, -1.0},
+                                   {0.0, 1.0, slope, -1.0, 0.0});
+        path.image(1).evaluated = false;
+        path.image(3).evaluated = false;
+        return path;
+    };
+    const auto climbs = [](const gpr::neb::NEBPath& path) {
+        return gpr::neb::detail::climbsTowardTruePesSaddle(
+            path, /*climbing_index=*/2, /*force_quiet_tol=*/0.05);
+    };
+    const auto is_saddle = [](const gpr::neb::NEBPath& path) {
+        return gpr::neb::detail::hasTruePesSaddleEnergyCertificate(
+            path, /*saddle_index=*/2, /*force_quiet_tol=*/0.05);
+    };
+    // On the flank the slope leads down past the energy of the reactant. That
+    // is no saddle, and the force takes the image up.
+    const auto flank = band(13.0, 200.0);
+    EXPECT_TRUE(climbs(flank));
+    EXPECT_FALSE(is_saddle(flank));
+    // At the top of the barrier it has arrived.
+    const auto top = band(13.0, 0.01);
+    EXPECT_TRUE(climbs(top));
+    EXPECT_TRUE(is_saddle(top));
+    // At rest in the well of the reactant it does neither.
+    const auto well = band(0.02, 0.03);
+    EXPECT_FALSE(climbs(well));
+    EXPECT_FALSE(is_saddle(well));
+    // Beside a higher measured image it does neither as well.
+    auto beside = flank;
+    beside.image(3).energy = 14.0;
+    EXPECT_TRUE(climbs(beside));
+    beside.image(3).evaluated = true;
+    EXPECT_FALSE(climbs(beside));
+    EXPECT_FALSE(is_saddle(beside));
+}
+
 TEST(NEBPathTest, WellOfAnEndpointReachesAcrossLevelImages)
 {
     // Image 1 lies 0.02 above the product and 2 away from it. Image 2 stands
@@ -1030,9 +1279,9 @@ TEST(NEBPathTest, WellOfAnEndpointReachesAcrossLevelImages)
         return bandWithSlopes({0.0, 2.02, energy_beside, 2.0},
                               {0.0, slope, 0.0, 0.0});
     };
-    // The slope at image 1 leads down to the energy of the product, and image
-    // 2 is level with the product.
-    for (const double beside: {1.98, 2.01}) {
+    // The slope at image 1 leads down to the energy of the product. Image 2 is
+    // level with the product, or higher than image 1.
+    for (const double beside: {1.98, 2.01, 2.5}) {
         SCOPED_TRACE(beside);
         EXPECT_TRUE(restsInEndpointWell(band(-0.03, beside), 1));
         EXPECT_FALSE(standsOnBarrier(band(-0.03, beside), 1));
@@ -1040,13 +1289,76 @@ TEST(NEBPathTest, WellOfAnEndpointReachesAcrossLevelImages)
         EXPECT_FALSE(restsInEndpointWell(band(-0.005, beside), 1));
         EXPECT_TRUE(standsOnBarrier(band(-0.005, beside), 1));
     }
-    // A minimum below the product or a barrier above it ends the well, and an
-    // image without a measurement says nothing.
-    EXPECT_FALSE(restsInEndpointWell(band(-0.03, 1.9), 1));
-    EXPECT_FALSE(restsInEndpointWell(band(-0.03, 2.5), 1));
-    auto unknown = band(-0.03, 1.98);
-    unknown.image(2).evaluated = false;
-    EXPECT_FALSE(restsInEndpointWell(unknown, 1));
+    // A minimum below the product separates the two.
+    const auto separated = band(-0.03, 1.8);
+    EXPECT_FALSE(restsInEndpointWell(separated, 1));
+    // The prediction of one does not, and neither does one on the other side
+    // of image 1, where the band has folded.
+    auto predicted = separated;
+    predicted.image(2).evaluated = false;
+    EXPECT_TRUE(restsInEndpointWell(predicted, 1));
+    auto folded = separated;
+    folded.image(2).positions(0) = 0.5;
+    EXPECT_TRUE(restsInEndpointWell(folded, 1));
+}
+
+TEST(NEBPathTest, PredictedMinimumDoesNotKeepTheBracketAway)
+{
+    // Image 2 is at rest, 6e-5 above the product at x = 3, and the barrier
+    // stands in front of it. Image 3 between the two is level with the
+    // product, but has the energy of a minimum.
+    using gpr::neb::detail::hiddenBarrierEndpoint;
+    using gpr::neb::detail::standsOnBarrier;
+    const Surface surface = terrace(1.5, {{1.0, 2.0 + 5.0 / 2048, 1.0}});
+    auto path = bandOn({0.0, 1.0, 2.0, 2.5, 3.0}, surface);
+    path.image(3).energy = 0.5;
+    EXPECT_TRUE(standsOnBarrier(path, 2));
+    EXPECT_EQ(hiddenBarrierEndpoint(path), -1);
+
+    path.image(3).evaluated = false;
+    EXPECT_FALSE(standsOnBarrier(path, 2));
+    EXPECT_EQ(hiddenBarrierEndpoint(path), 4);
+    const auto run = bracketOn(path, surface);
+    EXPECT_EQ(run.places, (std::vector<double>{2.5, 1.5}));
+    EXPECT_EQ(run.bracket.image, 1);
+    EXPECT_TRUE(run.bracket.found);
+    EXPECT_EQ(climberOf(path), 1);
+}
+
+TEST(NEBPathTest, ImageOnAPlateauAsHighAsTheEndpointIsInItsWell)
+{
+    // The image stands 1 from the product, without a slope. A rise of 5e-5,
+    // a thousandth of the force tolerance on this way, tells it apart.
+    using gpr::neb::detail::hiddenBarrierEndpoint;
+    using gpr::neb::detail::standsOnBarrier;
+    const auto band = [](double rise) {
+        return bandWithSlopes({0.0, 1.0, 2.0 + rise, 2.0},
+                              {0.0, 1.0, 0.0, 0.0});
+    };
+    for (const double rise: {1.0e-12, 1.0e-8, 4.0e-5}) {
+        SCOPED_TRACE(rise);
+        EXPECT_FALSE(standsOnBarrier(band(rise), 2));
+        EXPECT_EQ(climberOf(band(rise)), -1);
+        EXPECT_EQ(hiddenBarrierEndpoint(band(rise)), 3);
+    }
+    EXPECT_TRUE(standsOnBarrier(band(6.0e-5), 2));
+    EXPECT_EQ(climberOf(band(6.0e-5)), 2);
+    EXPECT_EQ(hiddenBarrierEndpoint(band(6.0e-5)), -1);
+
+    // In a folded band a lower image stands between the two, which are 2
+    // apart. The rise still has to exceed 1e-4.
+    const auto folded = [](double rise) {
+        return bandWithSlopes({0.0, 2.0 + rise, 1.0, 2.0},
+                              {0.0, 0.0, 1.0, 0.0});
+    };
+    for (const double rise: {1.0e-12, 9.0e-5}) {
+        SCOPED_TRACE(rise);
+        EXPECT_FALSE(standsOnBarrier(folded(rise), 1));
+        EXPECT_EQ(climberOf(folded(rise)), -1);
+        EXPECT_EQ(hiddenBarrierEndpoint(folded(rise)), 3);
+    }
+    EXPECT_TRUE(standsOnBarrier(folded(1.1e-4), 1));
+    EXPECT_EQ(climberOf(folded(1.1e-4)), 1);
 }
 
 TEST(NEBPathTest, ImageLeavesAMinimumForTheHigherMaximumBesideIt)

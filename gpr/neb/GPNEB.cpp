@@ -1996,9 +1996,12 @@ bool isTruePesSaddleEnergyCandidate(double saddle_energy,
            saddle_ulp_above >= product_energy;
 }
 
-bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
-                                       double force_quiet_tol,
-                                       bool force_quiet_adjacent)
+namespace {
+
+/// True when a measured image lies above both endpoints and no measured image
+/// refutes that it is the maximum of the band.
+bool isMeasuredBandMaximum(const NEBPath& path, int saddle_index,
+                           double force_quiet_tol)
 {
     if (saddle_index <= 0 || saddle_index >= path.numImages() - 1) {
         return false;
@@ -2010,10 +2013,6 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
             path.image(path.numImages() - 1).energy)) {
         return false;
     }
-    // An image that has slid into the well of an endpoint ties that endpoint
-    // or lies a little above it, and the band beside it can lie below.
-    if (restsInEndpointWell(path, saddle_index)) return false;
-    (void)force_quiet_adjacent;
     // Strict local maximum on the band: both adjacent images, when they
     // carry true energies, must sit strictly below the candidate. A flat
     // product-adjacent basin (Baker 03 H2CO dual-channel bar~0.02 with
@@ -2052,6 +2051,25 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
         }
     }
     return true;
+}
+
+}  // namespace
+
+bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index,
+                                       double force_quiet_tol,
+                                       bool /*force_quiet_adjacent*/)
+{
+    // An image that has slid into the well of an endpoint ties that endpoint
+    // or lies a little above it, and the band beside it can lie below.
+    return isMeasuredBandMaximum(path, saddle_index, force_quiet_tol) &&
+           standsOnBarrier(path, saddle_index);
+}
+
+bool climbsTowardTruePesSaddle(const NEBPath& path, int climbing_index,
+                               double force_quiet_tol)
+{
+    return isMeasuredBandMaximum(path, climbing_index, force_quiet_tol) &&
+           showsBarrier(path, climbing_index);
 }
 
 /// Confidence a rival image must reach, in posterior standard
@@ -2150,7 +2168,7 @@ void assignClimbingImageFromEvaluatedEnergies(NEBPath& path)
     }
     const int climb = highestEvaluatedInteriorImageIndex(path);
     // Same barrier rule as NEBPath::enableClimbingImage: a measured image
-    // that is not strictly above the higher endpoint keeps its spring.
+    // that does not lie above both endpoints keeps its spring.
     if (interiorAboveHigherEndpoint(path, climb)) {
         path.image(climb).is_climbing = true;
     }
@@ -2656,7 +2674,7 @@ int selectOieAdjacentMepRecoveryTarget(bool ci_active,
                                        double mep_force_tol)
 {
     if (!ci_active ||
-        !hasTruePesSaddleEnergyCertificate(path, ci_idx, energy_force_tol)) {
+        !climbsTowardTruePesSaddle(path, ci_idx, energy_force_tol)) {
         return -1;
     }
     const int target =
@@ -3580,8 +3598,8 @@ AdjacentMepTrialAssessment AdjacentMepRecoveryState::assessPendingTrial(
     assessment.perpendicular_force =
         ciPerpendicularForceVector(trial_path, target_idx_);
     assessment.residual = ciPerpendicularForceResidual(trial_path, target_idx_);
-    assessment.saddle_energy_certificate = hasTruePesSaddleEnergyCertificate(
-        trial_path, ci_idx_, energy_force_tol);
+    assessment.saddle_energy_certificate =
+        climbsTowardTruePesSaddle(trial_path, ci_idx_, energy_force_tol);
     assessment.step = assessMeasuredResidualStep(
         source_image_.positions, source_perpendicular_force_, source_residual_,
         pending_trial_position_, assessment.perpendicular_force,
@@ -10494,8 +10512,8 @@ GPNEBResult runGpOieNeb(
         return saddle_energy - std::min(e0, en);
     };
     auto certifiedClimbIndex = [&](int climb_idx) {
-        if (detail::hasTruePesSaddleEnergyCertificate(path, climb_idx,
-                                                      config.conv_tol)) {
+        if (detail::climbsTowardTruePesSaddle(path, climb_idx,
+                                              config.conv_tol)) {
             return climb_idx;
         }
         return -1;
@@ -15461,6 +15479,7 @@ GPNEBResult runGpOieNeb(
         // until it lies above both endpoints. Its rows join this outer's
         // batch, so that one refit takes them all.
         detail::BarrierBracket barrier_bracket;
+        const std::size_t rows_before_bracket = oracle_indices.size();
         if (config.climbing_image && ci_band_force_gate_ready &&
             !pending_band_action.active() && !pending_fixed_point.active()) {
             barrier_bracket = detail::bracketBarrier(path, [&](int image_idx,
@@ -15516,18 +15535,21 @@ GPNEBResult runGpOieNeb(
                         pruned_in_outer;
                 if (config.verbose && log_rank == 0)
                     logBarrierBracket("gp_oie", outer, path, barrier_bracket);
+                // A row belongs to the path where its image stands now.
+                for (std::size_t k = 0; k < oracle_indices.size(); ++k) {
+                    const int image_idx = oracle_indices[k];
+                    if (k < rows_before_bracket &&
+                        image_idx != barrier_bracket.image)
+                        continue;
+                    oracle_off_path_position[k] =
+                        detail::positionsCoincide(
+                            oracle_positions_batch[k],
+                            path.image(image_idx).positions)
+                            ? 0
+                            : 1;
+                }
             }
             if (barrier_bracket.image > 0) {
-                const Eigen::VectorXd& place =
-                    path.image(barrier_bracket.image).positions;
-                for (std::size_t k = 0; k < oracle_indices.size(); ++k) {
-                    if (oracle_indices[k] == barrier_bracket.image)
-                        oracle_off_path_position[k] =
-                            detail::positionsCoincide(oracle_positions_batch[k],
-                                                      place)
-                                ? 0
-                                : 1;
-                }
                 // The band has moved: the sweep, the curvature pairs and the
                 // recovery anchors belong to the geometry before.
                 any_oracle_path_update = true;
@@ -15957,8 +15979,8 @@ GPNEBResult runGpOieNeb(
         }
         if (detail::shouldRetainOieBestClimbSnapshot(
                 ci_active, current_ci_merit_force, best_climb_oracle_force,
-                detail::hasTruePesSaddleEnergyCertificate(path, ci_idx,
-                                                          config.conv_tol),
+                detail::climbsTowardTruePesSaddle(path, ci_idx,
+                                                  config.conv_tol),
                 climbRestartBarrier(ci_idx), best_climb_barrier)) {
             best_climb_oracle_force = current_ci_merit_force;
             recordBestClimbRestartSnapshot(ci_idx);
@@ -16065,6 +16087,10 @@ GPNEBResult runGpOieNeb(
         const bool ci_true_saddle_energy_ok =
             detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx,
                                                       config.conv_tol);
+        // Until its force is quiet, the climbing image only has to be on its
+        // way to the barrier. The steps and the restarts below read this.
+        const bool ci_climbs_toward_saddle = detail::climbsTowardTruePesSaddle(
+            path, conv_ci_idx, config.conv_tol);
         const bool same_previous_ci_oracle =
             previous_ci_oracle_index &&
             *previous_ci_oracle_index == conv_ci_idx;
@@ -16075,7 +16101,7 @@ GPNEBResult runGpOieNeb(
             detail::shouldApplyOieTrueForceBbCorrection(
                 ci_active, current_ci_oracle_updates_path, conv_ci_idx,
                 previous_ci_oracle_index.value_or(-1), current_ci_oracle_force,
-                previous_ci_oracle_force_norm, ci_true_saddle_energy_ok);
+                previous_ci_oracle_force_norm, ci_climbs_toward_saddle);
         const double model_noise_tol =
             detail::effectiveModelNoiseTolerance(config);
         auto refreshAdjacentMepRecovery = [&]() {
@@ -16186,7 +16212,7 @@ GPNEBResult runGpOieNeb(
         const bool ci_force_quiet =
             std::isfinite(ci_force_now) && ci_force_now < model_noise_tol;
         const bool band_collapse_unconfident =
-            !ci_true_saddle_energy_ok &&
+            !ci_climbs_toward_saddle &&
             !detail::posteriorVarianceConverged(max_chain_var,
                                                 uncertainty_threshold);
         // The surrogate relaxation carried the band above the best measured
@@ -16204,7 +16230,7 @@ GPNEBResult runGpOieNeb(
         // point without that check can still be a surrogate excursion.
         const bool climb_measured =
             conv_ci_idx > 0 && conv_ci_idx < path.numImages() - 1 &&
-            path.image(conv_ci_idx).evaluated && ci_true_saddle_energy_ok;
+            path.image(conv_ci_idx).evaluated && ci_climbs_toward_saddle;
         const bool band_excursion =
             !climb_measured && have_best_climb_positions &&
             std::isfinite(band_spread) && std::isfinite(best_climb_barrier) &&
@@ -16215,7 +16241,9 @@ GPNEBResult runGpOieNeb(
             (ci_force_quiet || band_collapse_unconfident || band_excursion)) {
             const double cur_bar_now = climbRestartBarrier(conv_ci_idx);
             detail::OieLowerBarrierEvidence current_evidence;
-            current_evidence.true_pes_local_max = ci_true_saddle_energy_ok;
+            current_evidence.true_pes_local_max = ci_force_quiet
+                                                      ? ci_true_saddle_energy_ok
+                                                      : ci_climbs_toward_saddle;
             lower_barrier_checked = true;
             lower_barrier_action = decideRestoreByThompson(
                 detail::selectOieLowerBarrierAction(
@@ -16740,7 +16768,7 @@ GPNEBResult runGpOieNeb(
         // step). The step's own trust radius bounds the retries.
         if (!result.converged && !config.outer_iter_hook && session &&
             ci_active && config.climbing_image_converged_only &&
-            ci_true_saddle_energy_ok && conv_ci_idx > 0 &&
+            ci_climbs_toward_saddle && conv_ci_idx > 0 &&
             conv_ci_idx < n_imgs - 1 && path.image(conv_ci_idx).evaluated) {
             int measured_step_calls = 0;
             double& step_radius =
@@ -17360,8 +17388,8 @@ GPNEBResult runGpOieNeb(
             if (!result.converged && !hook_converged && ci_gp_min_trap &&
                 previous_ci_oracle_position && previous_ci_oracle_force &&
                 same_previous_ci_oracle &&
-                detail::hasTruePesSaddleEnergyCertificate(path, hook_ci_idx,
-                                                          config.conv_tol)) {
+                detail::climbsTowardTruePesSaddle(path, hook_ci_idx,
+                                                  config.conv_tol)) {
                 if (detail::applyOieBbForceCorrection(
                         path, hook_ci_idx, *previous_ci_oracle_position,
                         *previous_ci_oracle_force, hook_ci_force_vector,
@@ -17422,8 +17450,8 @@ GPNEBResult runGpOieNeb(
             } else if (detail::shouldRetainOieBestClimbSnapshot(
                            ci_active, hook_ci_merit_force,
                            best_climb_oracle_force,
-                           detail::hasTruePesSaddleEnergyCertificate(
-                               path, hook_ci_idx, config.conv_tol),
+                           detail::climbsTowardTruePesSaddle(path, hook_ci_idx,
+                                                             config.conv_tol),
                            climbRestartBarrier(hook_ci_idx),
                            best_climb_barrier)) {
                 best_climb_oracle_force = hook_ci_merit_force;
@@ -19422,13 +19450,14 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     return true;
                 });
             if (wallClockReached()) break;
-            if (bracket.image > 0) {
-                const Image& moved = path.image(bracket.image);
-                auto& m = meas[static_cast<std::size_t>(bracket.image)];
+            for (int i = 1; i < n_images - 1; ++i) {
+                const Image& image = path.image(i);
+                if (!image.evaluated || measured_current(i)) continue;
+                auto& m = meas[static_cast<std::size_t>(i)];
                 m.have = true;
-                m.positions = moved.positions;
-                m.energy = moved.energy;
-                m.gradient = moved.gradient;
+                m.positions = image.positions;
+                m.energy = image.energy;
+                m.gradient = image.gradient;
                 m.trust = config.gp_local_trust;
                 ++m.count;
             }

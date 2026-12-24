@@ -2792,6 +2792,45 @@ PairOnACurve pairOnAStaircase(const Staircase& surface)
             [surface](double x) { return surface.slope(x); }};
 }
 
+// A step up to a flat valley, with a narrow barrier on it: two fragments that
+// separate. The reactant is at 0 and the product at 8. The valley between the
+// barrier and the product is wide enough for several images.
+struct Valley {
+    double step;   ///< Where the energy rises to the valley.
+    double width;  ///< Width of that rise.
+
+    static constexpr double kTop = 5.0;
+    static constexpr double kReach = 0.4;
+
+    double energy(double x) const
+    {
+        const double u = (x - kTop) / kReach;
+        return 0.5 * (1.0 + std::tanh((x - step) / width)) + std::exp(-u * u);
+    }
+    double slope(double x) const
+    {
+        const double u = (x - kTop) / kReach;
+        const double rise = 1.0 / std::cosh((x - step) / width);
+        return 0.5 * rise * rise / width - 2.0 * u / kReach * std::exp(-u * u);
+    }
+    double barrier() const
+    {
+        double before = kTop - kReach;
+        double behind = kTop + kReach;
+        while (behind - before > 1.0e-9) {
+            const double middle = 0.5 * (before + behind);
+            (slope(middle) > 0.0 ? before : behind) = middle;
+        }
+        return before;
+    }
+};
+
+PairOnACurve pairInAValley(const Valley& surface)
+{
+    return {[surface](double x) { return surface.energy(x); },
+            [surface](double x) { return surface.slope(x); }};
+}
+
 // Even places from one end of a band to the other.
 std::vector<double> evenBand(double from, double to, int images)
 {
@@ -2947,6 +2986,56 @@ TEST(GPNEBTest, SearchFindsTheBarrierBesideTheHigherEndpoint)
                 expectSaddleAt(
                     searchPairBand(pair, start.band, mode, climber_only), pair,
                     barrier);
+            }
+        }
+    }
+}
+
+// Points and images in a flat valley are level with the product, and the
+// barrier stands in front of them. None of them may rule it out, and a small
+// force on one of them is not that of the saddle.
+TEST(GPNEBTest, SearchFindsTheBarrierInFrontOfAFlatValley)
+{
+    struct Start {
+        const char* name;
+        Valley surface;
+        std::vector<double> band;
+    };
+    // At x = 6 the first valley lies 0.0018 eV below the product. The other
+    // two lie 0.0004 and 0.0005 eV above it there, with an atomic force of
+    // 0.022 and 0.024 eV/A.
+    const Valley below{4.6, 0.6};
+    const Valley above{4.4, 0.4};
+    const Valley steep{4.4, 0.3};
+    const std::vector<Start> starts = {
+        {"first point behind the barrier", below, {0.0, 4.0, 8.0}},
+        {"image behind the barrier", below, {0.0, 2.0, 4.0, 6.0, 8.0}},
+        {"image above the product", above, {0.0, 2.0, 4.0, 6.0, 8.0}},
+        {"image above the product and a level one",
+         above,
+         {0.0, 3.0, 6.0, 7.0, 8.0}},
+        {"every image behind the barrier",
+         steep,
+         {0.0, 6.0, 6.5, 7.0, 7.5, 8.0}},
+    };
+    for (const auto& start: starts) {
+        const PairOnACurve pair = pairInAValley(start.surface);
+        const double barrier = start.surface.barrier();
+        for (const bool backward: {false, true}) {
+            std::vector<double> band = start.band;
+            if (backward) std::reverse(band.begin(), band.end());
+            for (const auto mode:
+                 {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+                  gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+                for (const bool climber_only: {true, false}) {
+                    SCOPED_TRACE(std::string(start.name) +
+                                 (backward ? ", backward" : "") + ", mode " +
+                                 std::to_string(static_cast<int>(mode)) +
+                                 (climber_only ? ", climber only" : ", band"));
+                    expectSaddleAt(
+                        searchPairBand(pair, band, mode, climber_only), pair,
+                        barrier);
+                }
             }
         }
     }

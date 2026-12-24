@@ -132,8 +132,8 @@ public:
     /**
      * @brief Enable climbing image on the highest-energy intermediate image.
      *
-     * The image climbs only when that energy is strictly above the higher
-     * endpoint. Otherwise no image climbs, and every interior image keeps
+     * The image climbs only when it lies above both endpoints by more than
+     * rounding. Otherwise no image climbs, and every interior image keeps
      * its spring.
      */
     void enableClimbingImage();

@@ -1819,6 +1819,14 @@ enum class OieRelaxationRestartSource {
     const NEBPath& path, int saddle_index, double force_quiet_tol,
     bool force_quiet_adjacent = false);
 
+/// True when a band can be taken up again from a climbing image: like
+/// hasTruePesSaddleEnergyCertificate, but an image on the flank of the
+/// barrier counts as well. From there the slope leads down to an endpoint,
+/// and the force takes the image up. No search stops on this answer.
+[[nodiscard]] bool climbsTowardTruePesSaddle(const NEBPath& path,
+                                             int climbing_index,
+                                             double force_quiet_tol);
+
 /// MEP certificate over available exact CI-adjacent gradients. Callers that
 /// require an exhaustive certificate fill the adjacent stencil first;
 /// missing gradients provide no refuting evidence here. The value is
