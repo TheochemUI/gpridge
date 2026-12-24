@@ -2096,6 +2096,17 @@ struct OieBandPosteriorReadiness {
 [[nodiscard]] int selectOieInnerProposalAcquisitionImage(
     const OieBandPosteriorReadiness& readiness) noexcept;
 
+/// @brief The image that the posterior named before the relaxation, or -1
+/// when the relaxed band does not need that measurement any more.
+///
+/// The relaxation has moved the image. Where the posterior resolves it now,
+/// or a training row has its place, a measurement teaches the model nothing.
+/// The next relaxation would then start and end as this one did, and name the
+/// same image again, while the image that stopped it is never measured.
+[[nodiscard]] int retainOieAcquisitionImage(
+    int image, const OieBandPosteriorReadiness& relaxed,
+    const std::vector<char>& image_observed_current) noexcept;
+
 /// Assess the complete energy-and-gradient posterior over an indexed band.
 /// Endpoint entries are ignored. The force ceiling is the larger of the
 /// requested L2 force tolerance squared and the D-channel likelihood floor.

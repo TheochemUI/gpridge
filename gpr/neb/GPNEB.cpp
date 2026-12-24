@@ -635,6 +635,19 @@ int selectOieInnerProposalAcquisitionImage(
                : -1;
 }
 
+int retainOieAcquisitionImage(
+    int image, const OieBandPosteriorReadiness& relaxed,
+    const std::vector<char>& image_observed_current) noexcept
+{
+    if (image <= 0) return -1;
+    const auto i = static_cast<std::size_t>(image);
+    const bool observed =
+        i < image_observed_current.size() && image_observed_current[i] != 0;
+    const bool resolved = i < relaxed.per_image_deficit.size() &&
+                          relaxed.per_image_deficit[i] <= 1.0;
+    return observed || resolved ? -1 : image;
+}
+
 double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance)
 {
@@ -13306,6 +13319,9 @@ GPNEBResult runGpOieNeb(
             variance_probe.force_certification_per_image, uncertainty_threshold,
             detail::effectiveModelNoiseTolerance(config),
             gp.getPhysicalTotalDiagonalRegularization(), current_band_observed);
+        current_band_acquisition_image = detail::retainOieAcquisitionImage(
+            current_band_acquisition_image, joint_readiness,
+            current_band_observed);
         const auto reported_joint_readiness =
             detail::assessOieBandPosteriorReadiness(
                 variance_probe.per_image, uncertainty_threshold,

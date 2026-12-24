@@ -5791,6 +5791,34 @@ TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
         -1);
 }
 
+// The posterior named an image before the relaxation moved it. The search
+// measures it at the new place only while the posterior does not resolve it
+// there and no training row stands there.
+TEST(GPNEBTest, RelaxedBandDropsAnAcquisitionThatTeachesNothing)
+{
+    using gpr::neb::detail::retainOieAcquisitionImage;
+    const double unknown = std::numeric_limits<double>::quiet_NaN();
+    gpr::neb::detail::OieBandPosteriorReadiness relaxed;
+    relaxed.force_resolved = false;
+    relaxed.acquisition_image = 2;
+    relaxed.per_image_deficit = {0.0, 0.16, 4.5, 1.0, 1.01, unknown, 0.0};
+    const std::vector<char> unobserved(7, 0);
+
+    EXPECT_EQ(retainOieAcquisitionImage(1, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(2, relaxed, unobserved), 2);
+    EXPECT_EQ(retainOieAcquisitionImage(3, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(4, relaxed, unobserved), 4);
+    EXPECT_EQ(retainOieAcquisitionImage(5, relaxed, unobserved), 5);
+
+    std::vector<char> observed = unobserved;
+    observed[2] = 1;
+    EXPECT_EQ(retainOieAcquisitionImage(2, relaxed, observed), -1);
+
+    // No image was named, and a band without an assessment keeps the name.
+    EXPECT_EQ(retainOieAcquisitionImage(-1, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(2, {}, {}), 2);
+}
+
 TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)
 {
     Eigen::VectorXd source(6);
