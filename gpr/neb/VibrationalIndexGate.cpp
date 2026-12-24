@@ -381,8 +381,6 @@ struct StencilRecord {
     CartesianOracleStencil stencil;
 };
 
-std::map<std::string, StencilRecord> stencil_cache;
-
 std::string geometryKey(const Eigen::VectorXd& center,
                         gpr::optim::VibrationalStencil mode, double step,
                         const Frame& frame)
@@ -413,9 +411,20 @@ std::string geometryKey(const Eigen::VectorXd& center,
 
 }  // namespace
 
-void resetForceStopStencilCache()
+struct ForceStopStencilCache {
+    std::map<std::string, StencilRecord> records;
+};
+
+void resetForceStopStencilCache() { }
+
+void shareForceStopStencilCache(ActiveLearningSession* session,
+                                GPNEBResult& result)
 {
-    stencil_cache.clear();
+    if (session == nullptr) return;
+    if (!session->force_stop_stencil_cache)
+        session->force_stop_stencil_cache =
+            std::make_shared<ForceStopStencilCache>();
+    result.force_stop_stencil_cache = session->force_stop_stencil_cache;
 }
 
 void writeForceStopHandoff(const std::string& archive_dir,
@@ -581,6 +590,10 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         config.vibrational_stencil;
     const Frame frame = frameFor(climbing.positions, atoms);
     if (!frame.usable) return;
+    if (!result.force_stop_stencil_cache)
+        result.force_stop_stencil_cache =
+            std::make_shared<ForceStopStencilCache>();
+    auto& stencil_cache = result.force_stop_stencil_cache->records;
     gpr::optim::ForceStopStencilQuery query;
     query.family = gpr::optim::SaddleSearchFamily::Neb;
     query.requested = config.force_stop_certificate;

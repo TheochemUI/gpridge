@@ -1287,6 +1287,11 @@ struct GPNEBConfig {
     std::function<void(const std::vector<Eigen::VectorXd>& history,
                        const std::vector<Eigen::VectorXd>& live)>
         gp_local_row_probe;
+
+    /// gp-state.npz loaded into the session before the search. Empty
+    /// leaves the session unseeded. A directory or an output path is
+    /// resolved the same way as the driver's --restart flag.
+    std::string restart_state_path;
 };
 
 namespace detail {
@@ -3816,6 +3821,10 @@ struct GPNEBResult {
     bool force_stop_deferred = false;
     /// The stencil was measured and did not resolve an index.
     bool force_stop_inconclusive = false;
+    /// Stencils of this result. A session copies its cache here before
+    /// the certificate, so a resumed band reuses its own measurements
+    /// and not those of another potential.
+    std::shared_ptr<ForceStopStencilCache> force_stop_stencil_cache;
     Eigen::MatrixXd force_stop_positions;
     /// Orthonormal Cartesian directions of that stencil, one column each.
     Eigen::MatrixXd force_stop_directions;

@@ -448,9 +448,15 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
                             const gpr::AtomsConfiguration* atoms);
 
-/// Drop the in-process stencil cache. Tests use this so a previous
-/// geometry cannot satisfy a later count.
+/// Retained so existing tests still call it. The stencil cache now
+/// belongs to the search, so there is no process-wide map to clear.
 void resetForceStopStencilCache();
+
+/// Give result the session's stencil cache, creating one when the
+/// session has none. A null session leaves the result to allocate its
+/// own cache inside the certificate.
+void shareForceStopStencilCache(ActiveLearningSession* session,
+                                GPNEBResult& result);
 
 /// Write the handed stencil where a following saddle reads it: the
 /// observation archive the saddle opens as its seed archive.

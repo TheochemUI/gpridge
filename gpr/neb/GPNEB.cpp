@@ -21664,6 +21664,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      std::isfinite(path.saddleForce(image)) &&
                                      path.saddleForce(image) < config.conv_tol;
             if (force_under) {
+                shareForceStopStencilCache(session, result);
                 certifyForceStoppedNeb(
                     result, oracle, cfg,
                     session != nullptr ? &session->atoms_config : nullptr);

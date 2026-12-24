@@ -207,6 +207,11 @@ struct SharedParameterState {
 ///     answers ~predictAtImage~ when the slot has at least
 ///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
 ///     falls back to the global GP.
+/// Stencils measured while certifying a force-stopped band. The map
+/// lives in the search, not in the process: its key does not name the
+/// potential.
+struct ForceStopStencilCache;
+
 struct ActiveLearningSession {
     struct IndexedObservation {
         int image_index = -1;
@@ -4164,6 +4169,12 @@ private:
             (void)gp.parkTrainingCholeskyFactor();
         }
     }
+
+public:
+    /// Force-stop stencils measured by this search. A second search holds
+    /// another cache, so a different potential at the same geometry is
+    /// measured again.
+    std::shared_ptr<ForceStopStencilCache> force_stop_stencil_cache;
 };
 
 }  // namespace neb

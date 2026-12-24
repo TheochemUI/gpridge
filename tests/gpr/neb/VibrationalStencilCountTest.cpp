@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -472,4 +473,157 @@ TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
         EXPECT_EQ(calls, 2 * 3);
         EXPECT_FALSE(result.force_stop_certified);
     }
+}
+
+namespace {
+
+/// Two-atom harmonic bond, stationary at separation re. A single atom has
+/// no vibrational complement, so the force-stop cache does not store its
+/// stencil. This molecule has one vibration, and the cache does.
+struct HarmonicWell {
+    double k = 4.0;
+    double re = 1.0;
+    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(6);
+    HarmonicWell()
+    {
+        x0(3) = re;
+    }
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
+    {
+        const Eigen::Vector3d d(x(3) - x(0), x(4) - x(1), x(5) - x(2));
+        const double r = d.norm();
+        const double stretch = r - re;
+        const double energy = 0.5 * k * stretch * stretch;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (r > 0.0) {
+            const Eigen::Vector3d unit = (k * stretch / r) * d;
+            gradient.head<3>() = -unit;
+            gradient.tail<3>() = unit;
+        }
+        return {energy, gradient};
+    }
+};
+
+/// Morse bond with the same stationary geometry. Its curvature at the
+/// minimum is 2 De a^2, which is not the harmonic k above.
+struct MorseWell {
+    double de = 1.0;
+    double a = 1.7;
+    double re = 1.0;
+    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(6);
+    MorseWell()
+    {
+        x0(3) = re;
+    }
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
+    {
+        const Eigen::Vector3d d(x(3) - x(0), x(4) - x(1), x(5) - x(2));
+        const double r = d.norm();
+        const double stretch = r - re;
+        const double ex = std::exp(-a * stretch);
+        const double one_minus = 1.0 - ex;
+        const double energy = de * one_minus * one_minus;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(x.size());
+        if (r > 0.0) {
+            const Eigen::Vector3d unit =
+                (2.0 * de * a * ex * one_minus / r) * d;
+            gradient.head<3>() = -unit;
+            gradient.tail<3>() = unit;
+        }
+        return {energy, gradient};
+    }
+};
+
+template <class Potential>
+gpr::neb::GPNEBResult certifyWell(const Potential& potential, int* calls)
+{
+    const Eigen::VectorXd centre = potential.x0;
+    Eigen::VectorXd shift = Eigen::VectorXd::Zero(centre.size());
+    shift(0) = 0.3;
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(centre - shift, centre + shift, 1);
+    auto& climbing = result.path->image(1);
+    const auto held = potential(centre);
+    climbing.positions = centre;
+    climbing.energy = held.first;
+    climbing.gradient = held.second;
+    climbing.evaluated = true;
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Full;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        if (calls != nullptr) ++*calls;
+        return potential(x);
+    };
+    gpr::neb::certifyForceStoppedNeb(result, oracle, config, nullptr);
+    return result;
+}
+
+template <class Potential>
+void expectStencilFrom(const gpr::neb::GPNEBResult& result,
+                       const Potential& potential)
+{
+    ASSERT_GT(result.force_stop_positions.cols(), 1);
+    ASSERT_EQ(result.force_stop_gradients.rows(),
+              result.force_stop_positions.cols());
+    ASSERT_EQ(result.force_stop_gradients.cols(),
+              result.force_stop_positions.rows());
+    for (Eigen::Index j = 0; j < result.force_stop_positions.cols(); ++j) {
+        const auto sample = potential(result.force_stop_positions.col(j));
+        ASSERT_EQ(sample.second.size(), result.force_stop_gradients.cols());
+        for (Eigen::Index k = 0; k < sample.second.size(); ++k) {
+            EXPECT_DOUBLE_EQ(result.force_stop_gradients(j, k),
+                             sample.second(k))
+                << "point " << j << " component " << k;
+        }
+    }
+}
+
+}  // namespace
+
+TEST(VibrationalStencilCount, SecondPotentialDoesNotReuseTheFirstHessian)
+{
+    // Each search owns its stencil cache. The key names the geometry, the
+    // step and the masses and not the potential, so two results at this
+    // geometry each measure their own Hessian.
+    gpr::neb::resetForceStopStencilCache();
+    const HarmonicWell harmonic;
+    const MorseWell morse;
+    int harmonic_calls = 0;
+    int morse_calls = 0;
+    const auto first = certifyWell(harmonic, &harmonic_calls);
+    const auto second = certifyWell(morse, &morse_calls);
+    EXPECT_GT(harmonic_calls, 0);
+    EXPECT_EQ(morse_calls, harmonic_calls);
+    expectStencilFrom(first, harmonic);
+    expectStencilFrom(second, morse);
+}
+
+TEST(VibrationalStencilCount, TwoThreadsMeasureTheirOwnPotentials)
+{
+    gpr::neb::resetForceStopStencilCache();
+    const HarmonicWell harmonic;
+    const MorseWell morse;
+    gpr::neb::GPNEBResult harmonic_result;
+    gpr::neb::GPNEBResult morse_result;
+    int harmonic_calls = 0;
+    int morse_calls = 0;
+    std::thread harmonic_thread(
+        [&] { harmonic_result = certifyWell(harmonic, &harmonic_calls); });
+    std::thread morse_thread(
+        [&] { morse_result = certifyWell(morse, &morse_calls); });
+    harmonic_thread.join();
+    morse_thread.join();
+    EXPECT_GT(harmonic_calls, 0);
+    EXPECT_GT(morse_calls, 0);
+    expectStencilFrom(harmonic_result, harmonic);
+    expectStencilFrom(morse_result, morse);
 }
