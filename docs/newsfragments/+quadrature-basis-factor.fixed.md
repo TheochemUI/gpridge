@@ -1,0 +1,1 @@
+The quadrature posterior of a model without mean basis functions carried an Eigen factor whose status had never been set, and copying it read that value. No result depended on it, but the read is undefined behaviour, and a sanitizer build of GCC stops there.
