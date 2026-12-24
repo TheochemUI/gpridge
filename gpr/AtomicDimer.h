@@ -214,6 +214,101 @@ certifyDimerRelaxationCycle(const gpr::Coord& current,
            (step - previous_step).norm() <= cutoff * scale;
 }
 
+/// A point of the surrogate walk with the mode followed there.
+struct DimerWalkPoint {
+    gpr::Coord positions;
+    gpr::Coord orientation;
+    double force = std::numeric_limits<double>::infinity();
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+};
+
+/// Finds a surrogate walk that circulates.
+///
+/// A fixed surrogate can hold the walk for ever. Where a further curvature
+/// passes through zero, the walk follows another mode on each side, and the
+/// steps of both sides lead back to that surface. Every geometry and every
+/// step is new there, so the two certificates above do not hold. Levitt and
+/// Ortner describe such cycles of saddle searches (SIAM J. Numer. Anal. 55,
+/// 2204-2227, 2017).
+///
+/// The second half of the walk is judged after 128, 256, 512, ... steps. It
+/// led nowhere when its path is many times the distance between its ends and
+/// its last quarter found no lower force than the quarter before. A walk that
+/// goes somewhere covers hardly more path than distance, and a walk that
+/// converges lowers the force. The path of a bounded walk outgrows every
+/// distance, so a cycle is found whatever its period is.
+class DimerWalkRecurrence {
+public:
+    /// Steps of the first half that is judged.
+    static constexpr gpr::Index_t kShortestHalf = 64;
+    /// Path of a half that led nowhere, in distances between its ends.
+    static constexpr double kPathPerDistance = 16.0;
+    /// Least part of the force that a converging walk loses in a quarter.
+    static constexpr double kForceDecrease = 0.01;
+
+    /// Takes the point the walk has reached. True when the walk circulates;
+    /// lowest() is then the point of the last quarter with the lowest force.
+    /// A repeated call at the same positions is no step.
+    [[nodiscard]] bool circulates(const gpr::Coord& positions,
+                                  const gpr::Coord& orientation, double force,
+                                  double curvature)
+    {
+        if (latest_.size() == 0) {
+            latest_ = positions;
+            return false;
+        }
+        const double step = (positions - latest_).norm();
+        if (!(step > 0.0)) return false;
+        latest_ = positions;
+        ++steps_;
+        if (steps_ > half_) {
+            path_ += step;
+            if (steps_ <= half_ + half_ / 2)
+                earlier_force_ = std::min(earlier_force_, force);
+            else if (lowest_.positions.size() == 0 || force < lowest_.force)
+                lowest_ = {positions, orientation, force, curvature};
+            if (steps_ < 2 * half_) return false;
+            distance_ = (positions - middle_).norm();
+            if (path_ >= kPathPerDistance * distance_ &&
+                !(lowest_.force < (1.0 - kForceDecrease) * earlier_force_))
+                return true;
+            half_ = steps_;
+        }
+        if (steps_ == half_) {
+            middle_ = positions;
+            path_ = 0.0;
+            earlier_force_ = std::numeric_limits<double>::infinity();
+            lowest_ = {};
+        }
+        return false;
+    }
+
+    [[nodiscard]] const DimerWalkPoint& lowest() const noexcept
+    {
+        return lowest_;
+    }
+    /// Path of the judged half.
+    [[nodiscard]] double path() const noexcept
+    {
+        return path_;
+    }
+    /// Distance between the ends of the judged half.
+    [[nodiscard]] double distance() const noexcept
+    {
+        return distance_;
+    }
+
+private:
+    gpr::Index_t steps_ = 0;
+    gpr::Index_t half_ = kShortestHalf;
+    gpr::Coord latest_;
+    gpr::Coord middle_;
+    double path_ = 0.0;
+    double distance_ = 0.0;
+    double earlier_force_ = std::numeric_limits<double>::infinity();
+    DimerWalkPoint lowest_;
+};
+
 /// A trusted negative-curvature MMF proposal must reduce the translated-force
 /// residual. Non-finite residuals terminate in every curvature regime. The
 /// strict comparison supplies condition-driven terminality without an

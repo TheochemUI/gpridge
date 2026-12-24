@@ -5541,6 +5541,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     bool translation_restarted_at_current_point = false;
     gpr::Coord previous_inner_step;
     double previous_inner_curvature = std::numeric_limits<double>::quiet_NaN();
+    DimerWalkRecurrence recurrence;
 
     // A stationary-curvature target tightens final force acceptance within
     // the local root basin. Its smaller value does not turn local steps
@@ -5756,6 +5757,31 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             }
             previous_inner_step = inner_step;
             previous_inner_curvature = curvature;
+            if (recurrence.circulates(middle_point.R, orient, force_now,
+                                      curvature)) {
+                const DimerWalkPoint& lowest = recurrence.lowest();
+                middle_point.R = lowest.positions;
+                orient = lowest.orientation;
+                curvature = lowest.curvature;
+                record_first_action(
+                    DimerSurrogateActionTermination::GeometryCycle, curvature,
+                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                    DimerResidualGlobalizationAction::AcceptTrial,
+                    middle_point.R);
+                R_previous = middle_point.R;
+                orient_previous = orient;
+                // This surrogate leads the walk nowhere else. Only a
+                // measurement changes it.
+                require_midpoint_oracle = true;
+                log_man << "Stopped the relaxation phase after "
+                        << inner_iter + 1
+                        << " inner iterations: the walk circulates (path "
+                        << recurrence.path() << " over a distance of "
+                        << recurrence.distance()
+                        << "); retained its lowest-force point for oracle "
+                           "acquisition.\n";
+                break;
+            }
         }
 
         // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES

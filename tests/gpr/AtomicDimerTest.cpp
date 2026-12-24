@@ -7452,6 +7452,99 @@ TEST(DimerRelaxationCycleCertificateTest,
     EXPECT_FALSE(empty_prec.terminate);
 }
 
+// Steps until the walk is found to circulate, at most limit.
+template <class Place, class Force>
+int stepsUntilItCirculates(atmd::DimerWalkRecurrence& recurrence, int limit,
+                           const Place& place, const Force& force)
+{
+    gpr::Coord point(1, 3), mode(1, 3);
+    for (int step = 0; step <= limit; ++step) {
+        const auto [x, y] = place(step);
+        point << x, y, 0.0;
+        mode << static_cast<double>(step), 0.0, 0.0;
+        if (recurrence.circulates(point, mode, force(step), -1.0 - step))
+            return step;
+    }
+    return limit + 1;
+}
+
+TEST(DimerWalkRecurrenceTest, StepsBackAcrossASurfaceCirculate)
+{
+    // Twenty steps lead to the surface y = 0. From there every step crosses
+    // it and moves on by 0.4 percent of its length.
+    const auto place = [](int step) {
+        const double x = step < 20 ? 0.05 * step : 1.0 + 1.2e-7 * (step - 20);
+        const double y = step < 20 ? 0.0 : (step % 2 == 0 ? 1.5e-5 : -1.5e-5);
+        return std::pair{x, y};
+    };
+    // Every step is a decrease, by 1e-11.
+    const auto force = [](int step) { return 0.582134 - 1.0e-11 * step; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 128);
+    // The last point has the lowest force, and it keeps its own mode.
+    EXPECT_NEAR(recurrence.path(), 64 * 3.0e-5, 1.0e-6);
+    EXPECT_NEAR(recurrence.distance(), 64 * 1.2e-7, 1.0e-10);
+    EXPECT_EQ(recurrence.lowest().positions(0, 0), place(128).first);
+    EXPECT_EQ(recurrence.lowest().force, force(128));
+    EXPECT_EQ(recurrence.lowest().orientation(0, 0), 128.0);
+    EXPECT_EQ(recurrence.lowest().curvature, -129.0);
+}
+
+TEST(DimerWalkRecurrenceTest, CycleOfManyStepsCirculates)
+{
+    // Forty steps go once round a circle, and the force swings with them.
+    const auto place = [](int step) {
+        const double angle = 2.0 * std::numbers::pi * step / 40.0;
+        return std::pair{0.1 * std::cos(angle), 0.1 * std::sin(angle)};
+    };
+    const auto force = [](int step) {
+        return 0.5 + 0.1 * std::sin(2.0 * std::numbers::pi * step / 40.0);
+    };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 256);
+    EXPECT_NEAR(recurrence.lowest().force, 0.4, 1.0e-12);
+}
+
+TEST(DimerWalkRecurrenceTest, WalkThatGoesSomewhereGoesOn)
+{
+    // The force rises on the way out of a minimum.
+    const auto place = [](int step) {
+        return std::pair{0.01 * step, step % 2 == 0 ? 0.0 : 0.01};
+    };
+    const auto force = [](int step) { return 0.1 + 1.0e-3 * step; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 4097);
+}
+
+TEST(DimerWalkRecurrenceTest, WalkThatConvergesGoesOn)
+{
+    // The walk swings across a narrow valley and hardly moves along it. The
+    // force falls by a thousandth in every step.
+    const auto force = [](int step) { return std::pow(0.999, step); };
+    const auto place = [&](int step) {
+        const double y = 0.01 * force(step);
+        return std::pair{1.0e-6 * step, step % 2 == 0 ? y : -y};
+    };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 4097);
+}
+
+TEST(DimerWalkRecurrenceTest, RepeatedPointIsNoStep)
+{
+    // The walk can judge a point twice, with a fresh translation the second
+    // time.
+    const auto twice = [](int call) {
+        return std::pair{0.0, (call / 2) % 2 == 0 ? 0.0 : 1.0};
+    };
+    const auto force = [](int) { return 1.0; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, twice, force), 2 * 128);
+    // A walk that stays where it is has no path.
+    const auto rest = [](int) { return std::pair{0.5, 0.5}; };
+    atmd::DimerWalkRecurrence resting;
+    EXPECT_EQ(stepsUntilItCirculates(resting, 1024, rest, force), 1025);
+}
+
 TEST(DimerRelaxationProgressCertificateTest,
      NegativeCurvatureRequiresStrictResidualDescent)
 {
