@@ -2117,7 +2117,13 @@ if distributed_linalg_backend or get_option('use_mpi')
         test(
             'test_wall_clock_' + wall_clock_case + '_np2',
             wall_clock_mpiexec,
-            args: ['-np', '2', wall_clock_mpi_probe, wall_clock_case],
+            args: [
+                '-np',
+                '2',
+                '--oversubscribe',
+                wall_clock_mpi_probe,
+                wall_clock_case,
+            ],
             env: test_env,
             timeout: 60,
             is_parallel: false,
