@@ -116,6 +116,15 @@ CliArgs parseCli(int argc, char** argv)
         }));
 
     parser.add(
+        Option("--params")
+            .argName("FILE")
+            .help("Repeat the command stored in a resolved-parameter record. "
+                  "The file is the only argument.")
+            .handler([](std::string_view) {
+                std::cerr << "Error: --params FILE is the whole command\n";
+                std::exit(1);
+            }));
+    parser.add(
         Option("--version").help("print version information").handler([&]() {
             std::cout << colorizer.heading("gprd") << " (gpridge)\n";
             std::exit(0);

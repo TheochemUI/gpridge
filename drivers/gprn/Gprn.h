@@ -69,6 +69,7 @@
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/cli/ResolvedParams.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
@@ -181,6 +182,25 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
 CliArgs parseCli(int argc, char** argv);
 
 std::vector<std::string> cliArgLines(const CliArgs& a);
+
+/// Flags whose handlers ran during the most recent parseCli.
+void resetCliFlagTouches();
+void noteCliFlag(const char* name);
+bool cliFlagTouched(const std::string& flag);
+
+/// Every dumped field with the stage that set it.
+std::vector<gpr::cli::ResolvedField> resolvedCliFields(const CliArgs& cli,
+                                                       bool from_params);
+
+/// Replace argc/argv with the command stored by --params. The storage
+/// must outlive the parse. A mixed command exits.
+bool adoptResolvedParams(int& argc, char**& argv,
+                         std::vector<std::string>& storage,
+                         std::vector<char*>& pointers);
+
+/// Write the resolved record beside --output.
+void writeResolvedRun(const CliArgs& cli, int argc, char** argv,
+                      bool from_params, const std::string& oracle_calls);
 
 void dumpCliArgs(const CliArgs& a);
 

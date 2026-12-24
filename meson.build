@@ -1474,6 +1474,7 @@ gpridge_sources = files(
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
     'gpr/prior/PotentialPriorMean.cpp',
+    'gpr/cli/ResolvedParams.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
@@ -3757,6 +3758,7 @@ if build_drivers
     # compiling the driver a second time. (Not a static library, for the
     # reason given at ira_align_sources above.)
     gprd_driver_sources = files(
+        'drivers/gprd/ArgLines.cpp',
         'drivers/gprd/Cli.cpp',
         'drivers/gprd/Options.cpp',
         'drivers/gprd/Problem.cpp',
@@ -3764,6 +3766,7 @@ if build_drivers
         'drivers/gprd/Run.cpp',
         'drivers/gprd/Search.cpp',
         'drivers/gprd/Stencil.cpp',
+        'drivers/gprd/WriteResolved.cpp',
     )
     gprd = executable(
         'gprd',
@@ -3815,6 +3818,7 @@ if build_drivers
         'drivers/gprn/Output.cpp',
         'drivers/gprn/Run.cpp',
         'drivers/gprn/Setup.cpp',
+        'drivers/gprn/WriteResolved.cpp',
     ) + ira_align_sources
     gprn = executable(
         'gprn',

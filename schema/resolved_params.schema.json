@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Resolved driver parameters",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "command",
+    "argv",
+    "parameters",
+    "origins",
+    "versions",
+    "digests",
+    "seed",
+    "seed_origin",
+    "oracle_calls"
+  ],
+  "properties": {
+    "format": {"type": "string"},
+    "command": {"type": "string"},
+    "argv": {"type": "array", "items": {"type": "string"}},
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "origins": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": ["default", "config", "profile", "cli", "params"]
+      }
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "digests": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "seed": {"type": "string"},
+    "seed_origin": {"type": "string"},
+    "oracle_calls": {"type": "string"}
+  }
+}

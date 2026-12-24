@@ -106,7 +106,31 @@ int runGprn(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
 
+    std::vector<std::string> params_storage;
+    std::vector<char*> params_argv;
+    const bool from_params =
+        adoptResolvedParams(argc, argv, params_storage, params_argv);
     auto cli = parseCli(argc, argv);
+    struct ResolvedGuard {
+        const CliArgs* cli = nullptr;
+        int argc = 0;
+        char** argv = nullptr;
+        bool from_params = false;
+        std::string oracle_calls;
+        ~ResolvedGuard()
+        {
+            if (cli == nullptr || cli->dump_cli_args) return;
+            try {
+                const std::string calls =
+                    oracle_calls.empty()
+                        ? std::to_string(pot::oracleEvaluations())
+                        : oracle_calls;
+                writeResolvedRun(*cli, argc, argv, from_params, calls);
+            } catch (const std::exception& error) {
+                std::cerr << "resolved parameters: " << error.what() << "\n";
+            }
+        }
+    } resolved_guard{&cli, argc, argv, from_params, {}};
     gpr::linalg::configureStablePosteriorVariance(
         cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
@@ -1671,6 +1695,7 @@ int runGprn(int argc, char** argv)
         std::cout << "Outer relaxation iterations: "
                   << oracle_summary.outer_iterations << " across "
                   << oracle_summary.attempts << " attempt(s)\n";
+        resolved_guard.oracle_calls = std::to_string(oracle_to_conv);
         std::cout << "Oracle calls (to convergence): " << oracle_to_conv
                   << "  (endpoints=" << oracle_summary.endpoints
                   << ", initial=" << oracle_summary.initial

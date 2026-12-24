@@ -3,8 +3,11 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <iostream>
+#include <vector>
 
 #include "drivers/gprd/Gprd.h"
+#include "drivers/gprd/ResolvedRun.h"
 #include "gpr/prior/PotentialPriorMean.h"
 
 namespace gprd::driver {
@@ -24,8 +27,31 @@ int runGprd(int argc, char** argv)
 
     // --help, --version and a rejected argv call std::exit inside parseCli.
     // std::exit skips destructors, so parse before MPI_Init; otherwise
-    // MPI_Finalize never runs.
+    // MPI_Finalize never runs. --params replaces argv before that parse so
+    // the stored command is what the run resolves.
+    std::vector<std::string> params_storage;
+    std::vector<char*> params_argv;
+    const bool from_params =
+        adoptResolvedParams(argc, argv, params_storage, params_argv);
     auto cli = parseCli(argc, argv);
+    // Every return after a successful parse records the resolved parameters.
+    // parseCli exits before this guard exists, so --help writes no file.
+    struct ResolvedGuard {
+        const CliArgs* cli = nullptr;
+        int argc = 0;
+        char** argv = nullptr;
+        bool from_params = false;
+        ~ResolvedGuard()
+        {
+            if (cli == nullptr) return;
+            try {
+                writeResolvedRun(*cli, argc, argv, from_params,
+                                 std::to_string(pot::oracleEvaluations()));
+            } catch (const std::exception& error) {
+                std::cerr << "resolved parameters: " << error.what() << "\n";
+            }
+        }
+    } resolved_guard{&cli, argc, argv, from_params};
     [[maybe_unused]] gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
     gp_state_write_failed = false;

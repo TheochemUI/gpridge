@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 154 options.
+The page lists 155 options.
 
 ## Build and invoke
 
@@ -215,6 +215,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--help` | flag | off | Show this help message and exit. |
 | `--version` | flag | off | Print version information. |
+| `--params <FILE>` | path | unset | Repeat the command stored in a resolved-parameter record. The file is the only argument. |
 | `--no-cite` | flag | off | Suppress end-of-run citation banner on standard error (`GPRIDGE_NO_CITE=1` also suppresses it). |
 | `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
 | `--profile-dimer-times [<BOOL>]` | bool | `false` | Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search. |

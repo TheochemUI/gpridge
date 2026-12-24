@@ -88,6 +88,8 @@ if mpmath_python.found()
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 test_env.set('GPR_TEST_SOURCE_ROOT', meson.project_source_root())
+test_env.set('GPRN_BIN', meson.project_build_root() / 'gprn')
+test_env.set('GPRD_BIN', meson.project_build_root() / 'gprd')
 rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'),
     '-c',
@@ -1665,6 +1667,7 @@ test_array = [  #
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
     ['test_prior_potential_mean', files('gpr/prior/PotentialPriorMeanTest.cpp')],
+    ['test_resolved_params', files('gpr/cli/ResolvedParamsTest.cpp')],
     ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
     ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
@@ -2703,6 +2706,9 @@ foreach test : test_array
     endif
     if test.get(0) == 'test_capi_harmonic_prefactor'
         _case_timeout = 600
+    elif test.get(0) == 'test_resolved_params'
+        # Two driver processes each build a band and write a record.
+        _case_timeout = 120
     elif test.get(0) in [
         'test_gpneb',
         'test_capi_hssvd_neb',

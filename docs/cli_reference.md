@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 305 flags.
+The page lists 306 flags.
 
 ## Build and invoke
 
@@ -414,5 +414,6 @@ Basin descents with `--irc-step` need a live model because they request position
 | `--verbose` | flag | `on` | Verbose run logging (`GPNEBConfig::verbose` = true). Cancels a preceding `--quiet`. |
 | `--quiet` | flag | `off` | Suppress verbose run logging (`GPNEBConfig::verbose` = false). Cancels a preceding `--verbose`; last flag wins. |
 | `--dump-cli-args` | flag | n/a | Print every CliArgs field as a sorted key=value line, then exit 0. |
+| `--params <file>` | path | unset | Repeat the command stored in a resolved-parameter record. The file is the only argument. |
 | `--no-cite` | flag | `off` | Suppress end-of-run citation banner on standard error. `GPRIDGE_NO_CITE=1` also suppresses it. |
 | `--help, -h` | flag | n/a | Show this help message and exit. |

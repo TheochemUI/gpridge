@@ -4,9 +4,12 @@
 
 #include <charconv>
 #include <cstdlib>
+#include <string>
+#include <unordered_set>
 
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
+#include "gpr/cli/ResolvedParams.h"
 
 namespace gprn::driver {
 
@@ -206,11 +209,37 @@ const char* mmfHandoffPolicyName(gpr::neb::MmfHandoffPolicy policy)
 // Every value-taking boolean flag accepts the same true/false vocabulary and
 // rejects all other values. The --no-* negation flags are separate
 // zero-argument Options that force false.
+namespace {
+
+std::unordered_set<std::string>& touchedCliFlags()
+{
+    static std::unordered_set<std::string> flags;
+    return flags;
+}
+
+}  // namespace
+
+void resetCliFlagTouches()
+{
+    touchedCliFlags().clear();
+}
+
+void noteCliFlag(const char* name)
+{
+    if (name != nullptr) touchedCliFlags().insert(name);
+}
+
+bool cliFlagTouched(const std::string& flag)
+{
+    return touchedCliFlags().count(flag) != 0;
+}
+
 CliArgs parseCli(int argc, char** argv)
 {
     using Argum::Option;
     using Argum::Parser;
 
+    resetCliFlagTouches();
     CliArgs a;
     // Backing storage for CliArgs's raw `const char*` fields. A deque
     // never invalidates existing element addresses on further
@@ -273,58 +302,72 @@ CliArgs parseCli(int argc, char** argv)
     auto boolOpt = [&](const char* name, bool& field) {
         parser.add(Option(name).argName("BOOL").handler(
             [&field, bopt, name](std::string_view v) {
+                noteCliFlag(name);
                 field = bopt(name, v);
             }));
     };
     auto triOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("BOOL").handler(
             [&field, bopt, name](std::string_view v) {
+                noteCliFlag(name);
                 field = bopt(name, v) ? 1 : 0;
             }));
     };
     auto intOpt = [&](const char* name, int& field) {
         parser.add(Option(name).argName("N").handler(
             [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 field = gpr::cli::requireCliInt(name, v);
             }));
     };
     auto longOpt = [&](const char* name, long& field) {
         parser.add(Option(name).argName("N").handler(
             [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 field = gpr::cli::requireCliLong(name, v);
             }));
     };
     auto u64Opt = [&](const char* name, uint64_t& field) {
         parser.add(Option(name).argName("N").handler(
             [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 field = gpr::cli::requireCliUint64(name, v);
             }));
     };
     auto uintOpt = [&](const char* name, unsigned int& field) {
         parser.add(Option(name).argName("N").handler(
             [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 field = gpr::cli::requireCliUnsigned(name, v);
             }));
     };
     auto doubleOpt = [&](const char* name, double& field) {
         parser.add(Option(name).argName("VALUE").handler(
             [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 field = gpr::cli::requireCliDouble(name, v);
             }));
     };
     auto strOpt = [&](const char* name, std::string& field) {
         parser.add(Option(name).argName("VALUE").handler(
-            [&field, toStr](std::string_view v) { field = toStr(v); }));
+            [&field, toStr, name](std::string_view v) {
+                noteCliFlag(name);
+                field = toStr(v);
+            }));
     };
     auto cstrOpt = [&](const char* name, const char*& field) {
-        parser.add(
-            Option(name).argName("VALUE").handler([&field](std::string_view v) {
+        parser.add(Option(name).argName("VALUE").handler(
+            [&field, name](std::string_view v) {
+                noteCliFlag(name);
                 str_storage.emplace_back(v);
                 field = str_storage.back().c_str();
             }));
     };
     auto flagFalse = [&](const char* name, bool& field) {
-        parser.add(Option(name).handler([&field] { field = false; }));
+        parser.add(Option(name).handler([&field, name] {
+            noteCliFlag(name);
+            field = false;
+        }));
     };
 
     parser.add(Option("--help", "-h").handler([&] {
@@ -342,16 +385,29 @@ CliArgs parseCli(int argc, char** argv)
                        }
                    }));
     parser.add(Option("--quiet").handler([&] {
+        noteCliFlag("--quiet");
         a.quiet = true;
         a.verbose = false;
     }));
     parser.add(Option("--verbose").handler([&] {
+        noteCliFlag("--verbose");
         a.verbose = true;
         a.quiet = false;
     }));
-    parser.add(
-        Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
-    parser.add(Option("--no-cite").handler([&] { a.no_cite = true; }));
+    parser.add(Option("--dump-cli-args").handler([&] {
+        noteCliFlag("--dump-cli-args");
+        a.dump_cli_args = true;
+    }));
+    // The run reads the record before parseCli. Reaching this handler means
+    // the file was not the whole command.
+    parser.add(Option("--params").argName("FILE").handler([](std::string_view) {
+        std::cerr << "Error: --params FILE is the whole command\n";
+        std::exit(1);
+    }));
+    parser.add(Option("--no-cite").handler([&] {
+        noteCliFlag("--no-cite");
+        a.no_cite = true;
+    }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
@@ -1212,6 +1268,62 @@ void dumpCliArgs(const CliArgs& a)
                      gpr::linalg::distributedFactorizationName(a.linalg_mode),
                      a.linalg_threads)
               << "\n";
+}
+
+namespace {
+
+std::map<std::string, std::string> splitArgLines(
+    const std::vector<std::string>& lines)
+{
+    std::map<std::string, std::string> fields;
+    for (const std::string& line: lines) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        fields.emplace(line.substr(0, eq), line.substr(eq + 1));
+    }
+    return fields;
+}
+
+}  // namespace
+
+std::vector<gpr::cli::ResolvedField> resolvedCliFields(const CliArgs& cli,
+                                                       bool from_params)
+{
+    static constexpr std::pair<const char*, const char*> kFlagKeys[] = {
+#include "FlagKeyMap.inc"
+    };
+    const CliArgs defaults;
+    const auto values = splitArgLines(cliArgLines(cli));
+    const auto baseline = splitArgLines(cliArgLines(defaults));
+    std::vector<gpr::cli::ResolvedField> fields;
+    fields.reserve(values.size());
+    for (const auto& entry: values) {
+        gpr::cli::ResolvedField field;
+        field.key = entry.first;
+        field.value = entry.second;
+        const auto base = baseline.find(entry.first);
+        const bool differs =
+            base != baseline.end() && base->second != entry.second;
+        bool touched = false;
+        for (const auto& binding: kFlagKeys) {
+            if (binding.second == entry.first && cliFlagTouched(binding.first))
+                touched = true;
+        }
+        if (from_params)
+            field.origin = "params";
+        else if (touched && entry.first == "model_profile")
+            field.origin = "profile";
+        else if (touched)
+            field.origin = "cli";
+        else if (differs && cliFlagTouched("--config"))
+            field.origin = "config";
+        else if (differs)
+            field.origin = "cli";
+        else
+            field.origin = "default";
+        fields.push_back(std::move(field));
+    }
+    return fields;
 }
 
 }  // namespace gprn::driver

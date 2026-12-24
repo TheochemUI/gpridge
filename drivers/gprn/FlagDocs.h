@@ -1045,6 +1045,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
+    {"Diagnostics", "--params <file>",
+     "Repeat the command stored in a resolved-parameter record. The file "
+     "is the only argument."},
     {"Diagnostics", "--no-cite",
      "Suppress end-of-run citation banner on standard error. Default off. "
      "GPRIDGE_NO_CITE=1 also suppresses it."},
