@@ -345,6 +345,18 @@ if not cpp_compiler.has_argument('-ffp-contract=off')
 endif
 gpridge_args += ['-ffp-contract=off']
 
+# A coverage build counts the functions of this project only. Eigen's
+# templates are compiled into the same objects. Their counters take most of
+# the time of an unoptimized run, and the report drops those files anyway.
+if get_option('b_coverage')
+    add_project_arguments(
+        cpp_compiler.get_supported_arguments(
+            '-fprofile-filter-files=(^|/)(gpr|backend|managers|drivers)/;(^|/)main(_neb)?[.]cpp$',
+        ),
+        language: 'cpp',
+    )
+endif
+
 # simd_baseline is the -march of every library translation unit. It sets
 # the instructions the compiler may use. The default scalar_eigen build
 # keeps Eigen unvectorized, so the level does not change results.

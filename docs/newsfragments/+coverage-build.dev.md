@@ -1,0 +1,1 @@
+A coverage build (`-Db_coverage=true`) counts the functions of this project only. The counters of Eigen's templates took more than half of the time of an unoptimized test run, although the report drops those files: one case of `test_free_energy_rate` takes 94 s instead of 236 s, and one of `test_free_energy_surrogate` 185 s instead of 464 s.
