@@ -65,8 +65,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"NEB core", "--spring-constant <k_max>",
      "NEB spring constant ceiling. Default 5.0 (eOn)."},
     {"NEB core", "--spring-constant-min <k_min>",
-     "Spring constant floor for the variable-spring taper; negative "
-     "derives 0.1*k_max. Default -1."},
+     "Spring constant floor for the variable-spring taper of the standard "
+     "and aie modes; negative derives 0.1*k_max. The other modes hold every "
+     "spring at k_max. Default -1."},
     {"NEB core", "--neb-max-inner-iter N",
      "Cap on inner GP relaxation steps per outer iteration; nonpositive "
      "uses condition-driven relaxation. Default 0."},

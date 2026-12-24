@@ -19417,7 +19417,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     logBarrierBracket("gp_local", outer, path, bracket);
             }
         }
-        if (config.climbing_image && ci_active) path.enableClimbingImage();
+        // The marker changes the force on the image that takes it: a band at
+        // rest is not at rest there any more, and that image has to move.
+        if (config.climbing_image && ci_active) {
+            path.enableClimbingImage();
+            path.computeNEBForces();
+        }
 
         std::vector<char> frozen(static_cast<std::size_t>(n_images), 0);
         for (int i = 1; i < n_images - 1; ++i)
@@ -20492,11 +20497,11 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
     }
     path.setGeometricSpring(config.use_geometric_spring);
-    // The surrogate bands relax with a predicted interior and are certified
-    // on measured rows at the same geometry; one spring law serves both.
-    path.setEnergyWeightedSprings(config.mode != NEBMode::GP_AIE &&
-                                  config.mode != NEBMode::GP_OIE &&
-                                  config.mode != NEBMode::OIE);
+    // Standard and AIE bands measure every image wherever it goes. The other
+    // bands relax with a predicted interior and are certified on measured
+    // rows at the same geometry; one spring law serves both.
+    path.setEnergyWeightedSprings(config.mode == NEBMode::Standard ||
+                                  config.mode == NEBMode::AIE);
     path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
     EndpointSymmetry endpoint_symmetry;

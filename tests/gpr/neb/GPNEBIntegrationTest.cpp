@@ -2036,33 +2036,33 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 65);
-    EXPECT_NEAR(local.returned_true_force, 0.14862927270587484, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03466311300122, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 43);
+    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
 #endif
 }
 
-// The default window-16 band does not repeat a geometry inside the shared
-// duplicate distance. `add` drops the oldest quarter of a new row that
-// overflows, and the history drops one, so the live rows are the newest
-// history rows. Forcing the two lengths together moves this band off 65
-// calls, force 0.14862927270587484 and barrier 106.03466311300122. The 65
-// calls are the whole-band stop with climbing-image convergence off; the
-// saddle force and the barrier stay the recorded values.
+// This band measures more geometries than the default window of 16 holds.
+// `add` then drops the oldest quarter of the live rows and the history drops
+// one, so the live rows are the newest history rows. The calls are those of
+// the whole-band stop, with climbing-image convergence off.
 TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
 {
     int probes = 0;
+    bool overflowed = false;
     std::string mismatch;
     const auto local = mullerBrownBand(
         gpr::neb::NEBMode::GP_LOCAL, false, false,
         [&](const std::vector<Eigen::VectorXd>& history,
             const std::vector<Eigen::VectorXd>& live) {
             ++probes;
+            overflowed = overflowed || live.size() < history.size();
             if (!mismatch.empty() || liveIsNewestHistory(history, live)) return;
             mismatch = "history " + std::to_string(history.size()) + " live " +
                        std::to_string(live.size());
         });
     EXPECT_GT(probes, 0);
+    EXPECT_TRUE(overflowed);
     EXPECT_TRUE(mismatch.empty()) << mismatch;
     EXPECT_TRUE(local.converged);
 #ifdef GPR_LINALG_SCALAPACK
@@ -2071,9 +2071,9 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 65);
-    EXPECT_NEAR(local.returned_true_force, 0.14862927270587484, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03466311300122, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 43);
+    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
 #endif
 }
 
@@ -2792,12 +2792,23 @@ PairOnACurve pairOnAStaircase(const Staircase& surface)
             [surface](double x) { return surface.slope(x); }};
 }
 
+// Even places from one end of a band to the other.
+std::vector<double> evenBand(double from, double to, int images)
+{
+    std::vector<double> band;
+    for (int i = 0; i < images; ++i)
+        band.push_back(from + (to - from) * i / (images - 1.0));
+    return band;
+}
+
 // Search over the band through the given distances. The result counts every
-// call, and every row of the model holds one measured geometry.
+// call, and every row of the model holds one measured geometry. `repeats`
+// receives the calls within 1e-6 A of a geometry that was measured before.
 gpr::neb::GPNEBResult searchPairBand(
     const PairOnACurve& pair, const std::vector<double>& band,
     gpr::neb::NEBMode mode, bool climber_only,
-    const std::function<void(gpr::neb::GPNEBConfig&)>& configure = {})
+    const std::function<void(gpr::neb::GPNEBConfig&)>& configure = {},
+    int* repeats = nullptr)
 {
     gpr::EigenMatrix path(static_cast<Eigen::Index>(band.size()), 6);
     for (Eigen::Index i = 0; i < path.rows(); ++i)
@@ -2831,6 +2842,15 @@ gpr::neb::GPNEBResult searchPairBand(
                                   path.row(path.rows() - 1).transpose(),
                                   path.rows(), config, &session);
     EXPECT_EQ(result.oracle_calls, static_cast<int>(measured.size()));
+    if (repeats) {
+        *repeats = 0;
+        for (auto call = measured.begin(); call != measured.end(); ++call) {
+            const auto coincides = [&call](const Eigen::VectorXd& before) {
+                return (*call - before).norm() < 1.0e-6;
+            };
+            if (std::any_of(measured.begin(), call, coincides)) ++*repeats;
+        }
+    }
     const auto& rows = session.training_obs;
     for (Eigen::Index i = 0; i < rows.R.rows(); ++i) {
         // A row has the coordinates of its first draw. Its gradient is a mean
@@ -2881,12 +2901,7 @@ TEST(GPNEBTest, SearchFindsTheBarrierBesideTheHigherEndpoint)
     const Staircase low{0.25};
     const Staircase high{0.75};
     const auto even = [](const Staircase& surface, int images) {
-        std::vector<double> band;
-        for (int i = 0; i < images; ++i)
-            band.push_back(surface.minimum(0) +
-                           (surface.minimum(2) - surface.minimum(0)) * i /
-                               (images - 1.0));
-        return band;
+        return evenBand(surface.minimum(0), surface.minimum(2), images);
     };
     const auto reversed = [](std::vector<double> band) {
         std::reverse(band.begin(), band.end());
@@ -3001,10 +3016,7 @@ TEST(GPNEBTest, EvenBandAtRestClimbsToTheSaddle)
     };
     for (const auto& hop: hops) {
         for (const int images: hop.images) {
-            std::vector<double> band;
-            for (int i = 0; i < images; ++i)
-                band.push_back(hop.reactant + (hop.product - hop.reactant) * i /
-                                                  (images - 1.0));
+            const auto band = evenBand(hop.reactant, hop.product, images);
             for (const auto mode:
                  {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
                   gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
@@ -3029,6 +3041,49 @@ TEST(GPNEBTest, EvenBandAtRestClimbsToTheSaddle)
                             hop.pair, hop.barrier);
                     }
                 }
+            }
+        }
+    }
+}
+
+// The local search measures where its model expects something new. It returns
+// to no geometry that it has measured, neither with springs weighted by the
+// energy nor on a band at rest whose climbing image has to start moving.
+TEST(GPNEBTest, LocalBandMeasuresNoGeometryTwice)
+{
+    for (const double tilt: {0.25, 0.75}) {
+        const Staircase surface{tilt};
+        const PairOnACurve pair = pairOnAStaircase(surface);
+        for (const bool climber_only: {true, false}) {
+            for (const int images: {4, 5, 7, 9}) {
+                SCOPED_TRACE("tilt " + std::to_string(tilt) + ", " +
+                             std::to_string(images) + " images" +
+                             (climber_only ? ", climber only" : ", band"));
+                int repeats = -1;
+                const auto result = searchPairBand(
+                    pair,
+                    evenBand(surface.minimum(0), surface.minimum(2), images),
+                    gpr::neb::NEBMode::GP_LOCAL, climber_only, {}, &repeats);
+                expectSaddleAt(result, pair, surface.barrier(1));
+                EXPECT_EQ(repeats, 0) << result.oracle_calls << " calls";
+                EXPECT_LE(result.oracle_calls, 20);
+            }
+            for (const int images: {3, 4, 5}) {
+                SCOPED_TRACE("tilt " + std::to_string(tilt) + ", " +
+                             std::to_string(images) + " images at rest" +
+                             (climber_only ? ", climber only" : ", band"));
+                int repeats = -1;
+                const auto result = searchPairBand(
+                    pair,
+                    evenBand(surface.minimum(0), surface.minimum(1), images),
+                    gpr::neb::NEBMode::GP_LOCAL, climber_only,
+                    [](gpr::neb::GPNEBConfig& config) {
+                        config.spring_constant_min = config.spring_constant;
+                    },
+                    &repeats);
+                expectSaddleAt(result, pair, surface.barrier(0));
+                EXPECT_EQ(repeats, 0) << result.oracle_calls << " calls";
+                EXPECT_LE(result.oracle_calls, 20);
             }
         }
     }

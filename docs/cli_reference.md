@@ -53,7 +53,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--convergence-force-norm <norm>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
 | `--max-iterations <N>` | int | `200` | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | `--spring-constant <k_max>` | float | `5.0` | NEB spring constant ceiling. Default 5.0 (eOn). |
-| `--spring-constant-min <k_min>` | float | `-1.0` | Spring constant floor for the variable-spring taper; negative derives 0.1\*k_max. |
+| `--spring-constant-min <k_min>` | float | `-1.0` | Spring constant floor for the variable-spring taper of the standard and aie modes; negative derives 0.1\*k_max. The other modes hold every spring at k_max. |
 | `--neb-max-inner-iter <N>` | int | `0` | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | `--neb-reparam-period <N>` | int | `0` | Reparameterization period (compatibility knob). |
 | `--neb-reparam-tol <tol>` | float | `-1.0` | Reparameterization tolerance (compatibility knob). |
