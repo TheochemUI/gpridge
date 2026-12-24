@@ -270,7 +270,7 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
                 continue
             if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
                 continue
-            if text[first:pos].endswith("Cap'n Proto "):
+            if text[first:pos].endswith(("Cap'n Proto ", "Kernel Tuner ")):
                 continue
             last = text.find("\n", pos)
             line = text[first : last if last >= 0 else len(text)]
