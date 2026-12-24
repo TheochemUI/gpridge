@@ -453,10 +453,11 @@ BarrierBracket bracketBarrier(NEBPath& path, Measure&& measure)
     return bracket;
 }
 
-/// True when the band has no barrier: every energy is finite, no interior
-/// image shows one, and none can be hidden beside an endpoint. A non-finite
-/// energy leaves the barrier unknown, and a climbing-only stop that finds no
-/// climber must keep searching then.
+/// True when the band has no barrier: every energy is finite, the highest
+/// image shows none, and none can be hidden beside an endpoint. A lower image
+/// that shows one stands on a lower barrier or on a shoulder, and does not
+/// answer for the highest. A non-finite energy leaves the barrier unknown,
+/// and a climbing-only stop that finds no climber must keep searching then.
 static inline bool bandHasNoInteriorBarrier(const NEBPath& path)
 {
     const int last = path.numImages() - 1;

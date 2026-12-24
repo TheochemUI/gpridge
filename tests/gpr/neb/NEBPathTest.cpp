@@ -987,6 +987,50 @@ TEST(NEBPathTest, BracketLooksIntoEveryGapBesideTheEndpoint)
     }
 }
 
+TEST(NEBPathTest, ShoulderBelowTheHighestImageIsNotTheBarrier)
+{
+    // The energy rests on a shoulder of 0.24 at 2, passes its maximum of 0.26
+    // at 3.47 and falls to the product at 6. The highest image, at 4, is
+    // already in the well of the product. The one on the shoulder is at rest
+    // above both endpoints, and the barrier is still in front of it.
+    using gpr::neb::detail::bandHasNoInteriorBarrier;
+    using gpr::neb::detail::showsBarrier;
+    struct Knot {
+        double energy, slope;
+    };
+    const std::vector<Knot> knots = {
+        {0.0, 0.0}, {0.24, 0.0}, {0.25, -0.04}, {0.22, 0.0}};
+    const Surface surface = [&knots](double x) {
+        // The cubic through the energies and slopes at both ends.
+        const int left = std::clamp(static_cast<int>(x / 2.0), 0, 2);
+        const Knot& a = knots[static_cast<std::size_t>(left)];
+        const Knot& b = knots[static_cast<std::size_t>(left + 1)];
+        const double t = x / 2.0 - left;
+        const double bend =
+            3.0 * (b.energy - a.energy) - 2.0 * (2.0 * a.slope + b.slope);
+        const double cubic =
+            2.0 * (a.energy - b.energy) + 2.0 * (a.slope + b.slope);
+        return std::pair{
+            a.energy + t * (2.0 * a.slope + t * (bend + t * cubic)),
+            a.slope + t * (bend + 1.5 * t * cubic)};
+    };
+    auto path = bandOn({0.0, 2.0, 4.0, 6.0}, surface);
+    ASSERT_EQ(path.highestEnergyImageIndex(), 2);
+    ASSERT_TRUE(showsBarrier(path, 1));
+    ASSERT_FALSE(showsBarrier(path, 2));
+    EXPECT_FALSE(bandHasNoInteriorBarrier(path));
+    ASSERT_EQ(gpr::neb::detail::hiddenBarrierEndpoint(path), 3);
+
+    const auto run = bracketOn(path, surface);
+    EXPECT_EQ(run.places, (std::vector<double>{3.0}));
+    EXPECT_TRUE(run.bracket.found);
+    // The image on the shoulder goes up to the measured point and climbs.
+    EXPECT_EQ(run.bracket.image, 1);
+    EXPECT_EQ(climberOf(path), 1);
+    EXPECT_NEAR(path.image(1).energy, 0.255, 1.0e-12);
+    EXPECT_GT(path.image(1).energy, path.image(2).energy);
+}
+
 TEST(NEBPathTest, BracketMeasuresAPredictedSideOfTheGapWhereItStands)
 {
     // One image in front of the last one has a wrong prediction.
