@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -1958,11 +1959,10 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
               run.actual);
 }
 
-// Three atoms in a row, the last one frozen on a maximum of the surface. The
-// two moving atoms sit at a saddle of index one. The curvature of the frozen
-// atom and the rigid motions it holds are no part of that index, whether the
-// stencil displaces the frozen atom or not.
-TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
+namespace {
+
+/// Three atoms in a row along x, the last one frozen.
+gpr::AtomsConfiguration rowWithAFrozenEnd()
 {
     gpr::AtomsConfiguration atoms;
     atoms.positions.resize(1, 9);
@@ -1983,21 +1983,42 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
     atoms.pairtype.resize(3, 3);
     atoms.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
     atoms.n_pt = 3;
-    gpr::Coord orient = gpr::Coord::Zero(1, 6);
-    orient(0, 0) = 1.0;
+    return atoms;
+}
 
-    const std::array<double, 9> curvature = {-1.0, 1.0, 1.0,   3.0, 1.0,
-                                             1.0,  0.5, -20.0, 1.0};
-    const auto surface = [&](long n, const double* R, double* F) {
+/// One spring per coordinate about the start of the search. The quartic term
+/// puts a minimum on both sides of a negative curvature.
+SearchSurface springsAtTheStart(const gpr::AtomsConfiguration& atoms,
+                                const std::array<double, 9>& curvature,
+                                double quartic)
+{
+    return [start = atoms.positions, curvature, quartic](
+               long n, const double* R, double* F) {
         double energy = 0.0;
         for (long i = 0; i < 3 * n; ++i) {
-            const double away = R[i] - atoms.positions(0, i);
-            energy +=
-                0.5 * curvature[static_cast<std::size_t>(i)] * away * away;
-            F[i] = -curvature[static_cast<std::size_t>(i)] * away;
+            const double stiffness = curvature[static_cast<std::size_t>(i)];
+            const double away = R[i] - start(0, i);
+            const double cubed = away * away * away;
+            energy += 0.5 * stiffness * away * away + quartic * cubed * away;
+            F[i] = -stiffness * away - 4.0 * quartic * cubed;
         }
         return energy;
     };
+}
+
+}  // namespace
+
+// The frozen atom of the row sits on a maximum of the surface and the two
+// moving atoms at a saddle of index one. The curvature of the frozen atom and
+// the rigid motions it holds are no part of that index, whether the stencil
+// displaces the frozen atom or not.
+TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
+{
+    const auto atoms = rowWithAFrozenEnd();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 0) = 1.0;
+    const auto surface = springsAtTheStart(
+        atoms, {-1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 0.5, -20.0, 1.0}, 0.0);
     for (const char* stencil: {"full", "vibrational"}) {
         SCOPED_TRACE(stencil);
         const auto run = runSearch(
@@ -2016,6 +2037,52 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
                   std::string::npos)
             << run.text;
         EXPECT_TRUE(run.stencil_ok) << run.text;
+    }
+}
+
+// The two moving atoms of the row rest on a point with two negative modes.
+// The stencil measures the frame of every atom and the search moves two of
+// them: it leaves that point, as it does without a frozen atom, and ends on a
+// saddle of index one.
+TEST(GprdCliTest, HigherOrderPointBesideAFrozenAtomIsLeft)
+{
+    const auto atoms = rowWithAFrozenEnd();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 0) = 1.0;
+    const auto surface = springsAtTheStart(
+        atoms, {-2.0, -1.0, 8.0, 8.0, 8.0, 8.0, 1.0, 1.0, 1.0}, 400.0);
+    for (const char* stencil: {"full", "vibrational"}) {
+        SCOPED_TRACE(stencil);
+        const auto run = runSearch(
+            atoms, orient, surface,
+            [&](CliArgs& cli) {
+                cli.force_stop_certificate = true;
+                cli.vibrational_stencil = stencil;
+                cli.oracle_stencil_output =
+                    (std::filesystem::path(::testing::TempDir()) /
+                     "gprd-frozen-higher-order-stencil.json")
+                        .string();
+            },
+            "gpridge_frozen_higher_order_test_out.h5");
+        EXPECT_NE(run.text.find("refining along the soft modes"),
+                  std::string::npos)
+            << run.text;
+        EXPECT_NE(run.text.find("min-mode escape"), std::string::npos)
+            << run.text;
+        EXPECT_TRUE(run.stencil_ok) << run.text;
+        EXPECT_NE(run.text.find("Converged: yes"), std::string::npos)
+            << run.text;
+        const std::string verdict = "Cartesian saddle certificate: ";
+        const auto last = run.text.rfind(verdict);
+        ASSERT_NE(last, std::string::npos) << run.text;
+        EXPECT_EQ(run.text.rfind(verdict + "first_order=1 higher_order=0"),
+                  last)
+            << run.text;
+        const long search = printedOracleCalls(run.text, "dimer total");
+        const long certificate =
+            std::max(0L, printedOracleCalls(run.text, "certificate"));
+        EXPECT_EQ(search + certificate, run.actual) << run.text;
+        EXPECT_EQ(run.provider, run.actual);
     }
 }
 
