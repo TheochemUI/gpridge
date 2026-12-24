@@ -30,7 +30,7 @@ module gpridge
 
   !> C ABI version this module was written against (gpridge_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 29
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 30
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -138,6 +138,9 @@ module gpridge
   ! Hyperparameter optimiser / objective
   integer(c_int), parameter, public :: GPR_HOPT_SCG  = 0
   integer(c_int), parameter, public :: GPR_HOPT_INLA = 1
+  integer(c_int), parameter, public :: GPR_HOPT_MAP_LBFGS = 2
+  integer(c_int), parameter, public :: GPR_HOPT_RGMIN_SCG = 3
+  integer(c_int), parameter, public :: GPR_HOPT_RGMIN_OPT = 4
   integer(c_int), parameter, public :: GPR_HOBJ_NLML = 0
   integer(c_int), parameter, public :: GPR_HOBJ_LOO  = 1
 
@@ -2193,6 +2196,63 @@ module gpridge
       type(c_ptr), value :: model
     end function
 
+    integer(c_int) function c_gpr_model_fit_kept(model, failed, reason, &
+        likelihood, lengthscales, capacity) &
+        bind(C, name='gpr_model_fit_kept')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      integer(c_int) :: failed
+      type(c_ptr) :: reason
+      real(c_double) :: likelihood, lengthscales(*)
+      integer(c_int), value :: capacity
+    end function
+
+    type(c_ptr) function c_gpr_build_report() bind(C, name='gpr_build_report')
+      import :: c_ptr
+    end function
+
+    integer(c_int) function c_gpr_neb_request_rgmin_method(name) &
+        bind(C, name='gpr_neb_request_rgmin_method')
+      import :: c_int, c_ptr
+      type(c_ptr), value :: name
+    end function
+
+    integer(c_int) function c_gpr_neb_request_restart(path) &
+        bind(C, name='gpr_neb_request_restart')
+      import :: c_int, c_ptr
+      type(c_ptr), value :: path
+    end function
+
+    integer(c_int) function c_gpr_set_tile_threads(threads) &
+        bind(C, name='gpr_set_tile_threads')
+      import :: c_int
+      integer(c_int), value :: threads
+    end function
+
+    integer(c_int) function c_gpr_tile_threads() &
+        bind(C, name='gpr_tile_threads')
+      import :: c_int
+    end function
+
+    type(c_ptr) function c_gpr_potential_from_name(name, parameters) &
+        bind(C, name='gpr_potential_from_name')
+      import :: c_ptr
+      type(c_ptr), value :: name, parameters
+    end function
+
+    integer(c_int) function c_gpr_minimize_potential(pot, atomic_nrs, box, &
+        R_init, n_coords, atoms, config, R_final, E_final, G_final, conv, &
+        n_calls) bind(C, name='gpr_minimize_potential')
+      import :: c_ptr, c_int, c_double, MinimizeConfig
+      type(c_ptr), value :: pot, atoms
+      integer(c_int), intent(in) :: atomic_nrs(*)
+      real(c_double), intent(in) :: box(*), R_init(*)
+      integer(c_int), value :: n_coords
+      type(MinimizeConfig), intent(in) :: config
+      real(c_double) :: R_final(*), E_final, G_final(*)
+      integer(c_int) :: conv, n_calls
+    end function
+
     subroutine c_gpr_train_phase_reset() bind(C, name='gpr_train_phase_reset')
     end subroutine
 
@@ -2827,6 +2887,7 @@ module gpridge
     procedure :: fit_iterations => gpmodel_fit_iterations
     procedure :: fit_restarts => gpmodel_fit_restarts
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
+    procedure :: fit_kept => gpmodel_fit_kept
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
     procedure :: set_rigid_null_deflation => gpmodel_set_rigid_null_deflation
@@ -2970,7 +3031,8 @@ module gpridge
   public :: gpr_oracle_lj, gpr_oracle_muller_brown, gpr_oracle_leps
 
   ! Version, ABI and errors
-  public :: gpr_version_string, gpr_error_message, gpr_last_error_message
+  public :: gpr_version_string, gpr_build_report, gpr_error_message
+  public :: gpr_last_error_message
   public :: gpr_last_error
   public :: gpr_check_abi
   public :: gpr_version_components, gpr_abi_version
@@ -2979,7 +3041,7 @@ module gpridge
   ! Build and runtime introspection
   public :: gpr_backend_name, gpr_backend_requires_mpi
   public :: gpr_mpi_initialized, gpr_mpi_world_rank, gpr_mpi_world_size
-  public :: gpr_omp_max_threads
+  public :: gpr_omp_max_threads, gpr_set_tile_threads, gpr_tile_threads
 
   ! Runtime configuration and train-phase timers
   public :: gpr_set_linalg_mode, gpr_linalg_mode
@@ -2991,9 +3053,11 @@ module gpridge
 
   ! Potential wrappers
   public :: gpr_potential_from_force, gpr_potential_from_force_with_uncertainty
+  public :: gpr_potential_from_name
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_minimize_potential
   public :: gpr_minimize_request_max_inner_steps
   public :: gpr_dimer_search_potential, gpr_dimer_search_raw
   public :: gpr_neb_search_potential
@@ -3001,6 +3065,7 @@ module gpridge
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
   public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
   public :: gpr_neb_request_vibrational_stencil
+  public :: gpr_neb_request_rgmin_method, gpr_neb_request_restart
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
@@ -3529,6 +3594,33 @@ contains
     character(len=:), allocatable :: reason
     reason = from_c_string(c_gpr_model_fit_stop_reason(self%handle))
   end function
+
+  !> A train that installed a posterior and kept its length scales.
+  !> failed is 1 when the fit did not converge. reason is the stop string.
+  !> likelihood is the last raw marginal likelihood. lengthscales receives
+  !> the scales that were kept and must have n_lengthscales entries.
+  subroutine gpmodel_fit_kept(self, failed, reason, likelihood, lengthscales, &
+      ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(inout) :: failed
+    character(len=:), allocatable, intent(out) :: reason
+    real(c_double), intent(inout) :: likelihood
+    real(c_double), intent(inout) :: lengthscales(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_failed
+    type(c_ptr) :: c_reason
+    real(c_double) :: c_likelihood
+
+    reason = ''
+    rc = c_gpr_model_fit_kept(self%handle, c_failed, c_reason, c_likelihood, &
+        lengthscales, int(size(lengthscales), c_int))
+    if (rc == GPR_SUCCESS) then
+      failed = int(c_failed)
+      reason = from_c_string(c_reason)
+      likelihood = c_likelihood
+    end if
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
 
   !> Configure the random-feature count or automatic held-out selection (-1).
   subroutine gpmodel_set_rff_features(self, n_features, force_tol_fraction, &
@@ -4117,6 +4209,34 @@ contains
     call report_status(rc, stat, errmsg)
   end function
 
+  !> A potential named in the registry. parameters is key=value text.
+  !> An unknown name or an engine that fails to load returns an invalid
+  !> handle and a status, and does not abort.
+  function gpr_potential_from_name(name, parameters, stat, errmsg) result(self)
+    character(len=*), intent(in) :: name
+    character(len=*), intent(in), optional :: parameters
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PotentialHandle) :: self
+    character(len=:), allocatable, target :: c_name, c_parameters
+    integer(c_int) :: rc
+
+    c_name = to_c_string(name)
+    if (present(parameters)) then
+      c_parameters = to_c_string(parameters)
+      self%handle = c_gpr_potential_from_name(c_loc(c_name), c_loc(c_parameters))
+    else
+      self%handle = c_gpr_potential_from_name(c_loc(c_name), c_null_ptr)
+    end if
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
+  end function
+
   function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, &
       errmsg) result(self)
     procedure(gpr_force_with_uncertainty_interface) :: fn
@@ -4454,6 +4574,52 @@ contains
   function gpr_version_string() result(version)
     character(len=:), allocatable :: version
     version = from_c_string(c_gpr_version())
+  end function
+
+  !> Library version, the commit when the build recorded one, and the
+  !> versions of the linked libraries. The caller does not free the string.
+  function gpr_build_report() result(report)
+    character(len=:), allocatable :: report
+    report = from_c_string(c_gpr_build_report())
+  end function
+
+  !> rgmin method of the next RGMIN_OPT search on this thread.
+  subroutine gpr_neb_request_rgmin_method(name, stat, errmsg)
+    character(len=*), intent(in) :: name
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    character(len=:), allocatable, target :: text
+    integer(c_int) :: rc
+    text = to_c_string(name)
+    rc = c_gpr_neb_request_rgmin_method(c_loc(text))
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> gp-state archive of the next NEB search on this thread. An empty
+  !> path clears a pending request.
+  subroutine gpr_neb_request_restart(path, stat, errmsg)
+    character(len=*), intent(in) :: path
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    character(len=:), allocatable, target :: text
+    integer(c_int) :: rc
+    text = to_c_string(path)
+    rc = c_gpr_neb_request_restart(c_loc(text))
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> Requested thread count of the kernel tiles.
+  subroutine gpr_set_tile_threads(threads, stat, errmsg)
+    integer, intent(in) :: threads
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_set_tile_threads(int(threads, c_int)), stat, &
+        errmsg)
+  end subroutine
+
+  function gpr_tile_threads() result(threads)
+    integer :: threads
+    threads = int(c_gpr_tile_threads())
   end function
 
   !> Message of the last failing call on this thread.
@@ -5276,6 +5442,48 @@ contains
     conv = 0
     calls = 0
     rc = c_gpr_minimize(c_funloc(oracle), ud, R_init, &
+        int(size(R_init), c_int), atoms%get_handle(), config, R_final, &
+        E_final, gradient, conv, calls)
+    converged = conv /= 0
+    n_oracle_calls = int(calls)
+    if (present(G_final) .and. rc == GPR_SUCCESS) G_final = gradient
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> gp_minimize on a named or callback potential. The gradient is the
+  !> negative of the potential force.
+  subroutine gpr_minimize_potential(pot, atomic_nrs, box, R_init, atoms, &
+      config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, &
+      G_final)
+    type(PotentialHandle), intent(in) :: pot
+    integer, intent(in) :: atomic_nrs(:)
+    real(c_double), intent(in) :: box(9), R_init(:)
+    type(AtomsConfig), intent(in) :: atoms
+    type(MinimizeConfig), intent(in) :: config
+    real(c_double), intent(inout) :: R_final(:)
+    real(c_double), intent(inout) :: E_final
+    logical, intent(out) :: converged
+    integer, intent(out) :: n_oracle_calls
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(inout), optional :: G_final(:)
+    real(c_double), allocatable :: gradient(:)
+    integer(c_int), allocatable :: z(:)
+    integer(c_int) :: rc, conv, calls
+
+    converged = .false.
+    n_oracle_calls = 0
+    if (size(R_final) /= size(R_init) .or. size(atomic_nrs) * 3 < size(R_init)) &
+        then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_minimize_potential: extents do not match')
+      return
+    end if
+    allocate(gradient(size(R_init)), z(size(atomic_nrs)))
+    z = int(atomic_nrs, c_int)
+    conv = 0
+    calls = 0
+    rc = c_gpr_minimize_potential(pot%get_handle(), z, box, R_init, &
         int(size(R_init), c_int), atoms%get_handle(), config, R_final, &
         E_final, gradient, conv, calls)
     converged = conv /= 0

@@ -3,6 +3,7 @@
 // See LICENSE for details.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,6 +24,9 @@ struct RgpotRequest {
     std::vector<unsigned char> config;
     /// Constructor fields explicitly supplied on the command line.
     std::set<std::string> overrides;
+    /// key=value parameters. A key here replaces the PotentialConfig value
+    /// and the native default of that key.
+    std::map<std::string, std::string> parameters;
     std::string model_path;
     std::string device = "cpu";
     std::string task_name = "omol";

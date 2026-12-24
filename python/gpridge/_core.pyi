@@ -66,6 +66,8 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG = 0
     INLA = 1
     MAP_LBFGS = 2
+    RGMIN_SCG = 3
+    RGMIN_OPT = 4
 
 class HyperparameterObjectiveMode(IntEnum):
     """Hyperparameter objective used to score theta."""
@@ -1593,6 +1595,11 @@ class GaussianProcessRegression:
         reports budget or library for that optimizer.
         """
         ...
+    def fit_kept(self) -> tuple[bool, str, float, list[float]]:
+        """Whether the last train kept its length scales, the stop reason,
+        the last likelihood and those scales.
+        """
+        ...
     def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
         """Symmetric posterior-mean Hessian (n_coords x n_coords) at positions. A
         length other than the trained coordinate count raises
@@ -2367,6 +2374,48 @@ def neb_request_vibrational_stencil(mode: int) -> None:
     periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
     ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
     discard a pending request."""
+    ...
+
+def neb_request_rgmin_method(name: str) -> None:
+    """Status: rgmin method of the next RGMIN_OPT band on this thread."""
+    ...
+
+def neb_request_restart(path: str) -> None:
+    """Status: restart the next band from this archive."""
+    ...
+
+def build_report() -> str:
+    """Library version, the commit when the build recorded one, and the
+    versions of the linked libraries."""
+    ...
+
+def tile_threads() -> int:
+    """Requested kernel-tile threads."""
+    ...
+
+def set_tile_threads(threads: int) -> None:
+    """Status: kernel tile threads."""
+    ...
+
+class NamedPotential:
+    def __init__(self, name: str, parameters: str) -> None: ...
+    def energy(
+        self, positions: np.ndarray, atomic_nrs: np.ndarray, box: np.ndarray
+    ) -> float: ...
+
+def potential_from_name(name: str, parameters: str) -> NamedPotential:
+    """Status: a named rgpot potential or a runtime engine library."""
+    ...
+
+def minimize_potential(
+    pot: NamedPotential,
+    atomic_nrs: np.ndarray,
+    box: np.ndarray,
+    x_init: np.ndarray,
+    atoms: AtomsConfig,
+    max_iter: int,
+) -> tuple[list[float], float, list[float], bool, int]:
+    """Status: gp_minimize on a named potential."""
     ...
 
 def neb_search_potential(

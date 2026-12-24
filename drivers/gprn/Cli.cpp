@@ -4,9 +4,11 @@
 
 #include <charconv>
 #include <cstdlib>
+#include <iostream>
 
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
+#include "gpr/capi/gpridge_c.h"
 
 namespace gprn::driver {
 
@@ -329,6 +331,10 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(Option("--help", "-h").handler([&] {
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
+        std::exit(0);
+    }));
+    parser.add(Option("--version").handler([&] {
+        std::cout << gpr_build_report();
         std::exit(0);
     }));
     parser.add(Option("--predict-sum")

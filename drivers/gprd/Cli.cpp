@@ -3,9 +3,11 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <iostream>
 #include <limits>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/capi/gpridge_c.h"
 
 namespace gprd::driver {
 
@@ -117,7 +119,7 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(
         Option("--version").help("print version information").handler([&]() {
-            std::cout << colorizer.heading("gprd") << " (gpridge)\n";
+            std::cout << gpr_build_report();
             std::exit(0);
         }));
     parser.add(

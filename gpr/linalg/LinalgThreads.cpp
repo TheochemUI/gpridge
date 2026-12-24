@@ -186,6 +186,11 @@ void configureTileThreads(int threads)
                        : 1);
 }
 
+int requestedTileThreads() noexcept
+{
+    return requested_tile_threads.load(std::memory_order_relaxed);
+}
+
 int affinityCpuCount() noexcept
 {
 #ifdef __linux__

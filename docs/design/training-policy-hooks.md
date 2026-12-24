@@ -13,7 +13,7 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The current C ABI is 1.29 (`GPR_C_ABI_MINOR` is 29). The 1.28 addition is the
+The current C ABI is 1.30 (`GPR_C_ABI_MINOR` is 30). The 1.28 addition is the
 C form of the row selection for the dimer: `gpr_training_config_t` carries a
 `gpr_retain_rows_fn` callback, its user data and the FPS-EMD training-set
 bound `max_observations`, and `gpr_dimer_search_training` installs the callback

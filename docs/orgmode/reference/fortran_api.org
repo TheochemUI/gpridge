@@ -720,6 +720,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_iterations~ | ~gpmodel_fit_iterations~ |
 | ~%fit_restarts~ | ~gpmodel_fit_restarts~ |
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
+| ~%fit_kept~ | ~gpmodel_fit_kept~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%set_rigid_null_deflation~ | ~gpmodel_set_rigid_null_deflation~ |
@@ -981,6 +982,20 @@ Why the last train stopped: "budget" when an rgmin fit exhausts its iteration bu
 function gpmodel_fit_stop_reason(self) result(reason)
   class(GPModel), intent(in) :: self
   character(len=:), allocatable :: reason
+#+end_src
+
+*** ~%fit_kept~
+
+A train that installed a posterior and kept its length scales. failed is 1 when the fit did not converge. reason is the stop string. likelihood is the last raw marginal likelihood. lengthscales receives the scales that were kept and must have n_lengthscales entries.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_fit_kept(self, failed, reason, likelihood, lengthscales, ierr)
+  class(GPModel), intent(in) :: self
+  integer, intent(inout) :: failed
+  character(len=:), allocatable, intent(out) :: reason
+  real(c_double), intent(inout) :: likelihood
+  real(c_double), intent(inout) :: lengthscales(:)
+  integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%set_rff_features~
@@ -2410,6 +2425,15 @@ function gpr_version_string() result(version)
   character(len=:), allocatable :: version
 #+end_src
 
+** ~gpr_build_report~
+
+Library version, the commit when the build recorded one, and the versions of the linked libraries. The caller does not free the string.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_build_report() result(report)
+  character(len=:), allocatable :: report
+#+end_src
+
 ** ~gpr_error_message~
 
 Message of the last failing call on this thread.
@@ -2536,6 +2560,24 @@ function gpr_omp_max_threads() result(threads)
   integer :: threads
 #+end_src
 
+** ~gpr_set_tile_threads~
+
+Requested thread count of the kernel tiles.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_set_tile_threads(threads, stat, errmsg)
+  integer, intent(in) :: threads
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_tile_threads~
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_tile_threads() result(threads)
+  integer :: threads
+#+end_src
+
 ** ~gpr_set_linalg_mode~
 
 "reproducible" (the default) or "library"; see gpr_set_linalg_mode in gpridge_c.h.
@@ -2651,6 +2693,19 @@ function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) 
   type(PotentialHandle) :: self
 #+end_src
 
+** ~gpr_potential_from_name~
+
+A potential named in the registry. parameters is key=value text. An unknown name or an engine that fails to load returns an invalid handle and a status, and does not abort.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_potential_from_name(name, parameters, stat, errmsg) result(self)
+  character(len=*), intent(in) :: name
+  character(len=*), intent(in), optional :: parameters
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PotentialHandle) :: self
+#+end_src
+
 ** ~gpr_neb_search~
 
 NEB between R_initial and R_final with n_images intermediate images. config%mode selects standard, AIE or OIE without a surrogate. A GP mode runs when the coordinate length is three times an atom count, with every atom moving and the library GP settings. Any other length is refused; use gpr_neb_search_gp to pass atoms and a model. On success result holds the path.
@@ -2705,6 +2760,26 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional :: G_final(:)
   type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_minimize_potential~
+
+gp_minimize on a named or callback potential. The gradient is the negative of the potential force.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_minimize_potential(pot, atomic_nrs, box, R_init, atoms, config, R_final, E_final, converged, n_oracle_calls, stat, errmsg, G_final)
+  type(PotentialHandle), intent(in) :: pot
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(in) :: box(9), R_init(:)
+  type(AtomsConfig), intent(in) :: atoms
+  type(MinimizeConfig), intent(in) :: config
+  real(c_double), intent(inout) :: R_final(:)
+  real(c_double), intent(inout) :: E_final
+  logical, intent(out) :: converged
+  integer, intent(out) :: n_oracle_calls
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  real(c_double), intent(inout), optional :: G_final(:)
 #+end_src
 
 ** ~gpr_minimize_request_max_inner_steps~
@@ -2882,6 +2957,28 @@ Stencil of the next non-local NEB search on this thread. mode 0 measures every c
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_vibrational_stencil(mode, stat, errmsg)
   integer, intent(in) :: mode
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_neb_request_rgmin_method~
+
+rgmin method of the next RGMIN_OPT search on this thread.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_rgmin_method(name, stat, errmsg)
+  character(len=*), intent(in) :: name
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_neb_request_restart~
+
+gp-state archive of the next NEB search on this thread. An empty path clears a pending request.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_restart(path, stat, errmsg)
+  character(len=*), intent(in) :: path
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
@@ -3181,7 +3278,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 29 |
+| ~GPR_C_ABI_MINOR~ | 30 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -3317,6 +3414,9 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 |------+-------|
 | ~GPR_HOPT_SCG~ | 0 |
 | ~GPR_HOPT_INLA~ | 1 |
+| ~GPR_HOPT_MAP_LBFGS~ | 2 |
+| ~GPR_HOPT_RGMIN_SCG~ | 3 |
+| ~GPR_HOPT_RGMIN_OPT~ | 4 |
 | ~GPR_HOBJ_NLML~ | 0 |
 | ~GPR_HOBJ_LOO~ | 1 |
 

@@ -40,9 +40,28 @@ gpridge_args = []
 gpridge_args += ['-ftls-model=global-dynamic']
 # gpr_version() reports the project version, so the two cannot drift. A
 # header rather than a compile argument: a version change rebuilds one file.
+git_commit = ''
+git_describe = find_program('git', required: false)
+if git_describe.found()
+    git_rev = run_command(
+        git_describe,
+        '-C',
+        meson.project_source_root(),
+        'rev-parse',
+        '--short=12',
+        'HEAD',
+        check: false,
+    )
+    if git_rev.returncode() == 0
+        git_commit = git_rev.stdout().strip()
+    endif
+endif
 configure_file(
     output: 'gpridge_version.h',
-    configuration: {'GPRIDGE_VERSION': '"' + meson.project_version() + '"'},
+    configuration: {
+        'GPRIDGE_VERSION': '"' + meson.project_version() + '"',
+        'GPRIDGE_GIT_COMMIT': '"' + git_commit + '"',
+    },
 )
 
 # Set before any target is declared, not beside the schema subdir further
@@ -544,7 +563,9 @@ if rgdesc_dep.found()
             ],
             build_by_default: true,
             install: get_option('do_install') or gpr_wheel_libs,
-            install_dir: gpr_wheel_libs ? gpr_wheel_libdir : get_option('libdir'),
+            install_dir: gpr_wheel_libs ? gpr_wheel_libdir : get_option(
+                'libdir',
+            ),
         )
         gpridge_deps += declare_dependency(
             include_directories: _rgdesc_sub.get_variable('rgdesc_inc'),
@@ -1069,7 +1090,11 @@ elif linalg_backend == 'scalapack'
             scalapack_dep = declare_dependency(link_args: _scalapack_link)
         endif
     else
-        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+        scalapack_dep = dependency(
+            'scalapack',
+            method: 'cmake',
+            required: false,
+        )
         if not scalapack_dep.found()
             # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
             _scalapack_link = ['-lscalapack']
@@ -1152,7 +1177,11 @@ elif linalg_backend == 'slate'
             scalapack_dep = declare_dependency(link_args: _scalapack_link)
         endif
     else
-        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+        scalapack_dep = dependency(
+            'scalapack',
+            method: 'cmake',
+            required: false,
+        )
         if not scalapack_dep.found()
             _scalapack_link = ['-lscalapack']
             if env_libdir != ''
@@ -1249,7 +1278,12 @@ endif
 if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
     gpridge_args += ['-DGPR_HAVE_CUTLASS']
-    cuda_dep = dependency('cuda', version: '>=10', required: true, static: false)
+    cuda_dep = dependency(
+        'cuda',
+        version: '>=10',
+        required: true,
+        static: false,
+    )
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
     gpridge_deps += gpulite_dep
     gpridge_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
@@ -2305,8 +2339,7 @@ endif
 # leaves no OpenMP flag or runtime on librgpot or its consumers.
 _rgpot_opts += [
     'use_openmp=' + (
-        (get_option('use_openmp')
-        or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
     ),
 ]
 rgpot_engine_abi_stamp_source = files(
@@ -2819,7 +2852,9 @@ foreach _line : run_command(_rgsaddle_rustc, '-vV', check: true).stdout().split(
     endif
 endforeach
 if _rgsaddle_rust_host == ''
-    error('rustc did not report its host target, so librgsaddle cannot be built')
+    error(
+        'rustc did not report its host target, so librgsaddle cannot be built',
+    )
 endif
 _rgsaddle_linker_key = 'CARGO_TARGET_' + _rgsaddle_rust_host.to_upper().replace(
     '-',
@@ -3016,7 +3051,9 @@ if sbom_enabled
         sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + rgdesc_shared_lib.full_path()
     endif
     if rgsafemath_dep.found() and rgsafemath_dep.type_name() == 'internal'
-        _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
+        _rgsafemath_lib = subproject('rgsafemath').get_variable(
+            'rgsafemath_lib',
+        )
         sbom_library_targets += _rgsafemath_lib
         sbom_library_specs += 'rgsafemath@@rgsafemath@@rgsafemath-capi@@' + _rgsafemath_lib.full_path()
     endif
@@ -3442,8 +3479,7 @@ endif
 build_drivers = (
     get_option('with_tests')
     or _with_drivers_opt.enabled()
-    or (_with_drivers_opt.auto()
-    and not meson.is_subproject())
+    or (_with_drivers_opt.auto() and not meson.is_subproject())
 )
 if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by

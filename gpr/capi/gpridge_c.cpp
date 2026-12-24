@@ -11,11 +11,15 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -51,6 +55,7 @@
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/PhaseTimers.h"
 #include "../ml/PosteriorDerivatives.h"
+#include "../ml/RgminOpt.h"
 #include "../ml/StudentTProcessRegression.h"
 #include "../neb/BandLayout.h"
 #include "../neb/GPNEB.h"
@@ -61,7 +66,11 @@
 #include "../optimization/HarmonicPrefactor.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
+#include "../potentials/EnginePotential.h"
+#include "../potentials/EngineRegistry.h"
 #include "../potentials/PotentialWrapper.h"
+#include "../potentials/RgpotAbi.h"
+#include "../potentials/RgpotFactory.h"
 #include "minimize_request.hpp"
 #include "neb_request.hpp"
 
@@ -100,6 +109,10 @@ struct NebRequest {
     double step = 0.0;
     int use_sidpp = -1;
     int vibrational_stencil = -1;
+    bool rgmin_method_set = false;
+    int rgmin_method = 0;
+    bool restart_set = false;
+    std::string restart;
 };
 static thread_local NebRequest g_neb_request;
 
@@ -839,6 +852,36 @@ const char* gpr_version(void)
     return GPRIDGE_VERSION;
 }
 
+const char* gpr_build_report(void)
+{
+    static const std::string report = [] {
+        std::ostringstream out;
+        out << "gpridge " << GPRIDGE_VERSION << '\n';
+#ifdef GPRIDGE_GIT_COMMIT
+        if (GPRIDGE_GIT_COMMIT[0] != '\0')
+            out << "commit " << GPRIDGE_GIT_COMMIT << '\n';
+#endif
+        out << "eigen " << EIGEN_WORLD_VERSION << '.' << EIGEN_MAJOR_VERSION
+            << '.' << EIGEN_MINOR_VERSION << '\n';
+        try {
+            const gpr::rgmin_abi::Stamp stamp = gpr::rgmin_abi::libraryStamp();
+            out << "rgmin " << gpr::rgmin_abi::describe(stamp) << '\n';
+        } catch (const std::exception& error) {
+            out << "rgmin unavailable: " << error.what() << '\n';
+        }
+#ifdef GPR_RGPOT_ABI_CHECKED
+        try {
+            const gpr::rgpot_abi::Stamp stamp = gpr::rgpot_abi::libraryStamp();
+            out << "rgpot " << gpr::rgpot_abi::describe(stamp) << '\n';
+        } catch (const std::exception& error) {
+            out << "rgpot unavailable: " << error.what() << '\n';
+        }
+#endif
+        return out.str();
+    }();
+    return report.c_str();
+}
+
 void gpr_version_components(int* major, int* minor, int* patch)
 {
     int parts[3] = {0, 0, 0};
@@ -1351,6 +1394,49 @@ int gpr_neb_request_vibrational_stencil(int mode)
     return GPR_SUCCESS;
 }
 
+int gpr_neb_request_rgmin_method(const char* name)
+{
+    rgmin_method_t method = RGMIN_LBFGS;
+    if (!funcmin::RgminOpt::methodFromName(name, method))
+        return fail(GPR_ERR_INVALID_ARG, "unknown rgmin method");
+    g_neb_request.rgmin_method = static_cast<int>(method);
+    g_neb_request.rgmin_method_set = true;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_restart(const char* path)
+{
+    if (path == nullptr || path[0] == '\0') {
+        g_neb_request.restart.clear();
+        g_neb_request.restart_set = false;
+        clear_error();
+        return GPR_SUCCESS;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(path, error))
+        return fail(GPR_ERR_INVALID_ARG, "restart path does not exist");
+    g_neb_request.restart = path;
+    g_neb_request.restart_set = true;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_set_tile_threads(int threads)
+{
+    if (threads < 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "tile thread count must be at least 1");
+    gpr::linalg::configureTileThreads(threads);
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_tile_threads(void)
+{
+    return gpr::linalg::requestedTileThreads();
+}
+
 gpr_ocineb_config_t gpr_ocineb_config_defaults(void)
 {
     const gpr::neb::OCINEBConfig native;
@@ -1655,6 +1741,35 @@ const char* gpr_model_fit_stop_reason(gpr_model_t model)
         return "missing";
     const char* reason = model->model->lastFitStopReason();
     return reason != nullptr ? reason : "unset";
+}
+
+int gpr_model_fit_kept(gpr_model_t model, int* failed, const char** reason,
+                       double* likelihood, double* lengthscales, int capacity)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !model->trained || model->model == nullptr)
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "model not trained; call gpr_model_train first");
+    if (!failed || !reason || !likelihood) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    auto& scales =
+        model->model->getSexpAtCovarianceFunction().getLengthScaleRef();
+    if (capacity != static_cast<int>(scales.size()) ||
+        (capacity > 0 && lengthscales == nullptr))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "length-scale buffer must hold gpr_model_n_lengthscales");
+    // The train call already returned success. This read is how a caller
+    // sees that the fit kept the scales it held. The flag below is filled
+    // once the failure is taken from the model.
+    const int saw_failure = model->model->failedOptim() ? 1 : 0;
+    *failed = saw_failure;
+    const char* stop = model->model->lastFitStopReason();
+    *reason = stop != nullptr ? stop : "unset";
+    *likelihood = model->model->lastMarginalLikelihood();
+    for (Eigen::Index i = 0; i < scales.size(); ++i)
+        lengthscales[i] = scales(i);
+    return GPR_SUCCESS;
+    GPR_CATCH
 }
 
 void gpr_train_phase_reset(void)
@@ -5294,6 +5409,95 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
     GPR_CATCH_NULL
 }
 
+namespace {
+
+std::map<std::string, std::string> parameter_text(const char* text)
+{
+    std::map<std::string, std::string> fields;
+    if (text == nullptr) return fields;
+    std::string token;
+    const auto store = [&] {
+        if (token.empty()) return;
+        const auto split = token.find('=');
+        if (split == std::string::npos || split == 0)
+            throw std::invalid_argument("potential parameter '" + token +
+                                        "' needs key=value");
+        fields[token.substr(0, split)] = token.substr(split + 1);
+        token.clear();
+    };
+    for (const char* cursor = text; *cursor != '\0'; ++cursor) {
+        const char c = *cursor;
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' ||
+            c == ';')
+            store();
+        else
+            token.push_back(c);
+    }
+    store();
+    return fields;
+}
+
+std::string field_or(const std::map<std::string, std::string>& fields,
+                     const char* key)
+{
+    const auto found = fields.find(key);
+    return found == fields.end() ? std::string() : found->second;
+}
+
+}  // namespace
+
+gpr_potential_t gpr_potential_from_name(const char* name,
+                                        const char* parameters)
+{
+    GPR_TRY
+    if (name == nullptr || name[0] == '\0') {
+        (void)fail(GPR_ERR_INVALID_ARG, "potential name is empty");
+        return nullptr;
+    }
+    const auto fields = parameter_text(parameters);
+    const std::string library = field_or(fields, "library");
+    const std::string params_path = field_or(fields, "params_path");
+    const std::string oracle = field_or(fields, "oracle");
+    const bool plugin = !library.empty() || !params_path.empty();
+    const pot::OraclePathChoice choice =
+        pot::selectOraclePath(oracle, name, plugin);
+    if (choice.engine) {
+        pot::EngineRequest request;
+        request.potential = name;
+        request.library = library;
+        request.params_path = params_path;
+        request.engine_dir = field_or(fields, "engine_dir");
+        const std::string device = field_or(fields, "device");
+        if (!device.empty()) request.device = device;
+        const std::string model = field_or(fields, "model_path");
+        request.model_path = !model.empty() ? model : field_or(fields, "model");
+        std::string error;
+        auto engine = pot::openEngine(request, error);
+        if (!engine) {
+            if (error.empty()) error = "engine failed to load";
+            (void)fail(GPR_ERR_UNSUPPORTED, error.c_str());
+            return nullptr;
+        }
+        auto failed = make_oracle_flag();
+        auto handle = std::make_unique<gpr_potential_s>(
+            pot::EnginePotential::wrap(
+                std::shared_ptr<pot::EnginePotential>(std::move(engine))),
+            failed);
+        return publish_handle(live_handles().potentials, std::move(handle));
+    }
+    pot::RgpotRequest request;
+    request.potential = name;
+    request.parameters = fields;
+    auto made = pot::makeRgpotPotential(request);
+    auto failed = make_oracle_flag();
+    auto handle = std::make_unique<gpr_potential_s>(
+        pot::PotentialWrapper::from_rgpot(
+            std::shared_ptr<rgpot::PotentialBase>(std::move(made))),
+        failed);
+    return publish_handle(live_handles().potentials, std::move(handle));
+    GPR_CATCH_NULL
+}
+
 void gpr_potential_destroy(gpr_potential_t pot)
 {
     clear_non_oracle_error();
@@ -5922,9 +6126,21 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.rff_force_tol_fraction = 0.0;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;
+    if (config->hyperparameter_mode < GPR_HOPT_SCG ||
+        config->hyperparameter_mode > GPR_HOPT_RGMIN_OPT) {
+        throw std::invalid_argument("unknown hyperparameter mode");
+    }
     neb_cfg.hyperparameter_mode =
         static_cast<gpr::HyperparameterOptimizationMode>(
             config->hyperparameter_mode);
+    // rgmin:lbfgs is RGMIN_OPT with the L-BFGS method selected. A pending
+    // gpr_neb_request_rgmin_method replaces that default and is consumed
+    // with the rest of the thread-local request below.
+    if (config->hyperparameter_mode == GPR_HOPT_RGMIN_OPT &&
+        !g_neb_request.rgmin_method_set) {
+        neb_cfg.rgmin_method = RGMIN_LBFGS;
+        neb_cfg.rgmin_method_set = true;
+    }
     neb_cfg.hyperparameter_objective =
         static_cast<gpr::HyperparameterObjectiveMode>(
             config->hyperparameter_objective);
@@ -5979,6 +6195,14 @@ static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
     apply_certificate_request(neb_cfg);
     apply_sidpp_request(neb_cfg);
     apply_vibrational_request(neb_cfg);
+    if (g_neb_request.rgmin_method_set &&
+        neb_cfg.hyperparameter_mode ==
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT) {
+        neb_cfg.rgmin_method = g_neb_request.rgmin_method;
+        neb_cfg.rgmin_method_set = true;
+    }
+    if (g_neb_request.restart_set)
+        neb_cfg.restart_state_path = g_neb_request.restart;
     g_neb_request = {};
 }
 
@@ -6392,6 +6616,12 @@ static gpr_neb_t run_configured_local_band(
     result->gp_used = true;
     gpr::neb::ActiveLearningSession session;
     gpr::neb::ActiveLearningSession* session_ptr = nullptr;
+    std::optional<gpr::io::TrainedGpState> restart_state;
+    if (seed == nullptr && !neb_cfg.restart_state_path.empty()) {
+        restart_state = gpr::io::loadTrainedGpState(
+            gpr::io::resolveGpStatePath(neb_cfg.restart_state_path, true));
+        seed = &restart_state.value();
+    }
     if (seed != nullptr &&
         (seed->observations.R.rows() > 0 || seed->has_pair_kernel)) {
         gpr::io::seedSession(session, *seed, seed->has_pair_kernel,
@@ -7045,6 +7275,12 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
         if (oci) {
             gpr::neb::ActiveLearningSession session;
             session.gp_setup = neb_cfg.gp_setup;
+            if (!neb_cfg.restart_state_path.empty()) {
+                const auto state =
+                    gpr::io::loadTrainedGpState(gpr::io::resolveGpStatePath(
+                        neb_cfg.restart_state_path, true));
+                gpr::io::seedSession(session, state, true, initial.size());
+            }
             auto oci_result = gpr::neb::runOCINEBRefined(
                 std::move(band_oracle), initial, final_state, n_images, neb_cfg,
                 make_ocineb_config(*oci), session);
@@ -7061,8 +7297,18 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
                 std::max(solver_counts.cholesky,
                          session.gp.fullCholeskyFactorizationsForTesting());
         } else {
-            result->result = gpr::neb::gpNEB(std::move(band_oracle), initial,
-                                             final_state, n_images, neb_cfg);
+            gpr::neb::ActiveLearningSession session;
+            gpr::neb::ActiveLearningSession* session_ptr = nullptr;
+            if (!neb_cfg.restart_state_path.empty()) {
+                const auto state =
+                    gpr::io::loadTrainedGpState(gpr::io::resolveGpStatePath(
+                        neb_cfg.restart_state_path, true));
+                gpr::io::seedSession(session, state, true, initial.size());
+                session_ptr = &session;
+            }
+            result->result =
+                gpr::neb::gpNEB(std::move(band_oracle), initial, final_state,
+                                n_images, neb_cfg, session_ptr);
         }
     }
     result->hssvd_factorizations = static_cast<long>(solver_counts.hssvd);
@@ -7474,6 +7720,55 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
 
     return GPR_SUCCESS;
     GPR_CATCH
+}
+
+struct NamedPotentialCall {
+    gpr_potential_t pot;
+    const int* atomic_nrs;
+    const double* box;
+};
+
+// C linkage matches gpr_oracle_fn. The function stays internal: it is not
+// part of the exported interface. An engine error is rethrown after the
+// oracle-failure mark so the minimizer reports GPR_ERR_ORACLE and the
+// engine's own message.
+extern "C" {
+static void gpr_named_potential_oracle(int n_coords, const double* positions,
+                                       double* energy, double* gradient,
+                                       void* user_data)
+{
+    const auto* call = static_cast<const NamedPotentialCall*>(user_data);
+    try {
+        std::vector<double> force(static_cast<std::size_t>(n_coords));
+        call->pot->wrapper.force(n_coords / 3, positions, call->atomic_nrs,
+                                 force.data(), energy, nullptr, call->box);
+        for (int i = 0; i < n_coords; ++i)
+            gradient[i] = -force[static_cast<std::size_t>(i)];
+    } catch (const std::exception& error) {
+        g_oracle_failed = true;
+        throw std::runtime_error(error.what());
+    }
+}
+}
+
+int gpr_minimize_potential(gpr_potential_t pot, const int* atomic_nrs,
+                           const double* box, const double* R_init,
+                           int n_coords, gpr_atoms_t atoms,
+                           const gpr_minimize_config_t* config, double* R_final,
+                           double* E_final, double* G_final, int* converged,
+                           int* n_oracle_calls)
+{
+    if (const int dead = reject_dead_potential(__func__, pot)) return dead;
+    if (!pot || !atomic_nrs || !box || n_coords <= 0 || n_coords % 3 != 0)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "gpr_minimize_potential needs a potential, atomic numbers, "
+                    "a box and a positive multiple of 3 coordinates");
+    if (!all_finite(box, 9))
+        return fail(GPR_ERR_INVALID_ARG, "box must be finite");
+    NamedPotentialCall call{pot, atomic_nrs, box};
+    return gpr_minimize(gpr_named_potential_oracle, &call, R_init, n_coords,
+                        atoms, config, R_final, E_final, G_final, converged,
+                        n_oracle_calls);
 }
 
 // ======================================================================

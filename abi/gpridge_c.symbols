@@ -1,7 +1,7 @@
 # Functions of the gpridge C API (gpr/capi/gpridge_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.29
+abi 1.30
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -13,6 +13,7 @@ gpr_atoms_n_pairtypes
 gpr_atoms_simple
 gpr_backend_name
 gpr_backend_requires_mpi
+gpr_build_report
 gpr_bq_append_checked
 gpr_bq_calibrate_loo_checked
 gpr_bq_calibrate_loo_scores_checked
@@ -76,6 +77,7 @@ gpr_linalg_mode
 gpr_local_band_config_defaults
 gpr_minimize
 gpr_minimize_config_defaults
+gpr_minimize_potential
 gpr_minimize_request_max_inner_steps
 gpr_model_append_fixed_checked
 gpr_model_calibrate_forces_checked
@@ -88,6 +90,7 @@ gpr_model_config_defaults
 gpr_model_create
 gpr_model_destroy
 gpr_model_fit_iterations
+gpr_model_fit_kept
 gpr_model_fit_restarts
 gpr_model_fit_stop_reason
 gpr_model_get_alpha
@@ -158,6 +161,8 @@ gpr_neb_result_n_images
 gpr_neb_result_oracle_calls
 gpr_neb_result_outer_iterations
 gpr_neb_request_index_certificate
+gpr_neb_request_restart
+gpr_neb_request_rgmin_method
 gpr_neb_request_sidpp
 gpr_neb_request_vibrational_stencil
 gpr_neb_result_prefactor
@@ -182,6 +187,7 @@ gpr_potential_force
 gpr_potential_force_with_uncertainty
 gpr_potential_from_force
 gpr_potential_from_force_with_uncertainty
+gpr_potential_from_name
 gpr_potential_leps
 gpr_potential_lj
 gpr_periodic_band_config_defaults
@@ -192,8 +198,10 @@ gpr_search_prefactor_checked
 gpr_set_library_serial
 gpr_set_linalg_mode
 gpr_set_linalg_threads
+gpr_set_tile_threads
 gpr_set_training_product
 gpr_status_name
+gpr_tile_threads
 gpr_train_phase_read
 gpr_train_phase_read_leaves
 gpr_train_phase_reset

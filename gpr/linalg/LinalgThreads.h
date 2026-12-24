@@ -75,6 +75,10 @@ void configureProductThreads(int threads);
 /// stay on the calling thread as well.
 void configureTileThreads(int threads);
 
+/// The count last passed to configureTileThreads, before the Library
+/// factorization folds it back to the calling thread.
+[[nodiscard]] int requestedTileThreads() noexcept;
+
 /// When set, the dense factor and the triangular solves use Eigen's
 /// library kernels (LAPACK when BLAS is linked) instead of the OpenMP
 /// panel kernels. One thread is the serial baseline the scaling notes

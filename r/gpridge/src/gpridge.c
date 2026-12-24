@@ -2021,6 +2021,98 @@ static SEXP gpridge_model_fit_stop_reason(SEXP model)
     return scalar_str(gpr_model_fit_stop_reason(as_model(model)));
 }
 
+static SEXP gpridge_model_fit_kept(SEXP model)
+{
+    gpr_model_t fitted = as_model(model);
+    int n = gpr_model_n_lengthscales(fitted);
+    int failed = 0, status;
+    const char* reason = NULL;
+    double likelihood = 0.0;
+    SEXP scales, out;
+    SEXP elts[4];
+    const char* names[4] = {"failed", "reason", "likelihood", "lengthscales"};
+    if (n < 0) n = 0;
+    PROTECT(scales = Rf_allocVector(REALSXP, n));
+    status = gpr_model_fit_kept(fitted, &failed, &reason, &likelihood,
+                                REAL(scales), n);
+    if (status != GPR_SUCCESS) {
+        UNPROTECT(1);
+        gpr_r_error(status);
+    }
+    PROTECT(elts[0] = scalar_lgl(failed));
+    PROTECT(elts[1] = Rf_mkString(reason != NULL ? reason : ""));
+    PROTECT(elts[2] = scalar_real(likelihood));
+    elts[3] = scales;
+    PROTECT(out = named_list(names, elts, 4));
+    UNPROTECT(5);
+    return out;
+}
+
+static SEXP gpridge_build_report(void)
+{
+    return Rf_mkString(gpr_build_report());
+}
+
+static SEXP gpridge_tile_threads(void)
+{
+    return scalar_int(gpr_tile_threads());
+}
+
+static SEXP gpridge_set_tile_threads(SEXP threads)
+{
+    int status = gpr_set_tile_threads(require_int(threads));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_neb_request_rgmin_method(SEXP name)
+{
+    int status;
+    if (TYPEOF(name) != STRSXP || Rf_length(name) < 1)
+        Rf_error("name must be a string");
+    status = gpr_neb_request_rgmin_method(CHAR(STRING_ELT(name, 0)));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_neb_request_restart(SEXP path)
+{
+    int status;
+    if (TYPEOF(path) != STRSXP || Rf_length(path) < 1)
+        Rf_error("path must be a string");
+    status = gpr_neb_request_restart(CHAR(STRING_ELT(path, 0)));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP wrap_named_potential(gpr_potential_t p)
+{
+    SEXP ext, klass;
+    PROTECT(ext =
+                R_MakeExternalPtr(p, Rf_install("gpr_potential"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_potential"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP gpridge_potential_from_name(SEXP name, SEXP parameters)
+{
+    const char* params = "";
+    gpr_potential_t pot;
+    if (TYPEOF(name) != STRSXP || Rf_length(name) < 1)
+        Rf_error("name must be a string");
+    if (parameters != R_NilValue) {
+        if (TYPEOF(parameters) != STRSXP || Rf_length(parameters) < 1)
+            Rf_error("parameters must be a string");
+        params = CHAR(STRING_ELT(parameters, 0));
+    }
+    pot = gpr_potential_from_name(CHAR(STRING_ELT(name, 0)), params);
+    if (!pot) gpr_r_error(gpr_last_status());
+    return wrap_named_potential(pot);
+}
+
 static SEXP gpridge_model_set_rff_features(SEXP model, SEXP n_features,
                                            SEXP force_tol_fraction)
 {
@@ -3960,6 +4052,47 @@ static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
     return out;
 }
 
+static SEXP gpridge_minimize_potential(SEXP pot, SEXP atomic_nrs, SEXP box,
+                                       SEXP x_init, SEXP atoms, SEXP max_iter)
+{
+    int n_coords, n_atoms, converged = 0, n_calls = 0, status;
+    double e_final = 0.0;
+    double *r_final, *g_final;
+    gpr_minimize_config_t cfg;
+    const char* names[5] = {"x_final", "e_final", "g_final", "converged",
+                            "oracle_calls"};
+    SEXP elts[5], out;
+    if (TYPEOF(x_init) != REALSXP || Rf_length(x_init) <= 0)
+        Rf_error("x_init must be a non-empty numeric vector");
+    n_coords = Rf_length(x_init);
+    if (n_coords % 3 != 0) Rf_error("x_init length must be a multiple of 3");
+    n_atoms = n_coords / 3;
+    if (TYPEOF(atomic_nrs) != INTSXP || Rf_length(atomic_nrs) < n_atoms)
+        Rf_error("atomic_nrs must hold one integer per atom");
+    if (TYPEOF(box) != REALSXP || Rf_length(box) < 9)
+        Rf_error("box must hold 9 doubles");
+    r_final = (double*)R_alloc((size_t)n_coords, sizeof(double));
+    g_final = (double*)R_alloc((size_t)n_coords, sizeof(double));
+    cfg = gpr_minimize_config_defaults();
+    cfg.verbose = 0;
+    if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
+    status = gpr_minimize_potential(as_potential(pot), INTEGER(atomic_nrs),
+                                    REAL(box), REAL(x_init), n_coords,
+                                    as_atoms(atoms), &cfg, r_final, &e_final,
+                                    g_final, &converged, &n_calls);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, n_coords));
+    memcpy(REAL(elts[0]), r_final, (size_t)n_coords * sizeof(double));
+    PROTECT(elts[1] = scalar_real(e_final));
+    PROTECT(elts[2] = Rf_allocVector(REALSXP, n_coords));
+    memcpy(REAL(elts[2]), g_final, (size_t)n_coords * sizeof(double));
+    PROTECT(elts[3] = scalar_lgl(converged));
+    PROTECT(elts[4] = scalar_int(n_calls));
+    PROTECT(out = named_list(names, elts, 5));
+    UNPROTECT(6);
+    return out;
+}
+
 static gpr_bq_t as_bq(SEXP ext)
 {
     if (TYPEOF(ext) != EXTPTRSXP ||
@@ -5173,6 +5306,14 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_fit_restarts", (DL_FUNC)&gpridge_model_fit_restarts, 1},
     {"gpridge_model_fit_stop_reason", (DL_FUNC)&gpridge_model_fit_stop_reason,
      1},
+    {"gpridge_model_fit_kept", (DL_FUNC)&gpridge_model_fit_kept, 1},
+    {"gpridge_build_report", (DL_FUNC)&gpridge_build_report, 0},
+    {"gpridge_tile_threads", (DL_FUNC)&gpridge_tile_threads, 0},
+    {"gpridge_set_tile_threads", (DL_FUNC)&gpridge_set_tile_threads, 1},
+    {"gpridge_neb_request_rgmin_method",
+     (DL_FUNC)&gpridge_neb_request_rgmin_method, 1},
+    {"gpridge_neb_request_restart", (DL_FUNC)&gpridge_neb_request_restart, 1},
+    {"gpridge_potential_from_name", (DL_FUNC)&gpridge_potential_from_name, 2},
     {"gpridge_model_set_rff_features", (DL_FUNC)&gpridge_model_set_rff_features,
      3},
     {"gpridge_model_set_rigid_null_deflation",
@@ -5246,6 +5387,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
+    {"gpridge_minimize_potential", (DL_FUNC)&gpridge_minimize_potential, 6},
     {NULL, NULL, 0}};
 
 void R_init_gpridge(DllInfo* dll)

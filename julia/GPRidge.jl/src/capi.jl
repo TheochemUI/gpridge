@@ -1,6 +1,6 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 29
+const GPR_C_ABI_MINOR = 30
 @doc "C API constant `GPR_C_ABI_MINOR`, the minor ABI version this package was written against." GPR_C_ABI_MINOR
 
 # Status codes
@@ -184,6 +184,12 @@ const GPR_UQ_LAPLACE_SLICE = Cint(5)
 const GPR_HOPT_SCG = Cint(0)
 """C API constant `GPR_HOPT_INLA`, value 1."""
 const GPR_HOPT_INLA = Cint(1)
+"""C API constant `GPR_HOPT_MAP_LBFGS`, value 2."""
+const GPR_HOPT_MAP_LBFGS = Cint(2)
+"""C API constant `GPR_HOPT_RGMIN_SCG`, value 3."""
+const GPR_HOPT_RGMIN_SCG = Cint(3)
+"""C API constant `GPR_HOPT_RGMIN_OPT`, value 4."""
+const GPR_HOPT_RGMIN_OPT = Cint(4)
 """C API constant `GPR_HOBJ_NLML`, value 0."""
 const GPR_HOBJ_NLML = Cint(0)
 """C API constant `GPR_HOBJ_LOO`, value 1."""
@@ -1608,6 +1614,31 @@ likelihood, "unset" before any train has run, "missing" for a NULL handle.
 model_fit_stop_reason(model::Model) =
     GC.@preserve model unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
 
+"""A train that installed a posterior and kept its length scales (ABI 1.30)."""
+function model_fit_kept(model::Model)
+    n = model_n_lengthscales(model)
+    failed = Ref{Cint}(0)
+    reason = Ref{Ptr{Cchar}}(C_NULL)
+    likelihood = Ref{Cdouble}(0)
+    scales = Vector{Cdouble}(undef, n)
+    status = GC.@preserve model scales ccall((:gpr_model_fit_kept, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cint}, Ptr{Ptr{Cchar}}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+        handle(model), failed, reason, likelihood, scales, Cint(n))
+    check(status)
+    return (failed[] != 0, unsafe_string(reason[]), Float64(likelihood[]), scales)
+end
+
+"""Library version, the commit when the build recorded one, and linked libraries."""
+build_report() = unsafe_string(ccall((:gpr_build_report, lib[]), Ptr{Cchar}, ()))
+
+"""Requested kernel-tile threads."""
+tile_threads() = Int(ccall((:gpr_tile_threads, lib[]), Cint, ()))
+
+function set_tile_threads(threads::Integer)
+    check(ccall((:gpr_set_tile_threads, lib[]), Cint, (Cint,), Cint(threads)))
+    return nothing
+end
+
 """Set the random-feature count or turn held-out selection on (ABI 1.9)."""
 function model_set_rff_features(model::Model, n_features::Integer, force_tol_fraction::Real=0.0)
     check(GC.@preserve model ccall((:gpr_model_set_rff_features, lib[]), Cint,
@@ -2006,6 +2037,11 @@ mutable struct Potential
     cb::Callback
     function Potential(ptr::Ptr{Cvoid}, cb::Callback)
         obj = new(check_ptr(ptr), cb)
+        finalizer(destroy!, obj)
+        return obj
+    end
+    function Potential(ptr::Ptr{Cvoid})
+        obj = new(check_ptr(ptr), Callback(nothing))
         finalizer(destroy!, obj)
         return obj
     end
@@ -2447,6 +2483,45 @@ function neb_request_vibrational_stencil(mode::Integer)
     check(ccall((:gpr_neb_request_vibrational_stencil, lib[]), Cint, (Cint,),
                 Cint(mode)))
     return nothing
+end
+
+function neb_request_rgmin_method(name::AbstractString)
+    check(ccall((:gpr_neb_request_rgmin_method, lib[]), Cint, (Cstring,), name))
+    return nothing
+end
+
+function neb_request_restart(path::AbstractString)
+    check(ccall((:gpr_neb_request_restart, lib[]), Cint, (Cstring,), path))
+    return nothing
+end
+
+function potential_from_name(name::AbstractString, parameters::AbstractString="")
+    ptr = ccall((:gpr_potential_from_name, lib[]), Ptr{Cvoid}, (Cstring, Cstring),
+                name, parameters)
+    return Potential(ptr)
+end
+
+function minimize_potential(pot::Potential, atomic_nrs::AbstractVector{<:Integer},
+                            box::AbstractVector{<:Real}, r_init::AbstractVector{<:Real},
+                            atoms::Atoms, config::MinimizeConfig)
+    n = length(r_init)
+    r_final = Vector{Cdouble}(undef, n)
+    g_final = Vector{Cdouble}(undef, n)
+    energy = Ref{Cdouble}(0)
+    converged = Ref{Cint}(0)
+    calls = Ref{Cint}(0)
+    z = Vector{Cint}(atomic_nrs)
+    cell = Vector{Cdouble}(box)
+    x = Vector{Cdouble}(r_init)
+    status = GC.@preserve pot atoms z cell x r_final g_final config ccall(
+        (:gpr_minimize_potential, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Ptr{Cvoid},
+         Ptr{MinimizeConfig}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
+         Ptr{Cint}, Ptr{Cint}),
+        handle(pot), z, cell, x, Cint(n), handle(atoms),
+        Ref(config), r_final, energy, g_final, converged, calls)
+    check(status)
+    return (r_final, Float64(energy[]), g_final, converged[] != 0, Int(calls[]))
 end
 
 """

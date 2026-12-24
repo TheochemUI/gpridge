@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 304 flags.
+The page lists 305 flags.
 
 ## Build and invoke
 
@@ -33,8 +33,14 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - An `int` or `float` value is the whole token. Scientific notation (`1e-4`), a leading sign and surrounding whitespace are part of the number. Any other trailing text, including a unit suffix, is an error. `nan` and `inf` are non-finite values and fail a flag that requires a finite number. A placeholder such as `<eV/A>` is the unit of that bare number.
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
-- Flags that take no value: `--no-three-phase-picker`, `--stable-posterior-variance`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--no-cite`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
+- Flags that take no value: `--version`, `--no-three-phase-picker`, `--stable-posterior-variance`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--no-cite`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
+
+## Program
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--version` | flag | off | Print the library version, the commit when the build recorded one, and the versions of the linked libraries. |
 
 ## NEB core
 

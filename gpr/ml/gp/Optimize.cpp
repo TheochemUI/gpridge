@@ -575,6 +575,9 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    // A fit that returns before an evaluation must not report the previous
+    // fit's objective.
+    last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
     const auto optimize_start = std::chrono::steady_clock::now();
     const double solve0 = linalg::teamSolveWallSeconds();
     const double factor0 = linalg::teamFactorWallSeconds();

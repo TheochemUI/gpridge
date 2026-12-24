@@ -103,6 +103,28 @@ pub fn version() -> String {
     unsafe { cstr_to_string(raw::gpr_version()) }
 }
 
+pub fn build_report() -> String {
+    unsafe { cstr_to_string(raw::gpr_build_report()) }
+}
+
+pub fn tile_threads() -> i32 {
+    unsafe { raw::gpr_tile_threads() }
+}
+
+pub fn set_tile_threads(threads: i32) -> Result<()> {
+    unsafe { check(raw::gpr_set_tile_threads(threads)) }
+}
+
+pub fn neb_request_rgmin_method(name: &str) -> Result<()> {
+    let c = to_cstring(name)?;
+    unsafe { check(raw::gpr_neb_request_rgmin_method(c.as_ptr())) }
+}
+
+pub fn neb_request_restart(path: &str) -> Result<()> {
+    let c = to_cstring(path)?;
+    unsafe { check(raw::gpr_neb_request_restart(c.as_ptr())) }
+}
+
 pub fn version_components() -> (i32, i32, i32) {
     let (mut maj, mut min, mut pat) = (0, 0, 0);
     unsafe { raw::gpr_version_components(&mut maj, &mut min, &mut pat) };
@@ -1488,6 +1510,19 @@ impl Potential {
         self.ptr
     }
 
+    /// A potential named in the registry. `parameters` is key=value text.
+    /// An unknown name or an engine that fails to load is an error.
+    pub fn from_name(name: &str, parameters: &str) -> Result<Self> {
+        let name = to_cstring(name)?;
+        let parameters = to_cstring(parameters)?;
+        let ptr = unsafe { raw::gpr_potential_from_name(name.as_ptr(), parameters.as_ptr()) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
     pub fn force(
         &self,
         n_atoms: c_long,
@@ -2040,6 +2075,32 @@ impl Model {
     /// likelihood, "unset" before any train, and "missing" for a NULL handle.
     pub fn fit_stop_reason(&self) -> String {
         unsafe { cstr_to_string(raw::gpr_model_fit_stop_reason(self.ptr)) }
+    }
+
+    /// The fit that was kept: whether it failed, the stop reason, the last
+    /// raw marginal likelihood and the length scales.
+    pub fn fit_kept(&self) -> Result<(bool, String, f64, Vec<f64>)> {
+        let n = self.n_lengthscales();
+        let mut scales = vec![0.0f64; if n > 0 { n as usize } else { 0 }];
+        let mut failed: c_int = 0;
+        let mut reason: *const c_char = ptr::null();
+        let mut likelihood = 0.0f64;
+        let scales_ptr = if scales.is_empty() {
+            ptr::null_mut()
+        } else {
+            scales.as_mut_ptr()
+        };
+        check(unsafe {
+            raw::gpr_model_fit_kept(
+                self.ptr, &mut failed, &mut reason, &mut likelihood, scales_ptr, n,
+            )
+        })?;
+        Ok((
+            failed != 0,
+            unsafe { cstr_to_string(reason) },
+            likelihood,
+            scales,
+        ))
     }
 
     pub fn n_lengthscales(&self) -> i32 {
@@ -2873,6 +2934,40 @@ pub unsafe fn minimize_raw(
         &mut converged,
         &mut n_calls,
     ))?;
+    Ok((r_final, e_final, g_final, converged != 0, n_calls))
+}
+
+/// gp_minimize on a potential handle. The gradient is the negative of the force.
+pub fn minimize_potential(
+    pot: &Potential,
+    atomic_nrs: &[i32],
+    box_cell: &[f64],
+    r_init: &[f64],
+    atoms: &Atoms,
+    config: &raw::gpr_minimize_config_t,
+) -> Result<(Vec<f64>, f64, Vec<f64>, bool, i32)> {
+    let n_coords = r_init.len() as i32;
+    let mut r_final = vec![0.0f64; r_init.len()];
+    let mut g_final = vec![0.0f64; r_init.len()];
+    let mut e_final = 0.0f64;
+    let mut converged: c_int = 0;
+    let mut n_calls: c_int = 0;
+    check(unsafe {
+        raw::gpr_minimize_potential(
+            pot.as_ptr(),
+            atomic_nrs.as_ptr(),
+            box_cell.as_ptr(),
+            r_init.as_ptr(),
+            n_coords,
+            atoms.as_ptr(),
+            config,
+            r_final.as_mut_ptr(),
+            &mut e_final,
+            g_final.as_mut_ptr(),
+            &mut converged,
+            &mut n_calls,
+        )
+    })?;
     Ok((r_final, e_final, g_final, converged != 0, n_calls))
 }
 

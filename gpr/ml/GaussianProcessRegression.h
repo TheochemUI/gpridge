@@ -2842,6 +2842,14 @@ public:
     {
         return last_fit_stop_reason_;
     }
+
+    /// Last raw marginal-likelihood objective of the current fit, before
+    /// the MAP penalty. Non-finite when that evaluation was. NaN before
+    /// the fit evaluates one.
+    [[nodiscard]] double lastMarginalLikelihood() const noexcept
+    {
+        return last_marginal_likelihood_;
+    }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
@@ -4865,6 +4873,12 @@ private:
     int last_fit_iterations_ = 0;
     int last_fit_restarts_ = 0;
     const char* last_fit_stop_reason_ = "unset";
+    double last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
+
+    void rememberMarginalLikelihood(double value) noexcept
+    {
+        last_marginal_likelihood_ = value;
+    }
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
     /// gradient above tolerance once; subsequent fits on the same objective
