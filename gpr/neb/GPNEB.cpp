@@ -15708,11 +15708,13 @@ GPNEBResult runGpOieNeb(
         // planner pick (worst_idx = -1); batch[0]'s path update then
         // says nothing about a worst image, and nebForce(-1) is out
         // of bounds.
-        double oracle_target_force =
-            (oracle_updates_current_path && worst_idx > 0 &&
-             worst_idx < n_imgs - 1)
-                ? path.nebForceMagnitude(worst_idx)
-                : std::numeric_limits<double>::infinity();
+        const auto targetForce = [&]() {
+            return oracle_updates_current_path && worst_idx > 0 &&
+                           worst_idx < n_imgs - 1
+                       ? path.nebForceMagnitude(worst_idx)
+                       : std::numeric_limits<double>::infinity();
+        };
+        double oracle_target_force = targetForce();
         if (current_ci_oracle_updates_path && ci_idx > 0 &&
             ci_idx < n_imgs - 1) {
             current_ci_oracle_force_vector = path.nebForce(ci_idx);
@@ -15753,9 +15755,7 @@ GPNEBResult runGpOieNeb(
             const auto refreshed_force = wholeBandMaxNebForce();
             max_oracle_force = refreshed_force.first;
             max_oracle_force_idx = refreshed_force.second;
-            oracle_target_force = oracle_updates_current_path
-                                      ? path.nebForceMagnitude(worst_idx)
-                                      : std::numeric_limits<double>::infinity();
+            oracle_target_force = targetForce();
         }
         current_ci_oracle_updates_path = false;
         if (ci_idx > 0 && ci_idx < n_imgs - 1) {
