@@ -3918,6 +3918,15 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
     return std::max(floor_tol, smallest_oracle_force / divisor);
 }
 
+double oieReachedForce(const NEBPath& path, double planned_force)
+{
+    const OieBandForceSummary band = summarizeOieBandForces(path);
+    return band.measured_images > 0 &&
+                   band.measured_images == band.interior_images
+               ? std::min(planned_force, band.max_measured_neb_force)
+               : planned_force;
+}
+
 double oieGpForceErrorTolerance(const GPNEBConfig& config,
                                 double inner_tolerance, double oracle_force,
                                 double predicted_force, double force_error)
@@ -15906,9 +15915,11 @@ GPNEBResult runGpOieNeb(
                 }
             }
         }
-        if (std::isfinite(oracle_target_force) && oracle_target_force > 0.0) {
+        const double reached_force =
+            detail::oieReachedForce(path, oracle_target_force);
+        if (std::isfinite(reached_force) && reached_force > 0.0) {
             smallest_oracle_force =
-                std::min(smallest_oracle_force, oracle_target_force);
+                std::min(smallest_oracle_force, reached_force);
         }
         result.max_force_history.push_back(max_oracle_force);
         // Best-path tracking (CatLearn ML-NEB; see best_path_positions

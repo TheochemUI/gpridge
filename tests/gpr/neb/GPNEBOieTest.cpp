@@ -5226,6 +5226,30 @@ TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
                      floor_tol);
 }
 
+TEST(GPNEBTest, OieReachedForceTakesTheWholeBandOnceItIsMeasured)
+{
+    using gpr::neb::detail::oieReachedForce;
+    const double none = std::numeric_limits<double>::infinity();
+    const Eigen::Vector2d reactant(0.0, 0.0);
+    const Eigen::Vector2d product(4.0, 0.0);
+    gpr::neb::NEBPath path(reactant, product, 3);
+    const double forces[] = {1000.0, 0.2, 0.9, 0.3, 1000.0};
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::Vector2d(0.0, forces[i]);
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    // No image was planned, and every interior image is measured: the largest
+    // force counts, without the endpoints.
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, none), 0.9);
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, 0.3), 0.3);
+    // One prediction in the band leaves the planned image alone.
+    path.image(1).evaluated = false;
+    EXPECT_EQ(oieReachedForce(path, none), none);
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, 0.3), 0.3);
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
 {
     gpr::neb::GPNEBConfig cfg;

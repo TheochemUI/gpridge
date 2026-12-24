@@ -2435,6 +2435,11 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                          double smallest_oracle_force,
                                          bool ci_active);
 
+/// True force that the band has reached: that of the image planned for the
+/// measurement, and that of the whole band when every interior image is
+/// measured. planned_force is infinite without a planned image.
+[[nodiscard]] double oieReachedForce(const NEBPath& path, double planned_force);
+
 [[nodiscard]] double oieGpForceErrorTolerance(const GPNEBConfig& config,
                                               double inner_tolerance,
                                               double oracle_force,
