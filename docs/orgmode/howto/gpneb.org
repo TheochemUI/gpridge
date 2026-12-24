@@ -83,7 +83,9 @@ and its default is =false=.
 
 The highest image climbs when it lies above both endpoints. Climbing begins
 when the largest force on the band falls below =--ci-activation-tol=, or below
-=--ci-activation-factor= times its first value.
+=--ci-activation-factor= times its first value. A band at rest climbs before
+the search may stop, so a relaxed band that is given as the initial path ends
+on the saddle too.
 
 In a strongly endothermic or exothermic reaction the barrier can lie between
 the last image and the higher endpoint, and no image is above both. The higher

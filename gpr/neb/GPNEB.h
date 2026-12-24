@@ -352,6 +352,8 @@ struct GPNEBConfig {
     // and band-variance checks do not gate activation; that rigor lives on
     // the accept path instead (force tolerance, mountain-pass, band-maximum,
     // path ceiling, adjacent-perpendicular MEP certificate).
+    // A band whose force is below conv_tol climbs whatever these two say. With
+    // both at 0 that is the only start of the climb.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;

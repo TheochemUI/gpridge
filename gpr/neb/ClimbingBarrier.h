@@ -304,21 +304,13 @@ static inline bool bandHasNoInteriorBarrier(const NEBPath& path)
            hiddenBarrierEndpoint(path) < 0;
 }
 
-/// True when no image shows the barrier although the band may have one: it is
-/// hidden beside the higher endpoint, or an energy is unknown.
-static inline bool barrierIsHidden(const NEBPath& path)
+/// True while a band with a barrier, or with an unknown one, does not have
+/// the given image on it. The image is the climbing one, or -1. A small force
+/// elsewhere is then an intermediate minimum, a shoulder or an endpoint, and
+/// not the saddle.
+static inline bool barrierAwaitsImage(const NEBPath& path, int image)
 {
-    return !interiorAboveHigherEndpoint(path, path.highestEnergyImageIndex()) &&
-           !bandHasNoInteriorBarrier(path);
-}
-
-/// True while a band with a barrier, or with an unknown one, has no climbing
-/// image on it. climbing is that image, or -1. A small force elsewhere is
-/// then an intermediate minimum, a shoulder or an endpoint, and not the
-/// saddle.
-static inline bool barrierAwaitsImage(const NEBPath& path, int climbing)
-{
-    return !standsOnBarrier(path, climbing) && !bandHasNoInteriorBarrier(path);
+    return !standsOnBarrier(path, image) && !bandHasNoInteriorBarrier(path);
 }
 
 /// Force that a search compares with the tolerance once climbing is on.
@@ -339,14 +331,19 @@ static inline double climbingStopForce(const NEBPath& path, int climbing,
                : band_force;
 }
 
-/// The same force while climbing is not on yet. A band whose highest image
-/// lies above both endpoints may converge before that image climbs. A hidden
-/// barrier needs the climb.
+/// The same force while climbing is not on yet. The springs can hold a band
+/// at rest with no image at the saddle, so a band with a barrier has to climb
+/// first. It stops without that only when its highest image stands on the
+/// barrier and has no true force left.
 static inline double stopForceBeforeClimbing(const NEBPath& path,
                                              double band_force)
 {
-    return barrierIsHidden(path) ? std::numeric_limits<double>::infinity()
-                                 : band_force;
+    const int highest = path.highestEnergyImageIndex();
+    if (barrierAwaitsImage(path, highest))
+        return std::numeric_limits<double>::infinity();
+    return standsOnBarrier(path, highest)
+               ? std::max(band_force, path.saddleForce(highest))
+               : band_force;
 }
 
 }  // namespace gpr::neb::detail

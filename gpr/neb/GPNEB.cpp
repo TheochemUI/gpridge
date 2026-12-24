@@ -8464,14 +8464,14 @@ bool evaluateTrialPoint(const GPNEBConfig& config, const NEBOracle& oracle,
     return measured.front() != 0;
 }
 
-/// True when a search looks for the barrier beside the higher endpoint: as
-/// soon as climbing is due, and for a band at rest, which may stop only when
-/// there is no such barrier.
-bool barrierBracketDue(const GPNEBConfig& config, bool climbing_due,
-                       double band_force)
+/// True when a search starts to climb, and looks for a barrier beside the
+/// higher endpoint. gate_ready says that the force gate of the search is
+/// open. A band at rest climbs without it: nothing is left to relax, and
+/// where it stands it may have no image at the saddle.
+bool climbIsDue(const GPNEBConfig& config, bool gate_ready, double band_force)
 {
     return config.climbing_image &&
-           (climbing_due ||
+           (gate_ready ||
             band_force < detail::effectiveModelNoiseTolerance(config));
 }
 
@@ -13664,9 +13664,11 @@ GPNEBResult runGpOieNeb(
                 : std::numeric_limits<double>::infinity();
         const bool ci_band_force_gate_ready =
             ci_active ||
-            detail::shouldActivateClimbingImage(
-                config, /*ci_active=*/false, outer, relaxation_inner,
-                f0_baseline, ci_candidate_variance);
+            climbIsDue(config,
+                       detail::shouldActivateClimbingImage(
+                           config, /*ci_active=*/false, outer, relaxation_inner,
+                           f0_baseline, ci_candidate_variance),
+                       relaxation_inner);
         const auto activation_state = detail::updateOieClimbingImageActivation(
             config, path, ci_active, per_image_var, config.ucb_kappa,
             uncertainty_threshold,
@@ -15434,8 +15436,7 @@ GPNEBResult runGpOieNeb(
         // until it lies above both endpoints. Its rows join this outer's
         // batch, so that one refit takes them all.
         detail::BarrierBracket barrier_bracket;
-        if (barrierBracketDue(config, ci_band_force_gate_ready,
-                              relaxation_inner) &&
+        if (config.climbing_image && ci_band_force_gate_ready &&
             !pending_band_action.active() && !pending_fixed_point.active()) {
             barrier_bracket = detail::bracketBarrier(path, [&](int image_idx,
                                                                Image& point) {
@@ -15853,9 +15854,11 @@ GPNEBResult runGpOieNeb(
         // alone would only pull it back out of the gap.
         const bool post_oracle_ci_band_force_gate_ready =
             ci_active || barrier_bracket.found ||
-            detail::shouldActivateClimbingImage(
-                config, /*ci_active=*/false, outer, relaxation_inner,
-                f0_baseline, ci_candidate_variance);
+            climbIsDue(config,
+                       detail::shouldActivateClimbingImage(
+                           config, /*ci_active=*/false, outer, relaxation_inner,
+                           f0_baseline, ci_candidate_variance),
+                       relaxation_inner);
         const auto post_oracle_activation_state =
             detail::updateOieClimbingImageActivation(
                 config, path, ci_active, per_image_var, config.ucb_kappa,
@@ -16604,10 +16607,12 @@ GPNEBResult runGpOieNeb(
         // stand for: the whole band ends the search.
         const bool whole_band_stops =
             ci_active && detail::bandHasNoInteriorBarrier(path);
-        // Climbing is not on yet, and the barrier lies beside the higher
-        // endpoint: a quiet band has not found it.
-        const bool climb_pending = config.climbing_image && !ci_active &&
-                                   detail::barrierIsHidden(path);
+        // Climbing is not on yet: a quiet band has not found its barrier
+        // unless an image already stands on it without a true force.
+        const bool climb_pending =
+            config.climbing_image && !ci_active &&
+            !(detail::stopForceBeforeClimbing(path, max_oracle_force) <
+              model_noise_tol);
         if (!pending_band_action.active() && n_uneval == 0) {
             // Every intermediate image carries oracle-grade data at its
             // current geometry. Accept when the band force is below the
@@ -18584,9 +18589,9 @@ GPNEBResult runGpOieNeb(
 namespace {
 
 /// Force that the stop test of a band search compares with the tolerance.
-/// band_force is the largest force over the interior images. A band whose
-/// barrier lies beside the higher endpoint does not stop before an image has
-/// climbed onto it.
+/// band_force is the largest force over the interior images. With a climbing
+/// image configured, a band with a barrier does not stop before an image is
+/// on it.
 double searchStopForce(const GPNEBConfig& config, const NEBPath& path,
                        bool ci_active, double band_force, bool climber_only)
 {
@@ -19367,13 +19372,18 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         if (!ci_active) {
             if (initial_max_force <= 0.0 && std::isfinite(band_force))
                 initial_max_force = band_force;
-            if (detail::ciActivationForceGateReady(
-                    config, ci_active, outer, band_force, initial_max_force))
-                ci_active = true;
+            // A band with predicted images is not known to be at rest.
+            ci_active = climbIsDue(
+                config,
+                detail::ciActivationForceGateReady(
+                    config, ci_active, outer, band_force, initial_max_force),
+                detail::hasUnevaluatedInterior(path)
+                    ? std::numeric_limits<double>::infinity()
+                    : band_force);
         }
         // The barrier can lie between the higher endpoint and the image next
         // to it. That image is measured there, and climbs from there.
-        if (barrierBracketDue(config, ci_active, band_force)) {
+        if (config.climbing_image && ci_active) {
             const auto bracket =
                 detail::bracketBarrier(path, [&](int i, Image& point) {
                     std::string failure;
@@ -19385,7 +19395,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     return true;
                 });
             if (wallClockReached()) break;
-            if (bracket.found) ci_active = true;
             if (bracket.image > 0) {
                 const Image& moved = path.image(bracket.image);
                 auto& m = meas[static_cast<std::size_t>(bracket.image)];
@@ -21232,14 +21241,13 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : 0.0;
             const double ci_activation_threshold =
                 std::max(config.ci_activation_tol, ci_relative_trigger);
-            if (config.climbing_image && !ci_active &&
-                max_force < ci_activation_threshold) {
-                ci_active = true;
-            }
+            if (!ci_active)
+                ci_active = climbIsDue(
+                    config, max_force < ci_activation_threshold, max_force);
             // The barrier can lie between the higher endpoint and the image
             // next to it. That image is measured there, and climbs from
             // there.
-            if (barrierBracketDue(config, ci_active, max_force)) {
+            if (config.climbing_image && ci_active) {
                 const auto bracket =
                     detail::bracketBarrier(path, [&](int i, Image& point) {
                         if (wallClockReached()) return false;
@@ -21260,7 +21268,6 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // Without a barrier the band is unchanged, and it can stop
                 // now.
                 if (bracket.measured > 0 && bracket.image < 0) continue;
-                if (bracket.found) ci_active = true;
                 if (bracket.image > 0) ndl_band_optimizer.reset();
             }
             if (config.climbing_image && ci_active) {

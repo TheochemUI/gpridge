@@ -1,0 +1,1 @@
+A band at rest climbs before the search may stop. Springs can hold a band at rest with no image at the saddle, for example a relaxed band that is given as the initial path. The `standard` and `gp_local` searches reported such a band as converged without letting an image climb.

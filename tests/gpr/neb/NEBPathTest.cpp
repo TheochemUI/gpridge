@@ -948,10 +948,18 @@ TEST(NEBPathTest, StopForceNeedsAnImageOnTheBarrier)
         EXPECT_DOUBLE_EQ(stop(searched, 2, climber_only), band_force);
     }
 
-    // Before climbing is on, a barrier at an image does not hold the stop
-    // back. A barrier beside the product does.
+    // Before climbing is on, a band stops as a whole when its highest image
+    // stands on the barrier without a true force. An image on the slope of
+    // the barrier has to climb first.
     EXPECT_DOUBLE_EQ(stopForceBeforeClimbing(band(0.5, 2.5), band_force),
                      band_force);
+    auto on_the_slope = band(0.5, 2.5);
+    on_the_slope.image(2).gradient(0) = 0.7;
+    EXPECT_DOUBLE_EQ(stopForceBeforeClimbing(on_the_slope, band_force), 0.7);
+    // In the well of the product it is not on the barrier, and neither is an
+    // image below the product.
+    on_the_slope.image(2).gradient(0) = -0.7;
+    EXPECT_EQ(stopForceBeforeClimbing(on_the_slope, band_force), inf);
     EXPECT_EQ(stopForceBeforeClimbing(band(0.5, 1.0), band_force), inf);
     EXPECT_EQ(stopForceBeforeClimbing(band(1.0, 0.5), band_force), inf);
     EXPECT_DOUBLE_EQ(stopForceBeforeClimbing(ramp, band_force), band_force);

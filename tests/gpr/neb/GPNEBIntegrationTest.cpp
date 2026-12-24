@@ -2937,8 +2937,9 @@ TEST(GPNEBTest, SearchFindsTheBarrierBesideTheHigherEndpoint)
     }
 }
 
-// The image rests in the intermediate minimum, and the settings never start a
-// climb. The barrier that the search measures beside the product does.
+// The image rests in the intermediate minimum, and the settings keep the
+// force gate closed. A band at rest climbs without it, here onto the barrier
+// that the search measures beside the product.
 TEST(GPNEBTest, RestingBandClimbsTheBarrierBesideTheHigherEndpoint)
 {
     const Staircase surface{0.25};
@@ -2959,6 +2960,76 @@ TEST(GPNEBTest, RestingBandClimbsTheBarrierBesideTheHigherEndpoint)
                                                   config.spring_constant;
                                           }),
                            pair, surface.barrier(1));
+        }
+    }
+}
+
+// Even images with equal springs are at rest from the start, wherever they
+// stand on the curve. One of them climbs to the saddle before the search may
+// stop, with the force gate of the climb and without it.
+TEST(GPNEBTest, EvenBandAtRestClimbsToTheSaddle)
+{
+    const Staircase low{0.25};
+    const Staircase high{0.75};
+    const PairOnACurve well{
+        [](double x) { return (1.0 - x * x) * (1.0 - x * x); },
+        [](double x) { return -4.0 * x * (1.0 - x * x); }};
+    struct Hop {
+        const char* name;
+        PairOnACurve pair;
+        double reactant;
+        double product;
+        double barrier;
+        std::vector<int> images;
+    };
+    const std::vector<Hop> hops = {
+        {"low step",
+         pairOnAStaircase(low),
+         low.minimum(0),
+         low.minimum(1),
+         low.barrier(0),
+         {3, 4, 5}},
+        {"high step",
+         pairOnAStaircase(high),
+         high.minimum(0),
+         high.minimum(1),
+         high.barrier(0),
+         {3, 4}},
+        // Four images leave the top between two of them. The third of five
+        // stands on it from the start.
+        {"double well", well, -1.0, 1.0, 0.0, {4, 5}},
+    };
+    for (const auto& hop: hops) {
+        for (const int images: hop.images) {
+            std::vector<double> band;
+            for (int i = 0; i < images; ++i)
+                band.push_back(hop.reactant + (hop.product - hop.reactant) * i /
+                                                  (images - 1.0));
+            for (const auto mode:
+                 {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+                  gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+                for (const bool climber_only: {true, false}) {
+                    for (const bool gate: {true, false}) {
+                        SCOPED_TRACE(
+                            std::string(hop.name) + ", " +
+                            std::to_string(images) + " images, mode " +
+                            std::to_string(static_cast<int>(mode)) +
+                            (climber_only ? ", climber only" : ", band") +
+                            (gate ? "" : ", no gate"));
+                        expectSaddleAt(
+                            searchPairBand(
+                                hop.pair, band, mode, climber_only,
+                                [gate](gpr::neb::GPNEBConfig& config) {
+                                    config.spring_constant_min =
+                                        config.spring_constant;
+                                    if (gate) return;
+                                    config.ci_activation_tol = 0.0;
+                                    config.ci_activation_factor = 0.0;
+                                }),
+                            hop.pair, hop.barrier);
+                    }
+                }
+            }
         }
     }
 }
