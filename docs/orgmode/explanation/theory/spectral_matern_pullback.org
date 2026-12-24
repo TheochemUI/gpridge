@@ -146,8 +146,11 @@ evaluations:
    trace inner products against the four derivative matrices with no extra
    factorizations.
 3. =optimizeHyperparameters(prepared, targets, energy_noise_var, force_noise_var, cfg)=
-   minimizes the exact NLML in log-hyperparameter space using two-loop L-BFGS
-   and a safeguarded Armijo-Wolfe line search. Setting
+   minimizes the exact NLML in log-hyperparameter space with rgmin's L-BFGS.
+   The fit has converged when no entry of the gradient exceeds
+   =cfg.grad_inf_tol=. A likelihood that no longer changes ends the fit as
+   well, and counts as convergence only when =cfg.relative_nlml_tol= is set.
+   Setting
    =cfg.optimize_residual = false= holds the OAS residual ratio fixed while
    optimizing \((\log \sigma_f^2, \log \ell)\).
 4. =evaluateLooPredictions(prepared, targets, energy_noise_var, force_noise_var)=

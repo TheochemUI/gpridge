@@ -135,16 +135,22 @@ public:
         double residual_length_scale = 1.0;
     };
 
-    /// @brief Configuration for exact analytical L-BFGS hyperparameter
-    /// optimization in log-hyperparameter space.
+    /// @brief Configuration of the likelihood fit in the logarithms of the
+    /// hyperparameters: rgmin's L-BFGS on the exact analytical gradient.
     struct HyperparameterOptimizationConfig {
         int max_iterations = 60;
         int lbfgs_memory = 8;
-        /// Infinity-norm gradient tolerance in log-hyperparameter space.
+        /// Gradient tolerance in log-hyperparameter space. A fit whose
+        /// gradient has no larger entry has converged. The solver ends on
+        /// the Euclidean norm, which bounds every entry.
         /// When <= 0.0, derived automatically as cbrt(epsilon).
         double grad_inf_tol = 0.0;
-        /// Relative NLML step-change tolerance. When <= 0.0, derived
-        /// automatically as 16.0 * epsilon.
+        /// NLML change of a step, relative to one plus the range the fit has
+        /// covered, below which the step is flat. As many flat steps in a
+        /// row as lbfgs_memory, none with a clearly smaller gradient, end
+        /// the fit. Such an end counts as converged only when this
+        /// tolerance is set. When <= 0.0, derived automatically as
+        /// 16.0 * epsilon.
         double relative_nlml_tol = 0.0;
         /// When true, jointly optimize (log_sf2, log_ell, log_rsf2, log_rell).
         /// When false, optimize (log_sf2, log_ell) with a fixed OAS residual.
@@ -156,15 +162,17 @@ public:
         bool auto_initialize_from_data = true;
     };
 
-    /// @brief Result of analytical log-space L-BFGS hyperparameter
-    /// optimization.
+    /// @brief Result of the likelihood fit in log-hyperparameter space.
     struct HyperparameterOptimizationResult {
         Hyperparameters best_hyperparameters;
         double initial_nlml = std::numeric_limits<double>::infinity();
         double final_nlml = std::numeric_limits<double>::infinity();
+        /// Largest gradient entry at best_hyperparameters.
         double grad_inf_norm = std::numeric_limits<double>::infinity();
         int iterations = 0;
         int function_evaluations = 0;
+        /// True when grad_inf_norm is within the gradient tolerance, or when
+        /// the fit ended on a relative_nlml_tol the caller set.
         bool converged = false;
     };
 
@@ -435,9 +443,9 @@ public:
         const Eigen::VectorXd& targets_energy_force, double energy_noise_var,
         double force_noise_var) const;
 
-    /// @brief Exact analytical hyperparameter optimization via two-loop L-BFGS
-    /// and safeguarded Armijo-Wolfe line search in log-hyperparameter space
-    /// using cached `PreparedPullbackJoint` invariants (zero chart evaluations,
+    /// @brief Minimize the exact NLML over the logarithms of the
+    /// hyperparameters with rgmin's L-BFGS, on the analytical gradient and
+    /// the cached `PreparedPullbackJoint` invariants (zero chart evaluations,
     /// zero finite differences).
     [[nodiscard]] HyperparameterOptimizationResult optimizeHyperparameters(
         const PreparedPullbackJoint& prepared, const Eigen::VectorXd& targets,
