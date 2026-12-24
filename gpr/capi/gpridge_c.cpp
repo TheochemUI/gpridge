@@ -6126,17 +6126,25 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.rff_force_tol_fraction = 0.0;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;
-    if (config->hyperparameter_mode < GPR_HOPT_SCG ||
-        config->hyperparameter_mode > GPR_HOPT_RGMIN_OPT) {
+    // A C caller can store an integer this enumeration does not name.
+    // Passing the member by value would load it as the enumeration, which
+    // is undefined here, so the object representation is copied into an int.
+    int hyperparameter_mode = 0;
+    static_assert(
+        sizeof(config->hyperparameter_mode) == sizeof(hyperparameter_mode),
+        "the hyperparameter mode is an int-sized enumeration");
+    std::memcpy(&hyperparameter_mode, &config->hyperparameter_mode,
+                sizeof(hyperparameter_mode));
+    if (hyperparameter_mode < GPR_HOPT_SCG ||
+        hyperparameter_mode > GPR_HOPT_RGMIN_OPT) {
         throw std::invalid_argument("unknown hyperparameter mode");
     }
     neb_cfg.hyperparameter_mode =
-        static_cast<gpr::HyperparameterOptimizationMode>(
-            config->hyperparameter_mode);
+        static_cast<gpr::HyperparameterOptimizationMode>(hyperparameter_mode);
     // rgmin:lbfgs is RGMIN_OPT with the L-BFGS method selected. A pending
     // gpr_neb_request_rgmin_method replaces that default and is consumed
     // with the rest of the thread-local request below.
-    if (config->hyperparameter_mode == GPR_HOPT_RGMIN_OPT &&
+    if (hyperparameter_mode == GPR_HOPT_RGMIN_OPT &&
         !g_neb_request.rgmin_method_set) {
         neb_cfg.rgmin_method = RGMIN_LBFGS;
         neb_cfg.rgmin_method_set = true;

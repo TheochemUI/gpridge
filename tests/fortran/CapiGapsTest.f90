@@ -137,4 +137,7 @@ program capi_gaps_test
   if (index(report, version) == 0) error stop 'build report version'
   if (index(report, 'eigen ') == 0 .or. index(report, 'rgmin ') == 0) &
       error stop 'build report libraries'
+  ! The leak sanitizer runs before this program's allocatables are
+  ! released, so they are released here.
+  deallocate(reason, version, report)
 end program capi_gaps_test

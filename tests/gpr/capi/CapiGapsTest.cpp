@@ -321,7 +321,13 @@ TEST(CapiNebRequest, RgminMethodRestartAndUnknownMode)
 
     lj = gpr_potential_from_name("lj", nullptr);
     ASSERT_NE(lj, nullptr);
-    neb.hyperparameter_mode = static_cast<gpr_hyperparameter_mode_t>(9);
+    // A C caller can store an integer the enumeration does not name. The
+    // bits are written without a typed store of that integer as the
+    // enumeration, which this translation unit would reject.
+    const int unknown_mode = 9;
+    static_assert(sizeof(neb.hyperparameter_mode) == sizeof(unknown_mode),
+                  "the hyperparameter mode is an int-sized enumeration");
+    std::memcpy(&neb.hyperparameter_mode, &unknown_mode, sizeof(unknown_mode));
     band = gpr_neb_search_potential(lj, z, box, r, product, 3, 1, &neb);
     EXPECT_EQ(band, nullptr);
     EXPECT_NE(std::strstr(gpr_last_error(), "unknown hyperparameter mode"),
