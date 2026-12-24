@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 #include <linkcell.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <set>
@@ -14,9 +17,11 @@
 #include "gpr/auxiliary/CutoffNeighbors.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/derivatives/DerivativeProvider.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/gp/PairLocalKernel.h"
 
@@ -854,6 +859,133 @@ TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
             prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
         EXPECT_LT((hessian * direction - expected).norm(), tolerance);
     }
+}
+
+// Two moving and two frozen atoms in a skew cell, and a model fitted to the
+// 1/r energy of their nearest images. The curvature of its mean is compared
+// with the central difference of the predicted force. The steps h and 2 h
+// differ by three times the truncation error of the smaller one, and a force F
+// carries a rounding error of epsilon |F| / h. An atom moved by a lattice
+// vector has the same nearest images, so the curvature stays the same.
+TEST(PairCutoffTest, FittedHessianFollowsTheNearestImagesOfASkewCell)
+{
+    namespace derivatives = gpr::derivatives;
+    constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
+    constexpr double kFiniteDifferenceSafety = 32.0;
+    constexpr double kAlgebraSafety = 256.0;
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.positions.resize(1, 6);
+    conf.atoms_mov.positions << -0.6, 0.25, 0.3, 1.1, 0.55, -0.2;
+    conf.atoms_mov.type = gpr::FieldMatrixIdx::Zero(1, 2);
+    conf.atoms_froz_active.positions.resize(1, 6);
+    conf.atoms_froz_active.positions << -3.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    conf.atoms_froz_active.type = gpr::FieldMatrixIdx::Ones(1, 2);
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, -1;
+    conf.n_pt = 2;
+    const std::array<double, 9> cell = {10.0, 0.0, 0.0, 2.0, 8.0,
+                                        0.0,  1.0, 1.0, 9.0};
+    std::copy(cell.begin(), cell.end(), conf.cell);
+    const gpr::geometry::PairBox box(conf.cell);
+
+    gpr::Observation training;
+    training.R.resize(5, 6);
+    training.E.resize(5, 1);
+    training.G = gpr::Coord::Zero(5, 6);
+    for (Eigen::Index row = 0; row < 5; ++row) {
+        Eigen::VectorXd x = conf.atoms_mov.positions.transpose();
+        x(0) += 0.03 * static_cast<double>(row - 2);
+        x(2) += 0.007 * static_cast<double>(row);
+        x(3) -= 0.02 * static_cast<double>(row);
+        x(4) += 0.009 * static_cast<double>(row);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+        double energy = 0.0;
+        const auto add = [&](int atom, const Eigen::Vector3d& other) {
+            const Eigen::Vector3d delta =
+                box.displacement(other, x.segment<3>(3 * atom));
+            const double r = delta.norm();
+            energy += 1.0 / r;
+            gradient.segment<3>(3 * atom) -= delta / (r * r * r);
+            return Eigen::Vector3d(delta / (r * r * r));
+        };
+        gradient.segment<3>(3) += add(0, x.segment<3>(3));
+        for (int atom = 0; atom < 2; ++atom)
+            for (const double fixed: {-3.0, 3.0})
+                add(atom, Eigen::Vector3d(fixed, 0.0, 0.0));
+        training.R.row(row) = x.transpose();
+        training.E(row, 0) = energy;
+        training.G.row(row) = gradient.transpose();
+    }
+
+    gpr::InputParameters parameters;
+    parameters.jitter_sigma2.value = 1e-12;
+    parameters.sigma2.value = 1e-12;
+    parameters.magnSigma2.value = 1.0;
+    parameters.max_iter.value = 100;
+    parameters.report_level.value = 0;
+    parameters.optimization_alg.value = "SCG_opt";
+    gpr::GaussianProcessRegression model;
+    model.initialize(parameters, conf);
+    model.setHssvdBackend(true);
+    model.setPairLocalDirectionalTiles(true);
+    model.setHyperparameters(training, conf);
+    model.optimize(training);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+
+    const auto force = [&model](const Eigen::VectorXd& x,
+                                Eigen::VectorXd& value) {
+        gpr::Observation prediction;
+        prediction.R = x.transpose();
+        model.calculatePotentialDispatched(prediction);
+        value = -prediction.G.row(0).transpose();
+        return value.allFinite();
+    };
+    derivatives::FiniteDifferenceOptions fine, coarse;
+    coarse.relativeStep *= 2.0;
+    const auto fine_difference =
+        derivatives::makeFiniteDifferenceForceProvider(force, fine);
+    const auto coarse_difference =
+        derivatives::makeFiniteDifferenceForceProvider(force, coarse);
+
+    Eigen::VectorXd query = conf.atoms_mov.positions.transpose();
+    query += (Eigen::VectorXd(6) << 0.013, 0.007, -0.011, 0.009, -0.008, 0.006)
+                 .finished();
+    Eigen::VectorXd translated = query;
+    translated(0) += 2.0 * cell[0] - cell[3];
+    translated(1) -= cell[4];
+    std::vector<Eigen::MatrixXd> hessians;
+    for (const Eigen::VectorXd& x: {query, translated}) {
+        SCOPED_TRACE(::testing::Message() << "x0=" << x(0));
+        const auto action = model.prepareMeanHessian(x.transpose());
+        ASSERT_TRUE(action);
+        Eigen::MatrixXd hessian(6, 6);
+        for (Eigen::Index column = 0; column < 6; ++column) {
+            Eigen::VectorXd response;
+            ASSERT_TRUE(action(Eigen::VectorXd::Unit(6, column), response));
+            hessian.col(column) = response;
+        }
+        Eigen::MatrixXd fine_hessian, coarse_hessian;
+        ASSERT_TRUE(fine_difference.hessian(x, fine_hessian));
+        ASSERT_TRUE(coarse_difference.hessian(x, coarse_hessian));
+        Eigen::VectorXd force_at_x;
+        ASSERT_TRUE(force(x, force_at_x));
+        double step = std::numeric_limits<double>::infinity();
+        for (Eigen::Index column = 0; column < 6; ++column)
+            step = std::min(step, derivatives::finiteDifferenceCoordinateStep(
+                                      x, column, fine));
+        const double tolerance =
+            kFiniteDifferenceSafety *
+            ((fine_hessian - coarse_hessian).norm() / 3.0 +
+             kEpsilon * force_at_x.norm() / step);
+        ASSERT_LT(tolerance, 1e-4 * hessian.norm());
+        EXPECT_LE((hessian - fine_hessian).norm(), tolerance);
+        EXPECT_LE((hessian - hessian.transpose()).norm(),
+                  kAlgebraSafety * kEpsilon * hessian.norm());
+        hessians.push_back(hessian);
+    }
+    EXPECT_LE((hessians[1] - hessians[0]).norm(),
+              kAlgebraSafety * kEpsilon * (translated.norm() / query.norm()) *
+                  hessians[0].norm());
 }
 
 TEST(PairCutoffTest,
