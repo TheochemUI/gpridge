@@ -657,12 +657,11 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # the same kernels through BLAS. The counts then move with that rounding,
 # and the meson tests named in eigen_blas_rounding_pins exit 77. The
 # default leaves the option false, and these pins are that reference
-# build. They differ between the backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
-# with the tile-ordered kernels that give every process grid the same bits,
-# one rank included. The two orders round differently. On this build their
-# OCINEB call counts agree. A backend without a measured count takes the
-# Eigen counts, and its
-# GP-NEB tests fail until its own count is measured and added here.
+# build. They differ between the backends. Eigen factors the covariance
+# with its own LLT, and ScaLAPACK with the tile-ordered kernels that give
+# every process grid the same bits, one rank included. The two orders round
+# differently. A backend without a measured count takes the Eigen counts,
+# and its GP-NEB tests fail until its own count is measured and added here.
 # The signal-variance floor replaces a sub-noise robust spread, including
 # the few-ulp split of symmetry-equivalent endpoints, with the plain
 # variance. The training energy scale is the second moment about the mean.
@@ -670,16 +669,18 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # 15 oracle calls and one dimer burst takes 7; the burst converges
 # (status 0) and the barrier stays 1.3389, the plain CI-NEB value.
 # Kokkos shares that count: the Serial and OpenMP host spaces run the Eigen
-# kernels in place. ScaLAPACK's tile order rounds the same factor differently;
-# after the centred energy scale and physical output-variance threshold it
-# measures the same GP-OIE 13 and OCINEB 22. Scalar Eigen's summation order replaces packet order inside the
-# band; test_gp_neb_invariance checks the count at every simd_baseline.
+# kernels in place. ScaLAPACK measures GP-OIE 13 and OCINEB 18: the band
+# takes the same 15 calls, and the one burst stops after 3, because the true
+# force rose at its point, and hands the image back (status -1). The band
+# finishes from there at the same barrier. Scalar Eigen's summation order
+# replaces packet order inside the band; test_gp_neb_invariance checks the
+# count at every simd_baseline.
 # -Dscalar_eigen=false is the vectorized opt-in and is not this contract.
 gp_neb_pins = {
     'eigen': {'gp_oie': 13, 'ocineb': 22},
     'kokkos': {'gp_oie': 13, 'ocineb': 22},
     'cusolver': {'gp_oie': 15, 'ocineb': 27},
-    'scalapack': {'gp_oie': 13, 'ocineb': 22},
+    'scalapack': {'gp_oie': 13, 'ocineb': 18},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
 
