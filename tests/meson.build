@@ -2707,10 +2707,9 @@ foreach test : test_array
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) == 'test_rgpot_factory' and host_machine.system() == 'linux'
+    if test.get(0) == 'test_rgpot_factory'
         # Morse loads liblinkcell from the directory of librgpot.
-        # Both outputs name one custom target, so either index builds it.
-        exe_depends += [_rgpot_neighbour_libs[0], _rgpot_neighbour_libs[1]]
+        exe_depends += rgpot_neighbour_link_depends
     endif
     build_options = test.get(0) in optimized_tests ? ['optimization=2'] : []
     test_executable = executable(
@@ -4151,6 +4150,27 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    # The query is part of ninja. Another backend has no such tool.
+    if rgpot_neighbour_link_depends.length() > 0 and get_option('backend') == 'ninja'
+        test(
+            'test_runtime_library_targets',
+            python_for_checks,
+            args: [
+                meson.project_source_root() / 'scripts' / 'check_runtime_library_targets.py',
+                '--ninja',
+                find_program('ninja', 'ninja-build').full_path(),
+                '--builddir',
+                meson.global_build_root(),
+                '--library',
+                _rgpot_neighbour_libs[0].full_path(),
+                '--library',
+                _rgpot_neighbour_libs[1].full_path(),
+                gprd.full_path(),
+                gprn.full_path(),
+            ],
+            workdir: meson.project_source_root(),
+        )
+    endif
     test(
         'test_install_destinations',
         python_for_checks,

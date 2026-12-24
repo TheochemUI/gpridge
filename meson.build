@@ -2525,6 +2525,9 @@ endif
 # gpridge's linkcell subproject is another revision. The minimage subproject
 # installs libminimage.so into libdir itself, so its library is reused when
 # its headers equal rgpot's vendored copy.
+# No link line names these two libraries. A program that evaluates a rgpot
+# potential lists them in link_depends, so building it alone builds them too.
+rgpot_neighbour_link_depends = []
 if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
     'with_tests',
 ))
@@ -2572,6 +2575,11 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
         install: get_option('do_install'),
         install_dir: _neighbour_install_dir,
     )
+    # Both outputs name one custom target, so either index builds it.
+    rgpot_neighbour_link_depends = [
+        _rgpot_neighbour_libs[0],
+        _rgpot_neighbour_libs[1],
+    ]
 endif
 # The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
@@ -3779,7 +3787,7 @@ if build_drivers
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends,
+        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
         build_rpath: gprd_build_rpath,
         install_rpath: gprd_install_rpath,
         install: true,
@@ -3831,7 +3839,7 @@ if build_drivers
         cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends,
+        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
         build_rpath: gprn_rpath,
         install_rpath: gprn_install_rpath,
         install: true,
