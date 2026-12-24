@@ -1,0 +1,1 @@
+With the ScaLAPACK or SLATE backend and more than one rank, the random-feature model could not be conditioned since 1.4.0: the solve asked every rank for the right-hand side, which only rank 0 holds. The shape on rank 0 decides now, on every rank.

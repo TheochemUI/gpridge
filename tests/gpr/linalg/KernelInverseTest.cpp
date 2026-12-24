@@ -864,6 +864,42 @@ TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
         << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
 }
 
+TEST(ScalapackPDPotrfInverseTest, RankZeroDecidesOnTheRightHandSide)
+{
+    // The solves scatter the right-hand side of rank 0. The other ranks may
+    // pass an empty one, and a right-hand side that does not match the factor
+    // there is refused on every rank.
+    const auto K = makeFixture(kFixtureNp4);
+    auto A = K;
+    A.diagonal().array() += 1.0;
+    const Eigen::VectorXd b = makeRhsVector(kFixtureNp4, 41);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureNp4, /*k=*/3, /*seed=*/43);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+    const double trace_ref = ref.trace_inv_times(A);
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureNp4));
+
+    const bool root = gpr::linalg::DistributedState::instance().is_root();
+    const Eigen::VectorXd x = op.solve(root ? b : Eigen::VectorXd());
+    EXPECT_LT((x - x_ref).norm() / x_ref.norm(), kScalapackRelTol);
+    const gpr::EigenMatrix X = op.solve_mat(root ? B : gpr::EigenMatrix());
+    EXPECT_LT((X - X_ref).norm() / X_ref.norm(), kScalapackRelTol);
+    EXPECT_NEAR(op.trace_inv_times(root ? A : gpr::EigenMatrix()), trace_ref,
+                kScalapackRelTol * std::fabs(trace_ref));
+
+    EXPECT_THROW((void)op.solve(root ? Eigen::VectorXd(b.head(1)) : b),
+                 std::invalid_argument);
+    EXPECT_THROW((void)op.solve_mat(root ? gpr::EigenMatrix(B.topRows(1)) : B),
+                 std::invalid_argument);
+}
+
 TEST(ScalapackPDPotrfInverseTest, ConfiguredTallGridMatchesDenseLLT)
 {
     auto& st = gpr::linalg::DistributedState::instance();
