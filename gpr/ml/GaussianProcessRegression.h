@@ -736,16 +736,25 @@ public:
     // hyperparameter fit; it is then kept in memory whenever the absolute
     // budget allows, while a geometry applied once streams its blocks when
     // storing them would outweigh the kernel it assembles.
+    // @p rank_local: the caller may be alone on its rank, so the call takes no
+    // collective step. With several ranks the geometry then has no per-rank
+    // subsets.
     [[nodiscard]] bool prepareTrainingKernelGeometry(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        TrainingKernelGeometry& out, bool reused = false) const;
+        TrainingKernelGeometry& out, bool reused = false,
+        bool rank_local = false) const;
     /// The theta-independent block geometry of the rows a hyperparameter
     /// fit evaluates, built on the first objective evaluation of the fit
     /// and reused by the rest; nullptr when the rows have no geometry.
     /// Keyed on coordinates, observation channels, kernel geometry and
     /// execution layout; released when the fit ends.
+    /// @p rank_local: the caller may be alone on its rank. It reads the entry
+    /// that the ranks share and leaves it as it is, because the next
+    /// collective caller has to find the same entry on every rank. Other rows
+    /// go into an entry of the rank.
     [[nodiscard]] const TrainingKernelGeometry* fitGeometryFor(
-        const EigenMatrix& x, const Eigen::VectorXd& x_ind) const;
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        bool rank_local = false) const;
     void releaseFitGeometry() const noexcept;
     [[nodiscard]] std::size_t fitGeometryBuildsForTesting() const noexcept
     {
@@ -5109,13 +5118,20 @@ private:
     // (e.g. to inject a non-finite energy) therefore intercepts the geometry
     // path too, instead of being silently bypassed.
     const TrainingKernelGeometry* active_training_geom_ = nullptr;
-    mutable TrainingKernelGeometry fit_geometry_cache_;
-    mutable EigenMatrix fit_geometry_cache_rows_;
-    mutable Eigen::VectorXd fit_geometry_cache_indices_;
-    mutable AtomsConfiguration fit_geometry_cache_conf_;
-    mutable bool fit_geometry_cache_pair_local_ = false;
-    mutable double fit_geometry_cache_far_field_radius_ = 0.0;
-    mutable std::array<int, 4> fit_geometry_cache_grid_{};
+    /// A geometry that several evaluations read, and what it was built from.
+    struct FitGeometry {
+        TrainingKernelGeometry geometry;
+        EigenMatrix rows;
+        Eigen::VectorXd indices;
+        AtomsConfiguration conf;
+        bool pair_local = false;
+        double far_field_radius = 0.0;
+        std::array<int, 4> grid{};  ///< Process grid of the per-rank subsets.
+    };
+    // The ranks build and release the first entry together. The second one
+    // belongs to the rank-local evaluations of this rank.
+    mutable FitGeometry fit_geometry_;
+    mutable FitGeometry rank_fit_geometry_;
     mutable std::size_t fit_geometry_builds_for_testing_ = 0;
     const Eigen::VectorXd* active_training_w_ = nullptr;
 

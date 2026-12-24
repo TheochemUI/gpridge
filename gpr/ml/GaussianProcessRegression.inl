@@ -126,17 +126,20 @@ GaussianProcessRegression::applyCovarianceFunction(
         Ktemp.resize(x.rows(), x.rows());
         Ktemp.setZero();
 
+        int _mpi_rank = 0, _mpi_np = 1;
 #ifdef GPR_LINALG_SCALAPACK
-        auto& _mpi_st = backend().distributed();
-        _mpi_st.initialize();
-        int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-#else
-        const int _mpi_rank = 0, _mpi_np = 1;
+        if (!serial_per_rank) {
+            auto& _mpi_st = backend().distributed();
+            _mpi_st.initialize();
+            _mpi_rank = _mpi_st.myrank();
+            _mpi_np = _mpi_st.nprocs();
+        }
 #endif
         // serial_per_rank: every rank computes every block locally and
         // skips the Allreduce. Used by the local-only oracle path
         // (evaluateEnergyAndGradientLocal) where each rank holds a
-        // different theta_k and a collective would deadlock.
+        // different theta_k and a collective, which includes the creation
+        // of the process grid, would deadlock.
         // ownsBlock: see gpr/ml/BlockOwnership.h (one owner per block
         // when reducing; all ranks when serial_per_rank).
         // Block ids are taken with fetch_add. A single thread issues them
@@ -244,12 +247,16 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
                                                    ind_Ddim.size()),
         ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
+    int _mpi_rank = 0, _mpi_np = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st = backend().distributed();
-    _mpi_st.initialize();
-    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-#else
-    const int _mpi_rank = 0, _mpi_np = 1;
+    // Without the reduction every rank computes every block, and a caller may
+    // be alone on its rank. Creating the process grid is collective.
+    if (do_reduce) {
+        auto& _mpi_st = backend().distributed();
+        _mpi_st.initialize();
+        _mpi_rank = _mpi_st.myrank();
+        _mpi_np = _mpi_st.nprocs();
+    }
 #endif
     int _mpi_blk = 0;
 
@@ -441,10 +448,15 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                                     ind_Ddim2.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st = backend().distributed();
-    _mpi_st.initialize();
-    const Index_t mpi_rank = static_cast<Index_t>(_mpi_st.myrank());
-    const Index_t mpi_np = static_cast<Index_t>(_mpi_st.nprocs());
+    Index_t mpi_rank = 0, mpi_np = 1;
+    // Creating the process grid is collective, and without the reduction a
+    // caller may be alone on its rank.
+    if (do_reduce) {
+        auto& _mpi_st = backend().distributed();
+        _mpi_st.initialize();
+        mpi_rank = static_cast<Index_t>(_mpi_st.myrank());
+        mpi_np = static_cast<Index_t>(_mpi_st.nprocs());
+    }
     const auto owns_block = [&](const Index_t block_idx) {
         return !do_reduce || block_idx % mpi_np == mpi_rank;
     };

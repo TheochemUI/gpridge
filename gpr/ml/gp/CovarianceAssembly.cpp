@@ -621,14 +621,17 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     if (contract_only)
         block_products.setZero(geom.blocks.size(),
                                1 + derivative_indices->size());
+    int mpi_rank = 0;
+    int mpi_np = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& mpi_st = workspace.distributed();
-    mpi_st.initialize();
-    const int mpi_rank = mpi_st.myrank();
-    const int mpi_np = mpi_st.nprocs();
-#else
-    const int mpi_rank = 0;
-    const int mpi_np = 1;
+    // A rank-local caller owns every block, and creating the process grid is
+    // collective.
+    if (!serial_per_rank) {
+        auto& mpi_st = workspace.distributed();
+        mpi_st.initialize();
+        mpi_rank = mpi_st.myrank();
+        mpi_np = mpi_st.nprocs();
+    }
 #endif
     std::vector<std::size_t> owned;
     owned.reserve(geom.blocks.size());
@@ -1230,7 +1233,7 @@ bool GaussianProcessRegression::
 
 bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    TrainingKernelGeometry& out, bool reused) const
+    TrainingKernelGeometry& out, bool reused, bool rank_local) const
 {
     ++PhaseTimers::geometry_builds;
     // RAII timer: accumulate this build's wall into g_geom_build_seconds on
@@ -1540,6 +1543,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // At np=1 the subset has the full shape, but it keeps the same assembly
     // path as distributed runs and preserves the validated dimer trajectory.
 #ifdef GPR_LINALG_SCALAPACK
+    if (rank_local && backend().mpi().nprocs > 1) {
+        // The subsets are for the distributed gradient walk, and the ranks
+        // agree on them in collective calls. A rank that evaluates alone
+        // takes no part in either.
+        out.valid = true;
+        return true;
+    }
     // Streamed follows per-rank memory headroom. initialize() is collective
     // while the grid is cold, so every rank enters it, then all ranks agree.
     // One streaming rank would otherwise return while the others block.
@@ -1843,6 +1853,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     linalg::ordered_sum_bcast(&subset_failed, 1, backend().mpi());
     if (subset_failed != 0.0) return false;
     out.has_per_rank_subset = true;
+#else
+    (void)rank_local;
 #endif
 
     out.valid = true;
@@ -1850,67 +1862,78 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 }
 
 const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind, bool rank_local) const
 {
+#ifdef GPR_LINALG_SCALAPACK
+    // A single rank has nobody to agree with. One entry serves both callers.
+    rank_local = rank_local && backend().mpi().nprocs > 1;
+#else
+    rank_local = false;
+#endif
+    const auto release = [&] {
+        if (rank_local)
+            rank_fit_geometry_ = {};
+        else
+            releaseFitGeometry();
+    };
     if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel()) {
-        releaseFitGeometry();
+        release();
         return nullptr;
     }
+    const auto holds = [&](const FitGeometry& entry) {
+        return entry.geometry.valid &&
+               entry.pair_local == use_pair_local_tiles_ &&
+               entry.rows.rows() == x.rows() && entry.rows.cols() == x.cols() &&
+               entry.rows == x && entry.indices.size() == x_ind.size() &&
+               entry.indices == x_ind &&
+               detail::sameSexpatGeometry(
+                   entry.conf, sexpat_cov_func->getConfInfo(),
+                   entry.far_field_radius, sexpat_cov_func->farFieldRadius());
+    };
     bool same_layout = true;
 #ifdef GPR_LINALG_SCALAPACK
-    if (fit_geometry_cache_.valid && fit_geometry_cache_.has_per_rank_subset) {
+    // Only the distributed walk reads the subsets, which follow the grid.
+    if (!rank_local && fit_geometry_.geometry.valid &&
+        fit_geometry_.geometry.has_per_rank_subset) {
         auto& distributed = backend().distributed();
         distributed.initialize();
         same_layout =
-            fit_geometry_cache_grid_ ==
+            fit_geometry_.grid ==
             std::array<int, 4>{distributed.nprow(), distributed.npcol(),
                                distributed.myrow(), distributed.mycol()};
     }
 #endif
-    if (fit_geometry_cache_.valid && same_layout &&
-        fit_geometry_cache_pair_local_ == use_pair_local_tiles_ &&
-        fit_geometry_cache_rows_.rows() == x.rows() &&
-        fit_geometry_cache_rows_.cols() == x.cols() &&
-        fit_geometry_cache_rows_ == x &&
-        fit_geometry_cache_indices_.size() == x_ind.size() &&
-        fit_geometry_cache_indices_ == x_ind &&
-        detail::sameSexpatGeometry(fit_geometry_cache_conf_,
-                                   sexpat_cov_func->getConfInfo(),
-                                   fit_geometry_cache_far_field_radius_,
-                                   sexpat_cov_func->farFieldRadius()))
-        return &fit_geometry_cache_;
-    releaseFitGeometry();
-    if (!prepareTrainingKernelGeometry(x, x_ind, fit_geometry_cache_,
-                                       /*reused=*/true)) {
-        fit_geometry_cache_.clear();
+    if (same_layout && holds(fit_geometry_)) return &fit_geometry_.geometry;
+    if (rank_local && holds(rank_fit_geometry_))
+        return &rank_fit_geometry_.geometry;
+    release();
+    FitGeometry& entry = rank_local ? rank_fit_geometry_ : fit_geometry_;
+    if (!prepareTrainingKernelGeometry(x, x_ind, entry.geometry,
+                                       /*reused=*/true, rank_local)) {
+        entry.geometry.clear();
         return nullptr;
     }
     ++fit_geometry_builds_for_testing_;
-    fit_geometry_cache_rows_ = x;
-    fit_geometry_cache_indices_ = x_ind;
-    fit_geometry_cache_conf_ = sexpat_cov_func->getConfInfo();
-    fit_geometry_cache_pair_local_ = use_pair_local_tiles_;
-    fit_geometry_cache_far_field_radius_ = sexpat_cov_func->farFieldRadius();
+    entry.rows = x;
+    entry.indices = x_ind;
+    entry.conf = sexpat_cov_func->getConfInfo();
+    entry.pair_local = use_pair_local_tiles_;
+    entry.far_field_radius = sexpat_cov_func->farFieldRadius();
 #ifdef GPR_LINALG_SCALAPACK
-    if (fit_geometry_cache_.has_per_rank_subset) {
+    if (entry.geometry.has_per_rank_subset) {
         const auto& distributed = backend().distributed();
-        fit_geometry_cache_grid_ = {distributed.nprow(), distributed.npcol(),
-                                    distributed.myrow(), distributed.mycol()};
+        entry.grid = {distributed.nprow(), distributed.npcol(),
+                      distributed.myrow(), distributed.mycol()};
     }
 #endif
-    return &fit_geometry_cache_;
+    return &entry.geometry;
 }
 
 void GaussianProcessRegression::releaseFitGeometry() const noexcept
 {
-    fit_geometry_cache_.clear();
-    fit_geometry_cache_rows_.resize(0, 0);
-    fit_geometry_cache_indices_.resize(0);
-    fit_geometry_cache_conf_ = AtomsConfiguration{};
-    fit_geometry_cache_pair_local_ = false;
-    fit_geometry_cache_far_field_radius_ = 0.0;
-    fit_geometry_cache_grid_ = {};
+    fit_geometry_ = {};
+    rank_fit_geometry_ = {};
 }
 
 double GaussianProcessRegression::kernelNuggetCoefficient(
@@ -1954,9 +1977,10 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         ScopedPhaseTimer preparation_timer(PhaseTimers::assembly_seconds);
         // The cached blocks serve every later evaluation at this design,
         // including the gradient at the same theta.
-        shared = fitGeometryFor(x, x_ind);
+        shared = fitGeometryFor(x, x_ind, serial_per_rank);
         if (shared == nullptr &&
-            prepareTrainingKernelGeometry(x, x_ind, shared_geometry)) {
+            prepareTrainingKernelGeometry(x, x_ind, shared_geometry,
+                                          /*reused=*/false, serial_per_rank)) {
             shared = &shared_geometry;
         }
     }
