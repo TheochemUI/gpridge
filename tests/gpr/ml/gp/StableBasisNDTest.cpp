@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../../../support/ExactBinary128.h"
+#include "../../../support/TemporaryDirectory.h"
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
 #include "MpmathPosteriorVariance.h"
@@ -282,10 +283,11 @@ std::vector<std::pair<double, double>> mpmathSchurBrackets(
     const Eigen::MatrixXd& kernel, const Eigen::MatrixXd& columns,
     const Eigen::VectorXd& prior, double sigma2)
 {
-    const char* script_path = "/tmp/gpridge-mpmath-schur.py";
-    const char* input_path = "/tmp/gpridge-mpmath-schur.json";
-    const char* output_path = "/tmp/gpridge-mpmath-schur.out";
-    const char* error_path = "/tmp/gpridge-mpmath-schur.err";
+    const gpr_test::TemporaryDirectory directory("gpridge-mpmath-schur");
+    const std::string script_path = (directory.path() / "schur.py").string();
+    const std::string input_path = (directory.path() / "schur.json").string();
+    const std::string output_path = (directory.path() / "schur.out").string();
+    const std::string error_path = (directory.path() / "schur.err").string();
     {
         std::ofstream script(script_path);
         script << R"PY(
@@ -435,19 +437,8 @@ void requireEnclosesMpmath(const gpr::StableBasisND& basis,
 TEST_CASE("StableBasisND: an interpreter path with a quote is one argument",
           "[hssvd][argv]")
 {
-    std::string directory_template =
-        (std::filesystem::temp_directory_path() / "gpridge-argv-XXXXXX")
-            .string();
-    REQUIRE(mkdtemp(directory_template.data()) != nullptr);
-    const std::filesystem::path directory(directory_template);
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup()
-        {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
-        }
-    } cleanup{directory};
+    const gpr_test::TemporaryDirectory temporary("gpridge-argv");
+    const std::filesystem::path& directory = temporary.path();
     const std::filesystem::path program = directory / "py'thon";
     {
         std::ofstream script(program);

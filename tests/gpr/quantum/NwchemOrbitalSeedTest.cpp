@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "../../support/TemporaryDirectory.h"
 #include "gpr/auxiliary/Sha256.h"
 #include "gpr/potentials/NwchemGradientOracle.h"
 
@@ -331,11 +332,10 @@ void processRejections(const Fixture& fixture)
 
 int main()
 {
-    char name[] = "/tmp/nwchem-orbital-seed-XXXXXX";
-    const char* root = mkdtemp(name);
-    if (!root) return 1;
+    gpr_test::TemporaryDirectory directory("nwchem-orbital-seed");
+    const Path& root = directory.path();
     try {
-        if (setenv("NWCHEM_BASIS_LIBRARY", root, 1))
+        if (setenv("NWCHEM_BASIS_LIBRARY", root.c_str(), 1))
             throw std::runtime_error(
                 "Cannot set orbital fixture basis directory");
         Fixture fixture(root);
@@ -347,7 +347,8 @@ int main()
                   << " orbital-seed file and process contract checks\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << "\nEvidence: " << root << '\n';
+        directory.keep();
+        std::cerr << error.what() << "\nEvidence: " << root.string() << '\n';
         return 1;
     }
 }

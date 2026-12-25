@@ -11,12 +11,14 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "../../support/TemporaryDirectory.h"
 #include "bench/quantum/NwchemNativeStore.h"
 #include "gpr/quantum/MolecularGeometry.h"
 
@@ -432,16 +434,13 @@ void orderedFailures(const Fixture& fixture)
 
 int main(int argc, char** argv)
 {
-    Path evidence;
+    std::optional<gpr_test::TemporaryDirectory> directory;
     try {
         if (argc == 2 && std::string(argv[1]) == "point.nw")
             return nativeFixture();
-        char name[] = "/tmp/nwchem-mixed-batch-XXXXXX";
-        const char* root = mkdtemp(name);
-        if (!root)
-            throw std::runtime_error("Cannot create mixed-batch fixture");
-        evidence = root;
-        if (setenv("NWCHEM_BASIS_LIBRARY", root, 1))
+        directory.emplace("nwchem-mixed-batch");
+        const Path& root = directory->path();
+        if (setenv("NWCHEM_BASIS_LIBRARY", root.c_str(), 1))
             throw std::runtime_error(
                 "Cannot set mixed-batch fixture basis directory");
         Fixture fixture(root, argv[0]);
@@ -452,7 +451,11 @@ int main(int argc, char** argv)
         std::cout << checks << " mixed-derivative batch contract checks\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << "\nEvidence: " << evidence << '\n';
+        std::cerr << error.what() << '\n';
+        if (directory) {
+            directory->keep();
+            std::cerr << "Evidence: " << directory->path().string() << '\n';
+        }
         return 1;
     }
 }

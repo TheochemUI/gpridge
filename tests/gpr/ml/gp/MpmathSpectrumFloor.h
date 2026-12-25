@@ -27,6 +27,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../../../support/TemporaryDirectory.h"
 #include "RunExecutable.h"
 
 struct MpmathSpectrumFloor {
@@ -98,23 +99,8 @@ inline void registerMpmathSkipExit()
 
 inline MpmathSpectrumFloor mpmathSpectrumFloor(const Eigen::MatrixXd& kernel)
 {
-    // A directory of this call's own: fixed names under /tmp are shared by
-    // every test process and every user of the machine.
-    std::string directory_template =
-        (std::filesystem::temp_directory_path() / "gpridge-mpmath-XXXXXX")
-            .string();
-    if (mkdtemp(directory_template.data()) == nullptr) {
-        throw std::runtime_error("could not create the mpmath floor directory");
-    }
-    const std::filesystem::path directory(directory_template);
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup()
-        {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
-        }
-    } cleanup{directory};
+    const gpr_test::TemporaryDirectory temporary("gpridge-mpmath");
+    const std::filesystem::path& directory = temporary.path();
     const std::string script_path = (directory / "floor.py").string();
     const std::string input_path = (directory / "floor.json").string();
     const std::string output_path = (directory / "floor.out").string();

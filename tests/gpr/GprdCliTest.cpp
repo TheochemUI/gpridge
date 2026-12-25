@@ -18,6 +18,7 @@
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/Session.h"
 #include "../../managers/io/GpState.h"
+#include "../support/TemporaryDirectory.h"
 
 #ifdef USE_CAPNP
 #include "schema/params.capnp.h"
@@ -1781,6 +1782,11 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
     cli.dimer_index_recovery = false;
     cli.weak_mode_continuations = 0;
     configure(cli);
+    // A stencil file that the test names goes into a directory of this run.
+    const gpr_test::TemporaryDirectory directory("gprd-search");
+    if (!cli.oracle_stencil_output.empty())
+        cli.oracle_stencil_output =
+            (directory.path() / cli.oracle_stencil_output).string();
     std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
     EscapeSurfaceRun run;
     std::stringstream captured;
@@ -1876,9 +1882,7 @@ long printedOracleCalls(const std::string& text, const std::string& label)
 TEST(GprdCliTest, EscapePathCountsEveryForceCall)
 {
     const auto run = runEscapeSurface(
-        [](CliArgs& cli) {
-            cli.oracle_stencil_output = "/tmp/gprd-escape-oracle-stencil.json";
-        },
+        [](CliArgs& cli) { cli.oracle_stencil_output = "stencil.json"; },
         "gpridge_escape_oracle_count_test_out.h5");
     ASSERT_NE(run.text.find("min-mode escape"), std::string::npos) << run.text;
     const long search = printedOracleCalls(run.text, "dimer total");
@@ -1923,10 +1927,7 @@ TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
             cli.force_stop_certificate = true;
             // An empty path publishes oracle-stencil.json in the process
             // working directory, which for this test is the source root.
-            cli.oracle_stencil_output =
-                (std::filesystem::path(::testing::TempDir()) /
-                 "gprd-unrequested-certificate-oracle-stencil.json")
-                    .string();
+            cli.oracle_stencil_output = "stencil.json";
         },
         "gpridge_escape_flag_test_out.h5");
     EXPECT_NE(asked.text.find("Force tolerance stop"), std::string::npos)
@@ -1939,10 +1940,7 @@ TEST(GprdCliTest, UnrequestedCertificateRefusesAnUncertifiedForceStop)
 TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
 {
     const auto run = runEscapeSurface(
-        [](CliArgs& cli) {
-            cli.oracle_stencil_output =
-                "/tmp/gprd-single-publication-stencil.json";
-        },
+        [](CliArgs& cli) { cli.oracle_stencil_output = "stencil.json"; },
         "gpridge_single_stencil_publication_test_out.h5", true);
     const auto accepted = run.text.rfind(
         "Force tolerance stop: one Cartesian stencil first_order=1 "
@@ -2026,10 +2024,7 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
             [&](CliArgs& cli) {
                 cli.force_stop_certificate = true;
                 cli.vibrational_stencil = stencil;
-                cli.oracle_stencil_output =
-                    (std::filesystem::path(::testing::TempDir()) /
-                     "gprd-frozen-geometry-stencil.json")
-                        .string();
+                cli.oracle_stencil_output = "stencil.json";
             },
             "gpridge_frozen_geometry_certificate_test_out.h5");
         EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
@@ -2058,10 +2053,7 @@ TEST(GprdCliTest, HigherOrderPointBesideAFrozenAtomIsLeft)
             [&](CliArgs& cli) {
                 cli.force_stop_certificate = true;
                 cli.vibrational_stencil = stencil;
-                cli.oracle_stencil_output =
-                    (std::filesystem::path(::testing::TempDir()) /
-                     "gprd-frozen-higher-order-stencil.json")
-                        .string();
+                cli.oracle_stencil_output = "stencil.json";
             },
             "gpridge_frozen_higher_order_test_out.h5");
         EXPECT_NE(run.text.find("refining along the soft modes"),

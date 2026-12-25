@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "../../../support/TemporaryDirectory.h"
+
 namespace mpmath_posterior_variance_detail {
 
 inline void writeMatrix(std::ostream& out, const char* name,
@@ -45,20 +47,8 @@ inline void writeMatrix(std::ostream& out, const char* name,
 inline Eigen::VectorXd run(const std::string& body, const std::string& payload,
                            Eigen::Index count)
 {
-    std::string directory_template =
-        (std::filesystem::temp_directory_path() / "gpridge-mpvar-XXXXXX")
-            .string();
-    if (mkdtemp(directory_template.data()) == nullptr)
-        throw std::runtime_error("could not create the mpmath directory");
-    const std::filesystem::path directory(directory_template);
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup()
-        {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
-        }
-    } cleanup{directory};
+    const gpr_test::TemporaryDirectory temporary("gpridge-mpvar");
+    const std::filesystem::path& directory = temporary.path();
     const std::string script_path = (directory / "variance.py").string();
     const std::string input_path = (directory / "variance.json").string();
     const std::string output_path = (directory / "variance.out").string();
