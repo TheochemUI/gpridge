@@ -57,11 +57,13 @@ No gap in the calls gpridge makes. CON reads and writes go through
 Per-axis fixed flags are on `CAtom`; gpridge's configuration is
 all-or-nothing and says so when it collapses them.
 
-The pin's `allocate_len` declared `posix_fallocate` on macOS. libSystem
-does not export that symbol, so the cdylib failed to link on macos-15
-and macos-15-intel. `subprojects/packagefiles/readcon-core/macos-set-len.patch`
-extends the scratch with `set_len` on every host that is not Linux, the
-same call the pin already uses when preallocation is unavailable.
+The wrap applies two overlays from `subprojects/packagefiles/readcon-core/`.
+`use-cxx-for-libstdcxx.patch` asks the configured `CXX` for the directory of
+libstdc++ before the `g++` of the host. `zlib-fdopen-on-darwin.patch` adds
+`-Dfdopen=fdopen` to the `CFLAGS` of cargo for a Darwin target. `chemfiles-sys`
+0.10.41 compiles its own zlib 1.2.11 whenever it cannot download the prebuilt
+chemfiles archive. On macOS that zlib replaces `fdopen` by `NULL` unless a macro
+has the name, and the `<stdio.h>` of a current SDK then does not parse.
 
 ## rgmin
 

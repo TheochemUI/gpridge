@@ -1,0 +1,1 @@
+A build on macOS completes when the prebuilt chemfiles archive cannot be downloaded. `chemfiles-sys` then compiles chemfiles from source, and the zlib inside it replaced `fdopen` by `NULL`, which the headers of current macOS SDKs reject. One failed request to GitHub was enough to stop a source install or a wheel build.
