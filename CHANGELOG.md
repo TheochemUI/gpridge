@@ -13,6 +13,7 @@ changelog management.
 ### Fixed
 
 - A build on macOS completes when the prebuilt chemfiles archive cannot be downloaded. `chemfiles-sys` then compiles chemfiles from source, and the zlib inside it replaced `fdopen` by `NULL`, which the headers of current macOS SDKs reject. One failed request to GitHub was enough to stop a source install or a wheel build.
+- The C reference says that `gpr_model_train_marginal_likelihood_checked` also fits the noise variance, and that it often ends with `GPR_ERR_OPTIMIZER` for data without noise.
 - The walk that `gprd` makes after a complete stencil has refused a midpoint turns the fragments of a free molecule instead of pulling them along straight lines. Its model of the Hessian now also exists in bonds, angles and dihedrals, and the model whose prediction is nearer to the measured gradient proposes the next step. Before the closing stencil the walk follows the second mode of its completed model for a few gradients, so that a hidden negative mode does not cost a second refused stencil. In 48 repeated refinements of the Grignard and the oxirane case of the Birkholz-Schlegel set, from starts that differ by at most 1e-6 Angstrom, the mean falls from 502 to 275 oracle calls. Each of them takes fewer calls than with 1.6.0, and all 48 end at a certified saddle, one more than before.
 
 
