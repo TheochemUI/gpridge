@@ -218,8 +218,10 @@ TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
 {
     initializeMpi();
     EXPECT_EQ(environment("OMPI_MCA_btl"), callers_transports);
-    if (gpr::linalg::startsAlone() && !callers_transports)
-        EXPECT_FALSE(gpr_test::mapsFile("sm_segment"));
+    if (!gpr::linalg::startsAlone() || callers_transports) return;
+    const std::optional<bool> mapped = gpr_test::mapsFile("sm_segment");
+    if (!mapped) GTEST_SKIP() << "this system has no /proc/self/maps";
+    EXPECT_FALSE(*mapped);
 }
 
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
