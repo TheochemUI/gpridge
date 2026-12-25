@@ -315,10 +315,18 @@ jobs:
           pattern: coverage-*
           path: coverage
 
+      # gcovr writes the mangled name of a function and no last line. lcov would
+      # guess the last lines, take a lambda for an ordinary function and refuse
+      # the report, because a line behind the lambda ran. It would also refuse a
+      # line that ran without the part that holds its branches, such as a catch
+      # whose exception never came. Neither is a defect of the data, so the merge
+      # makes no guess and skips these checks.
       - name: Merge LCOV reports
         run: |
           sudo apt-get update && sudo apt-get install -y lcov
           lcov --branch-coverage \
+            --rc derive_function_end_line=0 \
+            --rc check_data_consistency=0 \
             --add-tracefile coverage/coverage-cpp/coverage.lcov \
             --add-tracefile coverage/coverage-python/coverage-python.lcov \
             --output-file coverage/coverage.lcov
