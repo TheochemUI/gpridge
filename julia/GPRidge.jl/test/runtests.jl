@@ -338,12 +338,41 @@ end
     @test err.status_name == status_name(err.status)
 end
 
+# Julia 1.12 and later read locals and globals into temporaries before they use
+# them, and Julia 1.13 writes the target of a ccall as a tuple expression. The
+# checks below read the form of Julia 1.10, so put both back.
+function _plain_lowered(ci)
+    function plain(arg)
+        if arg isa Core.SSAValue
+            def = ci.code[arg.id]
+            return def isa Core.SlotNumber || def isa GlobalRef ? def : arg
+        elseif arg isa Expr
+            return Expr(arg.head, map(plain, arg.args)...)
+        end
+        return arg
+    end
+    function plain_target(stmt)
+        stmt isa Expr || return stmt
+        if stmt.head === :(=)
+            return Expr(:(=), stmt.args[1], plain_target(stmt.args[2]))
+        elseif stmt.head === :foreigncall && stmt.args[1] isa Expr &&
+               stmt.args[1].head === :tuple
+            name = GlobalRef(Core, :tuple)
+            return Expr(:foreigncall, Expr(:call, name, stmt.args[1].args...),
+                        stmt.args[2:end]...)
+        end
+        return stmt
+    end
+    ci.code = Any[plain_target(plain(stmt)) for stmt in ci.code]
+    return ci
+end
+
 # handle(model) is a raw pointer, so the model must stay reachable until each
 # C call in model_lengthscales returns, or its finalizer may free the handle
 # first. Inspect the lowered IR so the test checks the compiler's GC preserve
 # regions directly rather than matching source text.
 @testset "model_lengthscales keeps the model handle alive" begin
-    ci = only(code_lowered(model_lengthscales, (Model,)))
+    ci = _plain_lowered(only(code_lowered(model_lengthscales, (Model,))))
     slot_for(name::Symbol) = Core.SlotNumber(findfirst(==(name), ci.slotnames))
     model_slot = slot_for(:model)
     out_slot = slot_for(:out)
@@ -456,7 +485,7 @@ function _lowered_method(m::Method)
     sig = Base.unwrap_unionall(m.sig)
     f = sig.parameters[1].instance
     argt = Tuple{sig.parameters[2:end]...}
-    return only(code_lowered(f, argt))
+    return _plain_lowered(only(code_lowered(f, argt)))
 end
 
 @testset "model calls keep the model handle alive" begin
@@ -570,7 +599,7 @@ end
     @test isempty(htst_gaps)
 
     # model_fit_stop_reason keeps :model rooted across unsafe_string as well.
-    stop_ci = only(code_lowered(model_fit_stop_reason, (Model,)))
+    stop_ci = _plain_lowered(only(code_lowered(model_fit_stop_reason, (Model,))))
     stop_model_slot = Core.SlotNumber(findfirst(==(:model), stop_ci.slotnames))
     stop_active = Dict{Int, Set{Any}}()
     stop_str_rooted = false
@@ -650,7 +679,7 @@ end
             m.module == GPRidge || continue
             m in seen_methods && continue
             push!(seen_methods, m)
-            ci = Base.uncompressed_ast(m)
+            ci = _plain_lowered(Base.uncompressed_ast(m))
             handled = Set{Symbol}()
             for stmt in ci.code
                 v = _handle_var(ci, stmt)
