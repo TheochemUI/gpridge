@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.29).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.30).
  */
 
 #ifndef GPRIDGE_HPP
@@ -1182,6 +1182,166 @@ private:
 
     gpr_sgp_t handle_ = nullptr;
     int dimension_ = 0;
+};
+
+/// Owner of a gpr_hgp_t: a molecular GP that learns energies, gradients and
+/// Hessians (ABI 1.30). Arrays are row-major, one row per geometry.
+class HessianSurrogate {
+public:
+    HessianSurrogate() = default;
+    HessianSurrogate(gpr_hgp_t h, adopt_t, int n_coords) noexcept
+        : handle_(h), n_coords_(n_coords)
+    {
+    }
+    ~HessianSurrogate()
+    {
+        reset();
+    }
+
+    HessianSurrogate(const HessianSurrogate&) = delete;
+    HessianSurrogate& operator=(const HessianSurrogate&) = delete;
+    HessianSurrogate(HessianSurrogate&& other) noexcept
+        : handle_(other.handle_), n_coords_(other.n_coords_)
+    {
+        other.handle_ = nullptr;
+        other.n_coords_ = 0;
+    }
+    HessianSurrogate& operator=(HessianSurrogate&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            n_coords_ = other.n_coords_;
+            other.handle_ = nullptr;
+            other.n_coords_ = 0;
+        }
+        return *this;
+    }
+
+    /// One label per atom, such as the atomic number.
+    [[nodiscard]] static HessianSurrogate create(
+        const std::vector<int>& atom_types)
+    {
+        gpr_hgp_t h = gpr_hgp_create(atom_types.data(), atom_types.size());
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        return HessianSurrogate(h, adopt,
+                                3 * static_cast<int>(atom_types.size()));
+    }
+
+    void reset() noexcept
+    {
+        if (handle_) gpr_hgp_destroy(handle_);
+        handle_ = nullptr;
+        n_coords_ = 0;
+    }
+
+    [[nodiscard]] gpr_hgp_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+    [[nodiscard]] int n_coords() const noexcept
+    {
+        return n_coords_;
+    }
+    [[nodiscard]] int n_observations() const
+    {
+        return gpr_hgp_n_observations(require_handle());
+    }
+
+    struct Hyperparameters {
+        std::vector<double> length_scales;
+        double signal_variance = 1.0;
+    };
+    [[nodiscard]] Hyperparameters hyperparameters() const
+    {
+        Hyperparameters out;
+        int count = 0;
+        check(gpr_hgp_get_hyperparameters_checked(require_handle(), nullptr, 0,
+                                                  &count, nullptr));
+        out.length_scales.resize(static_cast<std::size_t>(count));
+        check(gpr_hgp_get_hyperparameters_checked(
+            require_handle(), out.length_scales.data(),
+            out.length_scales.size(), nullptr, &out.signal_variance));
+        return out;
+    }
+
+    /// Standard deviations of the errors of the observed values.
+    struct Noise {
+        double energy = 0.0;
+        double gradient = 0.0;
+        double hessian = 0.0;
+    };
+
+    /// hessians is empty for geometries without one.
+    void observe(const std::vector<double>& positions,
+                 const std::vector<double>& energies,
+                 const std::vector<double>& gradients,
+                 const std::vector<double>& hessians, const Noise& noise)
+    {
+        check(gpr_hgp_observe_checked(
+            require_handle(), positions.data(), positions.size(),
+            energies.data(), energies.size(), gradients.data(),
+            gradients.size(), hessians.empty() ? nullptr : hessians.data(),
+            hessians.size(), static_cast<int>(energies.size()), n_coords_,
+            noise.energy, noise.gradient, noise.hessian));
+    }
+    void observe(const std::vector<double>& positions,
+                 const std::vector<double>& energies,
+                 const std::vector<double>& gradients,
+                 const std::vector<double>& hessians = {})
+    {
+        observe(positions, energies, gradients, hessians, Noise{});
+    }
+
+    /// Returns the log marginal likelihood of the conditioned surrogate.
+    double fit(bool optimize = true)
+    {
+        double likelihood = 0.0;
+        check(gpr_hgp_fit_checked(require_handle(), optimize ? 1 : 0,
+                                  &likelihood));
+        return likelihood;
+    }
+
+    struct Prediction {
+        std::vector<double> energy;
+        std::vector<double> gradient;
+        std::vector<double> hessian;
+        std::vector<double> energy_std;
+    };
+    [[nodiscard]] Prediction predict(const std::vector<double>& positions,
+                                     int n_points) const
+    {
+        const auto points = static_cast<std::size_t>(n_points);
+        const auto width = static_cast<std::size_t>(n_coords_);
+        Prediction out;
+        out.energy.resize(points);
+        out.gradient.resize(points * width);
+        out.hessian.resize(points * width * width);
+        out.energy_std.resize(points);
+        check(gpr_hgp_predict_checked(
+            require_handle(), positions.data(), positions.size(), n_points,
+            n_coords_, out.energy.data(), out.energy.size(),
+            out.gradient.data(), out.gradient.size(), out.hessian.data(),
+            out.hessian.size(), out.energy_std.data(), out.energy_std.size()));
+        return out;
+    }
+
+private:
+    gpr_hgp_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "HessianSurrogate wrapper holds no handle");
+        }
+        return handle_;
+    }
+
+    gpr_hgp_t handle_ = nullptr;
+    int n_coords_ = 0;
 };
 
 /// Owner of a gpr_psearch_t: ask-and-tell minimization over a box.

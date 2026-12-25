@@ -1537,3 +1537,35 @@ test_that("the parameter search proposes on listed axes", {
   expect_identical(best$loss, min(losses))
   expect_identical(nrow(psearch_propose(search, 2L)), 2L)
 })
+
+test_that("a Hessian surrogate learns energies, gradients and Hessians", {
+  # A Morse diatomic along z.
+  bond <- function(r) {
+    u <- exp(-(r - 1.4))
+    slope <- 0.34 * (u - u^2)
+    block <- diag(c(slope / r, slope / r, 0.34 * (2 * u^2 - u)))
+    list(x = matrix(c(0, 0, 0, 0, 0, r), 1), e = 0.17 * (u^2 - 2 * u),
+         g = matrix(c(0, 0, -slope, 0, 0, slope), 1),
+         h = rbind(cbind(block, -block), cbind(-block, block)))
+  }
+  hgp <- hgp_create(c(1L, 1L))
+  expect_identical(hgp_n_observations(hgp), 0L)
+  for (r in c(1.2, 1.7)) {
+    s <- bond(r)
+    hgp_observe(hgp, s$x, s$e, s$g, s$h)
+  }
+  s <- bond(1.45)
+  hgp_observe(hgp, s$x, s$e, s$g)
+  expect_identical(hgp_n_observations(hgp), 3L)
+  expect_true(is.finite(hgp_fit(hgp)))
+  expect_length(hgp_hyperparameters(hgp)$length_scales, 1L)
+  s <- bond(1.2)
+  found <- hgp_predict(hgp, s$x)
+  expect_equal(found$gradient, s$g, tolerance = 1e-6)
+  expect_equal(found$hessian[, , 1], s$h, tolerance = 1e-4)
+  s <- bond(1.55)
+  found <- hgp_predict(hgp, s$x)
+  expect_lt(abs(found$energy - s$e), 1e-4)
+  expect_lt(abs(found$hessian[6, 6, 1] - s$h[6, 6]), 1e-2)
+  expect_error(hgp_create(1L))
+})

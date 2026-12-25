@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.29. A failed library call
+#' library. The exported wrappers cover C ABI 1.30. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -1115,6 +1115,90 @@ sgp_noise_reduction <- function(sgp, query, reductions) {
         as.numeric(reductions), PACKAGE = "gpridge")
 }
 
+#' Molecular surrogate trained on Hessians (ABI 1.30)
+#'
+#' A Gaussian process for the energy of one molecule that learns energies,
+#' gradients and Hessians. Position and gradient matrices are
+#' `n x 3 n_atoms`, one row per geometry.
+#' @param atom_types One label per atom, such as the atomic number.
+#' @return A managed `gpr_hgp` handle.
+#' @export
+hgp_create <- function(atom_types) {
+  .Call("gpridge_hgp_create", as.integer(atom_types), PACKAGE = "gpridge")
+}
+
+#' Number of geometries a Hessian surrogate has observed
+#'
+#' Number of geometries a Hessian surrogate has observed.
+#' @param hgp A `gpr_hgp` handle.
+#' @return An integer count.
+#' @export
+hgp_n_observations <- function(hgp) {
+  .Call("gpridge_hgp_n_observations", hgp, PACKAGE = "gpridge")
+}
+
+#' Hyperparameters of a Hessian surrogate
+#'
+#' One length scale per pair of atom types, and the signal variance.
+#' @param hgp A `gpr_hgp` handle.
+#' @return A list with `length_scales` and `signal_variance`.
+#' @export
+hgp_hyperparameters <- function(hgp) {
+  .Call("gpridge_hgp_hyperparameters", hgp, PACKAGE = "gpridge")
+}
+
+#' Append geometries to a Hessian surrogate
+#'
+#' Appends geometries, all with a Hessian or all without.
+#' @param hgp A `gpr_hgp` handle.
+#' @param positions Numeric matrix with one row per geometry.
+#' @param energies One energy per row.
+#' @param gradients Matrix of energy gradients, shaped as `positions`.
+#' @param hessians `NULL`, or an array `3 n_atoms x 3 n_atoms x n`.
+#' @param noise Standard deviations of the energies, gradients and Hessians.
+#' @return `hgp`, invisibly.
+#' @export
+hgp_observe <- function(hgp, positions, energies, gradients, hessians = NULL,
+                        noise = c(0, 0, 0)) {
+  positions <- as.matrix(positions)
+  storage.mode(positions) <- "double"
+  gradients <- as.matrix(gradients)
+  storage.mode(gradients) <- "double"
+  .Call("gpridge_hgp_observe", hgp, positions, as.numeric(energies), gradients,
+        if (is.null(hessians)) NULL else as.numeric(hessians),
+        as.numeric(noise), PACKAGE = "gpridge")
+  invisible(hgp)
+}
+
+#' Condition a Hessian surrogate on its geometries
+#'
+#' Conditions the surrogate, after fitting the length scales with `optimize`.
+#' @param hgp A `gpr_hgp` handle.
+#' @param optimize Whether to fit the length scales.
+#' @return The log marginal likelihood of the conditioned surrogate.
+#' @export
+hgp_fit <- function(hgp, optimize = TRUE) {
+  .Call("gpridge_hgp_fit", hgp, isTRUE(optimize), PACKAGE = "gpridge")
+}
+
+#' Predict with a Hessian surrogate
+#'
+#' Posterior mean of the energy with its first and second derivatives.
+#' @param hgp A `gpr_hgp` handle.
+#' @param positions Numeric matrix with one row per geometry.
+#' @return A list with `energy`, `gradient` (one row per geometry), `hessian`
+#'   (an array `3 n_atoms x 3 n_atoms x n`) and `std` of the energy.
+#' @export
+hgp_predict <- function(hgp, positions) {
+  positions <- as.matrix(positions)
+  storage.mode(positions) <- "double"
+  out <- .Call("gpridge_hgp_predict", hgp, positions, PACKAGE = "gpridge")
+  width <- ncol(positions)
+  out$gradient <- matrix(out$gradient, ncol = width, byrow = TRUE)
+  dim(out$hessian) <- c(width, width, nrow(positions))
+  out
+}
+
 #' Ask-and-tell parameter search (ABI 1.26)
 #'
 #' Minimizes a loss over a box. The caller reports evaluated rows and
@@ -1232,7 +1316,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 29L,
+    GPR_C_ABI_MINOR = 30L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,

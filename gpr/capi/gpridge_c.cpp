@@ -49,6 +49,7 @@
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
+#include "../ml/HessianSurrogate.h"
 #include "../ml/PhaseTimers.h"
 #include "../ml/PosteriorDerivatives.h"
 #include "../ml/StudentTProcessRegression.h"
@@ -392,6 +393,16 @@ struct gpr_sgp_s {
     bool row_noise = false;
 };
 
+struct gpr_hgp_s {
+    explicit gpr_hgp_s(const std::vector<int>& atom_types)
+        : types(atom_types), model(atom_types)
+    {
+    }
+
+    std::vector<int> types;
+    gpr::HessianSurrogate model;
+};
+
 struct gpr_psearch_s {
     std::vector<gpr::bo::ParameterBound> bounds;
     gpr::bo::ParameterSearchConfig config;
@@ -465,6 +476,7 @@ struct LiveHandles {
     std::unordered_set<gpr_fes_s*> fes;
     std::unordered_set<gpr_sgp_s*> sgp;
     std::unordered_set<gpr_psearch_s*> psearch;
+    std::unordered_set<gpr_hgp_s*> hgp;
 };
 
 static LiveHandles& live_handles()
@@ -8187,6 +8199,187 @@ int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
     }
     if (loss_out) *loss_out = best.loss;
     search->search = std::move(trial);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+/* -- Section 6g: Molecular surrogate trained on Hessians (ABI 1.30) ----- */
+
+static int guard_hgp(const char* function, gpr_hgp_t hgp)
+{
+    if (!hgp) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().hgp, hgp)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": hgp handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+gpr_hgp_t gpr_hgp_create(const int* atom_types, size_t atom_types_len)
+{
+    GPR_TRY
+    // A Hessian has 9 n^2 elements, and extents are int.
+    if (!atom_types || atom_types_len < 2 || atom_types_len > 10000) {
+        (void)GPR_FAIL(GPR_ERR_INVALID_ARG);
+        return nullptr;
+    }
+    return publish_handle(live_handles().hgp,
+                          std::make_unique<gpr_hgp_s>(std::vector<int>(
+                              atom_types, atom_types + atom_types_len)));
+    GPR_CATCH_NULL
+}
+
+void gpr_hgp_destroy(gpr_hgp_t hgp)
+{
+    clear_non_oracle_error();
+    if (!hgp) return;
+    destroy_retired(__func__, "hgp", hgp,
+                    retire_handle(live_handles().hgp, hgp));
+}
+
+int gpr_hgp_n_observations(gpr_hgp_t hgp)
+{
+    if (!usable_or_null(__func__, "hgp", live_handles().hgp, hgp)) return 0;
+    return hgp->model.observationCount();
+}
+
+int gpr_hgp_get_hyperparameters_checked(gpr_hgp_t hgp,
+                                        double* length_scales_out,
+                                        size_t length_scales_len,
+                                        int* n_length_scales_out,
+                                        double* signal_variance_out)
+{
+    GPR_TRY
+    if (const int live = guard_hgp(__func__, hgp)) return live;
+    const Eigen::VectorXd& scales = hgp->model.lengthScales();
+    if (length_scales_out != nullptr) {
+        GPR_CHECK_EXTENT("length_scales_out", length_scales_out,
+                         length_scales_len, scales.size());
+        Eigen::Map<Eigen::VectorXd>(length_scales_out, scales.size()) = scales;
+    } else if (length_scales_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (n_length_scales_out) {
+        *n_length_scales_out = static_cast<int>(scales.size());
+    }
+    if (signal_variance_out) {
+        *signal_variance_out = hgp->model.signalVariance();
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_hgp_observe_checked(gpr_hgp_t hgp, const double* X, size_t X_len,
+                            const double* E, size_t E_len, const double* G,
+                            size_t G_len, const double* H, size_t H_len,
+                            int n_obs, int n_coords, double noise_energy,
+                            double noise_gradient, double noise_hessian)
+{
+    GPR_TRY
+    if (const int live = guard_hgp(__func__, hgp)) return live;
+    if (!X || !E || !G || n_obs <= 0 ||
+        n_coords != 3 * hgp->model.atomCount()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const long long grid = extent_product(n_obs, n_coords);
+    const long long square = static_cast<long long>(n_coords) * n_coords;
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("E", E, E_len, n_obs);
+    GPR_CHECK_EXTENT("G", G, G_len, grid);
+    if (H != nullptr) {
+        GPR_CHECK_EXTENT("H", H, H_len, n_obs * square);
+    } else if (H_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const gpr::HessianSurrogateNoise noise{noise_energy, noise_gradient,
+                                           noise_hessian};
+    const auto append = [&](gpr::HessianSurrogate& model) {
+        for (Eigen::Index i = 0; i < n_obs; ++i) {
+            const Eigen::VectorXd x =
+                Eigen::Map<const Eigen::VectorXd>(X + i * n_coords, n_coords);
+            const Eigen::VectorXd g =
+                Eigen::Map<const Eigen::VectorXd>(G + i * n_coords, n_coords);
+            Eigen::MatrixXd h;
+            if (H) {
+                h = Eigen::Map<const Eigen::MatrixXd>(H + i * square, n_coords,
+                                                      n_coords);
+            }
+            model.observe(x, E[i], g, H ? &h : nullptr, noise);
+        }
+    };
+    // A rejected geometry throws here, before the handle has changed.
+    gpr::HessianSurrogate trial(hgp->types);
+    append(trial);
+    append(hgp->model);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_hgp_fit_checked(gpr_hgp_t hgp, int optimize,
+                        double* log_marginal_likelihood_out)
+{
+    GPR_TRY
+    if (const int live = guard_hgp(__func__, hgp)) return live;
+    if (hgp->model.observationCount() == 0) {
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    }
+    if (!hgp->model.fit(optimize != 0)) {
+        return fail(GPR_ERR_CHOLESKY,
+                    "gpr_hgp_fit_checked: the covariance of the observations "
+                    "does not factor");
+    }
+    if (log_marginal_likelihood_out) {
+        *log_marginal_likelihood_out = hgp->model.logMarginalLikelihood();
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_hgp_predict_checked(gpr_hgp_t hgp, const double* X, size_t X_len,
+                            int n_points, int n_coords, double* E_out,
+                            size_t E_len, double* G_out, size_t G_len,
+                            double* H_out, size_t H_len, double* E_std_out,
+                            size_t E_std_len)
+{
+    GPR_TRY
+    if (const int live = guard_hgp(__func__, hgp)) return live;
+    if (!X || !E_out || n_points <= 0 ||
+        n_coords != 3 * hgp->model.atomCount()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const long long grid = extent_product(n_points, n_coords);
+    const long long square = static_cast<long long>(n_coords) * n_coords;
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("E_out", E_out, E_len, n_points);
+    if ((!G_out && G_len != 0) || (!H_out && H_len != 0) ||
+        (!E_std_out && E_std_len != 0)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (G_out) GPR_CHECK_EXTENT("G_out", G_out, G_len, grid);
+    if (H_out) GPR_CHECK_EXTENT("H_out", H_out, H_len, n_points * square);
+    if (E_std_out) {
+        GPR_CHECK_EXTENT("E_std_out", E_std_out, E_std_len, n_points);
+    }
+    if (!hgp->model.fitted()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    std::vector<gpr::HessianSurrogatePrediction> found;
+    found.reserve(static_cast<std::size_t>(n_points));
+    for (Eigen::Index i = 0; i < n_points; ++i) {
+        found.push_back(hgp->model.predict(
+            Eigen::Map<const Eigen::VectorXd>(X + i * n_coords, n_coords),
+            G_out != nullptr, H_out != nullptr, E_std_out != nullptr));
+    }
+    for (Eigen::Index i = 0; i < n_points; ++i) {
+        const auto& one = found[static_cast<std::size_t>(i)];
+        E_out[i] = one.energy;
+        if (G_out) {
+            Eigen::Map<Eigen::VectorXd>(G_out + i * n_coords, n_coords) =
+                one.gradient;
+        }
+        if (H_out) {
+            Eigen::Map<Eigen::MatrixXd>(H_out + i * square, n_coords,
+                                        n_coords) = one.hessian;
+        }
+        if (E_std_out) E_std_out[i] = one.energy_deviation;
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }

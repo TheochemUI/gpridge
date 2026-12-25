@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 29
+#define GPR_C_ABI_MINOR 30
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -386,6 +386,7 @@ typedef struct gpr_bq_s* gpr_bq_t;
 typedef struct gpr_fes_s* gpr_fes_t;         /**< ABI 1.23 */
 typedef struct gpr_sgp_s* gpr_sgp_t;         /**< ABI 1.26 */
 typedef struct gpr_psearch_s* gpr_psearch_t; /**< ABI 1.26 */
+typedef struct gpr_hgp_s* gpr_hgp_t;         /**< ABI 1.30 */
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -3483,6 +3484,157 @@ int gpr_psearch_propose_checked(gpr_psearch_t search, int q, double* X_out,
  */
 int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
                              double* loss_out);
+
+/** @} */
+
+/* ======================================================================
+ * Section 6g: Molecular surrogate trained on Hessians (ABI 1.30)
+ * ====================================================================== */
+
+/**
+ * @defgroup gpr_capi_hgp Molecular surrogate trained on Hessians (ABI 1.30)
+ * @ingroup gpr_capi
+ *
+ * A gpr_hgp_t is a Gaussian process for the energy of one isolated molecule
+ * that learns energies, gradients and Hessians. A gpr_model_t learns
+ * energies and gradients, so its posterior Hessian across a sampled path is
+ * an extrapolation; this handle is for work that needs that curvature, such
+ * as an instanton rate on an electronic-structure surface.
+ *
+ * Kernel. A squared exponential in the inverse interatomic distances 1/r,
+ * with one length scale for each unordered pair of atom types. Energies are
+ * invariant under translation and rotation of the molecule. The atoms are
+ * all mobile and there is no periodic cell.
+ *
+ * Mean. The prior mean is the highest observed energy.
+ *
+ * Units. Any consistent set: with positions in L and energies in E,
+ * gradients are E/L, Hessians E/L^2, length scales 1/L and the signal
+ * variance E^2. Gradients are derivatives of the energy, not forces.
+ *
+ * Cost. A geometry with a Hessian adds about (3 n_atoms - 6)^2 / 2 rows,
+ * one without adds 3 n_atoms - 5, and a fit factors the matrix of all rows.
+ *
+ * Ownership, single writer and failure follow @ref gpr_capi_sgp.
+ * @{
+ */
+
+/**
+ * @brief Create a surrogate without observations.
+ * @param atom_types     One label per atom, such as the atomic number. Pairs
+ *                       with the same two labels share a length scale.
+ * @param atom_types_len Number of atoms, at least two.
+ * @return A new handle owned by the caller, or NULL with the status in
+ *         gpr_last_status(): GPR_ERR_INVALID_ARG.
+ */
+gpr_hgp_t gpr_hgp_create(const int* atom_types, size_t atom_types_len);
+
+/**
+ * @brief Destroy a handle from gpr_hgp_create. Destroying NULL or a live
+ * handle clears gpr_last_status(); a destroyed handle is not touched and
+ * sets GPR_ERR_INVALID_ARG.
+ */
+void gpr_hgp_destroy(gpr_hgp_t hgp);
+
+/** @brief Number of observed geometries, or 0 for NULL or a dead handle. */
+int gpr_hgp_n_observations(gpr_hgp_t hgp);
+
+/**
+ * @brief Read the hyperparameters. Before the first fit they are the
+ * starting values, and the length scales are 0 before the first observation.
+ * @param hgp                 Surrogate handle.
+ * @param length_scales_out   Receives one value for each pair of atom types
+ *                            that occurs, ordered by the smaller label and
+ *                            then the larger, or NULL with length 0.
+ * @param length_scales_len   Length of the buffer, at least that number.
+ * @param n_length_scales_out Optional; receives the number of length scales.
+ * @param signal_variance_out Optional.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
+ *         buffer.
+ */
+int gpr_hgp_get_hyperparameters_checked(gpr_hgp_t hgp,
+                                        double* length_scales_out,
+                                        size_t length_scales_len,
+                                        int* n_length_scales_out,
+                                        double* signal_variance_out);
+
+/**
+ * @brief Append geometries. Either all of them carry a Hessian or none does;
+ * calls of the two kinds can follow each other. A fit made before the call
+ * still answers predictions until the next gpr_hgp_fit_checked.
+ * @param hgp            Surrogate handle.
+ * @param X              n_obs x n_coords positions, row-major.
+ * @param X_len          Length of X (at least n_obs * n_coords).
+ * @param E              n_obs energies.
+ * @param E_len          Length of E (at least n_obs).
+ * @param G              n_obs x n_coords energy gradients.
+ * @param G_len          Length of G (at least n_obs * n_coords).
+ * @param H              n_obs matrices of n_coords x n_coords second
+ *                       derivatives, or NULL with length 0. The symmetric
+ *                       part is used.
+ * @param H_len          Length of H (0 or at least n_obs * n_coords^2).
+ * @param n_obs          Number of geometries.
+ * @param n_coords       Three times the number of atoms of the handle.
+ * @param noise_energy   Standard deviation of the energies, 0 when exact.
+ * @param noise_gradient Standard deviation of each gradient component.
+ * @param noise_hessian  Standard deviation of each Hessian element. The errors
+ *                       are independent, also those of mirrored elements.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
+ *         buffer, a non-finite value, a negative noise, a wrong n_coords or
+ *         coincident atoms. Nothing is then appended.
+ */
+int gpr_hgp_observe_checked(gpr_hgp_t hgp, const double* X, size_t X_len,
+                            const double* E, size_t E_len, const double* G,
+                            size_t G_len, const double* H, size_t H_len,
+                            int n_obs, int n_coords, double noise_energy,
+                            double noise_gradient, double noise_hessian);
+
+/**
+ * @brief Condition the surrogate on the observed geometries.
+ * @param hgp      Surrogate handle.
+ * @param optimize Nonzero: first maximize the log marginal likelihood over
+ *                 the length scales by L-BFGS with an analytic gradient, from
+ *                 their current values. With exact observations the signal
+ *                 variance is its maximizer in closed form, also when
+ *                 optimize is 0; with noise it is fitted with the length
+ *                 scales.
+ * @param log_marginal_likelihood_out Optional; receives the log marginal
+ *                 likelihood of the conditioned surrogate.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED without
+ *         observations; GPR_ERR_CHOLESKY.
+ */
+int gpr_hgp_fit_checked(gpr_hgp_t hgp, int optimize,
+                        double* log_marginal_likelihood_out);
+
+/**
+ * @brief Posterior mean of the energy and its derivatives.
+ * @param hgp        Surrogate handle.
+ * @param X          n_points x n_coords positions, row-major.
+ * @param X_len      Length of X (at least n_points * n_coords).
+ * @param n_points   Number of geometries.
+ * @param n_coords   Three times the number of atoms of the handle.
+ * @param E_out      n_points energies.
+ * @param E_len      Length of E_out (at least n_points).
+ * @param G_out      n_points x n_coords gradients, or NULL with length 0.
+ * @param G_len      Length of G_out (0 or at least n_points * n_coords).
+ * @param H_out      n_points symmetric matrices of n_coords x n_coords, or
+ *                   NULL with length 0.
+ * @param H_len      Length of H_out (0 or at least n_points * n_coords^2).
+ * @param E_std_out  n_points standard deviations of the energy, or NULL with
+ *                   length 0. Values below about 1e-6 of the signal's
+ *                   standard deviation are rounding, and can be 0. With few
+ *                   exact observations the true error can be ten times
+ *                   larger, because the fitted length scales are taken as
+ *                   known.
+ * @param E_std_len  Length of E_std_out (0 or at least n_points).
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_NOT_TRAINED before a fit.
+ */
+int gpr_hgp_predict_checked(gpr_hgp_t hgp, const double* X, size_t X_len,
+                            int n_points, int n_coords, double* E_out,
+                            size_t E_len, double* G_out, size_t G_len,
+                            double* H_out, size_t H_len, double* E_std_out,
+                            size_t E_std_len);
 
 /** @} */
 
