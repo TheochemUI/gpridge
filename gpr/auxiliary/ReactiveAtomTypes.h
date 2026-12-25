@@ -26,6 +26,15 @@ namespace gpr::geometry {
     const Eigen::VectorXd& positions, const std::vector<int>& atomic_numbers,
     const std::array<double, 9>& cell = {});
 
+/// covalentBondGraph joined into one piece: every edge of the relative
+/// neighborhood graph whose ends lie in different covalent fragments is
+/// added. That graph contains a minimum spanning tree of the distances, so
+/// the bonds, angles and dihedrals of the result also place the fragments
+/// against each other.
+[[nodiscard]] std::vector<std::pair<int, int>> connectedBondGraph(
+    const Eigen::VectorXd& positions, const std::vector<int>& atomic_numbers,
+    const std::array<double, 9>& cell = {});
+
 struct ReactiveAtomTypes {
     /// Atoms whose bonded neighbour set differs between reactant and
     /// product, in index order.
