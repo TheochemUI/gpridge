@@ -1887,4 +1887,65 @@ TEST(InternalCoordinateCurvatureTest, ChartCurvatureIsNormalOperatorTimesSet)
     EXPECT_EQ(affine.directionalJacobian(x, f.v).cwiseAbs().maxCoeff(), 0.0);
 }
 
+TEST(InternalCoordinateCurvatureTest, WeightedHessianContractsEveryPrimitive)
+{
+    // Column c of the weighted Hessian is the derivative of the weighted
+    // gradient along Cartesian coordinate c.
+    const CurvatureFixture f = curvatureFixture();
+    const gpr::geometry::InternalCoordinateSet set(4, {}, f.primitives);
+    Eigen::VectorXd weights(5);
+    weights << 0.7, -1.3, 0.4, 2.1, -0.6;
+    Eigen::MatrixXd expected(12, 12);
+    for (Eigen::Index c = 0; c < 12; ++c)
+        expected.col(c) =
+            set.directionalJacobian(f.positions, Eigen::VectorXd::Unit(12, c))
+                .transpose() *
+            weights;
+    const Eigen::MatrixXd hessian = set.weightedHessian(f.positions, weights);
+    ASSERT_EQ(hessian.rows(), 12);
+    ASSERT_EQ(hessian.cols(), 12);
+    EXPECT_LE((hessian - expected).cwiseAbs().maxCoeff(),
+              1e-13 * expected.cwiseAbs().maxCoeff());
+    EXPECT_EQ((hessian - hessian.transpose()).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_THROW((void)set.weightedHessian(f.positions, weights.head(4)),
+                 std::invalid_argument);
+}
+
+TEST(InternalCoordinateCurvatureTest, ChartWeightedHessianMatchesRichardson)
+{
+    const CurvatureFixture f = curvatureFixture();
+    const auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{}, f.primitives);
+    const gpr::geometry::InternalCoordinateChart chart(set, f.positions);
+    ASSERT_TRUE(chart.valid());
+    const Eigen::VectorXd x = f.positions + 0.02 * f.u;
+    Eigen::VectorXd weights(chart.rank());
+    for (Eigen::Index a = 0; a < weights.size(); ++a)
+        weights(a) = 0.5 - 0.37 * static_cast<double>(a);
+    const Eigen::MatrixXd hessian = chart.weightedHessian(x, weights);
+    ASSERT_EQ(hessian.rows(), 12);
+    const auto central = [&](double step) {
+        return Eigen::VectorXd(
+            (chart.jacobian(x + step * f.v) - chart.jacobian(x - step * f.v))
+                .transpose() *
+            weights / (2.0 * step));
+    };
+    const Eigen::VectorXd fd = (4.0 * central(5e-4) - central(1e-3)) / 3.0;
+    EXPECT_LE((hessian * f.v - fd).cwiseAbs().maxCoeff(),
+              1e-8 * fd.cwiseAbs().maxCoeff());
+    EXPECT_THROW((void)chart.weightedHessian(x, Eigen::VectorXd::Ones(1)),
+                 std::invalid_argument);
+}
+
+TEST(InternalCoordinateCurvatureTest, CollinearAngleRefusesWeightedHessian)
+{
+    using gpr::geometry::PrimitiveInternal;
+    const gpr::geometry::InternalCoordinateSet set(
+        3, {}, {PrimitiveInternal::angle(0, 1, 2)});
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    EXPECT_THROW((void)set.weightedHessian(x, Eigen::VectorXd::Ones(1)),
+                 gpr::geometry::UndefinedInternalCoordinate);
+}
+
 }  // namespace
