@@ -5,6 +5,7 @@
 
 #include <Eigen/Core>
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -121,6 +122,24 @@ private:
     Eigen::MatrixXd jacobian_;
     Eigen::MatrixXd lift_;
 };
+
+/// @brief Index of the frame that carries a model to the geometry of
+/// `arrivals`, the predictions of `frames` in their order.
+///
+/// A wrong curvature along the step misses `measured_gradient` in every frame
+/// alike, at first order in the step, and the predictions of the frames differ
+/// at second order. The gradient therefore tells the frames apart only where
+/// it lies nearer to one prediction than half the distance between the two.
+/// The Cartesian frame carries the model where the gradient proves it so. The
+/// internal frame carries it everywhere else: a Cartesian one leaves the
+/// directions of a turning fragment behind at first order in the angle, and
+/// they take up a part of an X-H stretch, which is thousands of times as stiff
+/// as the modes that steer a walk down a torsion. A frame without coordinates
+/// for that geometry carries nothing.
+[[nodiscard]] std::size_t carryingFrame(
+    const std::vector<QuadraticFrame>& frames,
+    const std::vector<QuadraticFrame::Prediction>& arrivals,
+    const Eigen::VectorXd& measured_gradient);
 
 /// @brief Internal-coordinate chart of a molecule that spans all `dimension`
 /// vibrational directions at `positions`.

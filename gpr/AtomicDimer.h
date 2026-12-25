@@ -1045,7 +1045,14 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius
-    /// that starts at the translation limit. The two-sided defect of the
+    /// that starts at the translation limit. For a free molecule the model
+    /// is formed in Cartesian displacements and in internal coordinates
+    /// (gpr::optim::QuadraticFrame); both predict every trial, and the one
+    /// whose gradient comes nearer to the measured one judges the trial and
+    /// proposes the next step, so a walk down a torsion turns the fragment.
+    /// The internal frame carries the Hessian and the followed mode to an
+    /// accepted point unless the gradient there proves the Cartesian one
+    /// (gpr::optim::carryingFrame). The two-sided defect of the
     /// modelled energy change over the clamped step, beyond the energy a
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region

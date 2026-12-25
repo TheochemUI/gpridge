@@ -4,6 +4,7 @@
 #include "QuadraticFrame.h"
 
 #include <Eigen/QR>
+#include <algorithm>
 #include <functional>
 #include <stdexcept>
 #include <utility>
@@ -161,6 +162,26 @@ Eigen::VectorXd QuadraticFrame::carryDirection(const Eigen::VectorXd& direction,
     const Eigen::MatrixXd lift = liftOf(arrival.jacobian);
     if (lift.size() == 0) return direction.normalized();
     return (lift * (jacobian_ * direction)).normalized();
+}
+
+std::size_t carryingFrame(
+    const std::vector<QuadraticFrame>& frames,
+    const std::vector<QuadraticFrame::Prediction>& arrivals,
+    const Eigen::VectorXd& measured_gradient)
+{
+    const std::size_t count = std::min(frames.size(), arrivals.size());
+    std::size_t straight = count;
+    std::size_t internal = count;
+    for (std::size_t k = 0; k < count; ++k) {
+        std::size_t& place = frames[k].internal() ? internal : straight;
+        if (arrivals[k].valid && place == count) place = k;
+    }
+    if (internal == count) return straight == count ? 0 : straight;
+    if (straight == count) return internal;
+    const Eigen::VectorXd& expected = arrivals[straight].gradient;
+    const double apart = (arrivals[internal].gradient - expected).norm();
+    const double missed = (measured_gradient - expected).norm();
+    return missed < 0.5 * apart ? straight : internal;
 }
 
 std::shared_ptr<const geometry::InternalCoordinateChart> spanningInternalChart(

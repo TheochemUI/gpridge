@@ -2129,6 +2129,73 @@ TEST(QuadraticFrameTest, CartesianFrameIsThePlainQuadratic)
               Eigen::VectorXd(Eigen::VectorXd::Unit(12, 4)));
 }
 
+TEST(QuadraticFrameTest, InternalFrameCarriesUnlessTheGradientProvesAnother)
+{
+    // The torsion of the molecule, turned by 0.4 rad: each hydrogen moves
+    // along its own arc by about half of that.
+    const SpringPeroxide molecule;
+    std::vector<gpr::optim::QuadraticFrame> frames;
+    frames.emplace_back(molecule.anchor, molecule.root_masses);
+    frames.emplace_back(
+        std::make_shared<const gpr::geometry::InternalCoordinateChart>(
+            molecule.set, molecule.anchor),
+        molecule.root_masses);
+    const Eigen::VectorXd torsion =
+        molecule.tangent(Eigen::VectorXd::Unit(6, 5));
+    const Eigen::VectorXd reached = frames[1].reach(0.4 * torsion);
+    ASSERT_EQ(reached.size(), 12);
+    const Eigen::VectorXd gradient = molecule.gradient(molecule.anchor);
+    std::vector<gpr::optim::QuadraticFrame::Prediction> arrivals;
+    for (const auto& frame: frames) {
+        arrivals.push_back(
+            frame.predict(frame.coordinateHessian(
+                              molecule.hessian(molecule.anchor), gradient),
+                          gradient, reached));
+        ASSERT_TRUE(arrivals.back().valid);
+    }
+    // The molecule is exact in its own coordinates. An error of the model
+    // along the step moves the gradient away from both predictions; it stays
+    // nearer to the Cartesian one here, and only within half the distance
+    // between the two does it prove that one.
+    const Eigen::VectorXd straight = arrivals[0].gradient;
+    const Eigen::VectorXd apart = arrivals[1].gradient - straight;
+    ASSERT_GT(apart.norm(), 0.1);
+    Eigen::VectorXd across = Eigen::VectorXd::Unit(12, 7);
+    across -= across.dot(apart) / apart.squaredNorm() * apart;
+    across *= apart.norm() / across.norm();
+    const auto carrier = [&](const Eigen::VectorXd& measured) {
+        return gpr::optim::carryingFrame(frames, arrivals, measured);
+    };
+    EXPECT_EQ(carrier(molecule.gradient(reached)), 1u);
+    EXPECT_EQ(carrier(straight + 0.6 * across), 1u);
+    EXPECT_EQ(carrier(straight + 0.4 * across), 0u);
+    EXPECT_EQ(carrier(straight), 0u);
+
+    // The torsion direction that arrives in internal coordinates leaves both
+    // O-H bonds alone. Taken along straight it stretches them.
+    const auto stretch = [&](std::size_t frame) {
+        const Eigen::VectorXd rate =
+            molecule.set->jacobian(reached) *
+            frames[frame]
+                .carryDirection(torsion, arrivals[frame])
+                .cwiseQuotient(molecule.root_masses);
+        return std::max(std::abs(rate(0)), std::abs(rate(2)));
+    };
+    EXPECT_LE(stretch(1), 1e-10);
+    EXPECT_GT(stretch(0), 0.05);
+
+    // A frame without coordinates for the geometry carries nothing.
+    arrivals[1].valid = false;
+    EXPECT_EQ(carrier(molecule.gradient(reached)), 0u);
+    arrivals[1].valid = true;
+    arrivals[0].valid = false;
+    EXPECT_EQ(carrier(straight), 1u);
+    arrivals[0].valid = true;
+    frames.pop_back();
+    arrivals.pop_back();
+    EXPECT_EQ(carrier(molecule.gradient(reached)), 0u);
+}
+
 TEST(QuadraticFrameTest, SpanningChartCoversEveryVibrationOrIsNull)
 {
     const std::array<double, 9> vacuum{};
