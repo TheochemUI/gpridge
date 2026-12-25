@@ -175,10 +175,13 @@ grep -E '^(Oracle calls|Barrier energy|Converged|Certified|Cartesian)' ranks4.lo
   (=scripts/bench_scalapack_scaling.sh=).
 - Add =--oversubscribe= when =-np= exceeds the slots that the launcher
   sees. The repository's MPI tests do.
-- On one node Open MPI's libfabric transport adds a second to
-  =MPI_Finalize= on every rank, so the program sets =OMPI_MCA_btl=^ofi=
-  when =OMPI_MCA_btl= is unset (=managers/MpiLifetime.h=). Set the
-  variable yourself to keep another choice.
+- MPI starts without the Open MPI transports that the launch does not
+  need (=gpr/linalg/MpiStart.h=). On one node that is =ofi=, the libfabric
+  transport, which adds a second to =MPI_Finalize= on every rank. A process
+  without a launcher has no peer and also leaves out =sm= and =uct=: the
+  shared segment of =sm= in =/dev/shm= would outlive the process, because
+  only the launcher's daemon removes it, and =uct= opens the network
+  devices. Set =OMPI_MCA_btl= yourself to keep another choice.
 - All ranks read the =.con= files, so every node needs the same paths.
 - =gprd= takes the same launcher and flags. Under MPI it reads a
   =--gp-seed-archive= once for the dimer's process group

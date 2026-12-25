@@ -4,8 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
@@ -13,9 +19,11 @@
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCollectives.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
+#include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/MpiLifetime.h"
+#include "../../support/MappedFiles.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
 
@@ -28,6 +36,56 @@
 #endif
 
 namespace {
+std::optional<std::string> environment(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value ? std::optional<std::string>(value) : std::nullopt;
+}
+
+/// The transports that the caller of this test chose, read before any test.
+const std::optional<std::string> callers_transports =
+    environment("OMPI_MCA_btl");
+
+/// Replaces the launcher's variables for the life of this object.
+class Launch {
+public:
+    explicit Launch(
+        std::initializer_list<std::pair<const char*, const char*>> variables)
+    {
+        for (const char* name:
+             {"OMPI_COMM_WORLD_SIZE", "OMPI_COMM_WORLD_LOCAL_SIZE", "PMIX_RANK",
+              "PMI_RANK", "SLURM_STEP_NUM_NODES", "OMPI_MCA_btl"}) {
+            before_.emplace_back(name, environment(name));
+            unsetenv(name);
+        }
+        for (const auto& variable: variables)
+            setenv(variable.first, variable.second, 1);
+    }
+
+    ~Launch()
+    {
+        for (const auto& variable: before_) {
+            if (variable.second)
+                setenv(variable.first, variable.second->c_str(), 1);
+            else
+                unsetenv(variable.first);
+        }
+    }
+
+    Launch(const Launch&) = delete;
+    Launch& operator=(const Launch&) = delete;
+
+private:
+    std::vector<std::pair<const char*, std::optional<std::string>>> before_;
+};
+
+/// What Open MPI reads while MPI starts under this launch.
+std::optional<std::string> transportsDuringStart()
+{
+    const gpr::linalg::UnneededTransportsHidden hidden;
+    return environment("OMPI_MCA_btl");
+}
+
 void initializeMpi()
 {
     static int argc = 0;
@@ -85,6 +143,59 @@ struct PairRows {
 #endif
 }  // namespace
 
+// A process without a launcher has no peer. The shared-memory transport would
+// leave its segment in /dev/shm, because only a launcher's daemon removes it.
+TEST(MpiStartTest, AProcessWithoutALauncherHidesTheTransportsToPeers)
+{
+    const Launch launch({});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+}
+
+// A job script can start a program without a launcher inside a step of
+// several nodes.
+TEST(MpiStartTest, TheSizeOfTheStepDoesNotGiveALoneProcessAPeer)
+{
+    const Launch launch({{"SLURM_STEP_NUM_NODES", "2"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+}
+
+TEST(MpiStartTest, RanksOnOneNodeHideLibfabricAlone)
+{
+    {
+        const Launch launch({{"OMPI_COMM_WORLD_SIZE", "4"},
+                             {"OMPI_COMM_WORLD_LOCAL_SIZE", "4"},
+                             {"PMIX_RANK", "0"}});
+        EXPECT_EQ(transportsDuringStart(), "^ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+    }
+    const Launch step({{"PMIX_RANK", "0"}, {"SLURM_STEP_NUM_NODES", "1"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi");
+}
+
+TEST(MpiStartTest, RanksOnSeveralOrUnknownNodesKeepEveryTransport)
+{
+    {
+        const Launch launch({{"OMPI_COMM_WORLD_SIZE", "4"},
+                             {"OMPI_COMM_WORLD_LOCAL_SIZE", "2"},
+                             {"PMIX_RANK", "0"}});
+        EXPECT_EQ(transportsDuringStart(), std::nullopt);
+    }
+    {
+        const Launch step({{"PMIX_RANK", "0"}, {"SLURM_STEP_NUM_NODES", "2"}});
+        EXPECT_EQ(transportsDuringStart(), std::nullopt);
+    }
+    const Launch unknown({{"PMI_RANK", "0"}});
+    EXPECT_EQ(transportsDuringStart(), std::nullopt);
+}
+
+TEST(MpiStartTest, TheChoiceOfTheCallerStays)
+{
+    const Launch launch({{"OMPI_MCA_btl", "self,tcp"}});
+    EXPECT_EQ(transportsDuringStart(), "self,tcp");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), "self,tcp");
+}
+
 TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 {
     const auto view = gpr::linalg::MpiContext::local();
@@ -94,6 +205,14 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 }
 
 #ifdef GPR_HAVE_MPI
+TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
+{
+    initializeMpi();
+    EXPECT_EQ(environment("OMPI_MCA_btl"), callers_transports);
+    if (gpr::linalg::startedWithoutLauncher() && !callers_transports)
+        EXPECT_FALSE(gpr_test::mapsFile("sm_segment"));
+}
+
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
 {
     initializeMpi();

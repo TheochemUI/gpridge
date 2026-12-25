@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Require native band searches to run process exit handlers on every rank."""
+"""Require native band searches to run the exit handlers of every rank.
+
+No shared segment of Open MPI may outlive the run either.
+"""
 
 import argparse
 import os
@@ -23,6 +26,9 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
         )
     markers = root / "exit-handlers"
     markers.mkdir()
+    # Open MPI creates the shared segments of this run here.
+    segments = root / "segments"
+    segments.mkdir()
     # The probe is preloaded ahead of gprn. Under a sanitizer build the
     # runtime must come first, or ASan aborts before main.
     preload_parts = []
@@ -37,6 +43,7 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
         "env",
         f"LD_PRELOAD={preload}",
         f"GPR_TEST_SHUTDOWN_DIRECTORY={markers}",
+        f"OMPI_MCA_btl_sm_backing_directory={segments}",
         args.binary,
         "--reactant",
         str(root / "reactant.con"),
@@ -74,3 +81,6 @@ with tempfile.TemporaryDirectory(prefix="gprn-shutdown-") as temporary:
     for path in written:
         if path.read_text() != "exit handlers ran\n":
             raise RuntimeError(f"incomplete exit handler output: {path.name}")
+    left = sorted(path.name for path in segments.iterdir())
+    if left:
+        raise RuntimeError(f"shared segments outlived the run: {left}")

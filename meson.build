@@ -4731,6 +4731,7 @@ if get_option('do_install')
             'MpiCollectives.h',
             'MpiCommunicator.h',
             'MpiContext.h',
+            'MpiStart.h',
             'MpiThreading.h',
             'ProbeExecutor.h',
             'SafeMath.h',
