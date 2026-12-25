@@ -160,10 +160,8 @@ with open(sys.argv[2], "w") as out:
             throw std::runtime_error("could not write the mpmath floor kernel");
         }
     }
-    const std::string command = "'" + python + "' '" + script_path + "' '" +
-                                input_path + "' '" + output_path + "' >'" +
-                                error_path + "' 2>&1";
-    if (std::system(command.c_str()) != 0) {
+    if (runExecutable(python, {script_path, input_path, output_path},
+                      error_path) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
         buffer << error.rdbuf();

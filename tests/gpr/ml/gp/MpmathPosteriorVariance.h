@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "../../../support/TemporaryDirectory.h"
+#include "RunExecutable.h"
 
 namespace mpmath_posterior_variance_detail {
 
@@ -76,10 +77,8 @@ inline Eigen::VectorXd run(const std::string& body, const std::string& payload,
         configured = std::getenv("GPR_MPMATH_PYTHON");
     const std::string python =
         configured != nullptr && *configured != '\0' ? configured : "python3";
-    const std::string command = "'" + python + "' '" + script_path + "' '" +
-                                input_path + "' '" + output_path + "' >'" +
-                                error_path + "' 2>&1";
-    if (std::system(command.c_str()) != 0) {
+    if (runExecutable(python, {script_path, input_path, output_path},
+                      error_path) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
         buffer << error.rdbuf();
