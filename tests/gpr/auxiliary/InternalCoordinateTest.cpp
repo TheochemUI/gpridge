@@ -16,6 +16,7 @@
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/dimer/Dimer.h"
+#include "../../../gpr/optimization/QuadraticFrame.h"
 #include "../../../managers/io/ReadConLoader.h"
 #include "readcon-core.h"
 
@@ -1946,6 +1947,219 @@ TEST(InternalCoordinateCurvatureTest, CollinearAngleRefusesWeightedHessian)
     x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
     EXPECT_THROW((void)set.weightedHessian(x, Eigen::VectorXd::Ones(1)),
                  gpr::geometry::UndefinedInternalCoordinate);
+}
+
+/// Hydrogen peroxide with springs on its six internal coordinates. The
+/// energy is quadratic in them, so a model in their chart is exact at every
+/// geometry the dihedral reaches without wrapping.
+struct SpringPeroxide {
+    std::shared_ptr<const gpr::geometry::InternalCoordinateSet> set;
+    Eigen::VectorXd anchor;
+    Eigen::VectorXd root_masses;
+    Eigen::VectorXd slope;
+    Eigen::MatrixXd stiffness;
+
+    SpringPeroxide()
+        : set(std::make_shared<const gpr::geometry::InternalCoordinateSet>(
+              4, std::vector<char>{},
+              std::vector<gpr::geometry::PrimitiveInternal>{
+                  gpr::geometry::PrimitiveInternal::bond(0, 1),
+                  gpr::geometry::PrimitiveInternal::bond(1, 2),
+                  gpr::geometry::PrimitiveInternal::bond(2, 3),
+                  gpr::geometry::PrimitiveInternal::angle(0, 1, 2),
+                  gpr::geometry::PrimitiveInternal::angle(1, 2, 3),
+                  gpr::geometry::PrimitiveInternal::dihedral(0, 1, 2, 3)})),
+          anchor(12),
+          root_masses(12),
+          slope(6),
+          stiffness(6, 6)
+    {
+        anchor << -0.25, 0.92, 0.10, 0.0, 0.0, 0.0, 1.45, 0.0, 0.0, 1.70, 0.30,
+            0.88;
+        for (Eigen::Index k = 0; k < 12; ++k)
+            root_masses(k) =
+                std::sqrt(k / 3 == 1 || k / 3 == 2 ? 15.999 : 1.008);
+        slope << 0.4, -0.3, 0.2, 0.15, -0.1, 0.05;
+        stiffness = Eigen::VectorXd(
+                        (Eigen::VectorXd(6) << 30.0, 25.0, 31.0, 5.0, 6.0, -0.1)
+                            .finished())
+                        .asDiagonal();
+        stiffness(0, 1) = stiffness(1, 0) = 1.5;
+        stiffness(1, 3) = stiffness(3, 1) = 0.8;
+        stiffness(3, 5) = stiffness(5, 3) = 0.05;
+    }
+    [[nodiscard]] Eigen::VectorXd change(const Eigen::VectorXd& x) const
+    {
+        Eigen::VectorXd out = set->values(x) - set->values(anchor);
+        out(5) = std::remainder(out(5), 2.0 * M_PI);
+        return out;
+    }
+    [[nodiscard]] double energy(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = change(x);
+        return q.dot(slope + 0.5 * stiffness * q);
+    }
+    /// Mass-weighted gradient and Hessian.
+    [[nodiscard]] Eigen::VectorXd gradient(const Eigen::VectorXd& x) const
+    {
+        return (set->jacobian(x).transpose() * (slope + stiffness * change(x)))
+            .cwiseQuotient(root_masses);
+    }
+    [[nodiscard]] Eigen::MatrixXd hessian(const Eigen::VectorXd& x) const
+    {
+        const Eigen::MatrixXd wilson = set->jacobian(x);
+        return root_masses.cwiseInverse().asDiagonal() *
+               (wilson.transpose() * stiffness * wilson +
+                set->weightedHessian(x, slope + stiffness * change(x))) *
+               root_masses.cwiseInverse().asDiagonal();
+    }
+    /// Shortest mass-weighted tangent step with the given coordinate change.
+    [[nodiscard]] Eigen::VectorXd tangent(const Eigen::VectorXd& q) const
+    {
+        const Eigen::MatrixXd wilson =
+            set->jacobian(anchor) * root_masses.cwiseInverse().asDiagonal();
+        return Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd>(wilson)
+            .solve(q);
+    }
+};
+
+TEST(QuadraticFrameTest, InternalFrameIsExactForSpringsOnItsCoordinates)
+{
+    const SpringPeroxide molecule;
+    const auto chart =
+        std::make_shared<const gpr::geometry::InternalCoordinateChart>(
+            molecule.set, molecule.anchor);
+    const gpr::optim::QuadraticFrame frame(chart, molecule.root_masses);
+    ASSERT_TRUE(frame.internal());
+    const Eigen::VectorXd gradient = molecule.gradient(molecule.anchor);
+    const Eigen::MatrixXd split =
+        frame.coordinateHessian(molecule.hessian(molecule.anchor), gradient);
+    ASSERT_EQ(split.rows(), 12);
+
+    // A turn by more than a radian beside small stretches and bends: the
+    // geometry reached has exactly those coordinate changes.
+    Eigen::VectorXd turn(6);
+    turn << 0.03, -0.02, 0.01, 0.05, -0.04, 1.1;
+    const Eigen::VectorXd step = molecule.tangent(turn);
+    const Eigen::VectorXd reached = frame.reach(step);
+    ASSERT_EQ(reached.size(), 12);
+    EXPECT_LE((molecule.change(reached) - turn).cwiseAbs().maxCoeff(), 1e-6);
+
+    const auto arrival = frame.predict(split, gradient, reached);
+    ASSERT_TRUE(arrival.valid);
+    const Eigen::VectorXd measured = molecule.gradient(reached);
+    EXPECT_NEAR(arrival.energy_change, molecule.energy(reached), 1e-10);
+    EXPECT_LE((arrival.gradient - measured).cwiseAbs().maxCoeff(), 1e-10);
+
+    // The transported model already reproduces the measured gradient change
+    // over the step that the secant update receives, and with the curvature
+    // of the coordinates under the measured gradient it is the Hessian there.
+    int updates = 0;
+    const Eigen::MatrixXd carried = frame.carryHessian(
+        split, arrival, measured,
+        [&](Eigen::MatrixXd& hessian, const Eigen::VectorXd& secant_step,
+            const Eigen::VectorXd& change) {
+            ++updates;
+            EXPECT_LE((hessian * secant_step - change).cwiseAbs().maxCoeff(),
+                      1e-10);
+            EXPECT_NEAR(
+                (arrival.jacobian * secant_step - arrival.coordinates).norm(),
+                0.0, 1e-10);
+        });
+    EXPECT_EQ(updates, 1);
+    ASSERT_EQ(carried.rows(), 12);
+    const Eigen::MatrixXd exact = molecule.hessian(reached);
+    EXPECT_LE((carried - exact).cwiseAbs().maxCoeff(),
+              1e-10 * exact.cwiseAbs().maxCoeff());
+
+    // A direction arrives with the coordinate change it left with.
+    const Eigen::VectorXd direction = step.normalized();
+    const Eigen::VectorXd turned = frame.carryDirection(direction, arrival);
+    EXPECT_NEAR(turned.norm(), 1.0, 1e-14);
+    const Eigen::VectorXd left = (chart->tangentBasis().transpose() *
+                                  direction.cwiseQuotient(molecule.root_masses))
+                                     .normalized();
+    EXPECT_LE(((arrival.jacobian * turned).normalized() - left).norm(), 1e-10);
+
+    // The quadratic in Cartesian displacements stretches both O-H bonds.
+    const gpr::optim::QuadraticFrame straight(molecule.anchor,
+                                              molecule.root_masses);
+    ASSERT_FALSE(straight.internal());
+    const auto missed =
+        straight.predict(molecule.hessian(molecule.anchor), gradient, reached);
+    ASSERT_TRUE(missed.valid);
+    EXPECT_GT((missed.gradient - measured).norm(), 1.0);
+}
+
+TEST(QuadraticFrameTest, CartesianFrameIsThePlainQuadratic)
+{
+    const SpringPeroxide molecule;
+    const Eigen::VectorXd gradient = molecule.gradient(molecule.anchor);
+    const Eigen::MatrixXd hessian = molecule.hessian(molecule.anchor);
+    const gpr::optim::QuadraticFrame frame(molecule.anchor,
+                                           molecule.root_masses);
+    EXPECT_EQ(frame.coordinateHessian(hessian, gradient), hessian);
+    const Eigen::VectorXd step = Eigen::VectorXd::LinSpaced(12, -0.2, 0.3)
+                                     .cwiseProduct(molecule.root_masses);
+    const Eigen::VectorXd reached = frame.reach(step);
+    EXPECT_EQ(reached,
+              Eigen::VectorXd(molecule.anchor +
+                              step.cwiseQuotient(molecule.root_masses)));
+    const auto arrival = frame.predict(hessian, gradient, reached);
+    ASSERT_TRUE(arrival.valid);
+    EXPECT_NEAR(arrival.energy_change,
+                step.dot(gradient + 0.5 * hessian * step), 1e-12);
+    EXPECT_LE(
+        (arrival.gradient - gradient - hessian * step).cwiseAbs().maxCoeff(),
+        1e-12);
+    const Eigen::VectorXd measured = arrival.gradient + step;
+    const Eigen::MatrixXd carried = frame.carryHessian(
+        hessian, arrival, measured,
+        [&](Eigen::MatrixXd& updated, const Eigen::VectorXd& secant_step,
+            const Eigen::VectorXd& change) {
+            EXPECT_LE((secant_step - step).cwiseAbs().maxCoeff(), 1e-14);
+            EXPECT_LE((change - measured + gradient).cwiseAbs().maxCoeff(),
+                      1e-14);
+            updated.diagonal().array() += 1.0;
+        });
+    EXPECT_LE((carried * step - measured + gradient).cwiseAbs().maxCoeff(),
+              1e-12);
+    const Eigen::VectorXd direction = 3.0 * Eigen::VectorXd::Unit(12, 4);
+    EXPECT_EQ(frame.carryDirection(direction, arrival),
+              Eigen::VectorXd(Eigen::VectorXd::Unit(12, 4)));
+}
+
+TEST(QuadraticFrameTest, SpanningChartCoversEveryVibrationOrIsNull)
+{
+    const std::array<double, 9> vacuum{};
+    const SpringPeroxide molecule;
+    const auto peroxide = gpr::optim::spanningInternalChart(
+        molecule.anchor, {1, 8, 8, 1}, vacuum, 6);
+    ASSERT_NE(peroxide, nullptr);
+    EXPECT_EQ(peroxide->rank(), 6);
+    // Without species the bonds come from the geometry alone.
+    const auto unnamed =
+        gpr::optim::spanningInternalChart(molecule.anchor, {}, vacuum, 6);
+    ASSERT_NE(unnamed, nullptr);
+    EXPECT_EQ(unnamed->rank(), 6);
+    // Frozen atoms leave every coordinate of the moving ones a vibration.
+    EXPECT_EQ(gpr::optim::spanningInternalChart(molecule.anchor, {1, 8, 8, 1},
+                                                vacuum, 12),
+              nullptr);
+    // Two fragments 3 A apart.
+    Eigen::VectorXd pair(12);
+    pair << 0.0, 0.0, 0.0, 1.20, 0.0, 0.0, -3.0, 0.37, 0.0, -3.0, -0.37, 0.0;
+    const auto fragments =
+        gpr::optim::spanningInternalChart(pair, {6, 8, 1, 1}, vacuum, 6);
+    ASSERT_NE(fragments, nullptr);
+    EXPECT_EQ(fragments->rank(), 6);
+    // Bonds and angles of a planar star do not see its center leave the
+    // plane, and it has no dihedral.
+    Eigen::VectorXd star(12);
+    star << 0.0, 0.0, 0.0, 1.31, 0.0, 0.0, -0.655, 1.13449, 0.0, -0.655,
+        -1.13449, 0.0;
+    EXPECT_EQ(gpr::optim::spanningInternalChart(star, {5, 9, 9, 9}, vacuum, 6),
+              nullptr);
 }
 
 }  // namespace
