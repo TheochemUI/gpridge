@@ -160,6 +160,15 @@ TEST(MpiStartTest, TheSizeOfTheStepDoesNotGiveALoneProcessAPeer)
     EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
 }
 
+// Open MPI 5 joins no PMI-1 or PMI-2 launch. Under `srun --mpi=pmi2` each
+// process is a world of its own, however many the step has.
+TEST(MpiStartTest, ALauncherThatOpenMpiCannotJoinGivesNoPeer)
+{
+    const Launch step({{"PMI_RANK", "1"}, {"SLURM_STEP_NUM_NODES", "1"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+}
+
 TEST(MpiStartTest, RanksOnOneNodeHideLibfabricAlone)
 {
     {
@@ -185,7 +194,7 @@ TEST(MpiStartTest, RanksOnSeveralOrUnknownNodesKeepEveryTransport)
         const Launch step({{"PMIX_RANK", "0"}, {"SLURM_STEP_NUM_NODES", "2"}});
         EXPECT_EQ(transportsDuringStart(), std::nullopt);
     }
-    const Launch unknown({{"PMI_RANK", "0"}});
+    const Launch unknown({{"PMIX_RANK", "0"}});
     EXPECT_EQ(transportsDuringStart(), std::nullopt);
 }
 
@@ -209,7 +218,7 @@ TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
 {
     initializeMpi();
     EXPECT_EQ(environment("OMPI_MCA_btl"), callers_transports);
-    if (gpr::linalg::startedWithoutLauncher() && !callers_transports)
+    if (gpr::linalg::startsAlone() && !callers_transports)
         EXPECT_FALSE(gpr_test::mapsFile("sm_segment"));
 }
 

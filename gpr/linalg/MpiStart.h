@@ -12,20 +12,21 @@
 
 namespace gpr::linalg {
 
-/// @brief Whether no launcher started this process, which makes it the only
-/// rank of its MPI world. Open MPI's launcher sets OMPI_COMM_WORLD_SIZE, and
-/// a launcher that speaks PMIx or PMI sets the rank.
-inline bool startedWithoutLauncher() noexcept
+/// @brief Whether Open MPI finds no launcher that it can join, which makes
+/// this process the only rank of its MPI world. Open MPI's launcher sets
+/// OMPI_COMM_WORLD_SIZE, and a launcher that speaks PMIx sets PMIX_RANK.
+///
+/// PMI_RANK is no such sign. Open MPI 5 cannot join a PMI-1 or PMI-2 launch
+/// (`srun --mpi=pmi2`), and each of its processes is a world of its own.
+inline bool startsAlone() noexcept
 {
     return std::getenv("OMPI_COMM_WORLD_SIZE") == nullptr &&
-           std::getenv("PMIX_RANK") == nullptr &&
-           std::getenv("PMI_RANK") == nullptr;
+           std::getenv("PMIX_RANK") == nullptr;
 }
 
 /// @brief Whether every rank of this run is on one node: the Open MPI
 /// launcher's world and node-local sizes agree, a Slurm step spans one node,
-/// or no launcher started the process. Unknown launches count as several
-/// nodes.
+/// or the process starts alone. Unknown launches count as several nodes.
 inline bool launchedOnOneNode() noexcept
 {
     const char* world = std::getenv("OMPI_COMM_WORLD_SIZE");
@@ -34,7 +35,7 @@ inline bool launchedOnOneNode() noexcept
         return std::strcmp(world, local) == 0;
     if (const char* nodes = std::getenv("SLURM_STEP_NUM_NODES"))
         return std::strcmp(nodes, "1") == 0;
-    return startedWithoutLauncher();
+    return startsAlone();
 }
 
 /// @brief The Open MPI transports (BTL components) that this launch does not
@@ -45,16 +46,16 @@ inline bool launchedOnOneNode() noexcept
 ///   through the UCX or shared-memory transports.
 /// - `sm` creates a segment in /dev/shm when MPI starts. Its module removes
 ///   the segment only after it has met a peer; otherwise the launcher's
-///   daemon does. A process without a launcher has neither, so its segment
+///   daemon does. A process that starts alone has neither, so its segment
 ///   would stay on the node.
 /// - `uct` opens the node's network devices when MPI starts, which takes a
 ///   few tenths of a second.
 ///
-/// `self` and `tcp` always stay: a process without a launcher sends to
+/// `self` and `tcp` always stay: a process that starts alone sends to
 /// itself, and it can still spawn or meet other processes.
 inline const char* unneededTransports() noexcept
 {
-    if (startedWithoutLauncher()) return "^ofi,sm,uct";
+    if (startsAlone()) return "^ofi,sm,uct";
     return launchedOnOneNode() ? "^ofi" : nullptr;
 }
 

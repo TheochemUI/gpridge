@@ -58,8 +58,7 @@ gpr::EigenMatrix dense_L_for_test(const gpr::EigenMatrix& L_from_cholesky)
 TEST(EigenBackendTest, TheLibraryStartsMpiWithoutASharedSegment)
 {
     gpr::linalg::DistributedState::instance().initialize();
-    if (gpr::linalg::startedWithoutLauncher() &&
-        std::getenv("OMPI_MCA_btl") == nullptr)
+    if (gpr::linalg::startsAlone() && std::getenv("OMPI_MCA_btl") == nullptr)
         EXPECT_FALSE(gpr_test::mapsFile("sm_segment"));
 }
 #endif
