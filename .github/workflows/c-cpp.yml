@@ -223,13 +223,18 @@ jobs:
 
       # The matrix kernels run their inner lines more than 2^32 times over the
       # whole suite. gcovr takes such a count for a defect of gcov and stops,
-      # unless the threshold is 0.
+      # unless the threshold is 0. The threads of a test share plain counters
+      # and lose increments, so a count that gcov derives from others can come
+      # out negative. With the second option gcovr counts such a line as not
+      # run instead of stopping. Atomic counters take up to eight times as
+      # long, which the time limit of a hosted runner does not allow.
       - name: Generate coverage report
         run: |
           mkdir -p covdir/meson-logs
           gcovr --root . \
                 --object-directory covdir \
                 --gcov-suspicious-hits-threshold 0 \
+                --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
                 --filter gpr/ \
                 --filter backend/ \
                 --filter managers/ \

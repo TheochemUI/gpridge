@@ -18,7 +18,7 @@ changelog management.
 
 - A coverage build (`-Db_coverage=true`) counts the functions of this project only. The counters of Eigen's templates took more than half of the time of an unoptimized test run, although the report drops those files: one case of `test_free_energy_rate` takes 94 s instead of 236 s, and one of `test_free_energy_surrogate` 185 s instead of 464 s.
 - The `Cargo.lock` of `gpridge-sys` is compared with the published RustSec advisories every week and whenever the crate changes. `rust/gpridge-sys/deny.toml` holds the policy: no advisory, no withdrawn release, only permissive licenses, and crates.io as the only source.
-- The coverage job accepts line counts of more than 2^32. The matrix kernels reach them over the whole suite, and `gcovr` stopped there because it takes such a count for a defect of `gcov`.
+- The coverage job accepts line counts of more than 2^32 and negative ones. The matrix kernels reach the first over the whole suite. The second come from threads that count on the same line and lose increments. `gcovr` stopped at both, because it takes them for defects of `gcov`; it now counts a line with a negative count as not run.
 - The engine loader tests give each Hessian-vector product an output of three coordinates per atom. With a single number behind it, the loader could see the next variable on the stack as an overlap of direction and output, and it refused the call in the thread sanitizer build.
 - The version check reads the number behind `Kernel Tuner` in the GPU guide as that program's version. A gpridge release with the same number passes the check.
 - The weekly statistics workflow commits to `develop`. It no longer keeps a branch of its own or opens a pull request against `main`.
