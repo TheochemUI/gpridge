@@ -375,7 +375,9 @@ void HessianSurrogate::observe(const Eigen::VectorXd& positions, double energy,
             const auto [a, b] = curvature_pairs[c];
             const auto at = 1 + d + static_cast<Eigen::Index>(c);
             row.targets[at] = 0.5 * (projected(a, b) + projected(b, a));
-            row.noise_variances[at] = noise.hessian * noise.hessian;
+            // Off the diagonal the mean of two independent elements counts.
+            row.noise_variances[at] =
+                (a == b ? 1.0 : 0.5) * noise.hessian * noise.hessian;
         }
     }
 

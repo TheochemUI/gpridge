@@ -3577,7 +3577,8 @@ int gpr_hgp_get_hyperparameters_checked(gpr_hgp_t hgp,
  * @param n_coords       Three times the number of atoms of the handle.
  * @param noise_energy   Standard deviation of the energies, 0 when exact.
  * @param noise_gradient Standard deviation of each gradient component.
- * @param noise_hessian  Standard deviation of each Hessian element.
+ * @param noise_hessian  Standard deviation of each Hessian element. The errors
+ *                       are independent, also those of mirrored elements.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a short
  *         buffer, a non-finite value, a negative noise, a wrong n_coords or
  *         coincident atoms. Nothing is then appended.

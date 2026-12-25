@@ -286,6 +286,30 @@ TEST(HessianSurrogateTest, NoiseLoosensTheFit)
     EXPECT_LT(found.energy_deviation, 1e-3);
 }
 
+TEST(HessianSurrogateTest, NoisyHessiansTurnWithTheMolecule)
+{
+    const HessianSurrogateNoise noise{1e-4, 1e-3, 3e-2};
+    const Eigen::Matrix3d q =
+        Eigen::AngleAxisd(0.7, Eigen::Vector3d(1.0, 2.0, 3.0).normalized())
+            .toRotationMatrix();
+    const auto turned = [&q](std::vector<double> x) {
+        for (std::size_t a = 0; a < x.size(); a += 3) {
+            Eigen::Map<Eigen::Vector3d> atom(x.data() + a);
+            atom = (q * atom).eval();
+        }
+        return x;
+    };
+    HessianSurrogate here(kTypes);
+    HessianSurrogate there(kTypes);
+    for (double t: {-1.0, 0.0, 1.0}) {
+        add(here, morse(path(t)), true, noise);
+        add(there, morse(turned(path(t))), true, noise);
+    }
+    const Eigen::Vector3d parameters(-0.5, -0.8, -3.0);
+    EXPECT_NEAR(here.negativeLogLikelihood(parameters, nullptr),
+                there.negativeLogLikelihood(parameters, nullptr), 1e-6);
+}
+
 TEST(HessianSurrogateTest, PredictsFromTheLastFitUntilTheNext)
 {
     HessianSurrogate model(kTypes);

@@ -36,7 +36,8 @@
 namespace gpr {
 
 /// @brief Standard deviations of the errors of one observed geometry, in
-/// the units of the data. Zero means exact.
+/// the units of the data. Zero means exact. The errors are independent, also
+/// those of the two elements of the Hessian that mirror each other.
 struct HessianSurrogateNoise {
     double energy = 0.0;
     double gradient = 0.0;
