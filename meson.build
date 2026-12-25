@@ -2152,9 +2152,13 @@ if anneal_opt.enabled() and rgmin_found
             )
             # One target directory for the harness build and the run. The
             # test profile keeps debug assertions and overflow checks, so it
-            # is a separate graph from the release archive above.
+            # is a separate graph from the release archive above. It leaves
+            # the debug information out, which a panic does not need to name
+            # its file and line: the compilers of the harnesses run beside the
+            # C++ ones and share the memory with them.
             anneal_test_target_dir = meson.current_build_dir() / 'anneal-cargo-target'
             anneal_test_env = [
+                'CARGO_PROFILE_TEST_DEBUG=0',
                 'CARGO_PROFILE_TEST_OPT_LEVEL=3',
                 'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
                 'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
