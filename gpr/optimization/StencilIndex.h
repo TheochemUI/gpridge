@@ -106,9 +106,13 @@ inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
 /// whose image it is, or a periodic cell, whose image adds the rotations),
 /// and otherwise the image's own block (the moving coordinates of a
 /// geometry with frozen atoms). Either block reads only measured columns.
+/// `anchored` says that frozen atoms hold the geometry: moving the other
+/// atoms rigidly is then no symmetry, and the spectrum is that of the
+/// image, or of every coordinate, with no rigid motion removed.
 inline StencilIndex analyzeStencilIndex(
     const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
-    const Eigen::VectorXd& masses, const Eigen::MatrixXd* measured = nullptr)
+    const Eigen::VectorXd& masses, const Eigen::MatrixXd* measured = nullptr,
+    bool anchored = false)
 {
     StencilIndex out;
     const Eigen::Index dof = positions.size();
@@ -121,6 +125,8 @@ inline StencilIndex analyzeStencilIndex(
         !positions.allFinite() || !masses.allFinite() ||
         (masses.array() <= 0.0).any())
         return out;
+    // Every atom is frozen: no coordinate is left to have a curvature.
+    if (anchored && measured != nullptr && measured->cols() == 0) return out;
     Eigen::VectorXd inverse_root(dof);
     for (Eigen::Index k = 0; k < dof; ++k)
         inverse_root(k) = 1.0 / std::sqrt(masses(k / 3));
@@ -156,14 +162,23 @@ inline StencilIndex analyzeStencilIndex(
         // symmetries there; the spectrum still leaves them out, as it does
         // for a complete stencil. Directions that do not span the
         // complement (frozen atoms, other masses) keep their own image.
-        vibrational = vibrationalComplement(positions, masses);
-        if (vibrational.rows() != dof) return out;
-        const double outside =
-            (vibrational - image * (image.transpose() * vibrational)).norm();
-        if (vibrational.cols() == 0 || !(outside <= 1e-8)) vibrational = image;
+        if (anchored) {
+            vibrational = image;
+        } else {
+            vibrational = vibrationalComplement(positions, masses);
+            if (vibrational.rows() != dof) return out;
+            const double outside =
+                (vibrational - image * (image.transpose() * vibrational))
+                    .norm();
+            if (vibrational.cols() == 0 || !(outside <= 1e-8))
+                vibrational = image;
+        }
     } else {
         out.resolution = largestSingularValue(antisymmetric);
-        vibrational = vibrationalComplement(positions, masses);
+        if (anchored)
+            vibrational = Eigen::MatrixXd::Identity(dof, dof);
+        else
+            vibrational = vibrationalComplement(positions, masses);
     }
     if (vibrational.rows() != dof) return out;
     const Eigen::MatrixXd projected =
@@ -1369,21 +1384,18 @@ inline Eigen::Index forceStopHeldColumn(const Eigen::MatrixXd& held,
     return nearest;
 }
 
-/// Lowest Cartesian modes of a measured Hessian, lowest curvature first.
-/// `measured` is analyzeStencilIndex's.
-inline Eigen::MatrixXd forceStopLowestModes(
-    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
-    const Eigen::VectorXd& masses, Eigen::Index count,
-    const Eigen::MatrixXd* measured = nullptr)
+/// Lowest Cartesian modes of a measured spectrum, lowest curvature first.
+inline Eigen::MatrixXd forceStopLowestModes(const StencilIndex& index,
+                                            const Eigen::VectorXd& masses,
+                                            Eigen::Index count)
 {
-    const StencilIndex index =
-        analyzeStencilIndex(columns, positions, masses, measured);
     if (!index.valid || index.modes.cols() == 0 || count <= 0) return {};
+    const Eigen::Index dof = index.modes.rows();
     const Eigen::Index n = std::min(count, index.modes.cols());
-    Eigen::VectorXd root(positions.size());
-    for (Eigen::Index k = 0; k < positions.size(); ++k)
+    Eigen::VectorXd root(dof);
+    for (Eigen::Index k = 0; k < dof; ++k)
         root(k) = std::sqrt(masses(k / 3));
-    Eigen::MatrixXd cartesian(positions.size(), n);
+    Eigen::MatrixXd cartesian(dof, n);
     for (Eigen::Index j = 0; j < n; ++j) {
         Eigen::VectorXd direction = index.modes.col(j).cwiseQuotient(root);
         const double norm = direction.norm();

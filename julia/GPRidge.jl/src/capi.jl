@@ -1,7 +1,7 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 28
-@doc "C API constant `GPR_C_ABI_MINOR`, value 25." GPR_C_ABI_MINOR
+const GPR_C_ABI_MINOR = 29
+@doc "C API constant `GPR_C_ABI_MINOR`, the minor ABI version this package was written against." GPR_C_ABI_MINOR
 
 # Status codes
 """C API constant `GPR_SUCCESS`, value 0."""
@@ -1642,6 +1642,28 @@ function model_rigid_null_deflation(model::Model)
     check(GC.@preserve model ccall((:gpr_model_get_rigid_null_deflation, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return out[] != 0
+end
+
+"""
+Set how many training observations the hyperparameter fit uses at most
+(ABI 1.29). 0 fits on every one, and the fit is then independent of their
+order.
+"""
+function model_set_fit_rows(model::Model, rows::Integer)
+    check(GC.@preserve model ccall((:gpr_model_set_fit_rows, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), Cint(rows)))
+    return model
+end
+
+"""
+Number of training observations the next hyperparameter fit uses at most, 0
+for every one.
+"""
+function model_fit_rows(model::Model)
+    out = Ref{Cint}(0)
+    check(GC.@preserve model ccall((:gpr_model_get_fit_rows, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return Int(out[])
 end
 
 """Number of kernel lengthscale parameters."""

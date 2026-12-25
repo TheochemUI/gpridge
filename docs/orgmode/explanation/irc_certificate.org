@@ -44,12 +44,19 @@ The search stops when the true force at the climbing image, or at the
 best oracle-evaluated saddle candidate, is below =--converged-force=.
 The test reads the oracle row stored at exactly those coordinates. A row
 for a neighbouring geometry does not count, because a stored gradient
-can belong to a step that was not returned. A candidate that is not the
-climbing image must also have an energy above both endpoints. The norm
-is =--convergence-force-norm=, default =auto=. The test runs before the
-next refit and before any further oracle call, so a predicted force
-cannot end the search. [[file:surrogate_loop.org][The surrogate loop]]
-gives the limits of this claim.
+can belong to a step that was not returned. The image must also stand on
+the barrier: its energy is above both endpoints, and it is not in the
+well of an endpoint next to it. A quiet image elsewhere is an
+intermediate minimum, a lower barrier on the way or the endpoint itself,
+and the search goes on. The norm is =--convergence-force-norm=, default
+=auto=. The test runs before the next refit and before any further oracle
+call, so a predicted force cannot end the search.
+[[file:surrogate_loop.org][The surrogate loop]] gives the limits of this
+claim.
+
+A band without a barrier has no saddle to return. It converges when the
+force on every image is below the tolerance.
+[[file:../howto/gpneb.org][Run a GP-NEB band]] says which bands these are.
 
 * The index check
 
@@ -82,9 +89,15 @@ and of \(h/2\)) before it is called unresolved
 Where the index is measured depends on the switches:
 
 - =--force-stop-certificate true= measures one Cartesian stencil once
-  the true force is below tolerance, accepts a first-order point and, for
-  a higher-order point, leaves along the extra negative mode and searches
-  again. An inconclusive stencil gives =Certified: unresolved=.
+  the true force is below tolerance and accepts a first-order point. For
+  a higher-order point it leaves along the extra negative mode and
+  searches again. Without a negative mode the image rests in a minimum on
+  top of the barrier, where the force is as small as at the saddle. The
+  image then moves to the maximum beside it, and the search goes on from
+  there. The energies and slopes of the image and its neighbours and the
+  measured curvature give that maximum. A band without a higher point
+  ends unconverged. A stencil that leaves a mode unresolved gives
+  =Certified: unresolved=.
   =--oracle-stencil FILE= implies it and writes the measured rows.
 - =--ci-index-certificate true= measures the lowest curvatures at the
   converged climbing image and requires a verified first-order saddle.
@@ -215,9 +228,9 @@ midpoint and CI-index terms are true unless their switches were given and
 the check failed. The walk rejects only for =not connected=: every other
 label, including =ambiguous=, =unresolved=, =not applicable=,
 =unavailable= and =skipped=, leaves the verdict unchanged. When a
-force-stop stencil was measured and is inconclusive, the verdict is
-=unresolved=, whatever the other terms say. The process still exits with
-status 0, and the label must not be read as a pass.
+force-stop stencil was measured and leaves a mode unresolved, the verdict
+is =unresolved=, whatever the other terms say. The process still exits
+with status 0, and the label must not be read as a pass.
 
 When the verdict is =no= the log gives one reason in parentheses, the
 first that applies: =not converged=, =band under-resolved at the ridge=,

@@ -164,24 +164,26 @@ bool exceedsCollectiveLp64(const DistributedState& state, const int* desc)
     return exceed != 0;
 }
 
-// Reject a right-hand side that does not match the factor or does not fit
-// in an LP64 ScaLAPACK count. Every rank throws, or none do.
+// Columns of a right-hand side. The scatters read it on rank 0 only, and the
+// other ranks may pass an empty one, so its shape there decides for all of
+// them. Every rank throws, or none do, when it does not match the factor or
+// does not fit in an LP64 ScaLAPACK count.
 int lp64ColumnCount(const DistributedState& state, Eigen::Index rows,
                     Eigen::Index cols, int order)
 {
     const auto max_index =
         static_cast<Eigen::Index>(std::numeric_limits<int>::max());
-    int ok = (rows == static_cast<Eigen::Index>(order) && cols >= 0 &&
-              cols <= max_index)
-                 ? 1
-                 : 0;
+    int count = (rows == static_cast<Eigen::Index>(order) && cols >= 0 &&
+                 cols <= max_index)
+                    ? static_cast<int>(cols)
+                    : -1;
     if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
-                      state.world_comm());
-    if (ok == 0)
+        MPI_Bcast(&count, 1, MPI_INT, 0, state.world_comm());
+    if (count < 0)
         throw std::invalid_argument(
-            "distributed right-hand side exceeds the LP64 index range");
-    return static_cast<int>(cols);
+            "distributed right-hand side does not match the factor or exceeds "
+            "the LP64 index range");
+    return count;
 }
 }  // namespace
 

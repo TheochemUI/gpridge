@@ -24,6 +24,9 @@
 #include <string>
 #include <vector>
 
+#include "../../../support/TemporaryDirectory.h"
+#include "RunExecutable.h"
+
 namespace mpmath_posterior_variance_detail {
 
 inline void writeMatrix(std::ostream& out, const char* name,
@@ -45,20 +48,8 @@ inline void writeMatrix(std::ostream& out, const char* name,
 inline Eigen::VectorXd run(const std::string& body, const std::string& payload,
                            Eigen::Index count)
 {
-    std::string directory_template =
-        (std::filesystem::temp_directory_path() / "gpridge-mpvar-XXXXXX")
-            .string();
-    if (mkdtemp(directory_template.data()) == nullptr)
-        throw std::runtime_error("could not create the mpmath directory");
-    const std::filesystem::path directory(directory_template);
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup()
-        {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
-        }
-    } cleanup{directory};
+    const gpr_test::TemporaryDirectory temporary("gpridge-mpvar");
+    const std::filesystem::path& directory = temporary.path();
     const std::string script_path = (directory / "variance.py").string();
     const std::string input_path = (directory / "variance.json").string();
     const std::string output_path = (directory / "variance.out").string();
@@ -86,10 +77,8 @@ inline Eigen::VectorXd run(const std::string& body, const std::string& payload,
         configured = std::getenv("GPR_MPMATH_PYTHON");
     const std::string python =
         configured != nullptr && *configured != '\0' ? configured : "python3";
-    const std::string command = "'" + python + "' '" + script_path + "' '" +
-                                input_path + "' '" + output_path + "' >'" +
-                                error_path + "' 2>&1";
-    if (std::system(command.c_str()) != 0) {
+    if (runExecutable(python, {script_path, input_path, output_path},
+                      error_path) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
         buffer << error.rdbuf();

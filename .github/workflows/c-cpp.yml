@@ -206,26 +206,40 @@ jobs:
       - name: Install cbindgen for the anneal subproject
         run: bash scripts/install_cbindgen_pixi.sh
 
+      # The report needs no debug information. Without it the compiler takes a
+      # third less memory: 3.0 instead of 4.2 GiB for the largest object.
       - name: Configure with coverage
         run: |
           meson setup covdir -Dwith_tests=True \
                                -Duse_anneal=enabled \
                              -Duse_hdf5=True \
                              -Db_coverage=true \
-                             --buildtype=debug
+                             --buildtype=debug -Ddebug=false
 
+      # Ninja starts two processes more than the runner has cores. Six of the
+      # largest objects at once can need all of its 16 GB, and a runner without
+      # memory is lost together with its log.
       # Eigen is scalar for reproducible bits (meson.build), and at -O0 the
       # slowest Eigen-heavy tests run about ten times their optimized limits.
       - name: Build and test
         run: |
-          meson compile -C covdir
-          meson test -C covdir -t 20
+          meson compile -C covdir -j "$(nproc)"
+          meson test -C covdir -t 20 --print-errorlogs
 
+      # The matrix kernels run their inner lines more than 2^32 times over the
+      # whole suite. gcovr takes such a count for a defect of gcov and stops,
+      # unless the threshold is 0. The threads of a test share plain counters
+      # and lose increments, so a count that gcov derives from others can come
+      # out negative. With the second option gcovr counts such a line as not
+      # run instead of stopping. Atomic counters take up to eight times as
+      # long, which the time limit of a hosted runner does not allow.
       - name: Generate coverage report
         run: |
           mkdir -p covdir/meson-logs
           gcovr --root . \
                 --object-directory covdir \
+                --gcov-suspicious-hits-threshold 0 \
+                --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
                 --filter gpr/ \
                 --filter backend/ \
                 --filter managers/ \
@@ -306,10 +320,18 @@ jobs:
           pattern: coverage-*
           path: coverage
 
+      # gcovr writes the mangled name of a function and no last line. lcov would
+      # guess the last lines, take a lambda for an ordinary function and refuse
+      # the report, because a line behind the lambda ran. It would also refuse a
+      # line that ran without the part that holds its branches, such as a catch
+      # whose exception never came. Neither is a defect of the data, so the merge
+      # makes no guess and skips these checks.
       - name: Merge LCOV reports
         run: |
           sudo apt-get update && sudo apt-get install -y lcov
           lcov --branch-coverage \
+            --rc derive_function_end_line=0 \
+            --rc check_data_consistency=0 \
             --add-tracefile coverage/coverage-cpp/coverage.lcov \
             --add-tracefile coverage/coverage-python/coverage-python.lcov \
             --output-file coverage/coverage.lcov

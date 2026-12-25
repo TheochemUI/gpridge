@@ -5,11 +5,15 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <optional>
 
 #include "../../../gpr/capi/gpridge_c.h"
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
+#include "../../../gpr/linalg/MpiStart.h"
+#include "../../support/MappedFiles.h"
 #endif
 
 namespace {
@@ -48,6 +52,20 @@ gpr::EigenMatrix dense_L_for_test(const gpr::EigenMatrix& L_from_cholesky)
 }
 
 }  // namespace
+
+#ifdef GPR_LINALG_SCALAPACK
+// The library starts MPI for a caller that has not. Without a launcher there
+// is no peer, and a shared segment would stay in /dev/shm after the process.
+TEST(EigenBackendTest, TheLibraryStartsMpiWithoutASharedSegment)
+{
+    gpr::linalg::DistributedState::instance().initialize();
+    if (!gpr::linalg::startsAlone() || std::getenv("OMPI_MCA_btl") != nullptr)
+        return;
+    const std::optional<bool> mapped = gpr_test::mapsFile("sm_segment");
+    if (!mapped) GTEST_SKIP() << "this system has no /proc/self/maps";
+    EXPECT_FALSE(*mapped);
+}
+#endif
 
 TEST(EigenBackendTest, CholeskyPD)
 {

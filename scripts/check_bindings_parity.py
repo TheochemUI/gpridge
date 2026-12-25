@@ -1176,6 +1176,22 @@ def check_python(spec: dict) -> dict:
             "bool",
             (),
         ),
+        "gpr_model_set_fit_rows": (
+            "core_cls",
+            "_core",
+            "GaussianProcessRegression.set_fit_rows",
+            ("rows",),
+            "None",
+            ("InvalidArgumentError",),
+        ),
+        "gpr_model_get_fit_rows": (
+            "core_cls",
+            "_core",
+            "GaussianProcessRegression.get_fit_rows",
+            (),
+            "int",
+            (),
+        ),
         "gpr_model_predict_energy_variance_interval": (
             "core_cls",
             "_core",

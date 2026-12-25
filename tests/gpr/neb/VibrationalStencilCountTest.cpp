@@ -177,6 +177,76 @@ void expectSameSpectrum(const Eigen::VectorXd& got, const Eigen::VectorXd& want)
             << "mode " << k << ": " << got(k) << " vs " << want(k);
 }
 
+/// A band that met its force tolerance at `saddle`, where the gradient is
+/// zero.
+gpr::neb::GPNEBResult stoppedAt(const Eigen::VectorXd& saddle)
+{
+    Eigen::VectorXd shift = Eigen::VectorXd::Zero(saddle.size());
+    shift(0) = 0.3;
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(saddle - shift, saddle + shift, 1);
+    auto& climbing = result.path->image(1);
+    climbing.positions = saddle;
+    climbing.energy = 0.0;
+    climbing.gradient = Eigen::VectorXd::Zero(saddle.size());
+    climbing.evaluated = true;
+    return result;
+}
+
+/// Four atoms of unit mass, the second one frozen, on a surface whose
+/// modes are the coordinate axes. The first axis is the negative mode and
+/// the second is softer than the stencil resolves: an antisymmetric part of
+/// the gradient between two stiff coordinates of the last atom sets that
+/// resolution. The frozen atom's coordinates have negative curvatures of
+/// their own, which no search can follow.
+struct HeldSurface {
+    static constexpr Eigen::Index kFrozen = 1;
+    static constexpr double kResolution = 0.01;
+    Eigen::VectorXd reference = tetrahedron().reference;
+    Eigen::VectorXd curvature;
+    gpr::AtomsConfiguration atoms = frameOf(Eigen::VectorXd::Ones(4));
+    int calls = 0;
+
+    explicit HeldSurface(double second)
+    {
+        curvature.resize(12);
+        curvature << -1.0, second, 1.0, -0.5, -0.003, 0.2, 2.0, 3.0, 4.0, 5.0,
+            6.0, 7.0;
+        atoms.is_frozen.resize(1, 4);
+        atoms.is_frozen.setConstant(MOVING_ATOM);
+        atoms.is_frozen(0, kFrozen) = FROZEN_ATOM;
+    }
+
+    /// The coordinates of a band row that holds every atom, or only those
+    /// that move.
+    Eigen::VectorXd row(const Eigen::VectorXd& whole, bool every_atom) const
+    {
+        if (every_atom) return whole;
+        Eigen::VectorXd moving(9);
+        moving << whole.head(3 * kFrozen), whole.tail(12 - 3 * (kFrozen + 1));
+        return moving;
+    }
+
+    gpr::neb::NEBOracle oracle(bool every_atom)
+    {
+        const Eigen::VectorXd centre = row(reference, every_atom);
+        const Eigen::VectorXd k = row(curvature, every_atom);
+        return [this, centre, k](const Eigen::VectorXd& x) {
+            ++calls;
+            const Eigen::VectorXd d = x - centre;
+            Eigen::VectorXd g = k.cwiseProduct(d);
+            const Eigen::Index last = d.size() - 1;
+            g(last - 1) += kResolution * d(last);
+            g(last) -= kResolution * d(last - 1);
+            return std::pair<double, Eigen::VectorXd>{
+                0.5 * d.dot(k.cwiseProduct(d)), g};
+        };
+    }
+};
+
 }  // namespace
 
 TEST(VibrationalStencilCount, FreeMoleculeDisplacesOnlyItsVibrations)
@@ -471,5 +541,140 @@ TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
         EXPECT_EQ(result.force_stop_certificate_calls, 2 * 3);
         EXPECT_EQ(calls, 2 * 3);
         EXPECT_FALSE(result.force_stop_certified);
+    }
+}
+
+TEST(VibrationalStencilCount, FrozenAtomsHaveNoPartInTheCertificate)
+{
+    // The second mode is unresolved by the stencil, and its probes find it
+    // negative: the band leaves along it. The step, the probes and the
+    // count of either stencil belong to the moving atoms, whether the row
+    // of the band holds the frozen atom or not.
+    for (const auto mode: {gpr::optim::VibrationalStencil::Full,
+                           gpr::optim::VibrationalStencil::Vibrational}) {
+        for (const bool every_atom: {true, false}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "full="
+                         << (mode == gpr::optim::VibrationalStencil::Full)
+                         << " every_atom=" << every_atom);
+            gpr::neb::resetForceStopStencilCache();
+            HeldSurface surface(-0.004);
+            const Eigen::VectorXd saddle =
+                surface.row(surface.reference, every_atom);
+            gpr::neb::GPNEBResult result = stoppedAt(saddle);
+            gpr::neb::GPNEBConfig config;
+            config.force_stop_certificate = true;
+            config.vibrational_stencil = mode;
+            config.saddle_stage_follows = false;
+            config.conv_tol = 0.05;
+            config.ci_stencil_step = kStep;
+            config.lbfgs_max_move = 0.2;
+            gpr::neb::NEBOracle oracle = surface.oracle(every_atom);
+            gpr::neb::certifyForceStoppedNeb(result, oracle, config,
+                                             &surface.atoms);
+
+            EXPECT_EQ(result.index_negative, 1);
+            EXPECT_EQ(result.index_unresolved, 1);
+            EXPECT_TRUE(result.force_stop_refinement_higher_order);
+            EXPECT_TRUE(result.index_continue);
+            EXPECT_FALSE(result.converged);
+            // Both ways along each displaced coordinate, four probes of the
+            // second mode, and the image the band goes on from.
+            const int displaced =
+                mode == gpr::optim::VibrationalStencil::Full && every_atom ? 12
+                                                                           : 9;
+            EXPECT_EQ(result.force_stop_certificate_calls,
+                      2 * displaced + 4 + 1);
+            EXPECT_EQ(surface.calls, 2 * displaced + 4 + 1);
+
+            const Eigen::VectorXd moved =
+                result.path->image(1).positions - saddle;
+            Eigen::VectorXd along = Eigen::VectorXd::Zero(saddle.size());
+            along(1) = std::copysign(config.lbfgs_max_move, moved(1));
+            EXPECT_LT((moved - along).norm(), 1.0e-12);
+            Eigen::MatrixXd places =
+                result.force_stop_refinement_positions.transpose();
+            ASSERT_EQ(places.rows(), saddle.size());
+            ASSERT_EQ(places.cols(), 4);
+            places.conservativeResize(Eigen::NoChange, 5);
+            places.col(4) = result.path->image(1).positions;
+            if (!every_atom) continue;
+            const Eigen::Vector3d frozen =
+                saddle.segment<3>(3 * HeldSurface::kFrozen);
+            for (Eigen::Index j = 0; j < places.cols(); ++j)
+                EXPECT_TRUE((places.col(j)
+                                 .segment<3>(3 * HeldSurface::kFrozen)
+                                 .array() == frozen.array())
+                                .all())
+                    << "measured geometry " << j;
+        }
+    }
+}
+
+TEST(VibrationalStencilCount, FrozenAtomsDoNotWithdrawACertificate)
+{
+    // The second mode is unresolved by the stencil, and its probes find it
+    // positive: the moving atoms are at a saddle of index one.
+    for (const bool every_atom: {true, false}) {
+        SCOPED_TRACE(every_atom);
+        gpr::neb::resetForceStopStencilCache();
+        HeldSurface surface(0.004);
+        const Eigen::VectorXd saddle =
+            surface.row(surface.reference, every_atom);
+        gpr::neb::GPNEBResult result = stoppedAt(saddle);
+        gpr::neb::GPNEBConfig config;
+        config.force_stop_certificate = true;
+        config.saddle_stage_follows = false;
+        config.conv_tol = 0.05;
+        config.ci_stencil_step = kStep;
+        gpr::neb::NEBOracle oracle = surface.oracle(every_atom);
+        gpr::neb::certifyForceStoppedNeb(result, oracle, config,
+                                         &surface.atoms);
+        EXPECT_TRUE(result.converged);
+        EXPECT_TRUE(result.force_stop_certified);
+        EXPECT_FALSE(result.force_stop_inconclusive);
+        EXPECT_LT(result.force_stop_negative_upper, 0.0);
+        EXPECT_NEAR(result.force_stop_positive_lower, 0.004, 1.0e-6);
+        EXPECT_TRUE(
+            (result.path->image(1).positions.array() == saddle.array()).all());
+    }
+}
+
+TEST(VibrationalStencilCount, HandedModesLeaveFrozenAtomsInPlace)
+{
+    // A saddle stage starts from the modes of a stencil this geometry
+    // already has.
+    for (const bool every_atom: {true, false}) {
+        SCOPED_TRACE(every_atom);
+        gpr::neb::resetForceStopStencilCache();
+        HeldSurface surface(0.004);
+        const Eigen::VectorXd saddle =
+            surface.row(surface.reference, every_atom);
+        gpr::neb::GPNEBConfig config;
+        config.force_stop_certificate = true;
+        config.saddle_stage_follows = false;
+        config.conv_tol = 0.05;
+        config.ci_stencil_step = kStep;
+        gpr::neb::NEBOracle oracle = surface.oracle(every_atom);
+        gpr::neb::GPNEBResult measured = stoppedAt(saddle);
+        gpr::neb::certifyForceStoppedNeb(measured, oracle, config,
+                                         &surface.atoms);
+
+        config.saddle_stage_follows = true;
+        gpr::neb::GPNEBResult handed = stoppedAt(saddle);
+        gpr::neb::certifyForceStoppedNeb(handed, oracle, config,
+                                         &surface.atoms);
+        ASSERT_EQ(handed.force_stop_modes.rows(), saddle.size());
+        ASSERT_EQ(handed.force_stop_modes.cols(), 4);
+        // The four softest moving coordinates, in their order.
+        const std::array<Eigen::Index, 4> axes =
+            every_atom ? std::array<Eigen::Index, 4>{0, 1, 2, 6}
+                       : std::array<Eigen::Index, 4>{0, 1, 2, 3};
+        for (Eigen::Index j = 0; j < 4; ++j)
+            for (Eigen::Index k = 0; k < saddle.size(); ++k)
+                EXPECT_NEAR(std::abs(handed.force_stop_modes(k, j)),
+                            k == axes[static_cast<std::size_t>(j)] ? 1.0 : 0.0,
+                            1.0e-12)
+                    << "mode " << j << " coordinate " << k;
     }
 }

@@ -122,7 +122,6 @@ class MinModeConfig(ctypes.Structure):
         ("max_rotations", c_int64),
         ("krylov_dim", c_int64),
         ("force_tol", c_double),
-        ("force_gate", c_int32),
         ("max_move", c_double),
     ]
 
@@ -273,6 +272,8 @@ def default_rgsaddle_library() -> str:
 
 def load_lib(path: Path):
     lib = ctypes.CDLL(str(path))
+    lib.rgsaddle_abi_version.restype = c_int32
+    lib.rgsaddle_abi_version.argtypes = []
     lib.rgsaddle_irc_create.restype = c_void_p
     lib.rgsaddle_irc_create.argtypes = [
         POINTER(IrcConfig),
@@ -318,6 +319,17 @@ def load_lib(path: Path):
     lib.rgsaddle_minmode_position.argtypes = [c_void_p, POINTER(c_double)]
     lib.rgsaddle_minmode_free.argtypes = [c_void_p]
     return lib
+
+
+def stated_version(lib) -> Version:
+    """The version that a configuration states to ``lib``.
+
+    The library returns no session for a major version other than its own.
+    Minor 0 ends every configuration at the fields declared above. For
+    ``gs2`` it selects the step that the library ran before minor 35: the
+    energy minimum on the sphere of radius ``dx`` about the last point.
+    """
+    return Version(lib.rgsaddle_abi_version() >> 16, 0)
 
 
 def _con_io():
@@ -441,7 +453,7 @@ def self_test(lib) -> int:
     failed = 0
     for kind_name, kind in KIND_CODE.items():
         cfg = IrcConfig(
-            version=Version(1, 0),
+            version=stated_version(lib),
             flags=0,
             dx=0.15,
             force_tol=0.05,
@@ -500,7 +512,7 @@ def self_test(lib) -> int:
             failed += 1
     # Lanczos kick via create_from_surface on the same well.
     cfg = IrcConfig(
-        version=Version(1, 0),
+        version=stated_version(lib),
         flags=0,
         dx=0.15,
         force_tol=0.05,
@@ -536,6 +548,25 @@ def self_test(lib) -> int:
         )
     )
     if not lanc_ok:
+        failed += 1
+    # The minimum-mode refinement climbs from the wall back to the barrier top.
+    start = saddle.copy()
+    start[0] = 0.2
+    top = refine_ts(lib, analytic_well, 2, start, 40)
+    top_ok = top["at_saddle"] and abs(top["positions"][0, 0]) < 0.02
+    print(
+        json.dumps(
+            {
+                "kind": "minmode_refinement",
+                "x": float(top["positions"][0, 0]),
+                "fmax": top["fmax"],
+                "outer_steps": top["outer_steps"],
+                "ok": bool(top_ok),
+            },
+            indent=2,
+        )
+    )
+    if not top_ok:
         failed += 1
     print("analytic-well C ABI", "passed" if failed == 0 else "FAILED")
     return 0 if failed == 0 else 1
@@ -680,7 +711,7 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
     mode = np.zeros_like(x)
     mode[0] = 1.0
     cfg = MinModeConfig(
-        version=Version(1, 0),
+        version=stated_version(lib),
         flags=0,
         kind=RGSADDLE_MINMODE_LANCZOS,
         method=RGSADDLE_METHOD_LBFGS,
@@ -689,7 +720,6 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
         max_rotations=20,
         krylov_dim=8,
         force_tol=FMAX,
-        force_gate=int(ForceGate.MAX_FORCE_ON_ATOM),
         max_move=0.2,
     )
     n_calls = {"n": 0}
@@ -832,7 +862,7 @@ def run_cell(
     rows = []
     for kind_name in kinds:
         cfg = IrcConfig(
-            version=Version(1, 0),
+            version=stated_version(lib),
             flags=0,
             dx=dx,
             force_tol=FMAX,

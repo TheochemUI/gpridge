@@ -183,11 +183,24 @@ jobs:
             build-candidate/tests/test_fortran_gp_neb
 
   sanitizer-matrix:
-    name: Full sanitizer matrix and checked-entry fuzzers
+    # One after the other the parts reach the six hours that a hosted job may
+    # take: two builds with all tests, both suites and all fuzzers.
+    name: Full sanitizer matrix (${{ matrix.checks }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - checks: address and undefined
+            part: address
+          - checks: fuzzers
+            part: fuzzers
+          - checks: thread
+            part: optional
     env:
       CC: clang
       CXX: clang++
+      SANITIZER_PARTS: ${{ matrix.part }}
       FUZZ_SECONDS: "300"
       OPTIONAL_SANITIZERS: "thread"
       ASAN_DETECT_LEAKS: "1"

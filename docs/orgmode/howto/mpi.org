@@ -175,10 +175,16 @@ grep -E '^(Oracle calls|Barrier energy|Converged|Certified|Cartesian)' ranks4.lo
   (=scripts/bench_scalapack_scaling.sh=).
 - Add =--oversubscribe= when =-np= exceeds the slots that the launcher
   sees. The repository's MPI tests do.
-- On one node Open MPI's libfabric transport adds a second to
-  =MPI_Finalize= on every rank, so the program sets =OMPI_MCA_btl=^ofi=
-  when =OMPI_MCA_btl= is unset (=managers/MpiLifetime.h=). Set the
-  variable yourself to keep another choice.
+- MPI starts without the Open MPI transports that the launch does not
+  need (=gpr/linalg/MpiStart.h=). On one node that is =ofi=, the libfabric
+  transport, which adds a second to =MPI_Finalize= on every rank. A process
+  without a launcher has no peer and also leaves out =sm= and =uct=: the
+  shared segment of =sm= in =/dev/shm= would outlive the process, because
+  only the launcher's daemon removes it, and =uct= opens the network
+  devices. Set =OMPI_MCA_btl= yourself to keep another choice.
+- Under Slurm, Open MPI 5 joins the ranks that =mpirun= or
+  =srun --mpi=pmix= starts. With =srun --mpi=pmi2= or =--mpi=none= every
+  task is a run of its own, and all of them write to the same files.
 - All ranks read the =.con= files, so every node needs the same paths.
 - =gprd= takes the same launcher and flags. Under MPI it reads a
   =--gp-seed-archive= once for the dimer's process group
@@ -247,7 +253,7 @@ cat threads.log
 | =parallel kernel blocks require --linalg-threads 1= | Both thread flags are above 1. Set one of them to 1. |
 | =kernel threads require a positive count and parallel STL support= | =--kernel-threads= is above 1 on a build without TBB. Leave it at 1, or rebuild with TBB (=-Duse_stdpar=enabled=). |
 | =gprn: error: ...= on one rank, then the whole job ends | An exception on any rank ends the job through =MPI_Abort=, with status 1 (=reportFatal= in =managers/MpiLifetime.h=). Read the first =error:= line in the output of every rank. |
-| Four copies of every log line, or the output files overwritten | The binary has no MPI. Check it with =ldd=. |
+| Four copies of every log line, or the output files overwritten | The binary has no MPI (check it with =ldd=), or its MPI library cannot join the launch: Open MPI 5 needs =mpirun= or =srun --mpi=pmix=. |
 | The launcher reports too few slots under Slurm | The step's task count is lower than =-np=. See [[file:hpc.org][Run on an HPC cluster]]. |
 
 * See also

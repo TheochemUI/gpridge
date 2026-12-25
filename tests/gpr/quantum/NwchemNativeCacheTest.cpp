@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../../support/TemporaryDirectory.h"
 #include "bench/quantum/NwchemNativeStore.h"
 
 namespace {
@@ -333,17 +334,17 @@ void rejectionCases(const Path& base)
 
 int main()
 {
-    char name[] = "/tmp/nwchem-native-cache-XXXXXX";
-    const char* root = mkdtemp(name);
-    if (!root) return 1;
+    gpr_test::TemporaryDirectory directory("nwchem-native-cache");
+    const Path& root = directory.path();
     try {
-        setenv("NWCHEM_BASIS_LIBRARY", root, 1);
+        setenv("NWCHEM_BASIS_LIBRARY", root.c_str(), 1);
         accepted(root);
         rejectionCases(root);
         std::cout << checks << " native cache checks\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << "\nEvidence: " << root << '\n';
+        directory.keep();
+        std::cerr << error.what() << "\nEvidence: " << root.string() << '\n';
         return 1;
     }
 }

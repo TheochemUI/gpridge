@@ -214,6 +214,17 @@ program capi_parity_test
     if (ierr /= GPR_SUCCESS) error stop 'set_rigid_null_deflation(.false.) failed'
   end if
 
+  if (model%get_fit_rows(ierr) /= 5) error stop 'fit_rows default /= 5'
+  if (ierr /= GPR_SUCCESS) error stop 'get_fit_rows failed'
+  call model%set_fit_rows(0, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_fit_rows(0) failed'
+  call model%set_fit_rows(-1, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'set_fit_rows(-1) was accepted'
+  if (model%get_fit_rows(ierr) /= 0) &
+      error stop 'a refused fit row count changed the setting'
+  call model%set_fit_rows(5, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set_fit_rows(5) failed'
+
   ! PotentialHandle with uncertainty on Morse surface
   pot = gpr_potential_from_force_with_uncertainty(morse_force_u)
   r_init = [0.0d0, 0.0d0, 0.0d0, 2.7d0, 0.0d0, 0.0d0]

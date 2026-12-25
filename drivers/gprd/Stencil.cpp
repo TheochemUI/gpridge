@@ -4,10 +4,44 @@
 
 #include <cstdlib>
 #include <limits>
+#include <vector>
 
 #include "drivers/gprd/Gprd.h"
 
 namespace gprd::driver {
+
+namespace {
+
+/// @brief Keep the moving atoms in what the verdict hands to the search.
+///
+/// The stencil displaces and differentiates the whole frame, and the search
+/// moves only the moving atoms. The directions, the Hessian, the mode basis
+/// and the refinement rows go into its coordinates. The published points and
+/// gradients keep every atom.
+void keepMovingCoordinates(const gpr::AtomsConfiguration& atoms,
+                           StencilVerdict& verdict)
+{
+    const Eigen::Index count = atoms.is_frozen.size();
+    std::vector<Eigen::Index> kept;
+    for (Eigen::Index atom = 0; atom < count; ++atom)
+        if (atoms.is_frozen(0, atom) == MOVING_ATOM)
+            for (Eigen::Index axis = 0; axis < 3; ++axis)
+                kept.push_back(3 * atom + axis);
+    const Eigen::Index dof = 3 * count;
+    const auto moving = static_cast<Eigen::Index>(kept.size());
+    if (moving == dof || moving == 0) return;
+    for (Eigen::VectorXd* direction: {&verdict.kick, &verdict.weak_direction})
+        if (direction->size() == dof) *direction = (*direction)(kept).eval();
+    if (verdict.cartesian_hessian.rows() == dof)
+        verdict.cartesian_hessian =
+            verdict.cartesian_hessian(kept, kept).eval();
+    if (verdict.mass_weighted_basis.rows() == dof)
+        verdict.mass_weighted_basis =
+            verdict.mass_weighted_basis(kept, Eigen::all).eval();
+    sliceFullAtomSeedToMovingColumns(verdict.refinement_rows, atoms, moving);
+}
+
+}  // namespace
 
 WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
                             const std::array<double, 9>& cell,
@@ -352,8 +386,16 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::VectorXd center = positions.row(0).transpose();
         const double h = cli.oracle_stencil_step;
         const Eigen::VectorXd& masses = atoms.atomic_masses;
+        // Frozen atoms hold the geometry and have no mode of their own,
+        // whatever the stencil displaced.
+        const bool anchored = (atoms.is_frozen.array() != MOVING_ATOM).any();
+        const Eigen::MatrixXd moving =
+            anchored ? gpr::neb::oracleStencilDirections(
+                           center, &atoms,
+                           gpr::optim::VibrationalStencil::Vibrational)
+                     : stencil.directions;
         const auto index = gpr::optim::analyzeStencilIndex(
-            columns, center, masses, &stencil.directions);
+            columns, center, masses, &moving, anchored);
         verdict->resolution = index.resolution;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             const auto state =
@@ -434,6 +476,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             }
             verdict->soft_higher_order = soft;
         }
+        keepMovingCoordinates(atoms, *verdict);
     }
     // The stencil's allreduce has joined the ranks. Leave together.
     int wall_clock = dimer.wallClockLimitReached() ? 1 : 0;

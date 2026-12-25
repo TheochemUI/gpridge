@@ -2381,10 +2381,10 @@ TEST_F(AtomicDimerTest, NanOrientationDoesNotPublishAnImage)
     verifyNanOrientationDoesNotPublishAnImage();
 }
 
-// +Inf compares equal, so this axis already clears inside Dimer::rotate.
-// rotateDimer still stores midpoint + separation * axis: +inf in the image
-// row and -nan in the gradient and energy. That store is the unfixed one.
-void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
+// An infinite component is not a direction either. Unlike NaN it compares
+// equal to itself, so the test for an unchanged axis alone does not tell it
+// from a completed step that kept its axis.
+void AtomicDimerTest::verifyInfiniteOrientationDoesNotPublishAnImage()
 {
     gpr::Observation middle_point;
     gpr::Observation approx_obs;
@@ -2410,32 +2410,13 @@ void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
     for (Eigen::Index i = 0; i < rotated.size(); ++i)
         EXPECT_EQ(doubleBits(rotated.data()[i]), 0x7ff0000000000000ULL) << i;
 
-    approx_obs = image_before;
     rot_info = rotationInfo(middle_point);
     const bool converged =
         dimer.rotateDimer(0.01, infinite, rot_info, middle_point, approx_obs);
     EXPECT_FALSE(converged);
-    ASSERT_EQ(approx_obs.R.rows(), 2);
-    ASSERT_EQ(approx_obs.R.cols(), 6);
-    ASSERT_EQ(approx_obs.G.rows(), 2);
-    ASSERT_EQ(approx_obs.G.cols(), 6);
-    ASSERT_EQ(approx_obs.E.rows(), 1);
-    ASSERT_EQ(approx_obs.E.cols(), 2);
-    for (int col = 0; col < 6; ++col) {
-        EXPECT_EQ(doubleBits(approx_obs.R(0, col)),
-                  doubleBits(image_before.R(0, col)))
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.G(0, col)),
-                  doubleBits(image_before.G(0, col)))
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.R(1, col)), 0x7ff0000000000000ULL)
-            << col;
-        EXPECT_EQ(doubleBits(approx_obs.G(1, col)), 0xfff8000000000000ULL)
-            << col;
+    EXPECT_TRUE(observationBitsMatch(approx_obs, image_before));
+    for (int col = 0; col < 6; ++col)
         EXPECT_EQ(doubleBits(infinite(0, col)), 0x7ff0000000000000ULL) << col;
-    }
-    EXPECT_EQ(doubleBits(approx_obs.E(0, 0)), doubleBits(image_before.E(0, 0)));
-    EXPECT_EQ(doubleBits(approx_obs.E(0, 1)), 0xfff8000000000000ULL);
 
     int oracle_calls = 0;
     pot::PotentialWrapper potential([&](long, const double*, const int*,
@@ -2455,9 +2436,9 @@ void AtomicDimerTest::verifyInfiniteOrientationStoresTheBaseImage()
     EXPECT_EQ(oracle_calls, 0);
 }
 
-TEST_F(AtomicDimerTest, InfiniteOrientationStoresTheBaseImage)
+TEST_F(AtomicDimerTest, InfiniteOrientationDoesNotPublishAnImage)
 {
-    verifyInfiniteOrientationStoresTheBaseImage();
+    verifyInfiniteOrientationDoesNotPublishAnImage();
 }
 
 // A finite stencil whose image can be evaluated still stops on the angle.
@@ -4258,9 +4239,12 @@ TEST_F(AtomicDimerTest, MeasuredTrustBoundaryRequestsOracle)
     verifyMeasuredTrustBoundaryRequestsOracle();
 }
 
-void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
+void AtomicDimerTest::verifyMeasuredForceRescueIsObserved(bool burst,
+                                                          double known_region)
 {
     initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setAbortOnDegenerateProbes(burst);
+    if (known_region > 0.0) setEmdDedupThresholdForTest(known_region);
     gpr::Observation training;
     for (double distance: {3.0, 3.25, 3.5, 3.75, 4.0}) {
         gpr::Observation row;
@@ -4319,11 +4303,32 @@ void AtomicDimerTest::verifyMeasuredForceRescueIsObserved()
         }
     }
     EXPECT_TRUE(retained);
+    // The midpoint repeats a training row. The count of such probes goes on
+    // in a burst whose rescue stays beside the known rows.
+    const double displacement = (measured.back() - measured.front()).norm();
+    const bool beside_known_row = known_region > displacement;
+    if (burst) {
+        const double threshold = dimer.effectiveEmdDedupThreshold();
+        ASSERT_EQ(threshold > 2.0 * displacement, beside_known_row);
+        ASSERT_EQ(threshold > 0.5 * displacement, beside_known_row);
+    }
+    EXPECT_EQ(dimer.consecutive_degenerate_probes_ > 0,
+              burst && beside_known_row);
 }
 
 TEST_F(AtomicDimerTest, MeasuredForceRescueAcquiresItsDistinctProposal)
 {
     verifyMeasuredForceRescueIsObserved();
+}
+
+TEST_F(AtomicDimerTest, RescueBesideAKnownRowKeepsTheCountOfABurst)
+{
+    verifyMeasuredForceRescueIsObserved(true, 0.5);
+}
+
+TEST_F(AtomicDimerTest, RescueAtADistinctPlaceClearsTheCountOfABurst)
+{
+    verifyMeasuredForceRescueIsObserved(true, 1.0e-9);
 }
 
 void AtomicDimerTest::verifyRejectedTrialIsRefittedBeforeRescue(
@@ -7469,6 +7474,99 @@ TEST(DimerRelaxationCycleCertificateTest,
     const auto empty_prec =
         atmd::certifyDimerRelaxationCycle(current, proposed, &empty, 1.0, 1.0);
     EXPECT_FALSE(empty_prec.terminate);
+}
+
+// Steps until the walk is found to circulate, at most limit.
+template <class Place, class Force>
+int stepsUntilItCirculates(atmd::DimerWalkRecurrence& recurrence, int limit,
+                           const Place& place, const Force& force)
+{
+    gpr::Coord point(1, 3), mode(1, 3);
+    for (int step = 0; step <= limit; ++step) {
+        const auto [x, y] = place(step);
+        point << x, y, 0.0;
+        mode << static_cast<double>(step), 0.0, 0.0;
+        if (recurrence.circulates(point, mode, force(step), -1.0 - step))
+            return step;
+    }
+    return limit + 1;
+}
+
+TEST(DimerWalkRecurrenceTest, StepsBackAcrossASurfaceCirculate)
+{
+    // Twenty steps lead to the surface y = 0. From there every step crosses
+    // it and moves on by 0.4 percent of its length.
+    const auto place = [](int step) {
+        const double x = step < 20 ? 0.05 * step : 1.0 + 1.2e-7 * (step - 20);
+        const double y = step < 20 ? 0.0 : (step % 2 == 0 ? 1.5e-5 : -1.5e-5);
+        return std::pair{x, y};
+    };
+    // Every step is a decrease, by 1e-11.
+    const auto force = [](int step) { return 0.582134 - 1.0e-11 * step; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 128);
+    // The last point has the lowest force, and it keeps its own mode.
+    EXPECT_NEAR(recurrence.path(), 64 * 3.0e-5, 1.0e-6);
+    EXPECT_NEAR(recurrence.distance(), 64 * 1.2e-7, 1.0e-10);
+    EXPECT_EQ(recurrence.lowest().positions(0, 0), place(128).first);
+    EXPECT_EQ(recurrence.lowest().force, force(128));
+    EXPECT_EQ(recurrence.lowest().orientation(0, 0), 128.0);
+    EXPECT_EQ(recurrence.lowest().curvature, -129.0);
+}
+
+TEST(DimerWalkRecurrenceTest, CycleOfManyStepsCirculates)
+{
+    // Forty steps go once round a circle, and the force swings with them.
+    const auto place = [](int step) {
+        const double angle = 2.0 * std::numbers::pi * step / 40.0;
+        return std::pair{0.1 * std::cos(angle), 0.1 * std::sin(angle)};
+    };
+    const auto force = [](int step) {
+        return 0.5 + 0.1 * std::sin(2.0 * std::numbers::pi * step / 40.0);
+    };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 256);
+    EXPECT_NEAR(recurrence.lowest().force, 0.4, 1.0e-12);
+}
+
+TEST(DimerWalkRecurrenceTest, WalkThatGoesSomewhereGoesOn)
+{
+    // The force rises on the way out of a minimum.
+    const auto place = [](int step) {
+        return std::pair{0.01 * step, step % 2 == 0 ? 0.0 : 0.01};
+    };
+    const auto force = [](int step) { return 0.1 + 1.0e-3 * step; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 4097);
+}
+
+TEST(DimerWalkRecurrenceTest, WalkThatConvergesGoesOn)
+{
+    // The walk swings across a narrow valley and hardly moves along it. The
+    // force falls by a thousandth in every step.
+    const auto force = [](int step) { return std::pow(0.999, step); };
+    const auto place = [&](int step) {
+        const double y = 0.01 * force(step);
+        return std::pair{1.0e-6 * step, step % 2 == 0 ? y : -y};
+    };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, place, force), 4097);
+}
+
+TEST(DimerWalkRecurrenceTest, RepeatedPointIsNoStep)
+{
+    // The walk can judge a point twice, with a fresh translation the second
+    // time.
+    const auto twice = [](int call) {
+        return std::pair{0.0, (call / 2) % 2 == 0 ? 0.0 : 1.0};
+    };
+    const auto force = [](int) { return 1.0; };
+    atmd::DimerWalkRecurrence recurrence;
+    EXPECT_EQ(stepsUntilItCirculates(recurrence, 4096, twice, force), 2 * 128);
+    // A walk that stays where it is has no path.
+    const auto rest = [](int) { return std::pair{0.5, 0.5}; };
+    atmd::DimerWalkRecurrence resting;
+    EXPECT_EQ(stepsUntilItCirculates(resting, 1024, rest, force), 1025);
 }
 
 TEST(DimerRelaxationProgressCertificateTest,
@@ -12947,13 +13045,16 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
     const auto probe = [&]() {
         dimer.pending_flat_direction_ = direction;
         dimer.pending_flat_curvature_ = -1.0;
-        dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
+        return dimer.resolveFlatResidualDirection(midpoint, mode, oracle);
     };
-    probe();
+    // The pair beside the midpoint is no new place of the midpoint.
+    dimer.consecutive_degenerate_probes_ = 2;
+    EXPECT_TRUE(probe());
     ASSERT_EQ(totalRecoveryCalls(calls), 2u);
+    EXPECT_EQ(dimer.consecutive_degenerate_probes_, 2);
     ASSERT_EQ(dimer.measured_negative_directions_.size(), 1u);
     ASSERT_LT(dimer.measured_negative_directions_.front().second, 0.0);
-    probe();
+    EXPECT_TRUE(probe());
     EXPECT_EQ(totalRecoveryCalls(calls), 2u);
 
     // The same bond direction has positive curvature at q = 1/2.
@@ -12975,7 +13076,7 @@ void AtomicDimerTest::verifyMeasuredCurvatureIsLocal(bool verify_step)
         EXPECT_FALSE(dimer.last_step_descends_measured_negative_);
         EXPECT_NEAR((proposed - midpoint.R).row(0).dot(direction), 0.0, 1e-12);
     } else {
-        probe();
+        EXPECT_FALSE(probe());
         EXPECT_EQ(totalRecoveryCalls(calls), 4u);
         EXPECT_TRUE(dimer.measured_negative_directions_.empty());
     }
@@ -12989,6 +13090,121 @@ TEST_F(AtomicDimerTest, TransverseCurvatureIsRemeasuredAtMovedMidpoint)
 TEST_F(AtomicDimerTest, MeasuredDescentDoesNotAuthorizeAnotherGeometry)
 {
     verifyMeasuredCurvatureIsLocal(true);
+}
+
+// Two pair stretches of negative stiffness give two negative modes. A burst
+// that keeps the axis of a path hands its image back once the oracle has
+// measured the second one; a search of its own goes on with its phase.
+void AtomicDimerTest::verifySecondNegativeDirectionEndsABurst(bool burst)
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, -0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.max_iter_new_pairs.outer = 1;
+    if (burst) {
+        dimer.setHssvdModeSelectionPolicy(
+            atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+        dimer.setPreserveInitialAlignmentReference(true);
+    }
+
+    (void)estimateLowestModeFromGP(reference, dimer.orient_init);
+    const auto spectrum = dimer.surrogate_spectrum_;
+    ASSERT_TRUE(spectrum.valid);
+    ASSERT_EQ((spectrum.curvatures.array() < 0.0).count(), 2);
+    const gpr::Coord followed = spectrum.modes.col(0).transpose();
+    dimer.pending_flat_direction_ = spectrum.modes.col(1);
+    dimer.pending_flat_curvature_ = spectrum.curvatures(1);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, reference.cols());
+    gpr::Coord orientation = followed;
+    std::size_t calls = 0;
+    auto oracle = surface.oracle(calls);
+    dimer.performGPRIterations(midpoint, orientation, oracle);
+    using Reason = atmd::DimerRelaxationTerminationReason;
+    if (burst) {
+        EXPECT_EQ(dimer.getRelaxationTerminationReason(),
+                  Reason::MeasuredHigherOrder);
+        EXPECT_EQ(totalRecoveryCalls(calls), 2u);
+        EXPECT_TRUE(dimer.getPhaseHistory().empty());
+        EXPECT_TRUE((midpoint.R.array() == reference.array()).all());
+        EXPECT_TRUE((orientation.array() == followed.array()).all());
+    } else {
+        EXPECT_NE(dimer.getRelaxationTerminationReason(),
+                  Reason::MeasuredHigherOrder);
+        EXPECT_EQ(dimer.getPhaseHistory().size(), 1u);
+    }
+}
+
+TEST_F(AtomicDimerTest, SecondNegativeDirectionHandsABurstBack)
+{
+    verifySecondNegativeDirectionEndsABurst(true);
+}
+
+TEST_F(AtomicDimerTest, SecondNegativeDirectionKeepsAFreeSearch)
+{
+    verifySecondNegativeDirectionEndsABurst(false);
+}
+
+// The potential fails at the first trial. The accepted midpoint stands in for
+// it in the history, and the phase has estimated no curvature there.
+void AtomicDimerTest::verifyFailedTrialLeavesNoCurvature()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    dimer.setPreserveInitialAlignmentReference(true);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.R(0, 3) += 0.05;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Constant(1, reference.cols(), 0.1);
+    dimer.middle_point_init = midpoint;
+    (void)estimateLowestModeFromGP(midpoint.R, dimer.orient_init);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    ASSERT_LT(dimer.surrogate_spectrum_.curvatures(0), 0.0);
+    gpr::Coord orientation = dimer.surrogate_spectrum_.modes.col(0).transpose();
+    const gpr::Coord accepted = midpoint.R;
+    int failures = 0;
+    pot::PotentialWrapper failing([&failures](long, const double*, const int*,
+                                              double*, double*, double*,
+                                              const double*) {
+        ++failures;
+        throw std::runtime_error("the calculation did not converge");
+    });
+    dimer.performGPRIterations(midpoint, orientation, failing);
+    ASSERT_GE(failures, 1);
+    const auto& history = dimer.getPhaseHistory();
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_FALSE(history.front().oracle_certified);
+    EXPECT_TRUE((history.front().position.array() == accepted.array()).all());
+    EXPECT_TRUE(std::isnan(history.front().curvature))
+        << history.front().curvature;
+}
+
+TEST_F(AtomicDimerTest, FailedTrialLeavesNoCurvatureInTheHistory)
+{
+    verifyFailedTrialLeavesNoCurvature();
 }
 
 void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()

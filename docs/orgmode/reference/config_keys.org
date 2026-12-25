@@ -33,7 +33,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~max_inner_iter~ | integer | ~--neb-max-inner-iter~ | ~0~ | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | ~spring_constant~ | float | ~--spring-constant~ | ~5.0~ | NEB spring constant ceiling. Default 5.0 (eOn). |
-| ~spring_constant_min~ | float | ~--spring-constant-min~ | ~-1.0~ | Spring constant floor for the variable-spring taper; negative derives ~0.1*k_max~. |
+| ~spring_constant_min~ | float | ~--spring-constant-min~ | ~-1.0~ | Spring constant floor for the variable-spring taper of the standard and aie modes; negative derives ~0.1*k_max~. The other modes hold every spring at k_max. |
 | ~geometric_spring~ | bool | ~--geometric-spring~ | ~false~ | Use geometric (arc-length aware) spring forces instead of the plain NEB spring. |
 | ~climbing_image~ | bool | ~--climbing-image~ | ~true~ | Enable the climbing-image variant. |
 | ~climbing_image_converged_only~ | bool | ~--climbing-image-converged-only~ | ~true~ | Once the climbing image is active, test convergence on its NEB force alone, as eOn does. False requires the maximum NEB force over the whole band to meet the tolerance. |

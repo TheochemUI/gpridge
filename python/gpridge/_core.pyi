@@ -737,7 +737,7 @@ class NEBPath:
         """
         ...
     def enable_climbing_image(self) -> None:
-        """Step: mark the highest-energy intermediate as climbing image when its energy is strictly above both endpoints; otherwise no image climbs."""
+        """Step: mark the highest-energy intermediate as climbing image when it lies above both endpoints; otherwise no image climbs."""
         ...
     def highest_energy_image_index(self) -> int:
         """Highest finite interior energy, or -1 when none exists."""
@@ -1521,6 +1521,17 @@ class GaussianProcessRegression:
     def rigid_null_deflation_enabled(self) -> bool:
         """Return whether rigid-motion nullspace deflation is enabled."""
         ...
+    def set_fit_rows(self, rows: int) -> None:
+        """Set how many training observations the hyperparameter fit uses at
+        most. 0 fits on every one, and the fit is then independent of their
+        order. The posterior always uses every observation.
+        """
+        ...
+    def get_fit_rows(self) -> int:
+        """Number of training observations the next hyperparameter fit uses at
+        most, 0 for every one.
+        """
+        ...
     def set_disable_output_normalization(self, enabled: bool) -> None:
         """Disable output target normalization for stable-basis runs."""
         ...
@@ -2022,7 +2033,7 @@ class GPNEBResult:
         ...
     @property
     def index_refused(self) -> bool:
-        """A force-quiet point failed the index-1 gate and no budget remains."""
+        """A force-quiet point failed the index-1 gate, and no budget remains or the band shows no way on."""
         ...
     @property
     def index_continue(self) -> bool:

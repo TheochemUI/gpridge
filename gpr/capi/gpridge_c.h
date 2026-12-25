@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 28
+#define GPR_C_ABI_MINOR 29
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -3584,6 +3584,53 @@ int gpr_model_set_rigid_null_deflation(gpr_model_t model, int enabled);
  * failure.
  */
 int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out);
+
+/**
+ * @brief Set how many training observations the hyperparameter fit uses
+ * (ABI 1.29).
+ *
+ * gpr_model_train and gpr_model_update fit the hyperparameters on at most
+ * `rows` of the stored observations, then condition the posterior on all of
+ * them. The setting changes the fitted hyperparameters, never the data
+ * behind a prediction. 0 fits on every observation. gpr_model_init sets 5.
+ *
+ * When more than `rows` observations are stored, the fit takes the 2 stored
+ * last and adds, one at a time, the observation farthest from those already
+ * taken in the Earth Mover's Distance between geometries
+ * (doi:10.1002/cphc.202500730). 1 takes the same 2 observations as 2.
+ *
+ * Which observations are last is the caller's row order, so a fit on a
+ * subset depends on it: the same data in another order give other
+ * hyperparameters and other predictions. With 0 the order enters only
+ * through rounding, which can end two fits at different points inside the
+ * tolerances tol_func and tol_sol. Use 0 when the order has no meaning, when
+ * two runs over the same data must agree, or when one fit serves many
+ * predictions. Use a limit when a search refits after each new observation:
+ * one evaluation of the fit objective factors a matrix of order
+ * rows * (1 + n_coords), at a cost cubic in that order.
+ *
+ * The value applies from the next gpr_model_train or gpr_model_update on; a
+ * trained posterior does not change. The library fits on more observations
+ * than `rows` in three cases:
+ *  - gpr_model_train_marginal_likelihood_checked always fits on every one;
+ *  - a subset fit that does not converge is repeated on every one;
+ *  - when the hyperparameters of successive fits oscillate, a limit below 30
+ *    grows by 2, up to 30, and the fit is repeated. gpr_model_get_fit_rows
+ *    returns the grown limit.
+ *
+ * Returns GPR_ERR_INVALID_ARG for an uninitialised model or a negative
+ * `rows`, and leaves the setting unchanged on failure.
+ */
+int gpr_model_set_fit_rows(gpr_model_t model, int rows);
+
+/**
+ * @brief Get the number of training observations the next hyperparameter fit
+ * may use, 0 for every observation (ABI 1.29).
+ *
+ * Returns GPR_ERR_INVALID_ARG for an uninitialised model or a NULL `out`, and
+ * leaves `*out` untouched on failure.
+ */
+int gpr_model_get_fit_rows(gpr_model_t model, int* out);
 
 /** @brief Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);

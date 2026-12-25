@@ -2051,6 +2051,21 @@ static SEXP gpridge_model_rigid_null_deflation(SEXP model)
     return scalar_lgl(out);
 }
 
+static SEXP gpridge_model_set_fit_rows(SEXP model, SEXP rows)
+{
+    int status = gpr_model_set_fit_rows(as_model(model), require_int(rows));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_fit_rows(SEXP model)
+{
+    int out = 0;
+    int status = gpr_model_get_fit_rows(as_model(model), &out);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return scalar_int(out);
+}
+
 static SEXP gpridge_model_rff_selection(SEXP model)
 {
     gpr_rff_selection_t s;
@@ -5164,6 +5179,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC)&gpridge_model_set_rigid_null_deflation, 2},
     {"gpridge_model_rigid_null_deflation",
      (DL_FUNC)&gpridge_model_rigid_null_deflation, 1},
+    {"gpridge_model_set_fit_rows", (DL_FUNC)&gpridge_model_set_fit_rows, 2},
+    {"gpridge_model_fit_rows", (DL_FUNC)&gpridge_model_fit_rows, 1},
     {"gpridge_model_rff_selection", (DL_FUNC)&gpridge_model_rff_selection, 1},
     {"gpridge_model_n_observations", (DL_FUNC)&gpridge_model_n_observations, 1},
     {"gpridge_model_n_lengthscales", (DL_FUNC)&gpridge_model_n_lengthscales, 1},

@@ -322,6 +322,8 @@ TEST(GPNEBTest, GpOieContactRefusalDoesNotSpinOrCertifyMissingData)
     EXPECT_EQ(result.convergence_status,
               gpr::neb::GPNEBConvergenceStatus::NotConverged);
     EXPECT_LT(result.outer_iterations, cfg.max_outer_iter);
+    // The contacts end the search, not the budget.
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
     ASSERT_EQ(measured.size(), 2U);
     EXPECT_EQ(result.oracle_calls, 2);
     EXPECT_EQ(session.training_obs.R.rows(), 2);
@@ -5226,6 +5228,30 @@ TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
                      floor_tol);
 }
 
+TEST(GPNEBTest, OieReachedForceTakesTheWholeBandOnceItIsMeasured)
+{
+    using gpr::neb::detail::oieReachedForce;
+    const double none = std::numeric_limits<double>::infinity();
+    const Eigen::Vector2d reactant(0.0, 0.0);
+    const Eigen::Vector2d product(4.0, 0.0);
+    gpr::neb::NEBPath path(reactant, product, 3);
+    const double forces[] = {1000.0, 0.2, 0.9, 0.3, 1000.0};
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::Vector2d(0.0, forces[i]);
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    // No image was planned, and every interior image is measured: the largest
+    // force counts, without the endpoints.
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, none), 0.9);
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, 0.3), 0.3);
+    // One prediction in the band leaves the planned image alone.
+    path.image(1).evaluated = false;
+    EXPECT_EQ(oieReachedForce(path, none), none);
+    EXPECT_DOUBLE_EQ(oieReachedForce(path, 0.3), 0.3);
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -5789,6 +5815,34 @@ TEST(GPNEBTest, UnresolvedInnerProposalQueuesJointCurrentChainAcquisition)
     EXPECT_EQ(
         gpr::neb::detail::selectOieInnerProposalAcquisitionImage(readiness),
         -1);
+}
+
+// The posterior named an image before the relaxation moved it. The search
+// measures it at the new place only while the posterior does not resolve it
+// there and no training row stands there.
+TEST(GPNEBTest, RelaxedBandDropsAnAcquisitionThatTeachesNothing)
+{
+    using gpr::neb::detail::retainOieAcquisitionImage;
+    const double unknown = std::numeric_limits<double>::quiet_NaN();
+    gpr::neb::detail::OieBandPosteriorReadiness relaxed;
+    relaxed.force_resolved = false;
+    relaxed.acquisition_image = 2;
+    relaxed.per_image_deficit = {0.0, 0.16, 4.5, 1.0, 1.01, unknown, 0.0};
+    const std::vector<char> unobserved(7, 0);
+
+    EXPECT_EQ(retainOieAcquisitionImage(1, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(2, relaxed, unobserved), 2);
+    EXPECT_EQ(retainOieAcquisitionImage(3, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(4, relaxed, unobserved), 4);
+    EXPECT_EQ(retainOieAcquisitionImage(5, relaxed, unobserved), 5);
+
+    std::vector<char> observed = unobserved;
+    observed[2] = 1;
+    EXPECT_EQ(retainOieAcquisitionImage(2, relaxed, observed), -1);
+
+    // No image was named, and a band without an assessment keeps the name.
+    EXPECT_EQ(retainOieAcquisitionImage(-1, relaxed, unobserved), -1);
+    EXPECT_EQ(retainOieAcquisitionImage(2, {}, {}), 2);
 }
 
 TEST(GPNEBTest, PendingBandActionRetainsTheCompleteTrial)

@@ -240,7 +240,7 @@ The parenthesis names the failed requirement: =not converged=, =band
 under-resolved at the ridge=, =a segment midpoint tops the climbing
 image=, or =climbing image not index-1=. Those belong to the search and
 to the optional certificates, not to the walk. =Certified: unresolved=
-means the force-stop stencil was inconclusive.
+means that the force-stop stencil left a mode unresolved.
 
 * See also
 

@@ -152,12 +152,12 @@ TEST(EngineLoaderAbi, ShortCapsLeaveJetOrderUnread)
     EXPECT_EQ(caps.jet_order, 0) << "the plugin wrote 99 past the size it "
                                     "claimed; the host must not read it";
     EXPECT_FALSE(engine->unloadSafe());
-    double out = -1;
+    double out[3] = {-1, -1, -1};
     const double x[3] = {0, 0, 0};
     const double direction[3] = {1, 0, 0};
-    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, &out, nullptr, err), 0)
+    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, out, nullptr, err), 0)
         << err;
-    EXPECT_DOUBLE_EQ(out, 7.0);
+    EXPECT_DOUBLE_EQ(out[0], 7.0);
 }
 
 TEST(EngineLoaderAbi, HvpWithoutTheCapsBitIsNotCalled)
@@ -167,13 +167,14 @@ TEST(EngineLoaderAbi, HvpWithoutTheCapsBitIsNotCalled)
     std::string err;
     auto engine = openAt(probePath(), err);
     ASSERT_NE(engine, nullptr) << err;
-    double out = -1;
+    double out[3] = {-1, -1, -1};
     const double x[3] = {0, 0, 0};
     const double direction[3] = {1, 0, 0};
-    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, &out, nullptr, err),
+    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, out, nullptr, err),
               RGPOT_ENGINE_ERR_UNSUPPORTED)
         << err;
-    EXPECT_DOUBLE_EQ(out, -1);
+    for (const double value: out)
+        EXPECT_DOUBLE_EQ(value, -1);
     EXPECT_NE(err.find("analytic_hvp"), std::string::npos) << err;
 }
 
@@ -366,12 +367,13 @@ TEST(EngineLoaderAbi, MissingStampAndAvailableStillLoad)
     EXPECT_FALSE(engine->unloadSafe());
     pot::EngineCaps caps;
     EXPECT_EQ(engine->caps(caps, err), RGPOT_ENGINE_ERR_UNSUPPORTED);
-    double out = -1;
+    double out[3] = {-1, -1, -1};
     const double x[3] = {0, 0, 0};
     const double direction[3] = {1, 0, 0};
-    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, &out, nullptr, err),
+    EXPECT_EQ(engine->hvp(1, x, nullptr, direction, out, nullptr, err),
               RGPOT_ENGINE_ERR_UNSUPPORTED);
-    EXPECT_DOUBLE_EQ(out, -1);
+    for (const double value: out)
+        EXPECT_DOUBLE_EQ(value, -1);
     double jet[3] = {-1, -1, -1};
     EXPECT_EQ(engine->taylorJet(1, 1, x, nullptr, direction, 1, jet, nullptr,
                                 nullptr, err),

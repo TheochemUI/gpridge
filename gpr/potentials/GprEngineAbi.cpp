@@ -28,6 +28,7 @@
 #include "ActiveGP.h"
 #include "AotiPackageIsa.h"
 #include "NestedEngineOracle.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/neb/Session.h"
@@ -1236,6 +1237,10 @@ void configureSessionForSystem(gpr::neb::ActiveLearningSession& session,
     session.gp_setup = [cfg](gpr::InputParameters& params,
                              gpr::AtomsConfiguration& atoms) {
         atoms = cfg;
+        // A default-constructed block has zero noise, zero jitter and no
+        // optimizer iterations. The gate is a multiple of the noise, so the
+        // model takes the defaults of the drivers.
+        gpr::applyGprdDimerDefaults(params);
         params.report_level.value = 0;
     };
     session.initialise();

@@ -6,8 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <exception>
 #include <limits>
 #include <list>
 #include <memory>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "RgdescPullbackChart.h"
+#include "gpr/ml/RgminOpt.h"
 
 namespace gpr {
 
@@ -154,17 +156,9 @@ constexpr double metricCoefficient(
                : kMatern72MetricCoeff;
 }
 
-// Standard Nocedal & Wright (2006) Algorithm 3.5 / 3.6 Armijo-Wolfe constants
-// for quasi-Newton / L-BFGS line search.
-constexpr double kWolfeC1 = 1.0e-4;
-constexpr double kWolfeC2 = 0.9;
-// Per-trial log-hyperparameter step clamp |dtheta_i| <= 5.0 derived from
-// exponential dynamic-range safety (at most e^5 ~ 148x per line-search step).
+// Longest step in the logarithms of the hyperparameters: at most e^5 ~ 148x
+// in any one of them per step.
 constexpr double kMaxStepLog = 5.0;
-// Exact dyadic 1/8 margin safeguarding cubic Hermite interpolation in zoom.
-constexpr double kCubicZoomPad = 0.125;
-// Binary64 mantissa width (53 bits) bounds pure-bisection depth in zoom.
-constexpr int kBinary64Digits = std::numeric_limits<double>::digits;
 
 // Analytical IEEE-754 safety bound on |log(theta)| so ell^4 and ell^{-4} stay
 // strictly inside normal binary64 dynamic range with ample headroom.
@@ -172,6 +166,98 @@ double maxLogHyperparameterBound() noexcept
 {
     return 0.125 * std::log(std::numeric_limits<double>::max());
 }
+
+// Negative log marginal likelihood in the logarithms of the hyperparameters,
+// with the member function funcmin::RgminOpt calls.
+class LogHyperparameterLikelihood {
+public:
+    using Kernel = SpectralMaternPullbackKernel;
+
+    LogHyperparameterLikelihood(const Kernel& kernel,
+                                const Kernel::PreparedPullbackJoint& prepared,
+                                const Eigen::VectorXd& targets,
+                                double energy_noise_var, double force_noise_var,
+                                const Kernel::Hyperparameters& start)
+        : kernel_(kernel),
+          prepared_(prepared),
+          targets_(targets),
+          energy_noise_var_(energy_noise_var),
+          force_noise_var_(force_noise_var),
+          start_(start)
+    {
+    }
+
+    // Two logarithms are the magnitude and the length scale; the residual
+    // then keeps the values of the start.
+    [[nodiscard]] Kernel::Hyperparameters at(const Eigen::VectorXd& theta) const
+    {
+        Kernel::Hyperparameters hp = start_;
+        hp.magnitude_variance = std::exp(theta(0));
+        hp.length_scale = std::exp(theta(1));
+        if (theta.size() == 4) {
+            hp.residual_variance = std::exp(theta(2));
+            hp.residual_length_scale = std::exp(theta(3));
+        }
+        return hp;
+    }
+
+    // Plus infinity, with an infinite gradient, for a point outside the
+    // representable range or one whose covariance does not factor. Asking
+    // again for the last point costs no factorization.
+    double value(const Eigen::VectorXd& theta, Eigen::VectorXd& gradient)
+    {
+        if (last_theta_.size() != theta.size() || last_theta_ != theta) {
+            constexpr double refused = std::numeric_limits<double>::infinity();
+            last_theta_ = theta;
+            last_value_ = refused;
+            last_gradient_ = Eigen::VectorXd::Constant(theta.size(), refused);
+            if (theta.allFinite() && theta.lpNorm<Eigen::Infinity>() <=
+                                         maxLogHyperparameterBound()) {
+                ++evaluations;
+                const Kernel::NlmlEvaluation evaluation =
+                    kernel_.withHyperparameters(at(theta))
+                        .evaluateNlmlAndGradient(prepared_, targets_,
+                                                 energy_noise_var_,
+                                                 force_noise_var_);
+                if (evaluation.spd && std::isfinite(evaluation.nlml) &&
+                    evaluation.grad.allFinite()) {
+                    last_value_ = evaluation.nlml;
+                    last_gradient_ = evaluation.grad.head(theta.size());
+                }
+            }
+        }
+        gradient = last_gradient_;
+        return last_value_;
+    }
+
+    void evaluate(const Eigen::VectorXd& theta, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  EnergyAndGradient& result)
+    {
+        try {
+            result.energy = value(theta, result.gradient);
+        } catch (...) {
+            // rgmin records an exception of its callback as a failed fit;
+            // the caller of the fit still gets the exception itself.
+            error = std::current_exception();
+            throw;
+        }
+    }
+
+    int evaluations = 0;
+    std::exception_ptr error;
+
+private:
+    const Kernel& kernel_;
+    const Kernel::PreparedPullbackJoint& prepared_;
+    const Eigen::VectorXd& targets_;
+    const double energy_noise_var_;
+    const double force_noise_var_;
+    const Kernel::Hyperparameters start_;
+    Eigen::VectorXd last_theta_;
+    Eigen::VectorXd last_gradient_;
+    double last_value_ = std::numeric_limits<double>::infinity();
+};
 
 double medianPositive(std::vector<double>& values, double fallback)
 {
@@ -2313,339 +2399,74 @@ SpectralMaternPullbackKernel::optimizeHyperparameters(
         theta(3) = std::log(init_hp.residual_length_scale);
     }
 
-    const double fixed_rsf2 = init_hp.residual_variance;
-    const double fixed_rell = init_hp.residual_length_scale;
-    const double max_log_bound = maxLogHyperparameterBound();
     const double grad_tol =
         (cfg.grad_inf_tol > 0.0) ? cfg.grad_inf_tol : std::cbrt(kMachEps);
     const double rel_nlml_tol = (cfg.relative_nlml_tol > 0.0)
                                     ? cfg.relative_nlml_tol
                                     : (16.0 * kMachEps);
 
-    struct EvalPoint {
-        double nlml = std::numeric_limits<double>::infinity();
-        Eigen::VectorXd grad;
-        Hyperparameters hp;
-        bool spd = false;
-    };
-
-    int func_evals = 0;
-    auto eval_at = [&](const Eigen::VectorXd& log_params) -> EvalPoint {
-        if (!log_params.allFinite() ||
-            log_params.cwiseAbs().maxCoeff() > max_log_bound) {
-            return EvalPoint{};
-        }
-        Hyperparameters hp;
-        hp.magnitude_variance = std::exp(log_params(0));
-        hp.length_scale = std::exp(log_params(1));
-        if (cfg.optimize_residual) {
-            hp.residual_variance = std::exp(log_params(2));
-            hp.residual_length_scale = std::exp(log_params(3));
-        } else {
-            hp.residual_variance = fixed_rsf2;
-            hp.residual_length_scale = fixed_rell;
-        }
-        if (!(hp.magnitude_variance > 0.0) || !(hp.length_scale > 0.0) ||
-            !(hp.residual_length_scale > 0.0) ||
-            !(hp.residual_variance >= 0.0) ||
-            !std::isfinite(hp.magnitude_variance) ||
-            !std::isfinite(hp.length_scale) ||
-            !std::isfinite(hp.residual_variance) ||
-            !std::isfinite(hp.residual_length_scale)) {
-            return EvalPoint{};
-        }
-        ++func_evals;
-        const NlmlEvaluation ev =
-            withHyperparameters(hp).evaluateNlmlAndGradient(
-                prepared, targets, energy_noise_var, force_noise_var);
-        if (!ev.spd || !std::isfinite(ev.nlml) || !ev.grad.allFinite()) {
-            return EvalPoint{};
-        }
-        return EvalPoint{ev.nlml, ev.grad.head(opt_dim), hp, true};
-    };
-
-    EvalPoint cur = eval_at(theta);
-    if (!cur.spd) {
+    LogHyperparameterLikelihood likelihood(
+        *this, prepared, targets, energy_noise_var, force_noise_var, init_hp);
+    Eigen::VectorXd gradient;
+    const double initial_nlml = likelihood.value(theta, gradient);
+    if (!std::isfinite(initial_nlml)) {
         return HyperparameterOptimizationResult{
             init_hp,
             std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity(),
             0,
-            func_evals,
+            likelihood.evaluations,
             false};
     }
 
-    const double initial_nlml = cur.nlml;
-    double g_inf = cur.grad.lpNorm<Eigen::Infinity>();
-    if (g_inf <= grad_tol) {
-        return HyperparameterOptimizationResult{
-            cur.hp, initial_nlml, cur.nlml, g_inf, 0, func_evals, true};
-    }
-
-    struct LbfgsPair {
-        Eigen::VectorXd s;
-        Eigen::VectorXd y;
-        double rho = 0.0;
-    };
-    struct LinePoint {
-        Eigen::VectorXd theta;
-        EvalPoint eval;
-    };
-
-    std::deque<LbfgsPair> history;
-
-    // Safeguarded Armijo-Wolfe zoom (Nocedal & Wright Algorithm 3.6) with
-    // clean rejection of non-SPD / out-of-range trial steps.
-    auto zoom_bracket =
-        [&](const Eigen::VectorXd& dir, double f0, double dg0, double a_lo,
-            double f_lo, double dg_lo, double a_hi, double f_hi, double dg_hi,
-            bool hi_valid, LinePoint& best_armijo,
-            bool& has_best_armijo) -> std::pair<bool, LinePoint> {
-        for (int z = 0; z < kBinary64Digits; ++z) {
-            const double width = std::abs(a_hi - a_lo);
-            const double scale =
-                std::max(1.0, std::max(std::abs(a_lo), std::abs(a_hi)));
-            if (width <= kMachEps * scale) {
-                break;
-            }
-            double a_j = 0.5 * (a_lo + a_hi);
-            if (hi_valid && std::isfinite(f_hi) && std::isfinite(dg_hi)) {
-                // Safeguarded cubic Hermite interpolation (Nocedal & Wright
-                // Eq. 3.59).
-                const bool lo_left = (a_lo < a_hi);
-                const double x1 = lo_left ? a_lo : a_hi;
-                const double f1 = lo_left ? f_lo : f_hi;
-                const double g1 = lo_left ? dg_lo : dg_hi;
-                const double x2 = lo_left ? a_hi : a_lo;
-                const double f2 = lo_left ? f_hi : f_lo;
-                const double g2 = lo_left ? dg_hi : dg_lo;
-                const double dx = x2 - x1;
-                if (dx > 0.0) {
-                    const double d1 = g1 + g2 - 3.0 * (f1 - f2) / (x1 - x2);
-                    const double disc = d1 * d1 - g1 * g2;
-                    if (disc >= 0.0 && std::isfinite(disc)) {
-                        const double d2 = std::sqrt(disc);
-                        const double denom = g2 - g1 + 2.0 * d2;
-                        if (std::abs(denom) > kMachEps) {
-                            const double cand =
-                                x2 - dx * (g2 + d2 - d1) / denom;
-                            const double pad = kCubicZoomPad * dx;
-                            if (std::isfinite(cand) && cand > x1 + pad &&
-                                cand < x2 - pad) {
-                                a_j = cand;
-                            }
-                        }
-                    }
-                }
-            }
-
-            const Eigen::VectorXd trial_theta = theta + a_j * dir;
-            const EvalPoint trial = eval_at(trial_theta);
-            if (!trial.spd) {
-                a_hi = a_j;
-                hi_valid = false;
-                continue;
-            }
-
-            const double f_j = trial.nlml;
-            const double dg_j = trial.grad.dot(dir);
-            const bool armijo = (f_j <= f0 + kWolfeC1 * a_j * dg0);
-            if (armijo && (!has_best_armijo || f_j < best_armijo.eval.nlml)) {
-                best_armijo = LinePoint{trial_theta, trial};
-                has_best_armijo = true;
-            }
-
-            if (!armijo || f_j >= f_lo) {
-                a_hi = a_j;
-                f_hi = f_j;
-                dg_hi = dg_j;
-                hi_valid = true;
-            } else {
-                if (std::abs(dg_j) <= -kWolfeC2 * dg0) {
-                    return {true, LinePoint{trial_theta, trial}};
-                }
-                if (dg_j * (a_hi - a_lo) >= 0.0) {
-                    a_hi = a_lo;
-                    f_hi = f_lo;
-                    dg_hi = dg_lo;
-                    hi_valid = true;
-                }
-                a_lo = a_j;
-                f_lo = f_j;
-                dg_lo = dg_j;
-            }
-        }
-        if (has_best_armijo) {
-            return {true, best_armijo};
-        }
-        return {false, LinePoint{}};
-    };
-
-    // Armijo-Wolfe bracketing line search (Nocedal & Wright Algorithm 3.5) with
-    // per-trial |dtheta_i| <= kMaxStepLog clamping.
-    auto run_line_search =
-        [&](const Eigen::VectorXd& dir, double dg0,
-            bool use_unit_newton_step) -> std::pair<bool, LinePoint> {
-        const double p_inf = dir.lpNorm<Eigen::Infinity>();
-        if (!(p_inf > 0.0) || !(dg0 < 0.0)) {
-            return {false, LinePoint{}};
-        }
-        const double alpha_max = kMaxStepLog / p_inf;
-        double alpha_prev = 0.0;
-        double f_prev = cur.nlml;
-        double dg_prev = dg0;
-        double alpha = use_unit_newton_step
-                           ? std::min(1.0, alpha_max)
-                           : std::min(alpha_max, std::min(1.0, 1.0 / p_inf));
-
-        LinePoint best_armijo{};
-        bool has_best_armijo = false;
-
-        for (int ls = 0; ls < kBinary64Digits; ++ls) {
-            const Eigen::VectorXd trial_theta = theta + alpha * dir;
-            const EvalPoint trial = eval_at(trial_theta);
-            if (!trial.spd) {
-                return zoom_bracket(dir, cur.nlml, dg0, alpha_prev, f_prev,
-                                    dg_prev, alpha,
-                                    std::numeric_limits<double>::infinity(),
-                                    std::numeric_limits<double>::quiet_NaN(),
-                                    false, best_armijo, has_best_armijo);
-            }
-            const double f_a = trial.nlml;
-            const double dg_a = trial.grad.dot(dir);
-            const bool armijo = (f_a <= cur.nlml + kWolfeC1 * alpha * dg0);
-            if (armijo && (!has_best_armijo || f_a < best_armijo.eval.nlml)) {
-                best_armijo = LinePoint{trial_theta, trial};
-                has_best_armijo = true;
-            }
-
-            if (!armijo || (ls > 0 && f_a >= f_prev)) {
-                return zoom_bracket(dir, cur.nlml, dg0, alpha_prev, f_prev,
-                                    dg_prev, alpha, f_a, dg_a, true,
-                                    best_armijo, has_best_armijo);
-            }
-            if (std::abs(dg_a) <= -kWolfeC2 * dg0) {
-                return {true, LinePoint{trial_theta, trial}};
-            }
-            if (dg_a >= 0.0) {
-                return zoom_bracket(dir, cur.nlml, dg0, alpha, f_a, dg_a,
-                                    alpha_prev, f_prev, dg_prev, true,
-                                    best_armijo, has_best_armijo);
-            }
-            if (alpha >= alpha_max * (1.0 - 4.0 * kMachEps)) {
-                return {true, LinePoint{trial_theta, trial}};
-            }
-            alpha_prev = alpha;
-            f_prev = f_a;
-            dg_prev = dg_a;
-            alpha = std::min(alpha_max, 2.0 * alpha);
-        }
-        if (has_best_armijo) {
-            return {true, best_armijo};
-        }
-        return {false, LinePoint{}};
-    };
-
+    double final_nlml = initial_nlml;
     int iterations = 0;
-    bool converged = false;
-
-    for (int iter = 0; iter < cfg.max_iterations; ++iter) {
-        // Two-loop L-BFGS recursion (Nocedal & Wright Algorithm 7.4).
-        Eigen::VectorXd p;
-        bool used_lbfgs = !history.empty();
-        if (!used_lbfgs) {
-            p = -cur.grad;
-        } else {
-            Eigen::VectorXd q_vec = cur.grad;
-            const std::size_t h_len = history.size();
-            std::vector<double> alpha_hist(h_len, 0.0);
-            for (std::size_t idx = h_len; idx-- > 0;) {
-                alpha_hist[idx] = history[idx].rho * history[idx].s.dot(q_vec);
-                q_vec.noalias() -= alpha_hist[idx] * history[idx].y;
-            }
-            const LbfgsPair& latest = history.back();
-            const double yy = latest.y.squaredNorm();
-            const double sy_latest = latest.s.dot(latest.y);
-            const double raw_gamma =
-                (yy > std::numeric_limits<double>::min() && sy_latest > 0.0)
-                    ? (sy_latest / yy)
-                    : 1.0;
-            const double gamma =
-                (raw_gamma > 0.0 && std::isfinite(raw_gamma)) ? raw_gamma : 1.0;
-            Eigen::VectorXd r_vec = gamma * q_vec;
-            for (std::size_t idx = 0; idx < h_len; ++idx) {
-                const double beta =
-                    history[idx].rho * history[idx].y.dot(r_vec);
-                r_vec.noalias() += history[idx].s * (alpha_hist[idx] - beta);
-            }
-            p = -r_vec;
-        }
-
-        double dg = cur.grad.dot(p);
-        if (!(dg < 0.0) || !p.allFinite()) {
-            history.clear();
-            used_lbfgs = false;
-            p = -cur.grad;
-            dg = cur.grad.dot(p);
-        }
-
-        auto [accepted, next] = run_line_search(p, dg, used_lbfgs);
-        if (!accepted && used_lbfgs) {
-            history.clear();
-            used_lbfgs = false;
-            p = -cur.grad;
-            dg = cur.grad.dot(p);
-            auto retry = run_line_search(p, dg, false);
-            accepted = retry.first;
-            next = std::move(retry.second);
-        }
-        if (!accepted) {
-            converged = (cur.grad.lpNorm<Eigen::Infinity>() <= grad_tol);
-            break;
-        }
-
-        ++iterations;
-        const double prev_nlml = cur.nlml;
-        const Eigen::VectorXd s_vec = next.theta - theta;
-        const Eigen::VectorXd y_vec = next.eval.grad - cur.grad;
-        theta = std::move(next.theta);
-        cur = std::move(next.eval);
-
-        g_inf = cur.grad.lpNorm<Eigen::Infinity>();
-        if (g_inf <= grad_tol) {
-            converged = true;
-            break;
-        }
-
-        const double rel_change =
-            std::abs(prev_nlml - cur.nlml) / std::max(1.0, std::abs(prev_nlml));
-        if (rel_change <= rel_nlml_tol) {
-            if (cfg.relative_nlml_tol > 0.0 || !used_lbfgs) {
-                converged = true;
-                break;
-            }
-            // Reset L-BFGS curvature memory once before accepting machine-floor
-            // stationarity so a stale Hessian cannot cause early exit.
-            history.clear();
-            continue;
-        }
-
-        const double sy = s_vec.dot(y_vec);
-        const double s_norm = s_vec.norm();
-        const double y_norm = y_vec.norm();
-        if (sy > kMachEps * s_norm * y_norm && s_vec.allFinite() &&
-            y_vec.allFinite()) {
-            if (history.size() >= static_cast<std::size_t>(cfg.lbfgs_memory)) {
-                history.pop_front();
-            }
-            history.push_back(LbfgsPair{s_vec, y_vec, 1.0 / sy});
+    bool flat = false;
+    if (cfg.max_iterations > 0 &&
+        gradient.lpNorm<Eigen::Infinity>() > grad_tol) {
+        ScgOptimizationSettings settings;
+        settings.common.max_iter = static_cast<Index_t>(cfg.max_iterations);
+        settings.common.tolerance_func = rel_nlml_tol;
+        settings.common.tolerance_sol = rel_nlml_tol;
+        settings.common.report_level = 0;
+        // The likelihood alone: no prior term and no box. A point outside
+        // the representable range is refused by its value.
+        funcmin::MapObjectiveConfig objective;
+        objective.prior_weight = Eigen::VectorXd::Zero(theta.size());
+        funcmin::RgminOpt optimizer;
+        optimizer.setMethod(RGMIN_LBFGS);
+        optimizer.setMemory(static_cast<std::size_t>(cfg.lbfgs_memory));
+        optimizer.setMaxMove(kMaxStepLog);
+        optimizer.setGradTol(grad_tol);
+        // One unit is a factor e in a length scale or a variance.
+        optimizer.setInitialLogMove(1.0);
+        optimizer.setAlgorithmSettings(settings);
+        const Eigen::VectorXd start = theta;
+        optimizer.optimize(EigenMatrix{}, Eigen::VectorXd{}, targets, theta,
+                           &LogHyperparameterLikelihood::evaluate, likelihood,
+                           0.0, Eigen::VectorXd{}, &objective);
+        if (likelihood.error) std::rethrow_exception(likelihood.error);
+        iterations = optimizer.completedIterations;
+        flat = cfg.relative_nlml_tol > 0.0 && !optimizer.failedOptim;
+        final_nlml = likelihood.value(theta, gradient);
+        if (!(final_nlml <= initial_nlml) &&
+            gradient.lpNorm<Eigen::Infinity>() > grad_tol) {
+            // The line search admits a rise within the roundoff of the
+            // value. A fit that ends there keeps its start.
+            theta = start;
+            final_nlml = likelihood.value(theta, gradient);
         }
     }
 
-    return HyperparameterOptimizationResult{
-        cur.hp,     initial_nlml, cur.nlml, cur.grad.lpNorm<Eigen::Infinity>(),
-        iterations, func_evals,   converged};
+    const double grad_inf_norm = gradient.lpNorm<Eigen::Infinity>();
+    return HyperparameterOptimizationResult{likelihood.at(theta),
+                                            initial_nlml,
+                                            final_nlml,
+                                            grad_inf_norm,
+                                            iterations,
+                                            likelihood.evaluations,
+                                            grad_inf_norm <= grad_tol || flat};
 }
 
 std::vector<SpectralMaternPullbackKernel::GeometryFoldResult>

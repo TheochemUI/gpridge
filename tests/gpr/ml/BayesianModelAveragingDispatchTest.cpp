@@ -1665,7 +1665,13 @@ TEST_F(BMADispatchTest,
     restoreMeanAfterScaledTwoAtomHyperparameters(rebuilt, training, cfg);
     expectRestoreMatchesRebuild(restored, rebuilt, training);
     // Cholesky potential at r = 1.55. A skipped mean edit is this value
-    // plus one; the rebuild is the value below.
+    // plus one; the rebuild is the value below. ScaLAPACK's tile-ordered
+    // factor rounds in another order than Eigen's.
+#ifdef GPR_LINALG_SCALAPACK
+    constexpr double expected = 3.7723208801810317;
+#else
+    constexpr double expected = 3.7723208801774168;
+#endif
     const auto energy_at = [](GaussianProcessRegression& model, double r) {
         Observation query;
         query.R.resize(1, 6);
@@ -1673,8 +1679,8 @@ TEST_F(BMADispatchTest,
         model.calculatePotentialDispatched(query);
         return query.E(0, 0);
     };
-    EXPECT_DOUBLE_EQ(energy_at(restored, 1.55), 3.7723208801774168);
-    EXPECT_DOUBLE_EQ(energy_at(rebuilt, 1.55), 3.7723208801774168);
+    EXPECT_DOUBLE_EQ(energy_at(restored, 1.55), expected);
+    EXPECT_DOUBLE_EQ(energy_at(rebuilt, 1.55), expected);
 }
 
 // setupBmaFixture passes GPRSetup::clear() to setParameters. That setup

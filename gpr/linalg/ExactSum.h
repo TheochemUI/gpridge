@@ -81,6 +81,19 @@ public:
                      left.negative != right.negative);
     }
 
+    /// Adds +/- a * a exactly, unpacking `a` once instead of twice. The state
+    /// equals that of addProduct(+/- a, a); a NaN may carry the other sign.
+    void addSquare(double a, bool negative = false) noexcept
+    {
+        const Factor f = factorOf(a);
+        if (f.nonfinite) {
+            nonfinite_ += negative ? -(a * a) : (a * a);
+            return;
+        }
+        addMagnitude(f.significand * f.significand, 2 * f.lsb + kOrigin - 2148,
+                     negative);
+    }
+
     /// Adds a * b * c (full-range exact only in ExactTripleSum). The three
     /// significands are multiplied in full. A rounded a * b that overflows is
     /// infinite, and the TwoProduct residual is then not a binary64, so the

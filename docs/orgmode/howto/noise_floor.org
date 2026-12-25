@@ -21,9 +21,16 @@ develop. [[file:../explanation/methods/numerics.org][Methods: numerics]] has the
 | Python =default_gpr_parameters()=         | 1e-4        | 1e-4     | 1e-4            | =GaussianProcess(gpr_params={...})=            |
 | =gprn= driver                             | 1e-4        | 1e-4     | 1e-4            | TOML =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= |
 | =gprd= driver                             | 1e-4        | 1e-4     | 1e-4            | =applyGprdDimerDefaults=                       |
+| Learning engine, =libgpr_engine=          | 1e-4        | 1e-4     | 1e-4            | fixed, the =gprd= defaults                     |
 
 Sources: =gpr/capi/gpridge_c.cpp=, =python/gpridge/_api.py=,
-=drivers/gprn/Setup.cpp= and =gpr/ParameterDefaults.cpp=. In the C API
+=drivers/gprn/Setup.cpp=, =gpr/ParameterDefaults.cpp= and
+=gpr/potentials/GprEngineAbi.cpp=. The gate of the learning engine is a
+multiple of this noise: the square root of likelihood variance plus jitter in
+physical units, 1.4e-2 when the training energies are not rescaled. The
+likelihood has one variance for energies and gradient components, so the
+number bounds the energy in eV and every force component in eV/A
+([[file:ase_eon.org][ASE and eOn]]). In the C API
 =gpr_model_init= copies =sigma2= into both =gp_sigma2= and =sigma2=. The
 hyperparameter fit keeps the noise fixed unless =--gp-learn-noise true= is
 given. Every interface now starts from the same values. Before commit

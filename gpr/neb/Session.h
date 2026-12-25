@@ -3611,7 +3611,16 @@ struct ActiveLearningSession {
                              : (training_revision_ - fitted_training_revision_);
             if (kernel_requires_refit_ || never_fitted ||
                 growth >= refit_training_revisions_) {
-                refitGP(/*reinit_seeds=*/false);
+                // The first fit takes its seeds from the rows. Without them
+                // the signal variance starts at its configured value, and
+                // zero, the value of a configuration that sets none, is a
+                // fixed point of the fit: that prior answers every geometry
+                // with the mean, no force and no variance. A single row
+                // keeps the seeded length scales, for its fit ends in the
+                // same prior when they are free.
+                const bool first_fit = never_fitted && !gp_model_ready_;
+                if (first_fit) gp.setSingleRowHoldsLengthScales(true);
+                refitGP(/*reinit_seeds=*/first_fit);
                 return;
             }
         }

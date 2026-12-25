@@ -1,4 +1,7 @@
-@0xcb672719fc31b8e4;
+# Snapshot of schema/params.capnp at 78b19b383, which the fixture beside it was
+# encoded with. A file ID names one file, so the snapshot has its own; no
+# message carries it.
+@0xdf332c65d1fe886f;
 
 # Emit into gpr::schema so the unified-schema symbols (InputParameters,
 # AcquisitionType, ...) do not collide with the legacy global-namespace

@@ -570,7 +570,9 @@ struct MeasuredStencil {
 };
 
 /// Outcome of the complete stencil at a converged midpoint, decided as the
-/// independent validation decides it.
+/// independent validation decides it. The directions, the Hessian, the mode
+/// basis and the refinement rows are in the coordinates of the search, those
+/// of the moving atoms. The stencil and the refinement points hold every atom.
 struct StencilVerdict {
     bool certified = false;
     bool higher_order = false;

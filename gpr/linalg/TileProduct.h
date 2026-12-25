@@ -6,9 +6,9 @@
 #include <cstddef>
 #include <type_traits>
 
-#if defined(__x86_64__) && defined(__GNUC__) &&                         \
-    defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512) && \
-    !defined(EIGEN_USE_BLAS)
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(EIGEN_USE_BLAS) && \
+    ((defined(EIGEN_VECTORIZE_FMA) && !defined(EIGEN_VECTORIZE_AVX512)) ||  \
+     (defined(EIGEN_DONT_VECTORIZE) && defined(GPR_SCALAR_GEBP_KERNEL)))
 #include <immintrin.h>
 #endif
 
@@ -21,6 +21,11 @@ inline bool wideTileProductAvailable() noexcept
     !defined(EIGEN_USE_BLAS)
     static const bool available =
         __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("fma");
+    return available;
+#elif defined(__x86_64__) && defined(__GNUC__) &&                       \
+    defined(EIGEN_DONT_VECTORIZE) && defined(GPR_SCALAR_GEBP_KERNEL) && \
+    !defined(EIGEN_USE_BLAS)
+    static const bool available = __builtin_cpu_supports("avx512f");
     return available;
 #else
     return false;
@@ -113,6 +118,76 @@ __attribute__((target("avx512f,fma"))) inline void subtractFullTileWide(
         }
     }
 }
+#elif defined(__x86_64__) && defined(__GNUC__) &&                       \
+    defined(EIGEN_DONT_VECTORIZE) && defined(GPR_SCALAR_GEBP_KERNEL) && \
+    !defined(EIGEN_USE_BLAS)
+/// Match ScalarGebpKernel bit-for-bit on 64x64 full tiles (peeled_kc = 64,
+/// packet_cols4 = 64): each (i, j) accumulates even and odd k steps
+/// separately with non-fused multiply and add, sums even + odd, multiplies by
+/// -1.0, and adds out(i, j). Vector lanes hold independent output rows. The
+/// match covers numbers, infinities and signed zeros. A NaN stays a NaN, but
+/// its sign and payload depend on the vector width. The operands stay
+/// unpacked, so their columns lie 512 bytes apart and share few cache sets.
+/// Eight lanes make up for that, four do not: a processor without AVX-512
+/// takes the packed kernel.
+template <bool TransposeRight>
+__attribute__((target("avx512f"))) void subtractFullTileScalarAvx512(
+    double* out, std::ptrdiff_t out_stride, const double* left,
+    const double* right)
+{
+    const __m512d neg_one = _mm512_set1_pd(-1.0);
+    for (int first_row = 0; first_row < 64; first_row += 16) {
+        for (int j = 0; j < 64; j += 4) {
+            __m512d even[4][2];
+            __m512d odd[4][2];
+#pragma GCC unroll 4
+            for (int col = 0; col < 4; ++col) {
+                even[col][0] = _mm512_setzero_pd();
+                even[col][1] = _mm512_setzero_pd();
+                odd[col][0] = _mm512_setzero_pd();
+                odd[col][1] = _mm512_setzero_pd();
+            }
+            for (int k = 0; k < 64; k += 2) {
+                const __m512d ae0 = _mm512_loadu_pd(left + first_row + 64 * k);
+                const __m512d ae1 =
+                    _mm512_loadu_pd(left + first_row + 8 + 64 * k);
+                const __m512d ao0 =
+                    _mm512_loadu_pd(left + first_row + 64 * (k + 1));
+                const __m512d ao1 =
+                    _mm512_loadu_pd(left + first_row + 8 + 64 * (k + 1));
+                const double* be_ptr =
+                    right + (TransposeRight ? j + 64 * k : k + 64 * j);
+                constexpr int col_stride = TransposeRight ? 1 : 64;
+                constexpr int next_k = TransposeRight ? 64 : 1;
+#pragma GCC unroll 4
+                for (int col = 0; col < 4; ++col) {
+                    const double* b = be_ptr + col * col_stride;
+                    const __m512d be = _mm512_set1_pd(b[0]);
+                    const __m512d bo = _mm512_set1_pd(b[next_k]);
+                    even[col][0] =
+                        _mm512_add_pd(even[col][0], _mm512_mul_pd(ae0, be));
+                    even[col][1] =
+                        _mm512_add_pd(even[col][1], _mm512_mul_pd(ae1, be));
+                    odd[col][0] =
+                        _mm512_add_pd(odd[col][0], _mm512_mul_pd(ao0, bo));
+                    odd[col][1] =
+                        _mm512_add_pd(odd[col][1], _mm512_mul_pd(ao1, bo));
+                }
+            }
+#pragma GCC unroll 4
+            for (int col = 0; col < 4; ++col) {
+                double* c0 = out + first_row + out_stride * (j + col);
+                double* c1 = c0 + 8;
+                const __m512d s0 = _mm512_mul_pd(
+                    _mm512_add_pd(even[col][0], odd[col][0]), neg_one);
+                const __m512d s1 = _mm512_mul_pd(
+                    _mm512_add_pd(even[col][1], odd[col][1]), neg_one);
+                _mm512_storeu_pd(c0, _mm512_add_pd(s0, _mm512_loadu_pd(c0)));
+                _mm512_storeu_pd(c1, _mm512_add_pd(s1, _mm512_loadu_pd(c1)));
+            }
+        }
+    }
+}
 #endif
 
 /// Subtract a dense product from a column-major tile. Full packed operands
@@ -134,6 +209,22 @@ inline void subtractTileProduct(Target&& out, const Left& left,
             wideTileProductAvailable()) {
             subtractFullTileWide<TransposeRight>(out.data(), out.outerStride(),
                                                  left.data(), right.data());
+            return;
+        }
+    }
+#elif defined(__x86_64__) && defined(__GNUC__) &&                       \
+    defined(EIGEN_DONT_VECTORIZE) && defined(GPR_SCALAR_GEBP_KERNEL) && \
+    !defined(EIGEN_USE_BLAS)
+    if constexpr (!std::decay_t<Target>::IsRowMajor && !Left::IsRowMajor &&
+                  !Right::IsRowMajor) {
+        if (out.rows() == 64 && out.cols() == 64 && left.rows() == 64 &&
+            left.cols() == 64 && right.rows() == 64 && right.cols() == 64 &&
+            out.innerStride() == 1 && out.outerStride() >= 64 &&
+            left.innerStride() == 1 && left.outerStride() == 64 &&
+            right.innerStride() == 1 && right.outerStride() == 64 &&
+            wideTileProductAvailable()) {
+            subtractFullTileScalarAvx512<TransposeRight>(
+                out.data(), out.outerStride(), left.data(), right.data());
             return;
         }
     }

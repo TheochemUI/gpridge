@@ -43,3 +43,16 @@ def test_petmad_manifest_model_version_is_not_a_project_copy() -> None:
         f"bench_data/other/manifest.json:1: {allowed.strip()}",
         f"bench_data/petmad/manifest.json:2: {flagged.strip()}",
     ]
+
+
+def test_kernel_tuner_version_in_prose_is_not_a_project_copy() -> None:
+    ver = ".".join(("1", "6", "0"))
+    texts = {
+        cvs.ROOT / "docs/orgmode/howto/gpu.org": (
+            f"and Kernel Tuner {ver}. Prefer the native modules.\n"
+            f"and gpridge {ver}. Prefer the native modules.\n"
+        ),
+    }
+    hits = cvs.stray_copies(texts, ver)
+    assert len(hits) == 1
+    assert hits[0].startswith("docs/orgmode/howto/gpu.org:2:")

@@ -5076,6 +5076,35 @@ int gpr_model_get_rigid_null_deflation(gpr_model_t model, int* out)
     GPR_CATCH
 }
 
+int gpr_model_set_fit_rows(gpr_model_t model, int rows)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    if (rows < 0) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "fit rows must be 0 (every observation) or positive");
+    }
+    model->model->setOptimizationSubsetHistory(rows);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_fit_rows(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    // The class stores "every row" as the largest int.
+    const int rows = model->model->getOptimizationSubsetHistory();
+    *out = rows == std::numeric_limits<int>::max() ? 0 : rows;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
 {
     GPR_TRY
@@ -5373,6 +5402,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_INVALID_PARAMETERS;
         case R::UncertifiedForceStop:
             return GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP;
+        // Only the burst of a band stops for this reason.
+        case R::MeasuredHigherOrder:
         case R::Unspecified:
             break;
     }

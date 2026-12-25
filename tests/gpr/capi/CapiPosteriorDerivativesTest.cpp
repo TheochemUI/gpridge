@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "DenseJointReference.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/covariance_functions/KernelOperator.h"
@@ -201,10 +202,16 @@ struct Model {
     }
 };
 
-void trainOn(Model& m, const Data& data)
+gpr_model_config_t shortFit()
 {
     gpr_model_config_t config = gpr_model_config_defaults();
     config.max_iter = 60;
+    return config;
+}
+
+void trainOn(Model& m, const Data& data,
+             const gpr_model_config_t& config = shortFit())
+{
     m.model = gpr_model_create(GPR_MODEL_GP);
     ASSERT_NE(m.model, nullptr);
     ASSERT_EQ(gpr_model_init(m.model, &config, m.atoms), GPR_SUCCESS)
@@ -809,6 +816,74 @@ TEST_P(CapiPosteriorDerivatives, JointCovarianceContractsToTheCurvatureStencil)
 
 INSTANTIATE_TEST_SUITE_P(Surfaces, CapiPosteriorDerivatives,
                          ::testing::Values(0, 1, 2), caseName);
+
+// The matrix for two new points and one observation, against the same
+// posterior written out in extended precision at the fitted hyperparameters.
+//
+// With s = K^-1 k the covariance of the channels i and j is p_ij - k_i^T s_j.
+// Its rounding, with the gamma of roundingUnit(), is at most
+//
+//   gamma scale^2 (tr(K) |s_i| |s_j| + |k_i|^T |s_j| + sqrt(p_ii p_jj)):
+//
+// the solve is exact for K + D with |D|_2 <= gamma tr(K), and no term of a
+// prior entry exceeds the geometric mean of the two prior variances. The
+// spectral backend drops the eigenvalues of the signal below 1e-6 of the noise
+// variance. It then conditions on a matrix that is larger by at most that much
+// in those directions, which moves the entry by |s_i| |s_j| times it, or by
+// the amount itself where the point is an observation.
+TEST(CapiPosteriorDerivativesApi, JointCovarianceMatchesADenseSolve)
+{
+    namespace reference = dense_joint_reference;
+    using reference::Real;
+    const Data data = sample(eckart9, eckartTraining());
+    std::vector<double> Q = eckartQueries();
+    Q.insert(Q.end(), data.R.begin(), data.R.begin() + data.n_coords);
+    for (const int backend:
+         {GPR_HSSVD_BACKEND_CHOLESKY, GPR_HSSVD_BACKEND_HSSVD}) {
+        SCOPED_TRACE("backend " + std::to_string(backend));
+        gpr_model_config_t config = shortFit();
+        config.use_hssvd_backend = backend;
+        Model m;
+        m.atoms = gpr_atoms_create_simple(3);
+        ASSERT_NO_FATAL_FAILURE(trainOn(m, data, config));
+        const Eigen::MatrixXd K = jointCovariance(m.model, Q, data.n_coords);
+
+        const reference::Posterior dense(data.R, data.E, data.G, data.n_coords,
+                                         reference::fitted(m.model),
+                                         config.sigma2, config.jitter_sigma2);
+        const reference::Matrix expected = dense.jointCovariance(Q);
+        const reference::Matrix k = dense.cross(Q);
+        const reference::Matrix solved = dense.solve(k.transpose());
+        const reference::Vector size = solved.colwise().norm().transpose();
+        const reference::Vector prior =
+            (expected / (dense.scale() * dense.scale()) + k * solved)
+                .diagonal()
+                .cwiseSqrt();
+        const reference::Matrix rounding =
+            reference::roundingUnit(dense) *
+            (dense.covariance().trace() * size * size.transpose() +
+             k.cwiseAbs() * solved.cwiseAbs() + prior * prior.transpose());
+        const Real dropped =
+            backend == GPR_HSSVD_BACKEND_HSSVD ? 1e-6L * dense.diagonal() : 0;
+        const reference::Matrix truncation =
+            dropped * (size * size.transpose()).array().max(Real(1)).matrix();
+        const reference::Matrix bound =
+            dense.scale() * dense.scale() * (rounding + truncation);
+
+        ASSERT_EQ(K.rows(), expected.rows());
+        ASSERT_EQ(K.cols(), expected.cols());
+        for (Eigen::Index i = 0; i < K.rows(); ++i)
+            for (Eigen::Index j = 0; j < K.cols(); ++j) {
+                EXPECT_LE(std::abs(K(i, j) - expected(i, j)), bound(i, j))
+                    << "channels " << i << " and " << j;
+                // An error of this size in the correlation of the channels,
+                // the noise in a variance or another order would be seen.
+                EXPECT_LT(bound(i, j),
+                          1e-4L * std::sqrt(expected(i, i) * expected(j, j)))
+                    << "channels " << i << " and " << j;
+            }
+    }
+}
 
 // Rigid generators of a point, unnormalized, as in the primitives.
 Eigen::MatrixXd rawGenerators(const Eigen::VectorXd& x)
@@ -1935,6 +2010,75 @@ TEST_P(JointCovarianceBackends, DiagonalIsTheLatentUncalibratedVariance)
             .ok());
     for (Eigen::Index b = 0; b < n; ++b)
         EXPECT_DOUBLE_EQ(scaled_e(b), 3.0 * latent_e(b));
+}
+
+// A gradient channel is the derivative of the energy channel, so the energy
+// block C at displaced points gives every other entry of the matrix,
+//
+//   cov(E_a, G_bc)  = d/dy_c C(x_a, y)       at y = x_b,
+//   cov(G_ac, G_be) = d^2/dx_c dy_e C(x, y)  at x = x_a, y = x_b,
+//
+// and since the reported energy variance is V(x) = f (C(x, x) + noise) with
+// the calibration factor f, its slope is dV/dx_c = 2 f cov(E_a, G_ac).
+TEST_P(JointCovarianceBackends, GradientChannelsDifferentiateTheEnergyChannel)
+{
+    const Eigen::Index n = queries.rows();
+    const Eigen::Index d = queries.cols();
+    Eigen::MatrixXd K;
+    ASSERT_TRUE(
+        gpr::posterior::posteriorJointCovariance(gp, queries, {}, K).ok());
+    const double calibration = gp.hssvdVarianceCalibrationFactorForTesting();
+    Eigen::VectorXd own(n * d);
+    for (Eigen::Index channel = 0; channel < n * d; ++channel)
+        own(channel) = 2.0 * calibration * K(channel % n, n + channel);
+
+    const char* names[] = {"energy and gradient", "gradient and gradient",
+                           "slope of the variance"};
+    std::vector<double> previous(3, std::numeric_limits<double>::infinity());
+    for (const double h: {8e-3, 4e-3, 2e-3}) {
+        SCOPED_TRACE("h " + std::to_string(h));
+        // The points, then each of them moved by +h and by -h along each
+        // coordinate, in the order of the gradient channels.
+        Eigen::MatrixXd points(n + 2 * n * d, d);
+        Eigen::MatrixXd difference =
+            Eigen::MatrixXd::Zero(points.rows(), n * d);
+        points.topRows(n) = queries;
+        for (Eigen::Index channel = 0; channel < n * d; ++channel)
+            for (const int side: {0, 1}) {
+                const Eigen::Index row = n + 2 * channel + side;
+                const double step = side == 0 ? h : -h;
+                points.row(row) = queries.row(channel % n);
+                points(row, channel / n) += step;
+                difference(row, channel) = 0.5 / step;
+            }
+        Eigen::MatrixXd joint, slopes;
+        Eigen::VectorXd variance;
+        ASSERT_TRUE(
+            gpr::posterior::posteriorJointCovariance(gp, points, {}, joint)
+                .ok());
+        ASSERT_TRUE(
+            gpr::posterior::posteriorVariances(gp, points, {}, variance, slopes)
+                .ok());
+        const Eigen::MatrixXd energies =
+            joint.topLeftCorner(points.rows(), points.rows());
+        const Eigen::MatrixXd mixed = energies.topRows(n) * difference;
+        const Eigen::MatrixXd curved =
+            difference.transpose() * energies * difference;
+        const Eigen::VectorXd slope = difference.transpose() * variance;
+        const double error[] = {
+            (mixed - K.topRightCorner(n, n * d)).norm() /
+                K.topRightCorner(n, n * d).norm(),
+            (curved - K.bottomRightCorner(n * d, n * d)).norm() /
+                K.bottomRightCorner(n * d, n * d).norm(),
+            (slope - own).norm() / own.norm()};
+        // The error of a central difference shrinks fourfold with every
+        // halving of the step.
+        for (std::size_t i = 0; i < previous.size(); ++i) {
+            EXPECT_LT(error[i], 1e-2) << names[i];
+            EXPECT_LT(error[i], 0.3 * previous[i]) << names[i];
+            previous[i] = error[i];
+        }
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(PosteriorDerivativesCore, JointCovarianceBackends,

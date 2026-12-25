@@ -17,9 +17,10 @@
 
 /// Major of the rgmin C ABI gpridge is written against.
 #define GPR_RGMIN_ABI_MAJOR 1
-/// ABI minor 43 adds rgmin_lbfgs_pairs_push_rho. Meson also checks for
-/// the BFGS and SR1 exports when selecting the linked package.
-#define GPR_RGMIN_ABI_MIN_MINOR 43
+/// ABI minor 66 adds rgmin_minimize_hvp_precond and minor 68 the value
+/// noise of rgmin_control_t. Meson also checks for the BFGS and SR1
+/// exports when selecting the linked package.
+#define GPR_RGMIN_ABI_MIN_MINOR 68
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,
               "gpridge is written against rgmin C ABI major "

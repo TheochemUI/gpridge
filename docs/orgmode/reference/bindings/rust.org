@@ -81,6 +81,7 @@ cargo test --locked --manifest-path rust/gpridge-sys/Cargo.toml
 =tests/smoke.rs= checks that =gpr_version()= matches the crate version and that =gpr_abi_check= returns =GPR_SUCCESS= for the header's ABI.
 With =GPRIDGE_LIBDIR= set to a Meson build directory and =GPRIDGE_INCLUDE= set to the checkout, Cargo built the crate and reported =version_matches_the_loaded_library ... ok= (1 passed).
 The =rust-sys= job of =.github/workflows/native-registries.yml= runs =cargo test --locked= against an installed prefix.
+The workflow =.github/workflows/rust-advisories.yml= compares =Cargo.lock= with the published RustSec advisories every week, by the policy in =rust/gpridge-sys/deny.toml=.
 
 * Example
 

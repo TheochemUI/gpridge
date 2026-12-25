@@ -1197,11 +1197,21 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
                   "atom_types length (" + std::to_string(atom_types.size()) +
                       ") != number of atoms (" + std::to_string(N) + ")");
 
-  // Set per-atom type field
-  atoms_config.type.resize(1, N);
+  // The type numbers index the pair matrix, so every one of them is checked
+  // before anything is written.
   std::vector<gpr::Index_t> atom_types_packed;
   const gpr::Index_t *atom_types_ptr =
       borrow_ndarray_packed(atom_types, atom_types_packed);
+  for (Eigen::Index i = 0; i < N; ++i)
+    if (atom_types_ptr[i] >= static_cast<gpr::Index_t>(n_atom_types))
+      raise_gpridge("InvalidArgumentError",
+                    "atom_types[" + std::to_string(i) + "] is " +
+                        std::to_string(atom_types_ptr[i]) +
+                        ", but n_atom_types is " +
+                        std::to_string(n_atom_types));
+
+  // Set per-atom type field
+  atoms_config.type.resize(1, N);
   for (Eigen::Index i = 0; i < N; ++i)
     atoms_config.type(0, i) = atom_types_ptr[i];
 
@@ -1901,6 +1911,7 @@ void unpack_band_result(gpr::neb::GPNEBResult &result,
   full->setMovingAtoms(std::move(moving));
   full->setPeriodicCell(config.cell);
   full->setConvergenceForceNorm(config.convergence_force_norm);
+  full->setConvergenceForceTolerance(config.conv_tol);
   full->setSpringBounds(config.spring_constant, config.spring_constant_min);
   full->setGeometricSpring(result.path->geometricSpring());
   for (int image = 0; image < n_images; ++image) {
@@ -2715,6 +2726,8 @@ NB_MODULE(_core, m) {
               return "uncertified_force_stop";
             case R::InvalidAtomsConfiguration:
               return "invalid_atoms_configuration";
+            // Only the burst of a band stops for this reason.
+            case R::MeasuredHigherOrder:
             case R::Unspecified:
               break;
             }
@@ -3733,6 +3746,28 @@ NB_MODULE(_core, m) {
       .def("rigid_null_deflation_enabled",
            &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
            "Return whether rigid-motion nullspace deflation is enabled.")
+      .def(
+          "set_fit_rows",
+          [](gpr::GaussianProcessRegression &gp, int rows) {
+            if (rows < 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "fit rows must be 0 (every observation) or "
+                            "positive");
+            }
+            gp.setOptimizationSubsetHistory(rows);
+          },
+          "rows"_a,
+          "Set how many training observations the hyperparameter fit uses at "
+          "most. 0 fits on every one, and the fit is then independent of "
+          "their order. The posterior always uses every observation.")
+      .def(
+          "get_fit_rows",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const int rows = gp.getOptimizationSubsetHistory();
+            return rows == std::numeric_limits<int>::max() ? 0 : rows;
+          },
+          "Number of training observations the next hyperparameter fit uses "
+          "at most, 0 for every one.")
       .def("set_disable_output_normalization",
            &gpr::GaussianProcessRegression::setDisableOutputNormalization,
            "enabled"_a,
@@ -4655,8 +4690,7 @@ NB_MODULE(_core, m) {
           "enable_climbing_image",
           [](gpr::neb::NEBPath &self) { self.enableClimbingImage(); },
           "Step: mark the highest-energy intermediate as climbing image when "
-          "its energy is strictly above both endpoints; otherwise no image "
-          "climbs.")
+          "it lies above both endpoints; otherwise no image climbs.")
       .def("highest_energy_image_index",
            &gpr::neb::NEBPath::highestEnergyImageIndex,
            "Highest finite interior energy, or -1 when none exists.")
@@ -4937,7 +4971,8 @@ NB_MODULE(_core, m) {
               "The vibrational-index gate ran on this result.")
       .def_ro(
           "index_refused", &gpr::neb::GPNEBResult::index_refused,
-          "A force-quiet point failed the index-1 gate and no budget remains.")
+          "A force-quiet point failed the index-1 gate, and no budget remains "
+          "or the band shows no way on.")
       .def_ro(
           "index_continue", &gpr::neb::GPNEBResult::index_continue,
           "The gate stepped the climbing image; the caller resumes the search.")

@@ -31,10 +31,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -2833,4 +2836,215 @@ TEST(GprEngineResidualPrior, CallbackScratchIsCartesian)
         EXPECT_DOUBLE_EQ(slot, 8.0);
     for (double slot: outs.poison)
         EXPECT_DOUBLE_EQ(slot, 12345.0);
+}
+
+namespace {
+
+/// Three atoms joined by quartic springs of unit length. Energy and force are
+/// polynomials in the coordinates, so an answer of the engine is compared with
+/// the truth and not with a stored number.
+struct QuarticTriangle {
+    static constexpr long kAtoms = 3;
+    static constexpr std::size_t kDof = 9;
+    static constexpr int kAtomicNrs[kAtoms] = {8, 1, 1};
+
+    long calls = 0;
+
+    static void evaluate(const double* x, double& energy, double* force)
+    {
+        energy = 0.0;
+        std::fill_n(force, kDof, 0.0);
+        for (long i = 0; i < kAtoms; ++i) {
+            for (long j = i + 1; j < kAtoms; ++j) {
+                double bond[3] = {0.0, 0.0, 0.0};
+                double excess = -1.0;
+                for (long c = 0; c < 3; ++c) {
+                    bond[c] = x[3 * i + c] - x[3 * j + c];
+                    excess += bond[c] * bond[c];
+                }
+                energy += 0.25 * excess * excess;
+                for (long c = 0; c < 3; ++c) {
+                    force[3 * i + c] -= excess * bond[c];
+                    force[3 * j + c] += excess * bond[c];
+                }
+            }
+        }
+    }
+
+    static int oracle(void* ctx, long, const double* x, const int*,
+                      double* force, double* energy, const double*)
+    {
+        ++static_cast<QuarticTriangle*>(ctx)->calls;
+        evaluate(x, *energy, force);
+        return 0;
+    }
+
+    /// A right-angled triangle with every coordinate moved by at most
+    /// \p amplitude. The raw generator words give the same geometries with
+    /// every standard library.
+    static std::vector<double> geometry(std::mt19937& rng, double amplitude)
+    {
+        std::vector<double> x = {0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0};
+        for (double& coordinate: x) {
+            const double unit = static_cast<double>(rng()) / 4294967295.0;
+            coordinate += amplitude * (2.0 * unit - 1.0);
+        }
+        return x;
+    }
+};
+
+/// The learning engine after \p rows oracle calls and one incorporation
+/// boundary.
+std::unique_ptr<pot::EnginePotential> trainedEngine(
+    const std::vector<unsigned char>& config, QuarticTriangle& truth,
+    std::mt19937& rng, int rows, double amplitude)
+{
+    std::string err;
+    auto engine = pot::EnginePotential::open(enginePath(), config, err);
+    if (engine == nullptr) {
+        ADD_FAILURE() << err;
+        return nullptr;
+    }
+    RgpotEngineCallbacks callbacks{};
+    callbacks.ctx = &truth;
+    callbacks.oracle = QuarticTriangle::oracle;
+    EXPECT_EQ(engine->setCallbacks(callbacks), RGPOT_ENGINE_OK);
+    for (int row = 0; row < rows; ++row) {
+        const std::vector<double> x = QuarticTriangle::geometry(rng, amplitude);
+        std::vector<double> force(QuarticTriangle::kDof, 0.0);
+        double energy = 0.0;
+        double variance = -1.0;
+        EXPECT_EQ(engine->force(QuarticTriangle::kAtoms, x.data(),
+                                QuarticTriangle::kAtomicNrs, nullptr,
+                                force.data(), &energy, &variance),
+                  RGPOT_ENGINE_OK)
+            << engine->lastError();
+        EXPECT_DOUBLE_EQ(variance, 0.0);
+    }
+    // Rows do not answer before a boundary, so each of them is an oracle call.
+    EXPECT_EQ(truth.calls, rows);
+    EXPECT_EQ(engine->hint({}, err), RGPOT_ENGINE_OK) << err;
+    EXPECT_GT(engine->modelState(), 0u);
+    return engine;
+}
+
+std::vector<unsigned char> gateConfig(double lo, double hi)
+{
+    RgpotEngineGprGate gate{};
+    gate.magic = RGPOT_ENGINE_GPR_GATE_MAGIC;
+    gate.version = RGPOT_ENGINE_GPR_GATE_VERSION;
+    gate.sigmaLoFactor = lo;
+    gate.sigmaHiFactor = hi;
+    gate.refitTrainingRevisions = 5;
+    std::vector<unsigned char> config(sizeof gate);
+    std::memcpy(config.data(), &gate, sizeof gate);
+    return config;
+}
+
+/// An answer of the engine beside the truth at the same geometry.
+struct ComparedAnswer {
+    bool from_oracle = false;
+    double variance = -1.0;
+    double energy_miss = 0.0;
+    double largest_force_miss = 0.0;
+    double squared_force_miss = 0.0;
+    double squared_force = 0.0;
+};
+
+ComparedAnswer compareAnswer(pot::EnginePotential& engine,
+                             QuarticTriangle& truth,
+                             const std::vector<double>& x)
+{
+    ComparedAnswer answer;
+    std::vector<double> force(QuarticTriangle::kDof, 0.0);
+    double energy = 0.0;
+    const long before = truth.calls;
+    EXPECT_EQ(engine.force(QuarticTriangle::kAtoms, x.data(),
+                           QuarticTriangle::kAtomicNrs, nullptr, force.data(),
+                           &energy, &answer.variance),
+              RGPOT_ENGINE_OK)
+        << engine.lastError();
+    answer.from_oracle = truth.calls != before;
+
+    double true_energy = 0.0;
+    std::vector<double> true_force(QuarticTriangle::kDof, 0.0);
+    QuarticTriangle::evaluate(x.data(), true_energy, true_force.data());
+    answer.energy_miss = std::abs(energy - true_energy);
+    for (std::size_t i = 0; i < force.size(); ++i) {
+        const double miss = force[i] - true_force[i];
+        answer.largest_force_miss =
+            std::max(answer.largest_force_miss, std::abs(miss));
+        answer.squared_force_miss += miss * miss;
+        answer.squared_force += true_force[i] * true_force[i];
+    }
+    return answer;
+}
+
+}  // namespace
+
+// The first boundary turns the rows into the surface a host then drives on.
+// With a gate that never asks again every answer is the model's. The prior
+// alone, the mean energy with no force at all, leaves the whole squared force
+// of the oracle unexplained. One row already carries the repulsion of the two
+// hydrogens, which is most of it here, so a model that has learned its rows
+// leaves less than half.
+TEST(GprEngineLearning, AnswersOfTheModelFollowTheOracleAfterTheFirstBoundary)
+{
+    ASSERT_FALSE(enginePath().empty())
+        << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    for (const int rows: {1, 4, 8}) {
+        SCOPED_TRACE(rows);
+        std::mt19937 rng(20261223);
+        QuarticTriangle truth;
+        const auto engine =
+            trainedEngine(gateConfig(1e6, 1e6), truth, rng, rows, 0.1);
+        ASSERT_NE(engine, nullptr);
+        double unexplained = 0.0;
+        double total = 0.0;
+        for (int probe = 0; probe < 40; ++probe) {
+            const ComparedAnswer answer = compareAnswer(
+                *engine, truth, QuarticTriangle::geometry(rng, 0.1));
+            EXPECT_FALSE(answer.from_oracle) << "the gate was open";
+            EXPECT_GT(answer.variance, 0.0) << "geometry " << probe;
+            unexplained += answer.squared_force_miss;
+            total += answer.squared_force;
+        }
+        EXPECT_LT(unexplained, 0.5 * total);
+    }
+}
+
+// A host that passes no configuration gets the default gate. An answer is the
+// oracle's, exact and without variance, or the model's. The gate lets the model
+// answer while no force component deviates by more than the noise of the
+// default model, at most sqrt(2e-4) = 0.0141 eV/A, so an error of 0.1 eV/A in
+// a component stands at seven standard deviations or more.
+TEST(GprEngineLearning, DefaultGateAsksTheOracleForWhatTheModelHasNotLearned)
+{
+    ASSERT_FALSE(enginePath().empty())
+        << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    int from_model = 0;
+    int from_oracle = 0;
+    for (const int rows: {1, 4, 8, 16}) {
+        SCOPED_TRACE(rows);
+        std::mt19937 rng(20261223);
+        QuarticTriangle truth;
+        const auto engine = trainedEngine({}, truth, rng, rows, 0.1);
+        ASSERT_NE(engine, nullptr);
+        for (int probe = 0; probe < 40; ++probe) {
+            const ComparedAnswer answer = compareAnswer(
+                *engine, truth, QuarticTriangle::geometry(rng, 0.1));
+            if (answer.from_oracle) {
+                ++from_oracle;
+                EXPECT_DOUBLE_EQ(answer.variance, 0.0);
+                EXPECT_DOUBLE_EQ(answer.energy_miss, 0.0);
+                EXPECT_DOUBLE_EQ(answer.largest_force_miss, 0.0);
+                continue;
+            }
+            ++from_model;
+            EXPECT_GT(answer.variance, 0.0) << "geometry " << probe;
+            EXPECT_LT(answer.largest_force_miss, 0.1) << "geometry " << probe;
+        }
+    }
+    EXPECT_GT(from_model, 0);
+    EXPECT_GT(from_oracle, 0);
 }

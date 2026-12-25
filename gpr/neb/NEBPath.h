@@ -132,8 +132,8 @@ public:
     /**
      * @brief Enable climbing image on the highest-energy intermediate image.
      *
-     * The image climbs only when that energy is strictly above the higher
-     * endpoint. Otherwise no image climbs, and every interior image keeps
+     * The image climbs only when it lies above both endpoints by more than
+     * rounding. Otherwise no image climbs, and every interior image keeps
      * its spring.
      */
     void enableClimbingImage();
@@ -286,6 +286,17 @@ public:
         convergence_force_norm_ = norm;
     }
 
+    /** Force tolerance of the search, in the stopping norm. */
+    void setConvergenceForceTolerance(double tolerance)
+    {
+        convergence_force_tolerance_ = tolerance;
+    }
+
+    [[nodiscard]] double convergenceForceTolerance() const
+    {
+        return convergence_force_tolerance_;
+    }
+
     ConvergenceNormType convergenceForceNorm(Eigen::Index dof) const
     {
         return convergence_force_norm_.value_or(
@@ -337,6 +348,30 @@ public:
     Eigen::VectorXd tangentAt(int i) const
     {
         return tangent(i);
+    }
+
+    /** Displacement from one point to another in the frame of the first, by
+     *  the minimum image or after the rigid alignment that the band uses. */
+    [[nodiscard]] Eigen::VectorXd segmentDisplacement(
+        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;
+
+    /** The same from one image to another. */
+    [[nodiscard]] Eigen::VectorXd imageDisplacement(int from, int to) const
+    {
+        return segmentDisplacement(images_[from].positions,
+                                   images_[to].positions);
+    }
+
+    /** Record that measurements found no barrier between an endpoint and the
+     *  image next to it. Endpoints do not move, so one search asks once. */
+    void ruleOutBarrierBeside(int end)
+    {
+        barrier_ruled_out_[end == 0 ? 0 : 1] = true;
+    }
+
+    [[nodiscard]] bool barrierRuledOutBeside(int end) const
+    {
+        return barrier_ruled_out_[end == 0 ? 0 : 1];
     }
 
     /**
@@ -675,6 +710,8 @@ public:
 
 private:
     std::optional<ConvergenceNormType> convergence_force_norm_;
+    double convergence_force_tolerance_ = 0.05;  // GPNEBConfig::conv_tol
+    std::array<bool, 2> barrier_ruled_out_{};    // beside each endpoint
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
     /// Empty entries mean "no surrogate variance here", which is the
@@ -703,8 +740,6 @@ private:
     std::vector<char> moving_atoms_;
     Eigen::VectorXd climbing_curvature_direction_;
 
-    [[nodiscard]] Eigen::VectorXd segmentDisplacement(
-        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;
     void removeNetTranslation(Eigen::VectorXd& delta) const;
     [[nodiscard]] bool allAtomsFree() const;
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);

@@ -30,7 +30,7 @@ module gpridge
 
   !> C ABI version this module was written against (gpridge_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 28
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 29
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -2274,6 +2274,20 @@ module gpridge
       integer(c_int) :: out
     end function
 
+    integer(c_int) function c_gpr_model_set_fit_rows(model, rows) &
+        bind(C, name='gpr_model_set_fit_rows')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: rows
+    end function
+
+    integer(c_int) function c_gpr_model_get_fit_rows(model, out) &
+        bind(C, name='gpr_model_get_fit_rows')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     type(c_ptr) function c_gpr_potential_from_force_with_uncertainty(fn, &
         user_data) bind(C, name='gpr_potential_from_force_with_uncertainty')
       import :: c_ptr, c_funptr
@@ -2817,6 +2831,8 @@ module gpridge
     procedure :: get_rff_selection => gpmodel_get_rff_selection
     procedure :: set_rigid_null_deflation => gpmodel_set_rigid_null_deflation
     procedure :: get_rigid_null_deflation => gpmodel_get_rigid_null_deflation
+    procedure :: set_fit_rows => gpmodel_set_fit_rows
+    procedure :: get_fit_rows => gpmodel_get_fit_rows
     procedure :: predict_energy_variance_interval => &
         gpmodel_predict_energy_variance_interval
     procedure :: noise_floor_report => gpmodel_noise_floor_report
@@ -3570,6 +3586,32 @@ contains
     out_flag = 0_c_int
     rc = c_gpr_model_get_rigid_null_deflation(self%handle, out_flag)
     enabled = (rc == GPR_SUCCESS .and. out_flag /= 0_c_int)
+    call report_status(rc, ierr)
+  end function
+
+  !> Set how many training observations the hyperparameter fit uses at most.
+  !> 0 fits on every one, and the fit is then independent of their order.
+  subroutine gpmodel_set_fit_rows(self, rows, ierr)
+    class(GPModel), intent(inout) :: self
+    integer, intent(in) :: rows
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_fit_rows(self%handle, int(rows, c_int))
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Number of training observations the next hyperparameter fit uses at
+  !> most, 0 for every one.
+  function gpmodel_get_fit_rows(self, ierr) result(rows)
+    class(GPModel), intent(in) :: self
+    integer, intent(out), optional :: ierr
+    integer :: rows
+    integer(c_int) :: rc, out_rows
+
+    out_rows = 0_c_int
+    rc = c_gpr_model_get_fit_rows(self%handle, out_rows)
+    rows = int(out_rows)
     call report_status(rc, ierr)
   end function
 

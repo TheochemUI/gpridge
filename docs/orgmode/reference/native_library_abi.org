@@ -28,6 +28,8 @@ additions. The layout revision changes when a struct layout changes.
 ** rgmin
 
 GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
+Minor 66 declares =rgmin_minimize_hvp_precond=, the trust-region Newton-CG driver with which =gpr/auxiliary/InternalCoordinates.cpp= retracts an internal step of more than 160 active coordinates.
+Minor 68 is the floor: it adds =noise_eps_f= to =rgmin_control_t=, the rounding level of the value at which that retraction stops.
 Minor 43 declares =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to preserve the caller-computed reciprocal curvature.
 Meson also checks the header for the BFGS and SR1 update exports.
 The bundled rgmin supplies both.

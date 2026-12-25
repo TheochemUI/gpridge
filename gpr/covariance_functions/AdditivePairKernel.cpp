@@ -76,11 +76,10 @@ SeValue squaredExponential(double magnitude, double s, double delta)
     return out;
 }
 
-PairTermWeights pairTermWeights(double magnitude, double s, double delta,
-                                bool log_length_derivative)
+PairTermWeights pairTermWeightsFromSe(const SeValue& se, double s, double delta,
+                                      bool log_length_derivative)
 {
     PairTermWeights w;
-    const SeValue se = squaredExponential(magnitude, s, delta);
     if (se.vanished) return w;
     const double k = se.k;
     const double sd2 = se.sd2;
@@ -96,6 +95,13 @@ PairTermWeights pairTermWeights(double magnitude, double s, double delta,
     w.right = -w.left;
     w.product = s * k * (-2.0 + 5.0 * sd2 - sd2 * sd2);
     return w;
+}
+
+PairTermWeights pairTermWeights(double magnitude, double s, double delta,
+                                bool log_length_derivative)
+{
+    return pairTermWeightsFromSe(squaredExponential(magnitude, s, delta), s,
+                                 delta, log_length_derivative);
 }
 
 void requireDimension(const Eigen::MatrixXd& positions, Eigen::Index dof,
@@ -141,26 +147,47 @@ void configurationPairBlocks(const AdditivePairKernel::PairFeatures& left,
     std::vector<Eigen::VectorXd> right_coefficient(
         channels, Eigen::VectorXd::Zero(count));
     std::vector<Eigen::VectorXd> product(channels, Eigen::VectorXd::Zero(dof));
+    std::vector<double> energy(channels, 0.0);
+    std::vector<double> left_coefficient(channels, 0.0);
     for (Eigen::Index p = 0; p < count; ++p) {
         const auto& pair_p = pairs[static_cast<std::size_t>(p)];
         const double s = inverseLengthSquared(length_scales(pair_p.type));
-        std::vector<double> energy(channels, 0.0);
-        std::vector<double> left_coefficient(channels, 0.0);
+        std::fill(energy.begin(), energy.end(), 0.0);
+        std::fill(left_coefficient.begin(), left_coefficient.end(), 0.0);
         for (auto& row: product)
             row.setZero();
         for (Eigen::Index q = 0; q < count; ++q) {
             const auto& pair_q = pairs[static_cast<std::size_t>(q)];
             if (pair_q.type != pair_p.type) continue;
             const double delta = left.u(p) - right.u(q);
-            for (std::size_t channel = 0; channel < channels; ++channel) {
-                if (channel > 0 && types[channel - 1] != pair_p.type) continue;
-                const PairTermWeights w =
-                    pairTermWeights(magnitude_variance, s, delta, channel > 0);
-                energy[channel] += w.energy;
-                left_coefficient[channel] += w.left;
-                right_coefficient[channel](q) += w.right;
-                scatterPair(product[channel], pair_q, right.gradient, q,
-                            w.product);
+            const SeValue se = squaredExponential(magnitude_variance, s, delta);
+            const PairTermWeights w0 =
+                pairTermWeightsFromSe(se, s, delta, false);
+            energy[0] += w0.energy;
+            left_coefficient[0] += w0.left;
+            right_coefficient[0](q) += w0.right;
+            scatterPair(product[0], pair_q, right.gradient, q, w0.product);
+            if (channels > 1) {
+                bool need_deriv = false;
+                for (std::size_t channel = 1; channel < channels; ++channel) {
+                    if (types[channel - 1] == pair_p.type) {
+                        need_deriv = true;
+                        break;
+                    }
+                }
+                if (need_deriv) {
+                    const PairTermWeights w1 =
+                        pairTermWeightsFromSe(se, s, delta, true);
+                    for (std::size_t channel = 1; channel < channels;
+                         ++channel) {
+                        if (types[channel - 1] != pair_p.type) continue;
+                        energy[channel] += w1.energy;
+                        left_coefficient[channel] += w1.left;
+                        right_coefficient[channel](q) += w1.right;
+                        scatterPair(product[channel], pair_q, right.gradient, q,
+                                    w1.product);
+                    }
+                }
             }
         }
         for (std::size_t channel = 0; channel < channels; ++channel) {
@@ -456,16 +483,18 @@ Eigen::VectorXd AdditivePairKernel::contractJointLogLengthDerivatives(
                                 }
                             }
                             const double delta = left.u(p) - right.u(q);
+                            const SeValue se = squaredExponential(
+                                magnitude_variance, s, delta);
                             const auto contract =
                                 [&](const PairTermWeights& w) {
                                     return w.energy * block(0, 0) + w.left * l +
                                            w.right * r + w.product * mixed;
                                 };
-                            part(0) += contract(pairTermWeights(
-                                magnitude_variance, s, delta, false));
+                            part(0) += contract(
+                                pairTermWeightsFromSe(se, s, delta, false));
                             if (selected[type])
-                                part(type + 1) += contract(pairTermWeights(
-                                    magnitude_variance, s, delta, true));
+                                part(type + 1) += contract(
+                                    pairTermWeightsFromSe(se, s, delta, true));
                         }
                 }
             }

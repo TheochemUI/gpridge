@@ -6127,6 +6127,50 @@ gpr::Observation headObservation(const gpr::Observation& all, Eigen::Index n)
 }
 }  // namespace
 
+// The factor takes the constant term as one rank-one column and the
+// cross-covariance adds the same variance to its energy block. A value that is
+// not a variance has no such column. The model refuses it, so no posterior
+// predicts with a term that its factor lacks.
+TEST_F(GaussianProcessRegressionTest, InvalidConstantVarianceIsNoPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 4, 31, 0.4);
+    const auto observations =
+        makePairPotentialObservation(configuration, training);
+    configurePairLocalModel(*this, configuration, pairLocalTheta(), 0);
+    this->getLikGaussian().setSigma2(1e-4);
+    this->setUseZBLPriorMean(false);
+    const auto predict = [&]() {
+        gpr::Observation probe;
+        probe.R = 0.5 * (observations.R.row(0) + observations.R.row(1));
+        this->calculatePotentialDispatched(probe);
+        return probe;
+    };
+    const double valid = this->getConstantCovarianceFunction().getConstSigma2();
+    this->updateModelWithFullData(observations);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const gpr::Observation reference = predict();
+    ASSERT_TRUE(reference.E.allFinite());
+    ASSERT_TRUE(reference.G.allFinite());
+
+    for (const double invalid:
+         {-1e6, -1e-3, std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::infinity()}) {
+        SCOPED_TRACE(invalid);
+        this->getConstantCovarianceFunction().setConstSigma2(invalid);
+        this->updateModelWithFullData(observations);
+        EXPECT_FALSE(this->isDecomposedSuccessfully());
+        EXPECT_FALSE(predict().E.allFinite());
+    }
+
+    this->getConstantCovarianceFunction().setConstSigma2(valid);
+    this->updateModelWithFullData(observations);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const gpr::Observation again = predict();
+    EXPECT_TRUE((again.E.array() == reference.E.array()).all());
+    EXPECT_TRUE((again.G.array() == reference.G.array()).all());
+}
+
 #ifndef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        SerialAppendEligibilityTracksTheOperatorAndFreshPosterior)
@@ -11173,13 +11217,12 @@ gpr::Observation fourConfigurationObservation(const gpr::EigenMatrix& x1)
 }
 
 template <typename Regression>
-void configureStalledFit(Regression& reg,
-                         const gpr::AtomsConfiguration& conf_info)
+void configureStalledModel(Regression& reg,
+                           const gpr::AtomsConfiguration& conf_info)
 {
     gpr::GPRSetup settings;
     settings.jitter_sigma2 = 0.0;
     reg.setParameters(settings);
-    reg.setOptimizationSubsetHistory(2);
     auto& covariance = reg.getSexpAtCovarianceFunction();
     covariance.getLengthScaleRef().resize(1, 2);
     covariance.getLengthScaleRef() << 1.01550784341955, 0.0318205633854612;
@@ -11189,7 +11232,35 @@ void configureStalledFit(Regression& reg,
     reg.getLikGaussian().setSigma2(1e-8);
 }
 
+template <typename Regression>
+void configureStalledFit(Regression& reg,
+                         const gpr::AtomsConfiguration& conf_info)
+{
+    configureStalledModel(reg, conf_info);
+    reg.setOptimizationSubsetHistory(2);
+}
+
 }  // namespace
+
+TEST_F(GaussianProcessRegressionTest, InitializeReadsZeroHistoryAsEveryRow)
+{
+    // The parameters and the setter share one meaning of 0. Taken as a row
+    // count it would leave the fit the 2 latest of the 4 rows.
+    FailedFitDataRegression reg;
+    gpr::InputParameters parameters;
+    parameters.fps_history.value = 0;
+    reg.initialize(parameters, conf_info);
+    EXPECT_EQ(reg.getOptimizationSubsetHistory(),
+              std::numeric_limits<int>::max());
+    configureStalledModel(reg, conf_info);
+    reg.optimize(fourConfigurationObservation(x1));
+    const std::vector<Eigen::Index> every_row{4};
+    EXPECT_EQ(reg.fitted_row_counts, every_row);
+
+    parameters.fps_history.value = 3;
+    reg.initialize(parameters, conf_info);
+    EXPECT_EQ(reg.getOptimizationSubsetHistory(), 3);
+}
 
 TEST_F(GaussianProcessRegressionTest,
        NonEvaluableSubsetObjectiveEscalatesWhenEscalationIsOff)
@@ -20402,6 +20473,107 @@ TEST(HyperparameterIdentifiabilityTest, RowsInsideOneLengthScaleHoldTheLengths)
             EXPECT_EQ(after, before);
         else
             EXPECT_NE(after, before);
+    }
+}
+
+TEST(HyperparameterIdentifiabilityTest, OneRowHoldsTheLengthsOnRequest)
+{
+    // The mean absorbs the energy of a single row, so the likelihood knows the
+    // amplitude only through its ratio to the squared length scale. A free
+    // length runs to zero together with the amplitude, and the posterior is
+    // then the mean, without force and variance, at every other geometry.
+    // With the length held the posterior has a closed form. A pair of moving
+    // atoms counts twice in the squared distance, so two atoms r apart have
+    // the covariance m exp(-delta^2 / l^2), delta = 1/r - 1/r0. At the row the
+    // energy and the slope decouple, and the two Cartesian components of the
+    // slope repeat one datum. With the noise n of the training diagonal, the
+    // energy e0 and the slope s0 of the row, and
+    //   shrink = s / (s + n),  s = 4 m / (l^2 r0^4),
+    // the posterior is
+    //   E(r) = e0 - shrink r0^2 s0 delta exp(-delta^2 / l^2),
+    //   V(r) = m - m exp(-2 delta^2 / l^2)
+    //                  (m / (m + n) + 2 shrink delta^2 / l^2).
+    constexpr double r0 = 0.9;
+    constexpr double e0 = 0.7;
+    constexpr double s0 = 1.3;
+    // Fits the row and returns the length scale the fit started from.
+    const auto fit = [](GaussianProcessRegression& model) {
+        GPRSetup settings;
+        settings.jitter_sigma2 = 1e-6;
+        model.setParameters(settings);
+        model.updateConfiguration(makeH2ZblConfig());
+        model.setHssvdBackend(false);
+        model.setUncertaintyMode(UncertaintyMode::MAP);
+        model.setVarianceConvention(
+            GaussianProcessRegression::VarianceConvention::Latent);
+        model.getLikGaussian().setSigma2(1e-4);
+
+        Observation training;
+        training.R = h2ZblPositions(r0);
+        training.E.resize(1, 1);
+        training.E(0, 0) = e0;
+        training.G = Coord::Zero(1, 6);
+        training.G(0, 0) = -s0;
+        training.G(0, 3) = s0;
+        model.setHyperparameters(training, makeH2ZblConfig(), true, true, true);
+        const double seed =
+            model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0);
+        model.optimize(training);
+        EXPECT_TRUE(model.hasBeenOptimized());
+        return seed;
+    };
+
+    GaussianProcessRegression collapsed;
+    ASSERT_FALSE(collapsed.singleRowHoldsLengthScales());
+    const double seed = fit(collapsed);
+    EXPECT_LT(collapsed.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0),
+              0.1 * seed);
+    Observation away;
+    away.R = h2ZblPositions(1.0);
+    collapsed.calculatePotentialDispatched(away);
+    EXPECT_NEAR(away.E(0, 0), e0, 1e-9);
+    EXPECT_NEAR(away.G(0, 3), 0.0, 1e-9);
+
+    GaussianProcessRegression model;
+    model.setSingleRowHoldsLengthScales(true);
+    const double length = fit(model);
+    ASSERT_GT(length, 0.0);
+    const auto& kernel = model.getSexpAtCovarianceFunction();
+    EXPECT_EQ(kernel.getLengthScaleRef()(0, 0), length);
+    ASSERT_EQ(model.outputScale(), 1.0);
+    ASSERT_EQ(model.reportedVarianceCalibrationFactor(), 1.0);
+
+    const double m = kernel.getMagnSigma2();
+    const double n =
+        model.getLikGaussian().getSigma2() + model.getJitterSigma2();
+    ASSERT_GT(m, 0.0);
+    ASSERT_GT(n, 0.0);
+    const double l2 = length * length;
+    const double signal = 4.0 * m / (l2 * std::pow(r0, 4));
+    const double shrink = signal / (signal + n);
+    // The error of a dense solve: the order times the condition number, in
+    // units of the last place of the data and of the prior variance.
+    const double tolerance = 7.0 * (std::max(m, signal) + n) / n *
+                             std::numeric_limits<double>::epsilon() *
+                             std::max({1.0, m, s0});
+    for (const double r: {0.6, 0.8, 0.9, 1.0, 1.3, 2.5}) {
+        SCOPED_TRACE(r);
+        const double delta = 1.0 / r - 1.0 / r0;
+        const double decay = std::exp(-delta * delta / l2);
+        const double curve = 2.0 * delta * delta / l2;
+        const double slope =
+            shrink * r0 * r0 * s0 * decay * (1.0 - curve) / (r * r);
+        Observation query, spread;
+        query.R = spread.R = h2ZblPositions(r);
+        model.calculatePotentialDispatched(query);
+        model.calculateVarianceDispatched(spread);
+        EXPECT_NEAR(query.E(0, 0), e0 - shrink * r0 * r0 * s0 * delta * decay,
+                    tolerance);
+        EXPECT_NEAR(query.G(0, 3), slope, tolerance);
+        EXPECT_NEAR(query.G(0, 0), -slope, tolerance);
+        EXPECT_NEAR(spread.E(0, 0),
+                    m - m * decay * decay * (m / (m + n) + shrink * curve),
+                    tolerance);
     }
 }
 

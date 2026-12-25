@@ -4,8 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../gpr/covariance_functions/AdditivePairKernel.h"
@@ -13,9 +19,11 @@
 #include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/linalg/MpiCollectives.h"
 #include "../../../gpr/linalg/MpiCommunicator.h"
+#include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/MpiLifetime.h"
+#include "../../support/MappedFiles.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <Eigen/Cholesky>
 
@@ -28,13 +36,174 @@
 #endif
 
 namespace {
+std::optional<std::string> environment(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value ? std::optional<std::string>(value) : std::nullopt;
+}
+
+/// The transports that the caller of this test chose, read before any test.
+const std::optional<std::string> callers_transports =
+    environment("OMPI_MCA_btl");
+
+/// Replaces the launcher's variables for the life of this object.
+class Launch {
+public:
+    explicit Launch(
+        std::initializer_list<std::pair<const char*, const char*>> variables)
+    {
+        for (const char* name:
+             {"OMPI_COMM_WORLD_SIZE", "OMPI_COMM_WORLD_LOCAL_SIZE", "PMIX_RANK",
+              "PMI_RANK", "SLURM_STEP_NUM_NODES", "OMPI_MCA_btl"}) {
+            before_.emplace_back(name, environment(name));
+            unsetenv(name);
+        }
+        for (const auto& variable: variables)
+            setenv(variable.first, variable.second, 1);
+    }
+
+    ~Launch()
+    {
+        for (const auto& variable: before_) {
+            if (variable.second)
+                setenv(variable.first, variable.second->c_str(), 1);
+            else
+                unsetenv(variable.first);
+        }
+    }
+
+    Launch(const Launch&) = delete;
+    Launch& operator=(const Launch&) = delete;
+
+private:
+    std::vector<std::pair<const char*, std::optional<std::string>>> before_;
+};
+
+/// What Open MPI reads while MPI starts under this launch.
+std::optional<std::string> transportsDuringStart()
+{
+    const gpr::linalg::UnneededTransportsHidden hidden;
+    return environment("OMPI_MCA_btl");
+}
+
 void initializeMpi()
 {
     static int argc = 0;
     static char** argv = nullptr;
     static gpr::MpiLifetime lifetime(argc, argv);
 }
+
+#ifdef GPR_HAVE_MPI
+/// Two hydrogen atoms that both move.
+gpr::AtomsConfiguration hydrogenPair()
+{
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    conf.is_frozen.setZero(1, 2);
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.setConstant(1, 2, 1);
+    conf.type.setZero(1, 2);
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    return conf;
+}
+
+void configureKernel(gpr::GaussianProcessRegression& model,
+                     const gpr::AtomsConfiguration& conf)
+{
+    gpr::InputParameters parameters;
+    parameters.report_level.value = 0;
+    model.initialize(parameters, conf);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(0.7);
+    kernel.setMagnSigma2(1.7);
+    kernel.setConfInfo(conf);
+}
+
+/// Energy and gradient rows of the pair at growing distances.
+struct PairRows {
+    explicit PairRows(Eigen::Index count)
+    {
+        gpr::Coord positions = gpr::Coord::Zero(count, 6);
+        for (Eigen::Index row = 0; row < count; ++row)
+            positions(row, 3) = 0.9 + 0.1 * row;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions, packed, indices);
+    }
+
+    gpr::EigenMatrix packed;
+    Eigen::VectorXd indices;
+};
+#endif
 }  // namespace
+
+// A process without a launcher has no peer. The shared-memory transport would
+// leave its segment in /dev/shm, because only a launcher's daemon removes it.
+TEST(MpiStartTest, AProcessWithoutALauncherHidesTheTransportsToPeers)
+{
+    const Launch launch({});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+}
+
+// A job script can start a program without a launcher inside a step of
+// several nodes.
+TEST(MpiStartTest, TheSizeOfTheStepDoesNotGiveALoneProcessAPeer)
+{
+    const Launch launch({{"SLURM_STEP_NUM_NODES", "2"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+}
+
+// Open MPI 5 joins no PMI-1 or PMI-2 launch. Under `srun --mpi=pmi2` each
+// process is a world of its own, however many the step has.
+TEST(MpiStartTest, ALauncherThatOpenMpiCannotJoinGivesNoPeer)
+{
+    const Launch step({{"PMI_RANK", "1"}, {"SLURM_STEP_NUM_NODES", "1"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi,sm,uct");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+}
+
+TEST(MpiStartTest, RanksOnOneNodeHideLibfabricAlone)
+{
+    {
+        const Launch launch({{"OMPI_COMM_WORLD_SIZE", "4"},
+                             {"OMPI_COMM_WORLD_LOCAL_SIZE", "4"},
+                             {"PMIX_RANK", "0"}});
+        EXPECT_EQ(transportsDuringStart(), "^ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), std::nullopt);
+    }
+    const Launch step({{"PMIX_RANK", "0"}, {"SLURM_STEP_NUM_NODES", "1"}});
+    EXPECT_EQ(transportsDuringStart(), "^ofi");
+}
+
+TEST(MpiStartTest, RanksOnSeveralOrUnknownNodesKeepEveryTransport)
+{
+    {
+        const Launch launch({{"OMPI_COMM_WORLD_SIZE", "4"},
+                             {"OMPI_COMM_WORLD_LOCAL_SIZE", "2"},
+                             {"PMIX_RANK", "0"}});
+        EXPECT_EQ(transportsDuringStart(), std::nullopt);
+    }
+    {
+        const Launch step({{"PMIX_RANK", "0"}, {"SLURM_STEP_NUM_NODES", "2"}});
+        EXPECT_EQ(transportsDuringStart(), std::nullopt);
+    }
+    const Launch unknown({{"PMIX_RANK", "0"}});
+    EXPECT_EQ(transportsDuringStart(), std::nullopt);
+}
+
+TEST(MpiStartTest, TheChoiceOfTheCallerStays)
+{
+    const Launch launch({{"OMPI_MCA_btl", "self,tcp"}});
+    EXPECT_EQ(transportsDuringStart(), "self,tcp");
+    EXPECT_EQ(environment("OMPI_MCA_btl"), "self,tcp");
+}
 
 TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 {
@@ -45,6 +214,16 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 }
 
 #ifdef GPR_HAVE_MPI
+TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
+{
+    initializeMpi();
+    EXPECT_EQ(environment("OMPI_MCA_btl"), callers_transports);
+    if (!gpr::linalg::startsAlone() || callers_transports) return;
+    const std::optional<bool> mapped = gpr_test::mapsFile("sm_segment");
+    if (!mapped) GTEST_SKIP() << "this system has no /proc/self/maps";
+    EXPECT_FALSE(*mapped);
+}
+
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
 {
     initializeMpi();
@@ -75,40 +254,13 @@ TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
     initializeMpi();
     auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
     auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
-    gpr::AtomsConfiguration conf;
-    conf.positions.resize(1, 6);
-    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
-    conf.is_frozen.setZero(1, 2);
-    conf.id.resize(1, 2);
-    conf.id << 0, 1;
-    conf.atomicNrs.setConstant(1, 2, 1);
-    conf.type.setZero(1, 2);
-    conf.atoms_mov.resize(2);
-    conf.atoms_mov.type.setZero(1, 2);
-    conf.atoms_mov.positions = conf.positions;
-    conf.pairtype.setZero(1, 1);
-    conf.n_pt = 1;
-    const auto configure = [&](gpr::GaussianProcessRegression& model) {
-        gpr::InputParameters parameters;
-        parameters.report_level.value = 0;
-        model.initialize(parameters, conf);
-        auto& kernel = model.getSexpAtCovarianceFunction();
-        kernel.getLengthScaleRef().resize(1, 1);
-        kernel.setLengthScale(0.7);
-        kernel.setMagnSigma2(1.7);
-        kernel.setConfInfo(conf);
-    };
-    gpr::Coord positions = gpr::Coord::Zero(4, 6);
-    for (Eigen::Index row = 0; row < positions.rows(); ++row)
-        positions(row, 3) = 0.9 + 0.1 * row;
-    gpr::EigenMatrix packed;
-    Eigen::VectorXd indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        positions, packed, indices);
+    const gpr::AtomsConfiguration conf = hydrogenPair();
+    const PairRows rows(4);
+    const auto& [packed, indices] = rows;
     gpr::GaussianProcessRegression serial(self);
     gpr::GaussianProcessRegression collective(world);
-    configure(serial);
-    configure(collective);
+    configureKernel(serial, conf);
+    configureKernel(collective, conf);
     gpr::TrainingKernelGeometry geometry;
     ASSERT_TRUE(
         serial.prepareTrainingKernelGeometry(packed, indices, geometry));
@@ -124,6 +276,66 @@ TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
         ASSERT_TRUE(collective.evaluateTrainingCovarianceMatrixFromGeometry(
             geometry, packed, indices, actual, true));
         EXPECT_TRUE((actual.array() == expected.array()).all());
+    }
+}
+
+TEST(MpiCommunicatorTest, RankLocalEvaluationNeedsNoOtherRank)
+{
+    // The ranks share particles, grid points and samples among themselves, so
+    // one of them can have an evaluation that no other rank makes.
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    const gpr::AtomsConfiguration conf = hydrogenPair();
+    const PairRows fit(4), other(3);
+    const Eigen::VectorXd targets =
+        Eigen::VectorXd::LinSpaced(fit.packed.rows(), -0.4, 0.7);
+    // The kernel does not see a rigid motion of the pair, so only the noise
+    // makes the covariance positive definite.
+    const auto configure = [&conf](gpr::GaussianProcessRegression& model) {
+        configureKernel(model, conf);
+        model.getLikGaussian().setSigma2(1.0e-2);
+    };
+
+    gpr::GaussianProcessRegression serial(self);
+    configure(serial);
+    const Eigen::VectorXd theta =
+        serial.getSexpAtCovarianceFunction().combineParameters();
+    gpr::EigenMatrix fit_covariance, other_covariance;
+    serial.evaluateTrainingCovarianceMatrix(fit.packed, fit.indices,
+                                            fit_covariance);
+    serial.evaluateTrainingCovarianceMatrix(other.packed, other.indices,
+                                            other_covariance);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient expected(energy, gradient);
+    serial.evaluateEnergyAndGradientLocal(theta, fit.packed, fit.indices,
+                                          targets, expected);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+
+    // In the first round there is no process grid yet. In the second one the
+    // ranks hold the geometry of the fit.
+    gpr::GaussianProcessRegression model(world);
+    configure(model);
+    gpr::EigenMatrix actual;
+    for (int round = 0; round < 2; ++round) {
+        SCOPED_TRACE(round);
+        if (world->view().rank == 0) {
+            model.evaluateTrainingCovarianceMatrix(other.packed, other.indices,
+                                                   actual,
+                                                   /*serial_per_rank=*/true);
+            EXPECT_TRUE(actual == other_covariance);
+            double local_energy = 0.0;
+            Eigen::VectorXd local_gradient;
+            gpr::EnergyAndGradient local(local_energy, local_gradient);
+            model.evaluateEnergyAndGradientLocal(theta, fit.packed, fit.indices,
+                                                 targets, local);
+            EXPECT_EQ(local_energy, energy);
+            EXPECT_TRUE(local_gradient == gradient);
+        }
+        model.evaluateTrainingCovarianceMatrix(fit.packed, fit.indices, actual);
+        EXPECT_TRUE(actual == fit_covariance);
     }
 }
 
@@ -241,6 +453,39 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(MpiCommunicatorTest, RankLocalCallerLeavesTheSharedGeometryInPlace)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    const PairRows fit(4), other(3);
+    gpr::GaussianProcessRegression model(world);
+    configureKernel(model, hydrogenPair());
+    const auto* shared = model.fitGeometryFor(fit.packed, fit.indices);
+    ASSERT_NE(shared, nullptr);
+    if (world->view().rank == 0) {
+        EXPECT_EQ(model.fitGeometryFor(fit.packed, fit.indices,
+                                       /*rank_local=*/true),
+                  shared);
+        const auto* own = model.fitGeometryFor(other.packed, other.indices,
+                                               /*rank_local=*/true);
+        ASSERT_NE(own, nullptr);
+        EXPECT_EQ(own->n, other.packed.rows());
+        if (world->view().nprocs > 1) {
+            EXPECT_NE(own, shared);
+            EXPECT_EQ(model.fitGeometryFor(other.packed, other.indices,
+                                           /*rank_local=*/true),
+                      own);
+            EXPECT_EQ(model.fitGeometryBuildsForTesting(), 2u);
+        }
+    }
+    if (world->view().nprocs > 1) {
+        // Every rank still finds the first entry, and none builds again.
+        const std::size_t builds = model.fitGeometryBuildsForTesting();
+        EXPECT_EQ(model.fitGeometryFor(fit.packed, fit.indices), shared);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
+    }
+}
+
 TEST(MpiCommunicatorTest,
      AdditivePairFitsShareTheirGroupAndContractEachPairOnce)
 {

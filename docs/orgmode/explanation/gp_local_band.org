@@ -52,6 +52,14 @@ each image under the band projection, bounded by a trust sphere
 then measured with the oracle. The band is converged once every interior image
 has been measured at its current geometry with a force below the tolerance.
 
+The springs of this band are equal: each has the constant
+=--spring-constant=, and =--spring-constant-min= has no effect. Springs
+weighted by the energy need a measured energy at every image, and this band
+relaxes with predicted ones. No spring acts on the climbing image. When it is
+next to an endpoint, it goes at most half of the way there before it is
+measured again, so one step of the surrogate cannot carry it over a barrier
+close to that endpoint.
+
 A relaxation round has two phases. In the local phase, the atoms of the local
 set and their shell (the neighbours within =--gp-local-grow-radius=) move
 against a standing substrate on the pairs that touch them alone. The phase
