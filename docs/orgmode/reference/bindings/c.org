@@ -396,10 +396,15 @@ a non-finite input marginal likelihood, "unset" before any train, and
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
 ABI 1.13 adds a complete low-level workflow for reproducible GP studies.
-=gpr_model_train_marginal_likelihood_checked= fits the signal variance and
-descriptor length scales by the Gaussian negative log marginal likelihood
-alone. It uses every supplied row and disables hyperparameter-prior and
-barrier terms; positivity remains the parameter domain, not a tuned prior.
+=gpr_model_train_marginal_likelihood_checked= fits the signal variance, the
+noise variance and the descriptor length scales by the Gaussian negative log
+marginal likelihood alone. The configured noise is the start of the fit, not a
+fixed value. For data without noise, such as tightly converged energies and
+gradients, the best noise variance is zero. The fit can approach zero but not
+reach it, so it often ends with =GPR_ERR_OPTIMIZER=; =gpr_model_train= fits
+such data. The function uses every supplied row and disables
+hyperparameter-prior and barrier terms; positivity remains the parameter
+domain, not a tuned prior.
 The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length

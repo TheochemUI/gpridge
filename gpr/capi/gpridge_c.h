@@ -1275,6 +1275,11 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
  * not converge the fit restarts once, still prior-free; the report's
  * `optimizer_iterations` then covers both passes and gpr_model_fit_restarts
  * returns 1.
+ *
+ * The noise variance is fitted with the signal variance and the length
+ * scales, starting from the configured value. For data without noise its best
+ * value is zero, which the fit can approach but not reach, so it often ends
+ * with GPR_ERR_OPTIMIZER. gpr_model_train fits such data.
  */
 int gpr_model_train_marginal_likelihood_checked(
     gpr_model_t model, const double* R, size_t R_len, const double* E,
