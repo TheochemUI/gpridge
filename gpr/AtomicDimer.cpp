@@ -8891,6 +8891,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             maybeSkipAccurateViaVariance(middle_point);
         midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         bool midpoint_oracle_certified = !midpoint_from_surrogate;
+        bool trial_failed = false;
         if (!midpoint_from_surrogate) {
             // Mean, variance and oracle force refer to the same endpoint.
             // Each surrogate step enforces its trial constraints before
@@ -8914,6 +8915,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                              accepted_oracle_midpoint.R);
                 middle_point = accepted_oracle_midpoint;
                 midpoint_oracle_certified = false;
+                trial_failed = true;
             }
         }
         midpoint_appended = broadcastBool(midpoint_appended);
@@ -9021,7 +9023,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             rec.gradient = middle_point.G;
             rec.energy =
                 (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
-            rec.curvature = curvature;
+            // The curvature of a failed trial belongs to the trial, not to
+            // the accepted midpoint that stands in for it.
+            rec.curvature = trial_failed
+                                ? std::numeric_limits<double>::quiet_NaN()
+                                : curvature;
             rec.reference_alignment = phase_reference_alignment;
             rec.oracle_certified = midpoint_oracle_certified;
             rec.measured_descent_certified = measured_descent_certified;

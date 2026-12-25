@@ -13155,6 +13155,58 @@ TEST_F(AtomicDimerTest, SecondNegativeDirectionKeepsAFreeSearch)
     verifySecondNegativeDirectionEndsABurst(false);
 }
 
+// The potential fails at the first trial. The accepted midpoint stands in for
+// it in the history, and the phase has estimated no curvature there.
+void AtomicDimerTest::verifyFailedTrialLeavesNoCurvature()
+{
+    initializeRecoveryCommunicator();
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.setHssvdModeSelectionPolicy(
+        atmd::HssvdModeSelectionPolicy::ReferenceConnectedNegative);
+    dimer.setPreserveInitialAlignmentReference(true);
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.R(0, 3) += 0.05;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Constant(1, reference.cols(), 0.1);
+    dimer.middle_point_init = midpoint;
+    (void)estimateLowestModeFromGP(midpoint.R, dimer.orient_init);
+    ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
+    ASSERT_LT(dimer.surrogate_spectrum_.curvatures(0), 0.0);
+    gpr::Coord orientation = dimer.surrogate_spectrum_.modes.col(0).transpose();
+    const gpr::Coord accepted = midpoint.R;
+    int failures = 0;
+    pot::PotentialWrapper failing([&failures](long, const double*, const int*,
+                                              double*, double*, double*,
+                                              const double*) {
+        ++failures;
+        throw std::runtime_error("the calculation did not converge");
+    });
+    dimer.performGPRIterations(midpoint, orientation, failing);
+    ASSERT_GE(failures, 1);
+    const auto& history = dimer.getPhaseHistory();
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_FALSE(history.front().oracle_certified);
+    EXPECT_TRUE((history.front().position.array() == accepted.array()).all());
+    EXPECT_TRUE(std::isnan(history.front().curvature))
+        << history.front().curvature;
+}
+
+TEST_F(AtomicDimerTest, FailedTrialLeavesNoCurvatureInTheHistory)
+{
+    verifyFailedTrialLeavesNoCurvature();
+}
+
 void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
 {
     initializeRecoveryCommunicator();
