@@ -1,1 +1,0 @@
-A constant kernel whose variance is negative, NaN or infinite makes the model fail to condition again. Since 1.4.0 the factorization left such a term out and reported success, while the predictions still added it.

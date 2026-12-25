@@ -1,1 +1,0 @@
-With the ScaLAPACK or SLATE backend and more than one rank, evaluations that belong to a single rank (Stein variational particles, Laplace grid points, slice samples, leave-one-out geometries) entered collective steps since 1.4.0, and MPI aborted or hung when the ranks had different numbers of them. Such an evaluation takes no collective step now.

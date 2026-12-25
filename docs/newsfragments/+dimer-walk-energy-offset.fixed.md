@@ -1,1 +1,0 @@
-The soft-mode walk that follows a refused saddle certificate in the dimer reads predicted energies relative to the last measured point. A rejected step that starts from a predicted point is judged again after that point has been measured.

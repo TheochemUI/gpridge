@@ -1,1 +1,0 @@
-`SpectralMaternPullbackKernel::optimizeHyperparameters` runs rgmin's L-BFGS. The optimizer it replaces reported `converged` with a gradient above the tolerance as soon as a step no longer changed the likelihood (since 1.3.0). `converged` now means that no gradient entry exceeds `grad_inf_tol`, or that the fit ended on a `relative_nlml_tol` the caller set.

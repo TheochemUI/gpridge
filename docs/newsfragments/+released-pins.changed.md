@@ -1,1 +1,0 @@
-Bump the bundled wraps of `rgmin` to `v1.7.0` (`4a1bc661`), `rgdesc` to `v0.3.1` (`1b0e5c50`) and `rgsaddle` to `v2.1.0` (`c6a9f097`). The three use `rgsafemath-core` 0.10.1 (was 0.6.0), and their sums and dot products carry the rounding errors along. Fits, descriptor metrics and band steps can return other last bits. The C ABIs that GPRidge calls keep their major versions.

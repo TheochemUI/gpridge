@@ -1,1 +1,0 @@
-The model of `libgpr_engine` changes only at an incorporation boundary: a batch call or `rgpot_engine_hint`. After the first boundary every prediction took in the rows that waited for the next one, so energies, forces and `rgpot_engine_model_state` changed between two boundaries and `on_model_update` did not report the change to a host that keeps quasi-Newton history.

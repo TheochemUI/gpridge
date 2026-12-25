@@ -1,1 +1,0 @@
-A dimer phase whose trial the potential could not evaluate no longer offers its image to the recovery of an OCI-NEB burst. Its record joined the last accepted midpoint to the curvature of the failed trial, so a midpoint without a negative curvature could count as one with it.

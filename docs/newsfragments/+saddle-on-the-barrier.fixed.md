@@ -1,1 +1,0 @@
-One image ends a search only when it stands on the barrier: above both endpoints, and not in the well of one of them. `gp_oie` and `gp_aie` could return a quiet image below the higher endpoint or in its well as the saddle, and `gp_local` could step over a barrier close to an endpoint and return the geometry of that endpoint.

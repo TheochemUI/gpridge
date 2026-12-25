@@ -1,1 +1,0 @@
-`fps_history = 0` in `gpr::InputParameters` and in the Python `gpr_params` fits the hyperparameters on every row. `GaussianProcessRegression::initialize` read the 0 as a row count, so the fit kept only the 2 latest rows.

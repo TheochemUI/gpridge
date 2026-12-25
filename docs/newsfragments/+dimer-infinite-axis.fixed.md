@@ -1,1 +1,0 @@
-A dimer axis with an infinite component publishes no image: `AtomicDimer::rotateDimer` keeps the caller's image, as it does for a NaN axis. It stored infinite coordinates and NaN forces, whose sign depended on the optimization level of the build.

@@ -1,1 +1,0 @@
-The `gp_oie` search measures the image that stops its relaxation. It used to measure the image that was uncertain before the relaxation instead, even when the model knew the force at the place to which the relaxation had moved it. A search could then repeat the same relaxation for about a hundred iterations, and spend each call on a place that it had measured already.
