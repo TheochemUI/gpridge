@@ -184,7 +184,7 @@ jobs:
 
   sanitizer-matrix:
     # One after the other the parts reach the six hours that a hosted job may
-    # take: two builds with all tests, both suites and eleven fuzzers.
+    # take: two builds with all tests, both suites and all fuzzers.
     name: Full sanitizer matrix (${{ matrix.checks }})
     runs-on: ubuntu-latest
     strategy:
@@ -193,7 +193,7 @@ jobs:
         include:
           - checks: address and undefined
             part: address
-          - checks: checked-entry fuzzers
+          - checks: fuzzers
             part: fuzzers
           - checks: thread
             part: optional

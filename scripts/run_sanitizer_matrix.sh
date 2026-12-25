@@ -61,6 +61,10 @@ CAPI_TESTS=(
 FUZZERS=(
   fuzz_toml_config:toml
   fuzz_binary_config:binary
+  fuzz_capi_calls:capi
+  fuzz_environment_types:environment
+  fuzz_seed_kernel:seed
+  fuzz_readcon_frame:readcon
   fuzz_capi_train_checked:capi_checked
   fuzz_capi_update_checked:capi_checked
   fuzz_capi_predict_checked:capi_checked
@@ -392,10 +396,39 @@ run_address_part() {
   fi
 }
 
+# Succeed when FUZZERS names every fuzzer of the build, so that none is built but
+# never run.
+all_fuzzers_listed() {
+  local build_dir="$1"
+  local status=0
+  local name
+  local -a built
+  mapfile -t built < <(meson introspect "$build_dir" --targets | python3 -c '
+import json, sys
+
+for target in json.load(sys.stdin):
+    if target["name"].startswith("fuzz_"):
+        print(target["name"])')
+  if ((${#built[@]} == 0)); then
+    printf 'the build has no fuzzer: %s\n' "$build_dir" >&2
+    return 1
+  fi
+  for name in "${built[@]}"; do
+    if ! contains_exact "$name" "${FUZZERS[@]%%:*}"; then
+      printf 'fuzzer without an entry in FUZZERS: %s\n' "$name" >&2
+      status=1
+    fi
+  done
+  return "$status"
+}
+
 run_fuzzers_part() {
   local fuzzer
-  printf '==> fuzz parsers and checked C API targets for %s seconds each\n' "$FUZZ_SECONDS"
+  printf '==> fuzz %d targets for %s seconds each\n' "${#FUZZERS[@]}" "$FUZZ_SECONDS"
   configure_address_build
+  if ! all_fuzzers_listed "$asan_build"; then
+    overall_status=1
+  fi
   meson compile -C "$asan_build" "${FUZZERS[@]%%:*}"
   for fuzzer in "${FUZZERS[@]}"; do
     if ! run_fuzzer_target "$asan_build" "${fuzzer%%:*}" "${fuzzer##*:}"; then
