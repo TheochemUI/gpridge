@@ -1,0 +1,1 @@
+gpridge configures again as a Meson subproject. It looked for its wraps below its own directory, replaced a `cargo` that the parent project had already looked up, and needed an rgpot with its own patches.

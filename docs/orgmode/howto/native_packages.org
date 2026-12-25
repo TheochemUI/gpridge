@@ -47,6 +47,9 @@ Checked: the option set above configures in the =python= pixi environment
 (=meson setup= only; the build was not run for this page). The CI job builds
 and installs it on =ubuntu-latest=.
 
+A Meson project can instead take gpridge as a subproject and link the variable
+=gpridge_dep= from it, as =tests/subproject= does.
+
 * Select an installation
 
 An installation provides =include/gpr/capi/gpridge_c.h=, =libgpridge=,
