@@ -3218,6 +3218,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index expansions = 0;
     Eigen::Index refreshes = 0;
     Eigen::Index pair_checks = 0;
+    Eigen::Index searched_directions = 0;
     bool pair_refused = false;
     // The mass-weighted mode maximized at the last accepted step.
     Eigen::VectorXd followed;
@@ -3539,9 +3540,36 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 if (refined.valid &&
                     refined.curvatures.size() == checked_count &&
                     refined.action.allFinite()) {
+                    // These modes are the model's, and the model is inexact:
+                    // measured positive, they can still lie beside a
+                    // negative mode. The model completed with their actions
+                    // has a second mode that leans out of the block. Two
+                    // gradients measure that part, and the search goes on
+                    // until the model expects the second curvature to stand,
+                    // or has spent an eighth of the calls of the complete
+                    // stencil.
+                    const auto action_along =
+                        [&](const Eigen::VectorXd& mode) -> Eigen::VectorXd {
+                        const Eigen::VectorXd direction =
+                            mode.cwiseQuotient(root);
+                        const double norm = direction.norm();
+                        const Eigen::MatrixXd rows =
+                            sample(gpr::optim::centralDifferencePoints(
+                                x, dimer_sep, direction / norm));
+                        if (rows.rows() != 2) return {};
+                        return (rows.row(0) - rows.row(1))
+                                   .transpose()
+                                   .cwiseQuotient(root) *
+                               (norm / (2.0 * dimer_sep));
+                    };
+                    const auto search = gpr::optim::searchSecondNegativeMode(
+                        model, basis, steering, refined.action, refined.error,
+                        n / 8, action_along);
+                    if (!sampled) break;
+                    searched_directions += search.measured;
                     Eigen::MatrixXd measured =
-                        gpr::optim::completeMeasuredHessian(model, steering,
-                                                            refined.action);
+                        gpr::optim::completeMeasuredHessian(model, search.basis,
+                                                            search.action);
                     if (measured.rows() == dof && measured.allFinite()) {
                         model = std::move(measured);
                         measured_here = true;
@@ -3549,26 +3577,22 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                         if (!resolve()) break;
                         lowest = basis * modes.col(0);
                     }
-                    // The lowest of the measured curvatures beyond the
-                    // first decides: the second steering mode or a weak one.
-                    const double lowest_other =
-                        refined.curvatures.tail(checked_count - 1).minCoeff();
-                    const bool refused =
-                        std::isfinite(refined.error) &&
-                        lowest_other < -std::max(refined.error, 0.0);
                     log_man << "Measured partitioned RFO: four-point "
                                "curvatures of the steering pair after step "
                             << steps << " are " << refined.curvatures(0) << " "
                             << refined.curvatures(1) << " (error "
                             << refined.error << "; " << checked_count - 2
-                            << " further weak mode(s), lowest of all but the "
-                               "first "
-                            << lowest_other << "); "
-                            << (refused ? "one beyond the first is negative, "
-                                          "the walk continues.\n"
-                                        : "none beyond the first is "
-                                          "negative.\n");
-                    if (refused) pair_refused = true;
+                            << " further weak mode(s)); with "
+                            << search.measured
+                            << " further direction(s) the second curvature is "
+                            << search.second << " and the completed model's "
+                            << search.predicted << "; "
+                            << (search.negative
+                                    ? "one beyond the first is negative, "
+                                      "the walk continues.\n"
+                                    : "none beyond the first is "
+                                      "negative.\n");
+                    if (search.negative) pair_refused = true;
                 }
             }
             // The model now holds the measured actions of the pair with
@@ -3944,7 +3968,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << " radius expansions, " << cap_expansions
             << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks
-            << " four-point pair checks, " << internal_steps
+            << " four-point pair checks with " << searched_directions
+            << " further directions, " << internal_steps
             << " trials in internal coordinates), moved "
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
