@@ -48,7 +48,9 @@ Checked: the option set above configures in the =python= pixi environment
 and installs it on =ubuntu-latest=.
 
 A Meson project can instead take gpridge as a subproject and link the variable
-=gpridge_dep= from it, as =tests/subproject= does.
+=gpridge_dep= from it, as =tests/subproject= does. An rgpot of the parent has
+to be 3.8.0 or newer. The parent's minimage may be headers only, when
+the parent itself links the library. A subproject writes no SBOM.
 
 * Select an installation
 

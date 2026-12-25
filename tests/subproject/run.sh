@@ -23,6 +23,14 @@ sed -i 's/rgpot_dep_no_openmp/_rgpot_serial_dep/' \
     "$work/subprojects/rgpot/meson.build" \
     "$work/subprojects/rgpot/CppCore/meson.build"
 
+# Its minimage does not name the library that it compiles, like that of a parent
+# with only the headers, which links the crate itself.
+cp "$source_root/subprojects/minimage.wrap" "$work/subprojects/"
+cp -r "$source_root/subprojects/packagefiles" "$work/subprojects/"
+meson subprojects download --sourcedir "$work" minimage
+sed -i 's/\bminimage_cargo\b/_minimage_parts/g' \
+    "$work/subprojects/minimage/meson.build"
+
 meson setup "$work/build" "$work"
 meson compile -C "$work/build"
 meson test -C "$work/build" --no-rebuild --verbose uses_gpridge

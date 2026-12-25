@@ -618,6 +618,12 @@ if minimage_dep.type_name() == 'internal'
 else
     minimage_pc_requires = 'minimage'
 endif
+# The library that the subproject compiled, empty when a parent project brings
+# a minimage of headers only and links the crate itself.
+minimage_built = []
+if minimage_dep.type_name() == 'internal'
+    minimage_built += subproject('minimage').get_variable('minimage_cargo', [])
+endif
 linkcell_dep = dependency(
     'linkcell',
     version: '>=0.3.11',
@@ -2342,8 +2348,27 @@ _rgpot_opts += [
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
-rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
+# 3.8.0 is the first release with rgpot/elements.hpp and has_uma. A parent
+# project can bring its own rgpot, so the floor is checked here.
+rgpot_proj = subproject(
+    'rgpot',
+    version: '>=3.8.0',
+    default_options: _rgpot_opts,
+)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# As a subproject, gpridge can have wraps that were checked out below itself
+# before. Meson then uses these and makes no copy below the parent project.
+wrap_sources = {}
+wrap_builds = {}
+foreach name : ['minimage', 'rgpot', 'rgsaddle']
+    _wrap_below_parent = fs.is_dir(wrap_source_root / name)
+    wrap_sources += {
+        name: _wrap_below_parent ? wrap_source_root / name : meson.project_source_root() / 'subprojects' / name,
+    }
+    wrap_builds += {
+        name: _wrap_below_parent ? wrap_build_root / name : meson.project_build_root() / 'subprojects' / name,
+    }
+endforeach
 # engine-abi-header.patch adds this variable. The rgpot of a parent project
 # does not have it, and Meson refuses files() on another project's tree.
 _rgpot_names_engine_abi = rgpot_proj.get_variable('engine_abi_header', []).length() > 0
@@ -2357,7 +2382,7 @@ else
             find_program('python3'),
             '-c',
             'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])',
-            wrap_source_root / 'rgpot' / 'CppCore' / 'rgpot' / 'engine_c_abi.h',
+            wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'engine_c_abi.h',
             '@OUTPUT@',
         ],
         install: get_option('do_install'),
@@ -2367,7 +2392,7 @@ endif
 # A call site for a PotentialConfig arm is compiled only when that arm's
 # name is present in the pinned schema. The probe matches the name, so a
 # renumbered arm does not silently bind a different backend.
-_rgpot_schema = wrap_source_root / 'rgpot' / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
+_rgpot_schema = wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
 _rgpot_schema_arms = run_command(
     find_program('python3'),
     '-c',
@@ -2580,14 +2605,12 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_minimage_args = []
     _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
-    if minimage_dep.type_name() == 'internal'
-        _neighbour_minimage = subproject('minimage').get_variable(
-            'minimage_cargo',
-        )[0]
+    if minimage_built.length() > 0
+        _neighbour_minimage = minimage_built[0][0]
         _neighbour_inputs += _neighbour_minimage
         _neighbour_minimage_args = [
             '--minimage-source',
-            wrap_source_root / 'minimage',
+            wrap_sources['minimage'],
             '--minimage-built',
             _neighbour_minimage.full_path(),
         ]
@@ -2604,11 +2627,11 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
         command: [
             _ship_neighbour,
             '--rgpot',
-            wrap_source_root / 'rgpot',
+            wrap_sources['rgpot'],
             '--work',
             meson.project_build_root() / 'rgpot-neighbour',
             '--beside',
-            wrap_build_root / 'rgpot' / 'CppCore',
+            wrap_builds['rgpot'] / 'CppCore',
             '--cargo',
             find_program('cargo').full_path(),
             '--linkcell-out',
@@ -2630,7 +2653,7 @@ endif
 # newer minor (the minor that introduced the stamp). Keep in step with
 # GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
 # Rust core ship no rgpot.h and no stamp.
-rgpot_core_header = wrap_source_root / 'rgpot' / 'rgpot-core' / 'include' / 'rgpot.h'
+rgpot_core_header = wrap_sources['rgpot'] / 'rgpot-core' / 'include' / 'rgpot.h'
 if fs.is_file(rgpot_core_header)
     rgpot_abi_major = ''
     rgpot_abi_minor = ''
@@ -2708,7 +2731,7 @@ if get_option('use_cp2k').enabled() and not get_option('with_tests')
     error('use_cp2k=enabled requires -Dwith_tests=true')
 endif
 cp2k_engine_lib = disabler()
-_cp2k_header = wrap_source_root / 'rgpot' / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
+_cp2k_header = wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
 # The schema arm is present on the pinned rgpot even when libcp2k is
 # absent. CP2KPot is compiled into librgpot only when has_cp2k is true.
 _rgpot_has_cp2k = rgpot_proj.get_variable('has_cp2k', false)
@@ -2868,7 +2891,7 @@ endif
 _rgsaddle_cc = meson.get_compiler('c')
 # directory = rgsaddle in the wrap. The subproject object does not expose
 # its source root; the checkout is this path once configure has fetched it.
-_rgsaddle_src = wrap_source_root / 'rgsaddle'
+_rgsaddle_src = wrap_sources['rgsaddle']
 _rgsaddle_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 _rgsaddle_so_name = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
 _rgsaddle_rust_host = ''
@@ -2999,11 +3022,16 @@ else
     _sbom_python_version = _sbom_python.version()
 endif
 if sbom_enabled
-    # The generator needs Python 3.11 (requires-python), and checks every
-    # license expression against the SPDX license list with the
-    # license-expression package.
+    # The generator reads the introspection files of the whole build, which
+    # describe the parent when gpridge is a subproject. It needs Python 3.11
+    # (requires-python), and checks every license expression against the SPDX
+    # license list with the license-expression package.
     _sbom_unavailable = ''
-    if not _sbom_python_version.version_compare('>=3.11')
+    if meson.is_subproject()
+        _sbom_unavailable = '-Dsbom=@0@ needs gpridge as the top-level project'.format(
+            sbom_mode,
+        )
+    elif not _sbom_python_version.version_compare('>=3.11')
         _sbom_unavailable = '-Dsbom=@0@ needs Python 3.11 or newer; @1@ is @2@'.format(
             sbom_mode,
             _sbom_python.full_path(),
