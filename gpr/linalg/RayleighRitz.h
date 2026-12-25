@@ -68,52 +68,60 @@ inline Eigen::MatrixXd orthonormalComplement(const Eigen::MatrixXd& span)
     return qr.householderQ() * complement;
 }
 
-// Solves the Jacobi-Davidson correction KKT system
-//   [ A - theta I   u ][ t     ] = [ -r ]
-//   [ u^T           0 ][ alpha ]   [  0 ]
-// for the orthogonal correction t.  Davidson's subspace expansion
-// doi:10.1016/0021-9991(75)90065-0 and Jacobi-Davidson
-// doi:10.1137/S0895479894270427 are used in Sella's partial Hessian
-// diagonalization doi:10.1021/acs.jctc.9b00869.
-inline bool jacobiDavidsonCorrection(const Eigen::MatrixXd& A,
-                                     const double theta,
-                                     const Eigen::VectorXd& residual,
-                                     const Eigen::VectorXd& ritz_vector,
-                                     Eigen::VectorXd& correction,
-                                     double* alpha = nullptr)
+/// @brief Solves the Jacobi-Davidson correction KKT system
+///   [ A - theta I   U ][ t     ] = [ -r ]
+///   [ U^T           0 ][ alpha ]   [  0 ]
+/// for the correction t orthogonal to every column of U.
+///
+/// U holds the columns of @p span, scaled to unit length: the Ritz vector
+/// alone, or every direction measured so far, which leaves the correction
+/// outside the measured span. @p alpha receives one multiplier per column.
+/// Davidson's subspace expansion doi:10.1016/0021-9991(75)90065-0 and
+/// Jacobi-Davidson doi:10.1137/S0895479894270427 are used in Sella's partial
+/// Hessian diagonalization doi:10.1021/acs.jctc.9b00869.
+inline bool jacobiDavidsonCorrection(
+    const Eigen::MatrixXd& A, const double theta,
+    const Eigen::VectorXd& residual,
+    const Eigen::Ref<const Eigen::MatrixXd>& span, Eigen::VectorXd& correction,
+    double* alpha = nullptr)
 {
     const Eigen::Index n = A.rows();
+    const Eigen::Index k = span.cols();
     correction.resize(0);
-    if (n <= 0 || A.cols() != n || residual.size() != n ||
-        ritz_vector.size() != n || !A.allFinite() || !residual.allFinite() ||
-        !ritz_vector.allFinite() || !std::isfinite(theta))
+    if (n <= 0 || A.cols() != n || residual.size() != n || span.rows() != n ||
+        k == 0 || k > n || !A.allFinite() || !residual.allFinite() ||
+        !span.allFinite() || !std::isfinite(theta))
         return false;
 
-    const double u_norm = ritz_vector.norm();
-    if (u_norm <= detail::orthogonalizationTolerance(n)) return false;
-    const Eigen::VectorXd u = ritz_vector / u_norm;
+    Eigen::MatrixXd unit = span;
+    for (Eigen::Index column = 0; column < k; ++column) {
+        const double norm = unit.col(column).norm();
+        if (norm <= detail::orthogonalizationTolerance(n)) return false;
+        unit.col(column) /= norm;
+    }
 
-    Eigen::MatrixXd kkt = Eigen::MatrixXd::Zero(n + 1, n + 1);
+    Eigen::MatrixXd kkt = Eigen::MatrixXd::Zero(n + k, n + k);
     kkt.topLeftCorner(n, n) = A - theta * Eigen::MatrixXd::Identity(n, n);
-    kkt.topRightCorner(n, 1) = u;
-    kkt.bottomLeftCorner(1, n) = u.transpose();
+    kkt.topRightCorner(n, k) = unit;
+    kkt.bottomLeftCorner(k, n) = unit.transpose();
 
-    Eigen::VectorXd rhs = Eigen::VectorXd::Zero(n + 1);
+    Eigen::VectorXd rhs = Eigen::VectorXd::Zero(n + k);
     rhs.head(n) = -residual;
 
     Eigen::FullPivLU<Eigen::MatrixXd> lu(kkt);
     const Eigen::VectorXd solution = lu.solve(rhs);
-    if (solution.size() != n + 1 || !solution.allFinite()) return false;
+    if (solution.size() != n + k || !solution.allFinite()) return false;
 
     const double backward_scale =
         std::max({1.0, rhs.norm(), kkt.norm() * solution.norm()});
     const double backward_error = (kkt * solution - rhs).norm();
     const double backward_tolerance =
-        detail::orthogonalizationTolerance(n + 1) * backward_scale;
+        detail::orthogonalizationTolerance(n + k) * backward_scale;
     if (backward_error > backward_tolerance) return false;
 
     correction = solution.head(n);
-    if (alpha != nullptr) *alpha = solution(n);
+    if (alpha != nullptr)
+        Eigen::Map<Eigen::VectorXd>(alpha, k) = solution.tail(k);
     return correction.allFinite();
 }
 
