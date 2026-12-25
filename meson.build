@@ -331,6 +331,15 @@ gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 # the build directory; gpr_wheel_rpath / rgsaddle_install_rpath are unchanged.
 _origin = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
 gpr_wheel_libs = get_option('with_python') and not get_option('do_install')
+# An installed static library would have to contain its Rust libraries, and
+# Meson cannot merge those into it.
+if get_option('do_install') and get_option('default_library') != 'shared'
+    error(
+        '-Ddefault_library=@0@ builds a static libgpridge, which cannot be installed because it does not contain the Rust libraries it needs. Use -Ddefault_library=shared, or -Ddo_install=false to link it from the build tree.'.format(
+            get_option('default_library'),
+        ),
+    )
+endif
 macos_wheel = gpr_wheel_libs and host_machine.system() == 'darwin'
 macos_wheel_rust_libraries = []
 gpr_wheel_libdir = get_option('libdir')
@@ -1992,6 +2001,13 @@ if rgmin_dep.found()
     if rgmin_dep.type_name() == 'internal'
         rgmin_sub = subproject('rgmin', required: false)
         if rgmin_sub.found()
+            # The rgmin of a parent project may not say. The run-time check
+            # in gpr/ml/RgminAbi.h then finds it.
+            if not rgmin_sub.get_variable('rgmin_has_highs', true)
+                error(
+                    'gpridge needs rgmin with HiGHS, which keeps the hyperparameters of an L-BFGS fit inside their bounds: without it every such fit fails. Leave -Drgmin:rgmin_features at capi,highs and set LIBCLANG_PATH to the directory that contains libclang.so.',
+                )
+            endif
             rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
             rgmin_abi_major = rgmin_cpp.get_define(
                 'RGMIN_ABI_VERSION_MAJOR',

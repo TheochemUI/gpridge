@@ -2,6 +2,8 @@
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
 revision = 4a1bc66118c68e6b204b5b7339d92b386ba2a2a6
+# has-highs exports rgmin_has_highs, the state of the highs cargo feature.
+diff_files = rgmin/has-highs.patch
 
 [provide]
 dependency_names = rgmin

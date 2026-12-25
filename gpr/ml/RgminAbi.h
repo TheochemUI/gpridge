@@ -86,13 +86,34 @@ struct Stamp {
                     rgmin_abi_compatible(&compiled) != 0);
 }
 
+/// The message for a linked library without HiGHS; empty when it has it.
+/// rgmin keeps a step inside bounds with HiGHS only. The L-BFGS fits of the
+/// hyperparameters have bounds, so all of them would fail.
+[[nodiscard]] inline std::string missingHighs()
+{
+    const rgmin_control_t control = rgmin_control_default();
+    rgmin_solver_t* probe = rgmin_solver_create(RGMIN_LBFGS, &control, 1);
+    const bool available =
+        probe != nullptr && rgmin_solver_set_highs(probe, 1) == 0;
+    rgmin_solver_free(probe);
+    if (available) return {};
+    return "the loaded rgmin library was built without HiGHS, which gpridge "
+           "needs to keep the hyperparameters inside their bounds; build "
+           "rgmin with its cargo feature highs "
+           "(-Drgmin:rgmin_features=capi,highs)";
+}
+
 /// Checks the linked library once, before the first rgmin call. Throws
-/// std::runtime_error on a mismatch; there is no fallback.
+/// std::runtime_error on an ABI mismatch or without HiGHS; there is no
+/// fallback.
 inline void requireCompatibleLibrary()
 {
     static std::once_flag checked;
     static std::string failure;
-    std::call_once(checked, [] { failure = linkedLibraryMismatch(); });
+    std::call_once(checked, [] {
+        failure = linkedLibraryMismatch();
+        if (failure.empty()) failure = missingHighs();
+    });
     if (!failure.empty()) throw std::runtime_error(failure);
 }
 

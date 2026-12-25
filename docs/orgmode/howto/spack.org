@@ -90,8 +90,9 @@ Selected rules enforced by the recipe:
 - =+mpi= with the default =linalg=eigen= switches the Meson backend to
   =scalapack=; =+mpi= conflicts with =+openmp= and with non-distributed backends
   other than =eigen=, =scalapack=, and =slate=.
-- =+python= conflicts with =default_library=static= and sets =PYTHONPATH= and
-  =GPR_ENGINE_LIBRARY= in =setup_run_environment=.
+- =default_library=static= is refused: an installed libgpridge has to be shared.
+- =+python= sets =PYTHONPATH= and =GPR_ENGINE_LIBRARY= in
+  =setup_run_environment=.
 - =+uma= and =+metatomic= conflict with =blas=openblas= in Spack; select
   =blas=flexiblas= or =blas=netlib=.
 
