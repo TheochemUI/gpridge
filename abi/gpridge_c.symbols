@@ -1,7 +1,7 @@
 # Functions of the gpridge C API (gpr/capi/gpridge_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.29
+abi 1.30
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -222,3 +222,10 @@ gpr_model_posterior_covariance_batch
 gpr_model_posterior_covariance_batch_checked
 gpr_model_set_fit_rows
 gpr_model_get_fit_rows
+gpr_hgp_create
+gpr_hgp_destroy
+gpr_hgp_n_observations
+gpr_hgp_get_hyperparameters_checked
+gpr_hgp_observe_checked
+gpr_hgp_fit_checked
+gpr_hgp_predict_checked

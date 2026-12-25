@@ -521,6 +521,21 @@ struct PyScalarSurrogate {
   PyScalarSurrogate &operator=(const PyScalarSurrogate &) = delete;
 };
 
+// Owner of a gpr_hgp_t.
+struct PyHessianSurrogate {
+  gpr_hgp_t ptr = nullptr;
+  int n_coords = 0;
+  explicit PyHessianSurrogate(const std::vector<int> &atom_types)
+      : ptr(gpr_hgp_create(atom_types.data(), atom_types.size())),
+        n_coords(3 * static_cast<int>(atom_types.size())) {
+    if (!ptr)
+      raise_handle_create_failure("gpr_hgp_create failed");
+  }
+  ~PyHessianSurrogate() { gpr_hgp_destroy(ptr); }
+  PyHessianSurrogate(const PyHessianSurrogate &) = delete;
+  PyHessianSurrogate &operator=(const PyHessianSurrogate &) = delete;
+};
+
 // Owner of a gpr_psearch_t.
 struct PyParameterSearch {
   gpr_psearch_t ptr = nullptr;
@@ -7191,6 +7206,8 @@ NB_MODULE(_core, m) {
   using FesRows =
       Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
   using FesFlags = Eigen::Matrix<uint8_t, Eigen::Dynamic, 1>;
+  using HessianStack =
+      nb::ndarray<const double, nb::ndim<3>, nb::c_contig, nb::device::cpu>;
 
   nb::class_<gpr_fes_config_t>(m, "FESConfig")
       .def("__init__",
@@ -7449,6 +7466,84 @@ NB_MODULE(_core, m) {
             return gains;
           },
           "query"_a, "reductions"_a);
+
+  nb::class_<PyHessianSurrogate>(m, "HessianSurrogate")
+      .def(nb::init<const std::vector<int> &>(), "atom_types"_a)
+      .def_prop_ro("n_coords",
+                   [](const PyHessianSurrogate &self) { return self.n_coords; })
+      .def_prop_ro("n_observations",
+                   [](const PyHessianSurrogate &self) {
+                     return gpr_hgp_n_observations(self.ptr);
+                   })
+      .def("hyperparameters",
+           [](const PyHessianSurrogate &self) {
+             int count = 0;
+             double signal_variance = 0.0;
+             raise_for_c_status(gpr_hgp_get_hyperparameters_checked(
+                 self.ptr, nullptr, 0, &count, &signal_variance));
+             Eigen::VectorXd length_scales(count);
+             raise_for_c_status(gpr_hgp_get_hyperparameters_checked(
+                 self.ptr, length_scales.data(), length_scales.size(), nullptr,
+                 nullptr));
+             return nb::make_tuple(length_scales, signal_variance);
+           })
+      .def(
+          "observe",
+          [](PyHessianSurrogate &self, const FesRows &positions,
+             const Eigen::VectorXd &energies, const FesRows &gradients,
+             const std::optional<HessianStack> &hessians, double noise_energy,
+             double noise_gradient, double noise_hessian) {
+            raise_for_c_status(gpr_hgp_observe_checked(
+                self.ptr, positions.data(), positions.size(), energies.data(),
+                energies.size(), gradients.data(), gradients.size(),
+                hessians ? hessians->data() : nullptr,
+                hessians ? hessians->size() : 0,
+                static_cast<int>(positions.rows()),
+                static_cast<int>(positions.cols()), noise_energy,
+                noise_gradient, noise_hessian));
+          },
+          "positions"_a, "energies"_a, "gradients"_a, "hessians"_a = nb::none(),
+          "noise_energy"_a = 0.0, "noise_gradient"_a = 0.0,
+          "noise_hessian"_a = 0.0)
+      .def(
+          "fit",
+          [](PyHessianSurrogate &self, bool optimize) {
+            double likelihood = 0.0;
+            raise_for_c_status(
+                gpr_hgp_fit_checked(self.ptr, optimize ? 1 : 0, &likelihood));
+            return likelihood;
+          },
+          "optimize"_a = true)
+      .def(
+          "predict",
+          [](const PyHessianSurrogate &self, const FesRows &positions,
+             bool hessian) {
+            const auto points = static_cast<std::size_t>(positions.rows());
+            const auto width = static_cast<std::size_t>(positions.cols());
+            Eigen::VectorXd energy(positions.rows());
+            Eigen::VectorXd deviation(positions.rows());
+            FesRows gradient(positions.rows(), positions.cols());
+            const std::size_t size = hessian ? points * width * width : 0;
+            auto values =
+                std::make_unique<double[]>(std::max<std::size_t>(size, 1));
+            raise_for_c_status(gpr_hgp_predict_checked(
+                self.ptr, positions.data(), positions.size(),
+                static_cast<int>(points), static_cast<int>(width),
+                energy.data(), energy.size(), gradient.data(), gradient.size(),
+                hessian ? values.get() : nullptr, size, deviation.data(),
+                deviation.size()));
+            nb::object curvature = nb::none();
+            if (hessian) {
+              double *raw = values.release();
+              nb::capsule owner(raw, [](void *p) noexcept {
+                delete[] static_cast<double *>(p);
+              });
+              curvature = nb::cast(nb::ndarray<nb::numpy, double, nb::ndim<3>>(
+                  raw, {points, width, width}, owner));
+            }
+            return nb::make_tuple(energy, gradient, curvature, deviation);
+          },
+          "positions"_a, "hessian"_a = true);
 
   nb::class_<PyParameterSearch>(m, "ParameterSearch")
       .def(

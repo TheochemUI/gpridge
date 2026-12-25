@@ -2265,6 +2265,74 @@ integer(c_int) function c_gpr_sgp_noise_reduction_checked(sgp, query, query_len,
   real(c_double) :: gains_out(*)
 #+end_src
 
+** ~c_gpr_hgp_create~
+
+Molecular surrogate trained on Hessians (ABI 1.30). Arrays are one geometry after another; H and the optional outputs are c_ptr so that c_null_ptr with length 0 can be passed.
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function c_gpr_hgp_create(atom_types, atom_types_len)
+  integer(c_int), intent(in) :: atom_types(*)
+  integer(c_size_t), value :: atom_types_len
+#+end_src
+
+** ~c_gpr_hgp_destroy~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine c_gpr_hgp_destroy(hgp)
+  type(c_ptr), value :: hgp
+#+end_src
+
+** ~c_gpr_hgp_n_observations~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_hgp_n_observations(hgp)
+  type(c_ptr), value :: hgp
+#+end_src
+
+** ~c_gpr_hgp_get_hyperparameters_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_hgp_get_hyperparameters_checked(hgp, length_scales, length_scales_len, n_length_scales, signal_variance)
+  type(c_ptr), value :: hgp
+  type(c_ptr), value :: length_scales
+  integer(c_size_t), value :: length_scales_len
+  integer(c_int), intent(out) :: n_length_scales
+  real(c_double), intent(out) :: signal_variance
+#+end_src
+
+** ~c_gpr_hgp_observe_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_hgp_observe_checked(hgp, X, X_len, E, E_len, G, G_len, H, H_len, n_obs, n_coords, noise_energy, noise_gradient, noise_hessian)
+  type(c_ptr), value :: hgp
+  real(c_double), intent(in) :: X(*), E(*), G(*)
+  type(c_ptr), value :: H
+  integer(c_size_t), value :: X_len, E_len, G_len, H_len
+  integer(c_int), value :: n_obs, n_coords
+  real(c_double), value :: noise_energy, noise_gradient, noise_hessian
+#+end_src
+
+** ~c_gpr_hgp_fit_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_hgp_fit_checked(hgp, optimize, log_marginal_likelihood)
+  type(c_ptr), value :: hgp
+  integer(c_int), value :: optimize
+  real(c_double), intent(out) :: log_marginal_likelihood
+#+end_src
+
+** ~c_gpr_hgp_predict_checked~
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) function c_gpr_hgp_predict_checked(hgp, X, X_len, n_points, n_coords, E, E_len, G, G_len, H, H_len, E_std, E_std_len)
+  type(c_ptr), value :: hgp
+  real(c_double), intent(in) :: X(*)
+  integer(c_int), value :: n_points, n_coords
+  real(c_double) :: E(*)
+  type(c_ptr), value :: G, H, E_std
+  integer(c_size_t), value :: X_len, E_len, G_len, H_len, E_std_len
+#+end_src
+
 ** ~c_gpr_psearch_create~
 
 #+begin_src fortran :eval no :why declaration-listing
@@ -3181,7 +3249,7 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 29 |
+| ~GPR_C_ABI_MINOR~ | 30 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

@@ -4312,6 +4312,168 @@ impl Drop for ScalarSurrogate {
     }
 }
 
+/// Standard deviations of the errors of the values given to
+/// [`HessianSurrogate::observe`]. Zero means exact.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct HessianNoise {
+    pub energy: f64,
+    pub gradient: f64,
+    pub hessian: f64,
+}
+
+/// Posterior of a [`HessianSurrogate`], one geometry after another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HessianPrediction {
+    pub energy: Vec<f64>,
+    pub gradient: Vec<f64>,
+    /// Symmetric `n_coords` x `n_coords` matrices.
+    pub hessian: Vec<f64>,
+    pub energy_std: Vec<f64>,
+}
+
+/// Owner of a `gpr_hgp_t`, a molecular Gaussian process that learns
+/// energies, gradients and Hessians (ABI 1.30). Arrays are row-major, one
+/// row per geometry.
+pub struct HessianSurrogate {
+    ptr: raw::gpr_hgp_t,
+    n_coords: i32,
+}
+
+unsafe impl Send for HessianSurrogate {}
+
+impl HessianSurrogate {
+    /// `atom_types` holds one label per atom, such as the atomic number.
+    pub fn new(atom_types: &[i32]) -> Result<Self> {
+        let n_coords = len_to_i32(3 * atom_types.len(), "atom_types")?;
+        let ptr = unsafe { raw::gpr_hgp_create(atom_types.as_ptr(), atom_types.len()) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr, n_coords })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_hgp_t {
+        self.ptr
+    }
+
+    pub fn n_coords(&self) -> i32 {
+        self.n_coords
+    }
+
+    pub fn n_observations(&self) -> i32 {
+        unsafe { raw::gpr_hgp_n_observations(self.ptr) }
+    }
+
+    /// Length scales, one per pair of atom types, and the signal variance.
+    pub fn hyperparameters(&self) -> Result<(Vec<f64>, f64)> {
+        let mut count: c_int = 0;
+        let mut signal = 0.0;
+        check(unsafe {
+            raw::gpr_hgp_get_hyperparameters_checked(
+                self.ptr,
+                ptr::null_mut(),
+                0,
+                &mut count,
+                &mut signal,
+            )
+        })?;
+        let mut scales = vec![0.0; count.max(0) as usize];
+        check(unsafe {
+            raw::gpr_hgp_get_hyperparameters_checked(
+                self.ptr,
+                scales.as_mut_ptr(),
+                scales.len(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })?;
+        Ok((scales, signal))
+    }
+
+    /// Append geometries, all with a Hessian or all without.
+    pub fn observe(
+        &mut self,
+        positions: &[f64],
+        energies: &[f64],
+        gradients: &[f64],
+        hessians: Option<&[f64]>,
+        noise: HessianNoise,
+    ) -> Result<()> {
+        let n_obs = len_to_i32(energies.len(), "energies")?;
+        let (hessian_ptr, hessian_len) =
+            hessians.map_or((ptr::null(), 0), |h| (h.as_ptr(), h.len()));
+        check(unsafe {
+            raw::gpr_hgp_observe_checked(
+                self.ptr,
+                positions.as_ptr(),
+                positions.len(),
+                energies.as_ptr(),
+                energies.len(),
+                gradients.as_ptr(),
+                gradients.len(),
+                hessian_ptr,
+                hessian_len,
+                n_obs,
+                self.n_coords,
+                noise.energy,
+                noise.gradient,
+                noise.hessian,
+            )
+        })
+    }
+
+    /// Condition on the geometries and return the log marginal likelihood.
+    /// With `optimize` the length scales are fitted first.
+    pub fn fit(&mut self, optimize: bool) -> Result<f64> {
+        let mut likelihood = 0.0;
+        check(unsafe {
+            raw::gpr_hgp_fit_checked(self.ptr, c_int::from(optimize), &mut likelihood)
+        })?;
+        Ok(likelihood)
+    }
+
+    /// Posterior mean with its derivatives, and the energy's deviation.
+    pub fn predict(&self, positions: &[f64]) -> Result<HessianPrediction> {
+        let width = self.n_coords as usize;
+        let points = positions.len() / width;
+        let n_points = len_to_i32(points, "positions")?;
+        let mut out = HessianPrediction {
+            energy: vec![0.0; points],
+            gradient: vec![0.0; points * width],
+            hessian: vec![0.0; points * width * width],
+            energy_std: vec![0.0; points],
+        };
+        check(unsafe {
+            raw::gpr_hgp_predict_checked(
+                self.ptr,
+                positions.as_ptr(),
+                positions.len(),
+                n_points,
+                self.n_coords,
+                out.energy.as_mut_ptr(),
+                out.energy.len(),
+                out.gradient.as_mut_ptr(),
+                out.gradient.len(),
+                out.hessian.as_mut_ptr(),
+                out.hessian.len(),
+                out.energy_std.as_mut_ptr(),
+                out.energy_std.len(),
+            )
+        })?;
+        Ok(out)
+    }
+}
+
+impl Drop for HessianSurrogate {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_hgp_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
 /// Owner of a `gpr_psearch_t`: ask-and-tell minimization over a box.
 pub struct ParameterSearch {
     ptr: raw::gpr_psearch_t,

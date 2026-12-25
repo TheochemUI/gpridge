@@ -1570,3 +1570,35 @@ end
     @test psearch_best(search).loss == minimum(losses)
     @test size(psearch_propose(search, 2)) == (2, 2)
 end
+
+@testset "Hessian surrogate" begin
+    # A Morse diatomic along z.
+    function bond(r)
+        u = exp(-(r - 1.4))
+        slope, curvature = 0.34 * (u - u^2), 0.34 * (2u^2 - u)
+        block = [slope/r 0 0; 0 slope/r 0; 0 0 curvature]
+        return ([0.0 0 0 0 0 r], 0.17 * (u^2 - 2u), [0.0 0 -slope 0 0 slope],
+                [block -block; -block block])
+    end
+    hgp = HessianSurrogate([1, 1])
+    @test hgp_n_observations(hgp) == 0
+    for r in (1.2, 1.7)
+        x, e, g, h = bond(r)
+        hgp_observe!(hgp, x, [e], g; hessians=h)
+    end
+    x, e, g, _ = bond(1.45)
+    hgp_observe!(hgp, x, [e], g)
+    @test hgp_n_observations(hgp) == 3
+    @test isfinite(hgp_fit!(hgp))
+    @test length(hgp_hyperparameters(hgp).length_scales) == 1
+    x, e, g, h = bond(1.2)
+    found = hgp_predict(hgp, x)
+    @test isapprox(found.energy[1], e; atol=1e-6)
+    @test isapprox(found.gradient, g; atol=1e-7)
+    @test isapprox(found.hessian[:, :, 1], h; atol=1e-5)
+    x, e, _, h = bond(1.55)
+    found = hgp_predict(hgp, x)
+    @test isapprox(found.energy[1], e; atol=1e-4)
+    @test isapprox(found.hessian[6, 6, 1], h[6, 6]; atol=1e-2)
+    @test_throws Exception HessianSurrogate([1])
+end
