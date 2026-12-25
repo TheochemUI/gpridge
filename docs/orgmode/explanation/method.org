@@ -430,10 +430,12 @@ before the refit and before any further oracle call. When the potential
 reports a force noise, the tolerance becomes the root of the sum of squares of
 =--converged-force= and that noise. Climbing-image activation is set by
 =--ci-activation-tol= (absolute force, default 0.5 eV/Å) and
-=--ci-activation-factor= (relative factor, default 0.8), and
-=--max-iterations= (default 200) caps the outer loop; =0= requests band setup
-only (builds the initial band without relaxation and exits 0). A converged climbing
-image can be handed to a dimer burst (=--use-mmf=, default false).
+=--ci-activation-factor= (relative factor, default 0.8). A band whose largest
+force is below the tolerance climbs whatever these two say: springs can hold a
+band at rest with no image at the saddle. =--max-iterations= (default 200) caps
+the outer loop; =0= requests band setup only (builds the initial band without
+relaxation and exits 0). A converged climbing image can be handed to a dimer
+burst (=--use-mmf=, default false).
 
 ** The dimer
 

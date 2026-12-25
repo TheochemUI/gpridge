@@ -1215,6 +1215,12 @@ TEST(EndpointConnectivity, VibrationalMinimumLargeSystemStaysCubic)
     EXPECT_GT(vibrational.lowest, vibrational.resolution);
     EXPECT_NEAR(vibrational.lowest, exact.lowest, 1e-6);
     EXPECT_NEAR(vibrational.lambda_max, exact.lambda_max, 1e-5);
+    // The projected eigenproblems of the probe cost less together than one
+    // eigenproblem of the whole complement. One in every 16th step up to
+    // m = 519 costs eight times that.
+    constexpr double kComplement = static_cast<double>(kDof - 6);
+    EXPECT_GT(vibrational.ritz_cost, 0.0);
+    EXPECT_LT(vibrational.ritz_cost, kComplement * kComplement * kComplement);
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || \
     defined(__SANITIZE_UNDEFINED__)
     constexpr double kMaxElapsedSeconds = 120.0;

@@ -82,14 +82,17 @@ inline void addConstantCovarianceBlock(ConstantCF* const_cov_fun,
     matrix.topLeftCorner(row_block, col_block).array() += const_sigma2;
 }
 
+/// The column u with u u^T = sigma2 on the energy block, which the solvers add
+/// to a factor as one rank-one update. A negative or non-finite sigma2 is not
+/// a variance and has no such column. Its square root is NaN or infinite, the
+/// update refuses the column, and the factorization fails; a zero column would
+/// leave the term out of the factor while the predictions still carry it.
 inline Eigen::VectorXd constantCovarianceUpdate(ConstantCF* constant,
                                                 const Eigen::VectorXd& indices)
 {
     Eigen::VectorXd update = Eigen::VectorXd::Zero(indices.size());
     if (constant != nullptr) {
-        const double sigma2 = constant->getConstSigma2();
-        if (!std::isfinite(sigma2) || !(sigma2 > 0.0)) return update;
-        const double amplitude = std::sqrt(sigma2);
+        const double amplitude = std::sqrt(constant->getConstSigma2());
         for (Eigen::Index row = 0; row < indices.size(); ++row)
             if (indices(row) == 0.0) update(row) = amplitude;
     }

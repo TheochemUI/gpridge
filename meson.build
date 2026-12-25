@@ -345,6 +345,18 @@ if not cpp_compiler.has_argument('-ffp-contract=off')
 endif
 gpridge_args += ['-ffp-contract=off']
 
+# A coverage build counts the functions of this project only. Eigen's
+# templates are compiled into the same objects. Their counters take most of
+# the time of an unoptimized run, and the report drops those files anyway.
+if get_option('b_coverage')
+    add_project_arguments(
+        cpp_compiler.get_supported_arguments(
+            '-fprofile-filter-files=(^|/)(gpr|backend|managers|drivers)/;(^|/)main(_neb)?[.]cpp$',
+        ),
+        language: 'cpp',
+    )
+endif
+
 # simd_baseline is the -march of every library translation unit. It sets
 # the instructions the compiler may use. The default scalar_eigen build
 # keeps Eigen unvectorized, so the level does not change results.
@@ -1884,9 +1896,10 @@ if not rgmin_dep.found()
 endif
 rgmin_link_dep = []
 if rgmin_dep.found()
-    # The C ABI gpridge calls: major 1, minor 43 or newer (43 adds
-    # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
-    # in gpr/ml/RgminAbi.h.
+    # The C ABI gpridge calls: major 1, minor 68 or newer (66 adds
+    # rgmin_minimize_hvp_precond, 68 the value noise of
+    # rgmin_control_t). Keep in step with GPR_RGMIN_ABI_* in
+    # gpr/ml/RgminAbi.h.
     # The header is read through the dependency: its own include
     # directories for the subproject, the dependency for an installed
     # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
@@ -1914,7 +1927,7 @@ if rgmin_dep.found()
                 'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
             )
             rgmin_abi_major = '1'
-            rgmin_abi_minor = '43'
+            rgmin_abi_minor = '68'
         endif
     else
         rgmin_abi_major = rgmin_cpp.get_define(
@@ -1928,9 +1941,9 @@ if rgmin_dep.found()
             dependencies: rgmin_dep,
         )
     endif
-    if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
+    if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 68
         error(
-            'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
+            'rgmin C ABI 1.68 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                 rgmin_abi_major,
                 rgmin_abi_minor,
             ),
@@ -2524,6 +2537,9 @@ endif
 # gpridge's linkcell subproject is another revision. The minimage subproject
 # installs libminimage.so into libdir itself, so its library is reused when
 # its headers equal rgpot's vendored copy.
+# No link line names these two libraries. A program that evaluates a rgpot
+# potential lists them in link_depends, so building it alone builds them too.
+rgpot_neighbour_link_depends = []
 if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
     'with_tests',
 ))
@@ -2571,6 +2587,11 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
         install: get_option('do_install'),
         install_dir: _neighbour_install_dir,
     )
+    # Both outputs name one custom target, so either index builds it.
+    rgpot_neighbour_link_depends = [
+        _rgpot_neighbour_libs[0],
+        _rgpot_neighbour_libs[1],
+    ]
 endif
 # The rgpot-core C ABI gpridge is written against: major 1, minor 0 or a
 # newer minor (the minor that introduced the stamp). Keep in step with
@@ -3778,7 +3799,7 @@ if build_drivers
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends,
+        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
         build_rpath: gprd_build_rpath,
         install_rpath: gprd_install_rpath,
         install: true,
@@ -3830,7 +3851,7 @@ if build_drivers
         cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends,
+        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
         build_rpath: gprn_rpath,
         install_rpath: gprn_install_rpath,
         install: true,

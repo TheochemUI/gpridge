@@ -795,3 +795,21 @@ def test_a_mode_that_needs_no_gp_still_runs_without_gp_setup():
 
     result = core.gp_neb(t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config())
     assert result.converged
+
+
+# ---------------------------------------------------------------------------
+# Item 17: atom types beyond the declared count
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("types", [[0, 1], [7, 0]])
+def test_an_atom_type_beyond_the_declared_count_is_refused(types):
+    config = core.AtomsConfiguration()
+    config.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+    config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    config.id = np.array([[0, 1]], dtype=np.uint32)
+    config.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    with pytest.raises(InvalidArgumentError, match="n_atom_types is 1"):
+        core.initialize_atoms_config(
+            config, np.array(types, dtype=np.uint32), config.positions.copy(), -1.0, 1
+        )

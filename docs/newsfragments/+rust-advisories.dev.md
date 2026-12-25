@@ -1,0 +1,1 @@
+The `Cargo.lock` of `gpridge-sys` is compared with the published RustSec advisories every week and whenever the crate changes. `rust/gpridge-sys/deny.toml` holds the policy: no advisory, no withdrawn release, only permissive licenses, and crates.io as the only source.

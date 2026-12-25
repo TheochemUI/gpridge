@@ -5210,6 +5210,7 @@ TEST(GPNEBTest, ActiveImageLeaseRebuildsMissingDistributedFactor)
     }
     EXPECT_EQ(local_gp->fullDataRebuildsForTesting(), 1U);
 }
+#endif
 
 TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
 {
@@ -5264,7 +5265,6 @@ TEST(GPNEBTest, FailedImagePosteriorLeaseFallsBackToGlobal)
     EXPECT_TRUE(variance.E.allFinite());
     EXPECT_TRUE(variance.G.allFinite());
 }
-#endif
 
 TEST(GPNEBTest, ManifoldImageLeaseSwitchPreservesJointPosterior)
 {

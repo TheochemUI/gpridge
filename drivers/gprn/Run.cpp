@@ -1223,9 +1223,7 @@ int runGprn(int argc, char** argv)
     const bool index_certificate_refuted =
         gpr::neb::ciIndexCertificateRefuted(oci);
     if (index_certificate_refuted) {
-        oci.neb_result.converged = false;
-        oci.neb_result.convergence_status =
-            gpr::neb::GPNEBConvergenceStatus::NotConverged;
+        oci.neb_result.withdrawConvergence();
         oci.dimer_converged = false;
     }
     auto& result = oci.neb_result;
@@ -1357,9 +1355,7 @@ int runGprn(int argc, char** argv)
                 index_gate_passed = false;
                 index_blocks_claim = true;
                 oci.dimer_converged = false;
-                oci.neb_result.converged = false;
-                oci.neb_result.convergence_status =
-                    gpr::neb::GPNEBConvergenceStatus::NotConverged;
+                oci.neb_result.withdrawConvergence();
             } else {
                 index_gate_passed = true;
                 index_blocks_claim = false;

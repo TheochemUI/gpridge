@@ -178,6 +178,18 @@ TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
 
     EXPECT_EQ(frozen_types[0], 7);
     EXPECT_EQ(frozen_types[1], 8);
+
+    // The largest type number sizes the pair matrix. The three pairs that
+    // occur are numbered, all others stay empty.
+    ASSERT_EQ(atoms_config.pairtype.rows(), 9);
+    ASSERT_EQ(atoms_config.pairtype.cols(), 9);
+    EXPECT_EQ(atoms_config.n_pt, 3);
+    EXPECT_EQ(atoms_config.pairtype(1, 1), 0);
+    EXPECT_EQ(atoms_config.pairtype(1, 7), 1);
+    EXPECT_EQ(atoms_config.pairtype(7, 1), 1);
+    EXPECT_EQ(atoms_config.pairtype(1, 8), 2);
+    EXPECT_EQ(atoms_config.pairtype(8, 1), 2);
+    EXPECT_EQ((atoms_config.pairtype.array() != EMPTY).count(), 5);
 }
 
 TEST(ReadConLoaderTest, AtomsConfigurationCopyAndClearOwnTopLevelTypeMetadata)

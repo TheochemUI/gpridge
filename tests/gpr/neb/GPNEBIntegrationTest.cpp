@@ -1448,7 +1448,9 @@ TEST(GPNEBTest, StallStopRechecksTheOracleForceAfterTheHook)
     EXPECT_EQ(loud.result.oracle_calls, 29);
     EXPECT_GE(loud.result.returned_true_force, tolerance);
     EXPECT_FALSE(loud.result.converged);
-    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    // A stall is not the budget: the band had outer iterations left.
+    EXPECT_LT(loud.result.outer_iterations, 40);
+    EXPECT_EQ(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto quiet = run(true);
     ASSERT_NE(quiet.result.path, nullptr);
@@ -1547,7 +1549,9 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_NEAR(quiet_bead.gradient(1), 0.4, 1e-12);
     EXPECT_GE(quiet.result.returned_true_force, tolerance);
     EXPECT_FALSE(quiet.result.converged);
-    EXPECT_NE(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    // The band had outer iterations left when the returned row refuted it.
+    EXPECT_LT(quiet.result.outer_iterations, 40);
+    EXPECT_EQ(quiet.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto shift = run(Hook::Shift);
     ASSERT_NE(shift.result.path, nullptr);
@@ -1561,7 +1565,8 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_NEAR(shifted.positions(0), 10.5, 1e-9);
     EXPECT_FALSE(std::isfinite(shift.result.returned_true_force));
     EXPECT_FALSE(shift.result.converged);
-    EXPECT_NE(shift.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_LT(shift.result.outer_iterations, 40);
+    EXPECT_EQ(shift.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 
     const auto loud = run(Hook::Loud);
     ASSERT_NE(loud.result.path, nullptr);
@@ -1575,7 +1580,8 @@ TEST(GPNEBTest, StallStopGpLocalJudgesTheReturnedRow)
     EXPECT_FALSE(loud.result.converged)
         << "oracle " << loud.result.oracle_calls << " F "
         << loud.result.returned_true_force;
-    EXPECT_NE(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_LT(loud.result.outer_iterations, 40);
+    EXPECT_EQ(loud.result.stop_reason, gpr::neb::GPNEBStopReason::Unspecified);
 }
 
 // When oracle_force_noise_rms raises effectiveModelNoiseTolerance above
@@ -2036,33 +2042,33 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 65);
-    EXPECT_NEAR(local.returned_true_force, 0.14862927270587484, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03466311300122, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 43);
+    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
 #endif
 }
 
-// The default window-16 band does not repeat a geometry inside the shared
-// duplicate distance. `add` drops the oldest quarter of a new row that
-// overflows, and the history drops one, so the live rows are the newest
-// history rows. Forcing the two lengths together moves this band off 65
-// calls, force 0.14862927270587484 and barrier 106.03466311300122. The 65
-// calls are the whole-band stop with climbing-image convergence off; the
-// saddle force and the barrier stay the recorded values.
+// This band measures more geometries than the default window of 16 holds.
+// `add` then drops the oldest quarter of the live rows and the history drops
+// one, so the live rows are the newest history rows. The calls are those of
+// the whole-band stop, with climbing-image convergence off.
 TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
 {
     int probes = 0;
+    bool overflowed = false;
     std::string mismatch;
     const auto local = mullerBrownBand(
         gpr::neb::NEBMode::GP_LOCAL, false, false,
         [&](const std::vector<Eigen::VectorXd>& history,
             const std::vector<Eigen::VectorXd>& live) {
             ++probes;
+            overflowed = overflowed || live.size() < history.size();
             if (!mismatch.empty() || liveIsNewestHistory(history, live)) return;
             mismatch = "history " + std::to_string(history.size()) + " live " +
                        std::to_string(live.size());
         });
     EXPECT_GT(probes, 0);
+    EXPECT_TRUE(overflowed);
     EXPECT_TRUE(mismatch.empty()) << mismatch;
     EXPECT_TRUE(local.converged);
 #ifdef GPR_LINALG_SCALAPACK
@@ -2071,9 +2077,9 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 65);
-    EXPECT_NEAR(local.returned_true_force, 0.14862927270587484, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03466311300122, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 43);
+    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
 #endif
 }
 
@@ -2723,6 +2729,502 @@ TEST(GPNEBTest, MonotonicBandForceCertificateMatchesTheStop)
         EXPECT_TRUE(rec.certificates.ci_force_ok) << "outer " << rec.outer_idx;
     }
     EXPECT_GT(under_tolerance, 0);
+}
+
+namespace {
+
+// E(x) = (1 - cos(pi x)) / 2 + tilt x. Minima and barriers follow each other,
+// and every pair lies higher than the one before by twice the tilt.
+struct Staircase {
+    double tilt;
+
+    double shift() const
+    {
+        return std::asin(2.0 * tilt / M_PI) / M_PI;
+    }
+    double minimum(int n) const
+    {
+        return 2.0 * n - shift();
+    }
+    double barrier(int n) const
+    {
+        return 2.0 * n + 1.0 + shift();
+    }
+    double energy(double x) const
+    {
+        return 0.5 * (1.0 - std::cos(M_PI * x)) + tilt * x;
+    }
+    double slope(double x) const
+    {
+        return 0.5 * M_PI * std::sin(M_PI * x) + tilt;
+    }
+};
+
+// A curve E(x) along the distance of two atoms, with 0.25 A and 0.25 eV for
+// the units of length and energy. Both atoms move, so a band between two
+// distances keeps the centre of the pair in place.
+struct PairOnACurve {
+    static constexpr double kUnit = 0.25;
+    static constexpr double kOrigin = 3.5;
+    std::function<double(double)> energy;
+    std::function<double(double)> slope;
+
+    Eigen::VectorXd positions(double at) const
+    {
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(6);
+        x(2) = -0.5 * kUnit * at;
+        x(5) = kOrigin + 0.5 * kUnit * at;
+        return x;
+    }
+    double along(const Eigen::VectorXd& x) const
+    {
+        return ((x.tail<3>() - x.head<3>()).norm() - kOrigin) / kUnit;
+    }
+    std::pair<double, Eigen::VectorXd> operator()(
+        const Eigen::VectorXd& x) const
+    {
+        const double at = along(x);
+        Eigen::VectorXd gradient(6);
+        gradient.tail<3>() =
+            slope(at) * (x.tail<3>() - x.head<3>()).normalized();
+        gradient.head<3>() = -gradient.tail<3>();
+        return {kUnit * energy(at), gradient};
+    }
+};
+
+PairOnACurve pairOnAStaircase(const Staircase& surface)
+{
+    return {[surface](double x) { return surface.energy(x); },
+            [surface](double x) { return surface.slope(x); }};
+}
+
+// A step up to a flat valley, with a narrow barrier on it: two fragments that
+// separate. The reactant is at 0 and the product at 8. The valley between the
+// barrier and the product is wide enough for several images.
+struct Valley {
+    double step;   ///< Where the energy rises to the valley.
+    double width;  ///< Width of that rise.
+
+    static constexpr double kTop = 5.0;
+    static constexpr double kReach = 0.4;
+
+    double energy(double x) const
+    {
+        const double u = (x - kTop) / kReach;
+        return 0.5 * (1.0 + std::tanh((x - step) / width)) + std::exp(-u * u);
+    }
+    double slope(double x) const
+    {
+        const double u = (x - kTop) / kReach;
+        const double rise = 1.0 / std::cosh((x - step) / width);
+        return 0.5 * rise * rise / width - 2.0 * u / kReach * std::exp(-u * u);
+    }
+    double barrier() const
+    {
+        double before = kTop - kReach;
+        double behind = kTop + kReach;
+        while (behind - before > 1.0e-9) {
+            const double middle = 0.5 * (before + behind);
+            (slope(middle) > 0.0 ? before : behind) = middle;
+        }
+        return before;
+    }
+};
+
+PairOnACurve pairInAValley(const Valley& surface)
+{
+    return {[surface](double x) { return surface.energy(x); },
+            [surface](double x) { return surface.slope(x); }};
+}
+
+// Even places from one end of a band to the other.
+std::vector<double> evenBand(double from, double to, int images)
+{
+    std::vector<double> band;
+    for (int i = 0; i < images; ++i)
+        band.push_back(from + (to - from) * i / (images - 1.0));
+    return band;
+}
+
+// Search over the band through the given distances. The result counts every
+// call, and every row of the model holds one measured geometry. `repeats`
+// receives the calls within 1e-6 A of a geometry that was measured before.
+gpr::neb::GPNEBResult searchPairBand(
+    const PairOnACurve& pair, const std::vector<double>& band,
+    gpr::neb::NEBMode mode, bool climber_only,
+    const std::function<void(gpr::neb::GPNEBConfig&)>& configure = {},
+    int* repeats = nullptr)
+{
+    gpr::EigenMatrix path(static_cast<Eigen::Index>(band.size()), 6);
+    for (Eigen::Index i = 0; i < path.rows(); ++i)
+        path.row(i) =
+            pair.positions(band[static_cast<std::size_t>(i)]).transpose();
+    std::vector<Eigen::VectorXd> measured;
+    const auto oracle = [&](const Eigen::VectorXd& x) {
+        measured.push_back(x);
+        return pair(x);
+    };
+    gpr::neb::GPNEBConfig config;
+    config.mode = mode;
+    config.has_initial_path = true;
+    config.initial_path = path;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.use_sidpp = false;
+    config.climbing_image = true;
+    config.climbing_image_converged_only = climber_only;
+    config.conv_tol = 0.05;
+    config.verbose = false;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    if (configure) configure(config);
+    gpr::neb::ActiveLearningSession session;
+    auto result = gpr::neb::gpNEB(oracle, path.row(0).transpose(),
+                                  path.row(path.rows() - 1).transpose(),
+                                  path.rows(), config, &session);
+    EXPECT_EQ(result.oracle_calls, static_cast<int>(measured.size()));
+    if (repeats) {
+        *repeats = 0;
+        for (auto call = measured.begin(); call != measured.end(); ++call) {
+            const auto coincides = [&call](const Eigen::VectorXd& before) {
+                return (*call - before).norm() < 1.0e-6;
+            };
+            if (std::any_of(measured.begin(), call, coincides)) ++*repeats;
+        }
+    }
+    const auto& rows = session.training_obs;
+    for (Eigen::Index i = 0; i < rows.R.rows(); ++i) {
+        // A row has the coordinates of its first draw. Its gradient is a mean
+        // over draws within 1e-6 of them, and the curvature of these surfaces
+        // stays below 100 eV/A^2.
+        const Eigen::VectorXd row = rows.R.row(i).transpose();
+        EXPECT_NE(std::find(measured.begin(), measured.end(), row),
+                  measured.end())
+            << "row " << i << " at " << pair.along(row);
+        EXPECT_LT((rows.G.row(i).transpose() - pair(row).second).norm(), 1.0e-4)
+            << "row " << i << " at " << pair.along(row);
+        for (Eigen::Index j = 0; j < i; ++j)
+            EXPECT_FALSE(rows.R.row(i) == rows.R.row(j))
+                << "rows " << i << " and " << j;
+    }
+    return result;
+}
+
+void expectSaddleAt(const gpr::neb::GPNEBResult& result,
+                    const PairOnACurve& pair, double barrier)
+{
+    EXPECT_TRUE(result.converged) << result.outer_iterations << " outers, "
+                                  << result.oracle_calls << " calls";
+    ASSERT_NE(result.path, nullptr);
+    const int returned = result.max_energy_image;
+    ASSERT_GT(returned, 0);
+    ASSERT_LT(returned, result.path->numImages() - 1);
+    const auto& image = result.path->image(returned);
+    EXPECT_NEAR(pair.along(image.positions), barrier, 0.02);
+    EXPECT_NEAR(image.energy, PairOnACurve::kUnit * pair.energy(barrier),
+                5.0e-4);
+}
+
+}  // namespace
+
+// The last barrier lies between the higher endpoint and the image beside it.
+// The search ends on that barrier, and not in an intermediate minimum, on a
+// barrier below the endpoint, or on the endpoint.
+TEST(GPNEBTest, SearchFindsTheBarrierBesideTheHigherEndpoint)
+{
+    struct Start {
+        const char* name;
+        Staircase surface;
+        std::vector<double> band;
+    };
+    // Both barriers of the first staircase lie above its product. The first
+    // barrier of the second one lies below it.
+    const Staircase low{0.25};
+    const Staircase high{0.75};
+    const auto even = [](const Staircase& surface, int images) {
+        return evenBand(surface.minimum(0), surface.minimum(2), images);
+    };
+    const auto reversed = [](std::vector<double> band) {
+        std::reverse(band.begin(), band.end());
+        return band;
+    };
+    const std::vector<Start> starts = {
+        {"in the intermediate minimum",
+         low,
+         {low.minimum(0), low.minimum(1), low.minimum(2)}},
+        {"past the intermediate minimum",
+         low,
+         {low.minimum(0), low.minimum(1) + 0.01, low.minimum(2)}},
+        {"on the slope before the intermediate minimum",
+         low,
+         {low.minimum(0), 1.6, low.minimum(2)}},
+        {"in the higher intermediate minimum",
+         high,
+         {high.minimum(0), high.minimum(1), high.minimum(2)}},
+        {"past the higher intermediate minimum",
+         high,
+         {high.minimum(0), high.minimum(1) + 0.01, high.minimum(2)}},
+        {"on the slope before the higher intermediate minimum",
+         high,
+         {high.minimum(0), 1.5, high.minimum(2)}},
+        {"highest image on the lower barrier",
+         high,
+         {high.minimum(0), high.barrier(0), high.minimum(1) + 0.01,
+          high.minimum(2)}},
+        {"four even images", high, even(high, 4)},
+        {"four even images, backward", high, reversed(even(high, 4))},
+        {"five even images", high, even(high, 5)},
+    };
+    for (const auto& start: starts) {
+        const PairOnACurve pair = pairOnAStaircase(start.surface);
+        const double barrier = start.surface.barrier(1);
+        for (const auto mode:
+             {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+              gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+            for (const bool climber_only: {true, false}) {
+                SCOPED_TRACE(std::string(start.name) + ", mode " +
+                             std::to_string(static_cast<int>(mode)) +
+                             (climber_only ? ", climber only" : ", band"));
+                expectSaddleAt(
+                    searchPairBand(pair, start.band, mode, climber_only), pair,
+                    barrier);
+            }
+        }
+    }
+}
+
+// Points and images in a flat valley are level with the product, and the
+// barrier stands in front of them. None of them may rule it out, and a small
+// force on one of them is not that of the saddle.
+TEST(GPNEBTest, SearchFindsTheBarrierInFrontOfAFlatValley)
+{
+    struct Start {
+        const char* name;
+        Valley surface;
+        std::vector<double> band;
+    };
+    // At x = 6 the first valley lies 0.0018 eV below the product. The other
+    // two lie 0.0004 and 0.0005 eV above it there, with an atomic force of
+    // 0.022 and 0.024 eV/A.
+    const Valley below{4.6, 0.6};
+    const Valley above{4.4, 0.4};
+    const Valley steep{4.4, 0.3};
+    const std::vector<Start> starts = {
+        {"first point behind the barrier", below, {0.0, 4.0, 8.0}},
+        {"image behind the barrier", below, {0.0, 2.0, 4.0, 6.0, 8.0}},
+        {"image above the product", above, {0.0, 2.0, 4.0, 6.0, 8.0}},
+        {"image above the product and a level one",
+         above,
+         {0.0, 3.0, 6.0, 7.0, 8.0}},
+        {"every image behind the barrier",
+         steep,
+         {0.0, 6.0, 6.5, 7.0, 7.5, 8.0}},
+    };
+    for (const auto& start: starts) {
+        const PairOnACurve pair = pairInAValley(start.surface);
+        const double barrier = start.surface.barrier();
+        for (const bool backward: {false, true}) {
+            std::vector<double> band = start.band;
+            if (backward) std::reverse(band.begin(), band.end());
+            for (const auto mode:
+                 {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+                  gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+                for (const bool climber_only: {true, false}) {
+                    SCOPED_TRACE(std::string(start.name) +
+                                 (backward ? ", backward" : "") + ", mode " +
+                                 std::to_string(static_cast<int>(mode)) +
+                                 (climber_only ? ", climber only" : ", band"));
+                    expectSaddleAt(
+                        searchPairBand(pair, band, mode, climber_only), pair,
+                        barrier);
+                }
+            }
+        }
+    }
+}
+
+// The image rests in the intermediate minimum, and the settings keep the
+// force gate closed. A band at rest climbs without it, here onto the barrier
+// that the search measures beside the product.
+TEST(GPNEBTest, RestingBandClimbsTheBarrierBesideTheHigherEndpoint)
+{
+    const Staircase surface{0.25};
+    const PairOnACurve pair = pairOnAStaircase(surface);
+    const std::vector<double> band = {surface.minimum(0), surface.minimum(1),
+                                      surface.minimum(2)};
+    for (const auto mode:
+         {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+          gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+        for (const bool climber_only: {true, false}) {
+            SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) +
+                         (climber_only ? ", climber only" : ", band"));
+            expectSaddleAt(searchPairBand(pair, band, mode, climber_only,
+                                          [](gpr::neb::GPNEBConfig& config) {
+                                              config.ci_activation_tol = 0.0;
+                                              config.ci_activation_factor = 0.0;
+                                              config.spring_constant_min =
+                                                  config.spring_constant;
+                                          }),
+                           pair, surface.barrier(1));
+        }
+    }
+}
+
+// Even images with equal springs are at rest from the start, wherever they
+// stand on the curve. One of them climbs to the saddle before the search may
+// stop, with the force gate of the climb and without it.
+TEST(GPNEBTest, EvenBandAtRestClimbsToTheSaddle)
+{
+    const Staircase low{0.25};
+    const Staircase high{0.75};
+    const PairOnACurve well{
+        [](double x) { return (1.0 - x * x) * (1.0 - x * x); },
+        [](double x) { return -4.0 * x * (1.0 - x * x); }};
+    struct Hop {
+        const char* name;
+        PairOnACurve pair;
+        double reactant;
+        double product;
+        double barrier;
+        std::vector<int> images;
+    };
+    const std::vector<Hop> hops = {
+        {"low step",
+         pairOnAStaircase(low),
+         low.minimum(0),
+         low.minimum(1),
+         low.barrier(0),
+         {3, 4, 5}},
+        {"high step",
+         pairOnAStaircase(high),
+         high.minimum(0),
+         high.minimum(1),
+         high.barrier(0),
+         {3, 4}},
+        // Four images leave the top between two of them. The third of five
+        // stands on it from the start.
+        {"double well", well, -1.0, 1.0, 0.0, {4, 5}},
+    };
+    for (const auto& hop: hops) {
+        for (const int images: hop.images) {
+            const auto band = evenBand(hop.reactant, hop.product, images);
+            for (const auto mode:
+                 {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+                  gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+                for (const bool climber_only: {true, false}) {
+                    for (const bool gate: {true, false}) {
+                        SCOPED_TRACE(
+                            std::string(hop.name) + ", " +
+                            std::to_string(images) + " images, mode " +
+                            std::to_string(static_cast<int>(mode)) +
+                            (climber_only ? ", climber only" : ", band") +
+                            (gate ? "" : ", no gate"));
+                        expectSaddleAt(
+                            searchPairBand(
+                                hop.pair, band, mode, climber_only,
+                                [gate](gpr::neb::GPNEBConfig& config) {
+                                    config.spring_constant_min =
+                                        config.spring_constant;
+                                    if (gate) return;
+                                    config.ci_activation_tol = 0.0;
+                                    config.ci_activation_factor = 0.0;
+                                }),
+                            hop.pair, hop.barrier);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The local search measures where its model expects something new. It returns
+// to no geometry that it has measured, neither with springs weighted by the
+// energy nor on a band at rest whose climbing image has to start moving.
+TEST(GPNEBTest, LocalBandMeasuresNoGeometryTwice)
+{
+    for (const double tilt: {0.25, 0.75}) {
+        const Staircase surface{tilt};
+        const PairOnACurve pair = pairOnAStaircase(surface);
+        for (const bool climber_only: {true, false}) {
+            for (const int images: {4, 5, 7, 9}) {
+                SCOPED_TRACE("tilt " + std::to_string(tilt) + ", " +
+                             std::to_string(images) + " images" +
+                             (climber_only ? ", climber only" : ", band"));
+                int repeats = -1;
+                const auto result = searchPairBand(
+                    pair,
+                    evenBand(surface.minimum(0), surface.minimum(2), images),
+                    gpr::neb::NEBMode::GP_LOCAL, climber_only, {}, &repeats);
+                expectSaddleAt(result, pair, surface.barrier(1));
+                EXPECT_EQ(repeats, 0) << result.oracle_calls << " calls";
+                EXPECT_LE(result.oracle_calls, 20);
+            }
+            for (const int images: {3, 4, 5}) {
+                SCOPED_TRACE("tilt " + std::to_string(tilt) + ", " +
+                             std::to_string(images) + " images at rest" +
+                             (climber_only ? ", climber only" : ", band"));
+                int repeats = -1;
+                const auto result = searchPairBand(
+                    pair,
+                    evenBand(surface.minimum(0), surface.minimum(1), images),
+                    gpr::neb::NEBMode::GP_LOCAL, climber_only,
+                    [](gpr::neb::GPNEBConfig& config) {
+                        config.spring_constant_min = config.spring_constant;
+                    },
+                    &repeats);
+                expectSaddleAt(result, pair, surface.barrier(0));
+                EXPECT_EQ(repeats, 0) << result.oracle_calls << " calls";
+                EXPECT_LE(result.oracle_calls, 20);
+            }
+        }
+    }
+}
+
+// E(x) = tanh(x) levels off toward both endpoints, whose forces pass the
+// tolerance. No image lies above the product, and there is no barrier in the
+// last gap either. The band is at rest from the start. The search measures
+// four points in that gap, puts the image back and stops. The GP searches do
+// not call that converged: they return a geometry only when its own true
+// force passes the tolerance, and every image of this band stands on the
+// slope.
+TEST(GPNEBTest, RestingBandWithoutABarrierStops)
+{
+    const PairOnACurve pair{[](double x) { return std::tanh(x); },
+                            [](double x) {
+                                const double level = std::tanh(x);
+                                return 1.0 - level * level;
+                            }};
+    const std::vector<double> band = {-2.0, -1.0, 0.0, 1.0, 2.0};
+    for (const auto mode:
+         {gpr::neb::NEBMode::Standard, gpr::neb::NEBMode::GP_LOCAL,
+          gpr::neb::NEBMode::GP_AIE, gpr::neb::NEBMode::GP_OIE}) {
+        for (const bool climber_only: {true, false}) {
+            SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) +
+                         (climber_only ? ", climber only" : ", band"));
+            const auto result = searchPairBand(
+                pair, band, mode, climber_only,
+                [](gpr::neb::GPNEBConfig& config) {
+                    config.conv_tol = 0.1;
+                    config.ci_activation_tol = 0.0;
+                    config.ci_activation_factor = 0.0;
+                    config.spring_constant_min = config.spring_constant;
+                });
+            ASSERT_NE(result.path, nullptr);
+            EXPECT_EQ(result.converged, mode == gpr::neb::NEBMode::Standard ||
+                                            mode == gpr::neb::NEBMode::GP_LOCAL)
+                << result.outer_iterations << " outers";
+            // Two endpoints, three images and four points in the gap.
+            // GP_AIE measures its images again in every outer iteration.
+            EXPECT_LE(result.oracle_calls,
+                      mode == gpr::neb::NEBMode::GP_AIE ? 12 : 9);
+            EXPECT_NEAR(pair.along(result.path->image(3).positions), 1.0,
+                        1.0e-9);
+        }
+    }
 }
 
 // The surface is a barrier on the initial bonds and monotonic once the

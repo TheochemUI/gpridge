@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -1686,9 +1687,8 @@ TEST(GprdCliTest, EscapingExceptionExitsWithItsMessage)
 
 namespace {
 
-/// One gprd search on a three-atom surface whose start is a higher-order
-/// stationary point, with the driver output and the force calls the
-/// wrapped potential counted itself.
+/// One gprd search of three atoms, with the driver output and the force
+/// calls the wrapped potential counted itself.
 struct EscapeSurfaceRun {
     std::string text;
     long actual = 0;
@@ -1696,42 +1696,22 @@ struct EscapeSurfaceRun {
     bool stencil_ok = true;
 };
 
-EscapeSurfaceRun runEscapeSurface(
-    const std::function<void(CliArgs&)>& configure, const char* trace,
-    bool first_order = false)
+/// The energy of the first `n` atoms at `R`; their forces go to `F`.
+using SearchSurface = std::function<double(long n, const double* R, double* F)>;
+
+EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
+                           const gpr::Coord& orient,
+                           const SearchSurface& surface,
+                           const std::function<void(CliArgs&)>& configure,
+                           const char* trace)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
-    const double bond = 1.0;
-    pot::PotentialWrapper potential([&](long, const double* R, const int*,
+    pot::PotentialWrapper potential([&](long n, const double* R, const int*,
                                         double* F, double* U, double*,
                                         const double*) {
         ++actual;
-        for (int i = 0; i < 9; ++i)
-            F[i] = 0.0;
-        double energy = 0.0;
-        const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
-        const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
-        for (int pair = 0; pair < 3; ++pair) {
-            const int a = pairs[pair][0];
-            const int b = pairs[pair][1];
-            const double dx = R[3 * b] - R[3 * a];
-            const double dy = R[3 * b + 1] - R[3 * a + 1];
-            const double dz = R[3 * b + 2] - R[3 * a + 2];
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const double safe = r > 1e-12 ? r : 1e-12;
-            const double dr = safe - bond;
-            const double quartic = dr * dr * dr * dr;
-            energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
-            const double slope =
-                (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
-            F[3 * a] += slope * dx;
-            F[3 * a + 1] += slope * dy;
-            F[3 * a + 2] += slope * dz;
-            F[3 * b] -= slope * dx;
-            F[3 * b + 1] -= slope * dy;
-            F[3 * b + 2] -= slope * dz;
-        }
+        const double energy = surface(n, R, F);
         if (U) *U = energy;
     });
 
@@ -1787,6 +1767,68 @@ EscapeSurfaceRun runEscapeSurface(
     params.rotation_removal_projection_threshold.value =
         std::numeric_limits<double>::infinity();
 
+    gpr::Observation init_obs;
+    init_obs.clear();
+    gpr::Observation init_mid;
+    init_mid.R = atoms.atoms_mov.positions;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath(trace);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
+
+    CliArgs cli;
+    cli.oracle_stencil_step = 1e-3;
+    cli.dimer_index_recovery = false;
+    cli.weak_mode_continuations = 0;
+    configure(cli);
+    std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
+    EscapeSurfaceRun run;
+    std::stringstream captured;
+    std::streambuf* previous = std::cout.rdbuf(captured.rdbuf());
+    executeDimerSearch(dimer, potential, cli, cell, run.stencil_ok);
+    std::cout.rdbuf(previous);
+    run.text = captured.str();
+    run.actual = actual;
+    run.provider = pot::oracleEvaluations();
+    return run;
+}
+
+/// A search on a three-atom surface whose start is a higher-order
+/// stationary point.
+EscapeSurfaceRun runEscapeSurface(
+    const std::function<void(CliArgs&)>& configure, const char* trace,
+    bool first_order = false)
+{
+    const double bond = 1.0;
+    const auto surface = [&](long, const double* R, double* F) {
+        for (int i = 0; i < 9; ++i)
+            F[i] = 0.0;
+        double energy = 0.0;
+        const double stiffness[3] = {-2.0, first_order ? 1.0 : -1.0, 8.0};
+        const int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+        for (int pair = 0; pair < 3; ++pair) {
+            const int a = pairs[pair][0];
+            const int b = pairs[pair][1];
+            const double dx = R[3 * b] - R[3 * a];
+            const double dy = R[3 * b + 1] - R[3 * a + 1];
+            const double dz = R[3 * b + 2] - R[3 * a + 2];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double safe = r > 1e-12 ? r : 1e-12;
+            const double dr = safe - bond;
+            const double quartic = dr * dr * dr * dr;
+            energy += 0.5 * stiffness[pair] * dr * dr + 400.0 * quartic;
+            const double slope =
+                (stiffness[pair] * dr + 1600.0 * dr * dr * dr) / safe;
+            F[3 * a] += slope * dx;
+            F[3 * a + 1] += slope * dy;
+            F[3 * a + 2] += slope * dz;
+            F[3 * b] -= slope * dx;
+            F[3 * b + 1] -= slope * dy;
+            F[3 * b + 2] -= slope * dz;
+        }
+        return energy;
+    };
+
     gpr::AtomsConfiguration atoms;
     constexpr gpr::Index_t n_atoms = 3;
     atoms.positions.resize(1, 9);
@@ -1810,33 +1852,9 @@ EscapeSurfaceRun runEscapeSurface(
     atoms.pairtype.resize(1, 1);
     atoms.pairtype(0, 0) = 0;
     atoms.n_pt = 1;
-
-    gpr::Observation init_obs;
-    init_obs.clear();
-    gpr::Observation init_mid;
-    init_mid.R = atoms.positions;
     gpr::Coord orient = gpr::Coord::Zero(1, 9);
     orient(0, 0) = 1.0;
-
-    atmd::AtomicDimer dimer;
-    dimer.setHdf5TracePath(trace);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms);
-
-    CliArgs cli;
-    cli.oracle_stencil_step = 1e-3;
-    cli.dimer_index_recovery = false;
-    cli.weak_mode_continuations = 0;
-    configure(cli);
-    std::array<double, 9> cell = {20, 0, 0, 0, 20, 0, 0, 0, 20};
-    EscapeSurfaceRun run;
-    std::stringstream captured;
-    std::streambuf* previous = std::cout.rdbuf(captured.rdbuf());
-    executeDimerSearch(dimer, potential, cli, cell, run.stencil_ok);
-    std::cout.rdbuf(previous);
-    run.text = captured.str();
-    run.actual = actual;
-    run.provider = pot::oracleEvaluations();
-    return run;
+    return runSearch(atoms, orient, surface, configure, trace);
 }
 
 /// The count printed on one "Oracle calls (LABEL): N" line, or -1.
@@ -1939,6 +1957,133 @@ TEST(GprdCliTest, AcceptedStencilIsPublishedOnlyByItsMeasurement)
     EXPECT_EQ(printedOracleCalls(run.text, "dimer total") +
                   printedOracleCalls(run.text, "certificate"),
               run.actual);
+}
+
+namespace {
+
+/// Three atoms in a row along x, the last one frozen.
+gpr::AtomsConfiguration rowWithAFrozenEnd()
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.positions.resize(1, 9);
+    atoms.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    atoms.id.resize(1, 3);
+    atoms.id << 0, 1, 2;
+    atoms.atomicNrs.resize(1, 3);
+    atoms.atomicNrs << 6, 1, 8;
+    atoms.type.resize(1, 3);
+    atoms.type << 0, 1, 2;
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    atoms.atomic_masses = Eigen::Vector3d::Ones();
+    atoms.atoms_mov.positions = atoms.positions.leftCols(6);
+    atoms.atoms_mov.type = atoms.type.leftCols(2);
+    atoms.atoms_froz_active.positions = atoms.positions.rightCols(3);
+    atoms.atoms_froz_active.type = atoms.type.rightCols(1);
+    atoms.pairtype.resize(3, 3);
+    atoms.pairtype << EMPTY, 0, 1, 0, EMPTY, 2, 1, 2, EMPTY;
+    atoms.n_pt = 3;
+    return atoms;
+}
+
+/// One spring per coordinate about the start of the search. The quartic term
+/// puts a minimum on both sides of a negative curvature.
+SearchSurface springsAtTheStart(const gpr::AtomsConfiguration& atoms,
+                                const std::array<double, 9>& curvature,
+                                double quartic)
+{
+    return [start = atoms.positions, curvature, quartic](
+               long n, const double* R, double* F) {
+        double energy = 0.0;
+        for (long i = 0; i < 3 * n; ++i) {
+            const double stiffness = curvature[static_cast<std::size_t>(i)];
+            const double away = R[i] - start(0, i);
+            const double cubed = away * away * away;
+            energy += 0.5 * stiffness * away * away + quartic * cubed * away;
+            F[i] = -stiffness * away - 4.0 * quartic * cubed;
+        }
+        return energy;
+    };
+}
+
+}  // namespace
+
+// The frozen atom of the row sits on a maximum of the surface and the two
+// moving atoms at a saddle of index one. The curvature of the frozen atom and
+// the rigid motions it holds are no part of that index, whether the stencil
+// displaces the frozen atom or not.
+TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
+{
+    const auto atoms = rowWithAFrozenEnd();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 0) = 1.0;
+    const auto surface = springsAtTheStart(
+        atoms, {-1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 0.5, -20.0, 1.0}, 0.0);
+    for (const char* stencil: {"full", "vibrational"}) {
+        SCOPED_TRACE(stencil);
+        const auto run = runSearch(
+            atoms, orient, surface,
+            [&](CliArgs& cli) {
+                cli.force_stop_certificate = true;
+                cli.vibrational_stencil = stencil;
+                cli.oracle_stencil_output =
+                    (std::filesystem::path(::testing::TempDir()) /
+                     "gprd-frozen-geometry-stencil.json")
+                        .string();
+            },
+            "gpridge_frozen_geometry_certificate_test_out.h5");
+        EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                                "higher_order=0"),
+                  std::string::npos)
+            << run.text;
+        EXPECT_TRUE(run.stencil_ok) << run.text;
+    }
+}
+
+// The two moving atoms of the row rest on a point with two negative modes.
+// The stencil measures the frame of every atom and the search moves two of
+// them: it leaves that point, as it does without a frozen atom, and ends on a
+// saddle of index one.
+TEST(GprdCliTest, HigherOrderPointBesideAFrozenAtomIsLeft)
+{
+    const auto atoms = rowWithAFrozenEnd();
+    gpr::Coord orient = gpr::Coord::Zero(1, 6);
+    orient(0, 0) = 1.0;
+    const auto surface = springsAtTheStart(
+        atoms, {-2.0, -1.0, 8.0, 8.0, 8.0, 8.0, 1.0, 1.0, 1.0}, 400.0);
+    for (const char* stencil: {"full", "vibrational"}) {
+        SCOPED_TRACE(stencil);
+        const auto run = runSearch(
+            atoms, orient, surface,
+            [&](CliArgs& cli) {
+                cli.force_stop_certificate = true;
+                cli.vibrational_stencil = stencil;
+                cli.oracle_stencil_output =
+                    (std::filesystem::path(::testing::TempDir()) /
+                     "gprd-frozen-higher-order-stencil.json")
+                        .string();
+            },
+            "gpridge_frozen_higher_order_test_out.h5");
+        EXPECT_NE(run.text.find("refining along the soft modes"),
+                  std::string::npos)
+            << run.text;
+        EXPECT_NE(run.text.find("min-mode escape"), std::string::npos)
+            << run.text;
+        EXPECT_TRUE(run.stencil_ok) << run.text;
+        EXPECT_NE(run.text.find("Converged: yes"), std::string::npos)
+            << run.text;
+        const std::string verdict = "Cartesian saddle certificate: ";
+        const auto last = run.text.rfind(verdict);
+        ASSERT_NE(last, std::string::npos) << run.text;
+        EXPECT_EQ(run.text.rfind(verdict + "first_order=1 higher_order=0"),
+                  last)
+            << run.text;
+        const long search = printedOracleCalls(run.text, "dimer total");
+        const long certificate =
+            std::max(0L, printedOracleCalls(run.text, "certificate"));
+        EXPECT_EQ(search + certificate, run.actual) << run.text;
+        EXPECT_EQ(run.provider, run.actual);
+    }
 }
 
 namespace {

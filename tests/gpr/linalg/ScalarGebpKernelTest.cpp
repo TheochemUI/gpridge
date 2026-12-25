@@ -79,7 +79,7 @@ void products()
     const Eigen::Index dims[] = {1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 33, 127};
     for (const Eigen::Index m: dims)
         for (const Eigen::Index n: dims)
-            for (const Eigen::Index k: {1, 3, 8, 9, 17, 129}) {
+            for (const Eigen::Index k: {1, 3, 8, 9, 17, 39, 129}) {
                 const M A = random(m, k), B = random(k, n);
                 M C(m, n);
                 C.noalias() = A * B;

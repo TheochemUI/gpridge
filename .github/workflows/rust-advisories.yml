@@ -1,0 +1,40 @@
+name: Rust advisories
+
+# An advisory appears for a crate that nobody here changes, so the lockfile is compared every week.
+on:
+  push:
+    paths:
+      - '.github/workflows/rust-advisories.yml'
+      - 'rust/gpridge-sys/Cargo.lock'
+      - 'rust/gpridge-sys/Cargo.toml'
+      - 'rust/gpridge-sys/deny.toml'
+  pull_request:
+    paths:
+      - '.github/workflows/rust-advisories.yml'
+      - 'rust/gpridge-sys/Cargo.lock'
+      - 'rust/gpridge-sys/Cargo.toml'
+      - 'rust/gpridge-sys/deny.toml'
+  schedule:
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-advisories-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-deny:
+    name: Advisories, licenses and sources of gpridge-sys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Compare Cargo.lock with the policy in deny.toml
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: rust/gpridge-sys/Cargo.toml
+          command: check

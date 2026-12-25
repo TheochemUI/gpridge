@@ -2207,7 +2207,7 @@ void GaussianProcessRegression::setHyperparameters(
         // descriptors, i.e. the data's own relative log-scale spread. No magic
         // number.
         double ls_prior_s2_log = 0.0;
-        if (has_positions && all_obs.R.rows() > 0) {
+        if (use_ls_prior_ && has_positions && all_obs.R.rows() > 0) {
             Eigen::VectorXd phi;
             std::vector<Eigen::VectorXd> phi_rows;
             phi_rows.reserve(static_cast<size_t>(all_obs.R.rows()));
@@ -2642,11 +2642,6 @@ bool GaussianProcessRegression::serialFactorOperatorMatches(
         signature.indices.size() != n || signature.noise.size() != n ||
         signature.constant.size() != n || signature.theta.size() == 0)
         return false;
-    const EigenMatrix rows = rowsInTrainingFactorLayout(R_matrix);
-    const Eigen::VectorXd indices = permuteTrainingVector(R_indices);
-    if (!(signature.rows.array() == rows.array()).all() ||
-        !(signature.indices.array() == indices.array()).all())
-        return false;
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
         sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
         signature.chart_identity != sexpat_cov_func->manifoldChart() ||
@@ -2658,6 +2653,30 @@ bool GaussianProcessRegression::serialFactorOperatorMatches(
     if (signature.theta != sexpat_cov_func->combineParameters() ||
         signature.nugget_coefficient != kernelNuggetCoefficient(n))
         return false;
+    if (!std::isfinite(signature.jitter_sigma2) ||
+        signature.jitter_sigma2 < 0.0 ||
+        !std::isfinite(signature.nugget_coefficient) ||
+        signature.nugget_coefficient < 0.0 ||
+        !std::isfinite(signature.far_field_radius))
+        return false;
+    if (!hasTrainingPermutation()) {
+        if (!(signature.rows.array() == R_matrix.array()).all() ||
+            !(signature.indices.array() == R_indices.array()).all())
+            return false;
+        const Eigen::VectorXd noise =
+            lik_gaussian->evaluateTrainingVariance(R_matrix);
+        const Eigen::VectorXd constant =
+            detail::constantCovarianceUpdate(const_cov_fun.get(), R_indices);
+        return noise.size() == n && constant.size() == n &&
+               (noise.array() == signature.noise.array()).all() &&
+               (constant.array() == signature.constant.array()).all() &&
+               noise.allFinite();
+    }
+    const EigenMatrix rows = rowsInTrainingFactorLayout(R_matrix);
+    const Eigen::VectorXd indices = permuteTrainingVector(R_indices);
+    if (!(signature.rows.array() == rows.array()).all() ||
+        !(signature.indices.array() == indices.array()).all())
+        return false;
     const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(rows);
     const Eigen::VectorXd constant = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), R_indices));
@@ -2666,11 +2685,7 @@ bool GaussianProcessRegression::serialFactorOperatorMatches(
     return noise.size() == n && constant.size() == n &&
            (noise.array() == signature.noise.array()).all() &&
            (constant.array() == signature.constant.array()).all() &&
-           noise.allFinite() && std::isfinite(signature.jitter_sigma2) &&
-           signature.jitter_sigma2 >= 0.0 &&
-           std::isfinite(signature.nugget_coefficient) &&
-           signature.nugget_coefficient >= 0.0 &&
-           std::isfinite(signature.far_field_radius);
+           noise.allFinite();
 }
 
 bool GaussianProcessRegression::serialFactorSignatureMatches(

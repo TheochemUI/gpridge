@@ -22,7 +22,7 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 43 or later, and readcon-db C ABI
+GPRidge accepts rgmin C ABI major 1, minor 68 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
 CON string extension). The in-tree rgmin wrap declares ABI 1.78 with layout
 revision 7, including =rgmin_bfgs_hessian_update= and
@@ -70,13 +70,13 @@ gpridge.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | minimisers behind the hyperparameter fit, lowest eigenpair      | major 1, minor 43 or later at compile time; header and loaded stamps at start |
+| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 68 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, the index-1 test of a converged saddle | major 2, minor 71 or later; the library is linked at build time             |
-| rgsafemath       | certified binary64 math, superaccumulators, Givens/quadratic/QR, GEV/SPD refinement | version >= 0.10.0 via pkg-config / Meson subproject                         |
-| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.1.0 via pkg-config / Meson subproject (wrap pin 0.1.3)         |
+| rgsafemath       | certified binary64 math, superaccumulators, Givens/quadratic/QR, GEV/SPD refinement | version >= 0.10.0 via pkg-config / Meson subproject (wrap pin 0.11.0)       |
+| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.1.0 via pkg-config / Meson subproject (wrap pin 0.3.1)         |
 | rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | no version argument on dependency('rgconf'); wrap pin 0.6.0                 |
 | linkcell         | periodic cell-list neighbour search and k-nearest queries       | version >= 0.3.11 via pkg-config / Meson subproject                        |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |

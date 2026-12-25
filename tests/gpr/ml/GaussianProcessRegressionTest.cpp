@@ -6127,6 +6127,50 @@ gpr::Observation headObservation(const gpr::Observation& all, Eigen::Index n)
 }
 }  // namespace
 
+// The factor takes the constant term as one rank-one column and the
+// cross-covariance adds the same variance to its energy block. A value that is
+// not a variance has no such column. The model refuses it, so no posterior
+// predicts with a term that its factor lacks.
+TEST_F(GaussianProcessRegressionTest, InvalidConstantVarianceIsNoPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto training = makePairLocalTrainingSet(configuration, 4, 31, 0.4);
+    const auto observations =
+        makePairPotentialObservation(configuration, training);
+    configurePairLocalModel(*this, configuration, pairLocalTheta(), 0);
+    this->getLikGaussian().setSigma2(1e-4);
+    this->setUseZBLPriorMean(false);
+    const auto predict = [&]() {
+        gpr::Observation probe;
+        probe.R = 0.5 * (observations.R.row(0) + observations.R.row(1));
+        this->calculatePotentialDispatched(probe);
+        return probe;
+    };
+    const double valid = this->getConstantCovarianceFunction().getConstSigma2();
+    this->updateModelWithFullData(observations);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const gpr::Observation reference = predict();
+    ASSERT_TRUE(reference.E.allFinite());
+    ASSERT_TRUE(reference.G.allFinite());
+
+    for (const double invalid:
+         {-1e6, -1e-3, std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::infinity()}) {
+        SCOPED_TRACE(invalid);
+        this->getConstantCovarianceFunction().setConstSigma2(invalid);
+        this->updateModelWithFullData(observations);
+        EXPECT_FALSE(this->isDecomposedSuccessfully());
+        EXPECT_FALSE(predict().E.allFinite());
+    }
+
+    this->getConstantCovarianceFunction().setConstSigma2(valid);
+    this->updateModelWithFullData(observations);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+    const gpr::Observation again = predict();
+    EXPECT_TRUE((again.E.array() == reference.E.array()).all());
+    EXPECT_TRUE((again.G.array() == reference.G.array()).all());
+}
+
 #ifndef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        SerialAppendEligibilityTracksTheOperatorAndFreshPosterior)

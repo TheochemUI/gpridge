@@ -34,6 +34,55 @@ void initializeMpi()
     static char** argv = nullptr;
     static gpr::MpiLifetime lifetime(argc, argv);
 }
+
+#ifdef GPR_HAVE_MPI
+/// Two hydrogen atoms that both move.
+gpr::AtomsConfiguration hydrogenPair()
+{
+    gpr::AtomsConfiguration conf;
+    conf.positions.resize(1, 6);
+    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    conf.is_frozen.setZero(1, 2);
+    conf.id.resize(1, 2);
+    conf.id << 0, 1;
+    conf.atomicNrs.setConstant(1, 2, 1);
+    conf.type.setZero(1, 2);
+    conf.atoms_mov.resize(2);
+    conf.atoms_mov.type.setZero(1, 2);
+    conf.atoms_mov.positions = conf.positions;
+    conf.pairtype.setZero(1, 1);
+    conf.n_pt = 1;
+    return conf;
+}
+
+void configureKernel(gpr::GaussianProcessRegression& model,
+                     const gpr::AtomsConfiguration& conf)
+{
+    gpr::InputParameters parameters;
+    parameters.report_level.value = 0;
+    model.initialize(parameters, conf);
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(0.7);
+    kernel.setMagnSigma2(1.7);
+    kernel.setConfInfo(conf);
+}
+
+/// Energy and gradient rows of the pair at growing distances.
+struct PairRows {
+    explicit PairRows(Eigen::Index count)
+    {
+        gpr::Coord positions = gpr::Coord::Zero(count, 6);
+        for (Eigen::Index row = 0; row < count; ++row)
+            positions(row, 3) = 0.9 + 0.1 * row;
+        aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+            positions, packed, indices);
+    }
+
+    gpr::EigenMatrix packed;
+    Eigen::VectorXd indices;
+};
+#endif
 }  // namespace
 
 TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
@@ -75,40 +124,13 @@ TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
     initializeMpi();
     auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
     auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
-    gpr::AtomsConfiguration conf;
-    conf.positions.resize(1, 6);
-    conf.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
-    conf.is_frozen.setZero(1, 2);
-    conf.id.resize(1, 2);
-    conf.id << 0, 1;
-    conf.atomicNrs.setConstant(1, 2, 1);
-    conf.type.setZero(1, 2);
-    conf.atoms_mov.resize(2);
-    conf.atoms_mov.type.setZero(1, 2);
-    conf.atoms_mov.positions = conf.positions;
-    conf.pairtype.setZero(1, 1);
-    conf.n_pt = 1;
-    const auto configure = [&](gpr::GaussianProcessRegression& model) {
-        gpr::InputParameters parameters;
-        parameters.report_level.value = 0;
-        model.initialize(parameters, conf);
-        auto& kernel = model.getSexpAtCovarianceFunction();
-        kernel.getLengthScaleRef().resize(1, 1);
-        kernel.setLengthScale(0.7);
-        kernel.setMagnSigma2(1.7);
-        kernel.setConfInfo(conf);
-    };
-    gpr::Coord positions = gpr::Coord::Zero(4, 6);
-    for (Eigen::Index row = 0; row < positions.rows(); ++row)
-        positions(row, 3) = 0.9 + 0.1 * row;
-    gpr::EigenMatrix packed;
-    Eigen::VectorXd indices;
-    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-        positions, packed, indices);
+    const gpr::AtomsConfiguration conf = hydrogenPair();
+    const PairRows rows(4);
+    const auto& [packed, indices] = rows;
     gpr::GaussianProcessRegression serial(self);
     gpr::GaussianProcessRegression collective(world);
-    configure(serial);
-    configure(collective);
+    configureKernel(serial, conf);
+    configureKernel(collective, conf);
     gpr::TrainingKernelGeometry geometry;
     ASSERT_TRUE(
         serial.prepareTrainingKernelGeometry(packed, indices, geometry));
@@ -124,6 +146,66 @@ TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
         ASSERT_TRUE(collective.evaluateTrainingCovarianceMatrixFromGeometry(
             geometry, packed, indices, actual, true));
         EXPECT_TRUE((actual.array() == expected.array()).all());
+    }
+}
+
+TEST(MpiCommunicatorTest, RankLocalEvaluationNeedsNoOtherRank)
+{
+    // The ranks share particles, grid points and samples among themselves, so
+    // one of them can have an evaluation that no other rank makes.
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    auto self = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_SELF);
+    const gpr::AtomsConfiguration conf = hydrogenPair();
+    const PairRows fit(4), other(3);
+    const Eigen::VectorXd targets =
+        Eigen::VectorXd::LinSpaced(fit.packed.rows(), -0.4, 0.7);
+    // The kernel does not see a rigid motion of the pair, so only the noise
+    // makes the covariance positive definite.
+    const auto configure = [&conf](gpr::GaussianProcessRegression& model) {
+        configureKernel(model, conf);
+        model.getLikGaussian().setSigma2(1.0e-2);
+    };
+
+    gpr::GaussianProcessRegression serial(self);
+    configure(serial);
+    const Eigen::VectorXd theta =
+        serial.getSexpAtCovarianceFunction().combineParameters();
+    gpr::EigenMatrix fit_covariance, other_covariance;
+    serial.evaluateTrainingCovarianceMatrix(fit.packed, fit.indices,
+                                            fit_covariance);
+    serial.evaluateTrainingCovarianceMatrix(other.packed, other.indices,
+                                            other_covariance);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient expected(energy, gradient);
+    serial.evaluateEnergyAndGradientLocal(theta, fit.packed, fit.indices,
+                                          targets, expected);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+
+    // In the first round there is no process grid yet. In the second one the
+    // ranks hold the geometry of the fit.
+    gpr::GaussianProcessRegression model(world);
+    configure(model);
+    gpr::EigenMatrix actual;
+    for (int round = 0; round < 2; ++round) {
+        SCOPED_TRACE(round);
+        if (world->view().rank == 0) {
+            model.evaluateTrainingCovarianceMatrix(other.packed, other.indices,
+                                                   actual,
+                                                   /*serial_per_rank=*/true);
+            EXPECT_TRUE(actual == other_covariance);
+            double local_energy = 0.0;
+            Eigen::VectorXd local_gradient;
+            gpr::EnergyAndGradient local(local_energy, local_gradient);
+            model.evaluateEnergyAndGradientLocal(theta, fit.packed, fit.indices,
+                                                 targets, local);
+            EXPECT_EQ(local_energy, energy);
+            EXPECT_TRUE(local_gradient == gradient);
+        }
+        model.evaluateTrainingCovarianceMatrix(fit.packed, fit.indices, actual);
+        EXPECT_TRUE(actual == fit_covariance);
     }
 }
 
@@ -241,6 +323,39 @@ TEST(MpiCommunicatorTest, EnvironmentDerivativesUseOnlyTheirFittingGroup)
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(MpiCommunicatorTest, RankLocalCallerLeavesTheSharedGeometryInPlace)
+{
+    initializeMpi();
+    auto world = std::make_shared<gpr::linalg::MpiCommunicator>(MPI_COMM_WORLD);
+    const PairRows fit(4), other(3);
+    gpr::GaussianProcessRegression model(world);
+    configureKernel(model, hydrogenPair());
+    const auto* shared = model.fitGeometryFor(fit.packed, fit.indices);
+    ASSERT_NE(shared, nullptr);
+    if (world->view().rank == 0) {
+        EXPECT_EQ(model.fitGeometryFor(fit.packed, fit.indices,
+                                       /*rank_local=*/true),
+                  shared);
+        const auto* own = model.fitGeometryFor(other.packed, other.indices,
+                                               /*rank_local=*/true);
+        ASSERT_NE(own, nullptr);
+        EXPECT_EQ(own->n, other.packed.rows());
+        if (world->view().nprocs > 1) {
+            EXPECT_NE(own, shared);
+            EXPECT_EQ(model.fitGeometryFor(other.packed, other.indices,
+                                           /*rank_local=*/true),
+                      own);
+            EXPECT_EQ(model.fitGeometryBuildsForTesting(), 2u);
+        }
+    }
+    if (world->view().nprocs > 1) {
+        // Every rank still finds the first entry, and none builds again.
+        const std::size_t builds = model.fitGeometryBuildsForTesting();
+        EXPECT_EQ(model.fitGeometryFor(fit.packed, fit.indices), shared);
+        EXPECT_EQ(model.fitGeometryBuildsForTesting(), builds);
+    }
+}
+
 TEST(MpiCommunicatorTest,
      AdditivePairFitsShareTheirGroupAndContractEachPairOnce)
 {

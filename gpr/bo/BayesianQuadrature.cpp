@@ -59,7 +59,9 @@ struct Posterior {
     int basis_count = 0;
     Eigen::MatrixXd basis_design;
     Eigen::MatrixXd basis_solved;
-    Eigen::LDLT<Eigen::MatrixXd> basis_gram;
+    // Factor of an empty matrix without a basis. A default constructed one has
+    // no status, and a copy of the posterior would read it.
+    Eigen::LDLT<Eigen::MatrixXd> basis_gram{Eigen::MatrixXd(0, 0)};
     Eigen::VectorXd basis_coefficients;
     Eigen::VectorXd loo_precision;
     double condition_number = 0.0;

@@ -248,23 +248,12 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     const bool same_shape = orient_new.rows() == axis_before.rows() &&
                             orient_new.cols() == axis_before.cols();
     if (!same_shape) return;
-    const bool empty = orient_new.size() == 0;
-    const bool unchanged =
-        empty || (orient_new.array() == axis_before.array()).all();
-    // NaN compares unequal to itself, so an unwritten NaN axis is not a
-    // completed step. +Inf compares equal and stays on that test.
-    bool nan_axis = false;
-    if (!empty) {
-        const double* written = orient_new.data();
-        const double* prior = axis_before.data();
-        for (Eigen::Index i = 0; i < orient_new.size(); ++i) {
-            if (std::isnan(written[i]) || std::isnan(prior[i])) {
-                nan_axis = true;
-                break;
-            }
-        }
-    }
-    if (unchanged || nan_axis) image1.clear();
+    // A step that starts from or ends on an axis with a NaN or an infinite
+    // component is not a completed step either.
+    const bool completed = orient_new.size() != 0 && orient_new.allFinite() &&
+                           axis_before.allFinite() &&
+                           (orient_new.array() != axis_before.array()).any();
+    if (!completed) image1.clear();
 }
 
 Dimer::RotationStepResult Dimer::rotateWithHessian(

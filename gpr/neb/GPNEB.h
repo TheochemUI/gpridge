@@ -352,6 +352,8 @@ struct GPNEBConfig {
     // and band-variance checks do not gate activation; that rigor lives on
     // the accept path instead (force tolerance, mountain-pass, band-maximum,
     // path ceiling, adjacent-perpendicular MEP certificate).
+    // A band whose force is below conv_tol climbs whatever these two say. With
+    // both at 0 that is the only start of the climb.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] reference settings:
     // ci_after = 0.5 and ci_after_rel = 0.8.
     double ci_activation_tol = 0.5;
@@ -1805,6 +1807,9 @@ enum class OieRelaxationRestartSource {
                                                   double reactant_energy,
                                                   double product_energy);
 
+/// True when a measured image can be the saddle of the band: it lies at least
+/// as high as both endpoints, it does not rest in the well of one of them,
+/// and no measured image refutes that it is the maximum of the band.
 /// ~force_quiet_tol~: an evaluated interior image only counts as a
 /// band-maximum counterexample when its maximum atomic force is at or
 /// below this tolerance. The full Euclidean norm of the stored gradient
@@ -1813,6 +1818,14 @@ enum class OieRelaxationRestartSource {
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(
     const NEBPath& path, int saddle_index, double force_quiet_tol,
     bool force_quiet_adjacent = false);
+
+/// True when a band can be taken up again from a climbing image: like
+/// hasTruePesSaddleEnergyCertificate, but an image on the flank of the
+/// barrier counts as well. From there the slope leads down to an endpoint,
+/// and the force takes the image up. No search stops on this answer.
+[[nodiscard]] bool climbsTowardTruePesSaddle(const NEBPath& path,
+                                             int climbing_index,
+                                             double force_quiet_tol);
 
 /// MEP certificate over available exact CI-adjacent gradients. Callers that
 /// require an exhaustive certificate fill the adjacent stencil first;
@@ -2090,6 +2103,17 @@ struct OieBandPosteriorReadiness {
 /// posterior hands its highest-deficit unobserved image to the oracle.
 [[nodiscard]] int selectOieInnerProposalAcquisitionImage(
     const OieBandPosteriorReadiness& readiness) noexcept;
+
+/// @brief The image that the posterior named before the relaxation, or -1
+/// when the relaxed band does not need that measurement any more.
+///
+/// The relaxation has moved the image. Where the posterior resolves it now,
+/// or a training row has its place, a measurement teaches the model nothing.
+/// The next relaxation would then start and end as this one did, and name the
+/// same image again, while the image that stopped it is never measured.
+[[nodiscard]] int retainOieAcquisitionImage(
+    int image, const OieBandPosteriorReadiness& relaxed,
+    const std::vector<char>& image_observed_current) noexcept;
 
 /// Assess the complete energy-and-gradient posterior over an indexed band.
 /// Endpoint entries are ignored. The force ceiling is the larger of the
@@ -2418,6 +2442,11 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force,
                                          bool ci_active);
+
+/// True force that the band has reached: that of the image planned for the
+/// measurement, and that of the whole band when every interior image is
+/// measured. planned_force is infinite without a planned image.
+[[nodiscard]] double oieReachedForce(const NEBPath& path, double planned_force);
 
 [[nodiscard]] double oieGpForceErrorTolerance(const GPNEBConfig& config,
                                               double inner_tolerance,
@@ -2984,7 +3013,9 @@ bool adoptMeasuredOracleRow(NEBPath& path, int index,
 /// True when the oracle row at the image's current positions is below
 /// `tolerance` in the path's stopping norm. A force equal to the tolerance
 /// is not below it. No row at those positions is not a pass: the stored
-/// gradient may belong to a step that was not returned.
+/// gradient may belong to a step that was not returned. With
+/// `require_energy_bracket` the image also has to lie above both endpoints,
+/// as an image does that ends a search on its own.
 bool measuredForceBelowFinalTolerance(NEBPath& path, int index,
                                       double tolerance,
                                       bool require_energy_bracket,
@@ -3719,11 +3750,13 @@ void applyConfigToGP(const GPNEBConfig& config,
  * @brief Result of GP-NEB optimization.
  */
 enum class GPNEBStopReason {
-    /// No terminal condition has been assigned.
+    /// No terminal condition has been assigned, a certificate refused the
+    /// geometry that met the force condition, or the search stopped above
+    /// the force tolerance with outer iterations left.
     Unspecified,
     /// The requested force and certificate conditions were satisfied.
     Converged,
-    /// The configured outer-iteration budget was exhausted.
+    /// No outer iteration of the configured budget is left.
     IterationBudget,
     /// The shared monotonic wall-clock deadline was reached.
     WallClockLimit,
@@ -3737,7 +3770,8 @@ struct GPNEBResult {
         GPNEBConvergenceStatus::NotConverged;
     /// The vibrational-index gate ran on this result.
     bool index_checked = false;
-    /// A force-quiet point failed the index-1 gate and no budget remains.
+    /// A force-quiet point failed the index-1 gate, and no budget remains or
+    /// the band shows no way on.
     bool index_refused = false;
     /// The gate stepped the climbing image; the caller resumes the search.
     bool index_continue = false;
@@ -3814,7 +3848,8 @@ struct GPNEBResult {
     bool force_stop_hand_off = false;
     /// The saddle owns the index. This stage did not measure a stencil.
     bool force_stop_deferred = false;
-    /// The stencil was measured and did not resolve an index.
+    /// The stencil was measured and did not resolve an index. A following
+    /// saddle stage also receives a minimum, with no negative mode, this way.
     bool force_stop_inconclusive = false;
     Eigen::MatrixXd force_stop_positions;
     /// Orthonormal Cartesian directions of that stencil, one column each.
@@ -3847,6 +3882,23 @@ struct GPNEBResult {
     {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
+    }
+    /// Reason for a search that ends without convergence: the budget when no
+    /// outer iteration is left, and none for a stall or a refused geometry.
+    [[nodiscard]] static constexpr GPNEBStopReason unconvergedReason(
+        long begun, long budget) noexcept
+    {
+        return begun >= budget ? GPNEBStopReason::IterationBudget
+                               : GPNEBStopReason::Unspecified;
+    }
+    /// Take back a convergence that a certificate or a measurement refutes.
+    /// A search that had stopped for another reason keeps that reason.
+    void withdrawConvergence(
+        GPNEBStopReason reason = GPNEBStopReason::Unspecified)
+    {
+        converged = false;
+        convergence_status = GPNEBConvergenceStatus::NotConverged;
+        if (stop_reason == GPNEBStopReason::Converged) stop_reason = reason;
     }
     /// Harmonic prefactor halves for reactant, transition and product.
     /// Empty when this search did not compute that point. Owned by the

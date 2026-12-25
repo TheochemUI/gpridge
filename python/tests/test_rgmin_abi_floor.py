@@ -53,11 +53,11 @@ static inline int rgmin_abi_compatible(const rgmin_abi_stamp_t *) {{ return 1; }
 
 
 def test_rgmin_abi_floor_rejects_older_header(tmp_path: Path) -> None:
-    older = compile_with_rgmin_minor(tmp_path, 42)
-    assert older.returncode != 0, "rgmin ABI 1.42 unexpectedly passed the guard"
+    older = compile_with_rgmin_minor(tmp_path, 67)
+    assert older.returncode != 0, "rgmin ABI 1.67 unexpectedly passed the guard"
     assert "static assertion failed" in older.stderr
 
 
 def test_rgmin_abi_floor_accepts_boundary_header(tmp_path: Path) -> None:
-    boundary = compile_with_rgmin_minor(tmp_path, 43)
+    boundary = compile_with_rgmin_minor(tmp_path, 68)
     assert boundary.returncode == 0, boundary.stderr

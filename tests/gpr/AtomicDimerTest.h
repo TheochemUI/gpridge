@@ -147,8 +147,9 @@ public:
     }
     void verifyInitialRotationResidualFit();
     void verifyNanOrientationDoesNotPublishAnImage();
-    void verifyInfiniteOrientationStoresTheBaseImage();
-    void verifyMeasuredForceRescueIsObserved();
+    void verifyInfiniteOrientationDoesNotPublishAnImage();
+    void verifyMeasuredForceRescueIsObserved(bool burst = false,
+                                             double known_region = 0.0);
     void verifyOracleKeepsSurrogateEndpoint();
     void verifyMeasuredTrustBoundaryRequestsOracle();
     void verifyRejectedTrialIsRefittedBeforeRescue(
@@ -218,6 +219,8 @@ public:
     void verifyMeasuredLocalPotential(bool check_derivatives);
     void verifyTransverseCurvatureContradictionRefits(bool before_phase);
     void verifyMeasuredCurvatureIsLocal(bool verify_step);
+    void verifySecondNegativeDirectionEndsABurst(bool burst);
+    void verifyFailedTrialLeavesNoCurvature();
     void verifyTerminalCertificateKeepsConfiguredTranslation();
     void verifyTrustedDimerOvershootBacktracks();
     void verifyLocalForceBasinUsesConfiguredNorm();

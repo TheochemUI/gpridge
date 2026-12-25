@@ -26,6 +26,7 @@ The controls are the fields of =gpr_ocineb_config_t=, from =gpr_ocineb_config_de
 - *Outcome.*
   A burst that converges hands the dimer's position back to the band as the new climbing image.
   A burst that finds positive curvature, or whose true-surface force does not improve, restores or hands back the image and the band continues.
+  So does a burst that measures a second negative curvature where one of its phases starts: the band receives the best midpoint the burst has measured and relaxes every direction across its tangent.
   =dimer_max_rot_iter= (10) bounds the rotations per translation; =dimer_max_phases=, =dimer_max_inner_iter= and =max_steps= are condition-driven at 0.
 - *Convergence.*
   The run converges when the band meets =conv_tol= of =gpr_neb_config_t=; =force_tolerance= (0.05) is the dimer's own force criterion.
@@ -268,7 +269,7 @@ The run that checked this page printed:
 CI-NEB   barrier 1.3389  oracle calls <n>
 GP-OIE   barrier 1.3389  oracle calls <n>  outer iterations <n>
 ...
-[ocineb] burst: status=0 force <s> -> <s> alignment=<s> threshold=<s> oracle+=<n>
+[ocineb] burst: status=<n> force <s> -> <s> alignment=<s> threshold=<s> oracle+=<n>
 OCI-NEB  barrier 1.3389  oracle calls <n>  (band <n>, dimer <n>)  bursts <n>
 both GP bands used fewer oracle calls than CI-NEB
 #+end_example
@@ -277,6 +278,7 @@ both GP bands used fewer oracle calls than CI-NEB
 
 In the run that checked this page, plain CI-NEB took 137 oracle calls, the GP-OIE band 13, and OCI-NEB 22: 15 for the band and 7 for one burst.
 That burst ended with =status=0=: the dimer converged to the saddle (the climbing image's force fell from about 0.39 to about 0.012) and the barrier stayed 1.3389, the plain CI-NEB value.
+A library on the ScaLAPACK backend rounds the covariance factor in another order and takes 18 calls. Its burst stops after 3 calls with =status=-1=, because the true force rose at the dimer's point; the controller hands the image back, and the band finishes at the same barrier.
 The two symmetry-equivalent endpoints still tie, and the band converges to the same bridge saddle.
 
 The fields of =gpr_neb_report_t=, from =gpr_neb_result_report=, that matter here:
@@ -292,7 +294,7 @@ The fields of =gpr_neb_report_t=, from =gpr_neb_result_report=, that matter here
 | =dimer_ran=           | 1 when at least one burst ran                                     |
 | =outer_iterations=    | Outer iterations of the band                                     |
 
-On this small system the GP band alone already converges in fewer calls than OCI-NEB, and on this symmetric hop the bursts are rejected while the band's own climbing image is the saddle.
+On this small system the GP band alone already converges in fewer calls than OCI-NEB: its own climbing image finds the saddle of this symmetric hop, and a burst only adds its calls.
 When a GP band stalls next to the saddle, or its climbing image converges onto a ridge instead of the saddle, a burst the surrogate trusts is what moves the image.
 Measure both on your system before choosing.
 

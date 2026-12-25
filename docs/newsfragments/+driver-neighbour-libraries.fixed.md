@@ -1,0 +1,1 @@
+Compiling `gprn` or `gprd` alone, as in `meson compile -C builddir gprn`, also builds the neighbour-search libraries that rgpot opens at run time. Since 1.1.0 such a driver stopped at its first `morse` energy with "the neighbour search needs the linkcell library and none could be used". A complete build and an installed driver always had both libraries.

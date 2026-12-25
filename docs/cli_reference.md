@@ -53,7 +53,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--convergence-force-norm <norm>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
 | `--max-iterations <N>` | int | `200` | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | `--spring-constant <k_max>` | float | `5.0` | NEB spring constant ceiling. Default 5.0 (eOn). |
-| `--spring-constant-min <k_min>` | float | `-1.0` | Spring constant floor for the variable-spring taper; negative derives 0.1\*k_max. |
+| `--spring-constant-min <k_min>` | float | `-1.0` | Spring constant floor for the variable-spring taper of the standard and aie modes; negative derives 0.1\*k_max. The other modes hold every spring at k_max. |
 | `--neb-max-inner-iter <N>` | int | `0` | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | `--neb-reparam-period <N>` | int | `0` | Reparameterization period (compatibility knob). |
 | `--neb-reparam-tol <tol>` | float | `-1.0` | Reparameterization tolerance (compatibility knob). |
@@ -100,7 +100,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
-| `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
+| `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle, leave a higher-order point along its extra negative mode and a minimum toward the barrier beside it. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
 | `--vibrational-stencil <full\|vibrational>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |

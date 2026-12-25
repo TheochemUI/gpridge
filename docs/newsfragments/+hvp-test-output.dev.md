@@ -1,0 +1,1 @@
+The engine loader tests give each Hessian-vector product an output of three coordinates per atom. With a single number behind it, the loader could see the next variable on the stack as an overlap of direction and output, and it refused the call in the thread sanitizer build.

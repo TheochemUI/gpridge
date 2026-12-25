@@ -245,7 +245,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     if (use_training_geometry_handle_ &&
         // Objective values share the reusable fit's derivative arithmetic;
         // retaining geometry changes its storage, not its kernel values.
-        prepareTrainingKernelGeometry(x, x_ind, geometry, /*reused=*/true) &&
+        prepareTrainingKernelGeometry(x, x_ind, geometry, /*reused=*/true,
+                                      /*rank_local=*/true) &&
         evaluateTrainingCovarianceMatrixFromGeometry(
             geometry, x, x_ind, C_local, /*serial_per_rank=*/true,
             /*include_constant=*/false)) {

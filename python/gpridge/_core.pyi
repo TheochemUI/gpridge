@@ -737,7 +737,7 @@ class NEBPath:
         """
         ...
     def enable_climbing_image(self) -> None:
-        """Step: mark the highest-energy intermediate as climbing image when its energy is strictly above both endpoints; otherwise no image climbs."""
+        """Step: mark the highest-energy intermediate as climbing image when it lies above both endpoints; otherwise no image climbs."""
         ...
     def highest_energy_image_index(self) -> int:
         """Highest finite interior energy, or -1 when none exists."""
@@ -2033,7 +2033,7 @@ class GPNEBResult:
         ...
     @property
     def index_refused(self) -> bool:
-        """A force-quiet point failed the index-1 gate and no budget remains."""
+        """A force-quiet point failed the index-1 gate, and no budget remains or the band shows no way on."""
         ...
     @property
     def index_continue(self) -> bool:

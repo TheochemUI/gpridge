@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   refresh-stats:
@@ -15,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: develop
 
       - name: Fetch GitHub, citation, Zenodo, and Antics stats
         uses: TurtleTech-ehf/meerkat@cc758a55c5f3740a4dc36edc6bbfd4d5cb3b649b # v1
@@ -23,9 +24,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Commit updated stats snapshot
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Commit the snapshot to develop
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -35,8 +34,5 @@ jobs:
             echo "No stats changes to commit."
             exit 0
           fi
-          git checkout -B chore/update-stats
           git commit -m "chore(stats): refresh public adoption metrics"
-          git push -f origin chore/update-stats
-          gh pr list --head chore/update-stats --state open --json number --jq '.[0].number' | grep -q . || \
-            gh pr create --base main --head chore/update-stats --title "chore(stats): refresh public adoption metrics" --body "Automated weekly Meerkat adoption statistics refresh."
+          git push origin HEAD:develop

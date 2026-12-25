@@ -46,6 +46,11 @@ public:
     }
     rgmin_status_t capture(const char* callback) noexcept;
     void report() const noexcept;
+    /// Throws the captured exception again once control is back in C++.
+    void rethrow() const
+    {
+        if (error_) std::rethrow_exception(error_);
+    }
 
     template <std::invocable Callback>
         requires std::same_as<std::invoke_result_t<Callback>, rgmin_status_t>

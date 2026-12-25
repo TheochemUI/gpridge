@@ -10,6 +10,7 @@
 #include <sstream>
 #include <utility>
 
+#include "gpr/neb/ClimbingBarrier.h"
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
@@ -87,6 +88,22 @@ Eigen::MatrixXd stencilDirections(const Frame& frame,
     return gpr::optim::stencilDirectionsForMode(mode, positions, frame.masses,
                                                 frame.periodic, frame.anchored,
                                                 frame.frozen_ptr);
+}
+
+/// The spectrum of a measured Hessian in the frame. Frozen atoms hold the
+/// geometry and have no mode of their own, whatever the stencil displaced.
+gpr::optim::StencilIndex stencilIndex(const Frame& frame,
+                                      const Eigen::MatrixXd& columns,
+                                      const Eigen::VectorXd& positions,
+                                      const Eigen::MatrixXd& directions)
+{
+    if (frame.frozen_ptr == nullptr)
+        return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
+                                               &directions, frame.anchored);
+    const Eigen::MatrixXd moving = stencilDirections(
+        frame, positions, gpr::optim::VibrationalStencil::Vibrational);
+    return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
+                                           &moving, /*anchored=*/true);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,
@@ -351,8 +368,7 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
         result.outer_iterations < outer_budget && interior &&
         decision.step.size() == path.image(image).positions.size() &&
         decision.step.allFinite();
-    result.converged = false;
-    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    result.withdrawConvergence();
     if (!budget_left) {
         result.index_refused = true;
         std::cout << "[neb] vibrational index: action=refuse"
@@ -692,8 +708,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 frame.masses.size() * 3 == climbing.positions.size()) {
                 prior.hessian = columns;
                 prior.lowest_modes = gpr::optim::forceStopLowestModes(
-                    columns, climbing.positions, frame.masses, 4,
-                    &stencil.directions);
+                    stencilIndex(frame, columns, climbing.positions,
+                                 stencil.directions),
+                    frame.masses, 4);
                 prior.positions = stencil.positions;
                 prior.gradients = stencil.observations.gradient;
                 prior.center = climbing.positions;
@@ -790,8 +807,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             result.index_resolution = latest.resolution;
             result.index_refused = false;
             result.index_continue = true;
-            result.converged = false;
-            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            result.withdrawConvergence();
             return;
         }
     }
@@ -817,15 +833,32 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     if (config.saddle_stage_follows && outcome.measured && !outcome.certified &&
         (outcome.higher_order || result.force_stop_inconclusive))
         result.force_stop_hand_off = true;
+    // Every mode is resolved and none is negative: the image rests in a
+    // minimum, and its small force is not that of a saddle. The final stage
+    // goes on to the barrier beside it. A following saddle receives the
+    // stencil and leaves the minimum by itself.
+    if (!config.saddle_stage_follows && outcome.measured &&
+        latest.positive > 0 && latest.negative == 0 && latest.unresolved == 0) {
+        const bool resumes =
+            detail::leaveMinimum(path, image, stencilHessianColumns(stencil));
+        std::cout << "[neb] force-stop stencil: the image is in a minimum;"
+                  << " step=" << (climbing.positions - stopped_at).norm()
+                  << (resumes ? "; the band resumes"
+                              : "; the band has no higher point")
+                  << "\n";
+        result.force_stop_inconclusive = false;
+        result.index_continue = resumes;
+        result.index_refused = !resumes;
+        result.withdrawConvergence();
+        return;
+    }
     // The band is the final stage. A higher-order stencil that the soft
-    // refinement did not repair is not a saddle. Zero negatives is not
-    // that refusal. A following saddle keeps the force stop and receives
-    // the climbing image instead.
+    // refinement did not repair is not a saddle. A following saddle keeps
+    // the force stop and receives the climbing image instead.
     result.index_refused = !result.force_stop_hand_off && outcome.measured &&
                            outcome.higher_order && !outcome.certified;
     if (result.index_refused) {
-        result.converged = false;
-        result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        result.withdrawConvergence();
     }
     // The same adaptive certificate the dimer uses. A final-stage band
     // records its probes so the written stencil carries the index evidence.
@@ -838,8 +871,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             : Eigen::MatrixXd();
     if (final_columns.rows() == climbing.positions.size()) {
         const Eigen::MatrixXd& columns = final_columns;
-        const auto index = gpr::optim::analyzeStencilIndex(
-            columns, climbing.positions, frame.masses, &stencil.directions);
+        const auto index = stencilIndex(frame, columns, climbing.positions,
+                                        stencil.directions);
         int probes = 0;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
             probes += static_cast<int>(points.cols());
@@ -882,10 +915,58 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 result.force_stop_inconclusive = false;
             if (certificate.higher_order && !certificate.first_order &&
                 !result.force_stop_hand_off) {
-                result.index_refused = true;
-                result.converged = false;
-                result.convergence_status =
-                    GPNEBConvergenceStatus::NotConverged;
+                bool stepped = false;
+                if (!config.saddle_stage_follows &&
+                    certificate.escape.size() == climbing.positions.size() &&
+                    certificate.escape.allFinite() &&
+                    frame.masses.size() * 3 == climbing.positions.size()) {
+                    Eigen::VectorXd root(climbing.positions.size());
+                    for (Eigen::Index k = 0; k < root.size(); ++k)
+                        root(k) = std::sqrt(frame.masses(k / 3));
+                    Eigen::VectorXd escape_dir =
+                        certificate.escape.cwiseQuotient(root);
+                    const double escape_norm = escape_dir.norm();
+                    if (std::isfinite(escape_norm) && escape_norm > 0.0) {
+                        escape_dir /= escape_norm;
+                        if (climbing.gradient.size() == escape_dir.size() &&
+                            climbing.gradient.allFinite() &&
+                            climbing.gradient.dot(escape_dir) > 0.0)
+                            escape_dir = -escape_dir;
+                        const double move = config.lbfgs_max_move > 0.0
+                                                ? config.lbfgs_max_move
+                                                : 0.1;
+                        const double escape_len = std::max(move, 4.0 * step);
+                        const Eigen::VectorXd trial =
+                            climbing.positions + escape_len * escape_dir;
+                        const auto sample = oracle(trial);
+                        result.force_stop_certificate_calls += 1;
+                        result.oracle_calls += 1;
+                        result.oracle_calls_validation += 1;
+                        if (std::isfinite(sample.first) &&
+                            sample.second.size() == trial.size() &&
+                            sample.second.allFinite()) {
+                            climbing.positions = trial;
+                            climbing.energy = sample.first;
+                            climbing.gradient = sample.second;
+                            climbing.evaluated = true;
+                            const double force = path.saddleForce(image);
+                            result.returned_true_force = force;
+                            result.force_stop_certified = false;
+                            result.index_refused = false;
+                            result.index_continue = true;
+                            result.withdrawConvergence();
+                            stepped = true;
+                            std::cout
+                                << "[neb] force-stop stencil: adaptive"
+                                << " higher-order escape step=" << escape_len
+                                << " force=" << force << "; the band resumes\n";
+                        }
+                    }
+                }
+                if (!stepped) {
+                    result.index_refused = true;
+                    result.withdrawConvergence();
+                }
             }
         }
     }

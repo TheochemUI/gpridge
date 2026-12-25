@@ -5402,6 +5402,8 @@ static gpr_dimer_stop_t dimer_stop(atmd::DimerRelaxationTerminationReason r)
             return GPR_DIMER_STOP_INVALID_PARAMETERS;
         case R::UncertifiedForceStop:
             return GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP;
+        // Only the burst of a band stops for this reason.
+        case R::MeasuredHigherOrder:
         case R::Unspecified:
             break;
     }

@@ -219,13 +219,17 @@ jobs:
       - name: Build and test
         run: |
           meson compile -C covdir
-          meson test -C covdir -t 20
+          meson test -C covdir -t 20 --print-errorlogs
 
+      # The matrix kernels run their inner lines more than 2^32 times over the
+      # whole suite. gcovr takes such a count for a defect of gcov and stops,
+      # unless the threshold is 0.
       - name: Generate coverage report
         run: |
           mkdir -p covdir/meson-logs
           gcovr --root . \
                 --object-directory covdir \
+                --gcov-suspicious-hits-threshold 0 \
                 --filter gpr/ \
                 --filter backend/ \
                 --filter managers/ \

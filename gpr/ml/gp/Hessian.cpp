@@ -1274,7 +1274,8 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     extractUniqueIndices(x_ind, uDdim);
     TrainingKernelGeometry training_geometry;
     const bool geometry_ready =
-        prepareTrainingKernelGeometry(x, x_ind, training_geometry);
+        prepareTrainingKernelGeometry(x, x_ind, training_geometry,
+                                      /*reused=*/false, /*rank_local=*/true);
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         EigenMatrix first, second;
