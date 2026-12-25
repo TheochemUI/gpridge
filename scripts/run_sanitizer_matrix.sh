@@ -15,6 +15,11 @@ export CC CXX
 : "${SANITIZER_BUILD_PREFIX:=build-sanitize}"
 : "${SANITIZER_CLEAN_BUILDS:=1}"
 : "${OPTIONAL_SANITIZERS:=thread,memory}"
+# The parts to run: "address" is the suite under address+undefined, "fuzzers" the
+# fuzzers under the same sanitizers, and "optional" the suite under each of
+# OPTIONAL_SANITIZERS. Where a job has a time limit, each part can be a job of
+# its own.
+: "${SANITIZER_PARTS:=address,fuzzers,optional}"
 : "${SANITIZER_USE_OPENBLAS:=false}"
 : "${SANITIZER_TIMEOUT_MULTIPLIER:=3}"
 # Leak detection is on and nothing is suppressed: a leak is fixed in gpridge,
@@ -52,7 +57,26 @@ CAPI_TESTS=(
   test_capi_periodic_band
 )
 
+# <fuzzer>:<directory of its seeds below tests/fuzz/corpus>
+FUZZERS=(
+  fuzz_toml_config:toml
+  fuzz_binary_config:binary
+  fuzz_capi_train_checked:capi_checked
+  fuzz_capi_update_checked:capi_checked
+  fuzz_capi_predict_checked:capi_checked
+  fuzz_capi_predict_variance_checked:capi_checked
+  fuzz_capi_predict_full_checked:capi_checked
+  fuzz_capi_predict_batch_checked:capi_checked
+  fuzz_capi_predict_hessian_action_checked:capi_checked
+  fuzz_capi_prediction_supported_checked:capi_checked
+  fuzz_structure_con:structure
+)
+
 overall_status=0
+# The number of suites and fuzzers that have run.
+checks_run=0
+# The address+undefined build tree, once it is configured.
+asan_build=''
 
 contains_exact() {
   local needle="$1"
@@ -240,6 +264,7 @@ run_suite_and_capi() {
   local json_path="${build_dir}/meson-logs/testlog.json"
   local run_mode
   local status=0
+  checks_run=$((checks_run + 1))
   for run_mode in full capi; do
     local -a cmd=(
       meson test -C "$build_dir" --no-rebuild --print-errorlogs
@@ -305,6 +330,7 @@ run_fuzzer_target() {
     printf 'missing fuzzer target: %s (%s)\n' "$target" "$executable" >&2
     return 1
   fi
+  checks_run=$((checks_run + 1))
   mkdir -p "$out_dir"
   env \
     "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}:print_stacktrace=1" \
@@ -342,9 +368,11 @@ remove_sanitizer_build() {
   rm -rf -- "$build_dir"
 }
 
-run_sanitizer_matrix() {
-  overall_status=0
-  printf '==> configure and test address+undefined sanitizers\n'
+# Configure the address+undefined build unless a part has done so already.
+configure_address_build() {
+  if [[ -n "$asan_build" ]]; then
+    return 0
+  fi
   if ! supports_sanitizer_flag address || ! supports_sanitizer_flag undefined; then
     printf 'required sanitizer flags unavailable: address+undefined\n' >&2
     exit 1
@@ -353,49 +381,30 @@ run_sanitizer_matrix() {
     printf 'failed to configure required ASan+UBSan build\n' >&2
     exit 1
   }
+}
+
+run_address_part() {
+  printf '==> configure and test address+undefined sanitizers\n'
+  configure_address_build
   meson compile -C "$asan_build"
   if ! run_suite_and_capi "$asan_build" "address,undefined"; then
     overall_status=1
   fi
+}
 
+run_fuzzers_part() {
+  local fuzzer
   printf '==> fuzz parsers and checked C API targets for %s seconds each\n' "$FUZZ_SECONDS"
-  if ! run_fuzzer_target "$asan_build" fuzz_toml_config toml; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_binary_config binary; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_train_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_update_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_variance_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_full_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_batch_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_predict_hessian_action_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_capi_prediction_supported_checked capi_checked; then
-    overall_status=1
-  fi
-  if ! run_fuzzer_target "$asan_build" fuzz_structure_con structure; then
-    overall_status=1
-  fi
+  configure_address_build
+  meson compile -C "$asan_build" "${FUZZERS[@]%%:*}"
+  for fuzzer in "${FUZZERS[@]}"; do
+    if ! run_fuzzer_target "$asan_build" "${fuzzer%%:*}" "${fuzzer##*:}"; then
+      overall_status=1
+    fi
+  done
+}
 
-  # ASan fuzzers have finished. Drop that tree before optional sanitizers.
-  remove_sanitizer_build "$asan_build"
-
+run_optional_part() {
   IFS=',' read -r -a optional <<<"$OPTIONAL_SANITIZERS"
   attempted_optional=0
   for sanitizer in "${optional[@]}"; do
@@ -429,7 +438,40 @@ run_sanitizer_matrix() {
   if ((attempted_optional == 0)); then
     printf '==> no optional sanitizer build applies (thread/memory unavailable)\n'
   fi
+}
 
+run_sanitizer_matrix() {
+  overall_status=0
+  checks_run=0
+  local -a parts
+  local part
+  IFS=',' read -r -a parts <<<"$SANITIZER_PARTS"
+  for part in "${parts[@]}"; do
+    if ! contains_exact "$part" address fuzzers optional; then
+      printf 'unknown part in SANITIZER_PARTS: %q\n' "$part" >&2
+      exit 2
+    fi
+  done
+
+  if contains_exact address "${parts[@]}"; then
+    run_address_part
+  fi
+  if contains_exact fuzzers "${parts[@]}"; then
+    run_fuzzers_part
+  fi
+  # Drop the address+undefined tree before the optional sanitizers.
+  if [[ -n "$asan_build" ]]; then
+    remove_sanitizer_build "$asan_build"
+    asan_build=''
+  fi
+  if contains_exact optional "${parts[@]}"; then
+    run_optional_part
+  fi
+
+  if ((checks_run == 0)); then
+    printf 'no suite and no fuzzer has run (parts: %s)\n' "$SANITIZER_PARTS" >&2
+    overall_status=1
+  fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

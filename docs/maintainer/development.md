@@ -41,7 +41,9 @@ and/or MSan. For each configured sanitizer build it runs the full Meson suite
 and then the C API executables (`test_capi_c99`, `test_capi_surface`,
 `test_capi_gp_neb`, `test_capi_periodic_band`). It then fuzzes each parser,
 checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
-target. `SANITIZER_USE_OPENBLAS` defaults to `false` in the matrix so sanitizer
+target. `SANITIZER_PARTS` names the parts to run, by default
+`address,fuzzers,optional`; CI gives each of them a job of its own.
+`SANITIZER_USE_OPENBLAS` defaults to `false` in the matrix so sanitizer
 runs stay on the deterministic Eigen backend while still exercising the same
 front-end code paths.
 
