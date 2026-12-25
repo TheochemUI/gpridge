@@ -8,6 +8,7 @@
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -50,6 +51,22 @@ inline bool finiteVector(const Eigen::VectorXd& x)
 }
 
 }  // namespace detail
+
+/// @brief Orthonormal basis of the orthogonal complement of the columns of
+/// @p span, which must be linearly independent.
+///
+/// The trailing columns of the Householder factor of `span`; an empty span
+/// has the identity as its complement.
+inline Eigen::MatrixXd orthonormalComplement(const Eigen::MatrixXd& span)
+{
+    const Eigen::Index rest =
+        std::max<Eigen::Index>(span.rows() - span.cols(), 0);
+    Eigen::MatrixXd complement = Eigen::MatrixXd::Zero(span.rows(), rest);
+    complement.bottomRows(rest).setIdentity();
+    if (span.cols() == 0 || rest == 0) return complement;
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
+    return qr.householderQ() * complement;
+}
 
 // Solves the Jacobi-Davidson correction KKT system
 //   [ A - theta I   u ][ t     ] = [ -r ]
