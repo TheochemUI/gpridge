@@ -206,19 +206,24 @@ jobs:
       - name: Install cbindgen for the anneal subproject
         run: bash scripts/install_cbindgen_pixi.sh
 
+      # The report needs no debug information. Without it the compiler takes a
+      # third less memory: 3.0 instead of 4.2 GiB for the largest object.
       - name: Configure with coverage
         run: |
           meson setup covdir -Dwith_tests=True \
                                -Duse_anneal=enabled \
                              -Duse_hdf5=True \
                              -Db_coverage=true \
-                             --buildtype=debug
+                             --buildtype=debug -Ddebug=false
 
+      # Ninja starts two processes more than the runner has cores. Six of the
+      # largest objects at once can need all of its 16 GB, and a runner without
+      # memory is lost together with its log.
       # Eigen is scalar for reproducible bits (meson.build), and at -O0 the
       # slowest Eigen-heavy tests run about ten times their optimized limits.
       - name: Build and test
         run: |
-          meson compile -C covdir
+          meson compile -C covdir -j "$(nproc)"
           meson test -C covdir -t 20 --print-errorlogs
 
       # The matrix kernels run their inner lines more than 2^32 times over the
