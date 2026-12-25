@@ -40,6 +40,27 @@ TEST(RayleighRitzTest, JacobiDavidsonCorrectionSolvesKktSystem)
     EXPECT_TRUE(t.allFinite());
 }
 
+TEST(RayleighRitzTest, OrthonormalComplementSpansTheRest)
+{
+    Eigen::MatrixXd span(5, 2);
+    span << 1.0, 0.2, 0.5, 1.0, -0.3, 0.7, 0.1, -0.4, 2.0, 0.0;
+    const Eigen::MatrixXd rest = gpr::linalg::orthonormalComplement(span);
+    ASSERT_EQ(rest.rows(), 5);
+    ASSERT_EQ(rest.cols(), 3);
+    EXPECT_NEAR(
+        (rest.transpose() * rest - Eigen::MatrixXd::Identity(3, 3)).norm(), 0.0,
+        1.0e-14);
+    EXPECT_NEAR((span.transpose() * rest).norm(), 0.0, 1.0e-14);
+
+    const Eigen::MatrixXd whole =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd(3, 0));
+    EXPECT_EQ(whole, Eigen::MatrixXd::Identity(3, 3));
+    const Eigen::MatrixXd nothing =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd::Identity(3, 3));
+    EXPECT_EQ(nothing.rows(), 3);
+    EXPECT_EQ(nothing.cols(), 0);
+}
+
 TEST(RayleighRitzTest, MatrixFreeSolveMatchesDenseLowestEigenpair)
 {
     const Eigen::MatrixXd A = rotatedDiagonalMatrix();

@@ -2621,13 +2621,8 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 if (whole.info() == Eigen::Success &&
                     whole.eigenvalues()(1) <
                         -std::max(completed_roundoff, second_flat)) {
-                    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(
-                        measured_basis);
-                    const Eigen::MatrixXd full =
-                        qr.householderQ() *
-                        Eigen::MatrixXd::Identity(dimension, dimension);
                     const Eigen::MatrixXd complement =
-                        full.rightCols(dimension - measured_count);
+                        gpr::linalg::orthonormalComplement(measured_basis);
                     const Eigen::MatrixXd block =
                         complement.transpose() * completed * complement;
                     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> soft(

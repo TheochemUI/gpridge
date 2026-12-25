@@ -12,6 +12,7 @@
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
 #include "../dimer/Dimer.h"
+#include "../linalg/RayleighRitz.h"
 #include "VibrationalStencil.h"
 
 namespace gpr::optim {
@@ -84,18 +85,9 @@ inline Eigen::MatrixXd rigidMotionComplement(const gpr::Coord& positions,
         throw std::invalid_argument(
             "physical curvature requires a finite rigid basis");
 
-    const Eigen::Index rigid = excluded.cols();
-    // A single atom is spanned by rigid motion, so the vibrational block
-    // has no columns and no storage. bottomRows on that matrix offsets null.
-    if (rigid >= dimension) return Eigen::MatrixXd(dimension, 0);
-    const Eigen::Index physical_dimension = dimension - rigid;
-    Eigen::MatrixXd basis =
-        Eigen::MatrixXd::Zero(dimension, physical_dimension);
-    basis.bottomRows(physical_dimension).setIdentity();
-    if (excluded.cols() > 0) {
-        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(excluded);
-        basis = qr.householderQ() * basis;
-    }
+    // A single atom is spanned by rigid motion, so its vibrational block has
+    // no columns.
+    const Eigen::MatrixXd basis = linalg::orthonormalComplement(excluded);
     if (!basis.allFinite())
         throw std::invalid_argument("physical curvature basis is not finite");
     return basis;

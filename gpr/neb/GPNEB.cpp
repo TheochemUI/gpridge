@@ -64,6 +64,7 @@
 #include "LocalGP.h"
 #include "PairSplineModel.h"
 #include "gpr/bo/ExpectedImprovement.h"
+#include "gpr/linalg/RayleighRitz.h"
 #include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/ObservationAcquisition.h"
@@ -3710,16 +3711,8 @@ bool applyOieMeasuredClimbingImageStep(
     // The physical subspace: the complement of the rigid motions.
     const Eigen::MatrixXd rigid =
         dimer::rigid_motion_basis(probe.R, project_rotations);
-    Eigen::MatrixXd Q;
-    if (rigid.cols() > 0 && rigid.cols() < dof) {
-        Eigen::HouseholderQR<Eigen::MatrixXd> qr(rigid);
-        const Eigen::MatrixXd full = qr.householderQ();
-        Q = full.rightCols(dof - rigid.cols());
-    } else if (rigid.cols() == 0) {
-        Q = Eigen::MatrixXd::Identity(dof, dof);
-    } else {
-        return false;
-    }
+    if (rigid.cols() >= dof) return false;
+    const Eigen::MatrixXd Q = gpr::linalg::orthonormalComplement(rigid);
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
     const bool have_prepared =
         model.gp().prepareMeanHessianVectorHssvd(probe.R, prepared);
@@ -5167,16 +5160,8 @@ double oieClimbingStepEnergyChange(const NEBPath& path, int image_idx,
     // The physical subspace: the complement of the rigid motions.
     const Eigen::MatrixXd rigid =
         dimer::rigid_motion_basis(probe.R, project_rotations);
-    Eigen::MatrixXd Q;
-    if (rigid.cols() > 0 && rigid.cols() < dof) {
-        Eigen::HouseholderQR<Eigen::MatrixXd> qr(rigid);
-        const Eigen::MatrixXd full = qr.householderQ();
-        Q = full.rightCols(dof - rigid.cols());
-    } else if (rigid.cols() == 0) {
-        Q = Eigen::MatrixXd::Identity(dof, dof);
-    } else {
-        return nan;
-    }
+    if (rigid.cols() >= dof) return nan;
+    const Eigen::MatrixXd Q = gpr::linalg::orthonormalComplement(rigid);
     auto model = session.acquireGlobalModel();
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
     const bool have_prepared =

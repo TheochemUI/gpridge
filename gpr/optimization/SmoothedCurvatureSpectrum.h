@@ -17,6 +17,7 @@
 
 #include "../linalg/MpiCollectives.h"
 #include "../linalg/ProbeExecutor.h"
+#include "../linalg/RayleighRitz.h"
 
 namespace gpr::optim {
 
@@ -521,20 +522,17 @@ inline PreparedCurvatureSpectrum prepareSmoothedCurvature(
             .norm() > tolerance)
         return prepared;
     // Orthonormal basis with the measured directions leading.
-    Eigen::MatrixXd Q = Eigen::MatrixXd::Identity(d, d);
-    {
-        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(directions);
-        Q = qr.householderQ() * Q;
-        Q.leftCols(m) = directions;
-        // Re-orthogonalize the complement against the measured columns.
-        for (Eigen::Index j = m; j < d; ++j) {
-            for (int pass = 0; pass < 2; ++pass)
-                Q.col(j) -= Q.leftCols(j) *
-                            (Q.leftCols(j).transpose() * Q.col(j)).eval();
-            const double norm = Q.col(j).norm();
-            if (!(norm > tolerance)) return prepared;
-            Q.col(j) /= norm;
-        }
+    Eigen::MatrixXd Q(d, d);
+    Q.leftCols(m) = directions;
+    Q.rightCols(d - m) = gpr::linalg::orthonormalComplement(directions);
+    // Re-orthogonalize the complement against the measured columns.
+    for (Eigen::Index j = m; j < d; ++j) {
+        for (int pass = 0; pass < 2; ++pass)
+            Q.col(j) -=
+                Q.leftCols(j) * (Q.leftCols(j).transpose() * Q.col(j)).eval();
+        const double norm = Q.col(j).norm();
+        if (!(norm > tolerance)) return prepared;
+        Q.col(j) /= norm;
     }
     const Eigen::MatrixXd symmetric_prior = 0.5 * (prior + prior.transpose());
     const Eigen::MatrixXd P = Q.transpose() * symmetric_prior * Q;
@@ -886,16 +884,9 @@ inline Eigen::VectorXd softestUnmeasuredDirection(
     const SmoothedCurvatureSpectrum& spectrum)
 {
     if (!spectrum.valid) return {};
-    const Eigen::Index d = spectrum.hessian.rows();
-    const Eigen::Index m = spectrum.measured_span.cols();
-    if (m >= d) return {};
-    // Orthonormal complement of the measured span.
-    Eigen::MatrixXd Q = Eigen::MatrixXd::Identity(d, d);
-    {
-        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(spectrum.measured_span);
-        Q = qr.householderQ() * Q;
-    }
-    const Eigen::MatrixXd complement = Q.rightCols(d - m);
+    if (spectrum.measured_span.cols() >= spectrum.hessian.rows()) return {};
+    const Eigen::MatrixXd complement =
+        gpr::linalg::orthonormalComplement(spectrum.measured_span);
     const Eigen::MatrixXd block =
         complement.transpose() * spectrum.hessian * complement;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(
