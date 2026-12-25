@@ -211,6 +211,7 @@ public:
     void verifySoftSecondModeRefinement(bool missing_measurement = false,
                                         double max_step = 0.01,
                                         double quartic = 0.5);
+    void verifySoftSecondModeRefinementTurnsATorsion();
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();
