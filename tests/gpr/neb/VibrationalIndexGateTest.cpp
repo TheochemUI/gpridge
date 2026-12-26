@@ -75,6 +75,29 @@ TEST(VibrationalIndexGate, MissingDirectionCannotSupplyANegativeMode)
     EXPECT_FALSE(evaluate().measured);
 }
 
+TEST(VibrationalIndexGate, FrozenRowsConstrainMeasuredLinearCombinations)
+{
+    const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
+    const Eigen::Vector2d masses(1.0, 1.0);
+    const Eigen::Vector2i frozen(0, 1);
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
+    columns(0, 0) = -1.0;
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Zero(6, 2);
+    directions(0, 0) = directions(3, 0) = directions(3, 1) = 1.0;
+    const auto evaluate = [&] {
+        return gpr::neb::indexFromCartesianColumns(
+            columns, point, masses, 0.1, nullptr, &frozen, false, &directions);
+    };
+    // Only the difference of the two columns leaves the frozen atom fixed.
+    const auto held = evaluate();
+    ASSERT_TRUE(held.measured);
+    ASSERT_TRUE(held.pass);
+    ASSERT_EQ(held.curvatures.size(), 1);
+    EXPECT_DOUBLE_EQ(held.curvatures(0), -1.0);
+    directions.conservativeResize(6, 1);
+    EXPECT_FALSE(evaluate().measured);
+}
+
 TEST(VibrationalIndexGate, FrozenStepFollowsTheSofterMovingMode)
 {
     const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);

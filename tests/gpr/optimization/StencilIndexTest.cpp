@@ -1508,6 +1508,35 @@ TEST(StencilIndex, NoiseFloorKeepsAModeInsideTheOracleNoiseUncertified)
     EXPECT_GT(negative_seen, 190);
 }
 
+TEST(StencilIndex, FiniteMassWeightedDiagonalAvoidsOverflowInTheSum)
+{
+    const double large = std::numeric_limits<double>::max();
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(3, 3);
+    columns(0, 0) = large;
+    columns(1, 0) = columns(0, 1) = 0.75 * large;
+    const auto index = gpr::optim::analyzeStencilIndex(
+        columns, Eigen::Vector3d::Zero(), Eigen::VectorXd::Constant(1, 4.0),
+        nullptr, true);
+    ASSERT_TRUE(index.valid);
+    EXPECT_EQ(index.hessian(0, 0), large / 4.0);
+    EXPECT_EQ(index.hessian(1, 0), columns(1, 0) / 4.0);
+    EXPECT_EQ(index.hessian(0, 1), index.hessian(1, 0));
+    EXPECT_TRUE(index.curvatures.allFinite());
+}
+
+TEST(StencilIndex, CoordinateAxesMustBeDistinctUnitColumns)
+{
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Identity(6, 4);
+    directions.col(2).swap(directions.col(0));
+    EXPECT_TRUE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions(0, 0) = 1.0;
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions.col(0) = directions.col(1);
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions.col(0).setZero();
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
+}
+
 TEST(StencilIndex, HeldGeometryKeepsEveryMeasuredCoordinate)
 {
     // Frozen atoms hold the four atoms here: a rigid motion of them costs

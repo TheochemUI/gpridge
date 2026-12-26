@@ -14,6 +14,7 @@
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/optimization/CartesianMasses.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
 
@@ -117,28 +118,90 @@ struct VibrationalIndexMeasurement {
 
 namespace detail {
 
-inline VibrationalIndexMeasurement measurementFromSpectrum(
-    const VibrationalIndexClass& verdict, const Eigen::VectorXd& curvatures,
-    double resolution, const Eigen::MatrixXd& cartesian_modes, double move,
-    const Eigen::VectorXd* center_gradient)
+// Frozen coordinates constrain the span of the measured directions. A
+// projection of an arbitrary displacement onto the moving rows could add
+// a direction for which the oracle never supplied an action.
+inline gpr::optim::StencilIndex frameIndex(
+    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, const Eigen::VectorXi* frozen,
+    bool anchored, const Eigen::MatrixXd* measured)
+{
+    using gpr::optim::analyzeStencilIndex;
+    if (anchored || !frozen || (frozen->array() == 0).all())
+        return analyzeStencilIndex(columns, positions, masses, measured, anchored);
+
+    const Eigen::Index dof = positions.size();
+    if (frozen->size() != masses.size() || masses.size() * 3 != dof ||
+        columns.rows() != dof || columns.cols() != dof ||
+        !columns.allFinite() || !positions.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any())
+        return {};
+    std::vector<Eigen::Index> mobile, held, atoms;
+    for (Eigen::Index i = 0; i < masses.size(); ++i) {
+        const bool fixed = (*frozen)(i) != 0;
+        if (!fixed) atoms.push_back(i);
+        auto& coords = fixed ? held : mobile;
+        for (int k = 0; k < 3; ++k) coords.push_back(3 * i + k);
+    }
+    if (mobile.empty()) return {};
+    Eigen::MatrixXd directions;
+    if (measured) {
+        if (measured->rows() != dof || measured->cols() == 0 ||
+            !measured->allFinite())
+            return {};
+        if (measured->cols() != dof || !measured->isIdentity(0.0)) {
+            const Eigen::MatrixXd constraints = (*measured)(held, Eigen::all);
+            directions = (*measured)(mobile, Eigen::all);
+            if (!constraints.isZero(0.0)) {
+                Eigen::FullPivLU<Eigen::MatrixXd> lu(constraints);
+                lu.setThreshold(1e-8);
+                if (lu.dimensionOfKernel() == 0) return {};
+                directions = (directions * lu.kernel()).eval();
+            }
+        }
+    }
+    auto index = analyzeStencilIndex(
+        columns(mobile, mobile), positions(mobile), masses(atoms),
+        directions.size() ? &directions : nullptr, /*anchored=*/true);
+    if (!index.valid) return {};
+    // Lift only the moving block. A frozen atom has zero displacement
+    // even when the input is a full Cartesian stencil.
+    Eigen::MatrixXd modes = Eigen::MatrixXd::Zero(dof, index.modes.cols());
+    modes(mobile, Eigen::all) = index.modes;
+    index.modes.swap(modes);
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(dof, dof);
+    hessian(mobile, mobile) = index.hessian;
+    index.hessian.swap(hessian);
+    return index;
+}
+
+inline VibrationalIndexMeasurement measurementFromIndex(
+    const gpr::optim::StencilIndex& index, const Eigen::VectorXd& masses,
+    double move, const Eigen::VectorXd* center_gradient)
 {
     VibrationalIndexMeasurement out;
+    if (!index.valid) {
+        out.reason = "stencil index is not valid";
+        return out;
+    }
+    const auto verdict = classifyVibrationalIndex(index.curvatures, index.resolution);
     out.measured = true;
     out.pass = verdict.pass;
     out.negative = verdict.negative;
     out.unresolved = verdict.unresolved;
     out.positive = verdict.positive;
     out.soft_mode = verdict.soft_mode;
-    out.resolution = resolution;
-    out.curvatures = curvatures;
+    out.resolution = index.resolution;
+    out.curvatures = index.curvatures;
     if (verdict.pass) return out;
-    if (verdict.soft_mode < 0 || verdict.soft_mode >= cartesian_modes.cols()) {
+    if (verdict.soft_mode < 0 || verdict.soft_mode >= index.modes.cols()) {
         out.reason = "soft mode is not available";
         return out;
     }
-    Eigen::VectorXd direction = cartesian_modes.col(verdict.soft_mode);
+    Eigen::VectorXd direction = index.modes.col(verdict.soft_mode).cwiseQuotient(
+        gpr::optim::cartesianMassRoots(masses));
     const double norm = direction.norm();
-    if (!(norm > 0.0) || !direction.allFinite()) {
+    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
         out.reason = "soft mode has no Cartesian direction";
         return out;
     }
@@ -153,16 +216,6 @@ inline VibrationalIndexMeasurement measurementFromSpectrum(
     }
     out.step = move * direction;
     return out;
-}
-
-inline double stencilResolutionFloor(double antisymmetry, double scale,
-                                     Eigen::Index count)
-{
-    const double floor = std::numeric_limits<double>::epsilon() *
-                         static_cast<double>(std::max<Eigen::Index>(1, count)) *
-                         std::max(scale, 0.0);
-    if (!std::isfinite(antisymmetry) || antisymmetry < 0.0) return floor;
-    return std::max(antisymmetry, floor);
 }
 
 }  // namespace detail
@@ -192,87 +245,23 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
         out.reason = "invalid Hessian";
         return out;
     }
-    std::vector<Eigen::Index> moving;
-    moving.reserve(static_cast<std::size_t>(dof));
-    bool any_frozen = anchored;
-    if (anchored) {
-        for (Eigen::Index j = 0; j < dof; ++j)
-            moving.push_back(j);
-    }
-    if (frozen != nullptr && !anchored) {
+    if (frozen && !anchored) {
         if (frozen->size() != masses.size()) {
             out.reason = "frozen flags do not match the atoms";
             return out;
         }
-        for (Eigen::Index atom = 0; atom < masses.size(); ++atom) {
-            if ((*frozen)(atom) != 0) {
-                any_frozen = true;
-                continue;
-            }
-            for (int axis = 0; axis < 3; ++axis)
-                moving.push_back(3 * atom + axis);
-        }
-    }
-    if (!any_frozen) {
-        if (gpr::optim::vibrationalComplement(positions, masses).cols() == 0) {
-            out.reason = "no vibrational coordinates";
+        if ((frozen->array() != 0).all()) {
+            out.reason = "no moving coordinates";
             return out;
         }
-        const auto index = gpr::optim::analyzeStencilIndex(columns, positions,
-                                                           masses, measured);
-        if (!index.valid) {
-            out.reason = "stencil index is not valid";
-            return out;
-        }
-        Eigen::VectorXd root(dof);
-        for (Eigen::Index k = 0; k < dof; ++k)
-            root(k) = std::sqrt(masses(k / 3));
-        Eigen::MatrixXd cartesian = index.modes;
-        for (Eigen::Index j = 0; j < cartesian.cols(); ++j)
-            cartesian.col(j) = index.modes.col(j).cwiseQuotient(root);
-        return detail::measurementFromSpectrum(
-            classifyVibrationalIndex(index.curvatures, index.resolution),
-            index.curvatures, index.resolution, cartesian, move,
-            center_gradient);
     }
-    if (moving.empty()) {
-        out.reason = "no moving coordinates";
+    if (dof == 3 && !anchored) {
+        out.reason = "no vibrational coordinates";
         return out;
     }
-    const Eigen::Index n = static_cast<Eigen::Index>(moving.size());
-    Eigen::MatrixXd block(n, n);
-    Eigen::VectorXd inv_root(n);
-    for (Eigen::Index a = 0; a < n; ++a) {
-        inv_root(a) =
-            1.0 / std::sqrt(masses(moving[static_cast<std::size_t>(a)] / 3));
-        for (Eigen::Index b = 0; b < n; ++b)
-            block(a, b) = columns(moving[static_cast<std::size_t>(a)],
-                                  moving[static_cast<std::size_t>(b)]);
-    }
-    const Eigen::MatrixXd weight = inv_root * inv_root.transpose();
-    const Eigen::MatrixXd antisym =
-        (0.5 * (block - block.transpose())).cwiseProduct(weight);
-    const Eigen::MatrixXd sym =
-        (0.5 * (block + block.transpose())).cwiseProduct(weight);
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(sym);
-    if (spectrum.info() != Eigen::Success) {
-        out.reason = "moving-block eigensolver failed";
-        return out;
-    }
-    const double antisymmetry = gpr::optim::largestSingularValue(antisym);
-    const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
-    const double resolution =
-        detail::stencilResolutionFloor(antisymmetry, scale, n);
-    Eigen::MatrixXd cartesian = Eigen::MatrixXd::Zero(dof, n);
-    for (Eigen::Index j = 0; j < n; ++j) {
-        for (Eigen::Index a = 0; a < n; ++a) {
-            const Eigen::Index coord = moving[static_cast<std::size_t>(a)];
-            cartesian(coord, j) = spectrum.eigenvectors()(a, j) * inv_root(a);
-        }
-    }
-    return detail::measurementFromSpectrum(
-        classifyVibrationalIndex(spectrum.eigenvalues(), resolution),
-        spectrum.eigenvalues(), resolution, cartesian, move, center_gradient);
+    return detail::measurementFromIndex(
+        detail::frameIndex(columns, positions, masses, frozen, anchored, measured),
+        masses, move, center_gradient);
 }
 
 /// Float64 central differences of `force` at `positions`. `force` maps a

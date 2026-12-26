@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
@@ -178,19 +179,23 @@ inline Eigen::MatrixXd stencilDirectionsForMode(
 /// never reads as one.
 inline bool directionsAreCoordinateAxes(const Eigen::MatrixXd& directions)
 {
+    if (directions.cols() == 0 || directions.cols() > directions.rows())
+        return false;
+    // Exact unit columns are orthogonal precisely when their rows differ.
+    std::vector<bool> used(static_cast<std::size_t>(directions.rows()));
     for (Eigen::Index k = 0; k < directions.cols(); ++k) {
-        Eigen::Index ones = 0;
+        bool found = false;
         for (Eigen::Index i = 0; i < directions.rows(); ++i) {
             const double value = directions(i, k);
-            if (value == 1.0)
-                ++ones;
-            else if (value != 0.0)
-                return false;
+            if (value == 0.0) continue;
+            const auto row = static_cast<std::size_t>(i);
+            if (value != 1.0 || found || used[row]) return false;
+            used[row] = true;
+            found = true;
         }
-        if (ones != 1) return false;
+        if (!found) return false;
     }
-    return directions.cols() > 0 &&
-           (directions.transpose() * directions).isIdentity(0.0);
+    return true;
 }
 
 /// Central-difference geometries along each direction: column 2k is
