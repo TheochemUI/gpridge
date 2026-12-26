@@ -1,0 +1,1 @@
+Local GP fits evaluate the marginal likelihood without forming an inverse when the optimizer needs only a value. The reported likelihood comes from the accepted fit, including when the initial parameters are retained.
