@@ -3265,8 +3265,9 @@ TEST(NEBPathTest, AnchorNormalizesRestLengthsOnEachSide)
         stampSurrogateState(path, 0.25);
         path.setSpringRestLengths(rest);
         const double deviation =
-            pullback ? path.reparametrizeByMetricArcLengthKeepingImage(metric, 2)
-                     : path.reparametrizeByArcLengthKeepingImage(2);
+            pullback
+                ? path.reparametrizeByMetricArcLengthKeepingImage(metric, 2)
+                : path.reparametrizeByArcLengthKeepingImage(2);
         EXPECT_NEAR(deviation, 1.75, 1e-14);
         EXPECT_NEAR(path.image(1).positions(0), 2.0, 1e-14);
         EXPECT_NEAR(path.image(3).positions(0), 4.0, 1e-14);
@@ -3281,9 +3282,9 @@ TEST(NEBPathTest, AnchorNormalizesRestLengthsOnEachSide)
     const double start = bondInverseDistance(q, 0);
     const double anchor = bondInverseDistance(q, 2);
     const double end = bondInverseDistance(q, 4);
-    EXPECT_GT(q.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
-                  2, {}, 2),
-              0.0);
+    EXPECT_GT(
+        q.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(2, {}, 2),
+        0.0);
     EXPECT_NEAR(bondInverseDistance(q, 1), std::lerp(start, anchor, 2.0 / 3),
                 1e-12);
     EXPECT_NEAR(bondInverseDistance(q, 3), std::lerp(anchor, end, 0.25), 1e-12);

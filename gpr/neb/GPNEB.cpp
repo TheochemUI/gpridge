@@ -11226,8 +11226,8 @@ GPNEBResult runGpOieNeb(
                 const Eigen::Index dimensions = path.image(0).positions.size();
                 geodesic_reference_path.resize(path.numImages(), dimensions);
                 path_is_finite = dimensions > 0 &&
-                    path.copyPositions(geodesic_reference_path) &&
-                    geodesic_reference_path.allFinite();
+                                 path.copyPositions(geodesic_reference_path) &&
+                                 geodesic_reference_path.allFinite();
             }
             bool needs_image_chart = false;
             for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -12100,7 +12100,10 @@ GPNEBResult runGpOieNeb(
             struct RestoreBand {
                 NEBPath& path;
                 NEBPath base;
-                ~RestoreBand() { path = std::move(base); }
+                ~RestoreBand()
+                {
+                    path = std::move(base);
+                }
             } restore{path, path};
             auto probeForce = [&](const Eigen::VectorXd& position) {
                 band_objective.setPositions(position);
@@ -12109,8 +12112,10 @@ GPNEBResult runGpOieNeb(
                 return band_objective.force();
             };
             auto hvp = [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                const auto forward = band_objective.stepPositions(x0_band, eps * v);
-                const auto backward = band_objective.stepPositions(x0_band, -eps * v);
+                const auto forward =
+                    band_objective.stepPositions(x0_band, eps * v);
+                const auto backward =
+                    band_objective.stepPositions(x0_band, -eps * v);
                 const auto plus = probeForce(forward);
                 const auto minus = probeForce(backward);
                 return -(plus - minus) / (2.0 * eps);

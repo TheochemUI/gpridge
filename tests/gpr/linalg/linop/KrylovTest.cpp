@@ -11,13 +11,13 @@
 #include <limits>
 #include <memory>
 
+#include "../../../../gpr/bo/SplitMix64.h"
 #include "../../../../gpr/linalg/BackendContext.h"
 #include "../../../../gpr/linalg/linop/CostModel.h"
 #include "../../../../gpr/linalg/linop/CovarianceSolver.h"
 #include "../../../../gpr/linalg/linop/Krylov.h"
 #include "../../../../gpr/linalg/linop/Operator.h"
 #include "../../../../gpr/linalg/linop/Preconditioner.h"
-#include "../../../../gpr/bo/SplitMix64.h"
 
 namespace linop = gpr::linalg::linop;
 

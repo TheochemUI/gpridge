@@ -52,13 +52,15 @@ bool SecantHessian::update(Eigen::MatrixXd& matrix, SecantHessianMethod method,
         case SecantHessianMethod::SR1:
             rgmin_abi::requireCompatibleLibrary();
             if (rgmin_sr1_hessian_update(n, packed.data(), step.data(),
-                                         gradient_change.data()) != RGMIN_SUCCESS)
+                                         gradient_change.data()) !=
+                RGMIN_SUCCESS)
                 return false;
             break;
         case SecantHessianMethod::Bofill: {
             const int status = bofillThroughLoadedRgsaddle(
                 n, packed.data(), step.data(), gradient_change.data());
-            if (status < 0) throw std::runtime_error(bofillRgsaddleAbiRefusal());
+            if (status < 0)
+                throw std::runtime_error(bofillRgsaddleAbiRefusal());
             if (status == 0) return false;
             break;
         }

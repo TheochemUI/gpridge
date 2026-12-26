@@ -1099,7 +1099,8 @@ struct Observation {
 
     /// @brief Check for one scalar energy and a gradient per geometry.
     /// The coordinates may be stored separately from the surface results.
-    [[nodiscard]] bool hasSurfaceShape(Eigen::Index rows, Eigen::Index dof) const
+    [[nodiscard]] bool hasSurfaceShape(Eigen::Index rows,
+                                       Eigen::Index dof) const
     {
         return E.size() == rows && (E.rows() == 1 || E.cols() == 1) &&
                G.rows() == rows && G.cols() == dof;

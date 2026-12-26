@@ -4,13 +4,13 @@
 
 #include "SketchedHessianH0.h"
 
-#include "../linalg/CollectiveAssembly.h"
-#include "../numerics/SplitMix64.h"
-
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 #include <span>
+#include <stdexcept>
+
+#include "../linalg/CollectiveAssembly.h"
+#include "../numerics/SplitMix64.h"
 
 namespace gpr {
 namespace optim {
@@ -55,7 +55,8 @@ void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp,
             throw std::invalid_argument(
                 "SketchedHessianH0::rebuild: HvP functor is null");
         if (owners.is_distributed()) Y_.setZero();
-        for (Eigen::Index j = owners.rank; j < sketch_rank_; j += owners.nprocs) {
+        for (Eigen::Index j = owners.rank; j < sketch_rank_;
+             j += owners.nprocs) {
             const auto action = hvp(Omega_.col(j));
             if (action.size() != n_dof_)
                 throw std::invalid_argument(

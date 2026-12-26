@@ -314,15 +314,15 @@ TEST(IRCDriverTest, RecordsRepresentableMassWeightedNormAcrossScales)
     IRCOptions options;
     options.direction = IRCDirection::Forward;
     options.max_steps = 0;
-    for (int exponent : {-700, 700}) {
+    for (int exponent: {-700, 700}) {
         const double scale = std::ldexp(1.0, exponent);
         auto surface = [scale](const Eigen::VectorXd&) {
             return std::pair<double, Eigen::VectorXd>{
                 0.0, Eigen::Vector3d(6 * scale, 8 * scale, 0)};
         };
         IRCDriver driver(surface, Eigen::VectorXd::Constant(1, 4.0), options);
-        const auto result = driver.run(Eigen::Vector3d::Zero(),
-                                       -Eigen::Matrix3d::Identity());
+        const auto result =
+            driver.run(Eigen::Vector3d::Zero(), -Eigen::Matrix3d::Identity());
         ASSERT_EQ(result.forward.path.size(), 1u);
         EXPECT_DOUBLE_EQ(result.forward.path.front().g_norm, 5 * scale);
     }
@@ -338,16 +338,16 @@ TEST(IRCDriverTest, RejectsInvalidBranchModeAndNonFiniteSaddleSamples)
     Eigen::MatrixXd hessian = Eigen::Matrix3d::Identity();
     hessian(0, 0) = -1.0;
     options.direction = static_cast<IRCDirection>(99);
-    EXPECT_THROW(IRCDriver(saddleEnergyGradient, masses, options)
-                     .run(saddle, hessian),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        IRCDriver(saddleEnergyGradient, masses, options).run(saddle, hessian),
+        std::invalid_argument);
     options.direction = IRCDirection::Forward;
     options.mode_to_follow = 0;
-    EXPECT_THROW(IRCDriver(saddleEnergyGradient, masses, options)
-                     .run(saddle, hessian),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        IRCDriver(saddleEnergyGradient, masses, options).run(saddle, hessian),
+        std::invalid_argument);
     options.mode_to_follow = 1;
-    for (bool bad_energy : {false, true}) {
+    for (bool bad_energy: {false, true}) {
         auto surface = [bad_energy](const Eigen::VectorXd& point) {
             auto sample = saddleEnergyGradient(point);
             (bad_energy ? sample.first : sample.second[0]) =
@@ -369,7 +369,7 @@ TEST(IRCDriverTest, CountsEverySurfaceCallAcrossBothSketchBranches)
     options.max_steps = 3;
     Eigen::VectorXd saddle(6);
     saddle << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
-    for (const auto direction : {IRCDirection::Both, IRCDirection::Reverse}) {
+    for (const auto direction: {IRCDirection::Both, IRCDirection::Reverse}) {
         int calls = 0;
         auto counted = [&](const Eigen::VectorXd& point) {
             ++calls;

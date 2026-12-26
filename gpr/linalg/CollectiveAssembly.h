@@ -52,9 +52,9 @@ inline void shareCollectiveFailure(const MpiContext& context,
     if (failure) std::rethrow_exception(failure);
 }
 
-/// @brief Assemble disjoint entries, propagate failures within the owning group,
-/// and replicate the tensors. The body joins its workers before returning;
-/// only the calling thread enters MPI collectives.
+/// @brief Assemble disjoint entries, propagate failures within the owning
+/// group, and replicate the tensors. The body joins its workers before
+/// returning; only the calling thread enters MPI collectives.
 template <class Matrices, class Body>
 void assembleCollectively(const MpiContext& context, Matrices& result,
                           const Body& body)

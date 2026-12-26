@@ -38,8 +38,7 @@ rgsaddle_status_t evaluateSurface(rgsaddle_surface_request_t* req,
         Observation batch;
         const auto status = evaluate(positions, batch);
         if (status != RGSADDLE_OK) return status;
-        if (!batch.hasSurfaceShape(rows, dof))
-            return RGSADDLE_SURFACE_FAILED;
+        if (!batch.hasSurfaceShape(rows, dof)) return RGSADDLE_SURFACE_FAILED;
         if (!batch.E.allFinite() || !batch.G.allFinite())
             return RGSADDLE_NON_FINITE;
         std::copy_n(batch.E.data(), rows, req->energies);

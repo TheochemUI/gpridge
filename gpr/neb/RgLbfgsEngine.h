@@ -18,8 +18,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <span>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "../ml/RgminAbi.h"

@@ -4780,10 +4780,12 @@ NB_MODULE(_core, m) {
          int n_intermediate, int n_atoms, int max_iter, double force_tol,
          double step_size) {
         nb::gil_scoped_release release;
-        return SeedClient{}.seedPath(
-            initial, final_state, n_intermediate, n_atoms,
-            {.kind = Seed::Kind::Idpp, .max_iter = max_iter,
-             .force_tol = force_tol, .step_size = step_size});
+        return SeedClient{}.seedPath(initial, final_state, n_intermediate,
+                                     n_atoms,
+                                     {.kind = Seed::Kind::Idpp,
+                                      .max_iter = max_iter,
+                                      .force_tol = force_tol,
+                                      .step_size = step_size});
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "max_iter"_a = idpp.max_iter, "force_tol"_a = idpp.force_tol,
@@ -4817,24 +4819,28 @@ NB_MODULE(_core, m) {
                   int relax_steps, int max_iter, double force_tol,
                   double step_size) {
       nb::gil_scoped_release release;
-      return SeedClient{}.seedPath(
-          initial, final_state, n_intermediate, n_atoms,
-          {.kind = kind, .max_iter = max_iter, .force_tol = force_tol,
-           .step_size = step_size, .spring = spring_constant, .alpha = alpha,
-           .relax_steps = relax_steps});
+      return SeedClient{}.seedPath(initial, final_state, n_intermediate,
+                                   n_atoms,
+                                   {.kind = kind,
+                                    .max_iter = max_iter,
+                                    .force_tol = force_tol,
+                                    .step_size = step_size,
+                                    .spring = spring_constant,
+                                    .alpha = alpha,
+                                    .relax_steps = relax_steps});
     };
   };
+  m.def("neb_sidpp_path", sequential_path(Seed::Kind::Sidpp), "initial"_a,
+        "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+        "spring_constant"_a = 0.1, "alpha"_a = sidpp.alpha,
+        "relax_steps"_a = sidpp.relax_steps, "max_iter"_a = sidpp.max_iter,
+        "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,
+        "Step: Sequential IDPP path growth (rgsaddle_sidpp_alternating_path). "
+        "Full path matrix.");
   m.def(
-      "neb_sidpp_path", sequential_path(Seed::Kind::Sidpp),
-      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
-      "spring_constant"_a = 0.1, "alpha"_a = sidpp.alpha,
-      "relax_steps"_a = sidpp.relax_steps, "max_iter"_a = sidpp.max_iter,
-      "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,
-      "Step: Sequential IDPP path growth (rgsaddle_sidpp_alternating_path). "
-      "Full path matrix.");
-  m.def(
-      "neb_sidpp_geodesic_path", sequential_path(Seed::Kind::SidppInverseDistance),
-      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "neb_sidpp_geodesic_path",
+      sequential_path(Seed::Kind::SidppInverseDistance), "initial"_a,
+      "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "alpha"_a = sidpp.alpha,
       "relax_steps"_a = sidpp.relax_steps, "max_iter"_a = sidpp.max_iter,
       "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,

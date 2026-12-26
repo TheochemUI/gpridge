@@ -49,8 +49,8 @@ TEST(SafeMathTest, BlueNorm2AvoidsOverflowAndUnderflow)
 TEST(SafeMathTest, MatrixNormAndAnglesExcludePaddingAndMatchCoordinates)
 {
     using namespace gpr::safemath;
-    using Rows = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                               Eigen::RowMajor>;
+    using Rows =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     Rows padded = Rows::Constant(2, 5, std::numeric_limits<double>::infinity());
     auto a = padded.middleCols(1, 3);
     a << 3.0e200, 0, 0, 0, 0, 4.0e200;
@@ -84,9 +84,9 @@ TEST(SafeMathTest, RowNormChecksExtentsBeforeReading)
     EXPECT_EQ(output[0], 0.0);
     EXPECT_EQ(output[1], 0.0);
     const double x = 1.0;
-    EXPECT_THROW(blueNorm2Rows(&x, 2, std::numeric_limits<std::size_t>::max(),
-                               output),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        blueNorm2Rows(&x, 2, std::numeric_limits<std::size_t>::max(), output),
+        std::invalid_argument);
 }
 
 TEST(SafeMathTest, KahanFullAnglePreservesPrecisionNearZeroAndPi)

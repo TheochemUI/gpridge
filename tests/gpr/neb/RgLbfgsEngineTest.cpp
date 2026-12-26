@@ -2115,9 +2115,9 @@ TEST(TwoLoopRecursion, SelectedPairsPreserveOrderAndConsumeOnlySampledDraws)
               reference);
     const std::vector<std::vector<std::size_t>> invalid{{0, 0}, {1, 0}, {1, 3}};
     for (const auto& bad: invalid) {
-        EXPECT_THROW((void)gpr::optim::twoLoopRecursion(s, y, rho, force, 0.5,
-                                                        bad),
-                     std::invalid_argument);
+        EXPECT_THROW(
+            (void)gpr::optim::twoLoopRecursion(s, y, rho, force, 0.5, bad),
+            std::invalid_argument);
     }
 }
 
