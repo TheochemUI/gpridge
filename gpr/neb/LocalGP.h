@@ -157,7 +157,11 @@ private:
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
                   Eigen::MatrixXd* dK_dlogell) const;
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx) const;
-    Eigen::VectorXd targets() const;
+    void applyNoise(Eigen::MatrixXd& K, double sign) const;
+    double evaluateObjective(const Eigen::Vector2d& theta,
+                             Eigen::Vector2d* gradient) const;
+    Eigen::VectorXd targets(double mean) const;
+    void conditionTargets();
     double meanStatistic() const;
     void fullCondition();
     bool appendCondition();
