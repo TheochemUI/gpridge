@@ -17,7 +17,8 @@ The other tools can supply that evaluation, read the search results or turn them
 
 The Cap'n Proto build resolves TOML settings through [[https://github.com/OmniPotentRPC/rgconf][rgconf]].
 For example, the band setting ~convergence_force_norm = "maxAtomL2"~ selects the same stopping test as ~--convergence-force-norm max_force_on_atom~.
-An automatic selection preserves the search's own stopping rule.
+With an explicit norm, the band, the OCINEB dimer and the optional rgsaddle index test and refinement all use that norm.
+An automatic selection preserves each search's default. For example, a molecular dimer checks the largest force on any atom.
 With [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath]] enabled, its scaled Euclidean norms keep representable forces measurable even when their squares underflow or overflow.
 
 GPRidge calls [[https://github.com/OmniPotentRPC/rgmin][rgmin]] for numerical optimization and [[https://github.com/OmniPotentRPC/rgsaddle][rgsaddle]] for path and saddle solvers.

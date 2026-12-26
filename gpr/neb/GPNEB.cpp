@@ -10238,7 +10238,8 @@ GPNEBResult runGpOieNeb(
                 break;
         }
         if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, std::move(packed),
-                                  rg_method)) {
+                                  rg_method, rgsaddleForceGate(
+                                      path.convergenceForceNorm(dof)))) {
             neb_log() << "rg-saddle bind refused\n";
             return std::move(result);
         }
