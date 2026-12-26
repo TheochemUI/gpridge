@@ -23,7 +23,7 @@
 namespace gpr {
 namespace optim {
 
-/// Remove a block's nonpositive secant contribution. Positive curvature is
+/// @brief Remove a block's nonpositive secant contribution. Positive curvature is
 /// retained, including the reflected unstable direction at an index-one
 /// saddle. Invalid blocks and nonfinite curvature leave the pair unchanged
 /// for the caller's full-pair validity check.
@@ -45,11 +45,9 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
 /**
  * @brief Nocedal two-loop recursion (the LBFGS kernel).
  *
- * Computes z = H^{-1} (-force) where H is the inverse-Hessian
- * approximation reconstructed from m curvature pairs (s_k, y_k) and
- * their reciprocal dot products rho_k = 1 / (y_k . s_k). The caller
- * applies the step as x <- x - z (force-convention: z points
- * downhill when force is the negative gradient).
+ * Computes z = -H force, with H the inverse-Hessian approximation
+ * reconstructed from the curvature pairs and their reciprocal dot
+ * products. With force = -grad(f), the descent step is x <- x - z.
  *
  * H0 is the initial-iter inverse-Hessian diagonal scaling. The scalar
  * BB2 seed is gamma = s_{m-1}^T y_{m-1} / y_{m-1}^T y_{m-1}; on empty
