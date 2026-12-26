@@ -24,6 +24,17 @@ executable(
     install: false,
 )
 
+if featomic_dep.found()
+    executable(
+        'bench_featomic',
+        'bench_rgdesc.cpp',
+        dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args + ['-DGPR_BENCH_FEATOMIC'],
+        link_language: 'cpp',
+        install: false,
+    )
+endif
+
 if rgdesc_dep.found()
     executable(
         'bench_rgdesc',
