@@ -7352,33 +7352,30 @@ void AtomicDimer::certifyExecuteForceStop(pot::PotentialWrapper& potential)
         return;
     const auto before = getNumEvaluations();
     int calls = 0;
-    bool certified = false;
+    const auto stopCertificate = [&](DimerRelaxationTerminationReason reason,
+                                     const char* message) {
+        force_stop_certificate_calls_ =
+            static_cast<int>(getNumEvaluations() - before);
+        final_converged_ = false;
+        relaxation_termination_reason_ = reason;
+        log_man << "Force-stop certificate not completed: " << message
+                << "; not converged.\n";
+    };
     try {
-        certified =
+        force_stop_certified_ =
             certifyStoppedForce(potential, force_stop_certificate_step_, calls);
     } catch (const gpr::WallClockLimitReached&) {
-        force_stop_certificate_calls_ =
-            static_cast<int>(getNumEvaluations() - before);
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::WallClockLimit;
-        log_man << "Force-stop certificate not completed: wall-clock limit "
-                   "reached; not converged.\n";
+        stopCertificate(DimerRelaxationTerminationReason::WallClockLimit,
+                        "wall-clock limit reached");
         return;
     } catch (const OracleBudgetExhausted& stop) {
-        force_stop_certificate_calls_ =
-            static_cast<int>(getNumEvaluations() - before);
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::OracleBudget;
-        log_man << "Force-stop certificate not completed: " << stop.what()
-                << "; not converged.\n";
+        stopCertificate(DimerRelaxationTerminationReason::OracleBudget,
+                        stop.what());
         return;
     }
     force_stop_certificate_calls_ =
         static_cast<int>(getNumEvaluations() - before);
-    force_stop_certified_ = certified;
-    if (certified) {
+    if (force_stop_certified_) {
         log_man << "Force-stop certificate: one negative mode at the "
                    "returned midpoint ("
                 << calls << " oracle calls).\n";
@@ -9699,9 +9696,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     gpr::Observation middle_point;
 
-    gpr::FieldMatrixd E_gp;
     gpr::Coord orient;
-    gpr::Coord orient_old;
     std::chrono::duration<double> elp_time;
     auto start = std::chrono::steady_clock::now();
     std::pair<double, gpr::Coord> eigen_data;
@@ -9761,6 +9756,21 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             flag = false;
         }
     } budget_unwinds(oracle_budget_unwinds_);
+    const auto restoreMeasuredState = [&](DimerRelaxationTerminationReason reason) {
+        // The relaxation keeps its best measured midpoint and axis together.
+        // A stop before the first oracle call has no energy or gradient.
+        const bool measured = budget_stop_midpoint_.R.size() > 0;
+        if (measured) middle_point = budget_stop_midpoint_;
+        final_converged_ = false;
+        relaxation_termination_reason_ = reason;
+        eigen_data.first = latest_mode_curvature_;
+        eigen_data.second = measured ? budget_stop_orientation_ : orient;
+        if (!middle_point.hasSurfaceShape(1, middle_point.R.cols())) {
+            const double missing = std::numeric_limits<double>::quiet_NaN();
+            middle_point.E.setConstant(1, 1, missing);
+            middle_point.G.setConstant(1, middle_point.R.cols(), missing);
+        }
+    };
     try {
         // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
         evaluateAccurateEnergyAndForceAtMidPoint(middle_point,
@@ -9809,51 +9819,13 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
                 performGPRIterations(middle_point, orient, general_potential);
         }
     } catch (const gpr::WallClockLimitReached&) {
-        // Every completed accurate measurement updates this witness. A
-        // deadline inside surrogate work or immediately before the next
-        // oracle therefore returns measured state, never a partial trial.
-        if (budget_stop_midpoint_.R.size() > 0) {
-            middle_point = budget_stop_midpoint_;
-            orient = budget_stop_orientation_;
-        }
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::WallClockLimit;
+        restoreMeasuredState(DimerRelaxationTerminationReason::WallClockLimit);
         log_man << "wall-clock limit reached; returning the best measured "
                    "state; not converged.\n";
-        eigen_data.first = latest_mode_curvature_;
-        eigen_data.second = orient;
-        if (middle_point.E.size() != 1 ||
-            middle_point.G.cols() != middle_point.R.cols()) {
-            middle_point.E = gpr::FieldMatrixd::Constant(
-                1, 1, std::numeric_limits<double>::quiet_NaN());
-            middle_point.G =
-                gpr::Coord::Constant(1, middle_point.R.cols(),
-                                     std::numeric_limits<double>::quiet_NaN());
-        }
     } catch (const OracleBudgetExhausted& stop) {
-        // Report the best measured midpoint of the relaxation; before it
-        // starts, the midpoint is still the measured start.
-        if (budget_stop_midpoint_.R.size() > 0) {
-            middle_point = budget_stop_midpoint_;
-            orient = budget_stop_orientation_;
-        }
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::OracleBudget;
+        restoreMeasuredState(DimerRelaxationTerminationReason::OracleBudget);
         log_man << "Stopped the search: " << stop.what()
                 << "; not converged.\n";
-        eigen_data.first = latest_mode_curvature_;
-        eigen_data.second = orient;
-        if (middle_point.E.size() != 1 ||
-            middle_point.G.cols() != middle_point.R.cols()) {
-            // No measurement at all: report none rather than a stale value.
-            middle_point.E = gpr::FieldMatrixd::Constant(
-                1, 1, std::numeric_limits<double>::quiet_NaN());
-            middle_point.G =
-                gpr::Coord::Constant(1, middle_point.R.cols(),
-                                     std::numeric_limits<double>::quiet_NaN());
-        }
     }
 
     assignFinalResults(middle_point, eigen_data);
