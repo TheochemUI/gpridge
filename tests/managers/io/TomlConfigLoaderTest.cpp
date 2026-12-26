@@ -134,6 +134,27 @@ TEST(TomlConfigLoader, ResolveBandNormAliasesBeforeEncoding)
     }
 }
 
+TEST(TomlConfigLoader, ResolveCommandLineNormThroughTheBandCatalog)
+{
+    using Norm = ConvergenceNormType;
+    using gpr::io::parseForceNormOption;
+    for (const auto* name: {"l2", "l2Norm", "l2Euclidean", "norm", "NORM"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::L2_NORM) << name;
+    for (const auto* name: {"linf", "linf_norm", "maxComponentLinf",
+                            "max_component", "MAX_COMPONENT"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::LINF_NORM) << name;
+    for (const auto* name: {"max_force_on_atom", "maxForceOnAtom",
+                            "maxAtomL2", "fmax", "MAX_ATOM"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::MAX_FORCE_ON_ATOM) << name;
+    for (const auto* name: {"", "auto", "Auto", "AUTO"})
+        EXPECT_EQ(parseForceNormOption(name), std::nullopt) << name;
+    for (const auto* name: {"rmsAtom", "rmsComponent", "unknown", "--help"})
+        EXPECT_THROW(parseForceNormOption(name), std::invalid_argument)
+            << name;
+    EXPECT_THROW(parseForceNormOption(std::string("l2\0linf", 7)),
+                 std::invalid_argument);
+}
+
 TEST(TomlConfigLoader, AutomaticNormDoesNotImportAResolverDefault)
 {
     for (const std::string name: {"", "auto", "AUTO"}) {

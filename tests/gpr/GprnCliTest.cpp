@@ -47,6 +47,23 @@ TEST(GprnCliTest, ExplicitForceNormIsParsedAndReported)
     EXPECT_THROW(gpr::parseForceNorm("invalid"), std::invalid_argument);
 }
 
+TEST(GprnCliTest, CanonicalizesAndValidatesForceNormFlags)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--convergence-force-norm"),
+        const_cast<char*>("maxComponentLinf"),
+    };
+    EXPECT_EQ(parseCli(argv.size(), argv.data()).convergence_force_norm, "linf");
+    argv.back() = const_cast<char*>("rmsAtom");
+    EXPECT_EXIT((void)parseCli(argv.size(), argv.data()),
+                ::testing::ExitedWithCode(1), "--convergence-force-norm");
+}
+
 TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
 {
     Eigen::VectorXd positions(6);
