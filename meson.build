@@ -578,6 +578,14 @@ if rgsafemath_dep.found()
     endif
 endif
 
+# Local GP trajectories need the same elementary functions even when
+# the optional compiled kernels are disabled.
+gpridge_deps += dependency(
+    'rgsafemath_scalar',
+    fallback: ['rgsafemath', 'rgsafemath_scalar_dep'],
+    default_options: ['scalar_only=true', 'build_tests=false'],
+)
+
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
 # calls mi_* and stays on the Cartesian difference; a cell with zero rows

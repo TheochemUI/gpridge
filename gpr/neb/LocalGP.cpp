@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <rgpot/EAM/arm_exp.hpp>
+#include <rgsafemath_log.hpp>
+#include <rgsafemath_scalar.hpp>
 
 #include "../linalg/ExactSchur.h"
 #include "../ml/PhaseTimers.h"
@@ -159,7 +160,7 @@ double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
         ell_lower_ > 0.0) {
         const double ratio = noise2 / sf2_;
         if (ratio > 0.0 && ratio < 1.0) {
-            const double q = -2.0 * std::log(1.0 - ratio);
+            const double q = -2.0 * rgsafemath::log_table(1.0 - ratio);
             const double r = ell_lower_ * std::sqrt(q);
             if (std::isfinite(r)) reach = std::max(reach, r);
         }
@@ -203,7 +204,7 @@ void LocalCartesianGP::kernelBlock(const Observation& a, const Observation& b,
     // A one-bit change in the covariance can change which observation the
     // moving window keeps. Use the same range reduction and fused scale
     // step on every host, including during length-scale optimization.
-    const double k = sf2 * rgpot::eam::exp(-0.5 * q);
+    const double k = sf2 * rgsafemath::exp_table(-0.5 * q);
     const Eigen::VectorXd r = a.local - b.local;
     out(0, 0) = k;
     out.row(0).segment(1, dim_) = (k * inv2) * r.transpose();
@@ -256,8 +257,8 @@ void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
 double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
                                    Eigen::Vector2d& gradient) const
 {
-    const double sf2 = rgpot::eam::exp(theta(0));
-    const double ell = rgpot::eam::exp(theta(1));
+    const double sf2 = rgsafemath::exp_table(theta(0));
+    const double ell = rgsafemath::exp_table(theta(1));
     const Eigen::Index n = rows();
     Eigen::MatrixXd K, dK;
     assemble(sf2, ell, K, &dK);
@@ -271,9 +272,9 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
     const Eigen::MatrixXd L = llt.matrixL();
     double logdet = 0.0;
     for (Eigen::Index i = 0; i < n; ++i)
-        logdet += 2.0 * std::log(L(i, i));
+        logdet += 2.0 * rgsafemath::log_table(L(i, i));
     const double nlml = 0.5 * y.dot(alpha) + 0.5 * logdet +
-                        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI);
+                        0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
     const Eigen::MatrixXd Kinv = llt.solve(Eigen::MatrixXd::Identity(n, n));
     // d/dlog sf2: the kernel part of K scales with sf2, the noise does not.
     Eigen::MatrixXd dKs = K;
@@ -295,7 +296,7 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
 double LocalCartesianGP::negativeLogMarginalLikelihood() const
 {
     Eigen::Vector2d g;
-    return objective(Eigen::Vector2d(std::log(sf2_), std::log(ell_)), g);
+    return objective(Eigen::Vector2d(rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_)), g);
 }
 
 double LocalCartesianGP::fit(int max_iterations,
@@ -309,10 +310,10 @@ double LocalCartesianGP::fit(int max_iterations,
         condition();
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const double lo = std::log(ell_lower_);
-    const double hi = std::log(ell_upper_);
-    const double sf_lo = std::log(1e-8);
-    const double sf_hi = std::log(1e6);
+    const double lo = rgsafemath::log_table(ell_lower_);
+    const double hi = rgsafemath::log_table(ell_upper_);
+    const double sf_lo = rgsafemath::log_table(1e-8);
+    const double sf_hi = rgsafemath::log_table(1e6);
     // A quadratic wall outside the admissible box keeps the unconstrained
     // quasi-Newton iterates inside it without a second solver.
     const auto penalised = [&](const Eigen::VectorXd& w, double& value,
@@ -341,7 +342,7 @@ double LocalCartesianGP::fit(int max_iterations,
         box(1, lo, hi);
     };
     Eigen::VectorXd w(2);
-    w << std::log(sf2_), std::log(ell_);
+    w << rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_);
     const double start = negativeLogMarginalLikelihood();
     if (max_iterations > 0) {
         funcmin::RgminLbfgs solver;
@@ -352,8 +353,8 @@ double LocalCartesianGP::fit(int max_iterations,
         require_budget();
     }
     require_budget();
-    const double sf2 = rgpot::eam::exp(std::clamp(w(0), sf_lo, sf_hi));
-    const double ell = rgpot::eam::exp(std::clamp(w(1), lo, hi));
+    const double sf2 = rgsafemath::exp_table(std::clamp(w(0), sf_lo, sf_hi));
+    const double ell = rgsafemath::exp_table(std::clamp(w(1), lo, hi));
     const double before_sf2 = sf2_, before_ell = ell_;
     sf2_ = sf2;
     ell_ = ell;
