@@ -1,0 +1,1 @@
+The rgsaddle band now uses the configured GP band spring, step limit, convergence tolerance and periodic cell. It excludes fixed atoms from the projected force and follows the outer search's climbing phase.

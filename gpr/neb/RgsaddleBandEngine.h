@@ -7,6 +7,7 @@
 
 #include <rgsaddle/session.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -38,6 +39,11 @@ public:
         Ode12rExp
     };
 
+    /// @brief Start a GP relaxation pass with the host's spring, constraints
+    /// and climbing phase.
+    bool bind(RgsaddleClient& client, const NEBPath& path,
+              const GPNEBConfig& config, bool climbing);
+
     /// @brief Bind a complete Cartesian band including both endpoints.
     bool bind(RgsaddleClient& client, int64_t n_images, int64_t n_atoms,
               const double* positions, Method method = Method::Fire,
@@ -49,15 +55,17 @@ public:
                     std::vector<double>(positions, positions + count), method, gate);
     }
 
+    /// @brief Transfer packed positions and copy the host's atom mask.
     bool bind(RgsaddleClient& client, int64_t n_images, int64_t n_atoms,
               std::vector<double> positions, Method method,
-              rgsaddle_force_gate_t gate = RGSADDLE_FORCE_MAX_ATOM)
+              rgsaddle_force_gate_t gate = RGSADDLE_FORCE_MAX_ATOM,
+              rgsaddle_band_config_t cfg = rgsaddle::band_config(),
+              const std::vector<char>& moving = {})
     {
         if (!client.loaded() || positions.empty() ||
-            positions.size() != bandSize(n_images, n_atoms))
+            positions.size() != bandSize(n_images, n_atoms) ||
+            (!moving.empty() && moving.size() != static_cast<std::size_t>(n_atoms)))
             return false;
-        auto cfg = rgsaddle::band_config();
-        cfg.version.minor = 0;
         switch (method) {
             case Method::Fire:
             case Method::Lbfgs:
@@ -71,11 +79,19 @@ public:
             default:
                 return false;
         }
-        cfg.spring_k = 0.1;
-        cfg.memory = 20;
+        // The outer search owns mode refinement and the index test on
+        // the measured potential. A GP pass supplies a band trial only.
+        cfg.flags |= RGSADDLE_BAND_NO_MIN_MODE;
         try {
             rgsaddle::Band candidate(cfg, n_images, n_atoms, positions.data());
+            candidate.set_saddle_check(nullptr);
             candidate.set_force_gate(gate);
+            if (std::ranges::find(moving, 0) != moving.end()) {
+                std::vector<std::uint8_t> fixed(moving.size());
+                std::ranges::transform(moving, fixed.begin(),
+                                       [](char free) { return free == 0; });
+                candidate.set_fixed_atoms(fixed);
+            }
             // Use the default metric with its energy scale estimated at the
             // first step. A single atom has no neighbour distance.
             if (method == Method::Ode12rExp &&
@@ -137,11 +153,14 @@ public:
         if (!trial.allFinite()) return reject();
         const bool clipped = clipAtomicMoves(trial, max_move);
         const Eigen::VectorXd next = objective.stepPositions(before, trial);
-        if (!next.allFinite() || next.size() != before.size()) return reject();
+        if (next.size() != before.size() || !next.allFinite() ||
+            !objective.stepAdmissible(before, next))
+            return reject();
         const bool retracted = clipped || (next - interior).cwiseAbs().maxCoeff() > 0.0;
         interior = next;
         try {
-            if (retracted) band_->reset();
+            // Retraction leaves the GP and the endpoint energies intact.
+            if (retracted) band_->restart();
             band_->set_positions(full_.data());
         } catch (const std::runtime_error&) {
             return reject();
