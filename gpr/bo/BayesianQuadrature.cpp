@@ -169,30 +169,55 @@ double product(const Eigen::Ref<const Eigen::VectorXd>& values)
     return std::ldexp(significand, static_cast<int>(exponent));
 }
 
-double normalCdf(double value)
-{
-    return 0.5 * gpr::safemath::erfcCertified(-value / std::sqrt(2.0));
-}
-
+// For a central mass p the upper tail is (1-p)/2. Computing the lower
+// cumulative probability (1+p)/2 can discard the last bit at either end.
 double centralNormalQuantile(double probability)
 {
-    double lower = 0.0;
-    double upper = 10.0;
-    const double target = 0.5 * (1.0 + probability);
-    const double tolerance = std::numeric_limits<double>::epsilon();
-    constexpr int maximum_bisections = 128;
-    for (int iteration = 0; iteration < maximum_bisections; ++iteration) {
-        const double midpoint = 0.5 * (lower + upper);
-        if (normalCdf(midpoint) < target) {
-            lower = midpoint;
-        } else {
-            upper = midpoint;
-        }
-        if (upper - lower <= tolerance * std::max(1.0, std::abs(midpoint))) {
-            break;
-        }
+#ifdef GPR_HAS_RGSAFEMATH_STATS
+    const double z = rgsafemath::normal_isf_certified(0.5 * (1.0 - probability));
+    if (probability >= 0.5) return z;
+    // Restore precision when a very small mass rounded away near 1/2.
+    const double error = probability - gpr::safemath::erfCertified(z / std::sqrt(2.0));
+    return z + error / (2.0 * rgsafemath::normal_pdf_certified(z));
+#else
+    double lo = 0.0;
+    double hi = probability < 0.5 ? 2.0 * probability : 10.0;
+    while (true) {
+        const double mid = std::midpoint(lo, hi);
+        if (mid == lo || mid == hi) return mid;
+        const double x = mid / std::sqrt(2.0);
+        const bool below = probability < 0.5
+                               ? gpr::safemath::erfCertified(x) < probability
+                               : gpr::safemath::erfcCertified(x) > 1.0 - probability;
+        if (below)
+            lo = mid;
+        else
+            hi = mid;
     }
-    return 0.5 * (lower + upper);
+#endif
+}
+
+double predictiveLogDensity(double residual, double variance, double degrees)
+{
+    if (!(degrees > 2.0)) {
+        const double z = residual / std::sqrt(variance);
+        return -0.5 * (std::log(2.0 * std::acos(-1.0)) + std::log(variance)) -
+               0.5 * z * z;
+    }
+
+    // nu * scale^2 = (nu - 2) * variance for the predictive Student t.
+    const double log_width = std::log(degrees - 2.0) + std::log(variance);
+#ifdef GPR_HAS_RGSAFEMATH_STATS
+    const double log_beta = rgsafemath::ln_beta_certified(0.5 * degrees, 0.5);
+#else
+    const double log_beta = std::lgamma(0.5 * degrees) + std::lgamma(0.5) -
+                            std::lgamma(0.5 * (degrees + 1.0));
+#endif
+    const double tail = residual == 0.0
+                            ? 0.0
+                            : gpr::safemath::logAddExp(
+                                  0.0, 2.0 * std::log(std::abs(residual)) - log_width);
+    return -log_beta - 0.5 * log_width - 0.5 * (degrees + 1.0) * tail;
 }
 
 Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
@@ -3078,6 +3103,16 @@ public:
         report.nominal_probability = nominal_probability;
         report.z_scores.resize(static_cast<std::size_t>(points_.rows()));
         const double quantile = centralNormalQuantile(nominal_probability);
+        struct Prediction {
+            double mean;
+            double variance;
+        };
+        std::vector<Prediction> predictions;
+        std::vector<double> log_terms;
+        std::vector<double> weights;
+        predictions.reserve(posteriors_.size());
+        log_terms.reserve(posteriors_.size());
+        weights.reserve(posteriors_.size());
         long double sum = 0.0L;
         long double sum_squared = 0.0L;
         long double log_density = 0.0L;
@@ -3104,9 +3139,9 @@ public:
                 }
                 if (merged_cluster) break;
             }
-            long double mean = 0.0L;
-            double variance = std::numeric_limits<double>::min();
-            long double predictive_density = 0.0L;
+            predictions.clear();
+            log_terms.clear();
+            weights.clear();
             // The stored row is every reading at this site. A refit drops
             // one reading, merges what remains, and keeps extra noise and
             // jitter on that covariance. Student-t modes redo the conjugate
@@ -3143,12 +3178,6 @@ public:
                 const std::vector<Posterior> reduced =
                     reduced_impl.buildPosteriors(rest_points, rest_values,
                                                  rest_noise, refit_mode);
-                std::vector<double> reduced_means;
-                std::vector<double> reduced_variances;
-                std::vector<double> reduced_weights;
-                reduced_means.reserve(reduced.size());
-                reduced_variances.reserve(reduced.size());
-                reduced_weights.reserve(reduced.size());
                 const Eigen::VectorXd phi =
                     basisValues(points_.row(observation).transpose());
                 for (const Posterior& node: reduced) {
@@ -3192,58 +3221,16 @@ public:
                         throw std::runtime_error(
                             "leave-one-out precision is not positive");
                     }
-                    const double residual = values_[observation] - node_mean;
-                    double node_log_density = 0.0;
-                    if (node.student_t && node.tp_degrees > 2.0) {
-                        const double degrees = node.tp_degrees;
-                        const double scale_squared =
-                            node_variance * (degrees - 2.0) / degrees;
-                        const double scaled_residual =
-                            residual / std::sqrt(degrees * scale_squared);
-                        node_log_density =
-                            std::lgamma(0.5 * (degrees + 1.0)) -
-                            std::lgamma(0.5 * degrees) -
-                            0.5 * std::log(degrees * std::acos(-1.0) *
-                                           scale_squared) -
-                            0.5 * (degrees + 1.0) *
-                                std::log1p(scaled_residual * scaled_residual);
-                    } else {
-                        const double standardized =
-                            residual / std::sqrt(node_variance);
-                        node_log_density =
-                            -0.5 *
-                            (std::log(2.0 * std::acos(-1.0) * node_variance) +
-                             standardized * standardized);
-                    }
-                    mean += static_cast<long double>(node.weight) * node_mean;
-                    predictive_density +=
-                        static_cast<long double>(node.weight) *
-                        std::exp(node_log_density);
-                    reduced_means.push_back(node_mean);
-                    reduced_variances.push_back(node_variance);
-                    reduced_weights.push_back(node.weight);
+                    const double density = predictiveLogDensity(
+                        values_[observation] - node_mean, node_variance,
+                        node.student_t ? node.tp_degrees : 0.0);
+                    predictions.push_back({node_mean, node_variance});
+                    weights.push_back(node.weight);
+                    log_terms.push_back(std::log(node.weight) + density);
                 }
-                long double total_variance = 0.0L;
-                for (std::size_t node = 0; node < reduced_means.size();
-                     ++node) {
-                    const long double delta = reduced_means[node] - mean;
-                    total_variance +=
-                        static_cast<long double>(reduced_weights[node]) *
-                        (static_cast<long double>(reduced_variances[node]) +
-                         delta * delta);
-                }
-                variance = std::max(std::numeric_limits<double>::min(),
-                                    static_cast<double>(total_variance));
             } else {
-                std::vector<double> node_means;
-                std::vector<double> node_variances;
-                std::vector<double> log_predictive_densities;
-                std::vector<double> log_leave_one_out_weights;
-                node_means.reserve(posteriors_.size());
-                node_variances.reserve(posteriors_.size());
-                log_predictive_densities.reserve(posteriors_.size());
-                log_leave_one_out_weights.reserve(posteriors_.size());
                 for (const Posterior& posterior: posteriors_) {
+                    if (posterior.weight == 0.0) continue;
                     if (!posterior.original_to_merged.empty() &&
                         static_cast<std::size_t>(observation) >=
                             posterior.original_to_merged.size()) {
@@ -3277,7 +3264,7 @@ public:
                         posterior.alpha[posterior_observation] / precision;
                     const double residual = values_[observation] - node_mean;
                     double node_variance = 1.0 / precision;
-                    double node_log_density = 0.0;
+                    double degrees = 0.0;
                     if (posterior.student_t) {
                         const double unit_precision =
                             posterior.signal_variance * precision;
@@ -3287,7 +3274,7 @@ public:
                         const double numerator =
                             posterior.tp_scale_numerator -
                             unit_alpha * unit_alpha / unit_precision;
-                        const double degrees = posterior.tp_degrees - 1.0;
+                        degrees = posterior.tp_degrees - 1.0;
                         if (!(numerator > 0.0) || !(degrees > 2.0)) {
                             throw std::runtime_error(
                                 "Student-t leave-one-out variance is "
@@ -3304,57 +3291,39 @@ public:
                                 "Student-t leave-one-out variance is "
                                 "undefined");
                         }
-                        node_log_density =
-                            std::lgamma(0.5 * (degrees + 1.0)) -
-                            std::lgamma(0.5 * degrees) -
-                            0.5 * std::log(degrees * std::acos(-1.0) *
-                                           scale_squared) -
-                            0.5 * (degrees + 1.0) *
-                                std::log1p(residual * residual /
-                                           (degrees * scale_squared));
-                    } else {
-                        if (!(node_variance > 0.0) ||
-                            !std::isfinite(node_variance)) {
-                            throw std::runtime_error(
-                                "leave-one-out precision is not positive");
-                        }
-                        node_log_density =
-                            -0.5 *
-                            (std::log(2.0 * std::acos(-1.0) * node_variance) +
-                             residual * residual / node_variance);
+                    } else if (!(node_variance > 0.0) || !std::isfinite(node_variance)) {
+                        throw std::runtime_error(
+                            "leave-one-out precision is not positive");
                     }
-                    const double node_log_weight =
-                        std::log(posterior.weight) - node_log_density;
-                    node_means.push_back(node_mean);
-                    node_variances.push_back(node_variance);
-                    log_predictive_densities.push_back(node_log_density);
-                    log_leave_one_out_weights.push_back(node_log_weight);
+                    const double density = predictiveLogDensity(
+                        residual, node_variance, degrees);
+                    predictions.push_back({node_mean, node_variance});
+                    // Removing one likelihood from each full-data posterior
+                    // weight gives the unnormalised leave-one-out weights.
+                    log_terms.push_back(std::log(posterior.weight) - density);
                 }
-                std::vector<double> leave_one_out_weights(
-                    log_leave_one_out_weights.size(), 0.0);
-                (void)gpr::safemath::softmaxWeights(
-                    log_leave_one_out_weights.data(),
-                    log_leave_one_out_weights.size(),
-                    leave_one_out_weights.data());
-                for (std::size_t node = 0; node < node_means.size(); ++node) {
-                    const double weight = leave_one_out_weights[node];
-                    mean += weight * node_means[node];
-                    predictive_density +=
-                        weight * std::exp(log_predictive_densities[node]);
-                }
-                long double centered = 0.0L;
-                for (std::size_t node = 0; node < node_means.size(); ++node) {
-                    const double weight = leave_one_out_weights[node];
-                    const long double delta =
-                        static_cast<long double>(node_means[node]) - mean;
-                    centered +=
-                        static_cast<long double>(weight) *
-                        (static_cast<long double>(node_variances[node]) +
-                         delta * delta);
-                }
-                variance = std::max(std::numeric_limits<double>::min(),
-                                    static_cast<double>(centered));
+                weights.resize(log_terms.size());
+                if (!gpr::safemath::softmaxWeights(
+                        log_terms.data(), log_terms.size(), weights.data()))
+                    throw std::runtime_error("leave-one-out mixture has no finite weight");
             }
+
+            // Refitted weights integrate the held-out density directly.
+            // With full-data weights its reciprocal is the normaliser above.
+            const double log_sum = gpr::safemath::logSumExp(
+                log_terms.data(), log_terms.size());
+            log_density += merged_cluster ? log_sum : -log_sum;
+            long double mean = 0.0L;
+            for (std::size_t i = 0; i < predictions.size(); ++i)
+                mean += static_cast<long double>(weights[i]) * predictions[i].mean;
+            long double centered = 0.0L;
+            for (std::size_t i = 0; i < predictions.size(); ++i) {
+                const long double delta = predictions[i].mean - mean;
+                centered += static_cast<long double>(weights[i]) *
+                            (predictions[i].variance + delta * delta);
+            }
+            const double variance = std::max(std::numeric_limits<double>::min(),
+                                             static_cast<double>(centered));
             const double score =
                 (values_[observation] - static_cast<double>(mean)) /
                 std::sqrt(variance);
@@ -3365,9 +3334,6 @@ public:
             report.z_scores[static_cast<std::size_t>(observation)] = score;
             sum += score;
             sum_squared += score * score;
-            log_density += std::log(std::max(
-                predictive_density,
-                static_cast<long double>(std::numeric_limits<double>::min())));
             if (std::abs(score) <= quantile) ++covered;
         }
         const double count = static_cast<double>(points_.rows());
