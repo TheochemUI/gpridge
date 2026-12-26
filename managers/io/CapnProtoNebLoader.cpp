@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "CapnProtoManager.h"
+#include "ForceNormCodec.h"
 #include "UnifiedConfigMessage.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/AcquisitionStrategy.h"
@@ -196,23 +197,10 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.acquisition = mapAcquisition(neb.getAcquisition());
     config.conv_tol = neb.getConvergedForce();
     config.convergence_force_norm.reset();
-    if (neb.getForceNorm().isSelected()) {
-        switch (neb.getForceNorm().getSelected()) {
-            case gpr::schema::ConvergenceForceNorm::L2_NORM:
-                config.convergence_force_norm = ConvergenceNormType::L2_NORM;
-                break;
-            case gpr::schema::ConvergenceForceNorm::LINF_NORM:
-                config.convergence_force_norm = ConvergenceNormType::LINF_NORM;
-                break;
-            case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-                config.convergence_force_norm =
-                    ConvergenceNormType::MAX_FORCE_ON_ATOM;
-                break;
-            default:
-                throw std::invalid_argument(
-                    "Unknown NEB convergence force norm");
-        }
-    }
+    if (neb.getForceNorm().isSelected())
+        config.convergence_force_norm =
+            decodeForceNorm(neb.getForceNorm().getSelected(),
+                            "Unknown NEB convergence force norm");
     config.max_outer_iter = neb.getMaxIterations();
     config.max_inner_iter_gp = neb.getMaxInnerIter();
     config.spring_constant = neb.getSpringConstant();
@@ -400,20 +388,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.divisor_T_dimer_gp.value = dimer.getDivisorTdimerGP();
     parameters.disp_max.value = dimer.getMidpointMaxDisp();
     parameters.ratio_at_limit.value = dimer.getRatioAtLimit();
-    switch (dimer.getConvergenceForceNorm()) {
-        case gpr::schema::ConvergenceForceNorm::L2_NORM:
-            parameters.convergence_force_norm.value = 0;
-            break;
-        case gpr::schema::ConvergenceForceNorm::LINF_NORM:
-            parameters.convergence_force_norm.value = 1;
-            break;
-        case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-            parameters.convergence_force_norm.value = 2;
-            break;
-        default:
-            throw std::invalid_argument(
-                "Unknown convergence force norm in configuration");
-    }
+    parameters.convergence_force_norm.value = static_cast<int>(decodeForceNorm(
+        dimer.getConvergenceForceNorm(),
+        "Unknown convergence force norm in configuration"));
 
     const auto run = params.getRunSelector();
     parameters.i_dist.value = run.getIDist();
