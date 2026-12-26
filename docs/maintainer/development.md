@@ -6,7 +6,7 @@ Build, test and compatibility commands for GPRidge. The C and C++ library is
 
 ## Build and test commands
 
-Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.89` (`cargo` on `PATH`), the libzstd development package (`libzstd.pc`, not only `libzstd.so.1`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
+Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.91.1` (`cargo` on `PATH`), the libzstd development package (`libzstd.pc`, not only `libzstd.so.1`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
 
 ### C++ library, drivers, and Meson test suites
 
