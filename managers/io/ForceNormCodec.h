@@ -12,33 +12,34 @@
 namespace gpr::io {
 
 // Keep the wire ordinals independent of both the search enum and rgconf.
+template <class Wire>
 struct ForceNormCode {
     ConvergenceNormType search;
-    schema::ConvergenceForceNorm wire;
+    Wire wire;
 };
 
-inline constexpr ForceNormCode forceNormCodes[] = {
-    {ConvergenceNormType::L2_NORM, schema::ConvergenceForceNorm::L2_NORM},
-    {ConvergenceNormType::LINF_NORM, schema::ConvergenceForceNorm::LINF_NORM},
-    {ConvergenceNormType::MAX_FORCE_ON_ATOM,
-     schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM},
+template <class Wire>
+inline constexpr ForceNormCode<Wire> forceNormCodes[] = {
+    {ConvergenceNormType::L2_NORM, Wire::L2_NORM},
+    {ConvergenceNormType::LINF_NORM, Wire::LINF_NORM},
+    {ConvergenceNormType::MAX_FORCE_ON_ATOM, Wire::MAX_FORCE_ON_ATOM},
 };
 
 /// @brief Encode a selected search norm in the unified configuration.
 inline schema::ConvergenceForceNorm encodeForceNorm(ConvergenceNormType norm)
 {
-    for (const auto& code: forceNormCodes)
+    for (const auto& code: forceNormCodes<schema::ConvergenceForceNorm>)
         if (code.search == norm) return code.wire;
     throw std::invalid_argument("Unknown convergence force norm");
 }
 
 /// @brief Reject wire values that the search cannot represent.
-inline ConvergenceNormType decodeForceNorm(schema::ConvergenceForceNorm norm,
-                                           const char* message)
+template <class Error = std::invalid_argument, class Wire>
+inline ConvergenceNormType decodeForceNorm(Wire norm, const char* message)
 {
-    for (const auto& code: forceNormCodes)
+    for (const auto& code: forceNormCodes<Wire>)
         if (code.wire == norm) return code.search;
-    throw std::invalid_argument(message);
+    throw Error(message);
 }
 
 }  // namespace gpr::io

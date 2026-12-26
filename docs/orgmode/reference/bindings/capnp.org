@@ -8,11 +8,16 @@ Cap'n Proto configuration schema
 
 gpridge has two Cap'n Proto schemas. =schema/params.capnp= is the unified
 schema that =gprn --config= reads, as a TOML file or as a binary message.
-=schema/gprd_params.capnp= is the older dimer schema that =gprd= reads
-through =loadParametersFromCapnp=; the
-[[file:../../howto/rpc.org][serialization how-to]] covers it. This page covers
-the unified schema: how =gprn= loads it, the version and evolution rules,
-and the checks that guard them.
+=schema/gprd_params.capnp= is the older dimer schema. The binary reader
+checks the root layout before converting a legacy message to the dimer
+arm of the unified schema. Both drivers then read the same fields.
+=loadParametersFromCapnp= accepts only the legacy binary layout, even
+when the file name ends in =.toml=. It preserves the caller's setting for
+rigid-null deflation because the legacy schema has no such field.
+
+The [[file:../../howto/rpc.org][serialization how-to]] covers the older format.
+This page describes how =gprn= loads the unified schema and how the reader
+checks schema versions.
 
 Both encodings need a build with =-Duse_capnp=true=. The option defaults to
 false. Without it, =gprn --config FILE= prints

@@ -5,16 +5,12 @@
 #include "CapnProtoManager.h"
 
 #include <capnp/any.h>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <array>
 #include <cstddef>
 #include <stdexcept>
 
-#include "gpr/Enums.h"
+#include "ForceNormCodec.h"
+#include "UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
 
 namespace gpr::io {
@@ -22,297 +18,13 @@ namespace gpr::io {
 void loadParametersFromCapnp(const std::string& binary_filename,
                              gpr::InputParameters& parameters)
 {
-    int fd = open(binary_filename.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-    if (fd < 0) {
-        throw std::runtime_error("Error: Could not open file: " +
-                                 binary_filename);
-    }
-    // Cap'n Proto throws on a truncated or malformed message. Release the
-    // descriptor and the mapping on every exit, including those throws.
-    struct MappedFile {
-        int fd;
-        void* ptr;
-        std::size_t length;
-        explicit MappedFile(int open_fd)
-            : fd(open_fd), ptr(MAP_FAILED), length(0)
-        {
-        }
-        ~MappedFile()
-        {
-            if (ptr != MAP_FAILED) munmap(ptr, length);
-            if (fd >= 0) close(fd);
-        }
-        MappedFile(const MappedFile&) = delete;
-        MappedFile& operator=(const MappedFile&) = delete;
-        MappedFile(MappedFile&&) = delete;
-        MappedFile& operator=(MappedFile&&) = delete;
-    } mapped(fd);
-
-    struct stat file_stats;
-    if (fstat(mapped.fd, &file_stats) < 0) {
-        throw std::runtime_error("Error: Could not get file stats for: " +
-                                 binary_filename);
-    }
-    off_t size = file_stats.st_size;
-    if (size < 0) {
-        throw std::runtime_error("Error: Input file has an invalid size: " +
-                                 binary_filename);
-    }
-    if (size == 0) {
-        throw std::runtime_error("Error: Input file is empty: " +
-                                 binary_filename);
-    }
-    if (!S_ISREG(file_stats.st_mode)) {
-        throw std::runtime_error("Error: Input is not a regular file: " +
-                                 binary_filename);
-    }
-    if (static_cast<std::size_t>(size) % sizeof(capnp::word) != 0) {
-        throw std::runtime_error("Error: Truncated Cap'n Proto message: " +
-                                 binary_filename);
-    }
-    void* view = mmap(nullptr, static_cast<std::size_t>(size), PROT_READ,
-                      MAP_SHARED, mapped.fd, 0);
-    if (view == MAP_FAILED) {
-        throw std::runtime_error("Error: Could not mmap file: " +
-                                 binary_filename);
-    }
-    mapped.length = static_cast<std::size_t>(size);
-    mapped.ptr = view;
-    const void* mapped_ptr = mapped.ptr;
-
-    kj::ArrayPtr<const capnp::word> wordPtr(
-        reinterpret_cast<const capnp::word*>(mapped_ptr),
-        size / sizeof(capnp::word));
-    capnp::FlatArrayMessageReader reader(wordPtr);
-    auto paramsReader = reader.getRoot<::InputParameters>();
-
-    // --- Adapt from Cap'n Proto reader to gpr::InputParameters ---
-
-    // --- Run Selector ---
-    auto runSelectorReader = paramsReader.getRunSelector();
-    parameters.i_dist.value = runSelectorReader.getIDist();
-    parameters.i_run.value = runSelectorReader.getIRun();
-    auto sepDistsReader = runSelectorReader.getSepDists();
-    for (size_t i = 0; i < sepDistsReader.size() && i < 4; ++i) {
-        parameters.dist_sp.value[i] = sepDistsReader[i];
-    }
-
-    // --- Problem Group ---
-    auto problemReader = paramsReader.getProblem();
-    parameters.actdist_fro.value = problemReader.getActdistFro();
-    parameters.dimer_sep.value = problemReader.getDimerSep();
-    if (problemReader.getMethodRot() != DimerOptimizer::LBFGS ||
-        problemReader.getMethodTrans() != DimerOptimizer::LBFGS)
-        throw std::runtime_error("Unknown dimer optimizer in configuration");
-    parameters.method_rot.value = "LBFGS_alg";
-    parameters.method_trans.value = "LBFGS_alg";
-
-    auto paramTransReader = problemReader.getParamTrans();
-    parameters.param_trans.value[0] = paramTransReader.getStepLength();
-    parameters.param_trans.value[1] = paramTransReader.getMaxStepLength();
-    parameters.rotation_removal_projection_threshold.value =
-        paramTransReader.getRotremThresh();
-
-    // Final convergence on the true PES
-    parameters.T_dimer.value = problemReader.getFinalConvergenceForce();
-
-    // Initial rotations phase
-    auto initialRotationsReader = problemReader.getInitialRotations();
-    parameters.num_iter_initrot.value =
-        initialRotationsReader.getMaxIterations();
-    // Note the inversion: initrot_nogp=1 means NO GP, so useGpr=false
-    parameters.initrot_nogp.value = initialRotationsReader.getUseGpr() ? 0 : 1;
-    parameters.T_anglerot_init.value =
-        initialRotationsReader.getConvergenceAngle();
-
-    // Main relaxation phase
-    auto relaxationReader = problemReader.getRelaxation();
-    parameters.num_bigiter.value = relaxationReader.getMaxOuterIterations();
-    parameters.num_iter.value = relaxationReader.getMaxInnerIterations();
-    parameters.num_iter_rot_gp.value =
-        relaxationReader.getMaxRotationIterations();
-    parameters.num_bigiter_initloc.value =
-        relaxationReader.getWarmupFromInitialLocation();
-    parameters.num_bigiter_initparam.value =
-        relaxationReader.getWarmupFromInitHyperparameters();
-    parameters.islarge_num_iter.value =
-        relaxationReader.getAssumeManyIterations() ? 1 : 0;
-    // 'inittrans_nogp' has no gpr::InputParameters field.
-
-    auto relaxationConvergenceReader = relaxationReader.getConvergence();
-    parameters.T_anglerot_gp.value = relaxationConvergenceReader.getAngle();
-    // gpr::InputParameters uses T_dimer for the relaxation force criterion.
-
-    // Other problem parameters
-    parameters.divisor_T_dimer_gp.value = problemReader.getDivisorTdimerGP();
-    parameters.disp_max.value = problemReader.getMidpointMaxDisp();
-    parameters.ratio_at_limit.value = problemReader.getRatioAtLimit();
-
-    // Convergence force norm
-    switch (problemReader.getConvergenceForceNorm()) {
-        case (::ConvergenceForceNorm::L2_NORM):
-            parameters.convergence_force_norm.value = 0;
-            break;
-        case (::ConvergenceForceNorm::LINF_NORM):
-            parameters.convergence_force_norm.value = 1;
-            break;
-        case (::ConvergenceForceNorm::MAX_FORCE_ON_ATOM):
-            parameters.convergence_force_norm.value = 2;
-            break;
-        default:
-            throw std::runtime_error(
-                "Unknown convergence force norm in configuration");
-    }
-
-    // --- GPR Model ---
-    auto gprReader = paramsReader.getGpr();
-    parameters.gp_sigma2.value = gprReader.getGpSigma2();
-    parameters.jitter_sigma2.value = gprReader.getJitterSigma2();
-    parameters.sigma2.value = gprReader.getNoiseSigma2();
-    parameters.use_alpha_k_predict_mean.value =
-        gprReader.getUseAlphaKPredictMean();
-    parameters.use_alpha_k_laplace_mean.value =
-        gprReader.getUseAlphaKLaplaceMean();
-    parameters.laplace_skip_scg_threshold.value =
-        gprReader.getSkipScgThreshold();
-    parameters.use_training_geometry_handle.value =
-        gprReader.getUseTrainingGeometryHandle();
-    parameters.profile_predict_mean.value = gprReader.getProfilePredictMean();
-    parameters.profile_energy_split.value = gprReader.getProfileEnergySplit();
-    parameters.profile_gradient_split.value =
-        gprReader.getProfileGradientSplit();
-    parameters.log_training_geometry.value = gprReader.getLogTrainingGeometry();
-    parameters.log_rank_block_cholesky.value =
-        gprReader.getLogRankBlockCholesky();
-    // A gprd_params message predates the published prior defaults. One that
-    // omits gpr.prior meant zeros and keeps reading as zeros, which GP
-    // initialization rejects by name; the schema default is not applied.
-    if (gprReader.hasPrior()) {
-        auto priorReader = gprReader.getPrior();
-        parameters.prior_mu.value = priorReader.getMu();
-        parameters.prior_nu.value = priorReader.getNu();
-        parameters.prior_s2.value = priorReader.getS2();
-    } else {
-        parameters.prior_mu.value = 0.0;
-        parameters.prior_nu.value = 0.0;
-        parameters.prior_s2.value = 0.0;
-    }
-
-    // --- Early stopping
-    auto earlyStoppingReader = paramsReader.getEarlyStopping();
-    switch (earlyStoppingReader.getDistMetric()) {
-        case (::DistanceMetric::MAX1_D_LOG): {
-            parameters.es_dist_metric.value = DistanceMetricType::MAX_1D_LOG;
-            break;
-        }
-        case (::DistanceMetric::RMSD): {
-            parameters.es_dist_metric.value = DistanceMetricType::RMSD;
-            break;
-        }
-        case (::DistanceMetric::EMD): {
-            parameters.es_dist_metric.value = DistanceMetricType::EMD;
-            break;
-        }
-        default:
-            throw std::runtime_error(
-                "Unknown distance metric in configuration");
-    }
-    parameters.es_threshold.value = earlyStoppingReader.getThreshold();
-    parameters.es_use_adaptive_threshold.value =
-        earlyStoppingReader.getUseAdaptiveThreshold();
-    parameters.es_adaptive_A.value = earlyStoppingReader.getAdaptiveA();
-    parameters.es_adaptive_floor.value = earlyStoppingReader.getAdaptiveFloor();
-    parameters.es_t_min.value = earlyStoppingReader.getTMin();
-    parameters.es_delta_explore.value = earlyStoppingReader.getDeltaExplore();
-    parameters.es_half_life.value = earlyStoppingReader.getHalfLife();
-
-    // --- Hyperparameter Optimizer ---
-    auto optimizerReader = paramsReader.getOptimizer();
-    parameters.check_derivative.value =
-        optimizerReader.getCheckDerivative() ? "true" : "false";
-    parameters.max_iter.value = optimizerReader.getMaxIter();
-    parameters.tolerance_func.value = optimizerReader.getTolFunc();
-    parameters.tolerance_sol.value = optimizerReader.getTolSol();
-
-    switch (optimizerReader.getAlgorithm()) {
-        case HyperparameterOptimizer::SCG: {
-            parameters.optimization_alg.value = "SCG_opt";
-            auto scgReader = optimizerReader.getScg();
-            parameters.lambda_limit.value = scgReader.getLambdaLimit();
-            parameters.lambda.value = scgReader.getLambda();
-            switch (scgReader.getCurvatureMode()) {
-                case (::ScgCurvatureMode::EXACT):
-                    parameters.curvature_mode.value = "exact";
-                    break;
-                case (::ScgCurvatureMode::FINITE_DIFFERENCE):
-                    parameters.curvature_mode.value = "finite_difference";
-                    break;
-                case (::ScgCurvatureMode::NLML_HESSIAN_VECTOR):
-                    parameters.curvature_mode.value = "nlml_hessian_vector";
-                    break;
-                default:
-                    throw std::runtime_error(
-                        "Unknown SCG curvature mode in configuration");
-            }
-            break;
-        }
-        case HyperparameterOptimizer::ADAM: {
-            parameters.optimization_alg.value = "ADAM_opt";
-            auto adamReader = optimizerReader.getAdam();
-            parameters.learning_rate.value = adamReader.getLr();
-            parameters.learning_rate_decay.value = adamReader.getLrd();
-            parameters.beta1.value = adamReader.getB1();
-            parameters.beta2.value = adamReader.getB2();
-            parameters.epsilon.value = adamReader.getEps();
-            parameters.weight_decay.value = adamReader.getWeightDecay();
-            parameters.amsgrad.value = adamReader.getAmsgrad();
-            break;
-        }
-        default:
-            throw std::runtime_error(
-                "Unknown hyperparameter algorithm in configuration");
-    }
-
-    // --- Pruning ---
-    auto pruningReader = paramsReader.getPruning();
-    parameters.use_prune.value = pruningReader.getUsePrune();
-    parameters.start_prune_at.value = pruningReader.getPruneBegin();
-    parameters.nprune_vals.value = pruningReader.getPruneNVals();
-    parameters.prune_threshold.value = pruningReader.getPruneThreshold();
-
-    // --- Debug ---
-    auto debugReader = paramsReader.getDebug();
-    parameters.report_level.value = debugReader.getReportLevel();
-    parameters.debug_level.value = debugReader.getDebugLevel();
-    parameters.debug_output_dir.value = debugReader.getDebugOutDir().cStr();
-    parameters.debug_output_file_R.value = debugReader.getDebugPosFile().cStr();
-    parameters.debug_output_file_E.value =
-        debugReader.getDebugEnergyFile().cStr();
-    parameters.debug_output_file_G.value =
-        debugReader.getDebugGradFile().cStr();
-    parameters.debug_output_file_extension.value =
-        debugReader.getDebugOutExt().cStr();
-    parameters.debug_offset_from_mid_point.value =
-        debugReader.getDebugOffsetMidPoint();
-    parameters.debug_dy.value = debugReader.getDebugDy();
-    parameters.debug_dz.value = debugReader.getDebugDz();
-    parameters.profile_dimer_times.value = debugReader.getProfileDimerTimes();
-
-    // --- Linear algebra ---
-    auto linalgReader = paramsReader.getLinearAlgebra();
-    parameters.scalapack_block_size.value =
-        linalgReader.getScalapackBlockSize();
-    parameters.scalapack_nprow.value = linalgReader.getScalapackNprow();
-    parameters.cutlass_plugin_path.value =
-        linalgReader.getCutlassPluginPath().cStr();
-
-    // --- Cell Dimensions ---
-    auto cellDimsReader = paramsReader.getCellDimensions();
-    for (size_t i = 0; i < cellDimsReader.size() && i < 9; ++i) {
-        parameters.cell_dimensions.value[i] = cellDimsReader[i];
-    }
-
-    // MappedFile releases the mapping and the descriptor.
+    UnifiedConfigMessage message(binary_filename,
+                                 UnifiedConfigMethod::LegacyDimerBinary);
+    // Only the unified schema can set rigid-null deflation. The legacy
+    // reader leaves the caller's choice intact.
+    const bool deflate = parameters.use_rigid_null_deflation.value;
+    applyDimerConfigFromCapnp(message.reader(), parameters);
+    parameters.use_rigid_null_deflation.value = deflate;
 }
 
 namespace {
@@ -494,23 +206,10 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
     dimer.setDivisorTdimerGP(problem.getDivisorTdimerGP());
     dimer.setMidpointMaxDisp(problem.getMidpointMaxDisp());
     dimer.setRatioAtLimit(problem.getRatioAtLimit());
-    switch (problem.getConvergenceForceNorm()) {
-        case ::ConvergenceForceNorm::LINF_NORM:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::LINF_NORM);
-            break;
-        case ::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-            break;
-        case ::ConvergenceForceNorm::L2_NORM:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::L2_NORM);
-            break;
-        default:
-            throw std::runtime_error(
-                "Unknown convergence force norm in configuration");
-    }
+    dimer.setConvergenceForceNorm(encodeForceNorm(
+        decodeForceNorm<std::runtime_error>(
+            problem.getConvergenceForceNorm(),
+            "Unknown convergence force norm in configuration")));
     {
         const auto src = legacy.getOrientInit();
         copyFloats(src, dimer.initOrientInit(src.size()));

@@ -82,9 +82,9 @@ struct NebDriverConfig {
 /**
  * @brief Loads parameters by reading a memory-mapped Cap'n Proto binary file.
  *
- * This function replaces the manual text parsing of FileManager::readInputFile.
- * It opens the binary file, maps it to memory, and populates the legacy
- * gpr::InputParameters struct.
+ * Require a legacy gprd_params.capnp binary regardless of the file name.
+ * Validate the root and translate into the unified dimer schema before
+ * applying any fields to the caller's parameters.
  *
  * @param binary_filename The path to the Cap'n Proto binary file (e.g.,
  * "capnp_params.bin").
@@ -110,11 +110,7 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
  * Reads the InputParameters.method.neb branch (NebParams) plus the shared
  * GP conditioning blocks (HsSvd.principledNugget/kappaMax,
  * optimizer.lengthScalePriors.lengthScalePrior) and maps them onto the
- * GP-OIE config. The 9-way acquisition switch mirrors the DistMetric /
- * ScgCurvatureMode switch pattern in loadParametersFromCapnp. Fields absent
- * from the message keep their GPNEBConfig defaults (capnp supplies schema
- * defaults). This is the gprn (NEB) counterpart to loadParametersFromCapnp,
- * which serves the dimer driver via the legacy gprd_params.capnp schema.
+ * GP-OIE config. Omitted fields use their schema defaults.
  *
  * @param binary_filename Path to the unified-schema Cap'n Proto binary.
  * @param config The GP-NEB config to populate (NEB knobs only).

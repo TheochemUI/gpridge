@@ -286,6 +286,34 @@ TEST(ParameterLoading, LegacyBinaryKeepsCallerOptionsAndRejectsUnknownNorms)
     std::filesystem::remove(path);
 }
 
+TEST(ParameterLoading, LegacyReaderRejectsUnifiedRootsAndNonRegularFiles)
+{
+    const auto path =
+        std::filesystem::temp_directory_path() / "legacy-wrong-root.bin";
+    {
+        capnp::MallocMessageBuilder message;
+        auto root = message.initRoot<gpr::schema::InputParameters>();
+        root.getMethod().initDimer().setActdistFro(8.0);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto raw = bytes.asBytes();
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+        ASSERT_TRUE(out.good());
+    }
+    gpr::InputParameters direct;
+    direct.actdist_fro.value = 6.0;
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(path.string(), direct),
+                 std::runtime_error);
+    EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 6.0);
+    std::filesystem::remove(path);
+    const auto directory = path.parent_path().string();
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(directory, direct),
+                 std::runtime_error);
+    EXPECT_THROW((void)gpr::io::UnifiedConfigMessage(directory),
+                 std::runtime_error);
+}
+
 TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
 {
     capnp::MallocMessageBuilder message;

@@ -37,12 +37,14 @@ struct OracleSelection {
 enum class UnifiedConfigMethod {
     AsWritten,
     Dimer,
+    /// Require the legacy binary layout regardless of the file extension.
+    LegacyDimerBinary,
 };
 
 /**
  * @brief Own the backing storage for a unified binary or TOML config.
  *
- * A case-insensitive .toml extension selects TOML parsing. Other paths
+ * By default a case-insensitive .toml extension selects TOML. Other paths
  * contain an unpacked Cap'n Proto message. Readers remain valid for the
  * lifetime of this object, which cannot be copied or moved.
  */
@@ -50,7 +52,7 @@ class UnifiedConfigMessage {
 public:
     explicit UnifiedConfigMessage(
         const std::string& path,
-        UnifiedConfigMethod toml_method = UnifiedConfigMethod::AsWritten);
+        UnifiedConfigMethod method = UnifiedConfigMethod::AsWritten);
     ~UnifiedConfigMessage();
 
     UnifiedConfigMessage(const UnifiedConfigMessage&) = delete;
