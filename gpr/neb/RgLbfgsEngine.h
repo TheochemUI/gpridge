@@ -18,7 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <numeric>
+#include <span>
 #include <optional>
 #include <vector>
 
@@ -231,9 +231,12 @@ public:
                     // when rho is undefined. dest two-loop must not
                     // ingest that pair either.
                     if (rgRhoDefined(sy)) {
-                        (void)rgmin_solver_push_pair(solver_, s.data(),
-                                                     y.data(), n);
-                        recordHostPair(s, y);
+                        if (rgmin_solver_push_pair(solver_, s.data(), y.data(),
+                                                   n) != 0) {
+                            rejectPushedRgPair(true);
+                            return false;
+                        }
+                        recordHostPair(s, y, sy);
 #ifdef GPR_RG_LBFGS_ENGINE_TEST
                         RgLbfgsEngineTestAccess::recordPushedPair(s, y);
 #endif
@@ -255,12 +258,11 @@ public:
                     objective, max_move, pos, force, dir, host_h0);
             }
             if (!host_fallback) {
-                const std::vector<std::size_t> sketch_idx = fillSketchIndices();
+                const auto sketch_idx = gpr::optim::fillSketchIndices(
+                    s_hist_.size(), options_.sketch_history,
+                    options_.sketch_seed, sketch_rng_state_);
                 const bool sketched = !sketch_idx.empty();
-                if (sketched) {
-                    if (solver_ != nullptr) rgmin_solver_forget(solver_);
-                    loadRgPairs(sketch_idx);
-                }
+                if (sketched && !loadRgPairs(sketch_idx)) return false;
 #ifdef GPR_RG_LBFGS_ENGINE_TEST
                 const double* rg_grad = grad.data();
                 Eigen::VectorXd poisoned_grad;
@@ -275,10 +277,7 @@ public:
                 const rgmin_status_t st = rgmin_solver_search_direction(
                     solver_, grad.data(), dir.data(), n);
 #endif
-                if (sketched) {
-                    if (solver_ != nullptr) rgmin_solver_forget(solver_);
-                    loadRgPairs({});
-                }
+                if (sketched && !loadRgPairs({})) return false;
                 if (st != RGMIN_SUCCESS || !dir.allFinite()) {
                     rejectPushedRgPair(pushed_pair);
                     return false;
@@ -293,10 +292,8 @@ public:
                      options_.finite_difference > 0.0)) {
                     dir *= host_h0;
                 }
-                const Eigen::VectorXd host_proposed =
-                    hostProposed(force, host_h0, sketch_idx);
                 if (!applyHostResets(objective, max_move, force, dir,
-                                     host_proposed, host_h0) &&
+                                     sketch_idx, host_h0) &&
                     max_move > 0.0 && std::isfinite(max_move)) {
                     dir = limitBandMotion(dir, 3, max_move);
                 }
@@ -447,14 +444,9 @@ private:
             s, y, curvature_exclude_offset_, curvature_exclude_len_);
     }
 
-    void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y)
+    void recordHostPair(const Eigen::VectorXd& s, const Eigen::VectorXd& y,
+                        double sy)
     {
-        const double sy = s.dot(y);
-        // eOn / InternalLbfgsEngine admit every non-degenerate pair so
-        // a climbing or non-conservative y can make the host two-loop
-        // ascent; rgmin drops sy <= 0, so the host book is what
-        // angle_reset inspects.
-        if (!rgRhoDefined(sy)) return;
         s_hist_.push_back(s);
         y_hist_.push_back(y);
         rho_hist_.push_back(1.0 / sy);
@@ -468,74 +460,28 @@ private:
         }
     }
 
-    /// Empty idx uses the full dest/host book. Non-empty idx is the
-    /// chronological sketch GlobalLBFGSOptimizer::getStep two-loops.
+    /// The host angle check and solver search use exactly the same pairs.
     [[nodiscard]] Eigen::VectorXd hostProposed(
         const Eigen::VectorXd& force, double H0,
-        const std::vector<std::size_t>& sketch_idx) const
+        std::span<const std::size_t> indices) const
     {
-        if (sketch_idx.empty()) {
-            const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-                s_hist_, y_hist_, rho_hist_, force, H0);
-            return -z;
-        }
-        std::deque<Eigen::VectorXd> s_sk, y_sk;
-        std::deque<double> rho_sk;
-        for (const std::size_t i: sketch_idx) {
-            s_sk.push_back(s_hist_[i]);
-            y_sk.push_back(y_hist_[i]);
-            rho_sk.push_back(rho_hist_[i]);
-        }
-        const Eigen::VectorXd z =
-            gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
-        return -z;
+        return -gpr::optim::twoLoopRecursion(s_hist_, y_hist_, rho_hist_, force,
+                                             H0, indices);
     }
 
-    /// Same Fisher-Yates / splitmix64 subset as
-    /// GlobalLBFGSOptimizer::getStep. Empty when sketching is off or
-    /// k >= dest/host pair count.
-    [[nodiscard]] std::vector<std::size_t> fillSketchIndices()
+    bool loadRgPairs(std::span<const std::size_t> indices)
     {
-        const int k_sketch = options_.sketch_history;
-        const std::size_t m = s_hist_.size();
-        if (k_sketch <= 0 || k_sketch >= static_cast<int>(m)) return {};
-        if (sketch_rng_state_ == 0) {
-            sketch_rng_state_ =
-                options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
-        }
-        std::vector<std::size_t> idx(m);
-        std::iota(idx.begin(), idx.end(), std::size_t{0});
-        for (std::size_t i = 0; i < static_cast<std::size_t>(k_sketch); ++i) {
-            sketch_rng_state_ += 0x9E3779B97F4A7C15ULL;
-            uint64_t z64 = sketch_rng_state_;
-            z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
-            z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
-            z64 = z64 ^ (z64 >> 31);
-            const std::size_t pick = i + (z64 % (m - i));
-            std::swap(idx[i], idx[pick]);
-        }
-        std::sort(idx.begin(), idx.begin() + k_sketch);
-        idx.resize(static_cast<std::size_t>(k_sketch));
-        return idx;
-    }
-
-    /// Empty idx reloads dest from the full host book. dest
-    /// search_direction then two-loops only the sketched pairs.
-    void loadRgPairs(const std::vector<std::size_t>& idx)
-    {
-        if (solver_ == nullptr) return;
-        const std::size_t n = dim_;
-        if (idx.empty()) {
-            for (std::size_t i = 0; i < s_hist_.size(); ++i) {
-                (void)rgmin_solver_push_pair(solver_, s_hist_[i].data(),
-                                             y_hist_[i].data(), n);
+        rgmin_solver_forget(solver_);
+        const auto count = indices.empty() ? s_hist_.size() : indices.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto k = indices.empty() ? i : indices[i];
+            if (rgmin_solver_push_pair(solver_, s_hist_[k].data(),
+                                       y_hist_[k].data(), dim_) != 0) {
+                rejectPushedRgPair(true);
+                return false;
             }
-            return;
         }
-        for (const std::size_t i: idx) {
-            (void)rgmin_solver_push_pair(solver_, s_hist_[i].data(),
-                                         y_hist_[i].data(), n);
-        }
+        return true;
     }
 
     /// Host distance reset (dest proposal hits max_move) and angle
@@ -544,7 +490,7 @@ private:
     /// Returns true when a reset replaced dir.
     bool applyHostResets(GlobalLBFGSObjective& objective, double max_move,
                          const Eigen::VectorXd& force, Eigen::VectorXd& dir,
-                         const Eigen::VectorXd& host_proposed, double H0)
+                         std::span<const std::size_t> indices, double H0)
     {
         const double proposed_motion = objective.maxMotion(dir);
         bool reset = false;
@@ -555,7 +501,8 @@ private:
         }
         if (!reset && options_.angle_reset &&
             (obtuseToForce(dir, force) ||
-             obtuseToForce(host_proposed, force))) {
+             (!s_hist_.empty() &&
+              obtuseToForce(hostProposed(force, H0, indices), force)))) {
             reset = true;
         }
         if (!reset) return false;

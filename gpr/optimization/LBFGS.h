@@ -14,8 +14,12 @@
 #define GPR_LBFGS_H
 
 #include <Eigen/Core>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
+#include <span>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -62,6 +66,19 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
     const std::deque<Eigen::VectorXd>& y_hist,
     const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
     double H0);
+
+/// @brief Sample a chronological subset, leaving the stream untouched when
+/// the full history is requested. An empty selection means all pairs.
+[[nodiscard]] std::vector<std::size_t> fillSketchIndices(
+    std::size_t count, int keep, std::uint64_t seed, std::uint64_t& state);
+
+/// @brief Apply a scalar-seeded two-loop to selected pairs in place.
+/// Nonempty indices must be strictly increasing and in range.
+[[nodiscard]] Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
+    double H0, std::span<const std::size_t> indices);
 
 /**
  * @brief Two-loop recursion with a caller-supplied H0 application.

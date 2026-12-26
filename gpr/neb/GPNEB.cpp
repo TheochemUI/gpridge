@@ -7046,62 +7046,21 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    // Shared Nocedal two-loop recursion (gpr::optim::twoLoopRecursion).
-    //
-    // Sketched L-BFGS (Gower-Richtarik 2015 sketch-and-project view):
-    // when sketch_history > 0 and < |s_history_|, uniformly sub-sample
-    // sketch_history pairs from the history and call the kernel on
-    // the sketched deques. Equivalent to a {0,1}-sketch matrix
-    // selecting which curvature pairs participate in the H_k apply.
-    // The sketch RNG (splitmix64) is seeded once from sketch_seed on
-    // the first call. When sketch_history == 0 or >= history size,
-    // this is a no-op and the standard full-history L-BFGS runs.
-    const int k_sketch = options_.sketch_history;
+    const auto indices = gpr::optim::fillSketchIndices(
+        s_history_.size(), options_.sketch_history, options_.sketch_seed,
+        sketch_rng_state_);
     Eigen::VectorXd z;
-    if (k_sketch > 0 && k_sketch < static_cast<int>(s_history_.size())) {
-        if (sketch_rng_state_ == 0) {
-            sketch_rng_state_ =
-                options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
-        }
-        const std::size_t m = s_history_.size();
-        std::vector<std::size_t> idx(m);
-        std::iota(idx.begin(), idx.end(), std::size_t{0});
-        // Fisher-Yates partial shuffle using splitmix64.
-        for (std::size_t i = 0; i < static_cast<std::size_t>(k_sketch); ++i) {
-            sketch_rng_state_ += 0x9E3779B97F4A7C15ULL;
-            uint64_t z64 = sketch_rng_state_;
-            z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
-            z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
-            z64 = z64 ^ (z64 >> 31);
-            const std::size_t pick = i + (z64 % (m - i));
-            std::swap(idx[i], idx[pick]);
-        }
-        // Sketched pairs must remain in original (chronological) order
-        // so the two-loop's most-recent-first / oldest-first iteration
-        // semantics stay correct after sub-sampling.
-        std::sort(idx.begin(), idx.begin() + k_sketch);
-        std::deque<Eigen::VectorXd> s_sk, y_sk;
-        std::deque<double> rho_sk;
-        for (int i = 0; i < k_sketch; ++i) {
-            s_sk.push_back(s_history_[idx[i]]);
-            y_sk.push_back(y_history_[idx[i]]);
-            rho_sk.push_back(rho_history_[idx[i]]);
-        }
-        z = gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
+    // A sampled history uses the scalar seed. A full history can apply
+    // the inverse-Hessian sketch at the current band position.
+    if (indices.empty() && sketched_h0_ && sketched_h0_->ready()) {
+        auto apply_h0 = [this, H0](const Eigen::VectorXd& v) {
+            return sketched_h0_->apply(v, H0);
+        };
+        z = gpr::optim::twoLoopRecursion(s_history_, y_history_, rho_history_,
+                                         force, apply_h0);
     } else {
-        // Sketched-Nystrom H0 if a SketchedHessianH0 has data for the current
-        // rebuild epoch; otherwise use scalar H0 = gamma * I.
-        if (sketched_h0_ && sketched_h0_->ready()) {
-            auto apply_h0 = [this,
-                             H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                return sketched_h0_->apply(v, H0);
-            };
-            z = gpr::optim::twoLoopRecursion(s_history_, y_history_,
-                                             rho_history_, force, apply_h0);
-        } else {
-            z = gpr::optim::twoLoopRecursion(s_history_, y_history_,
-                                             rho_history_, force, H0);
-        }
+        z = gpr::optim::twoLoopRecursion(s_history_, y_history_, rho_history_,
+                                         force, H0, indices);
     }
 
     const Eigen::VectorXd proposed = -z;
