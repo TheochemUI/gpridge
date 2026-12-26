@@ -65,6 +65,39 @@ TEST(LocalCartesianGP, MarginalLikelihoodGradientMatchesFiniteDifferences)
     }
 }
 
+TEST(LocalCartesianGP, LikelihoodAndFitAgreeWithTheDifferentiatedObjective)
+{
+    for (const std::vector<Eigen::Index>& dofs:
+         {std::vector<Eigen::Index>{}, std::vector<Eigen::Index>{2, 0}}) {
+        gpr::neb::LocalCartesianGP gp(3, dofs);
+        gp.setHyperparameters(1.0, 1.0);
+        for (int i = 0; i < 6; ++i) {
+            Eigen::VectorXd x(3);
+            x << 0.1 * i, -0.14 * i, 0.05 * i * i;
+            Eigen::VectorXd gradient(dofs.size());
+            for (std::size_t k = 0; k < dofs.size(); ++k)
+                gradient(k) = x(dofs[k]);
+            ASSERT_TRUE(gp.add(x, 0.5 * x.squaredNorm(), gradient));
+        }
+        Eigen::Vector2d derivative;
+        const double value = gp.objective(Eigen::Vector2d::Zero(), derivative);
+        ASSERT_TRUE(std::isfinite(value));
+        EXPECT_TRUE(derivative.allFinite());
+        EXPECT_EQ(value, gp.negativeLogMarginalLikelihood());
+        EXPECT_EQ(value, gp.fit(0));
+        ASSERT_TRUE(gp.ready());
+        const double fitted = gp.fit(5);
+        EXPECT_EQ(fitted, gp.negativeLogMarginalLikelihood());
+        EXPECT_LE(fitted, value);
+        const Eigen::VectorXd query = Eigen::VectorXd::Zero(3);
+        const double variance = gp.energyVariance(query);
+        EXPECT_GE(variance, 0.0);
+        EXPECT_LT(variance, gp.signalVariance());
+        gp.condition();
+        EXPECT_EQ(variance, gp.energyVariance(query));
+    }
+}
+
 TEST(LocalCartesianGP, InterpolatesEnergyAndGradientOfTheBowl)
 {
     auto gp = trainedBowl(24, 3, 20);
