@@ -2154,6 +2154,20 @@ TEST(GPNEBTest, BandMotionRespectsImageBoundariesOutsideCartesianTriples)
     EXPECT_DOUBLE_EQ(maxBandMotion(images, 4), 5.0);
 }
 
+TEST(GPNEBTest, NativeTrialsLimitOnlyTheAtomsOutsideTheRadius)
+{
+    using gpr::neb::detail::clipAtomicMoves;
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(3 * 65);
+    step(0) = 0.0625;
+    step.tail<3>() << 0x1p530, 0.0, 0.0;
+    EXPECT_TRUE(clipAtomicMoves(step, 0.125));
+    EXPECT_EQ(step(0), 0.0625);
+    EXPECT_EQ(step(3 * 64), 0.125);
+    EXPECT_FALSE(clipAtomicMoves(step, 0.125));
+    step.conservativeResize(5);
+    EXPECT_THROW(clipAtomicMoves(step, 0.125), std::invalid_argument);
+}
+
 TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
 {
     // One image, two atoms. The heavy atom's Cartesian step is larger

@@ -3134,6 +3134,10 @@ void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
                                    Eigen::Index image_dof);
 
+/// @brief Cap each Cartesian atom independently for a native band trial.
+/// Return true if any triple changed.
+[[nodiscard]] bool clipAtomicMoves(Eigen::VectorXd& trial, double max_move);
+
 /// Unweighted per-atom Cartesian cap. @p max_move is a length in
 /// Angstrom: the largest atom's Euclidean norm is scaled to at most
 /// that length, and every other component of @p step takes the same
