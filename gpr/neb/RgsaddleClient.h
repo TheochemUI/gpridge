@@ -5,10 +5,13 @@
 #ifndef GPR_NEB_RGSADDLE_CLIENT_H_
 #define GPR_NEB_RGSADDLE_CLIENT_H_
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 
+#include "../../backend/Macros.h"
 #include "../Enums.h"
 #include "rgsaddle_c_abi.h"
 
@@ -33,6 +36,30 @@ constexpr rgsaddle_force_gate_t rgsaddleForceGate(ConvergenceNormType norm)
     }
     throw std::invalid_argument("invalid convergence force norm");
 }
+
+/// @brief Controls for the rgsaddle IDPP and alternating S-IDPP kernels.
+struct PathSeed {
+    enum class Kind { Idpp, Sidpp, SidppInverseDistance };
+    Kind kind = Kind::Sidpp;
+    int max_iter = 500;
+    double force_tol = 0.01;
+    double step_size = 0.05;
+    double spring = 1.0;
+    double alpha = 0.33;
+    int relax_steps = 100;
+
+    /// @brief Per-image L-BFGS on the pair potential.
+    static constexpr PathSeed idpp()
+    {
+        return {.kind = Kind::Idpp, .max_iter = 200, .step_size = 0.1};
+    }
+
+    /// @brief Relax the entire chain by skipping insertion-stage relaxation.
+    static constexpr PathSeed collective(double spring)
+    {
+        return {.spring = spring, .relax_steps = 0};
+    }
+};
 
 /// Call site for the linked librgsaddle. The library is a build
 /// dependency, so the symbols are bound at link time. `load` checks the
@@ -166,6 +193,12 @@ public:
     {
         return loaded();
     }
+    /// @brief Seed a full row-major band, preserving both endpoints.
+    Coord seedPath(const Eigen::VectorXd& initial,
+                   const Eigen::VectorXd& final_state, int n_intermediate,
+                   int n_atoms, const PathSeed& seed,
+                   std::span<const char> moving_atoms = {},
+                   const std::array<double, 9>* cell = nullptr);
     /// rgsaddle_idpp_fixed_path. `mask` is NULL or one byte per atom, 1 for
     /// an atom held at the reactant coordinates. `out` holds n_images rows.
     int idppFixedPath(int64_t n_images, int64_t n_atoms, const double* reactant,

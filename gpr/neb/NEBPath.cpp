@@ -407,24 +407,16 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
     images_[total - 1].gradient = Eigen::VectorXd::Zero(final_state.size());
     images_[total - 1].is_endpoint = true;
 
-    // Linear interpolation for intermediate images
-    for (int i = 1; i < total - 1; ++i) {
-        double t = static_cast<double>(i) / (total - 1);
-        images_[i].positions = (1.0 - t) * initial + t * final_state;
-        images_[i].gradient.resize(initial.size());
-        images_[i].gradient.setZero();
-    }
-
-    for (auto& f: neb_forces_) {
-        f.resize(initial.size());
-        f.setZero();
-    }
+    for (auto& f: neb_forces_) f.setZero(initial.size());
+    interpolateFromEndpoints();
 }
 
 NEBPath::NEBPath(const EigenMatrix& image_positions, double spring_constant)
     : spring_constant_(spring_constant)
 {
-    if (image_positions.rows() < 2 || image_positions.cols() == 0) {
+    if (image_positions.rows() < 2 || image_positions.cols() == 0 ||
+        image_positions.rows() > std::numeric_limits<int>::max() ||
+        image_positions.cols() > std::numeric_limits<int>::max()) {
         throw std::invalid_argument(
             "NEBPath image_positions must contain at least two non-empty rows");
     }
@@ -634,16 +626,18 @@ void NEBPath::interpolateFromEndpoints()
 {
     const int total = numImages();
     if (total < 2) return;
-    const Eigen::VectorXd initial = images_[0].positions;
-    const Eigen::VectorXd stored_final = images_.back().positions;
+    const auto& initial = images_.front().positions;
+    const auto& stored_final = images_.back().positions;
+    if (initial.size() == 0 || initial.size() != stored_final.size())
+        throw std::invalid_argument("invalid NEBPath endpoint shape");
     // Interior images already follow this chord. A product atom stored on
     // another lattice image is the same geometry with a long Cartesian
     // jump, which the local residual then treats as a large displacement.
     // Keep the stored coordinate when it already is the minimum image, so
     // an endpoint that did not cross the cell stays bit for bit.
-    const Eigen::VectorXd chord = segmentDisplacement(initial, stored_final);
-    if (periodic_ && initial.size() == stored_final.size() &&
-        initial.size() % 3 == 0) {
+    Eigen::VectorXd chord;
+    if (periodic_) chord = segmentDisplacement(initial, stored_final);
+    if (periodic_ && initial.size() % 3 == 0) {
         const Eigen::VectorXd unwrapped = initial + chord;
         Eigen::VectorXd final_state = stored_final;
         bool reimaged = false;
@@ -657,10 +651,8 @@ void NEBPath::interpolateFromEndpoints()
         }
         if (reimaged) {
             images_.back().positions = final_state;
-            images_.back().energy = 0.0;
-            images_.back().evaluated = false;
-            if (images_.back().gradient.size() == final_state.size())
-                images_.back().gradient.setZero();
+            invalidateResampledImage(total - 1);
+            neb_forces_.back().setZero();
         }
     }
     for (int i = 1; i < total - 1; ++i) {
@@ -669,78 +661,26 @@ void NEBPath::interpolateFromEndpoints()
             images_[i].positions = initial + t * chord;
         else
             images_[i].positions = (1.0 - t) * initial + t * stored_final;
-        images_[i].gradient = Eigen::VectorXd::Zero(initial.size());
-        images_[i].energy = 0.0;
-        images_[i].evaluated = false;
         images_[i].is_endpoint = false;
         pinFixedAtoms(images_[i].positions);
+        invalidateResampledImage(i);
     }
+    clearInteriorForces();
 }
 
-bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
+void NEBPath::seedFromRuntime(int n_atoms,
                               const std::vector<char>& moving_atoms,
-                              double alpha)
+                              const PathSeed& seed)
 {
-    RgsaddleClient runtime;
-    if (!runtime.hasPathSeeds()) {
-        throw std::runtime_error("rgsaddle path seed: " +
-                                 runtime.lastMessage());
+    if (numIntermediate() <= 0) return;
+    const Coord path = RgsaddleClient{}.seedPath(
+        images_.front().positions, images_.back().positions, numIntermediate(),
+        n_atoms, seed, moving_atoms, periodic_ ? &cell_ : nullptr);
+    for (int i = 1; i < numImages() - 1; ++i) {
+        images_[i].positions = path.row(i).transpose();
+        invalidateResampledImage(i);
     }
-    const int n_int = numIntermediate();
-    const int64_t n_images = n_int + 2;
-    const Eigen::Index dof = 3 * static_cast<Eigen::Index>(n_atoms);
-    if (images_[0].positions.size() != dof ||
-        images_.back().positions.size() != dof) {
-        throw std::invalid_argument(
-            "rgsaddle path seed: endpoint size does not match n_atoms");
-    }
-    // rgsaddle marks the atoms it holds; moving_atoms marks the others.
-    std::vector<uint8_t> mask;
-    if (!moving_atoms.empty()) {
-        if (static_cast<int>(moving_atoms.size()) != n_atoms) {
-            throw std::invalid_argument(
-                "rgsaddle path seed: moving_atoms size does not match n_atoms");
-        }
-        mask.resize(moving_atoms.size());
-        for (size_t i = 0; i < moving_atoms.size(); ++i) {
-            mask[i] = moving_atoms[i] ? 0 : 1;
-        }
-    }
-    const uint8_t* mask_ptr = mask.empty() ? nullptr : mask.data();
-    const double* cell = periodic_ ? cell_.data() : nullptr;
-    std::vector<double> out(static_cast<size_t>(n_images * dof));
-    const double* reactant = images_[0].positions.data();
-    const double* product = images_.back().positions.data();
-    int status = -1;
-    if (kind == RuntimeSeed::Idpp) {
-        // Per-image L-BFGS. The former steepest-descent seed used the
-        // same iteration cap, force tolerance and step.
-        status =
-            runtime.idppFixedPath(n_images, n_atoms, reactant, product, cell,
-                                  mask_ptr, 200, 0.01, 0.1, out.data());
-    } else if (kind == RuntimeSeed::Collective) {
-        // No collective C entry. Alternating S-IDPP with the insertion
-        // stage skipped (short_iterations 0) relaxes the whole chain.
-        status = runtime.sidppAlternatingPath(
-            false, n_images, n_atoms, reactant, product, cell, mask_ptr, 0.33,
-            0, 500, 0.01, 0.05, spring_constant_, out.data());
-    } else {
-        // Unit IDPP spring, not the physical NEB spring. Inverse-distance
-        // is the --sidpp-geodesic blend, not rgsaddle_geodesic_path.
-        status = runtime.sidppAlternatingPath(
-            kind == RuntimeSeed::SidppInverseDistance, n_images, n_atoms,
-            reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05, 1.0,
-            out.data());
-    }
-    if (status != 0) {
-        throw std::runtime_error("rgsaddle path seed failed with status " +
-                                 std::to_string(status));
-    }
-    for (int i = 0; i < n_int; ++i) {
-        images_[i + 1].positions = Eigen::Map<const Eigen::VectorXd>(
-            out.data() + static_cast<size_t>(i + 1) * dof, dof);
-    }
-    return true;
+    clearInteriorForces();
 }
 
 void NEBPath::initializeIDPP(int n_atoms, bool collective)
@@ -751,11 +691,9 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
 void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                              bool collective)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-
-    seedFromRuntime(collective ? RuntimeSeed::Collective : RuntimeSeed::Idpp,
-                    n_atoms, moving_atoms, 0.0);
+    seedFromRuntime(n_atoms, moving_atoms,
+                    collective ? PathSeed::collective(spring_constant_)
+                               : PathSeed::idpp());
 }
 
 void NEBPath::initializeSIDPP(int n_atoms, double alpha)
@@ -767,15 +705,9 @@ void NEBPath::initializeSIDPP(int n_atoms,
                               const std::vector<char>& moving_atoms,
                               double alpha)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-    // The IDPP interpolation relaxes on the image-dependent-pair-potential
-    // surface, whose spring is in normalized pair-distance units -- NOT the
-    // physical NEB spring constant (eV/A). Feeding the NEB k_max (energy-
-    // weighted, up to ~9.72) over-stiffens the IDPP relaxation and produces a
-    // distorted initial path that drops the band into a higher-saddle basin.
-    // Use the standard unit IDPP spring, decoupled from the NEB spring.
-    seedFromRuntime(RuntimeSeed::Sidpp, n_atoms, moving_atoms, alpha);
+    // S-IDPP measures pair distances in normalized units. Both forms
+    // use the unit spring even for a stiff physical NEB spring.
+    seedFromRuntime(n_atoms, moving_atoms, {.alpha = alpha});
 }
 
 void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
@@ -787,14 +719,9 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
                                       const std::vector<char>& moving_atoms,
                                       double alpha)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-    // Same decoupled unit IDPP spring as initializeSIDPP: the geodesic
-    // inverse-distance relaxation runs on the normalized pair-distance
-    // surface, so feeding the physical NEB k_max (up to ~9.72) over-stiffens
-    // it and distorts the path into a higher-saddle basin.
-    seedFromRuntime(RuntimeSeed::SidppInverseDistance, n_atoms, moving_atoms,
-                    alpha);
+    seedFromRuntime(n_atoms, moving_atoms,
+                    {.kind = PathSeed::Kind::SidppInverseDistance,
+                     .alpha = alpha});
 }
 
 bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
@@ -1229,15 +1156,26 @@ int NEBPath::highestLocalMaximumImageIndexPreferring(int preferred) const
     return hi;
 }
 
+EigenMatrix NEBPath::imagePositions(int first, int count) const
+{
+    EigenMatrix result(count, images_.front().positions.size());
+    for (int i = 0; i < count; ++i) {
+        const auto& position = images_[first + i].positions;
+        if (position.size() != result.cols())
+            throw std::invalid_argument("inconsistent NEBPath image dimensions");
+        result.row(i) = position.transpose();
+    }
+    return result;
+}
+
 EigenMatrix NEBPath::intermediatePositions() const
 {
-    int n_int = numIntermediate();
-    int n_coords = static_cast<int>(images_[0].positions.size());
-    EigenMatrix R(n_int, n_coords);
-    for (int i = 0; i < n_int; ++i) {
-        R.row(i) = images_[i + 1].positions.transpose();
-    }
-    return R;
+    return imagePositions(1, numIntermediate());
+}
+
+EigenMatrix NEBPath::positionsMatrix() const
+{
+    return imagePositions(0, numImages());
 }
 
 void NEBPath::setFromObservation(const Observation& obs, int start_image)
@@ -1430,9 +1368,7 @@ void NEBPath::invalidateResampledImage(int index)
 {
     const Eigen::Index dof = images_[0].positions.size();
     images_[index].energy = 0.0;
-    if (images_[index].gradient.size() == dof) {
-        images_[index].gradient.setZero();
-    }
+    images_[index].gradient.setZero(dof);
     images_[index].evaluated = false;
     images_[index].posterior_variance = std::numeric_limits<double>::infinity();
     if (static_cast<std::size_t>(index) < force_variance_.size()) {
