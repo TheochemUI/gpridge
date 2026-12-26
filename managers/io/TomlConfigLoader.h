@@ -4,6 +4,10 @@
 
 #pragma once
 
+#include <string_view>
+
+#include "gpr/auxiliary/ForceNorm.h"
+
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 
@@ -53,6 +57,20 @@ void loadInputParametersFromToml(const std::string& path,
 
 /// True when this binary resolves TOML through rgconf.
 bool rgconfBridgeActive();
+
+/// @brief Resolve a driver force norm without importing profile defaults.
+std::optional<ConvergenceNormType> parseForceNormOption(std::string_view value);
+
+}  // namespace gpr::io
+#else
+namespace gpr::io {
+
+/// @brief Parse the driver vocabulary in builds without the config reader.
+inline std::optional<ConvergenceNormType> parseForceNormOption(
+    std::string_view value)
+{
+    return gpr::parseForceNorm(value);
+}
 
 }  // namespace gpr::io
 #endif

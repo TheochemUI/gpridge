@@ -15,7 +15,9 @@ The other tools can supply that evaluation, read the search results or turn them
 
 * Libraries used by GPRidge
 
-The Cap'n Proto build resolves TOML settings through [[https://github.com/OmniPotentRPC/rgconf][rgconf]].
+The Cap'n Proto build uses [[https://github.com/OmniPotentRPC/rgconf][rgconf]] for TOML settings and for the force norm on the command line.
+Both drivers accept the catalog aliases ~norm~, ~max_component~ and ~fmax~ for ~l2~, ~linf~ and ~max_force_on_atom~.
+The three short driver names also work in builds without Cap'n Proto.
 For example, the band setting ~convergence_force_norm = "maxAtomL2"~ selects the same stopping test as ~--convergence-force-norm max_force_on_atom~.
 With an explicit norm, the band, the OCINEB dimer and the optional rgsaddle index test and refinement all use that norm.
 An automatic selection preserves each search's default. For example, a molecular dimer checks the largest force on any atom.

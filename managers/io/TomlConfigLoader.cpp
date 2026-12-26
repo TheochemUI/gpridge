@@ -32,7 +32,6 @@
 #endif
 
 #include "ForceNormCodec.h"
-#include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/GPNEB.h"
 #include "schema/params.capnp.h"
@@ -303,10 +302,16 @@ gpr::schema::DistanceMetric parseDistanceMetricToml(const std::string& s)
     throw std::invalid_argument("Unknown trust.metric: " + s);
 }
 
-gpr::schema::MetatomicSo3Policy parseSo3PolicyToml(std::string s)
+std::string lowerCase(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+gpr::schema::MetatomicSo3Policy parseSo3PolicyToml(const std::string& name)
+{
+    const auto s = lowerCase(name);
     if (s == "raw") return gpr::schema::MetatomicSo3Policy::RAW;
     if (s == "always") return gpr::schema::MetatomicSo3Policy::ALWAYS;
     if (s == "adaptive") return gpr::schema::MetatomicSo3Policy::ADAPTIVE;
@@ -1411,6 +1416,12 @@ void applyCount(const nlohmann::json& value, auto&& setter)
     if (auto number = jsonInteger<int32_t>(value)) setter(*number);
 }
 
+bool isBandNorm(std::string_view key)
+{
+    return key == "band.convergence.norm" ||
+           key == "band.optimizer.convergence.norm";
+}
+
 void applyExplicitField(const std::string& key, const nlohmann::json& value,
                         gpr::schema::InputParameters::Builder params,
                         gpr::schema::NebParams::Builder neb)
@@ -1472,8 +1483,7 @@ void applyExplicitField(const std::string& key, const nlohmann::json& value,
         setFloat([&](double number) { neb.setConvergedForce(number); });
         return;
     }
-    if (key == "band.convergence.norm" ||
-        key == "band.optimizer.convergence.norm") {
+    if (isBandNorm(key)) {
         setText([&](const std::string& name) { setBandForceNorm(neb, name); });
         return;
     }
@@ -2075,18 +2085,12 @@ struct RgconfBuffer {
     RgconfBuffer& operator=(const RgconfBuffer&) = delete;
 };
 
-void resolveWithRgconf(const toml::table& root, const std::string& path,
-                       gpr::schema::InputParameters::Builder params,
-                       gpr::schema::NebParams::Builder neb)
+nlohmann::json resolveExplicitFields(const char* text, const char* path,
+                                     int argc = 0, const char* const* argv = nullptr)
 {
-    toml::table sanitized = root;
-    sanitizeForRgconf(sanitized);
-    std::ostringstream formatted;
-    formatted << toml::toml_formatter{sanitized};
-    const std::string text = formatted.str();
     RgconfBuffer buffer;
-    const int status = rgconf_resolve_toml_detailed_json(
-        "gpridgeLegacyToml", text.c_str(), path.c_str(), &buffer.pointer);
+    const int status = rgconf_resolve_toml_with_cli_json(
+        "gpridgeLegacyToml", text, path, argc, argv, &buffer.pointer);
     if (status != 0 || buffer.pointer == nullptr) {
         const char* message = rgconf_last_error();
         throw std::invalid_argument(std::string("rgconf: ") +
@@ -2103,20 +2107,61 @@ void resolveWithRgconf(const toml::table& root, const std::string& path,
         throw std::invalid_argument(
             "rgconf: detailed envelope has no fields object");
     }
-    for (const auto& [key, slot]: fields->items()) {
+    auto values = nlohmann::json::object();
+    for (auto& [key, slot]: fields->items()) {
         if (!slot.is_object() || !slot.contains("status") ||
             !slot["status"].is_string())
             continue;
         if (!userProvenance(slot["status"].get_ref<const std::string&>()))
             continue;
         if (!slot.contains("value") || slot["value"].is_null()) continue;
-        applyExplicitField(key, slot["value"], params, neb);
+        values[key] = std::move(slot["value"]);
     }
+    return values;
+}
+
+void resolveWithRgconf(const toml::table& root, const std::string& path,
+                       gpr::schema::InputParameters::Builder params,
+                       gpr::schema::NebParams::Builder neb)
+{
+    toml::table sanitized = root;
+    sanitizeForRgconf(sanitized);
+    std::ostringstream formatted;
+    formatted << toml::toml_formatter{sanitized};
+    const auto values = resolveExplicitFields(formatted.str().c_str(), path.c_str());
+    for (const auto& [key, value]: values.items())
+        applyExplicitField(key, value, params, neb);
 }
 
 #endif  // GPRN_HAS_RGCONF
 
 }  // namespace
+
+std::optional<ConvergenceNormType> parseForceNormOption(std::string_view value)
+{
+#ifdef GPRN_HAS_RGCONF
+    // The TOML alias treats auto as absent. Preserve the file setting when
+    // either driver receives the same instruction on the command line.
+    const std::string name(value);
+    if (name.empty() || lowerCase(name) == "auto") return std::nullopt;
+    if (name.find('\0') == std::string::npos && !name.starts_with("--")) {
+        const char* args[] = {"--convergence-force-norm", name.c_str()};
+        try {
+            const auto fields = resolveExplicitFields(nullptr, nullptr, 2, args);
+            for (const auto& [key, field]: fields.items()) {
+                if (isBandNorm(key) && field.is_string())
+                    return gpr::parseForceNorm(field.get_ref<const std::string&>());
+            }
+        } catch (const std::invalid_argument& error) {
+            throw std::invalid_argument("unknown convergence force norm: " +
+                                        name + " (" + error.what() + ")");
+        }
+    }
+    throw std::invalid_argument("unknown convergence force norm: " + name);
+#else
+    return gpr::parseForceNorm(value);
+#endif
+}
 
 bool rgconfBridgeActive()
 {
