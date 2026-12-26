@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/CollectiveAssembly.h"
 #include "../../linalg/MpiCommunicator.h"
 #include "../AtomicInducingPosterior.h"
 #include "../GaussianProcessRegression.h"
@@ -38,26 +39,6 @@ using AtomicEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
 namespace gpr {
 namespace {
 #ifdef GPR_HAS_ENVIRONMENT_DESCRIPTOR
-
-void shareAtomicSetupFailure(const linalg::MpiContext& context,
-                             const std::exception_ptr& failure)
-{
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    if (context.is_distributed()) {
-        int failed = failure ? 1 : 0;
-        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
-            throw std::runtime_error(
-                "could not share atomic model setup status");
-        if (failed && !failure)
-            throw std::runtime_error(
-                "atomic model setup failed on another rank");
-    }
-#else
-    (void)context;
-#endif
-    if (failure) std::rethrow_exception(failure);
-}
 
 struct AtomicBasisSelection {
     AtomicInducingPosterior::Basis basis;
@@ -164,7 +145,7 @@ void broadcastAtomicBasis(AtomicBasisSelection& selected,
     } catch (...) {
         allocation_failure = std::current_exception();
     }
-    shareAtomicSetupFailure(context, allocation_failure);
+    linalg::shareCollectiveFailure(context, allocation_failure, "atomic model setup");
     if (context.rank == 0) {
         std::size_t index = 0;
         for (const auto& [element, length]: selected.lengths) {
@@ -402,7 +383,7 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     } catch (...) {
         failure = std::current_exception();
     }
-    shareAtomicSetupFailure(context, failure);
+    linalg::shareCollectiveFailure(context, failure, "atomic model setup");
     broadcastAtomicBasis(selected, context);
     if (!atomic_environment_posterior_) {
         std::shared_ptr<const linalg::MpiCommunicator> communication;
@@ -445,7 +426,7 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     } catch (...) {
         layout_failure = std::current_exception();
     }
-    shareAtomicSetupFailure(context, layout_failure);
+    linalg::shareCollectiveFailure(context, layout_failure, "atomic model setup");
     // Fixed relative jitter is differentiated with the magnitude variance.
     constexpr double relative_jitter = 1e-10;
     atomic_environment_posterior_->prepare(
