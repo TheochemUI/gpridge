@@ -551,6 +551,56 @@ TEST(RgDimerRotationTest, NonFiniteCurvatureAndZeroTorqueFailSafely)
                 0.25 * std::acos(-1.0), 1e-12);
 }
 
+TEST(RgDimerRotationTest, TrialAngleIsInvariantUnderForceRescaling)
+{
+    dimer::Dimer dimer(1.0);
+    gpr::Coord axis(1, 3);
+    axis << 1, 0, 0;
+    for (const double scale: {0x1p-600, 1.0, 0x1p600}) {
+        SCOPED_TRACE(scale);
+        gpr::Coord gradients = gpr::Coord::Zero(2, 3);
+        gradients.row(1) << -5 * scale, 3 * scale, 4 * scale;
+        gpr::Coord torque;
+        dimer.rotateForce(gradients, axis, torque);
+        ASSERT_EQ(torque.size(), 3);
+        EXPECT_DOUBLE_EQ(dimer.estimateRotationalAngle(axis, gradients, torque),
+                         std::acos(-1.0) / 8);
+    }
+}
+
+TEST(RgDimerRotationTest, RotationalForceRespectsThePhysicalSubspace)
+{
+    dimer::Dimer dimer(0.5);
+    gpr::Coord axis(1, 3), gradients(2, 3), force;
+    axis << 1, 0, 0;
+    gradients << 3, 4, 5, 2, 7, 1;
+    Eigen::MatrixXd basis(3, 2);
+    basis << 1, 0, 0, 1, 0, 0;
+    dimer.setRotationBasis(basis);
+    dimer.rotateForce(gradients, axis, force);
+    ASSERT_EQ(force.size(), 3);
+    EXPECT_EQ(force(0, 0), 0);
+    EXPECT_EQ(force(0, 1), -12);
+    EXPECT_EQ(force(0, 2), 0);
+    dimer.setRotationBasis(Eigen::MatrixXd(3, 0));
+    dimer.rotateForce(gradients, axis, force);
+    ASSERT_EQ(force.size(), 3);
+    EXPECT_TRUE(force.isZero(0));
+}
+
+TEST(RgDimerRotationTest, ReflectedForceMayOverwriteTheInput)
+{
+    dimer::Dimer dimer(kSep);
+    gpr::Coord axis(1, 3), force(1, 3);
+    axis << 0, 1, 0;
+    force << -3, 2, 4;
+    dimer.translateForce(force, axis, force);
+    ASSERT_EQ(force.size(), 3);
+    EXPECT_EQ(force(0, 0), -3);
+    EXPECT_EQ(force(0, 1), -2);
+    EXPECT_EQ(force(0, 2), 4);
+}
+
 TEST(RgDimerRotationTest, FailedSphereReseedDoesNotReuseStaleSolver)
 {
     dimer::Dimer dimer(kSep, true);
