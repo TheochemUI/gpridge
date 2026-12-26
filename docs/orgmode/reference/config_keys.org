@@ -25,11 +25,11 @@ An unknown field is an error, and at most one union arm may be set.
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
 | ~nimages~ | integer | ~--nimages~ | ~8~ | Number of intermediate NEB images (excluding endpoints). Default 8 (builds 10 images: 8 interior + 2 endpoints). |
-| ~mode~ | string: ~standard~, ~aie~, ~oie~, ~gp_aie~, ~gp_oie~ | ~--nebmode~ | ~gp_oie~ | Band method; the ~--nebmode~ row of the [[file:cli_reference_gprn.org][gprn reference]] describes each value. The loader does not accept ~gp_local~; pass ~--nebmode gp_local~ on the command line. |
+| ~mode~ | string: ~standard~, ~aie~, ~oie~, ~gpAie~, ~gpOie~, ~gp_aie~, ~gp_oie~ | ~--nebmode~ | ~gpOie~ | The ~--nebmode~ row of the [[file:cli_reference_gprn.org][gprn reference]] describes the band methods. Select ~gp_local~ on the command line with ~--nebmode gp_local~. |
 | ~irc_saddle_hessian~ | string: ~measured~, ~model~ | ~--irc-saddle-hessian~ | ~measured~ | Saddle step of the IRC certificate. measured (default) builds the Cartesian central-difference Hessian; on a cell whose search did not store that stencil it reports the vibrational index, including first_order. model uses the fitted mean Hessian for the direction, keeps it only when the true force says it is downhill, and labels the index as not measured. TOML: [band] irc_saddle_hessian. |
 | ~vibrational_stencil~ | string: ~full~, ~vibrational~ | ~--vibrational-stencil~ | ~full~ | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
-| ~convergence_force_norm~ | string: ~auto~, ~l2~, ~linf~, ~max_force_on_atom~ | ~--convergence-force-norm~ | ~auto~ | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
+| ~convergence_force_norm~ | string: ~auto~, ~l2~, ~linf~, ~max_force_on_atom~ | ~--convergence-force-norm~ | ~auto~ | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. The rgconf aliases ~norm~, ~max_component~ and ~fmax~ select the last three norms in that order. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~max_inner_iter~ | integer | ~--neb-max-inner-iter~ | ~0~ | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | ~spring_constant~ | float | ~--spring-constant~ | ~5.0~ | NEB spring constant ceiling. Default 5.0 (eOn). |
@@ -100,8 +100,8 @@ An unknown field is an error, and at most one union arm may be set.
 | ~profile_predict_mean~ | bool | ~--profile-predict-mean~ | ~false~ | Time-split the mean prediction path. |
 | ~profile_energy_split~ | bool | ~--profile-energy-split~ | ~false~ | Time-split the energy prediction path. |
 | ~profile_gradient_split~ | bool | ~--profile-gradient-split~ | ~false~ | Time-split the gradient prediction path. |
-| ~hyperparameter_mode~ | string: ~map_lbfgs~, ~lbfgs~, ~bb~, ~scg~, ~inla~ | ~--hyperparameter-mode~ | unset | One of ~map_lbfgs~ (or ~lbfgs~, ~bb~), ~scg~, ~inla~. ~rgmin_scg~ and ~rgmin:<method>~ are command-line only. Without the key the mode follows the model profile, as for the flag: ~scg~ for the classic profiles (~chemgp~, ~gprd_zbl~), otherwise ~rgmin:lbfgs~. |
-| ~hyperparameter_objective~ | string: ~loo~, ~loocv~, ~loo_cv~, ~blockLoo~, ~block_loo~, ~local-loo~, ~local_loo~, ~nlml~ | ~--hyperparameter-objective~ | ~nlml~ | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
+| ~hyperparameter_mode~ | string: ~mapLbfgs~, ~scg~, ~inla~, ~map_lbfgs~, ~lbfgs~, ~bb~ | ~--hyperparameter-mode~ | unset | Select ~mapLbfgs~ (also ~map_lbfgs~, ~lbfgs~ or ~bb~), ~scg~ or ~inla~. The command line also accepts ~rgmin_scg~ and ~rgmin:<method>~. With no key, the classic profiles (~chemgp~, ~gprd_zbl~) use ~scg~. Other profiles use ~rgmin:lbfgs~. |
+| ~hyperparameter_objective~ | string: ~nlml~, ~loo~, ~blockLoo~, ~loocv~, ~loo_cv~, ~block_loo~, ~local-loo~, ~local_loo~ | ~--hyperparameter-objective~ | ~nlml~ | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | ~max_iter~ | integer | none | ~400~ | Iteration limit of the hyperparameter optimizer, applied when the key is present. Without the key gprn uses ~400~. |
 | ~tol_func~ | float | ~--gp-opt-tol~ | ~1e-3~ | Function tolerance of the hyperparameter optimizer, applied when the key is present. Without the key it equals ~--gp-opt-tol~, whose default is ~1e-3~. An explicit ~--gp-opt-tol~ replaces the value from the file for both tolerances. |
 | ~tol_sol~ | float | ~--gp-opt-tol~ | ~1e-3~ | Solution tolerance of the hyperparameter optimizer, applied when the key is present. Without the key it equals ~--gp-opt-tol~, whose default is ~1e-3~. An explicit ~--gp-opt-tol~ replaces the value from the file for both tolerances. |
@@ -127,8 +127,8 @@ An unknown field is an error, and at most one union arm may be set.
 
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
-| ~mode~ | string: ~laplace~, ~laplace-slice~, ~laplace_slice~, ~eb~, ~svgd~, ~bma~, ~map~ | ~--uncertainty-mode~ | ~map~ | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
-| ~variance_arm~ | string: ~psis~, ~psis-random~, ~psis_random~, ~delta~, ~delta-method~, ~delta_method~, ~none~, ~psis-deterministic~, ~psis_deterministic~ | ~--use-psis-laplace~, ~--use-psis-deterministic~, ~--use-delta-method~ | ~psis-deterministic~ | Variance arm of the Laplace posterior: ~psis-deterministic~, ~psis~ (random draws; also ~psis-random~), ~delta~ (also ~delta-method~) or ~none~. One key replaces the ~--use-psis-laplace~, ~--use-psis-deterministic~ and ~--use-delta-method~ triplet. |
+| ~mode~ | string: ~map~, ~laplace~, ~laplaceSlice~, ~bma~, ~svgd~, ~eb~, ~laplace-slice~, ~laplace_slice~ | ~--uncertainty-mode~ | ~map~ | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
+| ~variance_arm~ | string: ~psisDeterministic~, ~psisRandom~, ~deltaMethod~, ~none~, ~psis~, ~psis-random~, ~psis_random~, ~delta~, ~delta-method~, ~delta_method~, ~psis-deterministic~, ~psis_deterministic~ | ~--use-psis-laplace~, ~--use-psis-deterministic~, ~--use-delta-method~ | ~psisDeterministic~ | Select the variance estimator for the Laplace posterior. This key combines the ~--use-psis-laplace~, ~--use-psis-deterministic~ and ~--use-delta-method~ flags. The ~psis~ spelling selects random draws. |
 | ~rff_features~ | integer or ~"auto"~ | ~--rff-features~ | ~0~ | Random Fourier Features count; 0 disables the RFF model; auto selects the count by held-out validation against the exact GP. |
 | ~rff_force_tol_fraction~ | float | ~--rff-force-tol-fraction~ | ~0~ | Fraction of the 0.0514221 eV/A force tolerance allowed as random-feature force error. 0 derives it from the gradient noise so the error cannot move a converged decision. |
 | ~accept_tau~ | float | ~--variance-accept-tau~ | ~0.0~ | Absolute variance-acceptance threshold. |
@@ -140,7 +140,7 @@ An unknown field is an error, and at most one union arm may be set.
 
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
-| ~kind~ | string: ~ucb~, ~imspe~, ~ei~, ~max_variance~, ~max_force~, ~thompson~, ~priorityCascade~, ~priority_cascade~, ~tpe~, ~psbax~ | ~--acquisition~ | ~tpe~ | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader and ~--acquisition~ both accept ~max_force~. |
+| ~kind~ | string: ~maxVariance~, ~maxForce~, ~ucb~, ~thompsonSampling~, ~imspe~, ~expectedImprovement~, ~priorityCascade~, ~tpe~, ~psbax~, ~ei~, ~max_variance~, ~max_force~, ~thompson~, ~priority_cascade~ | ~--acquisition~ | ~tpe~ | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader and ~--acquisition~ both accept ~max_force~. |
 | ~three_phase_picker~ | bool | ~--three-phase-picker~ | ~true~ | Use the three-phase acquisition picker. |
 | ~seed_full_chain~ | bool | ~--seed-full-chain~ | ~false~ | Seed GP training data from the full initial chain rather than only the endpoints. |
 | ~oie_evals~ | integer | ~--oie-evals~ | ~1~ | Oracle evaluations requested per OIE iteration. |
@@ -154,7 +154,7 @@ An unknown field is an error, and at most one union arm may be set.
 
 | Key | Type | gprn flag | Default | Meaning |
 |-----+------+-----------+---------+---------|
-| ~metric~ | string: ~max1dlog~, ~max_1d_log~, ~rmsd~, ~emd~ | ~--trust-metric~ | ~emd~ | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
+| ~metric~ | string: ~max1DLog~, ~rmsd~, ~emd~, ~max1dlog~, ~max_1d_log~ | ~--trust-metric~ | ~emd~ | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | ~use_adaptive~ | bool | ~--use-adaptive-trust~ | ~false~ | Enable the adaptive trust-radius controller. |
 | ~radius~ | float | ~--trust-radius~ | ~0.5~ | Fixed trust radius (used unless adaptive trust is enabled). |
 | ~adaptive_A~ | float | ~--trust-adaptive-A~ | ~1.3~ | Adaptive trust radius growth factor. |
@@ -188,7 +188,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~device~ | string | ~--device~ | ~cpu~ | Metatomic or UMA execution device, cpu or cuda. |
 | ~rotations~ | integer | ~--metatomic-rotations~ | ~0~ | SO(3) rotational averaging count for metatomic predictions. |
 | ~so3_probe~ | bool | ~--metatomic-so3-probe~ | ~false~ | Probe SO(3) sensitivity instead of applying the averaging policy. |
-| ~so3_policy~ | string: ~raw~, ~always~, ~adaptive~ | ~--metatomic-so3-policy~ | ~adaptive~ | One of raw, adaptive, always. Invalid values exit with an error. |
+| ~so3_policy~ | string: ~raw~, ~adaptive~, ~always~ | ~--metatomic-so3-policy~ | ~adaptive~ | One of raw, adaptive, always. Invalid values exit with an error. |
 | ~uncertainty_threshold~ | float | ~--metatomic-uncertainty~ | ~1.0~ | Per-atom energy-uncertainty threshold in eV. A value above 0 requests the model's own per-atom ~energy_uncertainty~ output, which is silently disabled when the model lacks it; the reported mean feeds the oracle noise RMS used by model-noise-floor certification. |
 
 * ~[run]~
