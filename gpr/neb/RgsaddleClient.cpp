@@ -17,7 +17,10 @@
 namespace gpr {
 namespace neb {
 
-RgsaddleClient::RgsaddleClient() { load(); }
+RgsaddleClient::RgsaddleClient()
+{
+    load();
+}
 
 void RgsaddleClient::requireCompatible()
 {

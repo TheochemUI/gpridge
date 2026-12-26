@@ -313,8 +313,8 @@ public:
     {
         return withSystemView(positions, [&](const rgdesc::SystemView& sys) {
             Eigen::VectorXd out(descriptor_dim_);
-            plan_.eval_into(
-                sys, {out.data(), static_cast<std::size_t>(out.size())});
+            plan_.eval_into(sys,
+                            {out.data(), static_cast<std::size_t>(out.size())});
             return out;
         });
     }
@@ -677,8 +677,9 @@ public:
                 createPullbackMetric(sys, damping, remove_translation);
             const auto diag = metric.normal_curvature(
                 plan_, sys, {v.data(), static_cast<std::size_t>(v.size())});
-            return NormalCurvatureDiagnostics{
-                diag.kappa_normal, diag.curvature_radius, diag.acceleration_ratio};
+            return NormalCurvatureDiagnostics{diag.kappa_normal,
+                                              diag.curvature_radius,
+                                              diag.acceleration_ratio};
         });
     }
 

@@ -60,15 +60,13 @@ namespace detail {
 inline double atomicForceNorm(const Eigen::Ref<const Eigen::VectorXd>& force,
                               bool dual)
 {
-    if (force.size() % 3 != 0)
-        return std::numeric_limits<double>::infinity();
+    if (force.size() % 3 != 0) return std::numeric_limits<double>::infinity();
     std::array<double, 64> lengths;
     const auto atoms = static_cast<std::size_t>(force.size() / 3);
     double result = 0.0;
     for (std::size_t i = 0; i < atoms; i += lengths.size()) {
         const auto count = std::min(atoms - i, lengths.size());
-        safemath::blueNorm2Rows(force.data() + 3 * i, count, 3,
-                                lengths.data());
+        safemath::blueNorm2Rows(force.data() + 3 * i, count, 3, lengths.data());
         for (std::size_t j = 0; j < count; ++j)
             result = dual ? result + lengths[j] : std::max(result, lengths[j]);
     }
@@ -88,7 +86,8 @@ double forceNorm(const Eigen::MatrixBase<Derived>& force,
         case ConvergenceNormType::LINF_NORM:
             return force.cwiseAbs().maxCoeff();
         case ConvergenceNormType::MAX_FORCE_ON_ATOM:
-            return detail::atomicForceNorm(force.template cast<double>(), false);
+            return detail::atomicForceNorm(force.template cast<double>(),
+                                           false);
         case ConvergenceNormType::L2_NORM:
         default:
             return safemath::blueNorm2(force);

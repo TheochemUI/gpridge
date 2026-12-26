@@ -22,8 +22,8 @@ void soapEnvironment(benchmark::State& state)
     Eigen::VectorXd moving(6 * count);
     for (Eigen::Index i = 0; i < count; ++i) {
         const double x = 7.0 * i;
-        cfg.positions.middleCols(9 * i, 9) << x, 0, 0, x + 0.96, 0, 0,
-            x - 0.24, 0.93, 0;
+        cfg.positions.middleCols(9 * i, 9) << x, 0, 0, x + 0.96, 0, 0, x - 0.24,
+            0.93, 0;
         cfg.atomicNrs.middleCols(3 * i, 3) << 8, 1, 1;
         cfg.is_frozen.middleCols(3 * i, 3) << FROZEN_ATOM, MOVING_ATOM,
             MOVING_ATOM;

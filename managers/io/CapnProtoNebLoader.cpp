@@ -388,9 +388,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.divisor_T_dimer_gp.value = dimer.getDivisorTdimerGP();
     parameters.disp_max.value = dimer.getMidpointMaxDisp();
     parameters.ratio_at_limit.value = dimer.getRatioAtLimit();
-    parameters.convergence_force_norm.value = static_cast<int>(decodeForceNorm(
-        dimer.getConvergenceForceNorm(),
-        "Unknown convergence force norm in configuration"));
+    parameters.convergence_force_norm.value = static_cast<int>(
+        decodeForceNorm(dimer.getConvergenceForceNorm(),
+                        "Unknown convergence force norm in configuration"));
 
     const auto run = params.getRunSelector();
     parameters.i_dist.value = run.getIDist();

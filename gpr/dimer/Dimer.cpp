@@ -483,9 +483,10 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                                  : nullptr;
     gpr::neb::RgsaddleClient::requireCompatible();
     gpr::Coord force(1, n);
-    if (rgsaddle_dimer_rotational_force(
-            n, G01.row(0).data(), G01.row(1).data(), orient.data(), dimer_sep,
-            variance, basis, rotation_basis_.cols(), force.data()) != RGSADDLE_OK)
+    if (rgsaddle_dimer_rotational_force(n, G01.row(0).data(), G01.row(1).data(),
+                                        orient.data(), dimer_sep, variance,
+                                        basis, rotation_basis_.cols(),
+                                        force.data()) != RGSADDLE_OK)
         force.setConstant(std::numeric_limits<double>::quiet_NaN());
     F_rot = std::move(force);
 }

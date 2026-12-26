@@ -381,10 +381,10 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         rejectNegative(value, "band.converged_force");
         storeUnlessRgconf([&] { neb.setConvergedForce(value); });
     });
-    setIfPresent<
-        std::string>(*band, "convergence_force_norm", [&](const auto& value) {
-        storeUnlessRgconf([&] { setBandForceNorm(neb, value); });
-    });
+    setIfPresent<std::string>(
+        *band, "convergence_force_norm", [&](const auto& value) {
+            storeUnlessRgconf([&] { setBandForceNorm(neb, value); });
+        });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
         rejectNegative(value, "band.max_iterations");
         storeUnlessRgconf([&] { neb.setMaxIterations(value); });
