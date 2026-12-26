@@ -436,8 +436,7 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
             pairs.emplace_back(i, j);
         }
     }
-    std::exception_ptr failure;
-    try {
+    assembleCollectively(context, result, [&] {
         assemblePairs(environments, environments, pairs, length_scales,
                       magnitude_variance, channels, execution, device, matern52,
                       [&](Eigen::Index i, Eigen::Index j, std::size_t channel,
@@ -450,33 +449,7 @@ std::vector<Eigen::MatrixXd> SpeciesEnvironmentKernel::jointChannels(
                                                   a * count + i) = block(a, b);
                               }
                       });
-    } catch (...) {
-        failure = std::current_exception();
-    }
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    if (context.is_distributed()) {
-        int failed = failure ? 1 : 0;
-        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
-            throw std::runtime_error(
-                "could not share environment assembly status");
-        if (failed && !failure)
-            throw std::runtime_error(
-                "environment assembly failed on another rank");
-    }
-#endif
-    if (failure) std::rethrow_exception(failure);
-    if (context.is_distributed()) {
-        constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
-        for (auto& matrix: result)
-            for (Eigen::Index offset = 0; offset < matrix.size();) {
-                const int entries =
-                    static_cast<int>(std::min(maximum, matrix.size() - offset));
-                linalg::disjoint_sum_bcast(matrix.data() + offset, entries,
-                                           context);
-                offset += entries;
-            }
-    }
+    });
     return result;
 }
 

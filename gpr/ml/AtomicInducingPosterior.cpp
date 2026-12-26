@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "../linalg/CanonicalTileKernels.h"
+#include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/KernelInverse.h"
 #include "../linalg/MpiCollectives.h"
@@ -87,22 +88,6 @@ PriorSum compensatedProjection(const std::vector<PriorSum>& values,
     for (Eigen::Index feature = 0; feature < delta.size(); ++feature)
         addScaled(result, delta(feature), values[feature]);
     return result;
-}
-
-void shareFailure(const linalg::MpiContext& context,
-                  const std::exception_ptr& failure)
-{
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    if (context.is_distributed()) {
-        int failed = failure ? 1 : 0;
-        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
-            throw std::runtime_error("could not share atomic fit status");
-        if (failed && !failure)
-            throw std::runtime_error("atomic fit failed on another rank");
-    }
-#endif
-    if (failure) std::rethrow_exception(failure);
 }
 
 double nonnegativeVariance(double value, double prior)
@@ -887,7 +872,7 @@ struct AtomicInducingPosterior::Impl {
         } catch (...) {
             failure = std::current_exception();
         }
-        shareFailure(context(), failure);
+        linalg::shareCollectiveFailure(context(), failure, "atomic fit");
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         {
             const auto shape_context = context();
@@ -930,7 +915,7 @@ struct AtomicInducingPosterior::Impl {
         } catch (...) {
             failure = std::current_exception();
         }
-        shareFailure(context(), failure);
+        linalg::shareCollectiveFailure(context(), failure, "atomic fit");
         const auto sums = statistics(params, transform);
         // Every collective of this evaluation is behind us; what follows is
         // local to the rank.
@@ -1070,7 +1055,7 @@ void AtomicInducingPosterior::prepare(
         failure = std::current_exception();
     }
     try {
-        shareFailure(impl_->context(), failure);
+        linalg::shareCollectiveFailure(impl_->context(), failure, "atomic fit");
     } catch (...) {
         invalidate();
         throw;
